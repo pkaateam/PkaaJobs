@@ -390,6 +390,14 @@ footer{background:linear-gradient(118deg,#24245f 0%,#343477 58%,#5146a7 100%);co
 .workspace-bar{background:#fff;border-bottom:1px solid var(--line)}
 .workspace-tools{display:flex;justify-content:flex-end;flex-wrap:wrap;align-items:center;gap:4px;min-height:51px;padding-block:4px}
 .workspace-action{min-height:40px;padding:6px 11px;background:transparent;border:0;border-radius:7px;color:#404662;font-size:14px;font-weight:700;text-align:left}
+
+.candidate-shortcuts{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-inline-end:auto}
+.candidate-shortcuts a{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 8px;color:var(--blue);font-size:13px;font-weight:600;text-decoration:none;border-radius:7px}
+.candidate-shortcuts a:hover,.candidate-shortcuts a:focus-visible{background:#f0edff}
+.candidate-shortcuts a:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#pkaiTools,#pkaiEngagement,#pkaiJobAlerts{scroll-margin-top:140px}
+@media(max-width:820px){.candidate-shortcuts{width:100%}.workspace-tools{justify-content:flex-start}}
+@media(max-width:540px){#pkaiTools,#pkaiEngagement,#pkaiJobAlerts{scroll-margin-top:12px}}
 .workspace-action:hover{background:var(--sky);color:var(--blue)}
 .staff-action{color:var(--blue)}
 #jobs,#categories,#employers{scroll-margin-top:132px}
@@ -820,9 +828,73 @@ footer>.container{position:relative;z-index:1}
 @media(max-width:480px){#categories #industryGrid{grid-auto-columns:82%}.browse-switch .btn{padding:8px 10px}}
 .category:focus-visible{outline:3px solid #763dcf}</style>
 <style id="pkaajobs-ai-search-style">
-.ai-search-panel{width:min(100%,800px);margin:14px auto 0;padding:14px 16px;border:1px solid #d9d5f5;border-radius:15px;background:rgba(255,255,255,.96);color:#342f80;text-align:left;box-shadow:0 8px 24px #211b6812}.ai-search-heading{display:flex;align-items:center;gap:9px}.ai-spark{font-size:19px;color:#342f80}.ai-search-tag{margin-left:auto;font-size:11px;padding:4px 8px;border-radius:20px;background:#eeecff;font-weight:700}.ai-search-panel p{margin:6px 0 10px;color:#69658a;font-size:13px}.ai-parse-btn{border:0;border-radius:9px;background:#342f80;color:white;font-weight:700;padding:9px 13px;cursor:pointer}.ai-parse-btn:hover{background:#29246b}#aiSearchFeedback{margin-top:8px;font-size:13px;line-height:1.6}.ai-filter-chip{display:inline-block;padding:4px 8px;margin:3px 4px 0 0;border-radius:20px;background:#f0efff;color:#342f80;font-weight:600}@media(max-width:600px){.ai-search-panel{padding:12px}}
+.ai-search-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "heading action" "example action";
+  align-items: center;
+  gap: 1px 10px;
+  width: min(100%,760px);
+  margin: 8px 0 0;
+  padding: 6px 7px 6px 10px;
+  background: #f8f8fb;
+  border: 1px solid #dedcf0;
+  border-radius: 10px;
+  color: #342f80;
+  text-align: left;
+}
+.ai-search-heading { justify-self: start; padding: 0; border: 0; background: transparent; font-family: inherit; color: inherit; cursor: pointer; text-align: left; grid-area: heading; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 14px; line-height: 1.25; }
+.ai-spark { margin-right: 3px; }
+.ai-search-tag { padding: 2px 5px; border-radius: 9px; background: #eeecff; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.ai-search-panel p { grid-area: example; margin: 0; color: #625e80; font-size: 12px; line-height: 1.35; }
+.ai-parse-btn { grid-area: action; min-height: 34px; padding: 5px 10px; border: 0; border-radius: 9px; background: #342f80; color: white; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.ai-parse-btn:hover { background: #29246b; }
+.ai-parse-btn:focus-visible { outline: 3px solid #8b80ee; outline-offset: 2px; }
+#aiSearchFeedback { grid-column: 1 / -1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+#aiSearchFeedback:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.ai-filter-chip { display: inline-block; padding: 3px 8px; margin: 2px 4px 0 0; border-radius: 20px; background: #eeecff; font-weight: 600; }
+@media (max-width: 560px) {
+  .ai-search-panel { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heading" "example" "action"; padding: 8px 10px; }
+  .ai-parse-btn { justify-self: start; margin-top: 2px; min-height: 44px; }
+}
+#heroSubtitle { width: fit-content; }
+.hero-note { width: var(--subtitle-width, auto); max-width: 100%; }
+@media (min-width: 761px) {
+  .hero-note { font-size: var(--hint-size, 12px); }
+}
 </style>
 
+<style>
+.hero-searchbox{width:min(100%,760px);grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) auto;gap:8px}
+.hero-searchbox input,.hero-searchbox select,.hero-searchbox button{grid-column:auto}
+.hero-searchbox button{width:auto}
+@media(max-width:600px){
+  .hero-searchbox{grid-template-columns:minmax(0,1fr) auto}
+  .hero-searchbox input{grid-column:1/-1}
+}
+</style>
+<style>
+#categories .section-head{display:flex;justify-content:space-between;align-items:center;gap:16px}
+#categories .career-controls{display:flex;width:auto;gap:6px;flex-wrap:nowrap}
+.career-controls button{background:white;color:var(--blue);border:1px solid #d6d3e9;border-radius:10px;width:42px;height:42px;font:24px/1 system-ui;cursor:pointer}
+.career-controls button:disabled{opacity:.4;cursor:default}
+.career-panel{border:1px solid #dedbee;border-radius:16px;padding:12px 12px 0;background:#f6f5fc}
+#categories #industryGrid{display:flex;gap:0;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+#categories #industryGrid{touch-action:pan-y pinch-zoom;user-select:none;cursor:grab}
+#categories #industryGrid.dragging{scroll-snap-type:none;scroll-behavior:auto;cursor:grabbing}
+#industryGrid::-webkit-scrollbar{display:none}
+.career-page{flex:0 0 100%;min-width:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:2px;scroll-snap-align:start;box-sizing:border-box}
+.career-page a{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:16px 12px;background:white;border:1px solid #dedbee;border-radius:12px;color:var(--blue);text-decoration:none;font-size:14px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.career-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:11px;background:#efedfc;color:#5143af}
+.career-icon svg{width:23px;height:23px}
+.career-page a:is(:hover,:focus-visible),.career-controls button:hover:enabled{background:#f0edff;border-color:var(--blue-hover)}
+#careerDots{display:flex;justify-content:center;align-items:center}
+#careerDots button{border:0;background:transparent;padding:0;width:24px;height:32px;display:grid;place-items:center;cursor:pointer}
+#careerDots button::before{content:"";width:6px;height:6px;border-radius:6px;background:#b6b1cb}
+#careerDots button[aria-current="page"]::before{width:19px;background:var(--blue-hover)}
+#categories :focus-visible{outline:2px solid var(--blue-hover);outline-offset:-2px}
+@media(max-width:680px){.career-page{grid-template-columns:repeat(2,minmax(0,1fr))}.career-page a{flex-direction:row;align-items:center;padding:9px;gap:8px}.career-page a:first-child{grid-column:1/-1}.career-icon{width:32px;height:32px}.career-icon svg{width:20px;height:20px}.career-panel{padding:8px 8px 0}}
+</style>
 </head>
 <body>
 
@@ -911,6 +983,11 @@ footer>.container{position:relative;z-index:1}
 <main>
 <div class="workspace-bar">
 <nav class="container workspace-tools" aria-label="Workspace tools">
+  <div class="candidate-shortcuts">
+    <a href="#pkaiTools"><span data-km="ឧបករណ៍ឆ្លាតវៃ">Smart Tools</span><span aria-hidden="true">✨</span></a>
+    <a href="#pkaiEngagement" aria-haspopup="dialog"><span data-km="ទំនាក់ទំនង">Engagement</span><span aria-hidden="true">🛠️</span></a>
+    <a href="#pkaiJobAlerts" aria-haspopup="dialog"><span data-km="ការជូនដំណឹងការងារ">Smart Job Alerts</span><span aria-hidden="true">🎯</span></a>
+  </div>
   <button class="workspace-action" data-km="ពាក្យសុំការងាររបស់ខ្ញុំ" type="button" onclick="openApplicationsModal()">My applications</button>
   <button class="workspace-action" data-km="ការជូនដំណឹង" type="button" onclick="showInbox()">Notifications</button>
   <button class="workspace-action" data-km="ជំនួយ" type="button" onclick="openModal('supportModal')">Support</button>
@@ -922,17 +999,17 @@ footer>.container{position:relative;z-index:1}
     <div class="container hero-content">
       <div class="eyebrow">Careers across Cambodia</div>
       <h1>Find a job in Cambodia</h1>
-      <p>Find jobs by industry, skills and location across Cambodia.</p>
+      <p id="heroSubtitle">Find jobs by industry, skills and location across Cambodia.</p>
       <form class="hero-searchbox" id="heroSearchForm" role="search" aria-label="Search job vacancies">
         <label class="sr-only" for="heroSearchKeyword">Job title, skill or company</label>
         <input id="heroSearchKeyword" list="jobTitleChoices" type="search" placeholder="Job title, skill or company" autocomplete="off">
-        <label class="sr-only" for="heroIndustry">Industry</label><select id="heroIndustry" aria-label="Industry"></select>
+        <select id="heroIndustry" hidden aria-label="Industry"></select>
         <label class="sr-only" for="heroSearchLocation">Location</label>
-        <input type="search" id="heroSearchLocation" list="jobPlaces" aria-label="City, province or district" placeholder="City, province or district">
+        <select id="heroSearchLocation"><option value="">All locations</option></select>
         <button class="hero-search-button" type="submit">Search Jobs <span aria-hidden="true">➜</span></button>
       </form>
       <div class="hero-note">Search by job title and location, or leave them blank to browse all vacancies.</div>
-      <div class="ai-search-panel" id="aiSearchPanel"><div class="ai-search-heading"><span class="ai-spark">✦</span><strong>AI search assistant</strong><span class="ai-search-tag">KH · EN · 中文</span></div><p>Try: “I want a part-time cashier job in Sen Sok”</p><button type="button" class="ai-parse-btn" id="aiParseSearch">✦ Understand my search</button><div id="aiSearchFeedback" aria-live="polite"></div></div>
+      <div class="ai-search-panel" id="aiSearchPanel"><button type="button" class="ai-search-heading" id="aiAssistantTitle"><span class="ai-spark">✦</span><strong>AI search assistant</strong><span class="ai-search-tag">KH · EN · 中文</span></button><p>Try: “I want a part-time cashier job in Sen Sok”</p><button type="button" class="ai-parse-btn" id="aiParseSearch">✦ Understand my search</button><div id="aiSearchFeedback" aria-live="polite"></div></div>
       <datalist id="jobPlaces">
           
           <option value="Banteay Meanchey">Banteay Meanchey</option>
@@ -978,17 +1055,19 @@ footer>.container{position:relative;z-index:1}
     <div class="container">
       <div class="section-head">
         <div>
-          <h2 data-km="ស្វែងរកការងារ">Browse jobs</h2>
+          <h2 id="careersHeading" data-km="ស្វែងយល់ពីអាជីព">Explore careers</h2><p data-km="ស្វែងរកឱកាសការងារដែលស័ក្តិសម">Explore matching opportunities</p>
 
         </div>
-      </div>
-      <div class="browse-toolbar"><div class="browse-switch"><button class="btn btn-primary" id="browseCategories" type="button" data-km="ប្រភេទការងារ" aria-pressed="true">Job categories</button><button class="btn btn-outline" id="browseIndustries" type="button" data-km="វិស័យ" aria-pressed="false">Industries</button></div>
-        <div class="browse-arrows">
-          <button type="button" id="browsePrev" aria-controls="industryGrid" aria-label="Previous cards" disabled>←</button>
-          <button type="button" id="browseNext" aria-controls="industryGrid" aria-label="Next cards">→</button>
+        <div class="career-controls">
+          <button id="browsePrev" type="button" aria-controls="industryGrid" aria-label="Previous page">‹</button>
+
+          <button id="browseNext" type="button" aria-controls="industryGrid" aria-label="Next page">›</button>
         </div>
       </div>
-      <div class="category-grid" id="industryGrid" role="region" aria-label="Browse jobs" tabindex="0"></div>
+      <div class="career-panel">
+        <div id="industryGrid" role="region" aria-labelledby="careersHeading" tabindex="0"></div>
+          <div id="careerDots" aria-label="Career pages"></div>
+      </div>
     </div>
   </section>
 
@@ -1524,39 +1603,91 @@ function refreshIndustryControls() {
   }
   renderBrowseGrid();
 }
-let browseByCategory = true;
-function renderBrowseGrid() {
-  const rows = browseByCategory ? occupations : industries;
-  for (const [id, active] of [['browseCategories',browseByCategory],['browseIndustries',!browseByCategory]]) {
-    $(id).setAttribute('aria-pressed',String(active));
-    $(id).className = active ? 'btn btn-primary' : 'btn btn-outline';
+const careerShortcuts = [
+  ['Featured companies','ក្រុមហ៊ុនលេចធ្លោ','精选企业'],
+  ['Delivery','ដឹកជញ្ជូន','配送'],
+  ['Packer','វេចខ្ចប់','包装员'],
+  ['Part-Time Jobs','ការងារក្រៅម៉ោង','兼职工作'],
+  ['Sales','ផ្នែកលក់','销售']
+];
+/* Lucide icon license
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+*/
+const careerIcons = ["<path d=\"M10 12h4\"/><path d=\"M10 8h4\"/><path d=\"M14 21v-3a2 2 0 0 0-4 0v3\"/><path d=\"M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2\"/><path d=\"M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16\"/>", "<path d=\"M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2\"/><path d=\"M15 18H9\"/><path d=\"M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14\"/><circle cx=\"17\" cy=\"18\" r=\"2\"/><circle cx=\"7\" cy=\"18\" r=\"2\"/>", "<path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\"/><path d=\"M12 22V12\"/><polyline points=\"3.29 7 12 12 20.71 7\"/><path d=\"m7.5 4.27 9 5.15\"/>", "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>", "<path d=\"M16 10a4 4 0 0 1-8 0\"/><path d=\"M3.103 6.034h17.794\"/><path d=\"M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z\"/>", "<rect width=\"16\" height=\"20\" x=\"4\" y=\"2\" rx=\"2\"/><line x1=\"8\" x2=\"16\" y1=\"6\" y2=\"6\"/><line x1=\"16\" x2=\"16\" y1=\"14\" y2=\"18\"/><path d=\"M16 10h.01\"/><path d=\"M12 10h.01\"/><path d=\"M8 10h.01\"/><path d=\"M12 14h.01\"/><path d=\"M8 14h.01\"/><path d=\"M12 18h.01\"/><path d=\"M8 18h.01\"/>", "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>", "<path d=\"M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3\"/><path d=\"M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4\"/><path d=\"M5 21h14\"/>", "<path d=\"M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z\"/><path d=\"m14.5 12.5 2-2\"/><path d=\"m11.5 9.5 2-2\"/><path d=\"m8.5 6.5 2-2\"/><path d=\"m17.5 15.5 2-2\"/>", "<path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\"/><circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\"/><circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>", "<path d=\"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z\"/>", "<path d=\"M10 18v-7\"/><path d=\"M11.12 2.198a2 2 0 0 1 1.76.006l7.866 3.847c.476.233.31.949-.22.949H3.474c-.53 0-.695-.716-.22-.949z\"/><path d=\"M14 18v-7\"/><path d=\"M18 18v-7\"/><path d=\"M3 22h18\"/><path d=\"M6 18v-7\"/>", "<circle cx=\"6\" cy=\"6\" r=\"3\"/><path d=\"M8.12 8.12 12 12\"/><path d=\"M20 4 8.12 15.88\"/><circle cx=\"6\" cy=\"18\" r=\"3\"/><path d=\"M14.8 14.8 20 20\"/>", "<path d=\"m11 10 3 3\"/><path d=\"M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z\"/><path d=\"M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031\"/>", "<path d=\"m11 17 2 2a1 1 0 1 0 3-3\"/><path d=\"m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4\"/><path d=\"m21 3 1 11h-2\"/><path d=\"M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3\"/><path d=\"M3 4h8\"/>", "<path d=\"m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9\"/><path d=\"m18 15 4-4\"/><path d=\"m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5\"/>", "<path d=\"M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3\"/>", "<path d=\"M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2\"/><path d=\"M15 18H9\"/><path d=\"M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14\"/><circle cx=\"17\" cy=\"18\" r=\"2\"/><circle cx=\"7\" cy=\"18\" r=\"2\"/>", "<path d=\"M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z\"/><path d=\"M22 10v6\"/><path d=\"M6 12.5V16a6 3 0 0 0 12 0v-3.5\"/>", "<path d=\"M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2\"/><path d=\"M7 2v20\"/><path d=\"M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7\"/>", "<path d=\"M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528\"/>", "<path d=\"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5\"/><path d=\"M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27\"/>", "<path d=\"M10 22v-6.57\"/><path d=\"M12 11h.01\"/><path d=\"M12 7h.01\"/><path d=\"M14 15.43V22\"/><path d=\"M15 16a5 5 0 0 0-6 0\"/><path d=\"M16 11h.01\"/><path d=\"M16 7h.01\"/><path d=\"M8 11h.01\"/><path d=\"M8 7h.01\"/><rect x=\"4\" y=\"2\" width=\"16\" height=\"20\" rx=\"2\"/>", "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><path d=\"M16 3.128a4 4 0 0 1 0 7.744\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/>", "<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\"/><line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\"/><line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\"/>", "<path d=\"M12 3v18\"/><path d=\"m19 8 3 8a5 5 0 0 1-6 0zV7\"/><path d=\"M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1\"/><path d=\"m5 8 3 8a5 5 0 0 1-6 0zV7\"/><path d=\"M7 21h10\"/>", "<path d=\"M18 21V10a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1v11\"/><path d=\"M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 1.132-1.803l7.95-3.974a2 2 0 0 1 1.837 0l7.948 3.974A2 2 0 0 1 22 8z\"/><path d=\"M6 13h12\"/><path d=\"M6 17h12\"/>", "<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"/><rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\"/>", "<path d=\"M12 16h.01\"/><path d=\"M16 16h.01\"/><path d=\"M3 19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5a.5.5 0 0 0-.769-.422l-4.462 2.844A.5.5 0 0 1 15 10.5v-2a.5.5 0 0 0-.769-.422L9.77 10.922A.5.5 0 0 1 9 10.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2z\"/><path d=\"M8 16h.01\"/>", "<path d=\"M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z\"/><path d=\"M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14\"/><path d=\"M8 6v8\"/>", "<path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/>", "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "<path d=\"M15 21v-5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5\"/><path d=\"M17.774 10.31a1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.451 0 1.12 1.12 0 0 0-1.548 0 2.5 2.5 0 0 1-3.452 0 1.12 1.12 0 0 0-1.549 0 2.5 2.5 0 0 1-3.77-3.248l2.889-4.184A2 2 0 0 1 7 2h10a2 2 0 0 1 1.653.873l2.895 4.192a2.5 2.5 0 0 1-3.774 3.244\"/><path d=\"M4 10.95V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8.05\"/>", "<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\"/><path d=\"M6.453 15h11.094\"/><path d=\"M8.5 2h7\"/>", "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/>", "<path d=\"M10 14.66v1.626a2 2 0 0 1-.976 1.696A5 5 0 0 0 7 21.978\"/><path d=\"M14 14.66v1.626a2 2 0 0 0 .976 1.696A5 5 0 0 1 17 21.978\"/><path d=\"M18 9h1.5a1 1 0 0 0 0-5H18\"/><path d=\"M4 22h16\"/><path d=\"M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z\"/><path d=\"M6 9H4.5a1 1 0 0 1 0-5H6\"/>", "<path d=\"m5 8 6 6\"/><path d=\"m4 14 6-6 2-3\"/><path d=\"M2 5h12\"/><path d=\"M7 2h1\"/><path d=\"m22 22-5-10-5 10\"/><path d=\"M14 18h6\"/>", "<path d=\"M10 18a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H5a3 3 0 0 1-3-3 1 1 0 0 1 1-1z\"/><path d=\"M13 10H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1l-.81 3.242a1 1 0 0 1-.97.758H8\"/><path d=\"M14 4h3a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-3\"/><path d=\"M18 6h4\"/><path d=\"m5 10-2 8\"/><path d=\"m7 18 2-8\"/>", "<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>"];
+function renderBrowseGrid(){
+  const items = [...careerShortcuts,...occupations];
+  const pages = [];
+  for(let start=0;start<items.length;start+=5){
+    const cards=items.slice(start,start+5).map(([en,km,zh],offset)=>{
+      const index=start+offset;
+      const icon = `<span class="career-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${careerIcons[index]}</svg></span>`;
+      return `<a href="#jobs" data-sector="${index}">${icon}<span>${esc(tr(en,km,index<5?zh:undefined))}</span></a>`;
+    });
+    pages.push('<div class="career-page">'+cards.join('')+'</div>');
   }
-  $('industryGrid').innerHTML = rows.map(([en,km,examples,icon],index)=>{
-    const count = jobs.filter(job=>(browseByCategory ? categoryName(job) : job.industry) === en && !isExpired(job)).length;
-    const caption = locale==='km' ? count+' ការងារ' : locale==='zh-Hans' ? count+' 个职位' : count+(count===1 ? ' vacancy' : ' vacancies');
-    const symbol = browseByCategory ? '' : '<span class="cat-icon" aria-hidden="true">'+icon+'</span>';
-    return '<a class="category" href="#jobs" data-sector="'+index+'">'+symbol+'<span>'+esc(tr(en,km))+'<small>'+caption+'</small></span></a>';
-  }).join('');
-  $('browsePrev').setAttribute('aria-label',tr('Previous cards','កាតមុន'));
-  $('browseNext').setAttribute('aria-label',tr('Next cards','កាតបន្ទាប់'));
-  $('industryGrid').setAttribute('aria-label',tr('Browse jobs','ស្វែងរកការងារ'));
+  $('industryGrid').innerHTML=pages.join('');
+  $('careerDots').innerHTML=pages.map((_,i)=>`<button type="button" data-page-index="${i}" aria-label="${tr('Page','ទំព័រ','页')} ${i+1}"></button>`).join('');
   updateBrowseArrows();
 }
-function updateBrowseArrows() {
-  const rail = $('industryGrid');
-  $('browsePrev').disabled = rail.scrollLeft <= 1;
-  $('browseNext').disabled = rail.scrollWidth - rail.clientWidth - rail.scrollLeft <= 1;
+function currentCareerPage(){
+  const rail=$('industryGrid');
+  return Math.round(rail.scrollLeft / (rail.clientWidth || 1));
 }
-function slideBrowse(direction) {
-  const rail = $('industryGrid');
-  const cards = rail.children;
-  if (cards.length < 2) return;
-  const stride = cards[1].offsetLeft - cards[0].offsetLeft;
-  if (stride <= 0) return;
-  const visible = Math.max(1, Math.round(rail.clientWidth / stride));
-  const target = (Math.round(rail.scrollLeft / stride) + direction * visible) * stride;
-  rail.scrollTo({left:target,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+function updateBrowseArrows(){
+  const page=currentCareerPage();
+  const dots=$('careerDots').children;
+  $('browsePrev').disabled=page<=0;
+  $('browseNext').disabled=page>=dots.length-1;
+  Array.from(dots).forEach((dot,i)=>dot.setAttribute('aria-current',i===page?'page':'false'));
 }
+function goToCareerPage(page){
+  const rail=$('industryGrid');
+  rail.scrollTo({left:page*rail.clientWidth,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+}
+function slideBrowse(direction){goToCareerPage(currentCareerPage()+direction);}
 
 const defaultJobs = [
   {id:1,title:"Site Engineer",company:"Chip Mong Construction",category:"Civil Engineering",location:"Phnom Penh",type:"Full-time",salary:"$700–$1,200 / month",experience:"2+ years",description:"Coordinate daily site activities, inspect structural concrete pouring, review construction drawings, and supervise subcontractors on high-rise residential projects."},
@@ -1891,6 +2022,7 @@ function matchingJobs() {
     return aliases.some(alias => candidates.some(candidate => candidate === clean(alias) || candidate.includes(clean(alias)) || clean(alias).includes(candidate)));
   };
   return jobs.filter(job => {
+    if (appliedSearch.featuredOnly && !job.featured) return false;
     if (appliedSearch.group && categoryName(job) !== appliedSearch.group) return false;
     const info = jobInfo(job);
     const jobDiscipline = normalizeDiscipline(job.discipline || job.category);
@@ -1972,7 +2104,7 @@ function vacancyPagination(pageCount) {
     const disabled = page < 1 || page > pageCount ? 'disabled' : '';
     return `<button type="button" data-page="${page}" aria-label="${label}" ${state} ${disabled}>${text}</button>`;
   };
-  const numbers = Array.from({length:5}, (_,i) => {
+  const numbers = Array.from({length:Math.min(5, pageCount)}, (_,i) => {
     const page = first + i;
     return button(page, page, pageLabel + ' ' + page);
   });
@@ -1983,6 +2115,11 @@ function vacancyPagination(pageCount) {
 }
 
 $('jobList').addEventListener('click', event => {
+  if (event.target.closest('[data-view-all]')) {
+    resetJobs();
+    $('jobsSectionHeading').focus();
+    return;
+  }
   const button = event.target.closest('button[data-page]');
   if (!button || button.disabled) return;
   vacancyPage = Number(button.dataset.page);
@@ -2036,7 +2173,11 @@ function renderJobs(list = showingOnlySaved
     return;
   }
   if (!list.length) {
-    container.innerHTML = '<div class="empty">'+tr('No matching vacancies found. Try another search or filter.','រកមិនឃើញការងារដែលត្រូវគ្នា។ សូមសាកល្បងស្វែងរកម្តងទៀត។')+'</div>';
+    const message = showingOnlySaved && !savedJobIds.length
+      ? tr('Save a job to see it here.','រក្សាទុកការងារ ដើម្បីមើលនៅទីនេះ។','收藏职位后即可在此查看。')
+      : tr('No vacancies match these filters.','រកមិនឃើញការងារដែលត្រូវនឹងតម្រងទាំងនេះទេ។','没有符合筛选条件的职位。');
+    const action = tr('View all jobs','មើលការងារទាំងអស់','查看全部职位');
+    container.innerHTML = `<div class="empty"><p>${message}</p><button type="button" class="btn btn-outline" data-view-all>${action}</button></div>`;
     return;
   }
 
@@ -2044,6 +2185,7 @@ function renderJobs(list = showingOnlySaved
   vacancyPage = Math.min(vacancyPage, pageCount);
   const start = (vacancyPage - 1) * vacanciesPerPage;
   const end = Math.min(start + vacanciesPerPage, list.length);
+  if (summary) summary.textContent += ' · ' + (start + 1) + '–' + end + ' / ' + list.length;
   if (summary && pageCount > 1) summary.textContent += ' · ' + tr('Page','ទំព័រ') + ' ' + vacancyPage + ' / ' + pageCount;
   container.innerHTML = list.slice(start, end).map(j => {
     const d=jobInfo(j);
@@ -2087,7 +2229,7 @@ function renderJobs(list = showingOnlySaved
 }
 
 // Search & Filter
-function searchJobs(e, moveToResults = true) {
+function searchJobs(e, moveToResults = true, featuredOnly = false) {
   vacancyPage = 1;
   if (e) e.preventDefault();
   showingOnlySaved = false;
@@ -2095,7 +2237,7 @@ function searchJobs(e, moveToResults = true) {
   $('btnFilterSaved').classList.remove('btn-primary');
 
   appliedSearch = {
-    group: $('searchGroup').value, skills: $('matchSkills').value.trim(),
+    featuredOnly, group: $('searchGroup').value, skills: $('matchSkills').value.trim(),
     keyword: $('searchKeyword').value.trim(),
     location: $('searchLocation').value,
     discipline: normalizeDiscipline($('searchDiscipline').value),
@@ -2134,7 +2276,7 @@ function resetJobs() {
   $('heroSearchLocation').value = '';
   ['searchLevel','searchExperience','searchMode','searchType','searchIndustry','searchQualification','searchSalary'].forEach(id => { if ($(id)) $(id).value = ''; });
   showingOnlySaved = false;
-  $('jobsSectionHeading').textContent = "Latest job opportunities";
+  $('jobsSectionHeading').textContent = tr('Latest job opportunities','ឱកាសការងារថ្មីៗ','最新职位');
   renderJobs(jobs);
 }
 
@@ -2219,53 +2361,7 @@ function openAccount(mode='signin') {
   const dialog=$('accountDialog');
   const initialMode=mode==='signup' ? 'signup' : 'signin';
   const startup='<script>changeMode('+JSON.stringify(initialMode)+')<\/script>';
-  $('accountFrame').srcdoc=accountPage.replace('
-<!-- PkaaJobs candidate engagement: features 7-9 -->
-<section class="section" id="pkaiEngagement"><div class="container"><div class="section-head"><div><h2>✦ Candidate Engagement</h2><p>Saved job alerts, direct employer contact, and mobile-friendly quick apply.</p></div></div>
-<div class="pkai-grid pkai-eng-grid">
-<article class="pkai-card"><h3>7 · Personalized Job Alerts</h3><p>Save your search criteria and check for newly matching vacancies.</p><label>Job title / keyword</label><input id="pkaiAlertKeyword" placeholder="e.g. Accountant"/><label>Location</label><input id="pkaiAlertLocation" placeholder="e.g. Phnom Penh / Sen Sok"/><label>Job type</label><select id="pkaiAlertType"><option value="">Any type</option><option>Full-time</option><option>Part-time</option><option>Internship</option><option>Freelance</option><option>Contract</option></select><button class="btn btn-primary" id="pkaiSaveAlert">Save alert</button><button class="btn btn-outline" id="pkaiCheckAlerts">Check matching vacancies</button><div id="pkaiAlertOutput" aria-live="polite"></div></article>
-<article class="pkai-card"><h3>8 · Direct Employer Chat</h3><p>Find employer contact options in vacancy listings, when provided.</p><label>Choose vacancy</label><select id="pkaiContactJob"></select><button class="btn btn-primary" id="pkaiShowContact">Show contact options</button><div id="pkaiContactOutput" aria-live="polite"></div><p class="pkai-muted">Phone and Telegram details depend on what employers publish.</p></article>
-<article class="pkai-card pkai-quick"><h3>9 · Mobile Quick Apply</h3><p>Apply with a short profile—no formatted CV required. Review before submitting.</p><label>Choose vacancy</label><select id="pkaiQuickJob"></select><label>Your name</label><input id="pkaiQuickName" autocomplete="name" placeholder="Full name"/><label>Phone / Telegram</label><input id="pkaiQuickContact" autocomplete="tel" placeholder="Contact number or Telegram"/><label>Short introduction / skills</label><textarea id="pkaiQuickIntro" rows="3" placeholder="Briefly introduce yourself and your experience..."></textarea><button class="btn btn-primary" id="pkaiQuickSubmit">Prepare application</button><div id="pkaiQuickOutput" aria-live="polite"></div></article>
-</div></div></section>
-<style>
-#pkaiEngagement{background:#f7f7fc}#pkaiEngagement .pkai-card input,#pkaiEngagement .pkai-card select,#pkaiEngagement .pkai-card textarea{box-sizing:border-box;width:100%;font:inherit;padding:11px;border:1px solid #dad9ed;border-radius:10px;margin-bottom:7px;background:white;color:#25234d}#pkaiEngagement .pkai-card button{margin:7px 5px 4px 0}#pkaiEngagement .pkai-result a{color:#342F80;font-weight:700}#pkaiEngagement .pkai-result .pkai-action{display:inline-block;padding:8px 12px;border-radius:9px;background:#342F80;color:#fff;text-decoration:none;margin:5px 5px 0 0}@media(max-width:600px){#pkaiEngagement .pkai-card{padding:14px}#pkaiEngagement button{width:100%;min-height:44px}#pkaiEngagement input,#pkaiEngagement select,#pkaiEngagement textarea{font-size:16px}}
-</style><script>
-(()=>{const $=id=>document.getElementById(id), esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), store='pkaaJobsSavedAlertsV1', quickStore='pkaaJobsQuickApplicationsV1';
-const active=()=>jobs.filter(j=>!isExpired(j));const place=j=>{try{return jobInfo(j).place||j.location||''}catch(e){return j.location||''}}, title=j=>jobTitle(j)||j.title||'', type=j=>j.type||j.jobType||j.employmentType||'';
-function fill(){let options=active().map(j=>`<option value="${Number(j.id)}">${esc(title(j))} — ${esc(j.company||'')}</option>`).join('')||'<option value="">No active vacancies</option>';['pkaiContactJob','pkaiQuickJob'].forEach(id=>{if($(id))$(id).innerHTML=options})}
-function matches(a){let k=(a.keyword||'').toLowerCase(),l=(a.location||'').toLowerCase(),t=(a.type||'').toLowerCase();return active().filter(j=>(!k||`${title(j)} ${j.description||''} ${j.skills||''}`.toLowerCase().includes(k))&&(!l||place(j).toLowerCase().includes(l))&&(!t||type(j).toLowerCase().includes(t)))}
-function alerts(){try{return JSON.parse(localStorage.getItem(store)||'[]')}catch(e){return []}}function saveAlerts(x){localStorage.setItem(store,JSON.stringify(x))}
-$('pkaiSaveAlert')?.addEventListener('click',()=>{let a={keyword:$('pkaiAlertKeyword').value.trim(),location:$('pkaiAlertLocation').value.trim(),type:$('pkaiAlertType').value,id:Date.now(),created:Date.now()};if(!a.keyword&&!a.location&&!a.type){$('pkaiAlertOutput').innerHTML='<div class="pkai-result">Add at least one search criterion.</div>';return}let list=alerts();list.push(a);saveAlerts(list);$('pkaiAlertOutput').innerHTML=`<div class="pkai-result">Saved ${list.length} alert(s) on this device. Use Check matching vacancies to review results. Alerts are stored locally and do not send push notifications or emails.</div>`});
-$('pkaiCheckAlerts')?.addEventListener('click',()=>{let list=alerts();$('pkaiAlertOutput').innerHTML=`<div class="pkai-result">${list.length?list.map(a=>{let m=matches(a);return `<div class="pkai-group"><b>${esc(a.keyword||'Any keyword')} · ${esc(a.location||'Any location')} · ${esc(a.type||'Any type')}</b><p>${m.length} matching active vacancy/vacancies</p><ul>${m.slice(0,20).map(j=>`<li>${esc(title(j))} — ${esc(j.company||'')} (${esc(place(j))})</li>`).join('')||'<li>No matches currently.</li>'}</ul><button class="btn btn-outline" data-remove-alert="${a.id}">Remove alert</button></div>`}).join(''):'No saved alerts yet.'}</div>`;$('pkaiAlertOutput').querySelectorAll('[data-remove-alert]').forEach(b=>b.onclick=()=>{saveAlerts(alerts().filter(a=>a.id!==Number(b.dataset.removeAlert)));$('pkaiCheckAlerts').click()})});
-$('pkaiShowContact')?.addEventListener('click',()=>{let j=active().find(x=>Number(x.id)===Number($('pkaiContactJob').value));if(!j){$('pkaiContactOutput').innerHTML='<div class="pkai-result">Select a vacancy.</div>';return}let phone=j.phone||j.contactPhone||j.employerPhone||'',tg=j.telegram||j.telegramUsername||j.contactTelegram||'',contact=j.contact||j.contactInfo||'',tel=phone||(/\+?[\d\s()-]{7,}/.test(contact)?contact.match(/\+?[\d\s()-]{7,}/)?.[0]:'');let links=(tel?`<a class="pkai-action" href="tel:${esc(tel.replace(/[^\d+]/g,''))}">Call ${esc(tel)}</a>`:'')+(tg?`<a class="pkai-action" href="https://t.me/${esc(tg.replace(/^@/,''))}" target="_blank" rel="noopener">Telegram ${esc(tg)}</a>`:'');$('pkaiContactOutput').innerHTML=`<div class="pkai-result"><b>${esc(title(j))}</b><p>${esc(j.company||'Employer')}</p>${links||'<p>Phone or Telegram contact was not found in the vacancy fields. Please use the listing’s available application/contact instructions.</p>'}</div>`});
-$('pkaiQuickSubmit')?.addEventListener('click',()=>{let j=active().find(x=>Number(x.id)===Number($('pkaiQuickJob').value)),name=$('pkaiQuickName').value.trim(),contact=$('pkaiQuickContact').value.trim(),intro=$('pkaiQuickIntro').value.trim();if(!j||!name||!contact){$('pkaiQuickOutput').innerHTML='<div class="pkai-result">Choose a vacancy and provide your name and contact information.</div>';return}let draft={id:Date.now(),jobId:Number(j.id),job:title(j),company:j.company||'',name,contact,intro,date:new Date().toISOString(),status:'Draft — not submitted'};let all=[];try{all=JSON.parse(localStorage.getItem(quickStore)||'[]')}catch(e){}all.push(draft);localStorage.setItem(quickStore,JSON.stringify(all));$('pkaiQuickOutput').innerHTML=`<div class="pkai-result"><b>Application draft prepared</b><p>Position: ${esc(title(j))} — ${esc(j.company||'')}</p><p>Name: ${esc(name)}</p><p>Contact: ${esc(contact)}</p><p>${esc(intro)}</p><p class="pkai-muted">Saved on this device as a draft. This prototype does not transmit or submit your application to the employer.</p><button class="btn btn-outline" id="pkaiCopyQuick">Copy application</button></div>`;$('pkaiCopyQuick').onclick=()=>navigator.clipboard?.writeText(`Application for ${title(j)}\nName: ${name}\nContact: ${contact}\nIntroduction: ${intro}`)});
-fill();document.addEventListener('DOMContentLoaded',fill);})();
-</script>
-
-</body>',startup+'
-<!-- PkaaJobs candidate engagement: features 7-9 -->
-<section class="section" id="pkaiEngagement"><div class="container"><div class="section-head"><div><h2>✦ Candidate Engagement</h2><p>Saved job alerts, direct employer contact, and mobile-friendly quick apply.</p></div></div>
-<div class="pkai-grid pkai-eng-grid">
-<article class="pkai-card"><h3>7 · Personalized Job Alerts</h3><p>Save your search criteria and check for newly matching vacancies.</p><label>Job title / keyword</label><input id="pkaiAlertKeyword" placeholder="e.g. Accountant"/><label>Location</label><input id="pkaiAlertLocation" placeholder="e.g. Phnom Penh / Sen Sok"/><label>Job type</label><select id="pkaiAlertType"><option value="">Any type</option><option>Full-time</option><option>Part-time</option><option>Internship</option><option>Freelance</option><option>Contract</option></select><button class="btn btn-primary" id="pkaiSaveAlert">Save alert</button><button class="btn btn-outline" id="pkaiCheckAlerts">Check matching vacancies</button><div id="pkaiAlertOutput" aria-live="polite"></div></article>
-<article class="pkai-card"><h3>8 · Direct Employer Chat</h3><p>Find employer contact options in vacancy listings, when provided.</p><label>Choose vacancy</label><select id="pkaiContactJob"></select><button class="btn btn-primary" id="pkaiShowContact">Show contact options</button><div id="pkaiContactOutput" aria-live="polite"></div><p class="pkai-muted">Phone and Telegram details depend on what employers publish.</p></article>
-<article class="pkai-card pkai-quick"><h3>9 · Mobile Quick Apply</h3><p>Apply with a short profile—no formatted CV required. Review before submitting.</p><label>Choose vacancy</label><select id="pkaiQuickJob"></select><label>Your name</label><input id="pkaiQuickName" autocomplete="name" placeholder="Full name"/><label>Phone / Telegram</label><input id="pkaiQuickContact" autocomplete="tel" placeholder="Contact number or Telegram"/><label>Short introduction / skills</label><textarea id="pkaiQuickIntro" rows="3" placeholder="Briefly introduce yourself and your experience..."></textarea><button class="btn btn-primary" id="pkaiQuickSubmit">Prepare application</button><div id="pkaiQuickOutput" aria-live="polite"></div></article>
-</div></div></section>
-<style>
-#pkaiEngagement{background:#f7f7fc}#pkaiEngagement .pkai-card input,#pkaiEngagement .pkai-card select,#pkaiEngagement .pkai-card textarea{box-sizing:border-box;width:100%;font:inherit;padding:11px;border:1px solid #dad9ed;border-radius:10px;margin-bottom:7px;background:white;color:#25234d}#pkaiEngagement .pkai-card button{margin:7px 5px 4px 0}#pkaiEngagement .pkai-result a{color:#342F80;font-weight:700}#pkaiEngagement .pkai-result .pkai-action{display:inline-block;padding:8px 12px;border-radius:9px;background:#342F80;color:#fff;text-decoration:none;margin:5px 5px 0 0}@media(max-width:600px){#pkaiEngagement .pkai-card{padding:14px}#pkaiEngagement button{width:100%;min-height:44px}#pkaiEngagement input,#pkaiEngagement select,#pkaiEngagement textarea{font-size:16px}}
-</style><script>
-(()=>{const $=id=>document.getElementById(id), esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), store='pkaaJobsSavedAlertsV1', quickStore='pkaaJobsQuickApplicationsV1';
-const active=()=>jobs.filter(j=>!isExpired(j));const place=j=>{try{return jobInfo(j).place||j.location||''}catch(e){return j.location||''}}, title=j=>jobTitle(j)||j.title||'', type=j=>j.type||j.jobType||j.employmentType||'';
-function fill(){let options=active().map(j=>`<option value="${Number(j.id)}">${esc(title(j))} — ${esc(j.company||'')}</option>`).join('')||'<option value="">No active vacancies</option>';['pkaiContactJob','pkaiQuickJob'].forEach(id=>{if($(id))$(id).innerHTML=options})}
-function matches(a){let k=(a.keyword||'').toLowerCase(),l=(a.location||'').toLowerCase(),t=(a.type||'').toLowerCase();return active().filter(j=>(!k||`${title(j)} ${j.description||''} ${j.skills||''}`.toLowerCase().includes(k))&&(!l||place(j).toLowerCase().includes(l))&&(!t||type(j).toLowerCase().includes(t)))}
-function alerts(){try{return JSON.parse(localStorage.getItem(store)||'[]')}catch(e){return []}}function saveAlerts(x){localStorage.setItem(store,JSON.stringify(x))}
-$('pkaiSaveAlert')?.addEventListener('click',()=>{let a={keyword:$('pkaiAlertKeyword').value.trim(),location:$('pkaiAlertLocation').value.trim(),type:$('pkaiAlertType').value,id:Date.now(),created:Date.now()};if(!a.keyword&&!a.location&&!a.type){$('pkaiAlertOutput').innerHTML='<div class="pkai-result">Add at least one search criterion.</div>';return}let list=alerts();list.push(a);saveAlerts(list);$('pkaiAlertOutput').innerHTML=`<div class="pkai-result">Saved ${list.length} alert(s) on this device. Use Check matching vacancies to review results. Alerts are stored locally and do not send push notifications or emails.</div>`});
-$('pkaiCheckAlerts')?.addEventListener('click',()=>{let list=alerts();$('pkaiAlertOutput').innerHTML=`<div class="pkai-result">${list.length?list.map(a=>{let m=matches(a);return `<div class="pkai-group"><b>${esc(a.keyword||'Any keyword')} · ${esc(a.location||'Any location')} · ${esc(a.type||'Any type')}</b><p>${m.length} matching active vacancy/vacancies</p><ul>${m.slice(0,20).map(j=>`<li>${esc(title(j))} — ${esc(j.company||'')} (${esc(place(j))})</li>`).join('')||'<li>No matches currently.</li>'}</ul><button class="btn btn-outline" data-remove-alert="${a.id}">Remove alert</button></div>`}).join(''):'No saved alerts yet.'}</div>`;$('pkaiAlertOutput').querySelectorAll('[data-remove-alert]').forEach(b=>b.onclick=()=>{saveAlerts(alerts().filter(a=>a.id!==Number(b.dataset.removeAlert)));$('pkaiCheckAlerts').click()})});
-$('pkaiShowContact')?.addEventListener('click',()=>{let j=active().find(x=>Number(x.id)===Number($('pkaiContactJob').value));if(!j){$('pkaiContactOutput').innerHTML='<div class="pkai-result">Select a vacancy.</div>';return}let phone=j.phone||j.contactPhone||j.employerPhone||'',tg=j.telegram||j.telegramUsername||j.contactTelegram||'',contact=j.contact||j.contactInfo||'',tel=phone||(/\+?[\d\s()-]{7,}/.test(contact)?contact.match(/\+?[\d\s()-]{7,}/)?.[0]:'');let links=(tel?`<a class="pkai-action" href="tel:${esc(tel.replace(/[^\d+]/g,''))}">Call ${esc(tel)}</a>`:'')+(tg?`<a class="pkai-action" href="https://t.me/${esc(tg.replace(/^@/,''))}" target="_blank" rel="noopener">Telegram ${esc(tg)}</a>`:'');$('pkaiContactOutput').innerHTML=`<div class="pkai-result"><b>${esc(title(j))}</b><p>${esc(j.company||'Employer')}</p>${links||'<p>Phone or Telegram contact was not found in the vacancy fields. Please use the listing’s available application/contact instructions.</p>'}</div>`});
-$('pkaiQuickSubmit')?.addEventListener('click',()=>{let j=active().find(x=>Number(x.id)===Number($('pkaiQuickJob').value)),name=$('pkaiQuickName').value.trim(),contact=$('pkaiQuickContact').value.trim(),intro=$('pkaiQuickIntro').value.trim();if(!j||!name||!contact){$('pkaiQuickOutput').innerHTML='<div class="pkai-result">Choose a vacancy and provide your name and contact information.</div>';return}let draft={id:Date.now(),jobId:Number(j.id),job:title(j),company:j.company||'',name,contact,intro,date:new Date().toISOString(),status:'Draft — not submitted'};let all=[];try{all=JSON.parse(localStorage.getItem(quickStore)||'[]')}catch(e){}all.push(draft);localStorage.setItem(quickStore,JSON.stringify(all));$('pkaiQuickOutput').innerHTML=`<div class="pkai-result"><b>Application draft prepared</b><p>Position: ${esc(title(j))} — ${esc(j.company||'')}</p><p>Name: ${esc(name)}</p><p>Contact: ${esc(contact)}</p><p>${esc(intro)}</p><p class="pkai-muted">Saved on this device as a draft. This prototype does not transmit or submit your application to the employer.</p><button class="btn btn-outline" id="pkaiCopyQuick">Copy application</button></div>`;$('pkaiCopyQuick').onclick=()=>navigator.clipboard?.writeText(`Application for ${title(j)}\nName: ${name}\nContact: ${contact}\nIntroduction: ${intro}`)});
-fill();document.addEventListener('DOMContentLoaded',fill);})();
-</script>
-
-</body>');
+  $('accountFrame').srcdoc=accountPage.replace('</body>',startup+'</body>');
   if (!dialog.open) dialog.showModal();
 }
 $('accountDialog').addEventListener('close',()=>{ $('accountFrame').removeAttribute('srcdoc'); });
@@ -2419,7 +2515,7 @@ const groupLogos = {
   2:'https://www.jobnet.com.kh/image/2UtsomdMLD_BCyJzUqHs5lemRRuZb-qZaLuCgNN7PEuLdfl-uMQgg7PmOV4vOxZrJ_1PT54hzm2Xz6LZms6QivBTbqrOxYnVJstpE0ighrg%3D',
   6:'https://images.squarespace-cdn.com/content/v1/6520256dfac27e449c519e27/b933ab06-09f0-4387-b042-afc79e7d08c7/comin%2Basia%2Blogo.jpg'
 };
-function tr(en,km){return locale === 'km' ? (km || en) : locale === 'zh-Hans' && Object.prototype.hasOwnProperty.call(chinese,en) ? chinese[en] : en;}
+function tr(en,km,zh){if(locale === 'zh-Hans' && zh) return zh; return locale === 'km' ? (km || en) : locale === 'zh-Hans' && Object.prototype.hasOwnProperty.call(chinese,en) ? chinese[en] : en;}
 function role(j){return defaultJobs.includes(j) ? roleExamples[j.id-1] : null;}
 function jobTitle(j){return role(j) ? tr(j.title,role(j)[0]) : tr(j.title,j.titleKm || j.title);}
 function vacancyPostedDate(j) {
@@ -2521,11 +2617,21 @@ for (const id of ['postedFrom', 'postedTo']) {
   });
 }
 
+const heroLocation = $('heroSearchLocation');
+for (const place of $('jobPlaces').options) {
+  heroLocation.add(new Option(place.label, place.value));
+}
+function selectHeroLocation(value) {
+  if (value && !Array.from(heroLocation.options).some(option => option.value === value)) {
+    heroLocation.add(new Option(value, value));
+  }
+  heroLocation.value = value;
+}
 // Form Handlers
 $('searchForm').addEventListener('submit', (e) => {
   $('heroSearchKeyword').value = $('searchKeyword').value;
   $('heroIndustry').value = $('searchIndustry').value;
-  $('heroSearchLocation').value = $('searchLocation').value;
+  selectHeroLocation($('searchLocation').value);
   searchJobs(e);
 });
 
@@ -3313,6 +3419,11 @@ function restoreBackupRecords(records) {
 
 
 const chinese = Object.freeze({
+  "Explore careers":"探索职业","Explore matching opportunities":"探索匹配的工作机会",
+  'Smart Tools':'智能工具',
+  'Engagement':'求职互动',
+  'Smart Job Alerts':'智能职位提醒',
+
   "Clear filters":"清除筛选","Posted from":"发布日期从","Posted through":"发布日期至","Page":"页","Vacancy pages":"职位分页","Next page":"下一页","Previous page":"上一页","Jobs per page":"每页职位数",
   "Accounting & finance": "会计与财务",
   "Administration & office support": "行政与办公室支持",
@@ -3612,6 +3723,57 @@ document.querySelectorAll('.modal').forEach(m => {
 });
 
 // Init
+function enableCareerDragging(rail) {
+  let gesture;
+  let suppressClick = false;
+  rail.addEventListener('dragstart', event => event.preventDefault());
+  rail.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    suppressClick = false;
+    gesture = {id:event.pointerId, x:event.clientX, y:event.clientY, left:rail.scrollLeft, page:currentCareerPage(), dragging:false};
+  });
+  rail.addEventListener('pointermove', event => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    if (!gesture.dragging) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+      if (Math.abs(dy) >= Math.abs(dx)) { gesture = null; return; }
+      gesture.dragging = true;
+      rail.setPointerCapture(event.pointerId);
+      rail.classList.add('dragging');
+    }
+    rail.scrollLeft = gesture.left - dx;
+  });
+  function finish(event) {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const start = gesture;
+    gesture = null;
+    if (!start.dragging) return;
+    suppressClick = true;
+    const distance = start.x - event.clientX;
+    let page = start.page;
+    if (event.type === 'pointerup' && Math.abs(distance) >= Math.min(48,rail.clientWidth * 0.12)) {
+      page += Math.sign(distance) * Math.max(1, Math.round(Math.abs(distance) / rail.clientWidth));
+    }
+    rail.classList.remove('dragging');
+    goToCareerPage(Math.max(0, Math.min(rail.children.length - 1, page)));
+  }
+  rail.addEventListener('pointerup', finish);
+  rail.addEventListener('pointercancel', finish);
+  rail.addEventListener('lostpointercapture', finish);
+  rail.addEventListener('pointerleave', event => {
+    if (gesture && !gesture.dragging && event.pointerId === gesture.id) gesture = null;
+  });
+  rail.addEventListener('click', event => {
+    if (suppressClick && event.detail !== 0) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressClick = false;
+    }
+  }, true);
+}
+enableCareerDragging($('industryGrid'));
 $('browsePrev').addEventListener('click',()=>slideBrowse(-1));
 $('browseNext').addEventListener('click',()=>slideBrowse(1));
 $('industryGrid').addEventListener('scroll',updateBrowseArrows,{passive:true});
@@ -3621,24 +3783,56 @@ $('industryGrid').addEventListener('keydown',event=>{
   event.preventDefault();
   slideBrowse(event.key === 'ArrowRight' ? 1 : -1);
 });
-for (const [id,value] of [['browseCategories',true],['browseIndustries',false]]) {
-  $(id).addEventListener('click',()=>{browseByCategory=value;$('industryGrid').scrollLeft=0;renderBrowseGrid();});
-}
-$('industryGrid').addEventListener('click',event => {
-  const link = event.target.closest('[data-sector]');
-  if (!link) return;
+$('careerDots').addEventListener('click',event=>{
+  const dot=event.target.closest('[data-page-index]');
+  if(dot)goToCareerPage(Number(dot.dataset.pageIndex));
+});
+$('industryGrid').addEventListener('click',event=>{
+  const link=event.target.closest('[data-sector]');
+  if(!link)return;
+  event.preventDefault();
   resetJobs();
-  const index = Number(link.dataset.sector);
-  if (browseByCategory) $('searchGroup').value = occupations[index][0];
-  else $('heroIndustry').value = $('searchIndustry').value = industries[index][0];
-  searchJobs();
+  const index=Number(link.dataset.sector);
+  if(index>=5)$('searchGroup').value=occupations[index-5][0];
+  else if(index===3)$('searchType').value='Part-time';
+  else if(index!==0)$('heroSearchKeyword').value=$('searchKeyword').value=careerShortcuts[index][0];
+  searchJobs(null,true,index===0);
 });
 defaultJobs.forEach(job => {
   job.industry ||= industries[job.id === 3 ? 12 : 5][0];
   job.category = normalizeDiscipline(job.category);
   job.discipline = job.category;
 });
-\n// PkaaJobs lightweight multilingual natural-language search parsing (browser-side; editable filters).\n(function initNaturalLanguageSearch(){\n const button=document.getElementById('aiParseSearch'), feedback=document.getElementById('aiSearchFeedback');\n if(!button)return;\n button.addEventListener('click',()=>{\n  let raw=document.getElementById('heroSearchKeyword').value.trim();\n  const locInput=document.getElementById('heroSearchLocation');\n  if(!raw && locInput.value.trim()) raw=locInput.value.trim();\n  if(!raw){feedback.textContent='Enter a sentence in the search box above first.';return;}\n  let q=raw.toLowerCase();\n  const typeMap=[['part-time',/part[ -]?time|兼职|兼职工作|ការងារក្រៅម៉ោង/],['full-time',/full[ -]?time|全职|ការងារពេញម៉ោង/],['internship',/intern(ship)?|实习|ហាត់ការ/],['freelance',/freelance|自由职业/],['contract',/contract|合同|កិច្ចសន្យា/]];\n  let type='';for(const [val,re] of typeMap)if(re.test(q)){type=val;break;}\n  const locationNames=['Sen Sok','Meanchey','Chamkar Mon','Doun Penh','Toul Kork','Phnom Penh','Siem Reap','Battambang','Kandal','Sihanoukville','Preah Sihanouk','Kampot','Takeo','Banteay Meanchey','Kampong Cham','Pursat','Pailin','Kep','Kratie','Svay Rieng','Tboung Khmum','Mondulkiri','Ratanakiri','Prey Veng','Stung Treng','Koh Kong','Oddar Meanchey','Preah Vihear','Kampong Speu','Kampong Thom','Kampong Chhnang'];\n  let loc='';for(const name of locationNames){const variants=[name.toLowerCase(),name.toLowerCase().replace(/\s+/g,'')];if(variants.some(v=>q.includes(v))){loc=name;break;}}\n  const roleTerms=['cashier','accountant','sales','teacher','driver','admin','administration','customer service','engineer','designer','developer','nurse','cook','chef','security','marketing','hr','human resources','warehouse','cleaner','construction','office assistant','receptionist','graphic designer','project manager','ការី','អ្នកលក់','គណនេយ្យ','បុគ្គលិក','老师','会计','销售','司机','客服','工程师'];\n  let title='';for(const term of roleTerms){if(q.includes(term)){title=term;break;}}\n  // Keep the original query as an editable keyword unless a role was recognized.\n  const keyword=title||raw;\n  document.getElementById('heroSearchKeyword').value=keyword;\n  if(loc)locInput.value=loc;\n  if(type){const typeSelect=document.getElementById('searchType');if(typeSelect){typeSelect.value=type;}}\n  document.getElementById('searchKeyword').value=keyword;\n  document.getElementById('searchLocation').value=loc||locInput.value;\n  if(type)document.getElementById('searchType').value=type;\n  feedback.innerHTML='Detected filters — edit them in Search filters if needed: '+(title?'<span class="ai-filter-chip">Job: '+title+'</span>':'<span class="ai-filter-chip">Keyword: '+raw+'</span>')+(loc?'<span class="ai-filter-chip">Location: '+loc+'</span>':'')+(type?'<span class="ai-filter-chip">Type: '+type+'</span>':'')+'<br><small>Parsing is a local demo heuristic, not a connected AI model. Please verify the filters.</small>';\n  if(typeof searchJobs==='function')searchJobs(null,true);\n });\n})();\n
+
+// PkaaJobs lightweight multilingual natural-language search parsing (browser-side; editable filters).
+(function initNaturalLanguageSearch(){
+ const button=document.getElementById('aiParseSearch'), feedback=document.getElementById('aiSearchFeedback');
+ if(!button)return;
+ document.getElementById('aiAssistantTitle').addEventListener('click', () => button.click());
+ button.addEventListener('click',()=>{
+  let raw=document.getElementById('heroSearchKeyword').value.trim();
+  const locInput=document.getElementById('heroSearchLocation');
+  if(!raw && locInput.value.trim()) raw=locInput.value.trim();
+  if(!raw){feedback.textContent='Enter a sentence in the search box above first.';document.getElementById('heroSearchKeyword').focus();return;}
+  let q=raw.toLowerCase();
+  const typeMap=[['part-time',/part[ -]?time|兼职|兼职工作|ការងារក្រៅម៉ោង/],['full-time',/full[ -]?time|全职|ការងារពេញម៉ោង/],['internship',/intern(ship)?|实习|ហាត់ការ/],['freelance',/freelance|自由职业/],['contract',/contract|合同|កិច្ចសន្យា/]];
+  let type='';for(const [val,re] of typeMap)if(re.test(q)){type=val;break;}
+  const locationNames=['Sen Sok','Meanchey','Chamkar Mon','Doun Penh','Toul Kork','Phnom Penh','Siem Reap','Battambang','Kandal','Sihanoukville','Preah Sihanouk','Kampot','Takeo','Banteay Meanchey','Kampong Cham','Pursat','Pailin','Kep','Kratie','Svay Rieng','Tboung Khmum','Mondulkiri','Ratanakiri','Prey Veng','Stung Treng','Koh Kong','Oddar Meanchey','Preah Vihear','Kampong Speu','Kampong Thom','Kampong Chhnang'];
+  let loc='';for(const name of locationNames){const variants=[name.toLowerCase(),name.toLowerCase().replace(/\s+/g,'')];if(variants.some(v=>q.includes(v))){loc=name;break;}}
+  const roleTerms=['cashier','accountant','sales','teacher','driver','admin','administration','customer service','engineer','designer','developer','nurse','cook','chef','security','marketing','hr','human resources','warehouse','cleaner','construction','office assistant','receptionist','graphic designer','project manager','ការី','អ្នកលក់','គណនេយ្យ','បុគ្គលិក','老师','会计','销售','司机','客服','工程师'];
+  let title='';for(const term of roleTerms){if(q.includes(term)){title=term;break;}}
+  // Keep the original query as an editable keyword unless a role was recognized.
+  const keyword=title||raw;
+  document.getElementById('heroSearchKeyword').value=keyword;
+  if(loc)selectHeroLocation(loc);
+  document.getElementById('searchKeyword').value=keyword;
+  document.getElementById('searchLocation').value=loc||locInput.value;
+  if(type)document.getElementById('searchType').value=type[0].toUpperCase()+type.slice(1);
+  feedback.innerHTML='Detected filters — edit them in Search filters if needed: '+(title?'<span class="ai-filter-chip">Job: '+title+'</span>':'<span class="ai-filter-chip">Keyword: '+raw.replace(/[&<>]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]))+'</span>')+(loc?'<span class="ai-filter-chip">Location: '+loc+'</span>':'')+(type?'<span class="ai-filter-chip">Type: '+type+'</span>':'')+'<br><small>Parsing is a local demo heuristic, not a connected AI model. Please verify the filters.</small>';
+  if(typeof searchJobs==='function')searchJobs(null,true);
+ });
+})();
+
 $('year').textContent = new Date().getFullYear();
 populateEngineeringDisciplineSelects();
 initStorage();
@@ -3650,7 +3844,7 @@ renderJobs();
 </script>
 
 <!-- PkaaJobs AI productivity tools: PkaaCV, translation, duplicate review -->
-<section class="section" id="pkaiTools" style="background:#fff">
+<section class="section" tabindex="-1" id="pkaiTools" style="background:#fff">
  <div class="container">
   <div class="section-head"><div><h2>✦ PkaaJobs Smart Tools</h2><p>Application guidance, translation workspace, and duplicate-vacancy review.</p></div></div>
   <div class="pkai-grid">
@@ -3683,26 +3877,188 @@ renderJobs();
 </script>
 
 <!-- PkaaJobs candidate engagement: features 7-9 -->
-<section class="section" id="pkaiEngagement"><div class="container"><div class="section-head"><div><h2>✦ Candidate Engagement</h2><p>Saved job alerts, direct employer contact, and mobile-friendly quick apply.</p></div></div>
-<div class="pkai-grid pkai-eng-grid">
-<article class="pkai-card"><h3>7 · Personalized Job Alerts</h3><p>Save your search criteria and check for newly matching vacancies.</p><label>Job title / keyword</label><input id="pkaiAlertKeyword" placeholder="e.g. Accountant"/><label>Location</label><input id="pkaiAlertLocation" placeholder="e.g. Phnom Penh / Sen Sok"/><label>Job type</label><select id="pkaiAlertType"><option value="">Any type</option><option>Full-time</option><option>Part-time</option><option>Internship</option><option>Freelance</option><option>Contract</option></select><button class="btn btn-primary" id="pkaiSaveAlert">Save alert</button><button class="btn btn-outline" id="pkaiCheckAlerts">Check matching vacancies</button><div id="pkaiAlertOutput" aria-live="polite"></div></article>
-<article class="pkai-card"><h3>8 · Direct Employer Chat</h3><p>Find employer contact options in vacancy listings, when provided.</p><label>Choose vacancy</label><select id="pkaiContactJob"></select><button class="btn btn-primary" id="pkaiShowContact">Show contact options</button><div id="pkaiContactOutput" aria-live="polite"></div><p class="pkai-muted">Phone and Telegram details depend on what employers publish.</p></article>
-<article class="pkai-card pkai-quick"><h3>9 · Mobile Quick Apply</h3><p>Apply with a short profile—no formatted CV required. Review before submitting.</p><label>Choose vacancy</label><select id="pkaiQuickJob"></select><label>Your name</label><input id="pkaiQuickName" autocomplete="name" placeholder="Full name"/><label>Phone / Telegram</label><input id="pkaiQuickContact" autocomplete="tel" placeholder="Contact number or Telegram"/><label>Short introduction / skills</label><textarea id="pkaiQuickIntro" rows="3" placeholder="Briefly introduce yourself and your experience..."></textarea><button class="btn btn-primary" id="pkaiQuickSubmit">Prepare application</button><div id="pkaiQuickOutput" aria-live="polite"></div></article>
-</div></div></section>
-<style>
+<dialog class="candidate-panel" id="pkaiJobAlerts" aria-labelledby="pjAlertsTitle"><div class="pj-alert-head">
+      <div>
+        <h2 id="pjAlertsTitle">🎯 PkaaJobs Smart Job Alerts</h2>
+        <p class="pj-alert-sub">Save what you're looking for. See matching vacancies in one place.</p>
+      </div>
+      <button class="pj-alert-close" type="button" onclick="this.closest('dialog').close()" aria-label="Close">×</button>
+    </div>
+<form id="pjAlertForm">
+      <div class="pj-alert-grid">
+        <div class="pj-alert-field full">
+          <label for="pjAlertKeyword">Job title or keywords</label>
+          <input id="pjAlertKeyword" placeholder="e.g. Site Engineer, Accountant, HR Officer">
+        </div>
+        <div class="pj-alert-field">
+          <label for="pjAlertIndustry">Industry</label>
+          <select id="pjAlertIndustry">
+            <option value="">All industries</option>
+            <option>Technology & IT</option><option>Accounting & Finance</option><option>Healthcare & Medical</option>
+            <option>Education & Training</option><option>Construction & Engineering</option><option>Hospitality & Tourism</option>
+            <option>Sales & Business Development</option><option>Marketing & Communications</option>
+            <option>Administration & Office Support</option><option>Human Resources</option><option>Logistics & Supply Chain</option>
+            <option>Agriculture & Agribusiness</option><option>Manufacturing & Production</option><option>Retail & E-commerce</option>
+            <option>Legal & Compliance</option><option>NGO & Development</option><option>Government & Public Sector</option><option>Security & Safety</option>
+          </select>
+        </div>
+        <div class="pj-alert-field">
+          <label for="pjAlertLocation">Province / location</label>
+          <select id="pjAlertLocation">
+            <option value="">All Cambodia</option>
+            <option>Phnom Penh</option><option>Banteay Meanchey</option><option>Battambang</option><option>Kampong Cham</option>
+            <option>Kampong Chhnang</option><option>Kampong Speu</option><option>Kampong Thom</option><option>Kampot</option>
+            <option>Kandal</option><option>Kep</option><option>Koh Kong</option><option>Kratie</option><option>Mondulkiri</option>
+            <option>Oddar Meanchey</option><option>Pailin</option><option>Preah Sihanouk</option><option>Preah Vihear</option>
+            <option>Prey Veng</option><option>Pursat</option><option>Ratanakiri</option><option>Siem Reap</option>
+            <option>Stung Treng</option><option>Svay Rieng</option><option>Takeo</option><option>Tboung Khmum</option>
+          </select>
+        </div>
+        <div class="pj-alert-field">
+          <label for="pjAlertExperience">Experience level</label>
+          <select id="pjAlertExperience"><option value="">Any experience</option><option>Entry level</option><option>1–2 years</option><option>2–5 years</option><option>5+ years</option></select>
+        </div>
+        <div class="pj-alert-field">
+          <label for="pjAlertFrequency">Alert frequency preference</label>
+          <select id="pjAlertFrequency"><option value="instant">As new matches appear (when connected)</option><option value="daily">Daily digest</option><option value="weekly">Weekly digest</option></select>
+        </div>
+      </div>
+      <div class="pj-alert-actions">
+        <button class="btn btn-primary" type="submit">＋ Save job alert</button>
+        <button class="btn btn-outline" type="button" id="pjRefresh">Refresh matches</button>
+      </div>
+    </form>
+    <div class="pj-alert-list" id="pjAlertList" aria-live="polite"></div>
+    <p class="pj-alert-disclaimer">Prototype mode: alerts and preferences are saved in this browser only. Automatic email, push and Telegram delivery require the production database and secure server-side integration.</p>
+</dialog><dialog class="candidate-panel" id="pkaiEngagement" aria-labelledby="pjEngagementTitle"><div class="pj-alert-head">
+      <div>
+        <h2 id="pjEngagementTitle">🛠️ PkaaJobs Engagement</h2>
+        <p class="pj-alert-sub">Contact an employer or prepare a Quick Apply draft.</p>
+      </div>
+      <button class="pj-alert-close" type="button" onclick="this.closest('dialog').close()" aria-label="Close">×</button>
+    </div>
+<div class="pkai-grid pkai-eng-grid"><article class="pkai-card"><h3>Contact an employer</h3><p>Find employer contact options in vacancy listings, when provided.</p><label>Choose vacancy</label><select id="pkaiContactJob"></select><button class="btn btn-primary" id="pkaiShowContact">Show contact options</button><div id="pkaiContactOutput" aria-live="polite"></div><p class="pkai-muted">Phone and Telegram details depend on what employers publish.</p></article>
+<article class="pkai-card pkai-quick"><h3>Mobile Quick Apply</h3><p>Apply with a short profile—no formatted CV required. Review before submitting.</p><label>Choose vacancy</label><select id="pkaiQuickJob"></select><label>Your name</label><input id="pkaiQuickName" autocomplete="name" placeholder="Full name"/><label>Phone / Telegram</label><input id="pkaiQuickContact" autocomplete="tel" placeholder="Contact number or Telegram"/><label>Short introduction / skills</label><textarea id="pkaiQuickIntro" rows="3" placeholder="Briefly introduce yourself and your experience..."></textarea><button class="btn btn-primary" id="pkaiQuickSubmit">Prepare application</button><div id="pkaiQuickOutput" aria-live="polite"></div></article>
+</div></dialog><style>.pj-alert-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
+.pj-alert-head h2{margin:0;color:#102b46}
+.pj-alert-sub{margin:4px 0 0;color:#657586;font-size:13px}
+.pj-alert-close{border:0;background:#edf3f8;border-radius:9px;width:38px;height:38px;font-size:23px;color:#102b46;cursor:pointer}
+.pj-alert-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pj-alert-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.pj-alert-field.full{grid-column:1/-1}
+.pj-alert-field label{font-size:12px;font-weight:750;color:#33475b}
+.pj-alert-field input,.pj-alert-field select{width:100%;min-width:0;min-height:44px;border:1px solid #ccd8e3;border-radius:9px;padding:9px 11px;background:#fff;color:#1c2b39}
+.pj-alert-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.pj-alert-list{display:grid;gap:10px;margin-top:16px}
+.pj-alert-card{border:1px solid #dce5ec;border-radius:12px;padding:13px;background:#f8fbfd}
+.pj-alert-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.pj-alert-card h3{font-size:15px;margin:0;color:#102b46}
+.pj-alert-meta{font-size:12px;color:#657586;margin-top:4px}
+.pj-alert-match{margin-top:10px;padding-top:9px;border-top:1px solid #e1e9ef;font-size:13px}
+.pj-alert-pill{display:inline-flex;align-items:center;border-radius:20px;padding:3px 8px;background:#eaf4fc;color:#1769aa;font-size:11px;font-weight:800}
+.pj-alert-pill.paused{background:#fff3dc;color:#9b5b00}
+.pj-alert-empty{padding:20px;text-align:center;color:#657586;border:1px dashed #cbd7e2;border-radius:12px}
+.pj-alert-disclaimer{font-size:11px;color:#718092;margin-top:14px;line-height:1.5}
+@media(max-width:600px){.pj-alert-panel{padding:16px;border-radius:16px}.pj-alert-grid{grid-template-columns:1fr}.pj-alert-field.full{grid-column:1}.pj-alert-head h2{font-size:20px}}
+dialog.candidate-panel{position:fixed;inset:0;margin:auto;width:min(760px,calc(100% - 24px));max-height:90dvh;overflow:auto;padding:20px;border:1px solid #dce5ec;border-radius:16px;background:white;color:#102b46}
+.candidate-panel::backdrop{background:rgba(5,18,32,.6)}
+#pkaiEngagement .pj-alert-close{width:38px;flex:none}
+.candidate-panel .pkai-eng-grid{grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}
+.candidate-panel:not([open]){display:none}
+</style><style>
 #pkaiEngagement{background:#f7f7fc}#pkaiEngagement .pkai-card input,#pkaiEngagement .pkai-card select,#pkaiEngagement .pkai-card textarea{box-sizing:border-box;width:100%;font:inherit;padding:11px;border:1px solid #dad9ed;border-radius:10px;margin-bottom:7px;background:white;color:#25234d}#pkaiEngagement .pkai-card button{margin:7px 5px 4px 0}#pkaiEngagement .pkai-result a{color:#342F80;font-weight:700}#pkaiEngagement .pkai-result .pkai-action{display:inline-block;padding:8px 12px;border-radius:9px;background:#342F80;color:#fff;text-decoration:none;margin:5px 5px 0 0}@media(max-width:600px){#pkaiEngagement .pkai-card{padding:14px}#pkaiEngagement button{width:100%;min-height:44px}#pkaiEngagement input,#pkaiEngagement select,#pkaiEngagement textarea{font-size:16px}}
 </style><script>
 (()=>{const $=id=>document.getElementById(id), esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), store='pkaaJobsSavedAlertsV1', quickStore='pkaaJobsQuickApplicationsV1';
 const active=()=>jobs.filter(j=>!isExpired(j));const place=j=>{try{return jobInfo(j).place||j.location||''}catch(e){return j.location||''}}, title=j=>jobTitle(j)||j.title||'', type=j=>j.type||j.jobType||j.employmentType||'';
 function fill(){let options=active().map(j=>`<option value="${Number(j.id)}">${esc(title(j))} — ${esc(j.company||'')}</option>`).join('')||'<option value="">No active vacancies</option>';['pkaiContactJob','pkaiQuickJob'].forEach(id=>{if($(id))$(id).innerHTML=options})}
-function matches(a){let k=(a.keyword||'').toLowerCase(),l=(a.location||'').toLowerCase(),t=(a.type||'').toLowerCase();return active().filter(j=>(!k||`${title(j)} ${j.description||''} ${j.skills||''}`.toLowerCase().includes(k))&&(!l||place(j).toLowerCase().includes(l))&&(!t||type(j).toLowerCase().includes(t)))}
-function alerts(){try{return JSON.parse(localStorage.getItem(store)||'[]')}catch(e){return []}}function saveAlerts(x){localStorage.setItem(store,JSON.stringify(x))}
-$('pkaiSaveAlert')?.addEventListener('click',()=>{let a={keyword:$('pkaiAlertKeyword').value.trim(),location:$('pkaiAlertLocation').value.trim(),type:$('pkaiAlertType').value,id:Date.now(),created:Date.now()};if(!a.keyword&&!a.location&&!a.type){$('pkaiAlertOutput').innerHTML='<div class="pkai-result">Add at least one search criterion.</div>';return}let list=alerts();list.push(a);saveAlerts(list);$('pkaiAlertOutput').innerHTML=`<div class="pkai-result">Saved ${list.length} alert(s) on this device. Use Check matching vacancies to review results. Alerts are stored locally and do not send push notifications or emails.</div>`});
-$('pkaiCheckAlerts')?.addEventListener('click',()=>{let list=alerts();$('pkaiAlertOutput').innerHTML=`<div class="pkai-result">${list.length?list.map(a=>{let m=matches(a);return `<div class="pkai-group"><b>${esc(a.keyword||'Any keyword')} · ${esc(a.location||'Any location')} · ${esc(a.type||'Any type')}</b><p>${m.length} matching active vacancy/vacancies</p><ul>${m.slice(0,20).map(j=>`<li>${esc(title(j))} — ${esc(j.company||'')} (${esc(place(j))})</li>`).join('')||'<li>No matches currently.</li>'}</ul><button class="btn btn-outline" data-remove-alert="${a.id}">Remove alert</button></div>`}).join(''):'No saved alerts yet.'}</div>`;$('pkaiAlertOutput').querySelectorAll('[data-remove-alert]').forEach(b=>b.onclick=()=>{saveAlerts(alerts().filter(a=>a.id!==Number(b.dataset.removeAlert)));$('pkaiCheckAlerts').click()})});
+function alerts(){
+  const saved = JSON.parse(localStorage.getItem(store) || '[]');
+  return Array.isArray(saved) ? saved : [];
+}
+function writeAlerts(items){localStorage.setItem(store,JSON.stringify(items))}
+function matches(a){
+  const norm = value => String(value || '').trim().toLowerCase();
+  const words = norm(a.keyword).split(/\s+/).filter(Boolean);
+  return active().filter(j => {
+    const text = norm([title(j),j.title,j.titleKm,j.company,j.description,j.skills].join(' '));
+    const location = norm([j.location,j.district,place(j)].join(' '));
+    return words.every(word => text.includes(word)) &&
+      (!a.industry || j.industry === a.industry) &&
+      (!a.location || location.includes(norm(a.location))) &&
+      (!a.experience || j.experience === a.experience) &&
+      (!a.type || norm(type(j)) === norm(a.type));
+  });
+}
+function renderAlerts(){
+  const host = $('pjAlertList');
+  host.innerHTML = alerts().map(a => {
+    const found = a.paused ? [] : matches(a);
+    const summary = [a.industry && industryLabel(a.industry), a.location,a.experience,a.type,(a.frequency || 'instant') + ' digest'].filter(Boolean);
+    const results = found.map(j => `<li><strong>${esc(title(j))}</strong> — ${esc(j.company)} · ${esc(place(j))}</li>`).join('');
+    return `<article class="pj-alert-card"><div class="pj-alert-card-top"><div><h3>${esc(a.keyword || a.industry || a.location || 'All jobs')}</h3><div class="pj-alert-meta">${esc(summary.join(' · '))}</div></div><span class="pj-alert-pill ${a.paused?'paused':''}">${a.paused?'Paused':'Active'}</span></div>
+    ${a.paused?'':`<div class="pj-alert-match"><b>${found.length} current matches</b><ul>${results}</ul></div>`}
+    <div class="pj-alert-actions"><button type="button" class="btn btn-outline" data-toggle="${esc(String(a.id))}">${a.paused?'Resume':'Pause'}</button><button type="button" class="btn btn-outline" data-delete="${esc(String(a.id))}">Delete</button></div></article>`;
+  }).join('') || '<div class="pj-alert-empty">Save your first alert to see matching vacancies here.</div>';
+}
+$('pjAlertForm').addEventListener('submit',event=>{
+  event.preventDefault();
+  const alert = {id:Date.now(),paused:false};
+  for(const field of ['Keyword','Industry','Location','Experience','Frequency']) alert[field.toLowerCase()] = $('pjAlert'+field).value.trim();
+  writeAlerts([alert,...alerts()]);renderAlerts();
+});
+$('pjRefresh').onclick=renderAlerts;
+$('pjAlertList').addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if(!button)return;
+  const items=alerts();
+  if(button.hasAttribute('data-delete')) writeAlerts(items.filter(a=>String(a.id)!==button.dataset.delete));
+  else writeAlerts(items.map(a=>String(a.id)===button.dataset.toggle?{...a,paused:!a.paused}:a));
+  renderAlerts();
+});
+document.querySelectorAll('.candidate-shortcuts [aria-haspopup="dialog"]').forEach(link=>{
+  link.addEventListener('click',event=>{
+    event.preventDefault();
+    const panel=document.querySelector(link.hash);
+    if(panel.id==='pkaiJobAlerts'){
+      for(const [dest,src] of [['pjAlertIndustry','searchIndustry'],['pjAlertExperience','searchExperience']]){
+        const select=$(dest), previous=select.value;
+        select.replaceChildren(...Array.from($(src).options,o=>new Option(o.text,o.value)));
+        select.value=previous;
+      }
+      const locations=$('pjAlertLocation');
+      for(const location of new Set(active().map(j=>j.location).filter(Boolean))){
+        if(!Array.from(locations.options).some(o=>o.value===location))locations.add(new Option(location,location));
+      }
+      renderAlerts();
+    }else fill();
+    panel.showModal();
+  });
+});
 $('pkaiShowContact')?.addEventListener('click',()=>{let j=active().find(x=>Number(x.id)===Number($('pkaiContactJob').value));if(!j){$('pkaiContactOutput').innerHTML='<div class="pkai-result">Select a vacancy.</div>';return}let phone=j.phone||j.contactPhone||j.employerPhone||'',tg=j.telegram||j.telegramUsername||j.contactTelegram||'',contact=j.contact||j.contactInfo||'',tel=phone||(/\+?[\d\s()-]{7,}/.test(contact)?contact.match(/\+?[\d\s()-]{7,}/)?.[0]:'');let links=(tel?`<a class="pkai-action" href="tel:${esc(tel.replace(/[^\d+]/g,''))}">Call ${esc(tel)}</a>`:'')+(tg?`<a class="pkai-action" href="https://t.me/${esc(tg.replace(/^@/,''))}" target="_blank" rel="noopener">Telegram ${esc(tg)}</a>`:'');$('pkaiContactOutput').innerHTML=`<div class="pkai-result"><b>${esc(title(j))}</b><p>${esc(j.company||'Employer')}</p>${links||'<p>Phone or Telegram contact was not found in the vacancy fields. Please use the listing’s available application/contact instructions.</p>'}</div>`});
 $('pkaiQuickSubmit')?.addEventListener('click',()=>{let j=active().find(x=>Number(x.id)===Number($('pkaiQuickJob').value)),name=$('pkaiQuickName').value.trim(),contact=$('pkaiQuickContact').value.trim(),intro=$('pkaiQuickIntro').value.trim();if(!j||!name||!contact){$('pkaiQuickOutput').innerHTML='<div class="pkai-result">Choose a vacancy and provide your name and contact information.</div>';return}let draft={id:Date.now(),jobId:Number(j.id),job:title(j),company:j.company||'',name,contact,intro,date:new Date().toISOString(),status:'Draft — not submitted'};let all=[];try{all=JSON.parse(localStorage.getItem(quickStore)||'[]')}catch(e){}all.push(draft);localStorage.setItem(quickStore,JSON.stringify(all));$('pkaiQuickOutput').innerHTML=`<div class="pkai-result"><b>Application draft prepared</b><p>Position: ${esc(title(j))} — ${esc(j.company||'')}</p><p>Name: ${esc(name)}</p><p>Contact: ${esc(contact)}</p><p>${esc(intro)}</p><p class="pkai-muted">Saved on this device as a draft. This prototype does not transmit or submit your application to the employer.</p><button class="btn btn-outline" id="pkaiCopyQuick">Copy application</button></div>`;$('pkaiCopyQuick').onclick=()=>navigator.clipboard?.writeText(`Application for ${title(j)}\nName: ${name}\nContact: ${contact}\nIntroduction: ${intro}`)});
 fill();document.addEventListener('DOMContentLoaded',fill);})();
 </script>
 
+<script>
+(() => {
+  const subtitle = document.getElementById('heroSubtitle');
+  const hint = document.querySelector('.hero-note');
+  const context = document.createElement('canvas').getContext('2d');
+  function matchHintWidth() {
+    const width = subtitle.getBoundingClientRect().width;
+    if (!width) return;
+    const style = getComputedStyle(hint);
+    context.font = style.fontWeight + ' 12px ' + style.fontFamily;
+    const textWidth = context.measureText(hint.textContent.trim()).width;
+    hint.style.setProperty('--subtitle-width', width + 'px');
+    if (textWidth) hint.style.setProperty('--hint-size', Math.max(12, Math.min(17, 12 * (width - 1) / textWidth)) + 'px');
+  }
+  matchHintWidth();
+  if (window.ResizeObserver) new ResizeObserver(matchHintWidth).observe(subtitle);
+  else window.addEventListener('resize', matchHintWidth);
+  new MutationObserver(matchHintWidth).observe(hint, {childList:true, characterData:true, subtree:true});
+  if (document.fonts) document.fonts.ready.then(matchHintWidth);
+})();
+</script>
 </body>
 </html>
