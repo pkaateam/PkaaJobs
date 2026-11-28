@@ -1383,6 +1383,7 @@ footer>.container{position:relative;z-index:1}
   <p class="notice">Local review simulation. The interface locks after 15 minutes. Use sample data.</p>
   <div class="quality-tools">
     <button class="btn btn-outline" onclick="archiveExpired()">Remove expired jobs</button>
+    <button class="btn btn-outline" id="openProductRoadmap" type="button" aria-haspopup="dialog">Product roadmap</button>
     <button class="btn btn-outline" onclick="openBackup()">Backup &amp; recovery</button>
     <button class="btn btn-outline" onclick="lockLocalAdmin()">Lock admin</button>
   </div>
@@ -3844,38 +3845,374 @@ renderJobs();
 </script>
 
 <!-- PkaaJobs AI productivity tools: PkaaCV, translation, duplicate review -->
-<section class="section" tabindex="-1" id="pkaiTools" style="background:#fff">
- <div class="container">
-  <div class="section-head"><div><h2>✦ PkaaJobs Smart Tools</h2><p>Application guidance, translation workspace, and duplicate-vacancy review.</p></div></div>
-  <div class="pkai-grid">
-   <article class="pkai-card"><h3>4 · PkaaCV Application Assistant</h3><p>Compare a candidate's CV text with a selected vacancy and draft an editable application message.</p>
-    <label for="pkaiJobSelect">Choose vacancy</label><select id="pkaiJobSelect"></select>
-    <label for="pkaiCvText">Paste CV text / skills</label><textarea id="pkaiCvText" rows="5" placeholder="Paste your CV summary, skills, and experience here..."></textarea>
-    <button class="btn btn-primary" id="pkaiCompare" type="button">Compare & draft</button><div id="pkaiCompareOutput" aria-live="polite"></div>
-   </article>
-   <article class="pkai-card"><h3>5 · Three-Language Translation</h3><p>Translation workspace (English, Khmer, Chinese). This demo uses local phrase examples; full translation requires a translation/AI service.</p>
-    <label for="pkaiSourceLang">From</label><select id="pkaiSourceLang"><option value="en">English</option><option value="km">Khmer</option><option value="zh">Chinese</option></select>
-    <label for="pkaiTargetLang">To</label><select id="pkaiTargetLang"><option value="km">Khmer</option><option value="en">English</option><option value="zh">Chinese</option></select>
-    <label for="pkaiTranslationText">Original text</label><textarea id="pkaiTranslationText" rows="4" placeholder="Paste job description or vacancy text..."></textarea><button class="btn btn-primary" type="button" id="pkaiTranslate">Show translation example</button><div id="pkaiTranslationOutput" aria-live="polite"></div>
-   </article>
-   <article class="pkai-card"><h3>6 · Job Aggregation & Duplicate Detection</h3><p>Review similar active vacancies by normalized title, employer, and location. Review results before merging.</p><button class="btn btn-primary" id="pkaiDuplicates" type="button">Scan vacancies for duplicates</button><div id="pkaiDuplicateOutput" aria-live="polite"></div></article>
-  </div>
- </div>
-</section>
 <style>
 :root{--pkai-purple:#342F80}.pkai-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pkai-card{border:1px solid #deddf1;border-radius:16px;padding:18px;background:#fff;box-shadow:0 8px 24px #342f8010}.pkai-card h3{margin:0 0 8px;color:var(--pkai-purple)}.pkai-card p{font-size:13px;color:#657586}.pkai-card label{display:block;font-size:12px;font-weight:700;margin:10px 0 5px}.pkai-card select,.pkai-card textarea{width:100%;padding:10px;border:1px solid #dcdced;border-radius:9px;background:#fff;color:#242451}.pkai-card button{margin-top:12px;background:var(--pkai-purple);color:white}.pkai-result{margin-top:12px;padding:12px;border-radius:10px;background:#f3f2fc;color:#28265d;font-size:13px}.pkai-result li{margin:4px 0}.pkai-result .pkai-muted{color:#65658a}.pkai-group{border-top:1px solid #dcdced;padding-top:10px;margin-top:10px}@media(max-width:900px){.pkai-grid{grid-template-columns:1fr}} 
+</style><dialog class="candidate-panel" id="pkaiTools" aria-labelledby="smartHeading">
+<header class="pj-alert-head"><h2 id="smartHeading">Smart Tools ✨</h2><button type="button" class="pj-alert-close" aria-label="Close Smart Tools" onclick="this.closest('dialog').close()">×</button></header>
+<details id="cloudSettings"><summary>Supabase account &amp; setup</summary>
+<p>Founder setup: download the SQL and run it once in your Supabase SQL Editor. The comments explain reviewer and employer access. Use your project’s publishable key here.</p>
+<button type="button" id="cloudSetup" class="btn btn-outline">Download setup SQL</button>
+<fieldset id="cloudCredentials"><legend>Connect your account</legend>
+<label>Project URL <input type="url" id="cloudUrl" placeholder="https://your-project.supabase.co"></label>
+<label>Publishable key <input id="cloudKey" placeholder="sb_publishable_…"></label>
+<label>Email <input type="email" id="cloudEmail" autocomplete="email"></label>
+<label>Password <input type="password" id="cloudPassword" autocomplete="current-password"></label>
+<button class="btn btn-primary" id="cloudLogin">Sign in</button> <button class="btn btn-outline" id="cloudSignup">Create account</button></fieldset>
+<div id="cloudAccount" hidden><button class="btn btn-outline" id="cloudRefresh">Refresh shared vacancies</button> <button class="btn btn-outline" id="cloudHistory">View my submitted or received applications</button> <button class="btn btn-outline" id="cloudLogout">Sign out</button>
+<div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
+<p id="cloudStatus" role="status"></p>
+<div id="smartOptions" aria-label="Choose a tool">
+<button type="button" data-tool="smartFeed">Job Aggregation &amp; Duplicate Detection</button>
+<button type="button" data-tool="smartCV">PkaaCV Application Assistant</button>
+<button type="button" data-tool="smartTranslate">Three-Language Translation</button></div>
+<section id="smartFeed">
+<p>Combine vacancy lists from multiple sources in this browser. Imports are available in the application assistant.</p>
+<label for="smartFile">Import CSV or JSON</label><input type="file" accept=".csv,.json,text/csv,application/json" id="smartFile">
+<details><summary>Import format</summary><p>Required fields are title, company and location. Optional fields are source, description, requirements and skills. JSON accepts an array of vacancies. CSV example</p><pre>title,company,location,source
+Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
+<label for="cloudImportMode">Import destination</label><select id="cloudImportMode"><option value="local">This browser</option><option value="cloud">Supabase review queue (reviewer)</option></select><button class="btn btn-primary" id="smartImport">Import and check duplicates</button>
+<button class="btn btn-outline" id="smartScan">Scan current list</button>
+<p role="status" id="smartNotice"></p><div id="smartReview"></div>
+</section>
+<section id="smartCV" hidden><label for="smartJob">Choose a vacancy</label><select id="smartJob"></select>
+<button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button><details><summary>Private résumé PDF</summary><p>Stored for your own use. Applications send the CV text and message below.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
+<button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p>
+<div id="smartDraftBox" hidden><label for="smartDraft">Edit your application message</label><textarea id="smartDraft" rows="7"></textarea><button class="btn btn-outline" id="smartDownload">Download draft (.txt)</button> <button id="cloudSave" class="btn btn-outline">Save private draft</button> <button id="cloudSubmit" class="btn btn-primary">Submit application</button></div></section>
+<section id="smartTranslate" hidden><div class="pj-alert-grid"><div><label for="smartFrom">From</label><select id="smartFrom"><option value="en">English</option><option value="km">Khmer</option><option value="zh-CN">Chinese</option></select></div><div><label for="smartTo">To</label><select id="smartTo"><option value="km">Khmer</option><option value="en">English</option><option value="zh-CN">Chinese</option></select></div></div>
+<label for="smartText">Text to translate</label><textarea id="smartText" rows="5"></textarea>
+<button class="btn btn-primary" id="smartLocal">Translate on this device</button>
+<a class="btn btn-outline" id="smartOnline" target="_blank" rel="noopener noreferrer" hidden>Translate in Google Translate ↗</a>
+<p class="pj-alert-sub">Opening Google Translate sends the entered text to Google.</p><p role="status" id="smartTranslation"></p></section>
+</dialog>
+<style>
+#cloudSettings fieldset{border:1px solid #ddd9ea;border-radius:10px;margin-top:10px;padding:10px}#cloudSettings label{display:block;margin:8px 0}#cloudSettings input,#cloudPending{box-sizing:border-box;width:100%;padding:8px}#cloudRecords{white-space:pre-wrap;overflow-wrap:anywhere}#cloudRecords article{padding:12px 0;border-bottom:1px solid #dedbee}#cloudRecords select{padding:6px;margin:0 6px}#cloudRecords{max-height:18rem;overflow:auto}#cloudStatus{color:var(--blue);font-size:14px}#smartOptions{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px}
+#smartOptions button{flex:1 1 150px;min-height:44px;padding:8px;border:1px solid #dedbee;border-radius:9px;background:#f6f5fc;color:var(--blue);font-weight:650}
+#smartOptions button[aria-pressed=true]{background:var(--blue);color:white}
+#pkaiTools [hidden]{display:none!important}
+#pkaiTools section label{display:block;font-weight:650;margin:12px 0 4px}
+#pkaiTools section :is(textarea,select){box-sizing:border-box;width:100%;padding:10px;border:1px solid #cfcbe2;border-radius:8px;font:inherit}
+#pkaiTools .btn,#pkaiTools details{margin-top:9px}
+#pkaiTools pre,#smartTranslation{white-space:pre-wrap;overflow-wrap:anywhere}
+#smartReview li{padding:4px 0}#smartReview details{border-top:1px solid #dedbee;padding:8px}
 </style>
+<script type="text/plain" id="pkaaSetupSql">-- Run in the Supabase SQL Editor as project owner.
+-- After registering your founder account, grant reviewer access by running:
+-- update auth.users set raw_app_meta_data = coalesce(raw_app_meta_data,'{}') || '{"pkaa_reviewer":true}'::jsonb where id = 'YOUR-FOUNDER-USER-UUID';
+-- Sign in again after granting access. Assign an employer's authenticated UUID
+-- to pk_jobs.employer_id in Table Editor before accepting applications for it.
+begin;
+create table if not exists public.pk_jobs(
+ id uuid primary key default gen_random_uuid(), fingerprint text unique not null,
+ title text not null, company text not null, location text not null,
+ description text not null default '', requirements text not null default '', skills text not null default '',
+ approved boolean not null default false, employer_id uuid references auth.users(id)
+);
+create table if not exists public.pk_sources(
+ job_id uuid not null references public.pk_jobs(id), source text not null, decision text not null,
+ primary key(job_id,source)
+);
+create table if not exists public.pk_drafts(
+ owner_id uuid not null default auth.uid() references auth.users(id),job_id uuid not null references public.pk_jobs(id),
+ cv text not null, message text not null, primary key(owner_id,job_id)
+);
+create table if not exists public.pk_applications(
+ owner_id uuid not null default auth.uid() references auth.users(id),job_id uuid not null references public.pk_jobs(id),
+ cv text not null,message text not null,submitted_at timestamptz not null default now(),primary key(owner_id,job_id)
+);
+alter table public.pk_applications add column if not exists status text not null default 'submitted'
+  check (status in ('submitted','shortlisted','interview','hired','rejected'));
+create or replace function public.pk_reviewer() returns boolean language sql stable security invoker set search_path='' as $$
+ select coalesce(auth.jwt()->'app_metadata'->>'pkaa_reviewer'='true',false)
+$$;
+alter table public.pk_jobs enable row level security;
+alter table public.pk_sources enable row level security;
+alter table public.pk_drafts enable row level security;
+alter table public.pk_applications enable row level security;
+revoke all on public.pk_jobs,public.pk_sources,public.pk_drafts,public.pk_applications from public,anon,authenticated;
+grant select on public.pk_jobs to anon,authenticated;
+grant insert,update on public.pk_jobs to authenticated;
+grant select,insert on public.pk_sources to authenticated;
+grant select,insert,update on public.pk_drafts to authenticated;
+grant select on public.pk_applications to authenticated;
+grant insert(owner_id,job_id,cv,message),update(status) on public.pk_applications to authenticated;
+drop policy if exists pk_read on public.pk_jobs;
+create policy pk_read on public.pk_jobs for select using(approved or public.pk_reviewer() or employer_id=auth.uid());
+drop policy if exists pk_manage on public.pk_jobs;
+create policy pk_manage on public.pk_jobs for all to authenticated using(public.pk_reviewer()) with check(public.pk_reviewer());
+drop policy if exists pk_source on public.pk_sources;
+create policy pk_source on public.pk_sources for all to authenticated using(public.pk_reviewer()) with check(public.pk_reviewer());
+drop policy if exists pk_private on public.pk_drafts;
+create policy pk_private on public.pk_drafts for all to authenticated using(owner_id=auth.uid()) with check(owner_id=auth.uid());
+drop policy if exists pk_send on public.pk_applications;
+create policy pk_send on public.pk_applications for insert to authenticated with check(owner_id=auth.uid() and exists(select 1 from public.pk_jobs j where j.id=job_id and j.approved and j.employer_id is not null));
+drop policy if exists pk_receipt on public.pk_applications;
+create policy pk_receipt on public.pk_applications for select to authenticated using(owner_id=auth.uid() or exists(select 1 from public.pk_jobs j where j.id=job_id and j.employer_id=auth.uid()));
+drop policy if exists pk_employer_stage on public.pk_applications;
+create policy pk_employer_stage on public.pk_applications for update to authenticated
+using(exists(select 1 from public.pk_jobs j where j.id=pk_applications.job_id and j.employer_id=auth.uid()))
+with check(exists(select 1 from public.pk_jobs j where j.id=pk_applications.job_id and j.employer_id=auth.uid()));
+create or replace function public.pk_import(batch jsonb) returns jsonb language plpgsql security invoker set search_path='' as $$
+declare r jsonb; k text; jid uuid; added int:=0; matched int:=0; action text;
+begin
+ if not public.pk_reviewer() then raise exception 'Reviewer account required'; end if;
+ for r in select value from jsonb_array_elements(batch) loop
+  if coalesce(trim(r->>'title'),'')='' or coalesce(trim(r->>'company'),'')='' or coalesce(trim(r->>'location'),'')='' then raise exception 'Missing vacancy fields'; end if;
+  select jsonb_agg(trim(regexp_replace(lower(normalize(v,NFKC)),'[[:punct:][:space:]]+',' ','g')) order by i)::text into k from unnest(array[r->>'title',r->>'company',r->>'location']) with ordinality as f(v,i);
+  insert into public.pk_jobs(fingerprint,title,company,location,description,requirements,skills) values(k,r->>'title',r->>'company',r->>'location',coalesce(r->>'description',''),coalesce(r->>'requirements',''),coalesce(r->>'skills','')) on conflict(fingerprint) do nothing returning id into jid;
+  if jid is null then select id into strict jid from public.pk_jobs where fingerprint=k; matched:=matched+1;action:='matched existing';
+  else added:=added+1;action:='new vacancy';end if;
+  insert into public.pk_sources values(jid,coalesce(nullif(trim(r->>'source'),''),'Unspecified'),action) on conflict do nothing;
+ end loop;
+ return jsonb_build_object('added',added,'matched',matched);
+end $$;
+revoke all on function public.pk_import(jsonb) from public,anon;
+grant execute on function public.pk_import(jsonb) to authenticated;
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+values('pkaa-private-cvs','pkaa-private-cvs',false,5242880,array['application/pdf']) on conflict(id) do nothing;
+drop policy if exists pk_cv_owner on storage.objects;
+create policy pk_cv_owner on storage.objects for all to authenticated
+using(bucket_id='pkaa-private-cvs' and name=auth.uid()::text||'/resume.pdf')
+with check(bucket_id='pkaa-private-cvs' and name=auth.uid()::text||'/resume.pdf');
+commit;
+</script>
 <script>
 (()=>{
- const $p=id=>document.getElementById(id); const safe=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- function refreshSelect(){const sel=$p('pkaiJobSelect');if(!sel||!Array.isArray(window.jobs)&&typeof jobs==='undefined')return;const list=jobs.filter(j=>!isExpired(j));sel.innerHTML=list.map(j=>`<option value="${Number(j.id)}">${safe(jobTitle(j))} — ${safe(j.company||'')}</option>`).join('')||'<option>No active vacancies</option>';}
- document.addEventListener('DOMContentLoaded',refreshSelect); try{refreshSelect()}catch(e){}
- $p('pkaiCompare')?.addEventListener('click',()=>{try{const cv=$p('pkaiCvText').value.trim(),id=Number($p('pkaiJobSelect').value),j=jobs.find(x=>Number(x.id)===id);if(!j){$p('pkaiCompareOutput').innerHTML='<div class="pkai-result">No vacancy selected.</div>';return}const d=jobInfo(j),description=[j.title,j.description,j.requirements,j.skills,j.experience,j.industry].filter(Boolean).join(' '),terms=[...new Set((cv+' '+description).toLowerCase().match(/[a-zក-៿一-鿿]{3,}/g)||[])],hits=terms.filter(t=>cv.toLowerCase().includes(t)&&description.toLowerCase().includes(t)).slice(0,15),gaps=(description.toLowerCase().match(/[a-z]{3,}/g)||[]).filter(t=>!cv.toLowerCase().includes(t)).slice(0,8);$p('pkaiCompareOutput').innerHTML=`<div class="pkai-result"><b>Comparison (keyword-based)</b><p>Potential matching terms: ${hits.length?hits.map(safe).join(', '):'No shared keywords detected.'}</p><p class="pkai-muted">This is a basic keyword comparison, not an AI evaluation. Review the vacancy requirements and CV manually.</p><hr><b>Draft application message</b><textarea rows="5" style="width:100%;margin-top:8px">Dear ${safe(j.company||'Hiring Team')},\n\nI am interested in applying for the ${safe(jobTitle(j))} position. My experience and skills include ${safe(hits.join(', ')||'relevant skills and experience')}. I would welcome the opportunity to discuss how I can contribute to your team.\n\nThank you for your consideration.</textarea><button class="btn btn-outline" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.previousElementSibling.value)">Copy draft</button></div>`}catch(e){$p('pkaiCompareOutput').textContent='Could not compare; please check vacancy data.'}});
- $p('pkaiTranslate')?.addEventListener('click',()=>{const text=$p('pkaiTranslationText').value.trim(),from=$p('pkaiSourceLang').value,to=$p('pkaiTargetLang').value;if(!text){$p('pkaiTranslationOutput').innerHTML='<div class="pkai-result">Enter text first.</div>';return}const examples={'en|km':{'Job':'ការងារ','Apply now':'ដាក់ពាក្យឥឡូវនេះ','Full-time':'ពេញម៉ោង','Part-time':'ក្រៅម៉ោង','Salary':'ប្រាក់ខែ','Location':'ទីតាំង'},'en|zh':{'Job':'工作','Apply now':'立即申请','Full-time':'全职','Part-time':'兼职','Salary':'薪资','Location':'地点'},'km|en':{'ការងារ':'Job','ដាក់ពាក្យឥឡូវនេះ':'Apply now','ពេញម៉ោង':'Full-time','ក្រៅម៉ោង':'Part-time','ប្រាក់ខែ':'Salary','ទីតាំង':'Location'},'zh|en':{'工作':'Job','立即申请':'Apply now','全职':'Full-time','兼职':'Part-time','薪资':'Salary','地点':'Location'},'km|zh':{'ការងារ':'工作','ដាក់ពាក្យឥឡូវនេះ':'立即申请','ពេញម៉ោង':'全职','ក្រៅម៉ោង':'兼职','ប្រាក់ខែ':'薪资','ទីតាំង':'地点'},'zh|km':{'工作':'ការងារ','立即申请':'ដាក់ពាក្យឥឡូវនេះ','全职':'ពេញម៉ោង','兼职':'ក្រៅម៉ោង','薪资':'ប្រាក់ខែ','地点':'ទីតាំង'}};let out=text;const dict=examples[from+'|'+to]||{};for(const [a,b] of Object.entries(dict))out=out.replaceAll(a,b);$p('pkaiTranslationOutput').innerHTML=`<div class="pkai-result"><b>Original</b><p>${safe(text)}</p><hr><b>Translation preview</b><p>${safe(out)}</p><small class="pkai-muted">Phrase substitutions only — not a complete translation. Connect a translation service for accurate full-text results.</small></div>`});
- $p('pkaiDuplicates')?.addEventListener('click',()=>{const active=jobs.filter(j=>!isExpired(j)),norm=s=>String(s||'').toLowerCase().normalize('NFKC').replace(/[^a-z0-9ក-៿一-鿿]+/g,' ').trim(),groups=new Map();for(const j of active){const k=[norm(jobTitle(j)),norm(j.company),norm(jobInfo(j).place)].join('|');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(j)}const dup=[...groups.values()].filter(g=>g.length>1);$p('pkaiDuplicateOutput').innerHTML=`<div class="pkai-result"><b>${dup.length} duplicate group(s) found</b>${dup.length?dup.map(g=>`<div class="pkai-group"><b>${safe(jobTitle(g[0]))}</b><ul>${g.map(j=>`<li>${safe(j.company)} · ${safe(jobInfo(j).place)} · ID ${Number(j.id)}</li>`).join('')}</ul><span class="pkai-muted">Review manually — no vacancies were merged or deleted.</span></div>`).join(''):'<p>No exact duplicate groups found based on title, employer, and location.</p>'}</div>`});
+ const el=id=>document.getElementById(id);
+ const storageKey='pkaaJobsImportedVacanciesV1';
+ let catalog=[];
+ let account=null, project='', clientKey='', sharedJobs=[];
+ const status=message=>{el('cloudStatus').textContent=message;};
+ function configure(){
+   const url=new URL(el('cloudUrl').value.trim());
+   if(url.protocol!=='https:'||!/^[-a-z0-9]+\.supabase\.co$/.test(url.host))throw Error('Enter your HTTPS Supabase project URL.');
+   const key=el('cloudKey').value.trim();
+   if(!/^sb_publishable_[\w-]+$/.test(key))throw Error('Use the Supabase publishable key starting with sb_publishable_.');
+   project=url.origin;clientKey=key;
+ }
+ async function api(path,method='GET',data,prefer){
+   const headers={apikey:clientKey};
+   if(account)headers.Authorization='Bearer '+account.access_token;
+   if(data!==undefined)headers['Content-Type']=data instanceof Blob?'application/pdf':'application/json';
+   if(prefer)headers.Prefer=prefer;
+   const res=await fetch(project+path,{method,headers,body:data===undefined?undefined:data instanceof Blob?data:JSON.stringify(data)});
+   if(!res.ok){let msg={};try{msg=await res.json();}catch{}
+     throw Error(res.status===401?'Session expired or credentials rejected. Sign in again.':msg.message||msg.error_description||msg.msg||'Request failed ('+res.status+').');}
+   if(res.headers.get('content-type')?.includes('application/pdf'))return res.blob();
+   const text=await res.text();return text?JSON.parse(text):null;
+ }
+ function downloadFile(blob,name){
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ function handle(id,fn){
+   el(id).onclick=async()=>{
+     const button=el(id);button.disabled=true;
+     try{await fn();}catch(e){status(e.message);}finally{button.disabled=false;}
+   };
+ }
+ function requireUser(){if(!account)throw Error('Sign in to Supabase first.');}
+ async function refreshShared(){
+   const rows=[];let batch;
+   do{batch=await api('/rest/v1/pk_jobs?select=*&order=id&limit=250&offset='+rows.length);rows.push(...batch);}while(batch.length===250);
+   sharedJobs=rows;loadCatalog();scan();
+   const pending=rows.filter(j=>!j.approved);
+   el('cloudPending').replaceChildren(...pending.map(j=>new Option(j.title+' — '+j.company,j.id)));
+ }
+ function selectedCloudJob(){
+   requireUser();const j=catalog[el('smartJob').value];
+   if(!j?.cloudId)throw Error('Select an approved shared vacancy marked [Shared].');return j;
+ }
+ function credentials(){configure();const email=el('cloudEmail').value.trim(),password=el('cloudPassword').value;if(!email||!password)throw Error('Enter your email and password.');return {email,password};}
+ handle('cloudSignup',async()=>{await apiAfterSignup();status('Registration requested. Check your email if confirmation is enabled, then sign in.');});
+ async function apiAfterSignup(){const body=credentials();await api('/auth/v1/signup','POST',body);}
+ handle('cloudLogin',async()=>{
+   const body=credentials();account=await api('/auth/v1/token?grant_type=password','POST',body);
+   el('cloudPassword').value='';el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;
+   el('cloudAdmin').hidden=account.user.app_metadata?.pkaa_reviewer!==true;
+   try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{}
+   status('Signed in as '+account.user.email);await refreshShared();
+ });
+ handle('cloudLogout',async()=>{
+   try{await api('/auth/v1/logout','POST');}finally{account=null;sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
+   el('cloudPdf').value='';el('cloudRecords').replaceChildren();el('cloudPending').replaceChildren();el('cloudAdmin').hidden=el('cloudAccount').hidden=true;el('cloudCredentials').hidden=false;loadCatalog();scan();status('Signed out.');}
+ });
+ handle('cloudRefresh',async()=>{requireUser();await refreshShared();status('Shared vacancies refreshed.');});
+ handle('cloudApprove',async()=>{
+   requireUser();const id=el('cloudPending').value;if(!id)throw Error('Select a pending vacancy.');
+   await api('/rest/v1/pk_jobs?id=eq.'+id,'PATCH',{approved:true});await refreshShared();status('Vacancy approved.');
+ });
+ handle('cloudSources',async()=>{
+   const rows=await api('/rest/v1/pk_sources?select=source,decision,pk_jobs(title,company)&order=source');
+   el('cloudRecords').textContent=rows.map(r=>[r.pk_jobs?.title,r.pk_jobs?.company,r.source,r.decision].join(' · ')).join('\n')||'No sources recorded.';
+ });
+ function payload(j){const cv=el('smartResume').value.trim(),message=el('smartDraft').value.trim();if(!cv||!message)throw Error('Enter CV text and prepare a message first.');return {job_id:j.cloudId,owner_id:account.user.id,cv,message};}
+ handle('cloudSave',async()=>{const j=selectedCloudJob();await api('/rest/v1/pk_drafts?on_conflict=owner_id,job_id','POST',payload(j),'resolution=merge-duplicates');status('Private draft saved.');});
+ handle('cloudLoad',async()=>{const j=selectedCloudJob(),rows=await api('/rest/v1/pk_drafts?job_id=eq.'+j.cloudId+'&select=cv,message');
+   if(!rows.length)throw Error('No saved draft for this vacancy.');el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;status('Private draft restored.');});
+ handle('cloudSubmit',async()=>{const j=selectedCloudJob();if(!j.employer_id)throw Error('Employer access has not been assigned to this vacancy yet.');
+   const data=payload(j);if(!confirm('Send this CV text and application message to '+j.company+'?'))return;
+   await api('/rest/v1/pk_applications','POST',data);status('Application submitted to '+j.company+'.');});
+ const hiringStages=['submitted','shortlisted','interview','hired','rejected'];
+ function displayApplication(row,userId){
+   const card=document.createElement('article');
+   const heading=document.createElement('strong');
+   heading.textContent=[row.pk_jobs?.title || 'Vacancy',row.pk_jobs?.company].filter(Boolean).join(' · ');
+   const summary=document.createElement('p');
+   function showStatus(){summary.textContent='Status: '+row.status+' · Applied '+new Date(row.submitted_at).toLocaleDateString();}
+   showStatus();
+   const detail=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('p');
+   label.textContent='View application';content.textContent=[row.message,row.cv].join('\n\n');
+   detail.append(label,content);card.append(heading,summary,detail);
+   if(row.pk_jobs?.employer_id!==userId)return card;
+   const stage=document.createElement('select'),save=document.createElement('button');
+   stage.setAttribute('aria-label','Hiring stage for '+heading.textContent);
+   for(const value of hiringStages)stage.add(new Option(value,value));
+   stage.value=row.status;save.type='button';save.className='btn btn-outline';save.textContent='Save stage';
+   save.onclick=async()=>{
+     save.disabled=stage.disabled=true;
+     try{
+       const where=new URLSearchParams({job_id:'eq.'+row.job_id,owner_id:'eq.'+row.owner_id,status:'eq.'+row.status,select:'status'});
+       const changed=await api('/rest/v1/pk_applications?'+where,'PATCH',{status:stage.value},'return=representation');
+       if(!changed.length)throw Error('The application changed or access expired. Refresh the tracker.');
+       row.status=changed[0].status;showStatus();status('Hiring stage saved.');
+     }catch(error){stage.value=row.status;status(error.message);}
+     finally{save.disabled=stage.disabled=false;}
+   };
+   card.append(stage,save);return card;
+ }
+ handle('cloudHistory',async()=>{
+   requireUser();const current=account;
+   const rows=await api('/rest/v1/pk_applications?select=cv,message,submitted_at,status,owner_id,job_id,pk_jobs(title,company,employer_id)&order=submitted_at.desc');
+   if(current!==account)return;
+   el('cloudRecords').replaceChildren(...rows.map(row=>displayApplication(row,current.user.id)));
+   if(!rows.length)el('cloudRecords').textContent='No applications yet.';
+ });
+ function pdfPath(){requireUser();return '/storage/v1/object/pkaa-private-cvs/'+account.user.id+'/resume.pdf';}
+ handle('cloudUpload',async()=>{
+   const path=pdfPath(),f=el('cloudPdf').files[0];if(!f||f.size>5242880||!f.name.toLowerCase().endsWith('.pdf'))throw Error('Select a PDF up to 5 MB.');
+   const res=await fetch(project+path,{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+account.access_token,'Content-Type':'application/pdf','x-upsert':'true'},body:f});
+   if(!res.ok)throw Error('CV upload failed ('+res.status+'). Check your session and bucket setup.');status('Private résumé PDF saved.');
+ });
+ handle('cloudGetPdf',async()=>{const blob=await api(pdfPath());downloadFile(blob,'PkaaCV-resume.pdf');status('Private PDF downloaded.');});
+ el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Supabase-Setup.sql');
+ try{const config=JSON.parse(localStorage.getItem('pkaaCloudConfig')||'{}');el('cloudUrl').value=config.project||'';el('cloudKey').value=config.clientKey||'';}catch{}
+
+ function imported(){
+   const rows=JSON.parse(localStorage.getItem(storageKey)||'[]');
+   if(!Array.isArray(rows))throw Error('Invalid saved vacancy list.');
+   return rows;
+ }
+ function loadCatalog(){
+   catalog=jobs.filter(j=>!isExpired(j)).map(j=>({...j,source:'PkaaJobs'})).concat(imported());
+   const approved=sharedJobs.filter(j=>j.approved).map(j=>({...j,cloudId:j.id,source:'Supabase'}));
+   const keys=new Set(approved.map(vacancyKey));
+   catalog=approved.concat(catalog.filter(j=>!keys.has(vacancyKey(j))));
+   el('smartJob').replaceChildren(...catalog.map((j,i)=>new Option((j.cloudId?'[Shared] ':'')+j.title+' — '+j.company+' · '+j.location,String(i))));
+   el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
+ }
+ function vacancyKey(job){
+   return JSON.stringify(['title','company','location'].map(k=>String(job[k]).normalize('NFKC').toLowerCase().replace(/[\p{P}\s]+/gu,' ').trim()));
+ }
+ function parseCsv(text){
+   const rows=[];let row=[],field='',quoted=false;
+   for(let i=0;i<text.length;i++){
+     const c=text[i];
+     if(c==='"' && quoted && text[i+1]==='"'){field+='"';i++;}
+     else if(c==='"')quoted=!quoted;
+     else if(!quoted && c===','){row.push(field);field='';}
+     else if(!quoted && (c==='\r'||c==='\n')){if(c==='\r'&&text[i+1]==='\n')i++;row.push(field);rows.push(row);row=[];field='';}
+     else field+=c;
+   }
+   if(quoted)throw Error('CSV has an unclosed quoted field.');
+   row.push(field);rows.push(row);
+   const headers=rows.shift().map(h=>h.trim().toLowerCase());
+   return rows.filter(r=>r.some(c=>c.trim())).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]||''])));
+ }
+ function review(label,items){
+   const box=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ul');
+   summary.textContent=label+' ('+items.length+')';box.append(summary,list);
+   for(const j of items){const li=document.createElement('li');li.textContent=[j.title,j.company,j.location,j.source].filter(Boolean).join(' · ');list.append(li);}
+   return box;
+ }
+ function scan(skipped=[]){
+   const seen=new Set(),duplicates=[];
+   for(const j of catalog){const k=vacancyKey(j);if(seen.has(k))duplicates.push(j);seen.add(k);}
+   el('smartReview').replaceChildren(review('Combined vacancies',catalog),review('Existing duplicate entries',duplicates));
+   if(skipped.length)el('smartReview').append(review('Skipped duplicate imports',skipped));
+ }
+ el('smartImport').onclick=async()=>{
+   const button=el('smartImport'),file=el('smartFile').files[0];if(!file){el('smartNotice').textContent='Choose a CSV or JSON file first.';return}
+   button.disabled=true;
+   try{
+     const text=(await file.text()).replace(/^\uFEFF/,'');
+     const rows=/\.json$/i.test(file.name)?JSON.parse(text):parseCsv(text);
+     if(!Array.isArray(rows)||!rows.length)throw Error('Provide a non-empty vacancy list.');
+     loadCatalog();const seen=new Set(catalog.map(vacancyKey)),added=[],skipped=[];
+     for(const [i,r] of rows.entries()){
+       if(!r||['title','company','location'].some(k=>typeof r[k]!=='string'||!r[k].trim()))throw Error('Entry '+(i+1)+' needs a title, company and location. Import cancelled.');
+       const j={};for(const k of ['title','company','location','source','description','requirements','skills'])j[k]=String(r[k]??'').trim();
+       j.source||=file.name;const key=vacancyKey(j);
+       if(seen.has(key))skipped.push(j);else{seen.add(key);added.push(j);}
+     }
+     if(el('cloudImportMode').value==='cloud'){
+       requireUser();
+       const result=await api('/rest/v1/rpc/pk_import','POST',{batch:[...added,...skipped]});
+       await refreshShared();el('smartNotice').textContent=result.added+' new vacancies queued · '+result.matched+' matched existing vacancies. Sources recorded.';return;
+     }
+     localStorage.setItem(storageKey,JSON.stringify(imported().concat(added)));
+     loadCatalog();scan(skipped);el('smartNotice').textContent=added.length+' added · '+skipped.length+' duplicates skipped.';
+   }catch(e){el('smartNotice').textContent=e.message;}finally{button.disabled=false;}
+ };
+ el('smartScan').onclick=()=>{try{loadCatalog();scan();el('smartNotice').textContent='Scan complete.';}catch(e){el('smartNotice').textContent=e.message;}};
+ const stop=new Set('and the for with from our your you this that are will have work job role years experience required'.split(' '));
+ function terms(text){
+   const normal=text.normalize('NFKC').toLowerCase();
+   const words=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter('km',{granularity:'word'}).segment(normal)).filter(t=>t.isWordLike).map(t=>t.segment):normal.match(/[\p{L}\p{M}\p{N}]+/gu)||[];
+   return [...new Set(words.filter(w=>w.length>1&&!stop.has(w)))];
+ }
+ function clearDraft(){el('smartDraftBox').hidden=true;el('smartMatch').textContent='';}
+ el('smartResume').oninput=clearDraft;el('smartJob').onchange=clearDraft;
+ el('smartCompare').onclick=()=>{
+   const cv=el('smartResume').value.trim(),j=catalog[el('smartJob').value];clearDraft();
+   if(!cv||!j){el('smartMatch').textContent='Choose a vacancy and enter your CV text.';return;}
+   const skills=new Set(terms(cv)),target=terms([j.title,j.requirements,j.skills,j.description].filter(Boolean).join(' '));
+   const matched=target.filter(w=>skills.has(w)),missing=target.filter(w=>!skills.has(w));
+   el('smartMatch').textContent='Shared terms: '+(matched.slice(0,12).join(', ')||'None found')+'. Vacancy terms to review: '+(missing.slice(0,10).join(', ')||'None')+'.';
+   el('smartDraft').value='Dear '+j.company+' hiring team,\n\nI am applying for the '+j.title+' position in '+j.location+'.\n\n'+cv+'\n\nI would welcome the opportunity to discuss my application.\n\nKind regards,\n[Your name]';
+   el('smartDraftBox').hidden=false;
+ };
+ el('smartDownload').onclick=()=>{
+   const url=URL.createObjectURL(new Blob([el('smartDraft').value],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');
+   a.href=url;a.download='PkaaCV-application.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ let revision=0;
+ function updateTranslation(){
+   revision++;const text=el('smartText').value.trim(),from=el('smartFrom').value,to=el('smartTo').value;
+   const url=new URL('https://translate.google.com/');url.search=new URLSearchParams({sl:from,tl:to,text,op:'translate'});
+   el('smartOnline').href=url;el('smartOnline').hidden=!text||from===to;el('smartTranslation').textContent='';
+ }
+ for(const id of ['smartFrom','smartTo','smartText'])el(id).addEventListener('input',updateTranslation);
+ el('smartLocal').onclick=async()=>{
+   const text=el('smartText').value.trim(),from=el('smartFrom').value,to=el('smartTo').value;
+   const out=el('smartTranslation'),token=++revision;
+   if(!text){out.textContent='Enter text first.';return;}
+   if(from===to){out.textContent=text;return;}
+   const options={sourceLanguage:from,targetLanguage:to};let translator;
+   try{
+     if(!globalThis.Translator||await Translator.availability(options)==='unavailable')throw Error();
+     if(token!==revision)return;out.textContent='Preparing translation…';translator=await Translator.create(options);
+     const result=await translator.translate(text);if(token===revision)out.textContent=result;
+   }catch{if(token===revision)out.textContent='On-device translation is unavailable for this pair. Open Google Translate above to translate the text.';}
+   finally{translator?.destroy();}
+ };
+ const buttons=[...el('smartOptions').querySelectorAll('button')];
+ function choose(id){for(const b of buttons){const selected=b.dataset.tool===id;b.setAttribute('aria-pressed',String(selected));el(b.dataset.tool).hidden=!selected;}}
+ buttons.forEach(b=>b.onclick=()=>choose(b.dataset.tool));
+ document.querySelector('a[href="#pkaiTools"]').onclick=e=>{
+   e.preventDefault();choose('smartFeed');el('pkaiTools').showModal();
+   try{loadCatalog();scan();}catch(err){el('smartNotice').textContent=err.message;}
+ };
 })();
 </script>
-
 <!-- PkaaJobs candidate engagement: features 7-9 -->
 <dialog class="candidate-panel" id="pkaiJobAlerts" aria-labelledby="pjAlertsTitle"><div class="pj-alert-head">
       <div>
@@ -4058,6 +4395,71 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
   else window.addEventListener('resize', matchHintWidth);
   new MutationObserver(matchHintWidth).observe(hint, {childList:true, characterData:true, subtree:true});
   if (document.fonts) document.fonts.ready.then(matchHintWidth);
+})();
+</script>
+<dialog class="candidate-panel" id="productRoadmap" aria-labelledby="roadmapTitle">
+<header class="pj-alert-head"><div><h2 id="roadmapTitle">PkaaJobs product roadmap</h2><p class="pj-alert-sub">Track delivery across ten stages. Check a feature after testing it.</p></div><button type="button" aria-label="Close roadmap" class="pj-alert-close" onclick="this.closest('dialog').close()">×</button></header>
+<div class="roadmap-layout"><nav aria-label="Roadmap stages" id="roadmapStages"></nav>
+<section id="roadmapDetail" aria-labelledby="roadmapStageTitle"><h3 id="roadmapStageTitle"></h3><p id="roadmapGoal"></p><div class="roadmap-progress"><span id="roadmapCount" aria-live="polite"></span><progress id="roadmapProgress" aria-label="Stage completion"></progress></div><div id="roadmapTasks"></div><p id="roadmapStorage" class="pj-alert-sub">Checklist saved in this browser.</p></section></div></dialog>
+<style>
+#productRoadmap{width:min(900px,calc(100% - 24px));color:#29264e}
+.roadmap-layout{display:grid;grid-template-columns:minmax(170px,1fr) 2fr;gap:18px;align-items:start}
+#roadmapStages{display:grid;gap:3px;background:#f6f5fc;border-radius:12px;padding:6px}
+#roadmapStages button{border:0;min-height:36px;border-radius:8px;padding:7px 10px;background:transparent;color:#423c65;text-align:left;font:inherit;font-size:14px;cursor:pointer}
+#roadmapStages button[aria-current="step"]{background:var(--blue);color:white;font-weight:700}
+#roadmapDetail{padding:14px;border:1px solid #dedbee;border-radius:12px}
+#roadmapDetail h3{margin:0;color:var(--blue)}
+#roadmapGoal{line-height:1.5;margin:6px 0 16px}
+.roadmap-progress{display:grid;gap:5px;font-size:13px;color:#514a70}
+#roadmapProgress{width:100%;accent-color:var(--blue)}
+#roadmapTasks label{display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid #eeeaf6;font-size:14px;cursor:pointer}
+#roadmapTasks input{width:18px;height:18px;flex:none;accent-color:var(--blue)}
+@media(max-width:620px){.roadmap-layout{grid-template-columns:1fr;gap:10px}#roadmapStages{display:flex;overflow:auto}#roadmapStages button{flex:none}}
+</style>
+<script>
+(()=>{
+ const stages=[["MVP launch", "Complete one hiring journey, from posting a vacancy to reviewing an application.", ["Candidate and employer sign-in", "Basic employer dashboard and vacancy submission", "Employer verification and vacancy approval", "Approved listings with search and filters", "Mobile application form", "Private application review for authorized employer staff"]], ["User experience", "Help candidates find relevant openings and return to them.", ["Advanced search filters", "Saved jobs across devices", "Personalized job alerts", "Mobile navigation and application improvements"]], ["Employer tools", "Give employers a workspace to manage their hiring.", ["Branded company profiles", "Applicant tracking and hiring stages", "Featured vacancies", "Employer hiring analytics"]], ["Smart matching", "Help candidates discover suitable roles across languages.", ["Personalized job recommendations", "Skills-based matching", "Khmer, English and Chinese search improvements"]], ["Trust & quality", "Make it easier to assess employers and listings.", ["Verified company badges", "Company reviews and moderation", "Skill assessments", "Fraud detection and review"]], ["Career platform", "Support career decisions beyond the next application.", ["Learning paths", "Salary insights", "Career guidance", "Professional community"]], ["Automation & AI", "Help candidates and hiring teams complete repetitive tasks.", ["PkaaCV résumé builder integration", "Candidate-approved auto-apply", "Chatbot assistant", "Screening support with employer review"]], ["Ecosystem", "Extend PkaaJobs to more ways of working and hiring.", ["Freelance and gig listings", "Remote work hub", "Employer subscriptions", "Partner API"]], ["Regional leadership", "Support hiring across multiple countries.", ["Multi-country vacancy and location support", "Country-specific localization", "Regional hiring analytics"]], ["Future of work", "Explore longer-term tools for career planning.", ["Candidate-controlled AI career agent", "Predictive job-market insights", "Immersive professional profiles"]]];
+ const byId=id=>document.getElementById(id);
+ const panel=byId('productRoadmap'),nav=byId('roadmapStages'),tasks=byId('roadmapTasks');
+ const key='pkaaJobsRoadmapChecklistV1';
+ let selected=0,done=new Set();
+ function count(){
+   const items=stages[selected][2];
+   const completed=items.filter(item=>done.has(item)).length;
+   byId('roadmapProgress').max=items.length;
+   byId('roadmapProgress').value=completed;
+   byId('roadmapCount').textContent=completed+' of '+items.length+' checked';
+ }
+ function select(index){
+   selected=index;
+   const [name,goal,items]=stages[index];
+   [...nav.children].forEach((btn,i)=>btn.setAttribute('aria-current',i===index?'step':'false'));
+   byId('roadmapStageTitle').textContent=name;
+   byId('roadmapGoal').textContent=goal;
+   tasks.replaceChildren(...items.map(item=>{
+     const label=document.createElement('label'),input=document.createElement('input');
+     input.type='checkbox';input.value=item;input.checked=done.has(item);
+     label.append(input,item);return label;
+   }));
+   count();
+ }
+ stages.forEach(([name],i)=>{
+   const button=document.createElement('button');
+   button.type='button';button.textContent=(i+1)+'. '+name;
+   button.onclick=()=>select(i);nav.append(button);
+ });
+ tasks.addEventListener('change',event=>{
+   const input=event.target;
+   if(input.checked)done.add(input.value);else done.delete(input.value);
+   try{localStorage.setItem(key,JSON.stringify([...done]));}
+   catch{byId('roadmapStorage').textContent='Changes are available for this session only.'}
+   count();
+ });
+ byId('openProductRoadmap').onclick=()=>{
+   try{const saved=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(saved))done=new Set(saved);}
+   catch{byId('roadmapStorage').textContent='Browser storage is unavailable.'}
+   select(selected);panel.showModal();
+ };
 })();
 </script>
 </body>
