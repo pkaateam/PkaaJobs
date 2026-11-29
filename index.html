@@ -2367,13 +2367,11 @@ function openAccount(mode='signin') {
 }
 $('accountDialog').addEventListener('close',()=>{ $('accountFrame').removeAttribute('srcdoc'); });
 
-function leaveAccount() {
-  localStorage.removeItem('pkaajobs_user');
-  currentUser=null;
+async function leaveAccount() {
   closeUserDropdown();
-  updateAuthUI();
-  renderJobs();
-  openAccount('signin');
+  if (window.PkaaAuth) { try { await PkaaAuth.signOut(); } catch (error) { toast('Sign out failed: '+error.message); return; } }
+  localStorage.removeItem('pkaajobs_user'); currentUser=null;
+  updateAuthUI(); renderJobs(); openAccount('signin');
 }
 
 // Applications Management
@@ -2449,7 +2447,7 @@ function openProfileModal() {
   openModal('profileModal');
 }
 
-function saveUserProfile(e) {
+async function saveUserProfile(e) {
   e.preventDefault();
   currentUser = {
     ...currentUser,
@@ -2461,6 +2459,10 @@ function saveUserProfile(e) {
     exp: $('profExp').value
   };
   localStorage.setItem('pkaajobs_user', JSON.stringify(currentUser));
+  if (window.PkaaAuth) {
+    try { await PkaaAuth.saveProfile({full_name:currentUser.name, phone:currentUser.phone}); }
+    catch (error) { toast('Profile saved locally; cloud save failed: '+error.message); }
+  }
   closeModal('profileModal');
   updateAuthUI();
   toast("✓ Profile updated successfully!");
@@ -4462,5 +4464,7 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
  };
 })();
 </script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="./auth-client.js"></script>
 </body>
 </html>
