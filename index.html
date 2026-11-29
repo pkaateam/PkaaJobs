@@ -2447,7 +2447,7 @@ pkaaSupabase.auth.getSession().then(({data,error})=>{
   currentUser=null; updateAuthUI(); renderJobs();
 }).catch(error=>console.error('PkaaJobs session restore failed:',error));
 
-async async function leaveAccount() {
+async function leaveAccount() {
   const {error}=await pkaaSupabase.auth.signOut();
   if(error){toast('Could not sign out: '+error.message);return;}
   localStorage.removeItem('pkaajobs_user');
