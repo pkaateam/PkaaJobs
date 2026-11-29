@@ -147,14 +147,13 @@
       if (user) {
         const metadataName = user.user_metadata?.full_name || user.user_metadata?.name || '';
         currentUser = {
-          ...(currentUser || {}),
           id: user.id,
           name: profile?.full_name || metadataName || user.email?.split('@')[0] || 'User',
           email: user.email || '',
           phone: profile?.phone || '',
           role: role || 'candidate',
-          discipline: currentUser?.discipline || '',
-          exp: currentUser?.exp || '3–5 years'
+          discipline: '',
+          exp: ''
         };
         // Only keep the non-secret display profile cache. Auth tokens remain owned by Supabase.
         try { localStorage.setItem('pkaajobs_user', JSON.stringify(currentUser)); } catch {}
