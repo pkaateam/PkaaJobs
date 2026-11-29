@@ -2459,10 +2459,11 @@ async function saveUserProfile(e) {
     discipline: normalizeDiscipline($('profDiscipline').value),
     exp: $('profExp').value
   };
-  localStorage.setItem('pkaajobs_user', JSON.stringify(currentUser));
   if (window.PkaaAuth) {
     try { await PkaaAuth.saveProfile({full_name:currentUser.name, phone:currentUser.phone}); }
-    catch (error) { toast('Profile saved locally; cloud save failed: '+error.message); }
+    catch (error) { toast('Cloud profile save failed: '+error.message); }
+  } else {
+    localStorage.setItem('pkaajobs_user', JSON.stringify(currentUser));
   }
   closeModal('profileModal');
   updateAuthUI();
