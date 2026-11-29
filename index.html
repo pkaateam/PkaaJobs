@@ -1239,31 +1239,29 @@ footer>.container{position:relative;z-index:1}
     <form id="profileForm" onsubmit="saveUserProfile(event)">
       <div class="formgrid">
         <div class="field full">
-          <label>Full Name</label>
+          <label for="profName">Full Name</label>
           <input required id="profName">
         </div>
         <div class="field">
-          <label>Email Address</label>
+          <label for="profEmail">Email Address</label>
           <input required type="email" id="profEmail" readonly>
         </div>
         <div class="field">
-          <label>Phone / Telegram</label>
-          <input required id="profPhone">
+          <label for="profPhone">Phone / Telegram</label>
+          <input id="profPhone">
         </div>
         <div class="field">
-          <label>Account Role</label>
-          <select id="profRole" disabled>
-            <option value="candidate">Job Seeker / Engineer</option>
-            <option value="employer">Employer / Recruiter</option>
-          </select>
+          <label for="profRole">Account Role</label>
+          <input id="profRole" readonly>
         </div>
         <div class="field">
-          <label>Job field</label>
-          <input id="profDiscipline" list="profDisciplineList" maxlength="70" required><datalist id="profDisciplineList"></datalist>
+          <label for="profDiscipline">Job field</label>
+          <input id="profDiscipline" list="profDisciplineList" maxlength="70"><datalist id="profDisciplineList"></datalist>
         </div>
         <div class="field full">
-          <label>Experience Level</label>
+          <label for="profExp">Experience Level</label>
           <select id="profExp">
+            <option value="">Select experience</option>
             <option>Fresh graduate</option>
             <option>1–2 years</option>
             <option>3–5 years</option>
@@ -1271,7 +1269,19 @@ footer>.container{position:relative;z-index:1}
             <option>10+ years</option>
           </select>
         </div>
+        <div class="field full">
+          <label for="profLocation">Location</label>
+          <input id="profLocation" autocomplete="address-level2">
+        </div>
+        <div class="field full">
+          <label for="profBio">About me</label>
+          <textarea id="profBio" rows="3"></textarea>
+        </div>
       </div>
+      <section id="profileCompanies" hidden>
+        <h3>My companies</h3>
+        <ul id="profileCompanyList" aria-live="polite"></ul>
+      </section>
       <div class="notice notice-info">
         💡 Profile details automatically pre-fill your applications for faster submission!
       </div>
@@ -1973,7 +1983,7 @@ function updateAuthUI() {
     const initials = (currentUser.name || 'User').split(' ').map(w => w[0]).join('').slice(0,2).toUpperCase();
     $('navAvatar').textContent = initials;
     $('navDisplayName').textContent = (currentUser.name || 'User').split(' ')[0];
-    $('navRoleBadge').textContent = currentUser.role === 'employer' ? 'Employer' : 'Candidate';
+    $('navRoleBadge').textContent = currentUser.roleLabel;
 
     $('dropName').textContent = currentUser.name || 'User';
     $('dropContact').textContent = currentUser.email || currentUser.phone || '';
@@ -1982,7 +1992,7 @@ function updateAuthUI() {
     $('savedCountBadge').textContent = savedJobIds.length;
     $('savedBtnCount').textContent = savedJobIds.length;
 
-    topbarText.textContent = `Signed in: ${currentUser.name} (${currentUser.role === 'employer' ? 'Employer' : 'Candidate'})`;
+    topbarText.textContent = `Signed in: ${currentUser.name} (${currentUser.roleLabel})`;
   } else {
     guestBtns.style.display = 'flex';
     userMenu.style.display = 'none';
@@ -2437,12 +2447,15 @@ async function openProfileModal() {
   }
   closeUserDropdown();
   if (currentUser) {
-    $('profName').value = currentUser.name || '';
+    $('profName').value = currentUser.fullName || '';
     $('profEmail').value = currentUser.email || '';
     $('profPhone').value = currentUser.phone || '';
-    $('profRole').value = currentUser.role || 'candidate';
+    $('profRole').value = currentUser.roleLabel;
+    $('profLocation').value = currentUser.location;
+    $('profBio').value = currentUser.bio;
+    showProfileCompanies(currentUser);
     $('profDiscipline').value = normalizeDiscipline(currentUser.discipline || '');
-    $('profExp').value = currentUser.exp || '3–5 years';
+    $('profExp').value = currentUser.exp || '';
   }
   openModal('profileModal');
 }
@@ -2579,7 +2592,7 @@ function showDetails(id){
 
 // Enhanced Post Job Nav
 function handlePostJobNav() {
-  if (currentUser && currentUser.role === 'employer') {
+  if (currentUser?.roles.includes('employer')) {
     $('employerCompany').value = currentUser.name.includes('HR') ? currentUser.name.replace(' HR','') : currentUser.name;
     $('employerContact').value = currentUser.name;
     $('employerEmail').value = currentUser.email;
