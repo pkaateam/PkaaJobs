@@ -118,6 +118,28 @@
   };
   window.PkaaAuth = PkaaAuth;
 
+  // Validated postMessage bridge for the sandboxed srcdoc account iframe.
+  window.addEventListener('message', async (event) => {
+    const frame = document.getElementById('accountFrame');
+    const msg = event.data;
+    if (!frame || event.source !== frame.contentWindow || !msg || msg.type !== 'pkaajobs-auth-request') return;
+    const reply = (payload) => frame.contentWindow.postMessage({ type: 'pkaajobs-auth-response', requestId: msg.requestId, ...payload }, '*');
+    try {
+      let result;
+      if (msg.action === 'signUp') result = await PkaaAuth.signUp(...msg.args);
+      else if (msg.action === 'signIn') result = await PkaaAuth.signIn(...msg.args);
+      else if (msg.action === 'requestPasswordReset') result = await PkaaAuth.requestPasswordReset(...msg.args);
+      else if (msg.action === 'updatePassword') result = await PkaaAuth.updatePassword(...msg.args);
+      else throw new Error('Unsupported authentication action.');
+      if (msg.action === 'signIn' || (msg.action === 'signUp' && result?.session)) {
+        document.getElementById('accountDialog')?.close();
+      }
+      reply({ ok: true, result: msg.action === 'signUp' ? { confirmationRequired: result.confirmationRequired, session: Boolean(result.session) } : { success: true } });
+    } catch (error) {
+      reply({ ok: false, error: error?.message || 'Authentication failed.' });
+    }
+  });
+
   // Keep the main page UI in sync after auth/session restoration and profile updates.
   window.addEventListener('pkaajobs-auth-changed', (event) => {
     const { user, profile, role } = event.detail || {};
