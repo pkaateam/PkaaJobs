@@ -155,8 +155,8 @@
           discipline: '',
           exp: ''
         };
-        // Only keep the non-secret display profile cache. Auth tokens remain owned by Supabase.
-        try { localStorage.setItem('pkaajobs_user', JSON.stringify(currentUser)); } catch {}
+        // Authenticated profile/session is restored from Supabase, not duplicated in localStorage.
+        try { localStorage.removeItem('pkaajobs_user'); } catch {}
       } else {
         currentUser = null;
         try { localStorage.removeItem('pkaajobs_user'); } catch {}
