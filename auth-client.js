@@ -28,9 +28,10 @@
   async function getRole(user) {
     if (!user?.id) return 'candidate';
     const { data, error } = await client.from('user_roles').select('role')
-      .eq('user_id', user.id).limit(1).maybeSingle();
-    if (error && error.code !== 'PGRST116') throw error;
-    return data?.role || 'candidate';
+      .eq('user_id', user.id);
+    if (error) throw error;
+    const roles = (data || []).map(row => row.role);
+    return ['admin','moderator','employer','candidate'].find(role => roles.includes(role)) || 'candidate';
   }
   async function emitAuth(user, event) {
     let profile = null, role = 'candidate';
@@ -70,8 +71,7 @@
     async signIn(email, password) {
       const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw error;
-      await emitAuth(data.user, 'SIGNED_IN');
-      return data;
+      return data; // The Auth state listener synchronizes the UI and session.
     },
     async requestPasswordReset(email) {
       const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
@@ -102,7 +102,7 @@
     async signOut() {
       const { error } = await client.auth.signOut();
       if (error) throw error;
-      await emitAuth(null, 'SIGNED_OUT');
+      // Auth state listener handles UI/session clearing.
     },
     async getSession() {
       const { data, error } = await client.auth.getSession();
