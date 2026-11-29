@@ -2461,7 +2461,7 @@ async function saveUserProfile(e) {
   };
   if (window.PkaaAuth) {
     try { await PkaaAuth.saveProfile({full_name:currentUser.name, phone:currentUser.phone}); }
-    catch (error) { toast('Cloud profile save failed: '+error.message); }
+    catch (error) { toast('Cloud profile save failed: '+error.message); return; }
   } else {
     localStorage.setItem('pkaajobs_user', JSON.stringify(currentUser));
   }
