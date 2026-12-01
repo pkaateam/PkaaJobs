@@ -1236,6 +1236,7 @@ footer>.container{position:relative;z-index:1}
       <button class="close" onclick="closeModal('profileModal')">×</button>
     </div>
     <form id="profileForm" onsubmit="saveUserProfile(event)">
+      <div class="field full" style="text-align:center;margin-bottom:16px"><span id="profileAvatarPreview" aria-label="Profile initials" style="display:inline-flex;width:64px;height:64px;border-radius:50%;align-items:center;justify-content:center;background:#ede9fe;color:#5b21b6;font-size:24px;font-weight:700"></span><p style="font-size:12px;color:var(--muted)">Profile photo upload is not available yet.</p></div>
       <div class="formgrid">
         <div class="field full">
           <label>Full Name</label>
@@ -2454,7 +2455,9 @@ async function withdrawApplication(idx) {
 // User Profile Modal
 function openProfileModal() {
   closeUserDropdown();
+  if(!currentUser?.id){toast('Sign in to view your profile.');return;}
   if (currentUser) {
+    $('profileAvatarPreview').textContent=(currentUser.name||'User').trim().split(/\s+/).map(word=>Array.from(word)[0]||'').join('').slice(0,2).toUpperCase();
     $('profName').value = currentUser.name || '';
     $('profEmail').value = currentUser.email || '';
     $('profEmail').readOnly=true;
