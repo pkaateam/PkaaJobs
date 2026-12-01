@@ -1943,11 +1943,8 @@ let showingOnlySaved = false;
 // Initialization from LocalStorage
 function initStorage() {
   try {
-    const savedUser = localStorage.getItem('pkaajobs_user');
-    if (savedUser) {
-      currentUser = JSON.parse(savedUser);
-      if (currentUser?.discipline) currentUser.discipline = normalizeDiscipline(currentUser.discipline);
-    }
+    // A local profile is not proof of authentication.
+    currentUser = null;
 
     const savedBookmarks = localStorage.getItem('pkaajobs_saved_jobs');
     if (savedBookmarks) savedJobIds = JSON.parse(savedBookmarks);
@@ -2380,6 +2377,7 @@ window.addEventListener('message',event=>{
 });
 
 function leaveAccount() {
+  if (!$('cloudAccount').hidden) { $('cloudLogout').click(); closeUserDropdown(); return; }
   localStorage.removeItem('pkaajobs_user');
   currentUser=null;
   closeUserDropdown();
@@ -4108,12 +4106,14 @@ commit;
    el('cloudAdmin').hidden=account.user.app_metadata?.pkaa_reviewer!==true;
    try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{}
    account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;
+   currentUser={id:account.user.id,email:account.user.email,name:account.user.email.split('@')[0],role:'candidate'};
+   updateAuthUI();renderJobs();
    status('Signed in as '+account.user.email);
    // Authentication must not depend on the legacy vacancy schema.
    try{await refreshShared();}catch{status('Signed in as '+account.user.email+' — shared vacancies unavailable.');}
  });
  handle('cloudLogout',async()=>{
-   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{account=null;sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
+   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{account=null;currentUser=null;localStorage.removeItem('pkaajobs_user');updateAuthUI();renderJobs();sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
    el('cloudPdf').value='';el('cloudRecords').replaceChildren();el('cloudPending').replaceChildren();el('cloudAdmin').hidden=el('cloudAccount').hidden=true;el('cloudCredentials').hidden=false;loadCatalog();scan();status('Signed out.');}
  });
  handle('cloudRefresh',async()=>{requireUser();await refreshShared();status('Shared vacancies refreshed.');});
