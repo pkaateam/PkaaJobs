@@ -2464,22 +2464,21 @@ function openProfileModal() {
   openModal('profileModal');
 }
 
-function saveUserProfile(e) {
+let persistAccountProfile=null;
+async function saveUserProfile(e) {
   e.preventDefault();
-  if(!currentUser?.id)return;
-  currentUser = {
-    ...currentUser,
-    name: $('profName').value.trim(),
-    email: currentUser.email,
-    phone: $('profPhone').value.trim(),
-    role: currentUser.role,
-    discipline: normalizeDiscipline($('profDiscipline').value),
-    exp: $('profExp').value
-  };
-  // Authenticated identity is never persisted as an editable local profile.
-  closeModal('profileModal');
-  updateAuthUI();
-  toast("✓ Profile updated successfully!");
+  if(!currentUser?.id||!persistAccountProfile)return;
+  const name=$('profName').value.trim(),phone=$('profPhone').value.trim();
+  if(!name||name.length>120||phone.length>40){toast('Enter a valid name and phone number.');return;}
+  const button=e.currentTarget.querySelector('[type=submit]');
+  if(button.disabled)return;
+  button.disabled=true;
+  try{
+    await persistAccountProfile({full_name:name,phone});
+    closeModal('profileModal');updateAuthUI();
+    toast('Profile saved to your account. Discipline and experience are not yet stored.');
+  }catch{toast('Profile could not be saved. Please sign in again or retry.');}
+  finally{button.disabled=false;}
 }
 
 // Enhanced Open Apply
@@ -4038,6 +4037,16 @@ commit;
      updateAuthUI();
    }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};}
  }
+ persistAccountProfile=async function(fields){
+   const generation=sessionGeneration,userId=account?.user?.id;
+   if(!userId||currentUser?.id!==userId)throw Error('Sign in first.');
+   await ensureSession();
+   if(generation!==sessionGeneration||account?.user?.id!==userId)throw Error('Account changed.');
+   const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone},'resolution=merge-duplicates,return=representation');
+   if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)throw Error('Account changed.');
+   if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==userId)throw Error('Profile save not confirmed.');
+   currentUser={...currentUser,name:rows[0].full_name,phone:rows[0].phone,profileLoaded:true};
+ };
  async function syncAccountProfile(){
    const generation=sessionGeneration,userId=account?.user?.id;
    if(!userId||currentUser?.id!==userId)return;
