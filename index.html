@@ -4038,6 +4038,19 @@ commit;
      updateAuthUI();
    }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};}
  }
+ async function syncAccountProfile(){
+   const generation=sessionGeneration,userId=account?.user?.id;
+   if(!userId||currentUser?.id!==userId)return;
+   try{
+     const rows=await api('/rest/v1/profiles?select=id,full_name,phone,location,bio,avatar_url&id=eq.'+encodeURIComponent(userId));
+     if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)return;
+     if(!Array.isArray(rows)||rows.length>1||(rows.length&&rows[0].id!==userId))throw Error('Invalid profile response.');
+     const profile=rows[0];
+     if(profile)currentUser={...currentUser,name:typeof profile.full_name==='string'&&profile.full_name.trim()?profile.full_name:currentUser.name,phone:typeof profile.phone==='string'?profile.phone:'',location:typeof profile.location==='string'?profile.location:'',bio:typeof profile.bio==='string'?profile.bio:'',profileLoaded:true};
+     else currentUser={...currentUser,profileLoaded:true};
+     updateAuthUI();
+   }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,profileLoaded:false};}
+ }
  function showAuthenticated(){
    el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;el('cloudAdmin').hidden=true;
    currentUser={id:account.user.id,email:account.user.email,name:(account.user.email||'').split('@')[0],role:'candidate',verifiedRoles:[],rolesVerified:false};
@@ -4056,7 +4069,7 @@ commit;
      if(!restored?.user?.id||!restored.access_token||!restored.refresh_token)throw Error('Invalid session.');
      account=restored;
      account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;
-     persistSession();showAuthenticated();await syncAccountRoles();if(generation===sessionGeneration)status('Session restored.');
+     persistSession();showAuthenticated();await syncAccountRoles();await syncAccountProfile();if(generation===sessionGeneration)status('Session restored.');
    }catch{if(generation===sessionGeneration){account=null;persistSession();}}
  }
 
@@ -4198,6 +4211,8 @@ commit;
    persistSession();
    const roleGeneration=sessionGeneration;
    await syncAccountRoles();
+   if(roleGeneration!==sessionGeneration||!account)return;
+   await syncAccountProfile();
    if(roleGeneration!==sessionGeneration||!account)return;
    status('Signed in as '+account.user.email);
    // Authentication must not depend on the legacy vacancy schema.
