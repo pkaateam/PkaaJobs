@@ -3981,6 +3981,17 @@ commit;
  const storageKey='pkaaJobsImportedVacanciesV1';
  let catalog=[];
  let account=null, project='', clientKey='', sharedJobs=[];
+ let refreshPending=null;
+ async function ensureSession(){
+   if(!account)throw Error('Sign in to Supabase first.');
+   if(account.expires_at && account.expires_at>Date.now()/1000+60)return;
+   if(!refreshPending)refreshPending=(async()=>{
+     const res=await fetch(project+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:account.refresh_token})});
+     if(!res.ok)throw Error('Session refresh failed. Sign out and sign in again.');
+     account=await res.json();account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;
+   })().finally(()=>{refreshPending=null;});
+   await refreshPending;
+ }
  const status=message=>{el('cloudStatus').textContent=message;};
  function configure(){
    const url=new URL(el('cloudUrl').value.trim());
@@ -3990,6 +4001,7 @@ commit;
    project=url.origin;clientKey=key;
  }
  async function api(path,method='GET',data,prefer){
+   if(account && !path.startsWith('/auth/v1/'))await ensureSession();
    const headers={apikey:clientKey};
    if(account)headers.Authorization='Bearer '+account.access_token;
    if(data!==undefined)headers['Content-Type']=data instanceof Blob?'application/pdf':'application/json';
@@ -4021,18 +4033,21 @@ commit;
    requireUser();const j=catalog[el('smartJob').value];
    if(!j?.cloudId)throw Error('Select an approved shared vacancy marked [Shared].');return j;
  }
- function credentials(){configure();const email=el('cloudEmail').value.trim(),password=el('cloudPassword').value;if(!email||!password)throw Error('Enter your email and password.');return {email,password};}
+ function credentials(){if(account)throw Error('Sign out before changing accounts.');configure();const email=el('cloudEmail').value.trim(),password=el('cloudPassword').value;if(!email||!password)throw Error('Enter your email and password.');return {email,password};}
  handle('cloudSignup',async()=>{await apiAfterSignup();status('Registration requested. Check your email if confirmation is enabled, then sign in.');});
- async function apiAfterSignup(){const body=credentials();await api('/auth/v1/signup','POST',body);}
+ async function apiAfterSignup(){const body=credentials();if(body.password.length<8)throw Error('Use at least 8 password characters.');await api('/auth/v1/signup','POST',body);el('cloudPassword').value='';}
  handle('cloudLogin',async()=>{
    const body=credentials();account=await api('/auth/v1/token?grant_type=password','POST',body);
    el('cloudPassword').value='';el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;
    el('cloudAdmin').hidden=account.user.app_metadata?.pkaa_reviewer!==true;
    try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{}
-   status('Signed in as '+account.user.email);await refreshShared();
+   account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;
+   status('Signed in as '+account.user.email);
+   // Authentication must not depend on the legacy vacancy schema.
+   try{await refreshShared();}catch{status('Signed in as '+account.user.email+' — shared vacancies unavailable.');}
  });
  handle('cloudLogout',async()=>{
-   try{await api('/auth/v1/logout','POST');}finally{account=null;sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
+   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{account=null;sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
    el('cloudPdf').value='';el('cloudRecords').replaceChildren();el('cloudPending').replaceChildren();el('cloudAdmin').hidden=el('cloudAccount').hidden=true;el('cloudCredentials').hidden=false;loadCatalog();scan();status('Signed out.');}
  });
  handle('cloudRefresh',async()=>{requireUser();await refreshShared();status('Shared vacancies refreshed.');});
@@ -4088,7 +4103,7 @@ commit;
  });
  function pdfPath(){requireUser();return '/storage/v1/object/pkaa-private-cvs/'+account.user.id+'/resume.pdf';}
  handle('cloudUpload',async()=>{
-   const path=pdfPath(),f=el('cloudPdf').files[0];if(!f||f.size>5242880||!f.name.toLowerCase().endsWith('.pdf'))throw Error('Select a PDF up to 5 MB.');
+   await ensureSession();const path=pdfPath(),f=el('cloudPdf').files[0];if(!f||f.size>5242880||!f.name.toLowerCase().endsWith('.pdf'))throw Error('Select a PDF up to 5 MB.');
    const res=await fetch(project+path,{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+account.access_token,'Content-Type':'application/pdf','x-upsert':'true'},body:f});
    if(!res.ok)throw Error('CV upload failed ('+res.status+'). Check your session and bucket setup.');status('Private résumé PDF saved.');
  });
