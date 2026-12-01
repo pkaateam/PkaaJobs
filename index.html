@@ -4023,11 +4023,13 @@ commit;
  function persistSession(){try{if(account)sessionStorage.setItem(sessionKey,JSON.stringify({refresh_token:account.refresh_token}));else sessionStorage.removeItem(sessionKey);}catch{}}
  async function syncAccountRoles(){
    const generation=sessionGeneration,userId=account?.user?.id;
-   if(!userId)return;
+   if(!userId||currentUser?.id!==userId)return;
+   currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};
+   lockLocalAdmin();
    try{
      const rows=await api('/rest/v1/user_roles?select=role&user_id=eq.'+encodeURIComponent(userId));
      if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)return;
-     if(!Array.isArray(rows))throw Error('Invalid role response.');
+     if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.role!=='string'))throw Error('Invalid role response.');
      const roles=[...new Set(rows.map(row=>row.role).filter(role=>['candidate','employer','admin','moderator'].includes(role)))];
      currentUser={...currentUser,verifiedRoles:roles,rolesVerified:true};
    }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};}
