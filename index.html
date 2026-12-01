@@ -2481,7 +2481,9 @@ function saveUserProfile(e) {
 }
 
 // Enhanced Open Apply
+function canApplyAsCandidate(user=currentUser){return Boolean(user?.id&&user.rolesVerified===true&&Array.isArray(user.verifiedRoles)&&user.verifiedRoles.includes('candidate')&&user.email);}
 function openApply(id) {
+  if(!canApplyAsCandidate()){toast('Sign in with a verified candidate account to apply.');return;}
   let j = jobs.find(x => x.id === id);
   if (!j || isExpired(j)) return;
 
@@ -2494,6 +2496,7 @@ function openApply(id) {
   if (currentUser) {
     $('candidateName').value = currentUser.name || '';
     $('candidateEmail').value = currentUser.email || '';
+    $('candidateEmail').readOnly = true;
     $('candidatePhone').value = currentUser.phone || '';
     if (currentUser.exp) $('candidateExp').value = currentUser.exp;
     autofillNotice.style.display = 'block';
@@ -2751,6 +2754,8 @@ function documentStore(method, reference, files) {
 $('applyForm').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
+  if(!canApplyAsCandidate()){toast('Sign in with a verified candidate account to apply.');return;}
+  const applicantId=currentUser.id;
   if (!checkSubmission(form)) return;
   const button = form.querySelector('[type=submit]');
   const job = jobs.find(item => item.id === Number($('applyJob').value));
@@ -2764,13 +2769,13 @@ $('applyForm').addEventListener('submit', async event => {
   if (files.some(file => !/\.pdf$/i.test(file.name) || file.size > 5 * 1024 * 1024)) {
     toast('Choose PDF files of 5 MB or less each.'); return;
   }
-  const email = $('candidateEmail').value.trim().toLowerCase();
+  const email = currentUser.email.trim().toLowerCase();
   if (myApplications.some(app => Number(app.jobId) === job.id && app.candidateEmail.toLowerCase() === email)) {
     toast('You already applied to this vacancy with this address.'); return;
   }
   const reference = 'PJ-' + Date.now().toString(36).toUpperCase();
   const record = {
-    reference, jobId: job.id, jobTitle:job.title, company:job.company, location:job.location,
+    reference, applicantId, jobId: job.id, jobTitle:job.title, company:job.company, location:job.location,
     candidateName:$('candidateName').value.trim(), candidateEmail:email, candidatePhone:$('candidatePhone').value.trim(),
     experience:$('candidateExp').value, message:$('candidateMessage').value.trim(),
     documents:files.length ? files.map(file => file.name) : null,
@@ -2784,6 +2789,7 @@ $('applyForm').addEventListener('submit', async event => {
       return;
     }
     if (files.length) await documentStore('put', reference, files);
+    if(!canApplyAsCandidate()||currentUser.id!==applicantId)throw Error('Account changed.');
     const next = [record, ...myApplications];
     localStorage.setItem('pkaajobs_applications', JSON.stringify(next));
     myApplications = next;
@@ -2797,7 +2803,7 @@ $('applyForm').addEventListener('submit', async event => {
   renderJobs();
   closeModal('applyModal');
   form.reset();
-  notify('Application received for ' + job.title + '. Reference ' + reference + '.');
+  notify('Application saved in this browser only; not sent to the employer. Reference ' + reference + '.');
 });
 
 const engineeringRoles = {"Civil Engineering": [["Construction / Site Operations", "Structural Design", "Design & Build (Construction & Design)", "QA (Quality Assurance)", "QC (Quality Control)", "QA/QC", "Finishing / Fit-Out", "Quantity Surveying (QS) & Estimation", "Project Management", "Geotechnical & Soil Testing", "HSE (Health, Safety & Environment)", "Maintenance & Repair"], ["High-Rise & Commercial Buildings", "Residential & Borey", "Steel Structure", "Post-Tensioning (PT)", "Roads, Bridges & Highways", "Water Supply, Drainage & Irrigation", "Telecom Towers & Infrastructure", "Industrial Plants & Warehouses", "General Civil Works"]], "Architecture & Design": [["Architectural Design", "Interior Design", "Landscape Design", "Drafting / CAD & BIM", "Urban & Master Planning", "3D Visualization / Rendering", "Design & Build", "Site Supervision / Finishing", "QA/QC"], ["High-Rise & Commercial Buildings", "Residential & Borey", "Hospitality (Hotels & Resorts)", "Retail & Shopping Malls", "Interior Fit-Out", "Landscape & Public Spaces", "Industrial & Warehouses"]], "Electrical Engineering": [["MEP (Mechanical, Electrical & Plumbing)", "Electrical Design", "Site Installation & Commissioning", "Maintenance & Facilities Management", "QA/QC", "Testing & Commissioning (T&C)", "Automation & Control (PLC/SCADA)", "Estimation & Procurement"], ["Building Services (MEP)", "Power Generation & Solar Energy", "High/Medium Voltage & Substations", "Transmission & Distribution Lines", "Industrial & Factory Systems", "Telecommunications & Data Centers", "ELV (Extra-Low Voltage / Security / Fire Alarm)"]], "Mechanical Engineering": [["MEP / HVAC (Heating, Ventilation & Air Conditioning)", "Mechanical Design", "Plant & Machinery Maintenance", "Production & Industrial Engineering (IE)", "Installation & Commissioning", "QA/QC", "Fleet & Heavy Equipment Management", "Fabrication & Welding"], ["Building Services (HVAC, Plumbing, Fire Protection)", "Manufacturing & Factory Production", "Automotive & Heavy Machinery", "Steel Fabrication & Piping", "Energy & Power Plants", "Cold Storage & Refrigeration"]], "Information Technology (IT) & Telecom": [["Software Development (Web / Mobile / Backend)", "Network & Infrastructure", "System Administration & Cloud", "IT Support & Helpdesk", "Cybersecurity", "Data Science & Analytics", "QA / Software Testing", "UI/UX Design", "IT Project Management"], ["Telecommunications & ISP", "FinTech & Banking", "E-Commerce & Digital Platforms", "Enterprise Software / ERP", "Data Centers & Cloud Services", "Hardware & Smart Systems (IoT)"]], "Structural Engineering": [["Structural Analysis", "Steel Detailing", "Concrete Design"], ["Long-Span Structures", "Post-Tensioned Slabs", "Retrofits"]], "MEP Engineering": [["MEP Coordination", "Commissioning", "Building Services Design"], ["Hospital Services", "Commercial Towers", "Industrial Utilities"]], "Quantity Surveying (QS)": [["Cost Planning", "Tendering", "Contract Administration"], ["Infrastructure Contracts", "Building Works", "Fit-Out Packages"]], "Geotechnical Engineering": [["Site Investigation", "Foundation Design", "Slope Stability"], ["Deep Foundations", "Retaining Walls", "Earthworks"]], "Highway & Transportation Engineering": [["Road Design", "Traffic Operations", "Pavement Engineering"], ["Highways", "Urban Mobility", "Rail Corridors"]], "Water & Environmental Engineering": [["Hydraulic Design", "Environmental Monitoring", "Treatment Operations"], ["Water Supply", "Wastewater Plants", "Flood Management"]], "Telecommunication Engineering": [["Radio Planning", "Fiber Network Design", "Tower Site Engineering"], ["Rooftop Sites", "Fiber Backbones", "Mobile Towers"]], "Industrial Engineering": [["Production Planning", "Process Improvement", "Quality Engineering"], ["Garment Factories", "Assembly Lines", "Distribution Centers"]], "BIM & CAD": [["BIM Coordination", "Model Authoring", "CAD Drafting"], ["Building Models", "MEP Coordination", "Digital As-Builts"]], "Planning & Project Controls": [["Scheduling", "Cost Control", "Progress Reporting"], ["EPC Projects", "Construction Programs", "Shutdown Planning"]], "QA/QC Engineering": [["Quality Assurance", "Inspection", "Materials Testing"], ["Concrete Works", "Welding", "Factory Production"]], "Chemical Engineering": [["Process Design", "Plant Operations", "Process Control"], ["Chemical Processing", "Food Processing", "Water Treatment"]], "Agricultural Engineering": [["Irrigation Design", "Farm Mechanization", "Post-Harvest Engineering"], ["Rice Mills", "Irrigation Networks", "Cold Chains"]], "Materials Engineering": [["Materials Testing", "Failure Analysis", "Materials Selection"], ["Metals", "Composites", "Construction Materials"]], "Mining Engineering": [["Mine Planning", "Surveying", "Mineral Processing"], ["Quarries", "Aggregate Production", "Mineral Processing Plants"]], "Mechatronics Engineering": [["Automation Design", "Robotics Integration", "Controls Engineering"], ["Packaging Lines", "Smart Factories", "Automated Inspection"]], "Energy Engineering": [["Energy Auditing", "Solar Design", "Storage Integration"], ["Rooftop PV", "Battery Storage", "Industrial Energy Efficiency"]], "Biomedical Engineering": [["Clinical Engineering", "Equipment Maintenance", "Device Testing"], ["Hospitals", "Diagnostic Equipment", "Medical Devices"]]};
