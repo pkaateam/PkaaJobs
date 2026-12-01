@@ -2461,16 +2461,17 @@ function openProfileModal() {
 
 function saveUserProfile(e) {
   e.preventDefault();
+  if(!currentUser?.id)return;
   currentUser = {
     ...currentUser,
     name: $('profName').value.trim(),
-    email: $('profEmail').value.trim(),
+    email: currentUser.email,
     phone: $('profPhone').value.trim(),
-    role: $('profRole').value,
+    role: currentUser.role,
     discipline: normalizeDiscipline($('profDiscipline').value),
     exp: $('profExp').value
   };
-  localStorage.setItem('pkaajobs_user', JSON.stringify(currentUser));
+  // Authenticated identity is never persisted as an editable local profile.
   closeModal('profileModal');
   updateAuthUI();
   toast("✓ Profile updated successfully!");
@@ -4138,7 +4139,9 @@ commit;
  handle('cloudSignup',async()=>{await apiAfterSignup();status('Registration requested. Check your email if confirmation is enabled, then sign in.');});
  async function apiAfterSignup(){const body=credentials();if(body.password.length<8)throw Error('Use at least 8 password characters.');if(body.password!==el('cloudSignupConfirm').value)throw Error('Passwords must match.');await withCaptcha(security=>api('/auth/v1/signup','POST',{...body,...security}));el('cloudPassword').value='';el('cloudSignupConfirm').value='';}
  handle('cloudLogin',async()=>{
-   const body=credentials();account=await withCaptcha(security=>api('/auth/v1/token?grant_type=password','POST',{...body,...security}));
+   const body=credentials();const signedIn=await withCaptcha(security=>api('/auth/v1/token?grant_type=password','POST',{...body,...security}));
+   if(!signedIn?.user?.id||!signedIn.access_token||!signedIn.refresh_token)throw Error('Invalid authentication response.');
+   account=signedIn;
    el('cloudPassword').value='';el('cloudSignupConfirm').value='';el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;
    el('cloudAdmin').hidden=true;
    try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{}
