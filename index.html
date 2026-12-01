@@ -4053,10 +4053,11 @@ commit;
    if(password.length<8||password!==el('cloudConfirmPassword').value)throw Error('Use at least 8 characters and matching passwords.');
    const res=await fetch(project+'/auth/v1/user',{method:'PUT',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken,'Content-Type':'application/json'},body:JSON.stringify({password})});
    if(!res.ok)throw Error('Password update failed. Request a new link if expired.');
-   try{await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});}catch{}
+   let revoked=false;
+   try{const logout=await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});revoked=logout.ok;}catch{}
    recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
    el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
-   status('Password updated. Sign in with your new password.');
+   status(revoked?'Password updated. Sign in with your new password.':'Password updated, but other sessions could not be revoked. Sign in and review account security.');
  });
  handle('cloudSignup',async()=>{await apiAfterSignup();status('Registration requested. Check your email if confirmation is enabled, then sign in.');});
  async function apiAfterSignup(){const body=credentials();if(body.password.length<8)throw Error('Use at least 8 password characters.');await api('/auth/v1/signup','POST',body);el('cloudPassword').value='';}
