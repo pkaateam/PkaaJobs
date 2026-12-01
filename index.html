@@ -3997,7 +3997,7 @@ commit;
  const storageKey='pkaaJobsImportedVacanciesV1';
  let catalog=[];
  let account=null, project='', clientKey='', sharedJobs=[];
- let refreshPending=null;
+ let refreshPending=null, sessionGeneration=0;
  const sessionKey='pkaaAuthSession';
  function persistSession(){try{if(account)sessionStorage.setItem(sessionKey,JSON.stringify({refresh_token:account.refresh_token}));else sessionStorage.removeItem(sessionKey);}catch{}}
  function showAuthenticated(){
@@ -4023,9 +4023,13 @@ commit;
    if(!account)throw Error('Sign in to Supabase first.');
    if(account.expires_at && account.expires_at>Date.now()/1000+60)return;
    if(!refreshPending)refreshPending=(async()=>{
+     const generation=sessionGeneration;
      const res=await fetch(project+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:account.refresh_token})});
      if(!res.ok)throw Error('Session refresh failed. Sign out and sign in again.');
-     account=await res.json();account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;persistSession();
+     const refreshed=await res.json();
+     if(generation!==sessionGeneration)throw Error('Session changed.');
+     if(!refreshed?.access_token||!refreshed.refresh_token||refreshed.user?.id!==account?.user?.id)throw Error('Invalid refreshed session.');
+     account=refreshed;account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;persistSession();
    })().finally(()=>{refreshPending=null;});
    await refreshPending;
  }
@@ -4134,7 +4138,7 @@ commit;
    if(!res.ok)throw Error('Password update failed. Request a new link if expired.');
    let revoked=false;
    try{const logout=await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});revoked=logout.ok;}catch{}
-   account=null;persistSession();currentUser=null;updateAuthUI();renderJobs();
+   sessionGeneration++;account=null;persistSession();currentUser=null;updateAuthUI();renderJobs();
    recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
    el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
    status(revoked?'Password updated. Sign in with your new password.':'Password updated, but other sessions could not be revoked. Sign in and review account security.');
@@ -4144,7 +4148,7 @@ commit;
  handle('cloudLogin',async()=>{
    const body=credentials();const signedIn=await withCaptcha(security=>api('/auth/v1/token?grant_type=password','POST',{...body,...security}));
    if(!signedIn?.user?.id||!signedIn.access_token||!signedIn.refresh_token)throw Error('Invalid authentication response.');
-   account=signedIn;
+   sessionGeneration++;account=signedIn;
    el('cloudPassword').value='';el('cloudSignupConfirm').value='';el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;
    el('cloudAdmin').hidden=true;
    try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{}
@@ -4157,7 +4161,7 @@ commit;
    try{await refreshShared();}catch{status('Signed in as '+account.user.email+' — shared vacancies unavailable.');}
  });
  handle('cloudLogout',async()=>{
-   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{account=null;persistSession();currentUser=null;localStorage.removeItem('pkaajobs_user');updateAuthUI();renderJobs();sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
+   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{sessionGeneration++;account=null;persistSession();currentUser=null;localStorage.removeItem('pkaajobs_user');updateAuthUI();renderJobs();sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
    el('cloudPdf').value='';el('cloudRecords').replaceChildren();el('cloudPending').replaceChildren();el('cloudAdmin').hidden=el('cloudAccount').hidden=true;el('cloudCredentials').hidden=false;loadCatalog();scan();status('Signed out.');}
  });
  handle('cloudRefresh',async()=>{requireUser();await refreshShared();status('Shared vacancies refreshed.');});
