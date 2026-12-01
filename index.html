@@ -3289,6 +3289,7 @@ async function derivePasswordKey(password, salt, purpose) {
 }
 
 function requireLocalAdmin() {
+  if(!hasVerifiedRole('admin')){lockLocalAdmin();toast('A verified administrator account is required.');return false;}
   if (Date.now() < adminUntil) return true;
   closeModal('qualityAdmin');
   $('adminPassphrase').value = '';
@@ -3313,6 +3314,8 @@ function lockLocalAdmin() {
 $('adminLockForm').addEventListener('submit', async event => {
   event.preventDefault();
   const message = $('adminLockMessage');
+  if(!hasVerifiedRole('admin')){message.textContent='A verified administrator account is required.';return;}
+  const adminId=currentUser.id;
   const form = event.currentTarget;
   const button = form.querySelector('[type=submit]');
   if (Date.now() < retryUnlockAt) { message.textContent = 'Wait 30 seconds before trying again.'; return; }
@@ -3331,6 +3334,7 @@ $('adminLockForm').addEventListener('submit', async event => {
       message.textContent = 'Incorrect local passphrase.';
       return;
     }
+    if(!hasVerifiedRole('admin')||currentUser.id!==adminId){message.textContent='Account changed.';return;}
     if (!saved) localStorage.setItem(lockKey, JSON.stringify({salt:encodeBytes(salt), hash}));
     failedUnlocks = 0;
     adminUntil = Date.now() + 15 * 60 * 1000;
@@ -4193,12 +4197,12 @@ commit;
    try{await refreshShared();}catch{if(account&&loginGeneration===sessionGeneration)status('Signed in as '+account.user.email+' — shared vacancies unavailable.');}
  });
  handle('cloudLogout',async()=>{
-   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{sessionGeneration++;account=null;persistSession();currentUser=null;localStorage.removeItem('pkaajobs_user');updateAuthUI();renderJobs();sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
+   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{sessionGeneration++;account=null;persistSession();currentUser=null;lockLocalAdmin();localStorage.removeItem('pkaajobs_user');updateAuthUI();renderJobs();sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
    el('cloudPdf').value='';el('cloudRecords').replaceChildren();el('cloudPending').replaceChildren();el('cloudAdmin').hidden=el('cloudAccount').hidden=true;el('cloudCredentials').hidden=false;loadCatalog();scan();status('Signed out.');}
  });
  handle('cloudRefresh',async()=>{requireUser();await refreshShared();status('Shared vacancies refreshed.');});
  handle('cloudApprove',async()=>{
-   requireUser();const id=el('cloudPending').value;if(!id)throw Error('Select a pending vacancy.');
+   requireUser();if(!hasVerifiedRole('admin'))throw Error('A verified administrator account is required.');const id=el('cloudPending').value;if(!id)throw Error('Select a pending vacancy.');
    await api('/rest/v1/pk_jobs?id=eq.'+id,'PATCH',{approved:true});await refreshShared();status('Vacancy approved.');
  });
  handle('cloudSources',async()=>{
