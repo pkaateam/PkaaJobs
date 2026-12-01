@@ -1953,8 +1953,7 @@ function initStorage() {
     const savedBookmarks = localStorage.getItem('pkaajobs_saved_jobs');
     if (savedBookmarks) savedJobIds = JSON.parse(savedBookmarks);
 
-    const savedApps = localStorage.getItem('pkaajobs_applications');
-    if (savedApps) myApplications = JSON.parse(savedApps);
+    myApplications = []; // Legacy unscoped records are retained but never loaded into an account.
 
     const storedJobs = JSON.parse(localStorage.getItem('pkaajobs_custom_jobs') || '[]');
     if (Array.isArray(storedJobs)) reviewJobs = storedJobs.map(job => ({status:'pending', ...job}));
@@ -2386,7 +2385,7 @@ window.addEventListener('message',event=>{
 function leaveAccount() {
   if (!$('cloudAccount').hidden) { $('cloudLogout').click(); closeUserDropdown(); return; }
   localStorage.removeItem('pkaajobs_user');
-  currentUser=null;
+  currentUser=null;clearAccountApplications();
   closeUserDropdown();
   updateAuthUI();
   renderJobs();
@@ -2394,8 +2393,12 @@ function leaveAccount() {
 }
 
 // Applications Management
+function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
+function loadAccountApplications(){myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
+function clearAccountApplications(){myApplications=[];closeModal('applicationsModal');closeModal('applyModal');$('applicationsList').replaceChildren();}
 function openApplicationsModal() {
   closeUserDropdown();
+  if(!currentUser?.id){toast('Sign in to view your applications.');return;}
   const listEl = $('applicationsList');
   
   if (!myApplications.length) {
@@ -2438,13 +2441,16 @@ function openApplicationsModal() {
 
 async function withdrawApplication(idx) {
   if (confirm("Are you sure you want to withdraw this application?")) {
-    const application = myApplications[idx];
+    const owner=currentUser?.id,application = myApplications[idx];
+    if(!owner||application?.applicantId!==owner)return;
     if (application && application.reference && application.documents) {
       try { await documentStore('delete', application.reference); }
       catch { toast('Could not remove the documents. Please try again.'); return; }
     }
-    myApplications.splice(idx, 1);
-    localStorage.setItem('pkaajobs_applications', JSON.stringify(myApplications));
+    if(currentUser?.id!==owner)return;
+    const next=myApplications.filter(item=>item.reference!==application.reference);
+    localStorage.setItem(applicationStorageKey(owner),JSON.stringify(next));
+    myApplications=next;
     updateAuthUI();
     renderJobs();
     openApplicationsModal();
@@ -2807,7 +2813,7 @@ $('applyForm').addEventListener('submit', async event => {
     if (files.length) await documentStore('put', reference, files);
     if(!canApplyAsCandidate()||currentUser.id!==applicantId)throw Error('Account changed.');
     const next = [record, ...myApplications];
-    localStorage.setItem('pkaajobs_applications', JSON.stringify(next));
+    localStorage.setItem(applicationStorageKey(applicantId), JSON.stringify(next));
     myApplications = next;
     recordSubmission(form);
   } catch {
@@ -3193,7 +3199,8 @@ function reviewApplication(index, status) {
   const app = myApplications[index];
   if (!app || !applicationStatuses.includes(status)) return;
   const next = myApplications.map((item, i) => i === index ? {...item, status} : item);
-  localStorage.setItem('pkaajobs_applications', JSON.stringify(next));
+  if(!currentUser?.id||app.applicantId!==currentUser.id)return;
+  localStorage.setItem(applicationStorageKey(currentUser.id), JSON.stringify(next));
   myApplications = next;
   notify('Application for ' + app.jobTitle + ' moved to ' + status + '.');
 }
@@ -4072,7 +4079,7 @@ commit;
  function showAuthenticated(){
    el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;el('cloudAdmin').hidden=true;
    currentUser={id:account.user.id,email:account.user.email,name:(account.user.email||'').split('@')[0],role:'candidate',verifiedRoles:[],rolesVerified:false};
-   updateAuthUI();renderJobs();
+   loadAccountApplications();updateAuthUI();renderJobs();
  }
  async function restoreSession(){
    const generation=sessionGeneration;
@@ -4210,7 +4217,7 @@ commit;
    if(!res.ok)throw Error('Password update failed. Request a new link if expired.');
    let revoked=false;
    try{const logout=await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});revoked=logout.ok;}catch{}
-   sessionGeneration++;account=null;persistSession();currentUser=null;updateAuthUI();renderJobs();
+   sessionGeneration++;account=null;persistSession();currentUser=null;clearAccountApplications();updateAuthUI();renderJobs();
    recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
    el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
    status(revoked?'Password updated. Sign in with your new password.':'Password updated, but other sessions could not be revoked. Sign in and review account security.');
@@ -4238,7 +4245,7 @@ commit;
    try{await refreshShared();}catch{if(account&&loginGeneration===sessionGeneration)status('Signed in as '+account.user.email+' — shared vacancies unavailable.');}
  });
  handle('cloudLogout',async()=>{
-   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{sessionGeneration++;account=null;persistSession();currentUser=null;lockLocalAdmin();localStorage.removeItem('pkaajobs_user');updateAuthUI();renderJobs();sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
+   try{await ensureSession();await api('/auth/v1/logout','POST');}finally{sessionGeneration++;account=null;persistSession();currentUser=null;clearAccountApplications();lockLocalAdmin();localStorage.removeItem('pkaajobs_user');updateAuthUI();renderJobs();sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
    el('cloudPdf').value='';el('cloudRecords').replaceChildren();el('cloudPending').replaceChildren();el('cloudAdmin').hidden=el('cloudAccount').hidden=true;el('cloudCredentials').hidden=false;loadCatalog();scan();status('Signed out.');}
  });
  handle('cloudRefresh',async()=>{requireUser();await refreshShared();status('Shared vacancies refreshed.');});
