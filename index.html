@@ -4163,7 +4163,7 @@ commit;
  });
  handle('cloudGetPdf',async()=>{const blob=await api(pdfPath());downloadFile(blob,'PkaaCV-resume.pdf');status('Private PDF downloaded.');});
  el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Supabase-Setup.sql');
- try{const config=JSON.parse(localStorage.getItem('pkaaCloudConfig')||'{}');el('cloudUrl').value=config.project||'';el('cloudKey').value=config.clientKey||'';}catch{}
+ el('cloudUrl').value='https://oqpnpmlhmkrdrncczjgp.supabase.co';el('cloudKey').value='sb_publishable_2Sn2WF5avI9QO7lKWSapzQ_CRDaxjYn';el('cloudUrl').readOnly=true;el('cloudKey').readOnly=true;
 
  // Supabase implicit recovery callback: keep the token in memory only.
  const recoveryParams=new URLSearchParams(location.hash.slice(1));
