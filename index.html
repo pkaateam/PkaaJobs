@@ -3866,7 +3866,7 @@ renderJobs();
 <label>Project URL <input type="url" id="cloudUrl" placeholder="https://your-project.supabase.co"></label>
 <label>Publishable key <input id="cloudKey" placeholder="sb_publishable_…"></label>
 <label>Email <input type="email" id="cloudEmail" autocomplete="email"></label>
-<label>Password <input type="password" id="cloudPassword" autocomplete="current-password"></label>
+<label>Password <input type="password" id="cloudPassword" autocomplete="current-password"></label><label>Confirm password (registration only) <input type="password" id="cloudSignupConfirm" autocomplete="new-password"></label>
 <div id="pkaaTurnstile" aria-label="Security verification"></div><p id="pkaaTurnstileStatus" role="status">Complete security verification before continuing.</p><button class="btn btn-primary" id="cloudLogin">Sign in</button> <button class="btn btn-outline" id="cloudSignup">Create account</button> <button type="button" class="btn btn-outline" id="cloudForgot">Forgot password?</button></fieldset>
 <fieldset id="cloudReset" hidden><legend>Reset password</legend><label>New password <input type="password" id="cloudNewPassword" autocomplete="new-password" minlength="8"></label><label>Confirm password <input type="password" id="cloudConfirmPassword" autocomplete="new-password"></label><button type="button" class="btn btn-primary" id="cloudResetSubmit">Update password</button></fieldset>
 <div id="cloudAccount" hidden><button class="btn btn-outline" id="cloudRefresh">Refresh shared vacancies</button> <button class="btn btn-outline" id="cloudHistory">View my submitted or received applications</button> <button class="btn btn-outline" id="cloudLogout">Sign out</button>
@@ -4100,10 +4100,10 @@ commit;
    status(revoked?'Password updated. Sign in with your new password.':'Password updated, but other sessions could not be revoked. Sign in and review account security.');
  });
  handle('cloudSignup',async()=>{await apiAfterSignup();status('Registration requested. Check your email if confirmation is enabled, then sign in.');});
- async function apiAfterSignup(){const body=credentials();if(body.password.length<8)throw Error('Use at least 8 password characters.');await withCaptcha(security=>api('/auth/v1/signup','POST',{...body,...security}));el('cloudPassword').value='';}
+ async function apiAfterSignup(){const body=credentials();if(body.password.length<8)throw Error('Use at least 8 password characters.');if(body.password!==el('cloudSignupConfirm').value)throw Error('Passwords must match.');await withCaptcha(security=>api('/auth/v1/signup','POST',{...body,...security}));el('cloudPassword').value='';el('cloudSignupConfirm').value='';}
  handle('cloudLogin',async()=>{
    const body=credentials();account=await withCaptcha(security=>api('/auth/v1/token?grant_type=password','POST',{...body,...security}));
-   el('cloudPassword').value='';el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;
+   el('cloudPassword').value='';el('cloudSignupConfirm').value='';el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;
    el('cloudAdmin').hidden=account.user.app_metadata?.pkaa_reviewer!==true;
    try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{}
    account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;
