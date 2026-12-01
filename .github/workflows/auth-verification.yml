@@ -18,3 +18,4 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/auth-static.mjs
+      - run: node tests/auth-behavior.mjs
