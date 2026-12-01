@@ -77,7 +77,7 @@ const roleStart=source.indexOf('async function syncAccountRoles(){');
 const roleEnd=source.indexOf('function showAuthenticated(){',roleStart);
 assert.ok(roleStart>=0&&roleEnd>roleStart);
 let roleReply;
-const roleContext={sessionGeneration:0,account:{user:{id:'test-user'}},currentUser:{id:'test-user',role:'candidate'},lockLocalAdmin:()=>{},api:()=>new Promise(resolve=>{roleReply=resolve})};
+const roleContext={sessionGeneration:0,account:{user:{id:'test-user'}},currentUser:{id:'test-user',role:'candidate'},lockLocalAdmin:()=>{},updateAuthUI:()=>{},api:()=>new Promise(resolve=>{roleReply=resolve})};
 runInNewContext(source.slice(roleStart,roleEnd),roleContext);
 let syncing=roleContext.syncAccountRoles();
 roleReply([{role:'candidate'},{role:'candidate'},{role:'unknown'}]);
@@ -97,3 +97,22 @@ assert.equal(roleContext.currentUser.verifiedRoles.length,0);
 roleReply([null]);await syncing;
 assert.equal(roleContext.currentUser.rolesVerified,false);
 console.log('PASS role allowlist, deduplication, failure and stale response guards');
+
+const permissionFunctions=['hasVerifiedRole','canApplyAsCandidate','canPostAsEmployer','canManageRecruitment'];
+const permissionContext={currentUser:null};
+for(const name of permissionFunctions){
+ const line=source.split('\n').find(x=>x.startsWith('function '+name+'('));
+ assert.ok(line,name);runInNewContext(line,permissionContext);
+}
+for(const [roles,verified,candidate,employer] of [
+ [[],false,false,false],[['candidate'],true,true,false],[['employer'],true,false,true],
+ [['admin'],true,false,false],[['candidate','employer'],true,true,true],[['candidate','employer'],false,false,false]
+]){
+ const user={id:'test',email:'test@example.invalid',verifiedRoles:roles,rolesVerified:verified};
+ assert.equal(permissionContext.canApplyAsCandidate(user),candidate);
+ assert.equal(permissionContext.canPostAsEmployer(user),employer);
+ assert.equal(permissionContext.canManageRecruitment(user),false);
+}
+assert.equal(permissionContext.canApplyAsCandidate(null),false);
+assert.equal(permissionContext.canPostAsEmployer(null),false);
+console.log('PASS integrated candidate and employer permission matrix');
