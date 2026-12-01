@@ -3229,7 +3229,7 @@ function downloadFile(blob, name) {
 }
 
 async function restoreCatalog(input) {
-  if (!requireLocalAdmin()) return;
+  if (!requireFounderAuthority()) return;
   const file = input.files[0];
   if (!file) return;
   try {
@@ -3363,8 +3363,9 @@ function recordSubmission(form) {
   catch { /* The current page still enforces the limit. */ }
 }
 
+function requireFounderAuthority(){toast('Founder-only operation unavailable until server-side founder authorization is configured.');return false;}
 function openBackup() {
-  if (!requireLocalAdmin()) return;
+  if (!requireFounderAuthority()) return;
   $('backupForm').reset();
   $('backupMessage').textContent = '';
   openModal('backupModal');
@@ -3386,7 +3387,7 @@ function validateBackup(records) {
 
 $('backupForm').addEventListener('submit', async event => {
   event.preventDefault();
-  if (!requireLocalAdmin()) return;
+  if (!requireFounderAuthority()) return;
   const form = event.currentTarget;
   const message = $('backupMessage');
   const buttons = [...form.querySelectorAll('[type=submit]')];
@@ -3432,6 +3433,7 @@ $('backupForm').addEventListener('submit', async event => {
 });
 
 function restoreBackupRecords(records) {
+  if (!requireFounderAuthority()) return;
   const keys = Object.keys(backupKeys);
   const before = keys.map(key => localStorage.getItem(key));
   keys.forEach(key => localStorage.removeItem(key));
