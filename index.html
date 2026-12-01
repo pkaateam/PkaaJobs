@@ -2481,7 +2481,7 @@ function saveUserProfile(e) {
 }
 
 // Enhanced Open Apply
-function canApplyAsCandidate(user=currentUser){return Boolean(user?.id&&user.rolesVerified===true&&Array.isArray(user.verifiedRoles)&&user.verifiedRoles.includes('candidate')&&user.email);}
+function canApplyAsCandidate(user=currentUser){return Boolean(user?.email&&hasVerifiedRole('candidate',user));}
 function openApply(id) {
   if(!canApplyAsCandidate()){toast('Sign in with a verified candidate account to apply.');return;}
   let j = jobs.find(x => x.id === id);
@@ -2614,7 +2614,10 @@ function showDetails(id){
 }
 
 // Enhanced Post Job Nav
-function canPostAsEmployer(user=currentUser){return Boolean(user?.id&&user.email&&user.rolesVerified===true&&Array.isArray(user.verifiedRoles)&&user.verifiedRoles.includes('employer'));}
+function hasVerifiedRole(role,user=currentUser){return Boolean(user?.id&&user.rolesVerified===true&&Array.isArray(user.verifiedRoles)&&user.verifiedRoles.includes(role));}
+function canPostAsEmployer(user=currentUser){return Boolean(user?.email&&hasVerifiedRole('employer',user));}
+// Recruiter access remains disabled until company delegation and backend policies are implemented.
+function canManageRecruitment(user=currentUser){return false;}
 function handlePostJobNav() {
   if(!canPostAsEmployer()){toast('Sign in with a verified employer role to post vacancies.');return;}
   if (canPostAsEmployer()) {
