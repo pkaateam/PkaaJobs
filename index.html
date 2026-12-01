@@ -1239,7 +1239,7 @@ footer>.container{position:relative;z-index:1}
       <div class="formgrid">
         <div class="field full">
           <label>Full Name</label>
-          <input required id="profName">
+          <input required id="profName" maxlength="120" autocomplete="name">
         </div>
         <div class="field">
           <label>Email Address</label>
@@ -1247,7 +1247,10 @@ footer>.container{position:relative;z-index:1}
         </div>
         <div class="field">
           <label>Phone / Telegram</label>
-          <input required id="profPhone">
+          <input id="profPhone" maxlength="40" autocomplete="tel">
+        </div>
+        <div class="field"><label for="profLocation">Location</label><input id="profLocation" maxlength="120" autocomplete="address-level2"></div>
+        <div class="field full"><label for="profBio">Biography</label><textarea id="profBio" maxlength="1000" rows="4"></textarea>
         </div>
         <div class="field">
           <label>Account Role</label>
@@ -1258,11 +1261,11 @@ footer>.container{position:relative;z-index:1}
         </div>
         <div class="field">
           <label>Job field</label>
-          <input id="profDiscipline" list="profDisciplineList" maxlength="70" required><datalist id="profDisciplineList"></datalist>
+          <input id="profDiscipline" list="profDisciplineList" maxlength="70" disabled><datalist id="profDisciplineList"></datalist>
         </div>
         <div class="field full">
           <label>Experience Level</label>
-          <select id="profExp">
+          <select id="profExp" disabled>
             <option>Fresh graduate</option>
             <option>1–2 years</option>
             <option>3–5 years</option>
@@ -2456,6 +2459,8 @@ function openProfileModal() {
     $('profEmail').value = currentUser.email || '';
     $('profEmail').readOnly=true;
     $('profPhone').value = currentUser.phone || '';
+    $('profLocation').value=currentUser.location||'';
+    $('profBio').value=currentUser.bio||'';
     $('profRole').value = currentUser.role || 'candidate';
     $('profRole').disabled=true;
     $('profDiscipline').value = normalizeDiscipline(currentUser.discipline || '');
@@ -2469,12 +2474,13 @@ async function saveUserProfile(e) {
   e.preventDefault();
   if(!currentUser?.id||!persistAccountProfile)return;
   const name=$('profName').value.trim(),phone=$('profPhone').value.trim();
-  if(!name||name.length>120||phone.length>40){toast('Enter a valid name and phone number.');return;}
+  const location=$('profLocation').value.trim(),bio=$('profBio').value.trim();
+  if(!name||name.length>120||phone.length>40||location.length>120||bio.length>1000){toast('Enter a valid name and phone number.');return;}
   const button=e.currentTarget.querySelector('[type=submit]');
   if(button.disabled)return;
   button.disabled=true;
   try{
-    await persistAccountProfile({full_name:name,phone});
+    await persistAccountProfile({full_name:name,phone,location,bio});
     closeModal('profileModal');updateAuthUI();
     toast('Profile saved to your account. Discipline and experience are not yet stored.');
   }catch{toast('Profile could not be saved. Please sign in again or retry.');}
@@ -4042,10 +4048,10 @@ commit;
    if(!userId||currentUser?.id!==userId)throw Error('Sign in first.');
    await ensureSession();
    if(generation!==sessionGeneration||account?.user?.id!==userId)throw Error('Account changed.');
-   const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone},'resolution=merge-duplicates,return=representation');
+   const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone,location:fields.location,bio:fields.bio},'resolution=merge-duplicates,return=representation');
    if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)throw Error('Account changed.');
    if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==userId)throw Error('Profile save not confirmed.');
-   currentUser={...currentUser,name:rows[0].full_name,phone:rows[0].phone,profileLoaded:true};
+   currentUser={...currentUser,name:rows[0].full_name,phone:rows[0].phone,location:rows[0].location,bio:rows[0].bio,profileLoaded:true};
  };
  async function syncAccountProfile(){
    const generation=sessionGeneration,userId=account?.user?.id;
