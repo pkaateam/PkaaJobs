@@ -3857,7 +3857,7 @@ renderJobs();
 <label>Publishable key <input id="cloudKey" placeholder="sb_publishable_…"></label>
 <label>Email <input type="email" id="cloudEmail" autocomplete="email"></label>
 <label>Password <input type="password" id="cloudPassword" autocomplete="current-password"></label>
-<button class="btn btn-primary" id="cloudLogin">Sign in</button> <button class="btn btn-outline" id="cloudSignup">Create account</button> <button type="button" class="btn btn-outline" id="cloudForgot">Forgot password?</button></fieldset>
+<div id="pkaaTurnstile" aria-label="Security verification"></div><p id="pkaaTurnstileStatus" role="status">Complete security verification before continuing.</p><button class="btn btn-primary" id="cloudLogin">Sign in</button> <button class="btn btn-outline" id="cloudSignup">Create account</button> <button type="button" class="btn btn-outline" id="cloudForgot">Forgot password?</button></fieldset>
 <fieldset id="cloudReset" hidden><legend>Reset password</legend><label>New password <input type="password" id="cloudNewPassword" autocomplete="new-password" minlength="8"></label><label>Confirm password <input type="password" id="cloudConfirmPassword" autocomplete="new-password"></label><button type="button" class="btn btn-primary" id="cloudResetSubmit">Update password</button></fieldset>
 <div id="cloudAccount" hidden><button class="btn btn-outline" id="cloudRefresh">Refresh shared vacancies</button> <button class="btn btn-outline" id="cloudHistory">View my submitted or received applications</button> <button class="btn btn-outline" id="cloudLogout">Sign out</button>
 <div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
@@ -4036,6 +4036,35 @@ commit;
  }
  function credentials(){if(account)throw Error('Sign out before changing accounts.');configure();const email=el('cloudEmail').value.trim(),password=el('cloudPassword').value;if(!email||!password)throw Error('Enter your email and password.');return {email,password};}
  let recoveryToken='';
+ let captchaWidget=null,captchaToken='',captchaBusy=false;
+ const captchaNotice=message=>el('pkaaTurnstileStatus').textContent=message;
+ function resetCaptcha(){
+   captchaToken='';
+   if(captchaWidget!==null&&window.turnstile)window.turnstile.reset(captchaWidget);
+ }
+ function mountCaptcha(){
+   if(captchaWidget!==null||!window.turnstile)return;
+   captchaWidget=window.turnstile.render('#pkaaTurnstile',{
+     sitekey:'0x4AAAAAAGa9Yti0tmm9hU21',
+     callback:token=>{captchaToken=token;captchaNotice('Security verification complete.');},
+     'expired-callback':()=>{captchaToken='';captchaNotice('Verification expired. Complete it again.');},
+     'error-callback':()=>{captchaToken='';captchaNotice('Security verification unavailable. Please retry.');}
+   });
+ }
+ const captchaScript=document.createElement('script');
+ captchaScript.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+ captchaScript.async=true;
+ captchaScript.onload=mountCaptcha;
+ captchaScript.onerror=()=>captchaNotice('Could not load security verification. Reload to retry.');
+ document.head.append(captchaScript);
+ async function withCaptcha(action){
+   if(captchaBusy)throw Error('An authentication request is already in progress.');
+   if(!captchaToken)throw Error('Complete security verification first.');
+   captchaBusy=true;
+   const token=captchaToken;captchaToken='';
+   try{return await action({gotrue_meta_security:{captcha_token:token}});}
+   finally{captchaBusy=false;resetCaptcha();}
+ }
  handle('cloudForgot',async()=>{
    if(account)throw Error('Sign out before requesting recovery.');
    configure();const email=el('cloudEmail').value.trim();
@@ -4043,7 +4072,7 @@ commit;
    if(location.protocol!=='https:')throw Error('Password recovery requires HTTPS.');
    const redirect=location.origin+location.pathname;
    try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{throw Error('Browser storage is required for this recovery flow.');}
-   const res=await fetch(project+'/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({email})});
+   const res=await withCaptcha(security=>fetch(project+'/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({email,...security})}));
    if(!res.ok)throw Error('Recovery request could not be processed. Try again later.');
    status('If the account is eligible, check your email for a recovery link.');
  });
@@ -4060,9 +4089,9 @@ commit;
    status(revoked?'Password updated. Sign in with your new password.':'Password updated, but other sessions could not be revoked. Sign in and review account security.');
  });
  handle('cloudSignup',async()=>{await apiAfterSignup();status('Registration requested. Check your email if confirmation is enabled, then sign in.');});
- async function apiAfterSignup(){const body=credentials();if(body.password.length<8)throw Error('Use at least 8 password characters.');await api('/auth/v1/signup','POST',body);el('cloudPassword').value='';}
+ async function apiAfterSignup(){const body=credentials();if(body.password.length<8)throw Error('Use at least 8 password characters.');await withCaptcha(security=>api('/auth/v1/signup','POST',{...body,...security}));el('cloudPassword').value='';}
  handle('cloudLogin',async()=>{
-   const body=credentials();account=await api('/auth/v1/token?grant_type=password','POST',body);
+   const body=credentials();account=await withCaptcha(security=>api('/auth/v1/token?grant_type=password','POST',{...body,...security}));
    el('cloudPassword').value='';el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;
    el('cloudAdmin').hidden=account.user.app_metadata?.pkaa_reviewer!==true;
    try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{}
