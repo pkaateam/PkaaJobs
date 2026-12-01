@@ -3857,7 +3857,8 @@ renderJobs();
 <label>Publishable key <input id="cloudKey" placeholder="sb_publishable_…"></label>
 <label>Email <input type="email" id="cloudEmail" autocomplete="email"></label>
 <label>Password <input type="password" id="cloudPassword" autocomplete="current-password"></label>
-<button class="btn btn-primary" id="cloudLogin">Sign in</button> <button class="btn btn-outline" id="cloudSignup">Create account</button></fieldset>
+<button class="btn btn-primary" id="cloudLogin">Sign in</button> <button class="btn btn-outline" id="cloudSignup">Create account</button> <button type="button" class="btn btn-outline" id="cloudForgot">Forgot password?</button></fieldset>
+<fieldset id="cloudReset" hidden><legend>Reset password</legend><label>New password <input type="password" id="cloudNewPassword" autocomplete="new-password" minlength="8"></label><label>Confirm password <input type="password" id="cloudConfirmPassword" autocomplete="new-password"></label><button type="button" class="btn btn-primary" id="cloudResetSubmit">Update password</button></fieldset>
 <div id="cloudAccount" hidden><button class="btn btn-outline" id="cloudRefresh">Refresh shared vacancies</button> <button class="btn btn-outline" id="cloudHistory">View my submitted or received applications</button> <button class="btn btn-outline" id="cloudLogout">Sign out</button>
 <div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
 <p id="cloudStatus" role="status"></p>
@@ -4034,6 +4035,29 @@ commit;
    if(!j?.cloudId)throw Error('Select an approved shared vacancy marked [Shared].');return j;
  }
  function credentials(){if(account)throw Error('Sign out before changing accounts.');configure();const email=el('cloudEmail').value.trim(),password=el('cloudPassword').value;if(!email||!password)throw Error('Enter your email and password.');return {email,password};}
+ let recoveryToken='';
+ handle('cloudForgot',async()=>{
+   if(account)throw Error('Sign out before requesting recovery.');
+   configure();const email=el('cloudEmail').value.trim();
+   if(!email||!el('cloudEmail').checkValidity())throw Error('Enter a valid email address.');
+   if(location.protocol!=='https:')throw Error('Password recovery requires HTTPS.');
+   const redirect=location.origin+location.pathname;
+   try{localStorage.setItem('pkaaCloudConfig',JSON.stringify({project,clientKey}));}catch{throw Error('Browser storage is required for this recovery flow.');}
+   const res=await fetch(project+'/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({email})});
+   if(!res.ok)throw Error('Recovery request could not be processed. Try again later.');
+   status('If the account is eligible, check your email for a recovery link.');
+ });
+ handle('cloudResetSubmit',async()=>{
+   if(!recoveryToken)throw Error('Request a new recovery link.');
+   const password=el('cloudNewPassword').value;
+   if(password.length<8||password!==el('cloudConfirmPassword').value)throw Error('Use at least 8 characters and matching passwords.');
+   const res=await fetch(project+'/auth/v1/user',{method:'PUT',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken,'Content-Type':'application/json'},body:JSON.stringify({password})});
+   if(!res.ok)throw Error('Password update failed. Request a new link if expired.');
+   try{await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});}catch{}
+   recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
+   el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
+   status('Password updated. Sign in with your new password.');
+ });
  handle('cloudSignup',async()=>{await apiAfterSignup();status('Registration requested. Check your email if confirmation is enabled, then sign in.');});
  async function apiAfterSignup(){const body=credentials();if(body.password.length<8)throw Error('Use at least 8 password characters.');await api('/auth/v1/signup','POST',body);el('cloudPassword').value='';}
  handle('cloudLogin',async()=>{
@@ -4111,6 +4135,20 @@ commit;
  el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Supabase-Setup.sql');
  try{const config=JSON.parse(localStorage.getItem('pkaaCloudConfig')||'{}');el('cloudUrl').value=config.project||'';el('cloudKey').value=config.clientKey||'';}catch{}
 
+ // Supabase implicit recovery callback: keep the token in memory only.
+ const recoveryParams=new URLSearchParams(location.hash.slice(1));
+ if(recoveryParams.get('type')==='recovery'||recoveryParams.has('error_code')){
+   history.replaceState(history.state,'',location.pathname+location.search);
+   el('cloudSettings').open=true;
+   const dialog=el('pkaiTools');if(!dialog.open)dialog.showModal();
+   try{
+     configure();
+     recoveryToken=recoveryParams.get('access_token')||'';
+     if(recoveryParams.has('error_code')||!recoveryToken)throw Error('Recovery link invalid or expired. Request a new link.');
+     el('cloudCredentials').hidden=true;el('cloudReset').hidden=false;
+     status('Enter and confirm your new password.');
+   }catch(e){recoveryToken='';status(e.message);}
+ }
  function imported(){
    const rows=JSON.parse(localStorage.getItem(storageKey)||'[]');
    if(!Array.isArray(rows))throw Error('Invalid saved vacancy list.');
