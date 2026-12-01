@@ -25,3 +25,24 @@ await assert.rejects(sandbox.apiAfterSignup(),/must match/);
 assert.equal(calls,0);
 confirm=password;await sandbox.apiAfterSignup();assert.equal(calls,1);assert.equal(confirm,'');
 console.log('PASS signup validation with mocked transport');
+
+const captchaStart=source.indexOf(' async function withCaptcha(action){');
+const captchaEnd=source.indexOf(" handle('cloudForgot'",captchaStart);
+assert.ok(captchaStart>=0&&captchaEnd>captchaStart);
+let resets=0;
+const captchaContext={captchaBusy:false,captchaToken:'',resetCaptcha:()=>{resets++;captchaContext.captchaToken='';}};
+runInNewContext(source.slice(captchaStart,captchaEnd),captchaContext);
+await assert.rejects(captchaContext.withCaptcha(()=>{}),/Complete security verification/);
+captchaContext.captchaToken='mock-token';
+let release;
+const pending=captchaContext.withCaptcha(payload=>{
+ assert.equal(payload.gotrue_meta_security.captcha_token,'mock-token');
+ return new Promise(resolve=>{release=resolve});
+});
+await assert.rejects(captchaContext.withCaptcha(()=>{}),/already in progress/);
+release('ok');assert.equal(await pending,'ok');assert.equal(resets,1);
+assert.equal(captchaContext.captchaToken,'');
+captchaContext.captchaToken='another-mock-token';
+await assert.rejects(captchaContext.withCaptcha(()=>{throw Error('network failure')}),/network failure/);
+assert.equal(resets,2);assert.equal(captchaContext.captchaBusy,false);
+console.log('PASS CAPTCHA request guard and cleanup with mocked transport');
