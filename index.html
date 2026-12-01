@@ -1973,7 +1973,9 @@ function updateAuthUI() {
     const initials = (currentUser.name || 'User').split(' ').map(w => w[0]).join('').slice(0,2).toUpperCase();
     $('navAvatar').textContent = initials;
     $('navDisplayName').textContent = (currentUser.name || 'User').split(' ')[0];
-    $('navRoleBadge').textContent = currentUser.role === 'employer' ? 'Employer' : 'Candidate';
+    const roleLabels={candidate:'Candidate',employer:'Employer',admin:'Administrator',moderator:'Moderator'};
+    const roleLabel=currentUser.rolesVerified===true?(currentUser.verifiedRoles||[]).map(role=>roleLabels[role]).filter(Boolean).join(' / ')||'No assigned role':'Role unverified';
+    $('navRoleBadge').textContent = roleLabel;
 
     $('dropName').textContent = currentUser.name || 'User';
     $('dropContact').textContent = currentUser.email || currentUser.phone || '';
@@ -1982,7 +1984,7 @@ function updateAuthUI() {
     $('savedCountBadge').textContent = savedJobIds.length;
     $('savedBtnCount').textContent = savedJobIds.length;
 
-    topbarText.textContent = `Signed in: ${currentUser.name} (${currentUser.role === 'employer' ? 'Employer' : 'Candidate'})`;
+    topbarText.textContent = `Signed in: ${currentUser.name} (${roleLabel})`;
   } else {
     guestBtns.style.display = 'flex';
     userMenu.style.display = 'none';
@@ -4026,12 +4028,14 @@ commit;
    if(!userId||currentUser?.id!==userId)return;
    currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};
    lockLocalAdmin();
+   updateAuthUI();
    try{
      const rows=await api('/rest/v1/user_roles?select=role&user_id=eq.'+encodeURIComponent(userId));
      if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)return;
      if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.role!=='string'))throw Error('Invalid role response.');
      const roles=[...new Set(rows.map(row=>row.role).filter(role=>['candidate','employer','admin','moderator'].includes(role)))];
      currentUser={...currentUser,verifiedRoles:roles,rolesVerified:true};
+     updateAuthUI();
    }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};}
  }
  function showAuthenticated(){
