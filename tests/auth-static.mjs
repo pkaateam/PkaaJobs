@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {Script} from 'node:vm';
+const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const line=source.split('\n').find(x=>x.startsWith('const accountPage = '));
+assert.ok(line,'Embedded account page exists');
+const account=JSON.parse(line.slice('const accountPage = '.length).replace(/;$/,''));
+const checks=[
+['Foundation',source.includes('https://oqpnpmlhmkrdrncczjgp.supabase.co')],
+['Login',source.includes('/auth/v1/token?grant_type=password')],
+['Signup',source.includes('/auth/v1/signup')],
+['Recovery',source.includes('/auth/v1/recover')],
+['Reset',source.includes('/auth/v1/user')],
+['CAPTCHA payload',source.includes('gotrue_meta_security')],
+['No simulated CAPTCHA',!account.includes('Math.random')],
+['Localization',account.includes('authTranslations')],
+['Message source check',source.includes("event.source!==$('accountFrame').contentWindow")],
+['Refresh',source.includes('grant_type=refresh_token')]
+];
+for(const [name,ok] of checks){assert.ok(ok,name);console.log('PASS '+name);}
+for(const [name,html] of [['main',source],['account',account]]){
+ let count=0;
+ for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)){
+  if(/\bsrc\s*=|type\s*=\s*["'](?:application\/|module)/i.test(m[1]))continue;
+  new Script(m[2],{filename:name+'-'+(++count)+'.js'});
+ }
+ assert.ok(count>0,name+' scripts found');
+ console.log('PASS '+name+' inline JavaScript syntax ('+count+')');
+}
+console.log('Static checks only. Live authentication remains unverified.');
