@@ -21,7 +21,7 @@ for(const [name,ok] of checks){assert.ok(ok,name);console.log('PASS '+name);}
 for(const [name,html] of [['main',source],['account',account]]){
  let count=0;
  for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)){
-  if(/\bsrc\s*=|type\s*=\s*["'](?:application\/|module)/i.test(m[1]))continue;
+  if(/\bsrc\s*=|type\s*=\s*["'](?:application\/|text\/plain|module)/i.test(m[1]))continue;
   new Script(m[2],{filename:name+'-'+(++count)+'.js'});
  }
  assert.ok(count>0,name+' scripts found');
