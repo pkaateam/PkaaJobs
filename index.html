@@ -1950,8 +1950,7 @@ function initStorage() {
     // A local profile is not proof of authentication.
     currentUser = null;
 
-    const savedBookmarks = localStorage.getItem('pkaajobs_saved_jobs');
-    if (savedBookmarks) savedJobIds = JSON.parse(savedBookmarks);
+    savedJobIds=[]; // Do not expose legacy unscoped bookmarks.
 
     myApplications = []; // Legacy unscoped records are retained but never loaded into an account.
 
@@ -2310,7 +2309,9 @@ function showSavedJobsOnly() {
 
 // Bookmark toggler
 function toggleBookmark(id) {
+  if(!currentUser?.id){toast('Sign in to save jobs.');return;}
   id = Number(id);
+  if(!Number.isSafeInteger(id))return;
   const idx = savedJobIds.indexOf(id);
   if (idx > -1) {
     savedJobIds.splice(idx, 1);
@@ -2319,7 +2320,7 @@ function toggleBookmark(id) {
     savedJobIds.push(id);
     toast("⭐ Job saved to your favorites!");
   }
-  localStorage.setItem('pkaajobs_saved_jobs', JSON.stringify(savedJobIds));
+  localStorage.setItem('pkaajobs_saved_jobs:'+currentUser.id, JSON.stringify(savedJobIds));
   updateAuthUI();
   if (showingOnlySaved) {
     renderJobs(jobs.filter(j => savedJobIds.includes(Number(j.id))));
@@ -2394,8 +2395,8 @@ function leaveAccount() {
 
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
-function loadAccountApplications(){myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-function clearAccountApplications(){myApplications=[];closeModal('applicationsModal');closeModal('applyModal');$('applicationsList').replaceChildren();}
+function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(Number.isSafeInteger))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
+function clearAccountApplications(){myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
