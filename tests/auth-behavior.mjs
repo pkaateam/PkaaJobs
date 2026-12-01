@@ -52,7 +52,7 @@ const restoreEnd=source.indexOf('async function ensureSession(){',restoreStart);
 assert.ok(restoreStart>=0&&restoreEnd>restoreStart);
 let finishRestore, persisted=0, shown=0;
 const restoredAccount={user:{id:'old-user'},access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600};
-const restoration={sessionGeneration:0,account:null,sessionKey:'test',sessionStorage:{getItem:()=>JSON.stringify({refresh_token:'mock'})},configure:()=>{},project:'https://example.invalid',clientKey:'mock',fetch:()=>new Promise(resolve=>{finishRestore=resolve}),persistSession:()=>{persisted++},showAuthenticated:()=>{shown++},syncAccountRoles:async()=>{},status:()=>{}};
+const restoration={sessionGeneration:0,account:null,sessionKey:'test',sessionStorage:{getItem:()=>JSON.stringify({refresh_token:'mock'})},configure:()=>{},project:'https://example.invalid',clientKey:'mock',fetch:()=>new Promise(resolve=>{finishRestore=resolve}),persistSession:()=>{persisted++},showAuthenticated:()=>{shown++},syncAccountRoles:async()=>{},syncAccountProfile:async()=>{},status:()=>{}};
 runInNewContext(source.slice(restoreStart,restoreEnd),restoration);
 let restoring=restoration.restoreSession();
 restoration.sessionGeneration++;
@@ -74,7 +74,7 @@ await restoring;assert.equal(restoration.account,null);assert.equal(persisted,2)
 console.log('PASS session restoration race and invalid response guards');
 
 const roleStart=source.indexOf('async function syncAccountRoles(){');
-const roleEnd=source.indexOf('function showAuthenticated(){',roleStart);
+const roleEnd=source.indexOf('persistAccountProfile=async function(fields)',roleStart);
 assert.ok(roleStart>=0&&roleEnd>roleStart);
 let roleReply;
 const roleContext={sessionGeneration:0,account:{user:{id:'test-user'}},currentUser:{id:'test-user',role:'candidate'},lockLocalAdmin:()=>{},updateAuthUI:()=>{},api:()=>new Promise(resolve=>{roleReply=resolve})};
@@ -116,3 +116,29 @@ for(const [roles,verified,candidate,employer] of [
 assert.equal(permissionContext.canApplyAsCandidate(null),false);
 assert.equal(permissionContext.canPostAsEmployer(null),false);
 console.log('PASS integrated candidate and employer permission matrix');
+
+const profileStart=source.indexOf('async function syncAccountProfile(){');
+const profileEnd=source.indexOf('function showAuthenticated(){',profileStart);
+assert.ok(profileStart>=0&&profileEnd>profileStart);
+let profileReply;
+const profileContext={sessionGeneration:0,account:{user:{id:'a'}},currentUser:{id:'a',name:'Original',verifiedRoles:['candidate']},updateAuthUI:()=>{},api:()=>new Promise(resolve=>{profileReply=resolve})};
+runInNewContext(source.slice(profileStart,profileEnd),profileContext);
+let loading=profileContext.syncAccountProfile();
+profileReply([{id:'a',full_name:'Updated',phone:'123',location:'City',bio:'Bio'}]);await loading;
+assert.equal(profileContext.currentUser.name,'Updated');
+assert.equal(profileContext.currentUser.verifiedRoles[0],'candidate');
+loading=profileContext.syncAccountProfile();profileReply([{id:'b',full_name:'Other'}]);await loading;
+assert.equal(profileContext.currentUser.name,'Updated');assert.equal(profileContext.currentUser.profileLoaded,false);
+loading=profileContext.syncAccountProfile();profileContext.sessionGeneration++;profileReply([{id:'a',full_name:'Stale'}]);await loading;
+assert.equal(profileContext.currentUser.name,'Updated');
+console.log('PASS profile ownership and stale response guards');
+const storageContext={currentUser:{id:'a'},myApplications:[],savedJobIds:[],showingOnlySaved:false,readLocal:(key)=>key.includes('saved_jobs')?[1,1,2,'bad']:[{applicantId:'a'},{applicantId:'b'},{}]};
+for(const name of ['applicationStorageKey','loadAccountApplications']){
+ const line=source.split('\n').find(x=>x.startsWith('function '+name+'('));assert.ok(line);runInNewContext(line,storageContext);
+}
+storageContext.loadAccountApplications();
+assert.equal(JSON.stringify(storageContext.savedJobIds),'[1,2]');
+assert.equal(storageContext.myApplications.length,1);
+storageContext.currentUser=null;storageContext.loadAccountApplications();
+assert.equal(storageContext.myApplications.length,0);assert.equal(storageContext.savedJobIds.length,0);
+console.log('PASS account-scoped local data loading');
