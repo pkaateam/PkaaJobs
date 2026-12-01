@@ -1,0 +1,20 @@
+name: Authentication verification
+on:
+  push:
+    branches:
+      - develop/build-006-authentication
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: read
+jobs:
+  auth-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/auth-static.mjs
