@@ -4006,17 +4006,20 @@ commit;
    updateAuthUI();renderJobs();
  }
  async function restoreSession(){
+   const generation=sessionGeneration;
    try{
      const saved=JSON.parse(sessionStorage.getItem(sessionKey)||'null');
      if(!saved?.refresh_token)return;
      configure();
      const res=await fetch(project+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:saved.refresh_token})});
      if(!res.ok)throw Error('Session expired.');
-     account=await res.json();
-     if(!account.user?.id||!account.access_token||!account.refresh_token)throw Error('Invalid session.');
+     const restored=await res.json();
+     if(generation!==sessionGeneration)return;
+     if(!restored?.user?.id||!restored.access_token||!restored.refresh_token)throw Error('Invalid session.');
+     account=restored;
      account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;
      persistSession();showAuthenticated();status('Session restored.');
-   }catch{account=null;persistSession();}
+   }catch{if(generation===sessionGeneration){account=null;persistSession();}}
  }
 
  async function ensureSession(){
