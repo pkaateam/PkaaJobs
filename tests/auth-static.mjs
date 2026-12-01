@@ -17,6 +17,7 @@ const checks=[
 ['Message source check',source.includes("event.source!==$('accountFrame').contentWindow")],
 ['Refresh',source.includes('grant_type=refresh_token')]
 ];
+checks.push(...[["Session restoration","async function restoreSession()"],["Session removal","sessionStorage.removeItem(sessionKey)"],["Signup confirmation","body.password!==el('cloudSignupConfirm').value"],["Identity preservation","email: currentUser.email,"],["Role preservation","role: currentUser.role,"],["Email locked","$('profEmail').readOnly=true"],["Role locked","$('profRole').disabled=true"],["Authentication response validation","!signedIn?.user?.id||!signedIn.access_token||!signedIn.refresh_token"],["Cloud translations","const cloudAuthTranslations="]].map(([name,anchor])=>[name,source.includes(anchor)]));
 for(const [name,ok] of checks){assert.ok(ok,name);console.log('PASS '+name);}
 for(const [name,html] of [['main',source],['account',account]]){
  let count=0;
