@@ -2451,8 +2451,10 @@ function openProfileModal() {
   if (currentUser) {
     $('profName').value = currentUser.name || '';
     $('profEmail').value = currentUser.email || '';
+    $('profEmail').readOnly=true;
     $('profPhone').value = currentUser.phone || '';
     $('profRole').value = currentUser.role || 'candidate';
+    $('profRole').disabled=true;
     $('profDiscipline').value = normalizeDiscipline(currentUser.discipline || '');
     $('profExp').value = currentUser.exp || '3–5 years';
   }
