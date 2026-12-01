@@ -2614,11 +2614,14 @@ function showDetails(id){
 }
 
 // Enhanced Post Job Nav
+function canPostAsEmployer(user=currentUser){return Boolean(user?.id&&user.email&&user.rolesVerified===true&&Array.isArray(user.verifiedRoles)&&user.verifiedRoles.includes('employer'));}
 function handlePostJobNav() {
-  if (currentUser && currentUser.role === 'employer') {
+  if(!canPostAsEmployer()){toast('Sign in with a verified employer role to post vacancies.');return;}
+  if (canPostAsEmployer()) {
     $('employerCompany').value = currentUser.name.includes('HR') ? currentUser.name.replace(' HR','') : currentUser.name;
     $('employerContact').value = currentUser.name;
     $('employerEmail').value = currentUser.email;
+    $('employerEmail').readOnly=true;
     $('employerPhone').value = currentUser.phone || '';
     $('employerAutofillNotice').style.display = 'block';
   } else {
@@ -2953,6 +2956,8 @@ async function companyImage(file, background=false) {
 $('postForm').addEventListener('submit', async event => {
   event.preventDefault();
   const form=event.currentTarget;
+  if(!canPostAsEmployer()){toast('A verified employer role is required.');return;}
+  const employerId=currentUser.id;
   if (!checkSubmission(form)) return;
   const expires = $('jobExpires').value;
   if (expires && expires < localDate()) { toast('Choose a current or future closing date.'); return; }
@@ -2961,7 +2966,7 @@ $('postForm').addEventListener('submit', async event => {
     projects:[...$('projectChoices').querySelectorAll(':checked')].map(el=>el.value),
     contactPerson:$('employerContact').value.trim(), phone:$('employerPhone').value.trim(),posted:localDate(),
     jobGroup:$('postingGroup').value, industry:$('postIndustry').value, id:Date.now(), title:$('newJobTitle').value.trim(), company:$('employerCompany').value.trim(),
-    employerEmail:$('employerEmail').value.trim(), category:normalizeDiscipline($('newJobCategory').value), discipline:normalizeDiscipline($('newJobCategory').value),
+    employerId, employerEmail:currentUser.email.trim(), category:normalizeDiscipline($('newJobCategory').value), discipline:normalizeDiscipline($('newJobCategory').value),
     district:$('postDistrict').value.trim(), location:$('jobBase').value, type:$('newJobType').value, expires, status:'pending',
     salary:$('newJobSalary').value || 'Negotiable', experience:$('newJobExperience').value || 'Not specified',
     level:$('newJobLevel').value, ageRange:$('newJobAge').value, workMode:$('newJobMode').value,
@@ -2997,11 +3002,12 @@ $('postForm').addEventListener('submit', async event => {
     markInvalid($('companyPhoto').files.length ? $('companyPhoto') : $('extra_logo'),error.message);
     return;
   } finally { button.disabled=false; }
+  if(!canPostAsEmployer()||currentUser.id!==employerId){toast('Account changed. Please reopen the vacancy form.');return;}
   if (!saveCatalog([job, ...reviewJobs])) return;
   recordSubmission(form);
   form.reset();
   closeModal('postModal');
-  notify(job.title + ' is awaiting admin approval.');
+  notify(job.title + ' saved locally only; not submitted for server approval.');
 });
 
 const applicationStatuses = ['Received','In review','Shortlisted','Rejected','Hired'];
