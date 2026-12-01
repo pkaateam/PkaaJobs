@@ -4130,6 +4130,7 @@ commit;
    if(!res.ok)throw Error('Password update failed. Request a new link if expired.');
    let revoked=false;
    try{const logout=await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});revoked=logout.ok;}catch{}
+   account=null;persistSession();currentUser=null;updateAuthUI();renderJobs();
    recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
    el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
    status(revoked?'Password updated. Sign in with your new password.':'Password updated, but other sessions could not be revoked. Sign in and review account security.');
@@ -4232,7 +4233,7 @@ commit;
      }
    }catch(e){recoveryToken='';status(e.message);}
  }
- if(!recoveryParams.has('type')&&!recoveryParams.has('error_code'))window.addEventListener('load',restoreSession,{once:true});
+ if(!recoveryParams.has('type')&&!recoveryParams.has('error_code'))window.addEventListener('load',restoreSession,{once:true});else if(recoveryParams.get('type')==='recovery'){account=null;persistSession();}
  function imported(){
    const rows=JSON.parse(localStorage.getItem(storageKey)||'[]');
    if(!Array.isArray(rows))throw Error('Invalid saved vacancy list.');
