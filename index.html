@@ -1144,7 +1144,7 @@ footer>.container{position:relative;z-index:1}
       </form>
         </section>
         <div class="jobs" id="jobList" aria-live="polite"></div>
-        <section aria-labelledby="homeSharedHeading" style="margin-top:24px"><h3 id="homeSharedHeading" data-profile-en="Published employer vacancies" data-profile-km="ការងារដែលបានផ្សាយដោយនិយោជក" data-profile-zh="雇主发布的职位">Published employer vacancies</h3><button type="button" class="btn btn-outline" id="homeSharedRefresh" data-profile-en="Refresh published vacancies" data-profile-km="ធ្វើបច្ចុប្បន្នភាពការងារ" data-profile-zh="刷新已发布职位">Refresh published vacancies</button><p id="homeSharedStatus" role="status"></p><div class="jobs" id="homeSharedVacancyCards" aria-live="polite"></div></section>
+        <section aria-labelledby="homeSharedHeading" style="margin-top:24px"><h3 id="homeSharedHeading" data-profile-en="Published employer vacancies" data-profile-km="ការងារដែលបានផ្សាយដោយនិយោជក" data-profile-zh="雇主发布的职位">Published employer vacancies</h3><button type="button" class="btn btn-outline" id="homeSharedRefresh" data-profile-en="Refresh published vacancies" data-profile-km="ធ្វើបច្ចុប្បន្នភាពការងារ" data-profile-zh="刷新已发布职位">Refresh published vacancies</button><p id="homeSharedStatus" role="status"></p><button type="button" id="savedCloudRefresh" class="btn btn-outline" hidden data-profile-en="Sync saved vacancies" data-profile-km="ធ្វើសមកាលកម្មការងាររក្សាទុក" data-profile-zh="同步收藏职位">Sync saved vacancies</button><p id="savedCloudStatus" role="status"></p><div class="jobs" id="homeSharedVacancyCards" aria-live="polite"></div></section>
       </div>
     </div>
   </section>
@@ -1993,6 +1993,8 @@ function updateAuthUI() {
   if($('employerVacancies'))$('employerVacancies').hidden=!canPostAsEmployer();
   if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=!hasVerifiedRole('admin');
   if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=!hasVerifiedRole('admin');
+  if($('savedCloudRefresh'))$('savedCloudRefresh').hidden=!currentUser?.id;
+  if(!currentUser?.id&&$('savedCloudStatus'))$('savedCloudStatus').textContent='';
   const guestBtns = $('guestNavBtns');
   const userMenu = $('userMenuWrap');
   const topbarText = $('topbarStatusText');
@@ -2345,6 +2347,7 @@ function toggleBookmark(id) {
   if(typeof id!=='number'&&typeof id!=='string')return;
   if(typeof id==='string'&&id.startsWith('cloud:')){
     if(!/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))return;
+    return togglePublishedBookmark?.(id.slice(6));
   }else{
     id=Number(id);
     if(!Number.isSafeInteger(id)||id<=0)return;
@@ -2352,7 +2355,10 @@ function toggleBookmark(id) {
   const exists = savedJobIds.includes(id);
   const next = exists ? savedJobIds.filter(value=>value!==id) : [...savedJobIds,id];
   try {
-    localStorage.setItem('pkaajobs_saved_jobs:'+currentUser.id, JSON.stringify(next));
+    const key='pkaajobs_saved_jobs:'+currentUser.id;
+    const legacy=readLocal(key,[]);
+    const preserved=Array.isArray(legacy)?legacy.filter(value=>typeof value==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)):[];
+    localStorage.setItem(key,JSON.stringify([...new Set([...next.filter(Number.isSafeInteger),...preserved])]));
   } catch {
     toast('Unable to save bookmarks on this device.');
     return;
@@ -2444,7 +2450,7 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>(Number.isSafeInteger(id)&&id>0)||(typeof id==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null;
+let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null;
 function clearAccountApplications(){applyFormRevision++;
   for(const id of ['smartResume','smartDraft','smartText','candidateCvFile'])if($(id))$(id).value='';
   for(const id of ['smartMatch','smartTranslation','applySavedCvStatus','applyJobTitleHeader','cloudStatus'])if($(id))$(id).textContent='';
@@ -4244,7 +4250,7 @@ commit;
      if(!restored?.user?.id||!restored.access_token||!restored.refresh_token)throw Error('Invalid session.');
      account=restored;
      account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;
-     persistSession();showAuthenticated();await syncAccountRoles();await syncAccountProfile();await syncOwnedCompanies();if(generation===sessionGeneration)status('Session restored.');
+     persistSession();showAuthenticated();await syncAccountRoles();await syncAccountProfile();await syncOwnedCompanies();if(generation===sessionGeneration)await syncPublishedBookmarks();if(generation===sessionGeneration)status('Session restored.');
    }catch{if(generation===sessionGeneration){account=null;persistSession();}}
  }
 
@@ -4401,6 +4407,62 @@ commit;
    };
  }
  function requireUser(){if(!account)throw Error('Sign in to Supabase first.');}
+ let savedCloudLock=null,savedCloudReady=null;
+ function savedCloudSession(){
+   const owner=account?.user?.id,generation=sessionGeneration;
+   return owner&&currentUser?.id===owner?{owner,generation}:null;
+ }
+ function savedCloudSame(session){return session&&session.generation===sessionGeneration&&session.owner===account?.user?.id&&session.owner===currentUser?.id;}
+ function savedCloudNotice(...labels){el('savedCloudStatus').textContent=tr(...labels);}
+ function applySavedCloudIds(ids){
+   savedJobIds=[...savedJobIds.filter(Number.isSafeInteger),...ids.map(id=>'cloud:'+id)];
+   if(showingOnlySaved)el('jobsSectionHeading').textContent='Saved Jobs ('+savedJobIds.length+')';
+   updateAuthUI();renderJobs();renderSharedVacancyCards();
+ }
+ async function readSavedCloudIds(session){
+   const ids=[];let cursor='',batch;
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+   do{
+     batch=await api('/rest/v1/saved_jobs?select=user_id,job_id&user_id=eq.'+encodeURIComponent(session.owner)+'&order=job_id.asc&limit=250'+(cursor?'&job_id=gt.'+cursor:''));
+     if(!savedCloudSame(session))throw Error('Account changed');
+     if(!Array.isArray(batch)||batch.length>250)throw Error('Invalid bookmark response');
+     for(const row of batch){
+       if(!row||row.user_id!==session.owner||typeof row.job_id!=='string'||!uuid.test(row.job_id)||row.job_id<=cursor)throw Error('Invalid bookmark row');
+       cursor=row.job_id;ids.push(cursor);
+     }
+     if(ids.length>10000)throw Error('Bookmark limit exceeded');
+   }while(batch.length===250);
+   return ids;
+ }
+ async function syncPublishedBookmarks(){
+   const session=savedCloudSession();if(!session)return false;
+   if(savedCloudLock&&savedCloudSame(savedCloudLock))return false;
+   savedCloudLock=session;
+   try{
+     const ids=await readSavedCloudIds(session);if(!savedCloudSame(session))return false;
+     savedCloudReady=session;applySavedCloudIds(ids);
+     savedCloudNotice('Saved vacancies synchronized. Older device-only bookmarks remain on this device.','ការងារដែលបានរក្សាទុកបានធ្វើសមកាលកម្ម។ កំណត់ត្រាចាស់នៅតែលើឧបករណ៍នេះ។','收藏职位已同步。旧的设备收藏仍保留在本机。');return true;
+   }catch(error){if(savedCloudSame(session)){savedCloudReady=null;savedCloudNotice('Bookmark synchronization unavailable. Retry sync.','មិនអាចធ្វើសមកាលកម្មបានទេ។ សូមព្យាយាមម្ដងទៀត។','收藏同步不可用，请重试。');}return false;}
+   finally{if(savedCloudLock===session)savedCloudLock=null;}
+ }
+ togglePublishedBookmark=async jobId=>{
+   const session=savedCloudSession();
+   if(!session||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(jobId))return;
+   if(savedCloudLock&&savedCloudSame(savedCloudLock))return;
+   if(!savedCloudSame(savedCloudReady)){savedCloudNotice('Sync saved vacancies before changing bookmarks.','សូមធ្វើសមកាលកម្មការងារមុនពេលកែប្រែ។','更改收藏前请先同步。');return;}
+   savedCloudLock=session;
+   const desired=!savedJobIds.includes('cloud:'+jobId);
+   try{
+     const actual=await api('/rest/v1/rpc/set_my_saved_job','POST',{p_job_id:jobId,p_saved:desired});
+     if(!savedCloudSame(session))return;
+     if(actual!==desired)throw Error('Bookmark not confirmed');
+     const ids=savedJobIds.filter(key=>typeof key==='string'&&key.startsWith('cloud:')).map(key=>key.slice(6)).filter(id=>id!==jobId);
+     if(actual)ids.push(jobId);
+     applySavedCloudIds(ids);savedCloudNotice('Bookmark synchronized.','បានធ្វើសមកាលកម្មការងារ។','收藏已同步。');
+   }catch(error){if(savedCloudSame(session)){savedCloudReady=null;savedCloudNotice('Bookmark change could not be confirmed. Sync before retrying.','មិនអាចបញ្ជាក់ការកែប្រែបានទេ។ សូមធ្វើសមកាលកម្មម្ដងទៀត។','无法确认收藏变更，请先同步再试。');}}
+   finally{if(savedCloudLock===session)savedCloudLock=null;}
+ };
+ handle('savedCloudRefresh',async()=>{if(await syncPublishedBookmarks())await refreshShared();});
  function trustedSharedLogo(row){
    const company=row.companies;
    if(!row.verified||!company?.owner_id||company.id!==row.company_id||typeof company.logo_url!=='string')return '';
@@ -4552,7 +4614,7 @@ commit;
    button.disabled=true;notice.textContent='';
    const generation=sessionGeneration,owner=account?.user?.id;
    let revision=sharedRefreshRevision;
-   try{configure();const pending=refreshShared();revision=sharedRefreshRevision;await pending;}
+   try{configure();if(owner&&currentUser?.id===owner)await syncPublishedBookmarks();if(generation!==sessionGeneration||owner!==account?.user?.id)return;const pending=refreshShared();revision=sharedRefreshRevision;await pending;}
    catch{if(generation===sessionGeneration&&owner===account?.user?.id&&revision===sharedRefreshRevision){resetSharedVacancies();notice.textContent=tr('Published vacancies unavailable. Retry.','មិនអាចទាញយកការងារបាន។ សូមព្យាយាមម្តងទៀត។','无法加载已发布职位，请重试。');}}
    finally{button.disabled=false;}
  }
@@ -4645,7 +4707,7 @@ commit;
    status('Signed in as '+account.user.email);
    // Authentication must not depend on the legacy vacancy schema.
    const loginGeneration=sessionGeneration;
-   try{await refreshShared();}catch{if(account&&loginGeneration===sessionGeneration)status('Signed in as '+account.user.email+' — shared vacancies unavailable.');}
+   try{await syncPublishedBookmarks();if(loginGeneration===sessionGeneration)await refreshShared();}catch{if(account&&loginGeneration===sessionGeneration)status('Signed in as '+account.user.email+' — shared vacancies unavailable.');}
  });
  handle('cloudLogout',async()=>{
    try{await ensureSession();await api('/auth/v1/logout','POST');}finally{sessionGeneration++;account=null;persistSession();currentUser=null;clearAccountApplications();lockLocalAdmin();localStorage.removeItem('pkaajobs_user');updateAuthUI();renderJobs();sharedJobs=[];el('smartResume').value=el('smartDraft').value='';
