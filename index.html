@@ -2033,7 +2033,7 @@ function openWorkspace(step) {
 }
 
 let appliedSearch = { keyword: '', location: '', discipline: '', level:'', experience:'', workMode:'', type:'', industry:'', qualification:'', salary:'' };
-function matchingJobs() {
+function matchingJobs(source=jobs) {
   const { keyword, location, discipline, level, experience, workMode, type, industry, qualification, salary } = appliedSearch;
   const clean = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}+#]+/gu, ' ').trim();
   const includesText = (value, selected) => !selected || clean(value).includes(clean(selected));
@@ -2051,7 +2051,7 @@ function matchingJobs() {
     const candidates = [job.location, job.district, job.province, role(job)?.[2], role(job)?.[3], info.place].map(clean).filter(Boolean);
     return aliases.some(alias => candidates.some(candidate => candidate === clean(alias) || candidate.includes(clean(alias)) || clean(alias).includes(candidate)));
   };
-  return jobs.filter(job => {
+  return source.filter(job => {
     if (appliedSearch.featuredOnly && !job.featured) return false;
     if (appliedSearch.group && categoryName(job) !== appliedSearch.group) return false;
     const info = jobInfo(job);
@@ -2167,6 +2167,7 @@ $('jobList').addEventListener('change', event => {
 function renderJobs(list = showingOnlySaved
   ? jobs.filter(job => savedJobIds.includes(Number(job.id)))
   : matchingJobs()) {
+  renderHomeShared?.();
   const from = $('postedFrom').value;
   const to = $('postedTo').value;
   $('postedFrom').max = to;
@@ -2435,7 +2436,7 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-let resetCompanyWorkspace=null,resetSharedVacancies=null;
+let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null;
 function clearAccountApplications(){applyFormRevision++;resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminVerificationRecords')?.replaceChildren();$('adminVacancyRecords')?.replaceChildren();if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=true;$('employerVacanciesRecords')?.replaceChildren();if($('employerVacancies'))$('employerVacancies').hidden=true;if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=true;if($('companyWorkspace'))$('companyWorkspace').hidden=true;$('employerDashboardMetrics')?.replaceChildren();if($('employerDashboard'))$('employerDashboard').hidden=true;$('sharedVacancyCards')?.replaceChildren();resetSharedVacancies?.();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
@@ -4394,7 +4395,14 @@ commit;
  }
  function renderSharedVacancyCards(out=el('sharedVacancyCards')){
    if(!out)return;out.replaceChildren();
-   for(const row of sharedJobs.slice(0,100)){
+   const home=out===el('homeSharedVacancyCards');
+   const from=el('postedFrom').value,to=el('postedTo').value;
+   const eligible=sharedJobs.filter(row=>row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now()));
+   const rows=home?(showingOnlySaved||from||to?[]:matchingJobs(eligible.map(row=>({...row,type:row.employment_type,category:'',salary:'',experience:''}))).filter(row=>!appliedSearch.discipline&&!appliedSearch.group)):eligible;
+   const pages=Math.max(1,Math.ceil(rows.length/100));
+   if(home)homeSharedPage=Math.min(homeSharedPage,pages);
+   const start=home?(homeSharedPage-1)*100:0;
+   for(const row of rows.slice(start,start+100)){
      const card=document.createElement('article');card.className='job-card';
      const tile=document.createElement('div');tile.className='company-logo';
      const initials=document.createElement('span');initials.textContent=Array.from(String(row.company||'').trim()).slice(0,2).join('').toUpperCase();tile.append(initials);
@@ -4407,9 +4415,12 @@ commit;
      select.onclick=()=>{const i=catalog.findIndex(j=>j.cloudId===row.id);if(i<0||!card.isConnected)return;el('smartJob').value=String(i);el('smartDraftBox').hidden=true;el('smartMatch').textContent='';document.querySelector('[data-tool="smartCV"]')?.click();};
      card.append(tile,detail,select);out.append(card);
    }
-   if(!sharedJobs.length)out.textContent=tr('No shared vacancies.','មិនមានការងារចែករំលែក។','暂无共享职位。');
-   else if(sharedJobs.length>100){const notice=document.createElement('p');notice.textContent=tr('Showing first 100 shared vacancies. All loaded vacancies are available in the application assistant.','បង្ហាញការងារចែករំលែក ១០០ ដំបូង។ ការងារទាំងអស់ដែលបានផ្ទុកមានក្នុងជំនួយការដាក់ពាក្យ។','显示前 100 个共享职位，申请助手中可查看所有已加载职位。');out.append(notice);}
+   if(!rows.length)out.textContent=tr('No matching published vacancies.','មិនមានការងារដែលបានផ្សាយត្រូវនឹងការស្វែងរក។','没有匹配的已发布职位。');
+   if(home&&pages>1){const nav=document.createElement('div');for(const delta of [-1,1]){const b=document.createElement('button');b.type='button';b.className='btn btn-outline';b.textContent=delta<0?tr('Previous','មុន','上一页'):tr('Next','បន្ទាប់','下一页');b.disabled=homeSharedPage+delta<1||homeSharedPage+delta>pages;b.onclick=()=>{homeSharedPage+=delta;renderSharedVacancyCards(out);};nav.append(b);}const count=document.createElement('span');count.textContent=' '+homeSharedPage+' / '+pages;nav.append(count);out.append(nav);}
+   else if(!home&&rows.length>100){const notice=document.createElement('p');notice.textContent=tr('Showing first 100 shared vacancies. All loaded vacancies are available in the application assistant.','បង្ហាញការងារចែករំលែក ១០០ ដំបូង។ ការងារទាំងអស់ដែលបានផ្ទុកមានក្នុងជំនួយការដាក់ពាក្យ។','显示前 100 个共享职位，申请助手中可查看所有已加载职位。');out.append(notice);}
  }
+ let homeSharedPage=1;
+ renderHomeShared=()=>{homeSharedPage=1;renderSharedVacancyCards(el('homeSharedVacancyCards'));};
  resetSharedVacancies=()=>{sharedJobs=[];loadCatalog();renderSharedVacancyCards(el('homeSharedVacancyCards'));};
  let sharedRefreshRevision=0;
  async function refreshShared(){
