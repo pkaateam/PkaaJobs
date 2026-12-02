@@ -435,3 +435,34 @@ await assert.rejects(reconciliationService(apiToken,'invalid'),/Invalid request 
 assert.ok(reconciliationReleased.every(x=>x===false));
 assert.ok(!reconciliationCalls.some(c=>/\b(update|delete|insert)\b/i.test(c.sql)));
 console.log('PASS reconciliation service response validation, identity, redaction and read-only contract (mock only)');
+
+const {createReconciliationHandler}=await import('../server/proposals/account-access-reconciliation-http.mjs');
+let reconciliationHttpCalls=0, reconciliationHttpAllowed=true, reconciliationHttpSnapshot={...baselineSnapshot,reason:'private'};
+const reconciliationHttpConfig={origin:apiOrigin,authorizeRequest:async t=>{assert.equal(t,apiToken);return {actorId:actor,allowed:reconciliationHttpAllowed};},readStatus:async(t,id)=>{assert.equal(t,apiToken);assert.equal(id,request.requestId);reconciliationHttpCalls++;return reconciliationHttpSnapshot;}};
+const makeReconciliationRequest=(body=JSON.stringify({requestId:request.requestId}),headers={},method='POST')=>new Request(apiOrigin+'/admin/account-access/status',{method,headers:{origin:apiOrigin,'content-type':'application/json',authorization:'Bearer '+apiToken,...headers},...(method==='POST'?{body}:{})});
+assert.equal((await createReconciliationHandler(reconciliationHttpConfig)(makeReconciliationRequest())).status,503);
+assert.equal(reconciliationHttpCalls,0);
+const reconciliationHttp=createReconciliationHandler({...reconciliationHttpConfig,enabled:true});
+let reconciliationHttpResponse=await reconciliationHttp(makeReconciliationRequest());
+assert.equal(reconciliationHttpResponse.status,200);
+assert.equal(reconciliationHttpResponse.headers.get('cache-control'),'no-store');
+assert.deepEqual(await reconciliationHttpResponse.json(),baselineSnapshot);
+for(const [req,status] of [
+ [makeReconciliationRequest('',{},'GET'),405],
+ [makeReconciliationRequest(undefined,{origin:'https://attacker.invalid'}),403],
+ [makeReconciliationRequest(undefined,{authorization:'Bearer invalid'}),401],
+ [makeReconciliationRequest(undefined,{'content-type':'text/plain'}),415],
+ [makeReconciliationRequest('{'),400],
+ [makeReconciliationRequest(JSON.stringify({requestId:request.requestId,action:'restore'})),400],
+ [makeReconciliationRequest('x'.repeat(1025)),413]
+])assert.equal((await reconciliationHttp(req)).status,status);
+assert.equal(reconciliationHttpCalls,1);
+reconciliationHttpAllowed=false;
+assert.equal((await reconciliationHttp(makeReconciliationRequest())).status,429);
+reconciliationHttpAllowed=true;reconciliationHttpSnapshot={status:'not_found',private:'hidden'};
+reconciliationHttpResponse=await reconciliationHttp(makeReconciliationRequest());
+assert.equal(reconciliationHttpResponse.status,404);
+assert.deepEqual(await reconciliationHttpResponse.json(),{status:'not_found'});
+reconciliationHttpSnapshot={...baselineSnapshot,requestId:target};
+assert.equal((await reconciliationHttp(makeReconciliationRequest())).status,503);
+console.log('PASS read-only reconciliation HTTP boundary, admission, input limits, privacy and snapshot validation (mock only)');
