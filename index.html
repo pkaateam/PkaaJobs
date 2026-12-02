@@ -1282,6 +1282,12 @@ footer>.container{position:relative;z-index:1}
         <button type="button" id="candidateCvUpload" data-profile-en="Upload or replace CV" data-profile-km="ផ្ទុកឡើង ឬជំនួសប្រវត្តិរូប" data-profile-zh="上传或替换简历">Upload or replace CV</button>
         <button type="button" id="candidateCvDownload" data-profile-en="Download CV" data-profile-km="ទាញយកប្រវត្តិរូប" data-profile-zh="下载简历">Download CV</button>
         <button type="button" id="candidateCvDelete" data-profile-en="Delete CV" data-profile-km="លុបប្រវត្តិរូប" data-profile-zh="删除简历">Delete CV</button>
+        <button type="button" id="candidateCvPreview" data-profile-en="Preview CV" data-profile-km="មើលប្រវត្តិរូបជាមុន" data-profile-zh="预览简历">Preview CV</button>
+        <div id="candidateCvPreviewPanel" hidden>
+          <button type="button" id="candidateCvClosePreview" data-profile-en="Close preview" data-profile-km="បិទការមើលជាមុន" data-profile-zh="关闭预览">Close preview</button>
+          <iframe id="candidateCvFrame" title="Private PDF preview" sandbox="" referrerpolicy="no-referrer" style="width:100%;height:480px;border:1px solid #ddd"></iframe>
+          <p data-profile-en="If your browser cannot display the PDF, use Download CV." data-profile-km="ប្រសិនបើកម្មវិធីរុករកមិនអាចបង្ហាញ PDF សូមទាញយកប្រវត្តិរូប។" data-profile-zh="如果浏览器无法显示 PDF，请使用下载简历。">If your browser cannot display the PDF, use Download CV.</p>
+        </div>
         <span id="candidateCvStatus" role="status"></span>
       </section>
       <div class="field full"><label for="profileCompleteness" data-profile-en="Profile completeness" data-profile-km="ភាពពេញលេញនៃប្រវត្តិរូប" data-profile-zh="资料完整度">Profile completeness</label><progress id="profileCompleteness" max="100" value="0" style="width:100%"></progress><span id="profileCompletenessText" aria-live="polite"></span></div>
@@ -2352,7 +2358,16 @@ function openModal(id) {
   const el = $(id);
   if (el) el.classList.add('open');
 }
+let candidateCvPreviewUrl=null,candidateCvPreviewRevision=0;
+function clearCandidateCvPreview(){
+  candidateCvPreviewRevision++;
+  const frame=$('candidateCvFrame'),panel=$('candidateCvPreviewPanel');
+  if(frame)frame.removeAttribute('src');
+  if(panel)panel.hidden=true;
+  if(candidateCvPreviewUrl){URL.revokeObjectURL(candidateCvPreviewUrl);candidateCvPreviewUrl=null;}
+}
 function closeModal(id) {
+  if(id==='profileModal')clearCandidateCvPreview();
   const el = $(id);
   if (el) el.classList.remove('open');
 }
@@ -4301,10 +4316,11 @@ commit;
    const owner=account?.user?.id,generation=sessionGeneration;
    if(!owner||currentUser?.id!==owner)throw Error('Sign in first.');
    const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
-   const path='/storage/v1/object/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf';
+   clearCandidateCvPreview();
+   const previewRevision=candidateCvPreviewRevision;
    const input=el('candidateCvFile'),statusNode=el('candidateCvStatus');
    candidateCvBusy=true;
-   el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=true;
+   el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=true;
    try{
      if(action==='upload'){
        await savePrivateCandidateCv(input.files?.[0]);
@@ -4316,14 +4332,21 @@ commit;
        if(same()){input.value='';statusNode.textContent=tr('CV deleted.','បានលុបប្រវត្តិរូប។','简历已删除。');}
      }else{
        const blob=await readPrivateCandidateCv();
-       if(same())downloadFile(blob,'PkaaJobs-CV.pdf');
+       if(same()&&action==='preview'){
+         if(previewRevision!==candidateCvPreviewRevision||!el('profileModal').classList.contains('open'))return;
+         candidateCvPreviewUrl=URL.createObjectURL(new Blob([blob],{type:'application/pdf'}));
+         el('candidateCvFrame').src=candidateCvPreviewUrl;
+         el('candidateCvPreviewPanel').hidden=false;
+       }else if(same()&&action==='download')downloadFile(blob,'PkaaJobs-CV.pdf');
      }
    }catch(error){if(same())statusNode.textContent=candidateCvError(error);}
-   finally{candidateCvBusy=false;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=false;}
+   finally{candidateCvBusy=false;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=false;}
  }
  el('candidateCvUpload').onclick=()=>candidateCvAction('upload').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
  el('candidateCvDownload').onclick=()=>candidateCvAction('download').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
  el('candidateCvDelete').onclick=()=>candidateCvAction('delete').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
+ el('candidateCvPreview').onclick=()=>candidateCvAction('preview').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
+ el('candidateCvClosePreview').onclick=clearCandidateCvPreview;
  el('applySavedCv').onclick=async()=>{
    const button=el('applySavedCv'),notice=el('applySavedCvStatus'),input=el('candidateCV');
    if(button.disabled||!canApplyAsCandidate())return;
