@@ -88,3 +88,15 @@ assert.equal(parsed.jobGroup,'Engineering');assert.equal(parsed.industry,'Constr
 assert.equal(metadata({description:'Category: Engineering\n\nCategory: Other'}).jobGroup,undefined);
 assert.equal(metadata({description:'Industry: Unknown'}).industry,undefined);
 console.log('PASS shared vacancy metadata validation');
+
+const structured=metadata({description:'Category: Other\n\nIndustry: Unknown\n\nField: Legacy',job_category:'Engineering',industry:'Construction',discipline:'Structural Engineering',career_level:'Senior',experience:'3 - 5 Years',work_mode:'On-site',qualification:'Degree',skills:'ETABS'});
+assert.equal(structured.jobGroup,'Engineering');
+assert.equal(structured.industry,'Construction');
+assert.equal(structured.discipline,'Structural Engineering');
+assert.equal(structured.level,'Senior');
+assert.equal(structured.experience,'3 - 5 Years');
+assert.equal(structured.workMode,'On-site');
+assert.equal(structured.qualification,'Degree');
+assert.equal(structured.skills,'ETABS');
+assert.equal(metadata({job_category:'Unknown',description:'Category: Engineering'}).jobGroup,undefined);
+console.log('PASS structured metadata takes precedence over legacy description');
