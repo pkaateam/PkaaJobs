@@ -6019,6 +6019,29 @@ commit;
    if(!Array.isArray(rows)||rows.length>50||new Set(rows.map(r=>r?.id)).size!==rows.length||rows.some(r=>!r||!uuid.test(r.id)||typeof r.title!=='string'||!r.title.trim()||!Number.isFinite(Date.parse(r.published_at))))throw Error('Invalid recent vacancy response');
    return rows;
  }
+ async function openCareerMatch(job,button){
+   const owner=account?.user?.id,generation=sessionGeneration,status=el('smartCareerStatus');
+   const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate()&&button.isConnected;
+   if(!same()||button.disabled)return false;
+   if(el('smartDraft').value.trim()){status.textContent=tr('Keep or clear your existing application draft before opening another vacancy.','សូមរក្សាទុក ឬសម្អាតសេចក្ដីព្រាងមុនពេលបើកការងារផ្សេង។','打开其他职位前请保留或清空现有申请草稿。');return false;}
+   const cv=el('smartResume').value;
+   const unchanged=()=>same()&&el('smartResume').value===cv&&!el('smartDraft').value.trim();
+   const find=()=>catalog.map((j,i)=>j.cloudId===job.id&&j.status==='approved'&&j.approved===true&&(j.expires_at===null||Date.parse(j.expires_at)>Date.now())?i:-1).filter(i=>i>=0);
+   button.disabled=true;
+   try{
+     let indices=find();
+     if(!indices.length){await refreshShared();if(!unchanged())return false;indices=find();}
+     if(indices.length!==1)throw Error('Vacancy not loaded or ambiguous');
+     const selected=catalog[indices[0]],snapshot=JSON.stringify(selected),selectionAfterRefresh=el('smartJob').value;
+     await verifyApplicationVacancy(selected);
+     if(!unchanged()||el('smartJob').value!==selectionAfterRefresh)return false;
+     indices=find();
+     if(indices.length!==1||JSON.stringify(catalog[indices[0]])!==snapshot)throw Error('Vacancy changed');
+     el('smartJob').value=String(indices[0]);clearDraft();el('smartCompare').focus();
+     status.textContent=tr('Vacancy opened. Review your application before submitting.','បានបើកការងារ។ សូមពិនិត្យពាក្យសុំមុនដាក់។','已打开职位，请在提交前核对申请。');return true;
+   }catch{if(same())status.textContent=tr('Vacancy unavailable or not in the loaded catalog. Refresh published vacancies and try again.','ការងារមិនមាន ឬមិនបានផ្ទុក។ សូមធ្វើបច្ចុប្បន្នភាព ហើយព្យាយាមម្ដងទៀត។','职位不可用或未载入，请刷新已发布职位后重试。');return false;}
+   finally{button.disabled=false;}
+ }
  async function manageCloudCareer(action){
    const owner=account?.user?.id,generation=sessionGeneration,status=el('smartCareerStatus'),out=el('smartCareerResults');
    const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate();
@@ -6060,7 +6083,12 @@ commit;
        const rows=await api('/rest/v1/rpc/my_recent_career_matches','POST',{});
        if(!same())return false;
        const recent=validateCareerFeed(rows);
-       for(const job of recent){const item=document.createElement('p');item.textContent=[job.title,job.location,job.employment_type,job.work_mode].filter(Boolean).join(' · ');out.append(item);}
+       for(const job of recent){
+         const item=document.createElement('article'),summary=document.createElement('p'),button=document.createElement('button');
+         summary.textContent=[job.title,job.location,job.employment_type,job.work_mode].filter(Boolean).join(' · ');
+         button.type='button';button.className='btn btn-outline';button.textContent=tr('Open vacancy','បើកការងារ','打开职位');
+         button.onclick=()=>void openCareerMatch(job,button);item.append(summary,button);out.append(item);
+       }
        status.textContent=tr('Recent matches in last 7 days (saved account preferences; up to 50)','ការងារថ្មីដែលត្រូវគ្នាក្នុង ៧ ថ្ងៃចុងក្រោយ (រហូតដល់ ៥០)','最近7天匹配职位（账户已保存偏好，最多50条）')+': '+recent.length;
        return true;
      }
