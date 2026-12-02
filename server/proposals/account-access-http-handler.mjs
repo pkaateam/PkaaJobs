@@ -26,19 +26,20 @@ async function readBody(request){
   return JSON.parse(text);
  }finally{reader.releaseLock();}
 }
-export function createAccountAccessHandler({enabled=false,origin,execute,authorize,consumeRateLimit}={}){
- if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||typeof execute!=='function'||typeof authorize!=='function'||typeof consumeRateLimit!=='function')throw Error('Incomplete server configuration');
+export function createAccountAccessHandler({enabled=false,origin,execute,authorizeRequest}={}){
+ if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||typeof execute!=='function'||typeof authorizeRequest!=='function')throw Error('Incomplete server configuration');
  return async request=>{
-  if(!enabled)return response(503,{status:'unavailable'});
+  if(enabled!==true)return response(503,{status:'unavailable'});
   if(request.method!=='POST')return response(405,{status:'method_not_allowed'});
   if(request.headers.get('origin')!==origin)return response(403,{status:'denied'});
   if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return response(415,{status:'unsupported_media_type'});
   const token=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
   if(!token||token.length>16384)return response(401,{status:'unauthorized'});
-  let actor;
-  try{actor=await authorize(token);}catch{return response(403,{status:'denied'});}
-  if(!validId(actor))return response(403,{status:'denied'});
-  try{if(await consumeRateLimit(actor)!==true)return response(429,{status:'rate_limited'});}catch{return response(503,{status:'unavailable'});}
+  let admission;
+  try{admission=await authorizeRequest(token);}catch{return response(403,{status:'denied'});}
+  const actor=admission?.actorId;
+  if(!validId(actor)||typeof admission.allowed!=='boolean')return response(403,{status:'denied'});
+  if(!admission.allowed)return response(429,{status:'rate_limited'});
   let input;
   try{input=await readBody(request);}catch(e){return response(e.message==='size'?413:400,{status:'invalid_request'});}
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==fields.length||fields.some(k=>!Object.hasOwn(input,k))||!validId(input.requestId)||!validId(input.targetId)||actor.toLowerCase()===input.targetId.toLowerCase()||!['suspend','restore'].includes(input.action)||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0||typeof input.reason!=='string'||!input.reason.trim()||input.reason.trim().length>2000)return response(400,{status:'invalid_request'});
