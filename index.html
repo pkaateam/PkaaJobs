@@ -3067,7 +3067,7 @@ $('postForm').addEventListener('submit', async event => {
   const salaries={'Under $300':[null,300],'$300 - $500':[300,500],'$500 - $1,000':[500,1000],'$1,000 - $2,000':[1000,2000],'$2,000+':[2000,null]};
   const [salary_min,salary_max]=salaries[value('newJobSalary')]||[null,null];
   const expires_at=expires?new Date(expires+'T23:59:59+07:00').toISOString():null;
-  const data={company_id:companyId,title,description:fullDescription,location:[value('postDistrict'),value('jobBase')].filter(Boolean).join(', '),employment_type:value('newJobType')||null,salary_min,salary_max,currency:'USD',expires_at};
+  const data={company_id:companyId,title,description:fullDescription,location:[value('postDistrict'),value('jobBase')].filter(Boolean).join(', '),employment_type:value('newJobType')||null,salary_min,salary_max,currency:'USD',expires_at,job_category:value('postingGroup')||null,industry:value('postIndustry')||null,discipline:value('newJobCategory')||null,career_level:value('newJobLevel')||null,experience:value('newJobExperience')||null,work_mode:value('newJobMode')||null,qualification:customValue('newJobQualification','customQualification')||null,skills:value('preferred')||null};
   if(destination==='pending'&&!confirm(tr('Submit this vacancy for administrator approval?','ដាក់សំណើការងារនេះសម្រាប់ការអនុម័តដោយអ្នកគ្រប់គ្រង?','提交此职位供管理员审核？')))return;
   buttons.forEach(b=>b.disabled=true);
   try{
@@ -4427,6 +4427,8 @@ commit;
      seen.add(key);record[key]=match[2].trim();
    }
    for(const key of ambiguous)delete record[key];
+   const structured={jobGroup:'job_category',industry:'industry',discipline:'discipline',level:'career_level',experience:'experience',workMode:'work_mode',qualification:'qualification',skills:'skills'};
+   for(const [key,column] of Object.entries(structured))if(typeof row[column]==='string'&&row[column].trim())record[key]=row[column].trim();
    if(!occupations.some(([name])=>name===record.jobGroup))delete record.jobGroup;
    if(!industries.some(([name])=>name===record.industry))delete record.industry;
    record.category=record.discipline||'';
@@ -4471,7 +4473,7 @@ commit;
    const rows=[];let batch;
    const cutoff=encodeURIComponent(new Date().toISOString());
    do{
-     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,published_at,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+cutoff+')&order=id&limit=250&offset='+rows.length);
+     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+cutoff+')&order=id&limit=250&offset='+rows.length);
      if(revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id)return;
      if(!Array.isArray(batch))throw Error('Invalid vacancy response.');
      rows.push(...batch);
@@ -4910,7 +4912,7 @@ commit;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
    if(!same()||!currentUser.ownedCompanies?.some(c=>c.id===data.company_id&&c.owner_id===owner))throw Error('An owned company and employer account are required.');
    const id=crypto.randomUUID();
-   const payload={id,company_id:data.company_id,created_by:owner,title:data.title,description:data.description,location:data.location,employment_type:data.employment_type,salary_min:data.salary_min,salary_max:data.salary_max,currency:'USD',expires_at:data.expires_at,status:destination};
+   const payload={id,company_id:data.company_id,created_by:owner,title:data.title,description:data.description,location:data.location,employment_type:data.employment_type,salary_min:data.salary_min,salary_max:data.salary_max,currency:'USD',expires_at:data.expires_at,status:destination,job_category:data.job_category,industry:data.industry,discipline:data.discipline,career_level:data.career_level,experience:data.experience,work_mode:data.work_mode,qualification:data.qualification,skills:data.skills};
    let rows;
    try{rows=await api('/rest/v1/jobs','POST',payload,'return=representation');}
    catch(error){if(!same())return null;rows=await api('/rest/v1/jobs?select=id,created_by,company_id,status&id=eq.'+encodeURIComponent(id)+'&created_by=eq.'+encodeURIComponent(owner)).catch(()=>null);}
