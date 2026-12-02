@@ -2028,6 +2028,11 @@ for(const reply of [{...iaSnapshot,status:'record_limit',rows:[]},{...iaSnapshot
 let iaReleaseExport;iaCtx.api=()=>new Promise(resolve=>iaReleaseExport=resolve);const iaPendingExport=iaAll.onclick();await iaAll.onclick();iaCtx.sessionGeneration++;iaReleaseExport(iaSnapshot);await iaPendingExport;assert.equal(iaDownloads.length,iaCompleteCount);
 iaCtx.api=iaOriginal;
 console.log('PASS integrated audit single-snapshot filtered export, CSV rows, error/duplicate/cap protection and stale session');
+for(const id of ['adminIntegratedSource','adminIntegratedAction','adminIntegratedActor','adminIntegratedSubject','adminIntegratedFrom','adminIntegratedTo'])iaNodes[id].value='';
+const accessEvent={...iaRow,source:'account_access',action:'suspended',subject_id:adminEmployer,notes:null,detail:'Application gate revision: 1'};
+iaRows=[accessEvent];await iaHandlers.adminIntegratedRefresh();assert.match(iaNodes.adminIntegratedRecords.children[0].children[0].textContent,/Application access suspended/);
+const accessExport=iaNodes.adminIntegratedRecords.children.at(-1).children.find(n=>n.textContent==='Export this page (CSV)');accessExport.onclick();assert.match(await iaDownloads.at(-1).blob.text(),/account_access/);
+for(const invalid of [{...accessEvent,action:'approved'},{...accessEvent,notes:'private reason'},{...iaRow,action:'restored'}]){iaRows=[invalid];await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Invalid integrated audit response/);}
 iaAllowed=false;await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Administrator required/);
 console.log('PASS integrated audit sources, actor and date filters, cursor, CSV safety, stale guards and role access');
 
@@ -2060,6 +2065,10 @@ const evNext=evNodes.adminEvidenceRecords.children.at(-1).children.find(x=>x.tex
 evNodes.adminEvidenceEvent.value='bad';const evCount=evRequests.length;await assert.rejects(evHandlers.adminEvidenceRefresh(),/Invalid evidence filters/);assert.equal(evRequests.length,evCount);evNodes.adminEvidenceEvent.value='';
 evRows=[{...evRow,retained_at:null}];await assert.rejects(evHandlers.adminEvidenceRefresh(),/Invalid evidence response/);
 evRows=[evRow];await evHandlers.adminEvidenceRefresh();const evOldExport=evNodes.adminEvidenceRecords.children.at(-1).children.find(x=>x.textContent==='Export evidence page (CSV)');evCtx.sessionGeneration++;evOldExport.onclick();assert.equal(evDownloads.length,1);
+evNodes.adminEvidenceSource.value='';evNodes.adminEvidenceState.value='';
+const accessEvidence={...evRow,source:'account_access',live_action:'suspended',retained_action:'suspended'};
+evRows=[accessEvidence];await evHandlers.adminEvidenceRefresh();assert.match(evNodes.adminEvidenceRecords.children[0].children[0].textContent,/Account access gate/);
+evRows=[{...accessEvidence,live_action:'approved',retained_action:'approved'}];await assert.rejects(evHandlers.adminEvidenceRefresh(),/Invalid evidence response/);
 evAllowed=false;await assert.rejects(evHandlers.adminEvidenceRefresh(),/Administrator required/);
 console.log('PASS evidence browser four integrity states, filtering, keyset paging, export confirmation and session guards');
 
@@ -2072,6 +2081,10 @@ const auditSummaryActivityCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},c
 runInNewContext(source.slice(auditSummaryActivityStart,auditSummaryActivityEnd),auditSummaryActivityCtx);
 await auditSummaryActivityHandlers.adminActivityRefresh();assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,5);
 const auditSummaryActivityValid=auditSummaryActivityReply;
+auditSummaryActivityReply={...auditSummaryActivityValid,sources:{...auditSummaryActivityValid.sources,account_access:auditSummaryActivityCounts},total:{last_24h:5,last_7d:10,last_30d:15}};
+await auditSummaryActivityHandlers.adminActivityRefresh();assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,6);
+assert.match(auditSummaryActivityNodes.adminActivityMetrics.children[4].textContent,/Account access gate/);
+auditSummaryActivityReply={...auditSummaryActivityReply,total:auditSummaryActivityValid.total};await auditSummaryActivityHandlers.adminActivityRefresh();assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,0);
 auditSummaryActivityReply={...auditSummaryActivityValid,total:{last_24h:5,last_7d:8,last_30d:12}};await auditSummaryActivityHandlers.adminActivityRefresh();assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,0);assert.match(auditSummaryActivityNodes.adminActivityStatus.textContent,/unavailable/);
 auditSummaryActivityReply={...auditSummaryActivityValid,sources:{...auditSummaryActivityValid.sources,vacancy:{last_24h:3,last_7d:2,last_30d:3}}};await auditSummaryActivityHandlers.adminActivityRefresh();assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,0);
 let auditSummaryReleaseActivity;auditSummaryActivityCtx.api=()=>new Promise(resolve=>auditSummaryReleaseActivity=resolve);const auditSummaryPendingActivity=auditSummaryActivityHandlers.adminActivityRefresh();auditSummaryActivityCtx.sessionGeneration++;auditSummaryReleaseActivity(auditSummaryActivityValid);await auditSummaryPendingActivity;assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,0);
