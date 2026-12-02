@@ -140,12 +140,12 @@ assert.equal(profileContext.currentUser.name,'Updated');assert.equal(profileCont
 loading=profileContext.syncAccountProfile();profileContext.sessionGeneration++;profileReply([{id:'a',full_name:'Stale'}]);await loading;
 assert.equal(profileContext.currentUser.name,'Updated');
 console.log('PASS profile ownership and stale response guards');
-const storageContext={currentUser:{id:'a'},myApplications:[],savedJobIds:[],showingOnlySaved:false,readLocal:(key)=>key.includes('saved_jobs')?[1,1,2,'bad',0,-1,1.5,Number.MAX_SAFE_INTEGER+1,null]:[{applicantId:'a'},{applicantId:'b'},{}]};
+const storageContext={currentUser:{id:'a'},myApplications:[],savedJobIds:[],showingOnlySaved:false,readLocal:(key)=>key.includes('saved_jobs')?[1,1,2,'bad',0,-1,1.5,Number.MAX_SAFE_INTEGER+1,null,'cloud:00000000-0000-4000-8000-000000000123','cloud:00000000-0000-4000-8000-000000000123','cloud:bad']:[{applicantId:'a'},{applicantId:'b'},{}]};
 for(const name of ['applicationStorageKey','loadAccountApplications']){
  const line=source.split('\n').find(x=>x.startsWith('function '+name+'('));assert.ok(line);runInNewContext(line,storageContext);
 }
 storageContext.loadAccountApplications();
-assert.equal(JSON.stringify(storageContext.savedJobIds),'[1,2]');
+assert.equal(JSON.stringify(storageContext.savedJobIds),'[1,2,"cloud:00000000-0000-4000-8000-000000000123"]');
 assert.equal(storageContext.myApplications.length,1);
 storageContext.currentUser=null;storageContext.loadAccountApplications();
 assert.equal(storageContext.myApplications.length,0);assert.equal(storageContext.savedJobIds.length,0);
@@ -191,7 +191,14 @@ assert.equal(writes,2);
 bookmarkContext.currentUser=null;
 bookmarkContext.toggleBookmark(2);
 assert.equal(writes,2);
-console.log('PASS bookmark validation, storage failure rollback and guest denial');
+bookmarkContext.currentUser={id:'a'};
+const publishedBookmark='cloud:00000000-0000-4000-8000-000000000123';
+bookmarkContext.toggleBookmark('cloud:bad');assert.equal(writes,2);
+bookmarkContext.toggleBookmark(publishedBookmark);assert.equal(bookmarkContext.savedJobIds[0],publishedBookmark);
+bookmarkContext.toggleBookmark(3);assert.equal(JSON.stringify(bookmarkContext.savedJobIds),JSON.stringify([publishedBookmark,3]));
+failWrite=true;bookmarkContext.toggleBookmark(publishedBookmark);assert.equal(bookmarkContext.savedJobIds[0],publishedBookmark);
+failWrite=false;bookmarkContext.toggleBookmark(publishedBookmark);assert.equal(JSON.stringify(bookmarkContext.savedJobIds),'[3]');
+console.log('PASS bookmark validation, mixed published/sample identifiers, storage failure rollback and guest denial');
 
 const reviewStart=source.indexOf('function reviewApplication(index, status) {');
 const reviewEnd=source.indexOf('async function downloadApplicationDocuments',reviewStart);
@@ -1243,7 +1250,7 @@ assert.ok(applicationDashboardRefreshes>0);
 console.log('PASS dashboard refresh, stale response protection and role-gated invalidation');
 
 const selectionStart=source.indexOf('select.onclick=()=>{\n       if(!card.isConnected)');
-const selectionEnd=source.indexOf('card.append(tile,detail,select)',selectionStart);
+const selectionEnd=source.indexOf("const bookmark=document.createElement('button')",selectionStart);
 assert.ok(selectionStart>=0&&selectionEnd>selectionStart);
 let opened=0,focused=0,rerendered=0,chosen='';
 const selectionElements={pkaiTools:{open:false,showModal(){opened++;this.open=true;}},smartJob:{value:'',focus(){focused++;}},smartDraft:{value:'Previous vacancy message'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
