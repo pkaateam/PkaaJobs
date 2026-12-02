@@ -29,6 +29,9 @@ jobs:
       - name: Offline browser smoke checks
         if: ${{ !cancelled() }}
         run: node tests/browser-smoke.mjs
+      - name: Account access orchestration prototype checks
+        if: ${{ !cancelled() }}
+        run: node tests/account-access-orchestrator.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
