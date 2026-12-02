@@ -57,7 +57,7 @@ assert.ok(source.includes('rows.slice(start,start+100)'),'Published pagination')
 assert.ok(source.includes("row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now())"),'Expired or unapproved vacancies excluded');
 console.log('PASS homepage published search static wiring');
 
-const salaryStart=source.indexOf('function sharedSalaryMatches('),salaryEnd=source.indexOf('function renderSharedVacancyCards(',salaryStart);
+const salaryStart=source.indexOf('function sharedSalaryMatches('),salaryEnd=source.indexOf('function sharedSearchRecord(',salaryStart);
 assert.ok(salaryStart>=0&&salaryEnd>salaryStart);
 const salaryMatch=new Script('('+source.slice(salaryStart,salaryEnd).trim()+')').runInNewContext();
 assert.equal(salaryMatch({currency:'USD',salary_min:350,salary_max:450},'$300 - $500'),true);
