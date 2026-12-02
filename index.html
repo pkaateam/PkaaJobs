@@ -4290,18 +4290,28 @@ commit;
  }
 
  async function ensureSession(){
-   if(!account)throw Error('Sign in to Supabase first.');
+   if(!account?.user?.id)throw Error('Sign in to Supabase first.');
+   const generation=sessionGeneration,userId=account.user.id;
+   const same=()=>generation===sessionGeneration&&account?.user?.id===userId;
    if(account.expires_at && account.expires_at>Date.now()/1000+60)return;
-   if(!refreshPending)refreshPending=(async()=>{
-     const generation=sessionGeneration;
-     const res=await fetch(project+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:account.refresh_token})});
-     if(!res.ok)throw Error('Session refresh failed. Sign out and sign in again.');
-     const refreshed=await res.json();
-     if(generation!==sessionGeneration)throw Error('Session changed.');
-     if(!refreshed?.access_token||!refreshed.refresh_token||refreshed.user?.id!==account?.user?.id)throw Error('Invalid refreshed session.');
-     account=refreshed;account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;persistSession();
-   })().finally(()=>{refreshPending=null;});
-   await refreshPending;
+   if(!refreshPending||refreshPending.generation!==generation||refreshPending.userId!==userId){
+     const refreshToken=account.refresh_token;
+     if(typeof refreshToken!=='string'||!refreshToken)throw Error('Session refresh failed. Sign out and sign in again.');
+     const operation={generation,userId,promise:null};
+     operation.promise=(async()=>{
+       const res=await fetch(project+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:refreshToken})});
+       if(!same())throw Error('Session changed.');
+       if(!res.ok)throw Error('Session refresh failed. Sign out and sign in again.');
+       const refreshed=await res.json();
+       if(!same())throw Error('Session changed.');
+       const expiry=refreshed?.expires_at??(Date.now()/1000+refreshed?.expires_in);
+       if(typeof refreshed?.access_token!=='string'||!refreshed.access_token||typeof refreshed.refresh_token!=='string'||!refreshed.refresh_token||refreshed.user?.id!==userId||!Number.isFinite(expiry)||expiry<=Date.now()/1000)throw Error('Invalid refreshed session.');
+       account={...refreshed,expires_at:expiry};persistSession();
+     })().finally(()=>{if(refreshPending===operation)refreshPending=null;});
+     refreshPending=operation;
+   }
+   await refreshPending.promise;
+   if(!same())throw Error('Session changed.');
  }
  const cloudAuthTranslations={"Connect your account":["ភ្ជាប់គណនីរបស់អ្នក","连接您的账户"],"Email":["អ៊ីមែល","电子邮箱"],"Password":["ពាក្យសម្ងាត់","密码"],"Confirm password (registration only)":["បញ្ជាក់ពាក្យសម្ងាត់ (សម្រាប់ចុះឈ្មោះ)","确认密码（仅注册）"],"Sign in":["ចូលគណនី","登录"],"Create account":["បង្កើតគណនី","创建账户"],"Forgot password?":["ភ្លេចពាក្យសម្ងាត់?","忘记密码？"],"Reset password":["កំណត់ពាក្យសម្ងាត់ឡើងវិញ","重置密码"],"New password":["ពាក្យសម្ងាត់ថ្មី","新密码"],"Confirm password":["បញ្ជាក់ពាក្យសម្ងាត់","确认密码"],"Update password":["ធ្វើបច្ចុប្បន្នភាពពាក្យសម្ងាត់","更新密码"],"Sign out":["ចាកចេញពីគណនី","退出登录"],"Complete security verification before continuing.":["បំពេញការផ្ទៀងផ្ទាត់សុវត្ថិភាពជាមុន។","请先完成安全验证。"],"Security verification complete.":["ការផ្ទៀងផ្ទាត់សុវត្ថិភាពបានបញ្ចប់។","安全验证已完成。"],"Passwords must match.":["ពាក្យសម្ងាត់ត្រូវតែដូចគ្នា។","两次密码必须一致。"],"Session restored.":["បានស្ដារសម័យចូលគណនី។","会话已恢复。"],"Signed out.":["បានចាកចេញពីគណនី។","已退出登录。"],"Complete security verification first.":["សូមបំពេញការផ្ទៀងផ្ទាត់សុវត្ថិភាពជាមុន។","请先完成安全验证。"]};
  function cloudAuthText(t){return cloudAuthTranslations[t]?.[locale==='km'?0:locale==='zh-Hans'?1:2]||t;}
