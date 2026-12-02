@@ -5899,14 +5899,40 @@ commit;
    const words=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter('km',{granularity:'word'}).segment(normal)).filter(t=>t.isWordLike).map(t=>t.segment):normal.match(/[\p{L}\p{M}\p{N}]+/gu)||[];
    return [...new Set(words.filter(w=>w.length>1&&!stop.has(w)))];
  }
+ function explicitSkillCoverage(cv,rawSkills){
+   if(typeof cv!=='string'||typeof rawSkills!=='string'||cv.length>100000||rawSkills.length>10000)return null;
+   const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim();
+   const phrases=[...new Set(rawSkills.split(/[,;，；、\n\r]+/u).map(normalize).filter(Boolean))];
+   if(!phrases.length||phrases.length>100||phrases.some(p=>p.length>150||!/[\p{L}\p{N}]/u.test(p)))return null;
+   const resume=normalize(cv);
+   const matched=[],missing=[];
+   for(const phrase of phrases){
+     const unspaced=/[\p{Script=Khmer}\p{Script=Han}]/u.test(phrase)&&!/[\p{Script=Latin}]/u.test(phrase);
+     let found=false,offset=0;
+     while(offset<=resume.length){
+       const index=resume.indexOf(phrase,offset);if(index<0)break;
+       const before=Array.from(resume.slice(Math.max(0,index-2),index)).at(-1)||'';
+       const after=Array.from(resume.slice(index+phrase.length,index+phrase.length+2))[0]||'';
+       if(unspaced||(!/[\p{L}\p{M}\p{N}+#]/u.test(before)&&!/[\p{L}\p{M}\p{N}+#]/u.test(after))){found=true;break;}
+       offset=index+phrase.length;
+     }
+     (found?matched:missing).push(phrase);
+   }
+   return {matched,missing,total:phrases.length,percent:Math.round(matched.length*100/phrases.length)};
+ }
  function clearDraft(){el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';}
  el('smartResume').oninput=clearDraft;el('smartJob').onchange=clearDraft;
  el('smartCompare').onclick=()=>{
    const cv=el('smartResume').value.trim(),j=catalog[el('smartJob').value];clearDraft();
    if(!cv||!j){el('smartMatch').textContent='Choose a vacancy and enter your CV text.';return;}
-   const skills=new Set(terms(cv)),target=terms([j.title,j.requirements,j.skills,j.description].filter(Boolean).join(' '));
-   const matched=target.filter(w=>skills.has(w)),missing=target.filter(w=>!skills.has(w));
-   el('smartMatch').textContent='Shared terms: '+(matched.slice(0,12).join(', ')||'None found')+'. Vacancy terms to review: '+(missing.slice(0,10).join(', ')||'None')+'.';
+   const coverage=explicitSkillCoverage(cv,j.skills);
+   if(coverage){
+     el('smartMatch').textContent=tr('Recorded skill mentions','ជំនាញដែលមានក្នុង CV','已记录技能提及')+': '+coverage.matched.length+'/'+coverage.total+' ('+coverage.percent+'%). '+tr('Found','រកឃើញ','已找到')+': '+(coverage.matched.slice(0,12).join(', ')||'—')+'. '+tr('Not found in CV text','មិនឃើញក្នុងអត្ថបទ CV','简历文本中未找到')+': '+(coverage.missing.slice(0,12).join(', ')||'—')+'. '+tr('Text overlap only; not verified ability or hiring probability. Lists show up to 12 each.','ផ្អែកលើអត្ថបទប៉ុណ្ណោះ មិនមែនសមត្ថភាពដែលបានផ្ទៀងផ្ទាត់ ឬប្រូបាបនៃការជ្រើសរើសទេ។ បង្ហាញរហូតដល់ ១២ ក្នុងមួយបញ្ជី។','仅表示文本重合，不代表已验证能力或录用概率。每个列表最多显示12项。');
+   }else{
+     const skills=new Set(terms(cv)),target=terms([j.title,j.requirements,j.skills,j.description].filter(Boolean).join(' '));
+     const matched=target.filter(w=>skills.has(w)),missing=target.filter(w=>!skills.has(w));
+     el('smartMatch').textContent=tr('No usable recorded skill list; no percentage calculated. Shared terms','មិនមានបញ្ជីជំនាញដែលអាចប្រើបាន។ មិនគណនាភាគរយទេ។ ពាក្យរួម','无可用技能列表，不计算百分比。共同词语')+': '+(matched.slice(0,12).join(', ')||'—')+'. '+tr('Vacancy terms to review','ពាក្យការងារដែលត្រូវពិនិត្យ','待核对职位词语')+': '+(missing.slice(0,10).join(', ')||'—')+'.';
+   }
    el('smartDraft').value='Dear '+j.company+' hiring team,\n\nI am applying for the '+j.title+' position in '+j.location+'.\n\n'+cv+'\n\nI would welcome the opportunity to discuss my application.\n\nKind regards,\n[Your name]';
    el('smartDraftBox').hidden=false;
  };
