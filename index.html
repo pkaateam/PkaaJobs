@@ -4409,11 +4409,11 @@ commit;
  }
  function sharedSalaryMatches(row,selected){
    if(!selected)return true;
-   if(row.currency!=='USD'||row.salary_min==null||row.salary_max==null)return false;
-   const lo=Number(row.salary_min),hi=Number(row.salary_max);
-   if(!Number.isFinite(lo)||!Number.isFinite(hi)||lo<0||hi<lo)return false;
+   if(row.currency!=='USD'||(row.salary_min==null&&row.salary_max==null))return false;
+   const lo=row.salary_min==null?0:Number(row.salary_min),hi=row.salary_max==null?Infinity:Number(row.salary_max);
+   if(!Number.isFinite(lo)||(row.salary_max!=null&&!Number.isFinite(hi))||lo<0||hi<lo)return false;
    const bands={'Under $300':[0,300],'$300 - $500':[300,500],'$500 - $1,000':[500,1000],'$1,000 - $2,000':[1000,2000],'$2,000+':[2000,Infinity]};
-   const band=bands[selected];return Boolean(band&&hi>=band[0]&&lo<band[1]);
+   const band=bands[selected];return Boolean(band&&(row.salary_min==null?hi>band[0]:hi>=band[0])&&lo<band[1]);
  }
  function sharedSearchRecord(row){
    const fields={Category:'jobGroup',Industry:'industry',Field:'discipline',Level:'level',Experience:'experience','Work mode':'workMode',Qualification:'qualification','Preferred skills':'skills'};
@@ -4454,7 +4454,7 @@ commit;
      const publication=document.createElement('p'),published=sharedPublishedDate(row);
      publication.textContent=published?tr('Published','បានផ្សាយ','发布日期')+': '+published:tr('Publication date unavailable','មិនមានកាលបរិច្ឆេទផ្សាយ','发布日期未知');
      detail.append(publication);
-     if(row.currency==='USD'&&row.salary_min!=null&&row.salary_max!=null){const salary=document.createElement('p');salary.textContent=tr('Salary','ប្រាក់ខែ','薪资')+': $'+row.salary_min+' – $'+row.salary_max;detail.append(salary);}
+     if(row.currency==='USD'&&(row.salary_min!=null||row.salary_max!=null)){const salary=document.createElement('p');const range=row.salary_min==null?tr('Under','ក្រោម','低于')+' $'+row.salary_max:row.salary_max==null?'$'+row.salary_min+'+':'$'+row.salary_min+' – $'+row.salary_max;salary.textContent=tr('Salary','ប្រាក់ខែ','薪资')+': '+range;detail.append(salary);}
      if(row.verified){const badge=document.createElement('span');badge.className='tag';badge.textContent=tr('Verified employer','និយោជកបានផ្ទៀងផ្ទាត់','已认证雇主');detail.append(badge);}
      const select=document.createElement('button');select.type='button';select.className='btn btn-outline';select.textContent=tr('Open application assistant','បើកជំនួយការដាក់ពាក្យ','打开申请助手');
      select.onclick=()=>{const i=catalog.findIndex(j=>j.cloudId===row.id);if(i<0||!card.isConnected)return;el('smartJob').value=String(i);el('smartDraftBox').hidden=true;el('smartMatch').textContent='';document.querySelector('[data-tool="smartCV"]')?.click();};
