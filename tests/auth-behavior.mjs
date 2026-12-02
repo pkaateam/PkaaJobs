@@ -1938,7 +1938,7 @@ let auditSummaryReleaseActivity;auditSummaryActivityCtx.api=()=>new Promise(reso
 auditSummaryActivityAllowed=false;await assert.rejects(auditSummaryActivityHandlers.adminActivityRefresh(),/Administrator required/);
 console.log('PASS retained audit activity windows, totals, role and session guards');
 
-const incTestStart=source.indexOf(' let adminIncidentRevision=0,'),incTestEnd=source.indexOf(' async function openApplicationHistory(',incTestStart);
+const incTestStart=source.indexOf(' let adminIncidentRevision=0,'),incTestEnd=source.indexOf(' let adminIncidentSummaryRevision=0;',incTestStart);
 assert.ok(incTestStart>=0&&incTestEnd>incTestStart);
 const incTestNodes=Object.fromEntries(['adminIncidentCategory','adminIncidentSeverity','adminIncidentTitle','adminIncidentReason','adminIncidentCreate','adminIncidentFilter','adminIncidentStatus','adminIncidentRecords'].map(id=>[id,{...stageNode('div'),value:''}]));
 const incTestHandlers={},incTestRequests=[];
@@ -1955,8 +1955,26 @@ let incTestCard=incTestNodes.adminIncidentRecords.children[0];const incTestHisto
 const incTestInvestigate=incTestCard.children.find(x=>x.textContent==='Investigate');const incTestReason=incTestCard.children.find(x=>x.tag==='textarea');const incTestBefore=incTestRequests.length;await incTestInvestigate.onclick();assert.equal(incTestRequests.length,incTestBefore);
 incTestReason.value='Investigation started';await incTestInvestigate.onclick();assert.equal(incTestRequests.at(-1).body.p_expected_status,'open');assert.equal(incTestRequests.at(-1).body.p_action,'investigating');await incTestInvestigate.onclick();assert.equal(incTestRequests.length,incTestBefore+1);
 incTestRows=[{...incTestRows[0],status:'resolved'}];incTestNodes.adminIncidentFilter.value='resolved';await incTestHandlers.adminIncidentRefresh();incTestCard=incTestNodes.adminIncidentRecords.children[0];const incTestReopen=incTestCard.children.find(x=>x.textContent==='Reopen');incTestCard.children.find(x=>x.tag==='textarea').value='New evidence';incTestFail=true;await incTestReopen.onclick();const incTestAfter=incTestRequests.length;await incTestReopen.onclick();assert.equal(incTestRequests.length,incTestAfter);assert.equal(incTestReopen.disabled,true);
+for(const id of ['adminIncidentSeverityFilter','adminIncidentCategoryFilter','adminIncidentIdFilter'])incTestNodes[id]={value:''};
+incTestNodes.adminIncidentFilter.value='open';incTestNodes.adminIncidentSeverityFilter.value='high';incTestNodes.adminIncidentCategoryFilter.value='authorization';
+incTestRows=Array.from({length:26},(_,i)=>({id:sharedId(9900+i),category:'authorization',severity:'high',title:'Synthetic incident',status:'open',created_at:incTestTime,updated_at:incTestTime}));
+await incTestHandlers.adminIncidentRefresh();assert.equal(incTestNodes.adminIncidentRecords.children.length,26);assert.match(incTestRequests.at(-1).path,/severity=eq.high/);assert.match(incTestRequests.at(-1).path,/category=eq.authorization/);
+const incTestNext=incTestNodes.adminIncidentRecords.children.at(-1).children.find(x=>x.textContent==='Next page');incTestRows=[{...incTestRows[0],id:sharedId(9800)}];await incTestNext.onclick();assert.ok(decodeURIComponent(incTestRequests.at(-1).path).includes('id.lt.'+sharedId(9924)));
+incTestNodes.adminIncidentIdFilter.value='invalid';const incTestInvalidBefore=incTestRequests.length;await assert.rejects(incTestHandlers.adminIncidentRefresh(),/Invalid incident filter/);assert.equal(incTestRequests.length,incTestInvalidBefore);
+incTestNodes.adminIncidentIdFilter.value='';
 incTestAllowed=false;await assert.rejects(incTestHandlers.adminIncidentRefresh(),/Administrator required/);await assert.rejects(incTestHandlers.adminIncidentCreate(),/Administrator required/);
 console.log('PASS security incident recording, history, status transitions, retry locks and role gate');
+
+const isSummaryStart=source.indexOf(' let adminIncidentSummaryRevision=0;'),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
+assert.ok(isSummaryStart>=0&&isSummaryEnd>isSummaryStart);
+const isSummaryNodes={adminIncidentSummaryMetrics:stageNode('div'),adminIncidentSummaryStatus:stageNode('p')},isSummaryHandlers={};
+let isSummaryAllowed=true,isSummaryReply={as_of:'2026-12-02T08:00:00Z',total:5,open:2,investigating:1,resolved:2,active_critical:1,active_high:2,created_24h:1};
+const isSummaryCtx={locale:'en',tr:x=>x,incidentSession:()=>()=>isSummaryAllowed,el:id=>isSummaryNodes[id],document:{createElement:stageNode},handle:(id,fn)=>isSummaryHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_security_incident_summary');assert.equal(method,'POST');return isSummaryReply;}};
+runInNewContext(source.slice(isSummaryStart,isSummaryEnd),isSummaryCtx);
+await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,7);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
+isSummaryReply={...isSummaryReply,active_high:3};await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,0);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/unavailable/);
+isSummaryAllowed=false;await assert.rejects(isSummaryHandlers.adminIncidentSummaryRefresh(),/Administrator required/);
+console.log('PASS incident summary totals, severity alerts, and role guard');
 
 const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
