@@ -5131,6 +5131,11 @@ commit;
      if(!same())return;
      const stages=[...hiringStages,'withdrawn'];
      if(!result||result.days!==30||!Number.isSafeInteger(result.events)||result.events<0||stages.some(key=>!Number.isSafeInteger(result[key])||result[key]<0)||stages.reduce((sum,key)=>sum+result[key],0)!==result.events)throw Error('Invalid activity response.');
+     if(!Array.isArray(result.daily)||result.daily.length!==31||result.daily.some((row,i)=>{
+       if(!row||typeof row.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(row.date)||!Number.isSafeInteger(row.events)||row.events<0)return true;
+       const day=Date.parse(row.date+'T00:00:00Z');
+       return !Number.isFinite(day)||new Date(day).toISOString().slice(0,10)!==row.date||(i>0&&day-Date.parse(result.daily[i-1]?.date+'T00:00:00Z')!==86400000);
+     })||result.daily.reduce((sum,row)=>sum+row.events,0)!==result.events)throw Error('Invalid daily activity response.');
      out.replaceChildren();
      const heading=document.createElement('p');
      heading.textContent=tr('Recorded status changes in the last 30 days: ','ការផ្លាស់ប្ដូរស្ថានភាពដែលបានកត់ត្រាក្នុង ៣០ ថ្ងៃចុងក្រោយ៖ ','过去30天记录的状态变更：')+result.events.toLocaleString(locale);out.append(heading);
@@ -5138,10 +5143,20 @@ commit;
        const card=document.createElement('article'),count=document.createElement('strong'),label=document.createElement('span');
        count.textContent=result[key].toLocaleString(locale);label.textContent=applicationStageLabel(key);card.append(count,label);out.append(card);
      }
+     const trend=document.createElement('article'),trendTitle=document.createElement('strong');
+     trendTitle.textContent=tr('Daily activity — Cambodia time','សកម្មភាពប្រចាំថ្ងៃ — ម៉ោងកម្ពុជា','每日活动 — 柬埔寨时间');trend.append(trendTitle);
+     const trendNote=document.createElement('p');trendNote.textContent=tr('Rolling 30-day window; first and last calendar dates may be partial.','រយៈពេល ៣០ ថ្ងៃចុងក្រោយ។ ថ្ងៃដំបូង និងថ្ងៃចុងក្រោយអាចមិនពេញមួយថ្ងៃ។','滚动30天窗口，首尾日期可能不完整。');trend.append(trendNote);
+     const peak=Math.max(1,...result.daily.map(row=>row.events));
+     for(const row of result.daily){
+       const line=document.createElement('div'),label=document.createElement('span'),bar=document.createElement('progress');
+       label.textContent=row.date+' · '+row.events.toLocaleString(locale);bar.max=peak;bar.value=row.events;
+       bar.setAttribute('aria-label',label.textContent);line.append(label,bar);trend.append(line);
+     }
+     out.append(trend);
      const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='btn btn-outline';
      exportButton.textContent=tr('Download activity CSV','ទាញយករបាយការណ៍ CSV','下载活动 CSV');
      const reportTime=new Date().toISOString();
-     const csvRows=[['report','PkaaJobs recruitment activity'],['retrieved_at_utc',reportTime],['window_days',30],['unit','recorded_status_entries_not_unique_applicants'],['metric','count'],['total_events',result.events],...stages.map(key=>[key,result[key]])];
+     const csvRows=[['report','PkaaJobs recruitment activity'],['retrieved_at_utc',reportTime],['window_days',30],['unit','recorded_status_entries_not_unique_applicants'],['metric','count'],['total_events',result.events],...stages.map(key=>[key,result[key]]),[],['date_cambodia','events'],...result.daily.map(row=>[row.date,row.events])];
      exportButton.onclick=()=>{
        if(!same()||!out.contains(exportButton))return;
        downloadFile(new Blob(['\uFEFF'+csvRows.map(row=>row.join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),'PkaaJobs-Recruitment-Activity-'+reportTime.slice(0,10)+'.csv');
