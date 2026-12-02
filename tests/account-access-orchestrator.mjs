@@ -213,3 +213,31 @@ await withAccountTargetLock(async()=>clean.client,target,async c=>{
 });
 assert.deepEqual(clean.releases,[false]);
 console.log('PASS uncertain transaction quarantine and physical connection disposal, including caught errors (mock only)');
+
+const {createSupabaseCredentialVerifier}=await import('../server/proposals/supabase-credential-verifier.mjs');
+const issuer='https://fixture.supabase.co/auth/v1',token='fixture.claims.signature';
+const baseClaims={iss:issuer,aud:'authenticated',sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,iat:clock/1000-60,exp:clock/1000+3600,user_metadata:{role:'admin'}};
+let verifiedClaims={...baseClaims},verifiedUser={id:actor,role:'authenticated',is_anonymous:false},claimError=null,userError=null,authCalls=[];
+const verifier=createSupabaseCredentialVerifier({issuer,now:()=>clock,auth:{
+ getClaims:async jwt=>{authCalls.push(['claims',jwt]);return {data:{claims:verifiedClaims},error:claimError};},
+ getUser:async jwt=>{authCalls.push(['user',jwt]);return {data:{user:verifiedUser},error:userError};}
+}});
+assert.deepEqual(await verifier(token),{sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:baseClaims.exp});
+assert.deepEqual(authCalls,[['claims',token],['user',token]]);
+for(const invalid of [{iss:'https://other.supabase.co/auth/v1'},{aud:'anon'},{aud:['authenticated','other']},{role:'service_role'},{is_anonymous:true},{sub:'invalid'},{session_id:'invalid'},{exp:clock/1000},{iat:clock/1000+600}]){
+ verifiedClaims={...baseClaims,...invalid};authCalls=[];
+ await assert.rejects(verifier(token),/verification failed/);
+ assert.equal(authCalls.length,1);
+}
+verifiedClaims={...baseClaims};verifiedUser={id:target,role:'authenticated',is_anonymous:false};
+await assert.rejects(verifier(token),/verification failed/);
+verifiedUser={id:actor,role:'authenticated',is_anonymous:false,banned_until:'2126-12-03T00:00:00Z'};
+await assert.rejects(verifier(token),/verification failed/);
+verifiedUser={id:actor,role:'authenticated',is_anonymous:false};
+claimError=new Error('private provider detail');
+await assert.rejects(verifier(token),{message:'Credential verification failed'});
+claimError=null;userError=new Error('private provider detail');
+await assert.rejects(verifier(token),{message:'Credential verification failed'});
+userError=null;
+authCalls=[];await assert.rejects(verifier('not-a-token'),/Invalid credential/);assert.equal(authCalls.length,0);
+console.log('PASS project-pinned credential verification, claims, Auth identity, ban and redaction (mock provider only)');
