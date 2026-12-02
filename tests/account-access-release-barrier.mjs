@@ -29,3 +29,11 @@ assert.ok(audit.includes('null::text,e.occurred_at'),'Combined audit must not re
 const workflow=read('.github/workflows/auth-verification.yml');
 assert.ok(workflow.includes('node tests/account-access-orchestrator.mjs'));
 console.log('PASS inactive account suspension release barrier and proposal inventory (static only; not backend acceptance)');
+
+for(const id of ['adminReconciliationControls','adminReconciliationRequest','adminReconciliationLookup'])assert.match(tag(id),/\bdisabled(?:\s|>)/,id+' must remain disabled before endpoint acceptance');
+assert.doesNotMatch(tag('adminReconciliationLookup'),/\bonclick\s*=/i);
+assert.ok(!page.includes("handle('adminReconciliationLookup'")&&!page.includes('handle("adminReconciliationLookup"'),'No reconciliation request handler before acceptance');
+for(const id of ['adminReconciliationHeading','adminReconciliationNotice','adminReconciliationLookup'])for(const lang of ['en','km','zh'])assert.match(tag(id),new RegExp('data-profile-'+lang+'="[^"]+"'),id+' localized '+lang);
+assert.equal((page.match(/\$\('adminReconciliationRecords'\)\?\.replaceChildren\(\)/g)||[]).length,2,'Clear reconciliation results on role loss and account reset');
+for(const file of ['account-access-rate-limit.sql','account-access-ban-provenance.sql','account-access-reconciliation.sql'])assert.match(read('database/proposals/'+file),/^\s*\/\*[\s\S]*\*\/\s*$/);
+console.log('PASS reconciliation dashboard disabled controls, localization, cleanup and inactive SQL proposals');
