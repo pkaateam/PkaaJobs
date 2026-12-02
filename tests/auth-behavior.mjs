@@ -142,3 +142,21 @@ assert.equal(storageContext.myApplications.length,1);
 storageContext.currentUser=null;storageContext.loadAccountApplications();
 assert.equal(storageContext.myApplications.length,0);assert.equal(storageContext.savedJobIds.length,0);
 console.log('PASS account-scoped local data loading');
+
+ // Regression: malformed identity and unverified roles must fail closed.
+for(const user of [
+ {email:'test@example.invalid',rolesVerified:true,verifiedRoles:['candidate','employer']},
+ {id:'test',email:'test@example.invalid',rolesVerified:'true',verifiedRoles:['candidate','employer']},
+ {id:'test',email:'test@example.invalid',rolesVerified:true,verifiedRoles:'candidate employer'},
+ {id:'test',rolesVerified:true,verifiedRoles:['candidate','employer']}
+]){
+ assert.equal(permissionContext.canApplyAsCandidate(user),false);
+ assert.equal(permissionContext.canPostAsEmployer(user),false);
+}
+assert.throws(()=>storageContext.applicationStorageKey(''),/Account required/);
+assert.notEqual(storageContext.applicationStorageKey('a'),storageContext.applicationStorageKey('b'));
+storageContext.currentUser={id:'b'};
+storageContext.loadAccountApplications();
+assert.equal(storageContext.myApplications.length,1);
+assert.equal(storageContext.myApplications[0].applicantId,'b');
+console.log('PASS malformed identity denial and account-switch isolation');
