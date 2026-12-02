@@ -1276,6 +1276,11 @@ footer>.container{position:relative;z-index:1}
           </select>
         </div>
       </div>
+      <div class="field full"><label for="prof_education">Education</label><textarea id="prof_education" maxlength="2000" rows="3"></textarea></div>
+      <div class="field full"><label for="prof_employment_history">Employment history</label><textarea id="prof_employment_history" maxlength="4000" rows="3"></textarea></div>
+      <div class="field full"><label for="prof_skills">Professional skills</label><textarea id="prof_skills" maxlength="1000" rows="3"></textarea></div>
+      <div class="field full"><label for="prof_qualifications">Qualifications and certifications</label><textarea id="prof_qualifications" maxlength="2000" rows="3"></textarea></div>
+      <div class="field full"><label for="prof_job_preferences">Job preferences</label><textarea id="prof_job_preferences" maxlength="1000" rows="3"></textarea></div>
       <div class="notice notice-info">
         💡 Profile details automatically pre-fill your applications for faster submission!
       </div>
@@ -2478,6 +2483,11 @@ function openProfileModal() {
     $('profRole').disabled=true;
     $('profDiscipline').value = normalizeDiscipline(currentUser.discipline || '');
     $('profExp').value = currentUser.exp || '';
+    $('prof_education').value=currentUser.education||'';
+    $('prof_employment_history').value=currentUser.employment_history||'';
+    $('prof_skills').value=currentUser.skills||'';
+    $('prof_qualifications').value=currentUser.qualifications||'';
+    $('prof_job_preferences').value=currentUser.job_preferences||'';
   }
   openModal('profileModal');
 }
@@ -2490,13 +2500,19 @@ async function saveUserProfile(e) {
   const name=$('profName').value.trim(),phone=$('profPhone').value.trim();
   const location=$('profLocation').value.trim(),bio=$('profBio').value.trim();
   const discipline=$('profDiscipline').value.trim(),experience=$('profExp').value;
+  const education=$('prof_education').value.trim();
+  const employment_history=$('prof_employment_history').value.trim();
+  const skills=$('prof_skills').value.trim();
+  const qualifications=$('prof_qualifications').value.trim();
+  const job_preferences=$('prof_job_preferences').value.trim();
+  if(education.length>2000||employment_history.length>4000||skills.length>1000||qualifications.length>2000||job_preferences.length>1000){toast(tr('Profile text is too long.','អត្ថបទវែងពេក។','资料文本过长。'));return;}
   if(discipline.length>70||!['','Fresh graduate','1–2 years','3–5 years','6–10 years','10+ years'].includes(experience)){toast(tr('Invalid professional profile.','ព័ត៌មានវិជ្ជាជីវៈមិនត្រឹមត្រូវ។','职业资料无效。'));return;}
   if(!name||name.length>120||phone.length>40||location.length>120||bio.length>1000){toast(tr("Enter a valid name and phone number.","សូមពិនិត្យឈ្មោះ និងប្រវែងព័ត៌មានដែលបានបញ្ចូល។","请检查姓名及输入内容长度。"));return;}
   const button=e.currentTarget.querySelector('[type=submit]');
   if(button.disabled)return;
   button.disabled=true;
   try{
-    await persistAccountProfile({full_name:name,phone,location,bio,discipline,experience});
+    await persistAccountProfile({full_name:name,phone,location,bio,discipline,experience,education,employment_history,skills,qualifications,job_preferences});
     if(currentUser?.id!==owner)return;
     closeModal('profileModal');updateAuthUI();
     toast(tr("Profile saved to your account.","បានរក្សាទុកប្រវត្តិរូប។","个人资料已保存。"));
@@ -4118,10 +4134,10 @@ commit;
    if(!userId||currentUser?.id!==userId)throw Error('Sign in first.');
    await ensureSession();
    if(generation!==sessionGeneration||account?.user?.id!==userId)throw Error('Account changed.');
-   const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone,location:fields.location,bio:fields.bio,discipline:fields.discipline,experience:fields.experience},'resolution=merge-duplicates,return=representation');
+   const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone,location:fields.location,bio:fields.bio,discipline:fields.discipline,experience:fields.experience,education:fields.education,employment_history:fields.employment_history,skills:fields.skills,qualifications:fields.qualifications,job_preferences:fields.job_preferences},'resolution=merge-duplicates,return=representation');
    if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)throw Error('Account changed.');
    if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==userId)throw Error('Profile save not confirmed.');
-   currentUser={...currentUser,name:rows[0].full_name,phone:rows[0].phone,location:rows[0].location,bio:rows[0].bio,discipline:rows[0].discipline,exp:rows[0].experience,profileLoaded:true};
+   currentUser={...currentUser,name:rows[0].full_name,phone:rows[0].phone,location:rows[0].location,bio:rows[0].bio,discipline:rows[0].discipline,exp:rows[0].experience,education:rows[0].education,employment_history:rows[0].employment_history,skills:rows[0].skills,qualifications:rows[0].qualifications,job_preferences:rows[0].job_preferences,profileLoaded:true};
  };
  async function syncOwnedCompanies(){
    const generation=sessionGeneration,userId=account?.user?.id;
@@ -4138,11 +4154,11 @@ commit;
    const generation=sessionGeneration,userId=account?.user?.id;
    if(!userId||currentUser?.id!==userId)return;
    try{
-     const rows=await api('/rest/v1/profiles?select=id,full_name,phone,location,bio,avatar_url,discipline,experience&id=eq.'+encodeURIComponent(userId));
+     const rows=await api('/rest/v1/profiles?select=id,full_name,phone,location,bio,avatar_url,discipline,experience,education,employment_history,skills,qualifications,job_preferences&id=eq.'+encodeURIComponent(userId));
      if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)return;
      if(!Array.isArray(rows)||rows.length>1||(rows.length&&rows[0].id!==userId))throw Error('Invalid profile response.');
      const profile=rows[0];
-     if(profile)currentUser={...currentUser,name:typeof profile.full_name==='string'&&profile.full_name.trim()?profile.full_name:currentUser.name,phone:typeof profile.phone==='string'?profile.phone:'',location:typeof profile.location==='string'?profile.location:'',bio:typeof profile.bio==='string'?profile.bio:'',discipline:typeof profile.discipline==='string'?profile.discipline:'',exp:typeof profile.experience==='string'?profile.experience:'',profileLoaded:true};
+     if(profile)currentUser={...currentUser,name:typeof profile.full_name==='string'&&profile.full_name.trim()?profile.full_name:currentUser.name,phone:typeof profile.phone==='string'?profile.phone:'',location:typeof profile.location==='string'?profile.location:'',bio:typeof profile.bio==='string'?profile.bio:'',discipline:typeof profile.discipline==='string'?profile.discipline:'',exp:typeof profile.experience==='string'?profile.experience:'',education:typeof profile.education==='string'?profile.education:'',employment_history:typeof profile.employment_history==='string'?profile.employment_history:'',skills:typeof profile.skills==='string'?profile.skills:'',qualifications:typeof profile.qualifications==='string'?profile.qualifications:'',job_preferences:typeof profile.job_preferences==='string'?profile.job_preferences:'',profileLoaded:true};
      else currentUser={...currentUser,profileLoaded:true};
      updateAuthUI();
    }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,profileLoaded:false};}
