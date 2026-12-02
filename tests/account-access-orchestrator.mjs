@@ -344,3 +344,47 @@ assert.equal(admissionCalls.filter(c=>c.sql.includes('consume_account_access_rat
 assert.deepEqual(admissionReleased,[false,false,false]);
 assert.equal((await createAccountAccessHandler({...apiConfig,enabled:'true'})(makeApiRequest())).status,503);
 console.log('PASS credential-bound API admission, durable limiter contract and strict activation flag (mock only)');
+
+const {createBanProvenanceAdapter}=await import('../server/proposals/ban-provenance-adapter.mjs');
+function provenanceFixture({initialBan=null,failWrite=false,permit=true}={}){
+ let row=null,until=initialBan,writes=0;
+ const adapter=createBanProvenanceAdapter({now:()=>clock,guard:async()=>permit,
+ readRecord:async()=>row?{...row}:null,readProvider:async id=>({targetId:id,bannedUntil:until}),
+ advance:async(op,step,observed)=>{
+  if(step==='prepare_ban')row={targetId:target,state:'pending',suspendRequestId:op.requestId};
+  if(step==='confirm_ban')row={...row,state:'confirmed',observedUntil:observed};
+  if(step==='prepare_release')row={...row,state:'release_pending',restoreRequestId:op.requestId};
+  if(step==='confirm_release')row={...row,state:'released'};
+  return true;
+ },
+ writeProvider:async(id,ban)=>{assert.equal(id,target);writes++;until=ban?'2126-12-03T00:00:00Z':null;if(failWrite)throw Error('uncertain fixture write');return true;}});
+ return {adapter,state:()=>({row,until,writes}),changeExpiry:value=>until=value};
+}
+let prov=provenanceFixture();
+const provSuspend={...request,actorId:actor,phase:'gate_closed'};
+const provRestore={...restoreIntegrated,actorId:actor,phase:'sessions_revoked'};
+await prov.adapter.ensureAuthBanned(provSuspend);
+assert.equal(prov.state().row.state,'confirmed');
+await prov.adapter.ensureAuthBanned(provSuspend);
+assert.equal(prov.state().writes,1);
+await prov.adapter.assertAuthBanned({...provSuspend,phase:'sessions_revoked'});
+prov.changeExpiry('2126-12-04T00:00:00Z');
+await assert.rejects(prov.adapter.ensureAuthUnbanned(provRestore),/External ban protected/);
+assert.equal(prov.state().writes,1);
+prov.changeExpiry('2126-12-03T00:00:00Z');
+await prov.adapter.ensureAuthUnbanned(provRestore);
+assert.equal(prov.state().row.state,'released');
+await prov.adapter.ensureAuthUnbanned(provRestore);
+assert.equal(prov.state().writes,2);
+prov=provenanceFixture({initialBan:'2126-12-03T00:00:00Z'});
+await assert.rejects(prov.adapter.ensureAuthBanned(provSuspend),/External ban protected/);
+assert.equal(prov.state().writes,0);
+prov=provenanceFixture({failWrite:true});
+await assert.rejects(prov.adapter.ensureAuthBanned(provSuspend),/uncertain fixture write/);
+assert.equal(prov.state().row.state,'pending');
+await assert.rejects(prov.adapter.ensureAuthBanned(provSuspend),/reconciliation required/);
+assert.equal(prov.state().writes,1);
+prov=provenanceFixture({permit:false});
+await assert.rejects(prov.adapter.ensureAuthBanned(provSuspend),/authority unconfirmed/);
+assert.equal(prov.state().writes,0);
+console.log('PASS durable provenance adapter, external ban protection and ambiguous write replay denial (mock only)');
