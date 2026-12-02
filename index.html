@@ -4510,6 +4510,11 @@ commit;
    requireUser();const j=catalog[el('smartJob').value];
    if(!j?.cloudId)throw Error('Select an approved shared vacancy marked [Shared].');return j;
  }
+ async function verifyApplicationVacancy(job){
+   const rows=await api('/rest/v1/jobs?select=id,status,expires_at,company_id,companies(id,name)&id=eq.'+encodeURIComponent(job.cloudId)+'&limit=1');
+   const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+   if(!row||row.id!==job.cloudId||row.status!=='approved'||row.company_id!==job.company_id||row.companies?.id!==job.company_id||row.companies?.name!==job.companies?.name||(row.expires_at&&!(Date.parse(row.expires_at)>Date.now())))throw Error(tr('Vacancy unavailable or employer changed. Refresh before applying.','ការងារលែងមាន ឬនិយោជកបានផ្លាស់ប្តូរ។','职位已不可用或雇主已变更，请刷新。'));
+ }
  function credentials(){if(account)throw Error('Sign out before changing accounts.');configure();const email=el('cloudEmail').value.trim(),password=el('cloudPassword').value;if(!email||!password)throw Error('Enter your email and password.');return {email,password};}
  let recoveryToken='';
  let captchaWidget=null,captchaToken='',captchaBusy=false;
@@ -4618,7 +4623,11 @@ commit;
    const existing=await api('/rest/v1/applications?select=id&job_id=eq.'+encodeURIComponent(j.cloudId)+'&applicant_id=eq.'+encodeURIComponent(owner)+'&limit=1');
    if(!same())return;
    if(!Array.isArray(existing)||existing.length)throw Error(tr('Application already exists or could not be checked.','ពាក្យសុំមានរួចហើយ ឬមិនអាចផ្ទៀងផ្ទាត់បាន។','申请已存在或无法核实。'));
+   await verifyApplicationVacancy(j);
+   if(!same())return;
    const blob=await readPrivateCandidateCv();
+   if(!same())return;
+   await verifyApplicationVacancy(j);
    if(!same())return;
    const id=crypto.randomUUID(),path=owner+'/'+id+'/cv.pdf';
    await api('/storage/v1/object/application-documents/'+path,'POST',blob);
