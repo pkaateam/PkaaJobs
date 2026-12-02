@@ -4093,7 +4093,7 @@ Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 </section>
 <section id="smartCV" hidden><label for="smartJob">Choose a vacancy</label><select id="smartJob"></select>
 <button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button> <button type="button" id="cloudDeleteDraft" class="btn btn-outline" data-profile-en="Delete saved draft" data-profile-km="លុបសេចក្ដីព្រាងដែលបានរក្សាទុក" data-profile-zh="删除已保存的草稿">Delete saved draft</button><details><summary>Private résumé PDF</summary><p>Stored privately in your account. A separate PDF copy is shared only when you confirm cloud application submission.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
-<button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p><button type="button" class="btn btn-outline" id="smartRecommend" data-profile-en="Find matching published vacancies" data-profile-km="ស្វែងរកការងារដែលត្រូវនឹងជំនាញ" data-profile-zh="查找匹配的已发布职位">Find matching published vacancies</button><p id="smartRecommendStatus" role="status"></p><div id="smartRecommendResults"></div>
+<button type="button" class="btn btn-outline" id="smartUseProfileSkills" data-profile-en="Use my saved profile skills" data-profile-km="ប្រើជំនាញពីប្រវត្តិរូបរបស់ខ្ញុំ" data-profile-zh="使用我的已保存技能">Use my saved profile skills</button><button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p><button type="button" class="btn btn-outline" id="smartRecommend" data-profile-en="Find matching published vacancies" data-profile-km="ស្វែងរកការងារដែលត្រូវនឹងជំនាញ" data-profile-zh="查找匹配的已发布职位">Find matching published vacancies</button><p id="smartRecommendStatus" role="status"></p><div id="smartRecommendResults"></div>
 <div id="smartDraftBox" hidden><label for="smartDraft">Edit your application message</label><textarea id="smartDraft" rows="7"></textarea><button class="btn btn-outline" id="smartDownload">Download draft (.txt)</button> <button id="cloudSave" class="btn btn-outline">Save private draft</button> <button id="cloudSubmit" class="btn btn-primary" data-profile-en="Submit with saved PDF CV" data-profile-km="ដាក់ពាក្យជាមួយប្រវត្តិរូប PDF" data-profile-zh="使用已保存的 PDF 简历申请">Submit with saved PDF CV</button></div></section>
 <section id="smartTranslate" hidden><div class="pj-alert-grid"><div><label for="smartFrom">From</label><select id="smartFrom"><option value="en">English</option><option value="km">Khmer</option><option value="zh-CN">Chinese</option></select></div><div><label for="smartTo">To</label><select id="smartTo"><option value="km">Khmer</option><option value="en">English</option><option value="zh-CN">Chinese</option></select></div></div>
 <label for="smartText">Text to translate</label><textarea id="smartText" rows="5"></textarea>
@@ -5934,6 +5934,17 @@ commit;
  }
  function clearDraft(){el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';}
  el('smartResume').oninput=()=>{clearDraft();el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';};el('smartJob').onchange=clearDraft;
+ function savedRecommendationSkills(user,owner,allowed){
+   if(!allowed||!owner||user?.id!==owner||user.profileLoaded!==true||typeof user.skills!=='string'||user.skills.length>1000)return '';
+   return user.skills.trim();
+ }
+ el('smartUseProfileSkills').onclick=()=>{
+   const skills=savedRecommendationSkills(currentUser,account?.user?.id,canApplyAsCandidate());
+   const status=el('smartRecommendStatus'),input=el('smartResume');
+   if(!skills){status.textContent=tr('Sign in with a verified candidate account and save your profile skills first.','សូមចូលដោយគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់ និងរក្សាទុកជំនាញជាមុន។','请使用已验证的求职者账户登录并先保存个人技能。');return;}
+   if(input.value.trim()&&input.value.trim()!==skills){status.textContent=tr('Your current CV text is preserved. Clear it first to use saved skills.','អត្ថបទ CV បច្ចុប្បន្នត្រូវបានរក្សាទុក។ សូមសម្អាតវាជាមុនដើម្បីប្រើជំនាញដែលបានរក្សាទុក។','当前简历文本已保留。请先清空再使用已保存技能。');return;}
+   input.value=skills;input.oninput();status.textContent=tr('Saved profile skills loaded locally. Select Find matching published vacancies to continue.','បានផ្ទុកជំនាញពីប្រវត្តិរូបក្នុងឧបករណ៍។ សូមជ្រើសរើសការស្វែងរកការងារដែលត្រូវគ្នា។','已在本地载入个人技能。请选择查找匹配的已发布职位。');
+ };
  el('smartCompare').onclick=()=>{
    const cv=el('smartResume').value.trim(),j=catalog[el('smartJob').value];clearDraft();
    if(!cv||!j){el('smartMatch').textContent='Choose a vacancy and enter your CV text.';return;}
