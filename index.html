@@ -5157,10 +5157,11 @@ commit;
    if(currentUser?.id!==owner)return;
    output.replaceChildren(root);
    const cursors=[null];
-   let busy=false,selectedStatus='',dateFrom='',dateTo='';
+   let busy=false,selectedStatus='',dateFrom='',dateTo='',titleSearch='',companySearch='';
    const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
    const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+   function validSearch(value){return typeof value==='string'&&value.length<=80&&/^[\p{L}\p{M}\p{N} .&'’-]*$/u.test(value);}
    function validDate(value){
      if(value==='')return true;
      if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'1900-01-01'||value>'9999-12-30')return false;
@@ -5184,7 +5185,12 @@ commit;
        button.onclick=()=>{if(same()&&root.contains(button))return action();};parent.append(button);
      };
      try{
-       let query='/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,jobs(title,companies(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc,id.desc&limit=101';
+       if(!validSearch(titleSearch)||!validSearch(companySearch))throw Error('Invalid search.');
+       const jobsJoin=titleSearch||companySearch?'jobs!inner':'jobs';
+       const companyJoin=companySearch?'companies!inner':'companies';
+       let query='/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,'+jobsJoin+'(title,'+companyJoin+'(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc,id.desc&limit=101';
+       if(titleSearch)query+='&jobs.title=ilike.'+encodeURIComponent('*'+titleSearch+'*');
+       if(companySearch)query+='&jobs.companies.name=ilike.'+encodeURIComponent('*'+companySearch+'*');
        if(selectedStatus){
          if(!validStatus(selectedStatus))throw Error('Invalid application status filter.');
          query+='&status=eq.'+encodeURIComponent(selectedStatus);
@@ -5199,7 +5205,7 @@ commit;
        }
        const rows=await api(query);
        if(!same())return;
-       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||!validStatus(row.status)||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
+       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||!validStatus(row.status)||(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
        cursors[page]=cursor;cursors.length=page+1;
        root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation)));
        if(!rows.length){const empty=document.createElement('p');empty.textContent=tr('No applications on this page.','មិនមានពាក្យសុំនៅទំព័រនេះទេ។','本页暂无申请。');root.append(empty);}
@@ -5219,17 +5225,28 @@ commit;
        const fromLabel=document.createElement('label'),toLabel=document.createElement('label');
        fromLabel.textContent=tr('From date','ចាប់ពីថ្ងៃ','起始日期');toLabel.textContent=tr('Through date','រហូតដល់ថ្ងៃ','结束日期');
        fromLabel.append(from);toLabel.append(to);
-       filterNotice.setAttribute('role','status');nav.append(fromLabel,toLabel,filterNotice);
+       const titleInput=document.createElement('input'),companyInput=document.createElement('input');
+       titleInput.type=companyInput.type='search';titleInput.maxLength=companyInput.maxLength=80;
+       titleInput.value=titleSearch;companyInput.value=companySearch;
+       const titleLabel=document.createElement('label'),companyLabel=document.createElement('label');
+       titleLabel.textContent=tr('Vacancy title','ចំណងជើងការងារ','职位名称');companyLabel.textContent=tr('Company name','ឈ្មោះក្រុមហ៊ុន','公司名称');
+       titleLabel.append(titleInput);companyLabel.append(companyInput);
+       filterNotice.setAttribute('role','status');nav.append(fromLabel,toLabel,titleLabel,companyLabel,filterNotice);
+       const searchHelp=document.createElement('p');searchHelp.textContent=tr('Search uses currently visible vacancy and company details. Records with unavailable details may be omitted.','ការស្វែងរកប្រើព័ត៌មានការងារ និងក្រុមហ៊ុនដែលអាចមើលបាន។ កំណត់ត្រាដែលគ្មានព័ត៌មានអាចមិនបង្ហាញ។','搜索使用当前可见的职位和公司信息，信息不可用的记录可能被省略。');nav.append(searchHelp);
        addButton(nav,tr('Apply filter','អនុវត្តតម្រង','应用筛选'),()=>{
          if(busy||!root.contains(filter)||(filter.value!==''&&!validStatus(filter.value)))return;
          if(!validDate(from.value)||!validDate(to.value)||(from.value&&to.value&&from.value>to.value)){
            filterNotice.textContent=tr('Enter a valid date range. The start must not be after the end.','សូមបញ្ចូលចន្លោះកាលបរិច្ឆេទត្រឹមត្រូវ។ ថ្ងៃចាប់ផ្ដើមមិនត្រូវក្រោយថ្ងៃបញ្ចប់ទេ។','请输入有效日期范围，起始日期不得晚于结束日期。');return;
          }
-         selectedStatus=filter.value;dateFrom=from.value;dateTo=to.value;cursors.length=1;return loadPage(0,null);
+         const title=titleInput.value.trim(),company=companyInput.value.trim();
+         if(!validSearch(title)||!validSearch(company)){
+           filterNotice.textContent=tr('Use up to 80 letters, numbers or ordinary name punctuation per search. Wildcards are not supported.','ប្រើអក្សរ លេខ ឬសញ្ញាធម្មតាក្នុងឈ្មោះមិនលើស ៨០ តួ។ មិនគាំទ្រតួជំនួសទេ។','每项搜索最多输入80个字母、数字或常用名称标点，不支持通配符。');return;
+         }
+         selectedStatus=filter.value;dateFrom=from.value;dateTo=to.value;titleSearch=title;companySearch=company;cursors.length=1;return loadPage(0,null);
        });
        addButton(nav,tr('Clear filters','សម្អាតតម្រង','清除筛选'),()=>{
          if(busy)return;
-         selectedStatus=dateFrom=dateTo='';cursors.length=1;return loadPage(0,null);
+         selectedStatus=dateFrom=dateTo=titleSearch=companySearch='';cursors.length=1;return loadPage(0,null);
        });
        if(page>0)addButton(nav,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
        if(rows.length>100){const last=rows[99];addButton(nav,tr('Next page','ទំព័របន្ទាប់','下一页'),()=>loadPage(page+1,{id:last.id,applied_at:last.applied_at}));}
