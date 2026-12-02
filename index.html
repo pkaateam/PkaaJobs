@@ -4259,6 +4259,15 @@ commit;
    if(res.headers.get('content-type')?.includes('application/pdf'))return res.blob();
    const text=await res.text();return text?JSON.parse(text):null;
  }
+ async function readPrivateCandidateCv(){
+   const owner=account?.user?.id,generation=sessionGeneration;
+   if(!owner||currentUser?.id!==owner)throw Error('Sign in first.');
+   const blob=await api('/storage/v1/object/authenticated/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf');
+   if(generation!==sessionGeneration||account?.user?.id!==owner||currentUser?.id!==owner)throw Error('Account changed.');
+   if(!(blob instanceof Blob)||blob.size<5||blob.size>10485760||await blob.slice(0,5).text()!=='%PDF-')throw Error('Invalid stored PDF.');
+   if(generation!==sessionGeneration||account?.user?.id!==owner||currentUser?.id!==owner)throw Error('Account changed.');
+   return blob;
+ }
  let candidateCvBusy=false;
  async function candidateCvAction(action){
    if(candidateCvBusy)return;
@@ -4283,8 +4292,8 @@ commit;
        await api('/storage/v1/object/candidate-cvs','DELETE',{prefixes:[owner+'/cv.pdf']});
        if(same()){input.value='';statusNode.textContent=tr('CV deleted.','បានលុបប្រវត្តិរូប។','简历已删除。');}
      }else{
-       const blob=await api('/storage/v1/object/authenticated/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf');
-       if(same()&&blob instanceof Blob)downloadFile(blob,'PkaaJobs-CV.pdf');
+       const blob=await readPrivateCandidateCv();
+       if(same())downloadFile(blob,'PkaaJobs-CV.pdf');
      }
    }catch(error){if(same())statusNode.textContent=error.message||'CV operation failed.';}
    finally{candidateCvBusy=false;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=false;}
