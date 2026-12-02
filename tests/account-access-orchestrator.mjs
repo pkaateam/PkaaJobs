@@ -154,3 +154,30 @@ await assert.rejects(journalAdapter.advancePhase({...closed,targetId:actor},'aut
 dbActor=target;
 await assert.rejects(journalAdapter.beginOrResume(request,actor),/scope/);
 console.log('PASS account lock lifecycle, parameterized journal calls and response scope validation (mock only)');
+
+const {createVerifiedTransaction}=await import('../server/proposals/verified-admin-transaction.mjs');
+const sessionId='44444444-4444-4444-8444-444444444444';
+let transactionClaims={sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600};
+let txCalls=[],txActive=true,txAdmin=true,txActor=actor;
+const txClient={query:async(sql,params)=>{txCalls.push({sql,params});return {rows:[{actor:txActor,active:txActive,administrator:txAdmin}]};}};
+const transaction=createVerifiedTransaction({verifyCredential:async credential=>{assert.equal(credential,'fixture');return transactionClaims;},now:()=>clock});
+assert.equal(await transaction(txClient,'fixture',actor,async c=>{assert.equal(c,txClient);return 123;}),123);
+assert.equal(txCalls[0].sql,'begin');assert.equal(txCalls.at(-1).sql,'commit');
+assert.deepEqual(JSON.parse(txCalls[1].params[0]),{sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false});
+assert.ok(!txCalls[1].params.includes('fixture'));
+txCalls=[];txAdmin=false;
+await assert.rejects(transaction(txClient,'fixture',actor,async()=>assert.fail('Unauthorized work')),/unconfirmed/);
+assert.equal(txCalls.at(-1).sql,'rollback');
+txAdmin=true;txActive=false;txCalls=[];
+await assert.rejects(transaction(txClient,'fixture',actor,async()=>assert.fail('Inactive session')),/unconfirmed/);
+assert.equal(txCalls.at(-1).sql,'rollback');
+txActive=true;
+for(const invalid of [{...transactionClaims,sub:target},{...transactionClaims,session_id:'invalid'},{...transactionClaims,exp:clock/1000},{...transactionClaims,is_anonymous:true},{...transactionClaims,role:'anon'}]){
+ const valid=transactionClaims;transactionClaims=invalid;txCalls=[];
+ await assert.rejects(transaction(txClient,'fixture',actor,async()=>assert.fail('Invalid credential')),/identity unconfirmed/);
+ assert.equal(txCalls.length,0);transactionClaims=valid;
+}
+txCalls=[];
+await assert.rejects(transaction(txClient,'fixture',actor,async()=>{throw Error('fixture failure');}),/unconfirmed/);
+assert.equal(txCalls.at(-1).sql,'rollback');
+console.log('PASS verified administrator transaction contract, minimal claims, authorization and rollback (mock only)');
