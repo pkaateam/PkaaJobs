@@ -4488,7 +4488,7 @@ commit;
  let sharedRefreshRevision=0;
  async function refreshShared(){
    const revision=++sharedRefreshRevision,generation=sessionGeneration,owner=account?.user?.id;
-   const rows=[];let batch,cursor='';
+   const rows=[];let batch,cursor='',truncated=false;
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    const cutoff=encodeURIComponent(new Date().toISOString());
    do{
@@ -4499,13 +4499,13 @@ commit;
        if(!row||typeof row.id!=='string'||!uuid.test(row.id)||row.id<=cursor||row.status!=='approved'||typeof row.company_id!=='string'||!uuid.test(row.company_id)||typeof row.title!=='string'||!row.title.trim()||(row.expires_at!==null&&(!Number.isFinite(Date.parse(row.expires_at))||Date.parse(row.expires_at)<=Date.parse(decodeURIComponent(cutoff)))) )throw Error('Invalid vacancy row or pagination order.');
        cursor=row.id;rows.push(row);
      }
-     if(rows.length>=10000&&batch.length===250)throw Error('Vacancy catalog exceeds safe loading limit.');
+     if(rows.length>10000){rows.length=10000;truncated=true;break;}
    }while(batch.length===250);
    if(revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id)return;
    sharedJobs=rows.map(j=>({...j,approved:true,company:j.companies?.name||'Vacancy',location:j.location||'',verified:j.companies?.id===j.company_id&&j.companies?.verification_status==='verified'}));
    loadCatalog();scan();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));
    el('cloudPending').replaceChildren();
-   el('homeSharedStatus').textContent='';return true;
+   el('homeSharedStatus').textContent=truncated?tr('Showing up to 10,000 published vacancies. Search covers loaded vacancies only.','បង្ហាញការងារដែលបានផ្សាយរហូតដល់ ១០,០០០។ ការស្វែងរកគ្របដណ្ដប់តែការងារដែលបានផ្ទុក។','最多显示 10,000 个已发布职位。搜索仅覆盖已加载职位。'):'';return true;
  }
  async function refreshHomeShared(){
    const button=el('homeSharedRefresh'),notice=el('homeSharedStatus');
