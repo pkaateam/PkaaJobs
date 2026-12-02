@@ -1020,6 +1020,60 @@ begin
  if not exists(select 1 from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005' and actor_id='10000000-0000-4000-8000-000000000001' and role='employer' and action='granted' and reason='fixture grant') or not exists(select 1 from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005' and actor_id='10000000-0000-4000-8000-000000000001' and role='employer' and action='revoked' and reason='fixture revoke') then raise exception 'Role audit contents inconsistent';end if;
 end $role_final$;
 select 'PASS ordinary role grant/revoke, dependency protection, unauthorized denial and atomic rollback (synthetic fixture)' as result;
+
+-- Security incident lifecycle: actual proposed function bodies. Synthetic
+-- tables and stub account gate; no live incident or provider log data.
+alter table public.security_incidents alter column id set default gen_random_uuid();
+alter table public.security_incidents add primary key(id);
+alter table public.security_incidents add column category text,add column severity text,add column title text,add column created_by uuid,add column status text not null default 'open',add column updated_at timestamptz;
+alter table public.security_incident_events add column incident_id uuid,add column actor_id uuid,add column action text,add column reason text;
+-- INCIDENT_BODIES_INSERT
+revoke all on function private.create_security_incident_once(uuid,text,text,text,text),private.manage_security_incident(uuid,text,text,text,text,text,text) from public;
+grant execute on function private.create_security_incident_once(uuid,text,text,text,text),private.manage_security_incident(uuid,text,text,text,text,text,text) to authenticated;
+set local role authenticated;
+do $incident_lifecycle$
+declare iid constant uuid:='98000000-0000-4000-8000-000000000001';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ begin perform private.create_security_incident_once(iid,'authentication','high','Synthetic incident','fixture');raise exception 'Candidate creation accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.gate','closed',true);
+ begin perform private.create_security_incident_once(iid,'authentication','high','Synthetic incident','fixture');raise exception 'Closed gate creation accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.gate','open',true);
+ begin perform private.create_security_incident_once(iid,'authentication','high','Synthetic incident',' ');raise exception 'Blank reason accepted';exception when invalid_parameter_value then if sqlerrm<>'Invalid incident' then raise;end if;end;
+ if private.create_security_incident_once(iid,'authentication','high',' Synthetic incident ',' fixture ') is distinct from iid then raise exception 'Incident creation failed';end if;
+ if private.create_security_incident_once(iid,'authentication','high','Synthetic incident','fixture') is distinct from iid then raise exception 'Exact retry failed';end if;
+ begin perform private.create_security_incident_once(iid,'authentication','critical','Synthetic incident','fixture');raise exception 'Conflicting request accepted';exception when invalid_parameter_value then if sqlerrm<>'Incident request conflict' then raise;end if;end;
+ begin perform private.manage_security_incident(iid,'open','reopened',null,null,null,'fixture');raise exception 'Invalid transition accepted';exception when invalid_parameter_value then if sqlerrm<>'Invalid incident transition' then raise;end if;end;
+ if private.manage_security_incident(iid,'open','investigating',null,null,null,' investigate ') is distinct from iid then raise exception 'Investigation failed';end if;
+ begin perform private.manage_security_incident(iid,'open','resolved',null,null,null,'fixture');raise exception 'Stale transition accepted';exception when serialization_failure then null;end;
+ perform private.manage_security_incident(iid,'investigating','resolved',null,null,null,'resolve');
+ perform private.manage_security_incident(iid,'resolved','reopened',null,null,null,'reopen');
+end $incident_lifecycle$;
+reset role;
+do $incident_state$
+begin
+ if not exists(select 1 from public.security_incidents where id='98000000-0000-4000-8000-000000000001' and status='open' and title='Synthetic incident' and severity='high' and created_by='10000000-0000-4000-8000-000000000001') then raise exception 'Incident final state inconsistent';end if;
+ if (select count(*) from public.security_incident_events where incident_id='98000000-0000-4000-8000-000000000001')<>4 then raise exception 'Incident audit count inconsistent';end if;
+ if (select count(distinct action) from public.security_incident_events where incident_id='98000000-0000-4000-8000-000000000001' and actor_id='10000000-0000-4000-8000-000000000001' and action in ('created','investigating','resolved','reopened'))<>4 then raise exception 'Incident audit lifecycle inconsistent';end if;
+end $incident_state$;
+create trigger synthetic_incident_audit_failure before insert on public.security_incident_events for each row execute function private.synthetic_audit_failure();
+set local role authenticated;
+do $incident_atomic$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin perform private.create_security_incident_once('98000000-0000-4000-8000-000000000002','availability','medium','Synthetic failure','fixture');raise exception 'Creation audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+ begin perform private.manage_security_incident('98000000-0000-4000-8000-000000000001','open','resolved',null,null,null,'fixture');raise exception 'Transition audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+end $incident_atomic$;
+reset role;
+do $incident_rollback$
+begin
+ if exists(select 1 from public.security_incidents where id='98000000-0000-4000-8000-000000000002') then raise exception 'Partial incident created';end if;
+ if not exists(select 1 from public.security_incidents where id='98000000-0000-4000-8000-000000000001' and status='open') then raise exception 'Partial incident transition';end if;
+ if (select count(*) from public.security_incident_events where incident_id='98000000-0000-4000-8000-000000000001')<>4 then raise exception 'Partial incident audit persisted';end if;
+end $incident_rollback$;
+drop trigger synthetic_incident_audit_failure on public.security_incident_events;
+select 'PASS proposed security incident lifecycle, idempotency, conflict detection and audit rollback (synthetic fixture)' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
@@ -1049,4 +1103,10 @@ const roleStart=gate.indexOf('CREATE OR REPLACE FUNCTION private.change_ordinary
 const roleEnd=gate.indexOf('end $function$;',roleStart);
 assert.ok(roleStart>=0&&roleEnd>roleStart);
 const roleBody=gate.slice(roleStart,roleEnd+'end $function$;'.length);
-process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies).replace('-- ROLE_BODY_INSERT',()=>roleBody)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
+const incidentBodies=['create_security_incident_once','manage_security_incident'].map(name=>{
+ const start=gate.indexOf('CREATE OR REPLACE FUNCTION private.'+name+'(');
+ const end=gate.indexOf('end $function$;',start);
+ assert.ok(start>=0&&end>start,name+' body available');
+ return gate.slice(start,end+'end $function$;'.length);
+}).join('\n');
+process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies).replace('-- ROLE_BODY_INSERT',()=>roleBody).replace('-- INCIDENT_BODIES_INSERT',()=>incidentBodies)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
