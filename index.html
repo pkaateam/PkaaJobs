@@ -1267,6 +1267,7 @@ footer>.container{position:relative;z-index:1}
         <div class="field full">
           <label>Experience Level</label>
           <select id="profExp" disabled>
+            <option value="">Not specified</option>
             <option>Fresh graduate</option>
             <option>1–2 years</option>
             <option>3–5 years</option>
@@ -2476,7 +2477,7 @@ function openProfileModal() {
     $('profRole').value = currentUser.role || 'candidate';
     $('profRole').disabled=true;
     $('profDiscipline').value = normalizeDiscipline(currentUser.discipline || '');
-    $('profExp').value = currentUser.exp || '3–5 years';
+    $('profExp').value = currentUser.exp || '';
   }
   openModal('profileModal');
 }
