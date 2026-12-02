@@ -2769,7 +2769,19 @@ $('searchForm').addEventListener('submit', (e) => {
   $('heroIndustry').value = $('searchIndustry').value;
   selectHeroLocation($('searchLocation').value);
   searchJobs(e);
+  submitPublishedVacancySearch();
 });
+
+function submitPublishedVacancySearch() {
+  const form = $('serverVacancyForm');
+  if (!form || typeof form.requestSubmit !== 'function' || !form.onsubmit) return;
+  $('serverVacancyTitle').value = $('searchKeyword').value.trim();
+  $('serverVacancyLocation').value = $('searchLocation').value;
+  $('serverVacancySkills').value = $('matchSkills').value.trim();
+  $('serverVacancyAdvanced').checked = true;
+  $('serverVacancySearch').open = true;
+  form.requestSubmit();
+}
 
 function applyHomepageSearch(moveToResults) {
   $('searchForm').reset();
@@ -2785,6 +2797,7 @@ $('heroSearchLocation').addEventListener('input', () => applyHomepageSearch(fals
 $('heroSearchForm').addEventListener('submit', event => {
   event.preventDefault();
   applyHomepageSearch(true);
+  submitPublishedVacancySearch();
 });
 
 function readLocal(key, fallback) {
