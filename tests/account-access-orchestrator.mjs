@@ -405,3 +405,33 @@ prov=provenanceFixture({permit:false});
 await assert.rejects(prov.adapter.ensureAuthBanned(provSuspend),/authority unconfirmed/);
 assert.equal(prov.state().writes,0);
 console.log('PASS durable provenance adapter, external ban protection and ambiguous write replay denial (mock only)');
+
+const {createReconciliationService}=await import('../server/proposals/account-access-reconciliation-service.mjs');
+const baselineSnapshot={requestId:request.requestId,action:'suspend',phase:'gate_closed',status:'ban_reconciliation_required',gateClosed:true,revision:1,provenanceState:'pending',providerBanActive:false,remainingSessions:2,observedAt:'2026-12-03T00:00:00Z'};
+let reconciliationSnapshot={...baselineSnapshot,reason:'private reason',targetId:target,token:'private'};
+let reconciliationActive=true,reconciliationCalls=[],reconciliationReleased=[];
+const reconciliationClient={query:async(sql,p)=>{
+ reconciliationCalls.push({sql,p});
+ if(sql.includes('try_advisory_lock'))return {rows:[{acquired:true}]};
+ if(sql.includes('advisory_unlock'))return {rows:[{released:true}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:reconciliationActive,administrator:true}]};
+ if(sql.includes('account_access_reconciliation_status'))return {rows:[{snapshot:reconciliationSnapshot}]};
+ return {command:sql.toUpperCase(),rows:[{}]};
+},release:async destroy=>reconciliationReleased.push(destroy)};
+const reconciliationService=createReconciliationService({connect:async()=>reconciliationClient,verifyCredential:async t=>{assert.equal(t,apiToken);return {sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600};},now:()=>clock});
+assert.deepEqual(await reconciliationService(apiToken,request.requestId),baselineSnapshot);
+assert.deepEqual(reconciliationCalls.find(c=>c.sql.includes('account_access_reconciliation_status')).p,[request.requestId]);
+reconciliationSnapshot={status:'not_found',secret:'not exposed'};
+assert.deepEqual(await reconciliationService(apiToken,request.requestId),{status:'not_found'});
+for(const invalid of [{requestId:target},{remainingSessions:-1},{phase:'invalid'},{status:'complete'},{observedAt:'invalid'},{provenanceState:'unknown'}]){
+ reconciliationSnapshot={...baselineSnapshot,...invalid};
+ await assert.rejects(reconciliationService(apiToken,request.requestId),/unconfirmed/);
+}
+reconciliationActive=false;
+const beforeDenied=reconciliationCalls.filter(c=>c.sql.includes('account_access_reconciliation_status')).length;
+await assert.rejects(reconciliationService(apiToken,request.requestId),/unconfirmed/);
+assert.equal(reconciliationCalls.filter(c=>c.sql.includes('account_access_reconciliation_status')).length,beforeDenied);
+await assert.rejects(reconciliationService(apiToken,'invalid'),/Invalid request identifier/);
+assert.ok(reconciliationReleased.every(x=>x===false));
+assert.ok(!reconciliationCalls.some(c=>/\b(update|delete|insert)\b/i.test(c.sql)));
+console.log('PASS reconciliation service response validation, identity, redaction and read-only contract (mock only)');
