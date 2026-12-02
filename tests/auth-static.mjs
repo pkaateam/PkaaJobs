@@ -36,3 +36,12 @@ for(const id of ['profileCompleteness','prof_education','prof_employment_history
 }
 assert.ok(source.includes('tr(label.dataset.profileEn,label.dataset.profileKm,label.dataset.profileZh)'));
 console.log('PASS extended profile three-language labels and locale refresh');
+
+for (const id of ['homeSharedHeading','homeSharedRefresh','homeSharedStatus','homeSharedVacancyCards']) {
+ assert.equal([...source.matchAll(new RegExp('id="'+id+'"','g'))].length,1,'Unique homepage catalog element: '+id);
+}
+assert.ok(source.includes("renderSharedVacancyCards(el('homeSharedVacancyCards'))"),'Homepage uses shared renderer');
+assert.ok(source.includes("el('homeSharedRefresh').onclick=refreshHomeShared"),'Homepage refresh handler');
+assert.ok(source.includes("if(!row.verified||!company?.owner_id||company.id!==row.company_id"),'Company logo trust gate');
+assert.ok(source.includes("resetSharedVacancies=()=>{sharedJobs=[];loadCatalog();renderSharedVacancyCards(el('homeSharedVacancyCards'));};"),'Homepage clears on account reset');
+console.log('PASS homepage published vacancy static integration');
