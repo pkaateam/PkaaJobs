@@ -4624,15 +4624,23 @@ commit;
    };
    return {j,owner,cv,message,same};
  }
- handle('cloudSave',async()=>{
+ let draftOperationBusy=false;
+ function serializeDraftOperation(fn){
+   return async()=>{
+     if(draftOperationBusy)throw Error(tr('Another draft operation is in progress. Try again after it finishes.','ប្រតិបត្តិការសេចក្ដីព្រាងមួយទៀតកំពុងដំណើរការ។ សូមសាកល្បងក្រោយពេលបញ្ចប់។','另一项草稿操作正在进行，请完成后重试。'));
+     draftOperationBusy=true;
+     try{return await fn();}finally{draftOperationBusy=false;}
+   };
+ }
+ handle('cloudSave',serializeDraftOperation(async()=>{
    const {j,owner,cv,message,same}=draftContext();
    if(!cv.trim()||!message.trim())throw Error('Enter CV text and prepare a message first.');
    if(Array.from(cv.trim()).length>50000||Array.from(message.trim()).length>10000)throw Error(tr('Draft exceeds the limit of 50,000 CV characters or 10,000 message characters.','សេចក្ដីព្រាងលើសកំណត់ ៥០,០០០ តួអក្សរសម្រាប់ CV ឬ ១០,០០០ តួអក្សរសម្រាប់សារ។','草稿超过简历 50,000 字符或留言 10,000 字符的限制。'));
    try{await api('/rest/v1/pk_drafts?on_conflict=owner_id,job_id','POST',{job_id:j.cloudId,owner_id:owner,cv:cv.trim(),message:message.trim()},'resolution=merge-duplicates');}
    catch(error){if(same())throw error;return;}
    if(same())status('Private draft saved.');
- });
- handle('cloudLoad',async()=>{
+ }));
+ handle('cloudLoad',serializeDraftOperation(async()=>{
    const {j,owner,same}=draftContext();
    let rows;
    try{rows=await api('/rest/v1/pk_drafts?job_id=eq.'+encodeURIComponent(j.cloudId)+'&owner_id=eq.'+encodeURIComponent(owner)+'&select=cv,message&limit=2');}
@@ -4642,8 +4650,8 @@ commit;
    if(!rows.length)throw Error('No saved draft for this vacancy.');
    if(typeof rows[0]?.cv!=='string'||typeof rows[0]?.message!=='string')throw Error('Invalid draft response.');
    el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;status('Private draft restored.');
- });
- handle('cloudDeleteDraft',async()=>{
+ }));
+ handle('cloudDeleteDraft',serializeDraftOperation(async()=>{
    const {j,owner,same}=draftContext();
    if(!confirm(tr('Delete the saved private draft for this vacancy? Your current editor text and saved PDF CV will remain unchanged.','លុបសេចក្ដីព្រាងឯកជនដែលបានរក្សាទុកសម្រាប់ការងារនេះ? អត្ថបទកំពុងកែសម្រួល និង CV PDF នឹងនៅដដែល។','删除此职位的已保存私人草稿？当前编辑内容和已保存的 PDF 简历将保持不变。')))return;
    if(!same())return;
@@ -4654,7 +4662,7 @@ commit;
    if(!same())return;
    if(!Array.isArray(rows)||rows.length)throw Error(tr('Draft deletion not confirmed. Check again before retrying.','មិនទាន់បញ្ជាក់ការលុបសេចក្ដីព្រាង។ សូមពិនិត្យម្តងទៀតមុនសាកល្បង។','草稿删除尚未确认，请检查后重试。'));
    status(tr('Saved draft removed. Your editor text and PDF CV are unchanged.','បានលុបសេចក្ដីព្រាងដែលបានរក្សាទុក។ អត្ថបទកំពុងកែសម្រួល និង CV PDF នៅដដែល។','已删除保存的草稿，当前编辑内容和 PDF 简历未更改。'));
- });
+ }));
  handle('cloudSubmit',async()=>{
    const j=selectedCloudJob(),owner=account?.user?.id,generation=sessionGeneration;
    if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error(tr('Verified candidate account required.','ត្រូវការគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់។','需要已验证的求职者账户。'));
