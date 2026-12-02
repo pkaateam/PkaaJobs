@@ -392,5 +392,55 @@ begin
 end $ownership_grants$;
 reset role;
 select 'PASS private ban provenance guard, mismatch rejection and pending ownership denial (synthetic fixture)' as result;
+
+do $transition_test$
+declare
+ actor constant uuid:='10000000-0000-4000-8000-000000000001';
+ target constant uuid:='10000000-0000-4000-8000-000000000002';
+ sid constant uuid:='60000000-0000-4000-8000-000000000003';
+ rid constant uuid:='60000000-0000-4000-8000-000000000004';
+ expiry timestamptz:=clock_timestamp()+interval '2 days';
+begin
+ perform set_config('fixture.actor',actor::text,true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ -- Reset only synthetic provenance fixture records, never real accounts.
+ delete from private.account_access_ban_provenance where target_user_id=target;
+ update private.account_access_operations set phase='complete' where target_user_id=target and phase<>'complete';
+ update private.account_access_state set suspended=true,revision=5 where user_id=target;
+ insert into private.account_access_operations(request_id,target_user_id,actor_id,action,expected_revision,reason,phase)
+ values(sid,target,actor,'suspend',4,'synthetic transition','gate_closed');
+ update auth.users set banned_until=expiry where id=target;
+ begin
+  perform private.advance_account_ban_provenance(sid,target,'prepare_ban');
+  raise exception 'Existing ban preparation accepted';
+ exception when object_not_in_prerequisite_state then null;end;
+ update auth.users set banned_until=null where id=target;
+ if private.advance_account_ban_provenance(sid,target,'prepare_ban') is distinct from true then raise exception 'Preparation failed';end if;
+ begin
+  perform private.advance_account_ban_provenance(sid,target,'prepare_ban');
+  raise exception 'Ambiguous preparation replay accepted';
+ exception when object_not_in_prerequisite_state then null;end;
+ begin
+  perform private.advance_account_ban_provenance(sid,target,'confirm_ban',expiry);
+  raise exception 'Unobserved ban confirmed';
+ exception when object_not_in_prerequisite_state then null;end;
+ update auth.users set banned_until=expiry where id=target;
+ if private.advance_account_ban_provenance(sid,target,'confirm_ban',expiry) is distinct from true then raise exception 'Confirmation failed';end if;
+ if not private.account_access_owns_ban(sid,target) then raise exception 'Confirmed ownership absent';end if;
+ update private.account_access_operations set phase='complete' where request_id=sid;
+ insert into private.account_access_operations(request_id,target_user_id,actor_id,action,expected_revision,reason,phase)
+ values(rid,target,actor,'restore',5,'synthetic transition','sessions_revoked');
+ if private.advance_account_ban_provenance(rid,target,'prepare_release',expiry) is distinct from true then raise exception 'Release preparation failed';end if;
+ begin
+  perform private.advance_account_ban_provenance(rid,target,'confirm_release');
+  raise exception 'Release confirmed while banned';
+ exception when object_not_in_prerequisite_state then null;end;
+ update auth.users set banned_until=null where id=target;
+ if private.advance_account_ban_provenance(rid,target,'confirm_release') is distinct from true then raise exception 'Release confirmation failed';end if;
+ if not exists(select 1 from private.account_access_ban_provenance where target_user_id=target and state='released') then raise exception 'Released state missing';end if;
+ if not exists(select 1 from private.account_access_state where user_id=target and suspended) then raise exception 'Provenance transition reopened gate';end if;
+end $transition_test$;
+select 'PASS guarded ban provenance transitions in synthetic fixture' as result;
+
 `;
 process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+'\nrollback;\n');
