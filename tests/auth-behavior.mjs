@@ -727,7 +727,7 @@ console.log('PASS cloud CV submission consent, duplicates, independent attachmen
 
 const stageStart=source.indexOf(' const hiringStages='),stageEnd=source.indexOf(' async function reviewUnlinkedCvAttachments',stageStart);
 assert.ok(stageStart>=0&&stageEnd>stageStart);
-function stageNode(tag){return {tag,children:[],isConnected:true,disabled:false,textContent:'',append(...nodes){this.children.push(...nodes);},add(node){this.children.push(node);},setAttribute(){}};}
+function stageNode(tag){return {tag,children:[],isConnected:true,disabled:false,textContent:'',append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;this.textContent='';},add(node){this.children.push(node);},setAttribute(){}};}
 let stageRequests=[],stageNotices=[],stageAllowed=true,stageResponse=[{id:'app-1',status:'reviewing'}];
 const stageCtx={document:{createElement:stageNode},Option:function(label,value){this.label=label;this.value=value;},URLSearchParams,locale:'en',tr:x=>x,sessionGeneration:1,account:{user:{id:'employer'}},currentUser:{id:'employer'},canPostAsEmployer:()=>stageAllowed,status:x=>stageNotices.push(x),api:async(...args)=>{stageRequests.push(args);return stageResponse;}};
 runInNewContext(source.slice(stageStart,stageEnd),stageCtx);
@@ -773,6 +773,22 @@ assert.match(stageRequests.at(-1)[0],/applicant_id=eq.candidate/);
 assert.match(stageRequests.at(-1)[0],/status=eq.submitted/);
 assert.equal(stageRequests.at(-1)[2].status,'withdrawn');
 console.log('PASS candidate withdrawal consent, ownership, active status and exact response validation');
+const historyCard=stageCtx.displayApplication(candidateRow(),'candidate',1);
+const historyPanel=historyCard.children.find(x=>typeof x.ontoggle==='function');
+const historyOutput=historyPanel.children[1];
+const event={application_id:'app-1',old_status:'submitted',new_status:'reviewing',created_at:'2026-12-01T00:00:00Z'};
+historyPanel.open=true;stageResponse=[event];await historyPanel.ontoggle();
+assert.match(historyOutput.children[0].children[0].textContent,/Submitted → Reviewing/);
+assert.match(stageRequests.at(-1)[0],/application_id=eq.app-1/);
+assert.ok(!stageRequests.at(-1)[0].includes('changed_by'));
+for(const bad of [{...event,application_id:'unrelated'},{...event,new_status:'invalid'},{...event,created_at:'invalid'}]){
+ stageResponse=[bad];await historyPanel.ontoggle();assert.match(historyOutput.textContent,/Status history unavailable/);
+}
+stageResponse=[];await historyPanel.ontoggle();assert.match(historyOutput.textContent,/No recorded status changes/);
+let finishHistory;stageCtx.api=()=>new Promise(resolve=>{finishHistory=resolve;});
+const pendingHistory=historyPanel.ontoggle();historyPanel.open=false;await historyPanel.ontoggle();finishHistory([event]);await pendingHistory;
+assert.equal(historyOutput.children.length,0);assert.equal(historyOutput.textContent,'');
+console.log('PASS application status history scoped query, response validation and close cancellation');
 console.log('PASS hiring stage role and exact response validation');
 
 const previewStart=source.indexOf('let candidateCvPreviewUrl=null');
