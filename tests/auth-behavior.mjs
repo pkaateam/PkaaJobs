@@ -482,7 +482,8 @@ liveVacancy=approvedVacancy;cloudCvCalls=[];vacancyChecks=0;await cloudCvHandler
 assert.equal(cloudCvCalls[3].path,'/storage/v1/object/application-documents/owner/submission-1/cv.pdf');
 assert.equal(cloudCvCalls[3].method,'POST');assert.equal(cloudCvCalls[3].data,goodCv);
 assert.ok(cloudCvCalls[4].path.startsWith('/rest/v1/jobs?'));
-assert.equal(cloudCvCalls[5].path,'/rest/v1/rpc/submit_application_with_cv');
+assert.equal(cloudCvCalls[5].path,'/rest/v1/rpc/submit_application_with_cv_verified');
+assert.equal(cloudCvCalls[5].data.p_company_id,'company-1');assert.equal(cloudCvCalls[5].data.p_company_name,'QA Company');
 assert.equal(cloudCvCalls[5].data.p_job_id,'job-1');assert.equal(cloudCvCalls[5].data.p_application_id,'submission-1');
 assert.match(cloudCvMessages.at(-1),/Application submitted/);
 cloudCvCalls=[];cloudCvMessages=[];
