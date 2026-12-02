@@ -453,8 +453,8 @@ console.log('PASS private CV validation, upload path, retrieval and stale accoun
 const catalogStart=source.indexOf(' function loadCatalog()'),catalogEnd=source.indexOf(' function parseCsv(',catalogStart);
 assert.ok(catalogStart>=0&&catalogEnd>catalogStart);
 const catalogFields={smartJob:{value:'0',replaceChildren(...options){this.options=options;this.value=options[0]?.value||'';}},smartDraft:{value:''},smartDraftBox:{hidden:true},smartMatch:{textContent:''}};
-const catalogJob={id:'job-a',title:'Engineer',company:'QA Employer',location:'Phnom Penh',approved:true,description:'Original'};
-const catalogOther={id:'job-b',title:'Designer',company:'Other Employer',location:'Phnom Penh',approved:true};
+const catalogJob={id:'job-a',title:'Engineer',company:'QA Employer',location:'Phnom Penh',approved:true,status:'approved',expires_at:null,description:'Original'};
+const catalogOther={id:'job-b',title:'Designer',company:'Other Employer',location:'Phnom Penh',approved:true,status:'approved',expires_at:null};
 const catalogCtx={catalog:[],jobs:[],serverSearchRows:[],sharedJobs:[catalogJob],imported:()=>[],isExpired:()=>false,el:id=>catalogFields[id],Option:function(label,value){this.label=label;this.value=value;}};
 runInNewContext(source.slice(catalogStart,catalogEnd),catalogCtx);
 catalogCtx.loadCatalog();
