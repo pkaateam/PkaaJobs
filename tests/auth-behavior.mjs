@@ -1401,3 +1401,11 @@ assert.deepEqual(Array.from(sharedLoadCtx.serverVacancySkillTerms('ភាសា�
 assert.deepEqual(Array.from(sharedLoadCtx.serverVacancySkillTerms('  , ; ')),[]);
 for(const invalid of ['%', 'Excel*', 'Excel_','a,b,c,d,e,f,g,h,i','a'.repeat(61),'+','a'.repeat(481)])assert.throws(()=>sharedLoadCtx.serverVacancySkillTerms(invalid),/Invalid skills filter/);
 console.log('PASS multilingual database skills, bounded phrases, deduplication and wildcard rejection');
+
+assert.equal(sharedLoadCtx.serverVacancyTerm("R&D Engineer"),"R&D Engineer");
+assert.equal(sharedLoadCtx.serverVacancyTerm("Children’s Hospital"),"Children’s Hospital");
+assert.equal(sharedLoadCtx.serverVacancyTerm("UI/UX Designer"),"UI/UX Designer");
+assert.equal(sharedLoadCtx.serverVacancyTerm("  ភ្នំពេញ  "),"ភ្នំពេញ");
+assert.equal(sharedLoadCtx.serverVacancyTerm(""),"");
+for(const invalid of ["***","%","_","---","a,b","a(b)","a".repeat(81)])assert.throws(()=>sharedLoadCtx.serverVacancyTerm(invalid),/Invalid search term/);
+console.log('PASS legitimate vacancy search punctuation, multilingual input and wildcard rejection');
