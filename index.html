@@ -2428,7 +2428,8 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-function clearAccountApplications(){applyFormRevision++;$('cloudRecords')?.replaceChildren();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+let resetCompanyWorkspace=null;
+function clearAccountApplications(){applyFormRevision++;resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -4031,7 +4032,17 @@ renderJobs();
 <div id="pkaaTurnstile" aria-label="Security verification"></div><p id="pkaaTurnstileStatus" role="status">Complete security verification before continuing.</p><button class="btn btn-primary" id="cloudLogin">Sign in</button> <button class="btn btn-outline" id="cloudSignup">Create account</button> <button type="button" class="btn btn-outline" id="cloudForgot">Forgot password?</button></fieldset>
 <fieldset id="cloudReset" hidden><legend>Reset password</legend><label>New password <input type="password" id="cloudNewPassword" autocomplete="new-password" minlength="12"></label><label>Confirm password <input type="password" id="cloudConfirmPassword" autocomplete="new-password"></label><button type="button" class="btn btn-primary" id="cloudResetSubmit">Update password</button></fieldset>
 <div id="cloudAccount" hidden><button class="btn btn-outline" id="cloudRefresh">Refresh shared vacancies</button> <button class="btn btn-outline" id="cloudHistory">View my submitted or received applications</button> <button class="btn btn-outline" id="cloudOrphanAudit" type="button" data-profile-en="Review unlinked CV attachments" data-profile-km="ពិនិត្យឯកសារប្រវត្តិរូបមិនបានភ្ជាប់" data-profile-zh="检查未关联的简历附件">Review unlinked CV attachments</button> <button class="btn btn-outline" id="cloudLogout">Sign out</button>
-<div id="cloudOrphanResults" role="status" aria-live="polite"></div>
+<div id="cloudOrphanResults" role="status" aria-live="polite"></div><details id="companyWorkspace"><summary data-profile-en="Employer company profiles" data-profile-km="ប្រវត្តិក្រុមហ៊ុននិយោជក" data-profile-zh="雇主公司资料">Employer company profiles</summary>
+<button type="button" class="btn btn-outline" id="companyRefresh" data-profile-en="Load my companies" data-profile-km="បង្ហាញក្រុមហ៊ុនរបស់ខ្ញុំ" data-profile-zh="加载我的公司">Load my companies</button>
+<label for="companySelect">Company</label><select id="companySelect"><option value="">New company</option></select>
+<label for="companyName">Company name</label><input id="companyName" maxlength="120">
+<label for="companyDescription">Company description</label><textarea id="companyDescription" maxlength="2000" rows="3"></textarea>
+<label for="companyIndustry">Industry</label><input id="companyIndustry" maxlength="120">
+<label for="companyAddress">Business address</label><input id="companyAddress" maxlength="240">
+<label for="companyWebsite">Website (HTTPS)</label><input id="companyWebsite" type="url" maxlength="300">
+<p id="companyVerificationStatus" role="status"></p>
+<button type="button" class="btn btn-primary" id="companySave" data-profile-en="Save company profile" data-profile-km="រក្សាទុកប្រវត្តិក្រុមហ៊ុន" data-profile-zh="保存公司资料">Save company profile</button>
+<p id="companyWorkspaceStatus" role="status"></p></details>
 <div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
 <p id="cloudStatus" role="status"></p>
 <div id="smartOptions" aria-label="Choose a tool">
@@ -4598,6 +4609,49 @@ commit;
    }catch(error){if(same())output.textContent=tr('Could not review attachments. Please retry.','មិនអាចពិនិត្យឯកសារបានទេ។ សូមសាកល្បងម្ដងទៀត។','无法检查附件，请重试。');}
  }
  handle('cloudOrphanAudit',reviewUnlinkedCvAttachments);
+ let companyWorkspaceRows=[];
+ function clearCompanyWorkspace(){
+   companyWorkspaceRows=[];
+   el('companySelect').replaceChildren(new Option('New company',''));
+   for(const id of ['companyName','companyDescription','companyIndustry','companyAddress','companyWebsite'])el(id).value='';
+   el('companyVerificationStatus').textContent=el('companyWorkspaceStatus').textContent='';
+ }
+ resetCompanyWorkspace=clearCompanyWorkspace;
+ function companyWorkspaceFill(){
+   const row=companyWorkspaceRows.find(c=>c.id===el('companySelect').value);
+   for(const [id,key] of [['companyName','name'],['companyDescription','description'],['companyIndustry','industry'],['companyAddress','address'],['companyWebsite','website']])el(id).value=row?.[key]||'';
+   el('companyVerificationStatus').textContent=row?'Verification: '+row.verification_status:'';
+ }
+ el('companySelect').onchange=companyWorkspaceFill;
+ async function loadCompanyWorkspace(){
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
+   if(!same())throw Error('Verified employer role required.');
+   const rows=await api('/rest/v1/companies?select=id,owner_id,name,description,industry,address,website,verification_status&owner_id=eq.'+encodeURIComponent(owner)+'&order=name');
+   if(!same())return;
+   if(!Array.isArray(rows)||rows.some(row=>!row||row.owner_id!==owner||typeof row.id!=='string'||typeof row.name!=='string'))throw Error('Invalid company response.');
+   companyWorkspaceRows=rows;
+   el('companySelect').replaceChildren(new Option('New company',''),...rows.map(row=>new Option(row.name,row.id)));
+   companyWorkspaceFill();
+ }
+ handle('companyRefresh',loadCompanyWorkspace);
+ handle('companySave',async()=>{
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
+   if(!same())throw Error('Verified employer role required.');
+   const id=el('companySelect').value;
+   if(id&&!companyWorkspaceRows.some(row=>row.id===id&&row.owner_id===owner))throw Error('Select an owned company.');
+   const data={name:el('companyName').value.trim(),description:el('companyDescription').value.trim(),industry:el('companyIndustry').value.trim(),address:el('companyAddress').value.trim(),website:el('companyWebsite').value.trim()};
+   if(!data.name||data.name.length>120||data.description.length>2000||data.industry.length>120||data.address.length>240||data.website.length>300)throw Error('Invalid company profile.');
+   if(data.website){const url=new URL(data.website);if(url.protocol!=='https:'||url.username||url.password)throw Error('Enter a valid HTTPS website.');}
+   const rows=id?await api('/rest/v1/companies?id=eq.'+encodeURIComponent(id)+'&owner_id=eq.'+encodeURIComponent(owner),'PATCH',data,'return=representation'):await api('/rest/v1/companies','POST',{...data,owner_id:owner},'return=representation');
+   if(!same())return;
+   if(!Array.isArray(rows)||rows.length!==1||rows[0].owner_id!==owner||(id&&rows[0].id!==id))throw Error('Company save not confirmed.');
+   const savedId=rows[0].id;
+   await loadCompanyWorkspace();if(!same())return;
+   el('companySelect').value=savedId;companyWorkspaceFill();await syncOwnedCompanies();
+   if(same())el('companyWorkspaceStatus').textContent=tr('Company profile saved.','បានរក្សាទុកប្រវត្តិក្រុមហ៊ុន។','公司资料已保存。');
+ });
  handle('cloudHistory',async()=>{
    requireUser();const owner=account.user.id,generation=sessionGeneration;
    const rows=await api('/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,jobs(title,companies(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc&limit=100');
