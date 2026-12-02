@@ -943,6 +943,83 @@ begin
  if not exists(select 1 from public.jobs where id='96000000-0000-4000-8000-000000000003' and status='pending' and expires_at=now()+interval '30 days') or not exists(select 1 from public.jobs where id='96000000-0000-4000-8000-000000000004' and status='pending') then raise exception 'Retry reopen failed';end if;
 end $vacancy_retry_state$;
 select 'PASS four vacancy transaction rollbacks and four post-failure retries in isolated fixtures' as result;
+
+-- Ordinary-role management: actual proposed function body, minimal fixture.
+alter table public.account_role_events alter column id set default gen_random_uuid();
+alter table public.account_role_events add column target_user_id uuid,add column actor_id uuid,add column role text,add column action text,add column reason text;
+alter table public.applications add column applicant_id uuid;
+insert into auth.users(id) values('10000000-0000-4000-8000-000000000004'),('10000000-0000-4000-8000-000000000005');
+insert into public.user_roles(user_id,role) values('10000000-0000-4000-8000-000000000005','candidate');
+-- ROLE_BODY_INSERT
+revoke all on function private.change_ordinary_account_role(uuid,text,boolean,boolean,text) from public;
+grant execute on function private.change_ordinary_account_role(uuid,text,boolean,boolean,text) to authenticated;
+set local role authenticated;
+do $role_accept$
+declare
+ admin constant uuid:='10000000-0000-4000-8000-000000000001';
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ moderator constant uuid:='10000000-0000-4000-8000-000000000003';
+ employer constant uuid:='10000000-0000-4000-8000-000000000004';
+ target constant uuid:='10000000-0000-4000-8000-000000000005';
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ begin perform private.change_ordinary_account_role(target,'employer',false,true,'fixture');raise exception 'Candidate role mutation accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',admin::text,true);
+ perform set_config('fixture.gate','closed',true);
+ begin perform private.change_ordinary_account_role(target,'employer',false,true,'fixture');raise exception 'Closed session role mutation accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.gate','open',true);
+ begin perform private.change_ordinary_account_role(moderator,'candidate',false,true,'fixture');raise exception 'Privileged account mutation accepted';exception when insufficient_privilege then null;end;
+ begin perform private.change_ordinary_account_role(admin,'candidate',false,true,'fixture');raise exception 'Self role mutation accepted';exception when invalid_parameter_value then if sqlerrm<>'Invalid role change' then raise;end if;end;
+ begin perform private.change_ordinary_account_role(target,'admin',false,true,'fixture');raise exception 'Privilege escalation accepted';exception when invalid_parameter_value then if sqlerrm<>'Invalid role change' then raise;end if;end;
+ begin perform private.change_ordinary_account_role(target,'employer',false,true,' ');raise exception 'Blank reason accepted';exception when invalid_parameter_value then if sqlerrm<>'Invalid role change' then raise;end if;end;
+ begin perform private.change_ordinary_account_role(target,'candidate',true,false,'fixture');raise exception 'Last role removal accepted';exception when invalid_parameter_value then if sqlerrm<>'Cannot remove last ordinary role' then raise;end if;end;
+ begin perform private.change_ordinary_account_role(target,'employer',true,true,'fixture');raise exception 'Stale role decision accepted';exception when serialization_failure then null;end;
+ if private.change_ordinary_account_role(target,'employer',false,true,' fixture grant ') is null then raise exception 'Role grant failed';end if;
+ begin perform private.change_ordinary_account_role(target,'employer',false,true,'fixture');raise exception 'Duplicate grant accepted';exception when serialization_failure then null;end;
+end $role_accept$;
+reset role;
+-- Target owns a seeded company, so employer revocation must fail.
+insert into public.companies(id,owner_id) values('97000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000005');
+insert into public.applications(id,applicant_id) values('97000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000005');
+set local role authenticated;
+do $role_dependencies$
+declare target constant uuid:='10000000-0000-4000-8000-000000000005';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin perform private.change_ordinary_account_role(target,'employer',true,false,'fixture');raise exception 'Employer dependency ignored';exception when invalid_parameter_value then if sqlerrm<>'Employer has company records; lifecycle review required' then raise;end if;end;
+ begin perform private.change_ordinary_account_role(target,'candidate',true,false,'fixture');raise exception 'Candidate dependency ignored';exception when invalid_parameter_value then if sqlerrm<>'Candidate has application records; lifecycle review required' then raise;end if;end;
+end $role_dependencies$;
+reset role;
+delete from public.companies where id='97000000-0000-4000-8000-000000000001';
+delete from public.applications where id='97000000-0000-4000-8000-000000000002';
+create trigger synthetic_role_audit_failure before insert on public.account_role_events for each row execute function private.synthetic_audit_failure();
+set local role authenticated;
+do $role_atomic$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin perform private.change_ordinary_account_role('10000000-0000-4000-8000-000000000005','employer',true,false,'fixture');raise exception 'Role audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+end $role_atomic$;
+reset role;
+do $role_rollback$
+begin
+ if (select count(*) from public.user_roles where user_id='10000000-0000-4000-8000-000000000005')<>2 then raise exception 'Role partially revoked';end if;
+ if (select count(*) from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005')<>1 then raise exception 'Partial role audit persisted';end if;
+end $role_rollback$;
+drop trigger synthetic_role_audit_failure on public.account_role_events;
+set local role authenticated;
+do $role_revoke$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ if private.change_ordinary_account_role('10000000-0000-4000-8000-000000000005','employer',true,false,' fixture revoke ') is null then raise exception 'Role revocation failed';end if;
+end $role_revoke$;
+reset role;
+do $role_final$
+begin
+ if (select count(*) from public.user_roles where user_id='10000000-0000-4000-8000-000000000005')<>1 or not exists(select 1 from public.user_roles where user_id='10000000-0000-4000-8000-000000000005' and role='candidate') then raise exception 'Final roles inconsistent';end if;
+ if (select count(*) from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005')<>2 then raise exception 'Role audit count inconsistent';end if;
+ if not exists(select 1 from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005' and actor_id='10000000-0000-4000-8000-000000000001' and role='employer' and action='granted' and reason='fixture grant') or not exists(select 1 from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005' and actor_id='10000000-0000-4000-8000-000000000001' and role='employer' and action='revoked' and reason='fixture revoke') then raise exception 'Role audit contents inconsistent';end if;
+end $role_final$;
+select 'PASS ordinary role grant/revoke, dependency protection, unauthorized denial and atomic rollback (synthetic fixture)' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
@@ -968,4 +1045,8 @@ const vacancyBodies=['review_pending_vacancy_atomic','renew_expired_vacancy_atom
  assert.ok(start>=0&&end>start,name+' body available');
  return gate.slice(start,end+'end $function$;'.length);
 }).join('\n');
-process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
+const roleStart=gate.indexOf('CREATE OR REPLACE FUNCTION private.change_ordinary_account_role(');
+const roleEnd=gate.indexOf('end $function$;',roleStart);
+assert.ok(roleStart>=0&&roleEnd>roleStart);
+const roleBody=gate.slice(roleStart,roleEnd+'end $function$;'.length);
+process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies).replace('-- ROLE_BODY_INSERT',()=>roleBody)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
