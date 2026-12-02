@@ -1606,3 +1606,18 @@ finishCareer([careerRecord]);assert.equal(await oldCareer,false);assert.equal(ca
 assert.throws(()=>careerCtx.validateCareerFeed([{id:'bad',title:'Engineer',published_at:'2026-12-02T00:00:00Z'}]),/Invalid recent vacancy response/);
 careerCtx.api=async()=>[];assert.equal(await careerCtx.manageCloudCareer('delete'),true);
 console.log('PASS cloud career preference synchronization, feed validation and stale account response protection');
+
+const careerOpenNodes={smartCareerStatus:{textContent:''},smartDraft:{value:''},smartResume:{value:'Excel'},smartJob:{value:'0'},smartCompare:{focus(){this.focused=true;}}};
+const openOwner=sharedId(900),openJob={cloudId:sharedId(1),status:'approved',approved:true,expires_at:null,title:'Engineer'};
+const careerOpenStart=source.indexOf(' async function openCareerMatch('),careerOpenEnd=source.indexOf(' async function manageCloudCareer(',careerOpenStart);
+assert.ok(careerOpenStart>=0&&careerOpenEnd>careerOpenStart);
+let verifies=0,clears=0;
+const openCtx={account:{user:{id:openOwner}},currentUser:{id:openOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>careerOpenNodes[id],tr:x=>x,catalog:[{cloudId:sharedId(2)},openJob],verifyApplicationVacancy:async()=>{verifies++;},refreshShared:async()=>{},clearDraft:()=>{clears++;}};
+runInNewContext(source.slice(careerOpenStart,careerOpenEnd),openCtx);
+const feedButton={isConnected:true,disabled:false},feedJob={id:openJob.cloudId};
+assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),true);assert.equal(careerOpenNodes.smartJob.value,'1');assert.equal(verifies,1);assert.equal(clears,1);
+careerOpenNodes.smartDraft.value='Unsaved draft';assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),false);assert.equal(verifies,1);assert.equal(careerOpenNodes.smartDraft.value,'Unsaved draft');
+careerOpenNodes.smartDraft.value='';openCtx.catalog=[openJob,openJob];assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),false);assert.equal(verifies,1);
+openCtx.catalog=[openJob];let finishOpen;openCtx.verifyApplicationVacancy=()=>new Promise(resolve=>finishOpen=resolve);
+const pendingOpen=openCtx.openCareerMatch(feedJob,feedButton);openCtx.sessionGeneration++;finishOpen();assert.equal(await pendingOpen,false);assert.equal(clears,1);
+console.log('PASS recent vacancy opening, duplicate protection, unsaved draft preservation and stale account guard');
