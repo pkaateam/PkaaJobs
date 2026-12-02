@@ -4737,7 +4737,7 @@ commit;
    historyLabel.textContent=tr('Status history','ប្រវត្តិស្ថានភាព','状态历史');
    historyContent.setAttribute('aria-live','polite');historyPanel.append(historyLabel,historyContent);card.append(historyPanel);
    let historyRevision=0;
-   historyPanel.ontoggle=async()=>{
+   async function refreshStatusHistory(){
      const revision=++historyRevision;
      historyContent.replaceChildren();
      const active=()=>same()&&card.isConnected&&historyPanel.open&&revision===historyRevision;
@@ -4761,7 +4761,8 @@ commit;
        historyContent.append(list);
        if(events.length>100){const note=document.createElement('p');note.textContent=tr('Showing the latest 100 changes.','បង្ហាញការផ្លាស់ប្ដូរចុងក្រោយ ១០០។','显示最近 100 次变更。');historyContent.append(note);}
      }catch(error){if(active())historyContent.textContent=tr('Status history unavailable. Close and reopen to retry.','មិនអាចបង្ហាញប្រវត្តិស្ថានភាពទេ។ បិទហើយបើកម្ដងទៀត។','状态历史暂不可用，请关闭后重新打开。');}
-   };
+   }
+   historyPanel.ontoggle=refreshStatusHistory;
    for(const doc of Array.isArray(row.application_documents)?row.application_documents:[]){
      const expected=row.applicant_id+'/'+row.id+'/cv.pdf';
      if(doc.owner_id!==row.applicant_id||doc.storage_path!==expected||doc.content_type!=='application/pdf')continue;
@@ -4799,6 +4800,7 @@ commit;
          if(!allowed())return;
          if(!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].applicant_id!==userId||changed[0].status!=='withdrawn')throw Error('Withdrawal not confirmed.');
          row.status='withdrawn';showStatus();withdraw.hidden=true;
+         if(historyPanel.open)void refreshStatusHistory();
          status(tr('Application withdrawn.','បានដកពាក្យសុំការងារ។','申请已撤回。'));
        }catch(error){if(allowed())status(tr('Withdrawal not confirmed. Refresh application history before retrying.','មិនទាន់បញ្ជាក់ការដកពាក្យសុំទេ។ សូមធ្វើបច្ចុប្បន្នភាពប្រវត្តិមុនសាកល្បងម្ដងទៀត។','撤回尚未确认，请刷新申请记录后重试。'));}
        finally{withdraw.disabled=false;}
@@ -4820,7 +4822,7 @@ commit;
        const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:target},'return=representation');
        if(!same()||!card.isConnected)return;
        if(!canPostAsEmployer()||!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].status!==target)throw Error('The application changed or access expired. Refresh the tracker.');
-       row.status=changed[0].status;showStatus();status(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
+       row.status=changed[0].status;showStatus();if(historyPanel.open)void refreshStatusHistory();status(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
      }catch(error){if(same()&&card.isConnected){stage.value=row.status;status(tr('Could not update hiring stage. Refresh and retry.','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។','无法更新招聘阶段，请刷新并重试。'));}}
      finally{save.disabled=stage.disabled=false;}
    };
