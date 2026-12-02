@@ -4411,16 +4411,22 @@ commit;
    else if(sharedJobs.length>100){const notice=document.createElement('p');notice.textContent=tr('Showing first 100 shared vacancies. All loaded vacancies are available in the application assistant.','បង្ហាញការងារចែករំលែក ១០០ ដំបូង។ ការងារទាំងអស់ដែលបានផ្ទុកមានក្នុងជំនួយការដាក់ពាក្យ។','显示前 100 个共享职位，申请助手中可查看所有已加载职位。');out.append(notice);}
  }
  resetSharedVacancies=()=>{sharedJobs=[];loadCatalog();renderSharedVacancyCards(el('homeSharedVacancyCards'));};
+ let sharedRefreshRevision=0;
  async function refreshShared(){
+   const revision=++sharedRefreshRevision,generation=sessionGeneration,owner=account?.user?.id;
    const rows=[];let batch;
+   const cutoff=encodeURIComponent(new Date().toISOString());
    do{
-     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+encodeURIComponent(new Date().toISOString())+')&order=id&limit=250&offset='+rows.length);
+     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+cutoff+')&order=id&limit=250&offset='+rows.length);
+     if(revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id)return;
      if(!Array.isArray(batch))throw Error('Invalid vacancy response.');
      rows.push(...batch);
    }while(batch.length===250);
+   if(revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id)return;
    sharedJobs=rows.map(j=>({...j,approved:true,company:j.companies?.name||'Vacancy',location:j.location||'',verified:j.companies?.id===j.company_id&&j.companies?.verification_status==='verified'}));
    loadCatalog();scan();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));
    el('cloudPending').replaceChildren();
+   el('homeSharedStatus').textContent='';
  }
  async function refreshHomeShared(){
    const button=el('homeSharedRefresh'),notice=el('homeSharedStatus');
@@ -4985,7 +4991,7 @@ commit;
      }
    }catch(e){recoveryToken='';status(e.message);}
  }
- if(!recoveryParams.has('type')&&!recoveryParams.has('error_code'))window.addEventListener('load',restoreSession,{once:true});else if(recoveryParams.get('type')==='recovery'){account=null;persistSession();}
+ if(!recoveryParams.has('type')&&!recoveryParams.has('error_code'))window.addEventListener('load',async()=>{await restoreSession();await refreshHomeShared();},{once:true});else if(recoveryParams.get('type')==='recovery'){account=null;persistSession();}
  function imported(){
    const rows=JSON.parse(localStorage.getItem(storageKey)||'[]');
    if(!Array.isArray(rows))throw Error('Invalid saved vacancy list.');
