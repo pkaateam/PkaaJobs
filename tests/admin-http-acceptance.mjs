@@ -26,6 +26,10 @@ async function run(request,tokens,ids){
   assert.ok(uuid.test(u?.id||'')&&u.id===ids[role]&&u.is_anonymous===false&&typeof u.email==='string'&&new RegExp('^pkaajobs-admin-test-'+role+'-[a-z0-9-]+@example\\.invalid$','i').test(u.email),role+' identity is not a designated synthetic account');
   assert.ok(!seen.has(u.id),'Fixture identities must be distinct');
   seen.add(u.id);
+  const roleResponse=await request('/rest/v1/user_roles?select=role&user_id=eq.'+encodeURIComponent(u.id)+'&limit=5',tokens[role]);
+  assert.equal(roleResponse.status,200,role+' role preflight failed');
+  const roleRows=await roleResponse.json();
+  assert.ok(Array.isArray(roleRows)&&roleRows.length===1&&roleRows[0]?.role===role,role+' fixture must have exactly the designated database role');
  }
  for(const [name,validate] of Object.entries(checks)){
   const path='/rest/v1/rpc/'+name;
@@ -51,11 +55,17 @@ async function selfTest(){
  admin_security_incident_summary:zero(['total','open','investigating','resolved','active_critical','active_high','created_24h'])
  };
  const tokens=Object.fromEntries(roles.map(r=>[r,r+'-fixture']));
- let bypass=false,wrongIdentity=false,invalidShape=false,calls=0;
+ let bypass=false,wrongIdentity=false,wrongRole=false,invalidShape=false,calls=0;
  const mock=async(path,token,method='GET',body)=>{
   if(path==='/auth/v1/user'){
    const role=roles.find(r=>tokens[r]===token);
    return Response.json({id:fixtureIds[role],is_anonymous:false,email:wrongIdentity?'real@example.invalid':'pkaajobs-admin-test-'+role+'-fixture@example.invalid'});
+  }
+  if(path.startsWith('/rest/v1/user_roles?')){
+   const role=roles.find(r=>tokens[r]===token);
+   assert.equal(method,'GET');
+   assert.equal(path,'/rest/v1/user_roles?select=role&user_id=eq.'+fixtureIds[role]+'&limit=5');
+   return Response.json(wrongRole&&role==='candidate'?[{role:'candidate'},{role:'admin'}]:[{role}]);
   }
   calls++;
   assert.equal(method,'POST');assert.deepEqual(body,{});
@@ -68,6 +78,9 @@ async function selfTest(){
  bypass=true;await assert.rejects(run(mock,tokens,fixtureIds),/expected denial/);bypass=false;
  invalidShape=true;await assert.rejects(run(mock,tokens,fixtureIds),/aggregate response invalid/);invalidShape=false;
  wrongIdentity=true;const before=calls;await assert.rejects(run(mock,tokens,fixtureIds),/designated synthetic account/);assert.equal(calls,before);
+ wrongIdentity=false;wrongRole=true;
+ await assert.rejects(run(mock,tokens,fixtureIds),/exactly the designated database role/);
+ assert.equal(calls,before,'Incorrect database role must prevent aggregate requests');
  console.log('PASS mock administrator acceptance and negative-path detection; no network');
 }
 if(process.argv.includes('--self-test'))await selfTest();
