@@ -11,7 +11,7 @@ create table private.account_access_state (
   updated_at timestamptz not null default now()
 );
 alter table private.account_access_state enable row level security;
-revoke all on private.account_access_state from public, anon, authenticated;
+revoke all on private.account_access_state from public, anon, authenticated, service_role;
 
 -- No caller-supplied user ID, no user-editable metadata, no access to raw tokens.
 -- Existing Auth session must belong to the current authenticated nonanonymous
@@ -128,7 +128,7 @@ begin
   if found then
     if prior.target_user_id=p_target and prior.actor_id=actor
       and prior.old_revision=p_expected_revision
-      and prior.action=case when p_suspend then 'suspended' else 'restored' end
+      and prior.action=(case when p_suspend then 'suspended' else 'restored' end)
       and prior.reason=reason_text
     then return prior.new_revision;end if;
     raise exception 'Request identifier already used' using errcode='22023';
