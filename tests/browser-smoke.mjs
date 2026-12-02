@@ -78,11 +78,36 @@ window.addEventListener('load',()=>{
        currentUser={id:'browser-fixture',name:'Offline Test',email:'test@example.invalid',verifiedRoles:roles,rolesVerified:verified};
        updateAuthUI();
        for(const id of ['employerDashboard','companyWorkspace','employerVacancies'])check(byId(id).hidden===!employer,name+' employer visibility '+id);
-       for(const id of ['adminVerificationWorkspace','adminVacancyWorkspace'])check(byId(id).hidden===!admin,name+' administrator visibility '+id);
+       for(const id of ['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'])check(byId(id).hidden===!admin,name+' administrator visibility '+id);
        check(canApplyAsCandidate()===candidate,name+' candidate capability');
        check(canPostAsEmployer()===employer,name+' employer capability');
        check(!canManageRecruitment(),name+' delegated recruiter capability remains disabled');
      }
+     currentUser={id:'browser-fixture',name:'Offline Administrator',email:'admin@example.invalid',verifiedRoles:['admin'],rolesVerified:true};
+     updateAuthUI();
+     const adminSections=['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'];
+     const adminControls=['adminOverviewRefresh','adminRoleRefresh','adminRoleTargetLoad','adminVerificationRefresh','adminCompanyHistoryRefresh','adminRevocationRefresh','adminVacancyRefresh','adminVacancyHealthRefresh','adminAuditRefresh','adminIntegratedRefresh','adminIntegrityRefresh','adminEvidenceRefresh','adminActivityRefresh','adminIncidentCreate','adminIncidentRefresh','adminIncidentSummaryRefresh'];
+     const privateAdminOutputs=['adminOverviewMetrics','adminRoleRecords','adminRoleTargetRecords','adminRoleEvents','adminVerificationRecords','adminCompanyHistoryRecords','adminRevocationCompanies','adminRevocationEvents','adminVacancyRecords','adminVacancyHealthMetrics','adminAuditRecords','adminIntegratedRecords','adminIntegrityMetrics','adminEvidenceRecords','adminActivityMetrics','adminIncidentRecords','adminIncidentSummaryMetrics','adminIncidentStatus'];
+     const privateAdminInputs=['adminRoleUser','adminRoleTarget','adminVerificationCompany','adminVacancySearch','adminAuditJob','adminIntegratedActor','adminIntegratedSubject','adminEvidenceEvent','adminIncidentTitle','adminIncidentReason','adminIncidentIdFilter'];
+     for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
+       setLocale(lang);
+       for(const id of adminControls){const node=byId(id);check(node&&node.dataset[key]&&node.textContent===node.dataset[key],id+' administrator localization '+lang);}
+       for(const id of adminSections)check(!byId(id).hidden,id+' visible to verified admin '+lang);
+       for(const link of byId('adminControlCenter').querySelectorAll('nav a[href^="#"]')){const target=byId(link.getAttribute('href').slice(1));check(target&&!target.closest('[hidden]'),'Admin navigation target visible '+link.getAttribute('href'));}
+     }
+     for(const id of privateAdminOutputs)byId(id).textContent='Synthetic confidential administrator data';
+     for(const id of privateAdminInputs)byId(id).value='Synthetic private value';
+     currentUser={...currentUser,verifiedRoles:['candidate'],rolesVerified:true};updateAuthUI();
+     for(const id of adminSections)check(byId(id).hidden,id+' hidden after role loss');
+     for(const id of privateAdminOutputs)check(byId(id).textContent==='',id+' cleared after role loss');
+     for(const id of privateAdminInputs)check(byId(id).value==='',id+' cleared after role loss');
+     currentUser={...currentUser,verifiedRoles:['admin'],rolesVerified:true};updateAuthUI();
+     for(const id of privateAdminOutputs)byId(id).textContent='Synthetic prior account data';
+     for(const id of privateAdminInputs)byId(id).value='Synthetic prior account value';
+     currentUser=null;clearAccountApplications();
+     for(const id of adminSections)check(byId(id).hidden,id+' hidden on account reset');
+     for(const id of privateAdminOutputs)check(byId(id).textContent==='',id+' cleared on account reset');
+     for(const id of privateAdminInputs)check(byId(id).value==='',id+' cleared on account reset');
      currentUser={id:'browser-fixture',name:'Offline Candidate',email:'candidate@example.invalid',phone:'012345678',verifiedRoles:['candidate'],rolesVerified:true};
      updateAuthUI();
      openApply(fixture.id);
