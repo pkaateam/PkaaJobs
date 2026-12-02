@@ -857,6 +857,28 @@ await trackerRoot().children.find(n=>n.textContent==='Retry').onclick();
 assert.match(trackerQuery,/&status=eq.submitted/);
 trackerFilter().value='';await trackerButton('Apply filter').onclick();
 assert.ok(!trackerQuery.includes('&status='));
+const trackerDates=()=>trackerRoot().children.at(-1).children.filter(n=>n.tag==='label').map(n=>n.children[0]);
+let [fromDate,toDate]=trackerDates();
+fromDate.value='2026-12-02';toDate.value='2026-12-01';
+const invalidDateQuery=trackerQuery;await trackerButton('Apply filter').onclick();
+assert.equal(trackerQuery,invalidDateQuery);
+fromDate.value='2026-02-30';toDate.value='';
+await trackerButton('Apply filter').onclick();assert.equal(trackerQuery,invalidDateQuery);
+fromDate.value='2026-12-01';toDate.value='2026-12-01';
+trackerResponse=[trackerRow];await trackerButton('Apply filter').onclick();
+assert.ok(decodeURIComponent(trackerQuery).includes('applied_at=gte.2026-11-30T17:00:00.000Z'));
+assert.ok(decodeURIComponent(trackerQuery).includes('applied_at=lt.2026-12-01T17:00:00.000Z'));
+assert.equal(trackerDates()[0].value,'2026-12-01');
+assert.equal(trackerDates()[1].value,'2026-12-01');
+trackerResponse=[{...trackerRow,applied_at:'2026-12-01T17:00:00Z'}];
+await trackerButton('Apply filter').onclick();
+assert.match(trackerRoot().children[0].textContent,/Application history unavailable/);
+trackerResponse=[trackerRow];await trackerRoot().children.find(n=>n.textContent==='Retry').onclick();
+await trackerButton('Clear filters').onclick();
+assert.ok(!trackerQuery.includes('&applied_at='));
+assert.equal(trackerDates()[0].value,'');assert.equal(trackerDates()[1].value,'');
+console.log('PASS application date bounds, invalid date rejection, exclusive end and clear filters');
+
 
 let rejectTracker;
 trackerCtx.api=()=>new Promise((resolve,reject)=>{rejectTracker=reject;});
