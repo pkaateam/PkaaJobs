@@ -1257,3 +1257,20 @@ selectionContext.sharedJobs[0].status='approved';selectionContext.sharedJobs[0].
 selectionContext.sharedJobs[0].expires_at=null;selectionContext.card.isConnected=false;selectionContext.select.onclick();assert.equal(focused,2);assert.equal(rerendered,2);
 selectionContext.card.isConnected=true;selectionContext.catalog=[];selectionContext.select.onclick();assert.equal(focused,2);
 console.log('PASS published vacancy assistant selection, expiry, approval and detached card guards');
+
+const sharedLoadStart=source.indexOf('let homeSharedPage=1;');
+const sharedLoadEnd=source.indexOf("window.addEventListener('pkaa-auth-locale',()=>renderSharedVacancyCards",sharedLoadStart);
+assert.ok(sharedLoadStart>=0&&sharedLoadEnd>sharedLoadStart);
+const sharedId=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
+const sharedFixture=i=>({id:sharedId(i),title:'Test vacancy '+i,status:'approved',company_id:sharedId(9999),expires_at:null,companies:{id:sharedId(9999),name:'Test company',verification_status:'verified'}});
+const sharedPages=[Array.from({length:250},(_,i)=>sharedFixture(i+1)),[sharedFixture(251)]];
+const sharedRequests=[],sharedElements={homeSharedRefresh:{disabled:false},homeSharedStatus:stageNode('p'),homeSharedVacancyCards:stageNode('div'),cloudPending:stageNode('div')};
+let sharedRenders=0;
+const sharedLoadCtx={renderHomeShared:null,resetSharedVacancies:null,sharedJobs:[],sessionGeneration:1,account:null,el:id=>sharedElements[id],configure:()=>{},loadCatalog:()=>{},scan:()=>{},renderSharedVacancyCards:()=>{sharedRenders++;},tr:x=>x,api:async path=>{sharedRequests.push(path);return sharedPages.shift();}};
+runInNewContext(source.slice(sharedLoadStart,sharedLoadEnd),sharedLoadCtx);
+await sharedLoadCtx.refreshShared();assert.equal(sharedLoadCtx.sharedJobs.length,251);assert.ok(sharedRequests[1].includes('&id=gt.'+sharedId(250)));assert.ok(!sharedRequests[0].includes('&offset='));assert.equal(sharedRenders,2);
+sharedLoadCtx.api=async()=>[sharedFixture(2),sharedFixture(2)];await assert.rejects(sharedLoadCtx.refreshShared(),/pagination order/);
+sharedLoadCtx.api=async()=>[{...sharedFixture(2),status:'pending'}];await sharedLoadCtx.refreshHomeShared();assert.equal(sharedLoadCtx.sharedJobs.length,0);assert.match(sharedElements.homeSharedStatus.textContent,/Published vacancies unavailable/);
+let completeShared;sharedLoadCtx.api=()=>new Promise(resolve=>{completeShared=resolve;});
+const oldShared=sharedLoadCtx.refreshShared();sharedLoadCtx.resetSharedVacancies();completeShared([sharedFixture(3)]);await oldShared;assert.equal(sharedLoadCtx.sharedJobs.length,0);
+console.log('PASS published vacancy keyset pagination, response validation, failure cleanup and stale request rejection');
