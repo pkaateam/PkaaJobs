@@ -4623,12 +4623,16 @@ commit;
    const existing=await api('/rest/v1/applications?select=id&job_id=eq.'+encodeURIComponent(j.cloudId)+'&applicant_id=eq.'+encodeURIComponent(owner)+'&limit=1');
    if(!same())return;
    if(!Array.isArray(existing)||existing.length)throw Error(tr('Application already exists or could not be checked.','ពាក្យសុំមានរួចហើយ ឬមិនអាចផ្ទៀងផ្ទាត់បាន។','申请已存在或无法核实。'));
+   const sameTarget=()=>{
+     if(!same())return false;
+     try{return selectedCloudJob().cloudId===j.cloudId&&el('smartDraft').value.trim()===message;}catch{return false;}
+   };
    await verifyApplicationVacancy(j);
-   if(!same())return;
+   if(!sameTarget())return;
    const blob=await readPrivateCandidateCv();
-   if(!same())return;
+   if(!sameTarget())return;
    await verifyApplicationVacancy(j);
-   if(!same())return;
+   if(!sameTarget())return;
    const id=crypto.randomUUID(),path=owner+'/'+id+'/cv.pdf';
    await api('/storage/v1/object/application-documents/'+path,'POST',blob);
    if(!same())return;
