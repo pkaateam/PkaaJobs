@@ -1718,9 +1718,10 @@ console.log('PASS simulated recruitment lifecycle, employer company scope, redun
 const adminHandlers={},adminVerifyOutput=stageNode('div'),adminVacancyOutput=stageNode('div'),adminRequests=[],adminNotices=[];
 const adminId=sharedId(901),adminCompany=sharedId(902),adminEmployer=sharedId(903),adminRequest=sharedId(904),adminJob=sharedId(905);
 const adminVerifyRow={id:adminRequest,company_id:adminCompany,employer_id:adminEmployer,document_path:adminEmployer+'/'+adminCompany+'/'+adminRequest+'.pdf',status:'pending',created_at:'2026-12-01T00:00:00Z',companies:{name:'Fixture Employer'}};
-const adminVacancyRow={id:adminJob,title:'Fixture Vacancy',description:'Synthetic data',status:'pending',updated_at:'2026-12-01T00:00:00Z',expires_at:null,company_id:adminCompany,created_by:adminEmployer,companies:{id:adminCompany,name:'Fixture Employer',owner_id:adminEmployer,verification_status:'verified'}};
+const adminVacancyRow={id:adminJob,created_at:'2026-12-01T00:00:00Z',title:'Fixture Vacancy',description:'Synthetic data',status:'pending',updated_at:'2026-12-01T00:00:00Z',expires_at:null,company_id:adminCompany,created_by:adminEmployer,companies:{id:adminCompany,name:'Fixture Employer',owner_id:adminEmployer,verification_status:'verified'}};
 let adminRole=true,adminDownloads=0,verifyQueue=[adminVerifyRow],vacancyQueue=[adminVacancyRow],adminPdf=goodCv;
-const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&adminRole,el:id=>id==='adminVerificationRecords'?adminVerifyOutput:adminVacancyOutput,document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},handle:(id,fn)=>adminHandlers[id]=fn,status:x=>adminNotices.push(x),confirm:()=>true,downloadFile:()=>{adminDownloads++;},api:async(path,method,body)=>{
+const adminSearch={value:''};
+const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&adminRole,el:id=>id==='adminVacancySearch'?adminSearch:id==='adminVerificationRecords'?adminVerifyOutput:adminVacancyOutput,document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},handle:(id,fn)=>adminHandlers[id]=fn,status:x=>adminNotices.push(x),confirm:()=>true,downloadFile:()=>{adminDownloads++;},api:async(path,method,body)=>{
  adminRequests.push({path,method,body});
  if(path.startsWith('/rest/v1/employer_verifications?'))return verifyQueue;
  if(path.startsWith('/rest/v1/jobs?'))return vacancyQueue;
@@ -1772,6 +1773,27 @@ await uncertainButtons[0].onclick();assert.equal(attempts,1);assert.match(uncert
 adminCtx.api=originalAdminApi;await adminHandlers.adminVacancyRefresh();
 assert.equal(adminVacancyOutput.children[0].children.find(x=>x.textContent==='Approve and publish').disabled,false);
 console.log('PASS administrator queue refresh race, self-review controls and uncertain-write retry lock');
+// Keyset queue pages use a bounded lookahead and preserve the validated title filter.
+adminSearch.value='Site Engineer';vacancyQueue=Array.from({length:26},(_,i)=>({...adminVacancyRow,id:sharedId(1000+i),title:'Site Engineer '+i}));
+await adminHandlers.adminVacancyRefresh();
+assert.equal(adminVacancyOutput.children.length,26);
+assert.match(adminRequests.at(-1).path,/limit=26/);
+assert.ok(decodeURIComponent(adminRequests.at(-1).path).includes('title=ilike.*Site Engineer*'));
+const queueNav=adminVacancyOutput.children.at(-1),queueNext=queueNav.children.find(x=>x.textContent==='Next page');
+const lastPageId=sharedId(1024);
+vacancyQueue=[{...adminVacancyRow,id:sharedId(1025),title:'Site Engineer 25'}];
+await queueNext.onclick();
+assert.ok(decodeURIComponent(adminRequests.at(-1).path).includes('id.gt.'+lastPageId));
+assert.ok(decodeURIComponent(adminRequests.at(-1).path).includes('title=ilike.*Site Engineer*'));
+assert.equal(adminVacancyOutput.children.length,2);
+const queuePrevious=adminVacancyOutput.children.at(-1).children.find(x=>x.textContent==='Previous page');
+await queuePrevious.onclick();assert.ok(!adminRequests.at(-1).path.includes('&or='));
+adminSearch.value='bad*,query';const filterBefore=adminRequests.length;
+await assert.rejects(adminHandlers.adminVacancyRefresh(),/valid vacancy title/);assert.equal(adminRequests.length,filterBefore);
+adminSearch.value='';vacancyQueue=[{...adminVacancyRow,created_at:'malformed'}];
+await assert.rejects(adminHandlers.adminVacancyRefresh(),/Invalid vacancy review response/);
+vacancyQueue=[adminVacancyRow];await adminHandlers.adminVacancyRefresh();
+console.log('PASS administrator vacancy keyset pagination, title filter, cursor and invalid filter protection');
 adminRole=false;await assert.rejects(adminHandlers.adminVerificationRefresh(),/Administrator required/);await assert.rejects(adminHandlers.adminVacancyRefresh(),/Administrator required/);
 console.log('PASS administrator queue validation, PDF retrieval approval gate, rejection reason and verified company protection');
 
