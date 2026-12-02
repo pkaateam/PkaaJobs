@@ -748,6 +748,31 @@ const revokedCard=stageCtx.displayApplication(stageRow(),'employer',1);
 stageAllowed=false;const beforeStage=stageRequests.length;
 await revokedCard.children.find(x=>x.tag==='button').onclick();
 assert.equal(stageRequests.length,beforeStage);
+let withdrawalConsent=false,withdrawalRole=true;
+stageCtx.account={user:{id:'candidate'}};stageCtx.currentUser={id:'candidate'};
+stageCtx.canApplyAsCandidate=()=>withdrawalRole;stageCtx.confirm=()=>withdrawalConsent;
+const candidateRow=()=>({...stageRow(),applicant_id:'candidate'});
+const withdrawalButton=card=>card.children.find(x=>x.tag==='button'&&x.textContent==='Withdraw application');
+for(const terminal of ['withdrawn','hired','rejected','draft']){
+ assert.equal(withdrawalButton(stageCtx.displayApplication({...candidateRow(),status:terminal},'candidate',1)),undefined);
+}
+const row=candidateRow(),card=stageCtx.displayApplication(row,'candidate',1),button=withdrawalButton(card);
+assert.ok(button);
+const beforeWithdraw=stageRequests.length;
+await button.onclick();assert.equal(stageRequests.length,beforeWithdraw);
+withdrawalConsent=true;withdrawalRole=false;await button.onclick();assert.equal(stageRequests.length,beforeWithdraw);
+withdrawalRole=true;
+for(const response of [[],[{id:'app-1',applicant_id:'other',status:'withdrawn'}],[{id:'app-1',applicant_id:'candidate',status:'reviewing'}],[{id:'app-1',applicant_id:'candidate',status:'withdrawn'}]]){
+ stageResponse=response;stageNotices=[];await button.onclick();
+ const valid=response[0]?.applicant_id==='candidate'&&response[0]?.status==='withdrawn';
+ assert.equal(row.status,valid?'withdrawn':'submitted');
+ assert.match(stageNotices.at(-1),valid?/Application withdrawn/:/Withdrawal not confirmed/);
+ assert.equal(Boolean(button.hidden),valid);
+}
+assert.match(stageRequests.at(-1)[0],/applicant_id=eq.candidate/);
+assert.match(stageRequests.at(-1)[0],/status=eq.submitted/);
+assert.equal(stageRequests.at(-1)[2].status,'withdrawn');
+console.log('PASS candidate withdrawal consent, ownership, active status and exact response validation');
 console.log('PASS hiring stage role and exact response validation');
 
 const previewStart=source.indexOf('let candidateCvPreviewUrl=null');
