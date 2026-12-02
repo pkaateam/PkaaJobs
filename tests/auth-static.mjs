@@ -29,3 +29,10 @@ for(const [name,html] of [['main',source],['account',account]]){
  console.log('PASS '+name+' inline JavaScript syntax ('+count+')');
 }
 console.log('Static checks only. Live authentication remains unverified.');
+
+for(const id of ['profileCompleteness','prof_education','prof_employment_history','prof_skills','prof_qualifications','prof_job_preferences']){
+  const label=source.match(new RegExp('<label for="'+id+'" data-profile-en="[^"]+" data-profile-km="[^"]+" data-profile-zh="[^"]+">'));
+  assert.ok(label,'Missing three-language profile label: '+id);
+}
+assert.ok(source.includes('tr(label.dataset.profileEn,label.dataset.profileKm,label.dataset.profileZh)'));
+console.log('PASS extended profile three-language labels and locale refresh');
