@@ -4220,8 +4220,8 @@ commit;
  }
  function handle(id,fn){
    el(id).onclick=async()=>{
-     const button=el(id);button.disabled=true;
-     try{await fn();}catch(e){status(e.message);}finally{button.disabled=false;}
+     const button=el(id);if(button.disabled)return;button.disabled=true;
+     try{await fn();}catch(e){status(e instanceof Error?e.message:'Request failed. Please try again.');}finally{button.disabled=false;}
    };
  }
  function requireUser(){if(!account)throw Error('Sign in to Supabase first.');}
