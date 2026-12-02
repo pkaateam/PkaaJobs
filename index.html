@@ -4711,9 +4711,9 @@ commit;
      if(result!==id)throw Error('Submission response could not be confirmed.');
    }catch(error){
      if(!same())return;
-     const rows=await api('/rest/v1/applications?select=id&applicant_id=eq.'+encodeURIComponent(owner)+'&id=eq.'+encodeURIComponent(id)).catch(()=>null);
+     const rows=await api('/rest/v1/applications?select=id,applicant_id,job_id,company_id&applicant_id=eq.'+encodeURIComponent(owner)+'&id=eq.'+encodeURIComponent(id)+'&limit=2').catch(()=>null);
      if(!same())return;
-     if(!Array.isArray(rows)||!rows.some(row=>row.id===id))throw Error(tr('Submission not confirmed. Check application history before retrying. Reference: ','មិនទាន់បញ្ជាក់ការដាក់ពាក្យ។ សូមពិនិត្យប្រវត្តិពាក្យសុំមុនពេលសាកល្បងម្ដងទៀត។ លេខយោង៖ ','尚未确认提交。重试前请检查申请记录。参考编号：')+id);
+     if(!Array.isArray(rows)||rows.length!==1||rows[0]?.id!==id||rows[0].applicant_id!==owner||rows[0].job_id!==j.cloudId||rows[0].company_id!==j.company_id)throw Error(tr('Submission not confirmed. Check application history before retrying. Reference: ','មិនទាន់បញ្ជាក់ការដាក់ពាក្យ។ សូមពិនិត្យប្រវត្តិពាក្យសុំមុនពេលសាកល្បងម្ដងទៀត។ លេខយោង៖ ','尚未确认提交。重试前请检查申请记录。参考编号：')+id);
    }
    status(tr('Application submitted to '+j.company+'. Reference: ','បានដាក់ពាក្យទៅ '+j.company+'។ លេខយោង៖ ','已向 '+j.company+' 提交申请。参考编号：')+id);
  });
