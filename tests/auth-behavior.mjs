@@ -1729,7 +1729,7 @@ const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser
  if(path.endsWith('/review_pending_vacancy'))return adminJob;
  throw Error('Unexpected mock request');
 }};
-for(const [begin,end] of [[" handle('adminVerificationRefresh',async()=>{"," function adminRevocationSession("],[" handle('adminVacancyRefresh',async()=>{"," let vacancyHealthRevision=0;"]]){
+for(const [begin,end] of [[" handle('adminVerificationRefresh',async()=>{"," function adminRevocationSession("],[" let adminVacancyRevision=0;"," let vacancyHealthRevision=0;"]]){
  const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
 }
 await adminHandlers.adminVerificationRefresh();
@@ -1750,6 +1750,28 @@ await vacancyApprove.onclick();assert.equal(adminRequests.at(-1).body.p_job_id,a
 vacancyQueue=[{...adminVacancyRow,companies:{...adminVacancyRow.companies,verification_status:'pending'}}];await adminHandlers.adminVacancyRefresh();
 assert.equal(adminVacancyOutput.children[0].children.find(x=>x.textContent==='Approve and publish').disabled,true);
 vacancyQueue=[adminVacancyRow,adminVacancyRow];await assert.rejects(adminHandlers.adminVacancyRefresh(),/Invalid vacancy review response/);
+// Only the newest queue refresh may publish cards; review errors require a fresh revision.
+const originalAdminApi=adminCtx.api;
+let releaseOldQueue;
+adminCtx.api=(path,method,body)=>path.startsWith('/rest/v1/jobs?')?new Promise(resolve=>{releaseOldQueue=resolve;}):originalAdminApi(path,method,body);
+const oldQueueRequest=adminHandlers.adminVacancyRefresh();
+adminCtx.api=originalAdminApi;vacancyQueue=[adminVacancyRow];await adminHandlers.adminVacancyRefresh();
+const currentQueueCard=adminVacancyOutput.children[0];
+releaseOldQueue([{...adminVacancyRow,title:'Stale vacancy'}]);await oldQueueRequest;
+assert.equal(adminVacancyOutput.children.length,1);assert.equal(adminVacancyOutput.children[0],currentQueueCard);
+vacancyQueue=[{...adminVacancyRow,created_by:adminId,companies:{...adminVacancyRow.companies,owner_id:adminId}}];
+await adminHandlers.adminVacancyRefresh();
+const selfCard=adminVacancyOutput.children[0],selfButtons=selfCard.children.filter(x=>x.tag==='button');
+assert.equal(selfButtons.length,2);assert.ok(selfButtons.every(x=>x.disabled));
+const beforeSelf=adminRequests.length;for(const button of selfButtons)await button.onclick();assert.equal(adminRequests.length,beforeSelf);
+vacancyQueue=[adminVacancyRow];await adminHandlers.adminVacancyRefresh();
+const uncertainCard=adminVacancyOutput.children[0],uncertainButtons=uncertainCard.children.filter(x=>x.tag==='button');
+let attempts=0;adminCtx.api=(path,method,body)=>{if(path.endsWith('/review_pending_vacancy')){attempts++;throw Error('Network interrupted');}return originalAdminApi(path,method,body);};
+await uncertainButtons[0].onclick();assert.ok(uncertainButtons.every(x=>x.disabled));
+await uncertainButtons[0].onclick();assert.equal(attempts,1);assert.match(uncertainCard.children.at(-1).textContent,/Refresh the queue/);
+adminCtx.api=originalAdminApi;await adminHandlers.adminVacancyRefresh();
+assert.equal(adminVacancyOutput.children[0].children.find(x=>x.textContent==='Approve and publish').disabled,false);
+console.log('PASS administrator queue refresh race, self-review controls and uncertain-write retry lock');
 adminRole=false;await assert.rejects(adminHandlers.adminVerificationRefresh(),/Administrator required/);await assert.rejects(adminHandlers.adminVacancyRefresh(),/Administrator required/);
 console.log('PASS administrator queue validation, PDF retrieval approval gate, rejection reason and verified company protection');
 
