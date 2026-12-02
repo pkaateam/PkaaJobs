@@ -471,7 +471,7 @@ catalogFields.smartDraft.value='Unsaved';catalogCtx.sharedJobs=[catalogOther];ca
 assert.equal(catalogFields.smartDraft.value,'');
 console.log('PASS catalog refresh retains only unique unchanged vacancy editor context');
 
-const clearDraftStart=source.indexOf(' function clearDraft()'),clearDraftEnd=source.indexOf(" el('smartCompare').onclick=",clearDraftStart);
+const clearDraftStart=source.indexOf(' function clearDraft()'),clearDraftEnd=source.indexOf(' function savedRecommendationSkills(',clearDraftStart);
 assert.ok(clearDraftStart>=0&&clearDraftEnd>clearDraftStart);
 const clearDraftFields={smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
 runInNewContext(source.slice(clearDraftStart,clearDraftEnd),{el:id=>clearDraftFields[id]});
@@ -1538,3 +1538,19 @@ assert.equal(rankingCtx.rankPublishedSkills('a'.repeat(10001),[]).invalid,true);
 const largeRanking=rankingCtx.rankPublishedSkills('Excel',Array.from({length:1001},(_,i)=>published(String(i).padStart(4,'0'),'Excel')));
 assert.equal(largeRanking.scanned,1000);assert.equal(largeRanking.truncated,true);assert.equal(largeRanking.items.length,10);
 console.log('PASS local vacancy recommendation ranking, eligibility, duplicate exclusion and bounded results');
+
+const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
+assert.ok(profileSkillStart>=0&&profileSkillEnd>profileSkillStart);
+let inputs=0;
+const profileSkillNodes={smartUseProfileSkills:{},smartRecommendStatus:{textContent:''},smartResume:{value:'',oninput(){inputs++;}}};
+const profileSkillCtx={currentUser:{id:'owner',profileLoaded:true,skills:' AutoCAD, ETABS ',phone:'private-phone'},account:{user:{id:'owner'}},canApplyAsCandidate:()=>true,el:id=>profileSkillNodes[id],tr:x=>x};
+runInNewContext(source.slice(profileSkillStart,profileSkillEnd),profileSkillCtx);
+profileSkillNodes.smartUseProfileSkills.onclick();
+assert.equal(profileSkillNodes.smartResume.value,'AutoCAD, ETABS');assert.equal(inputs,1);
+profileSkillNodes.smartResume.value='Existing CV text';profileSkillNodes.smartUseProfileSkills.onclick();
+assert.equal(profileSkillNodes.smartResume.value,'Existing CV text');assert.equal(inputs,1);
+profileSkillNodes.smartResume.value='';profileSkillCtx.account={user:{id:'another'}};profileSkillNodes.smartUseProfileSkills.onclick();assert.equal(profileSkillNodes.smartResume.value,'');
+profileSkillCtx.account={user:{id:'owner'}};profileSkillCtx.canApplyAsCandidate=()=>false;profileSkillNodes.smartUseProfileSkills.onclick();assert.equal(profileSkillNodes.smartResume.value,'');
+assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:false,skills:'Excel'},'owner',true),'');
+assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:true,skills:'x'.repeat(1001)},'owner',true),'');
+console.log('PASS explicit profile skill reuse, ownership, verified role, loaded profile and existing CV protection');
