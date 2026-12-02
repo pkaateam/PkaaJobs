@@ -353,4 +353,44 @@ end $rate_grants$;
 reset role;
 select 'PASS private per-administrator request rate limit and window reset' as result;
 `;
-process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+'\nrollback;\n');
+
+const provenanceProposal=read('database/proposals/account-access-ban-provenance.sql');
+assert.ok(provenanceProposal.startsWith('/*')&&provenanceProposal.trimEnd().endsWith('*/'));
+const provenanceSQL=provenanceProposal.trim().slice(2,-2);
+const provenanceTests=String.raw`
+do $ownership_test$
+declare
+ actor constant uuid:='10000000-0000-4000-8000-000000000001';
+ target constant uuid:='10000000-0000-4000-8000-000000000002';
+ sid constant uuid:='60000000-0000-4000-8000-000000000001';
+ rid constant uuid:='60000000-0000-4000-8000-000000000002';
+ expiry timestamptz:=clock_timestamp()+interval '1 day';
+begin
+ perform set_config('fixture.actor',actor::text,true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ update private.account_access_state set suspended=true,revision=3 where user_id=target;
+ update auth.users set banned_until=expiry where id=target;
+ insert into private.account_access_operations(request_id,target_user_id,actor_id,action,expected_revision,reason,phase)
+ values(sid,target,actor,'suspend',2,'synthetic provenance','complete'),
+ (rid,target,actor,'restore',3,'synthetic provenance','sessions_revoked');
+ if private.account_access_owns_ban(rid,target) then raise exception 'External ban adopted without evidence';end if;
+ insert into private.account_access_ban_provenance(target_user_id,suspend_request_id,state) values(target,sid,'pending');
+ if private.account_access_owns_ban(rid,target) then raise exception 'Pending ban adopted';end if;
+ update private.account_access_ban_provenance set state='confirmed',observed_banned_until=expiry where target_user_id=target;
+ if private.account_access_owns_ban(rid,target) is distinct from true then raise exception 'Matching confirmed ban denied';end if;
+ update auth.users set banned_until=expiry+interval '1 second' where id=target;
+ if private.account_access_owns_ban(rid,target) then raise exception 'Changed external ban accepted';end if;
+ update auth.users set banned_until=expiry where id=target;
+ update private.account_access_ban_provenance set state='release_pending',restore_request_id=rid where target_user_id=target;
+ if private.account_access_owns_ban(rid,target) then raise exception 'Ambiguous release accepted';end if;
+end $ownership_test$;
+set local role authenticated;
+do $ownership_grants$
+begin
+ if has_table_privilege(current_user,'private.account_access_ban_provenance','SELECT') or has_function_privilege(current_user,'private.account_access_owns_ban(uuid,uuid)','EXECUTE')
+ then raise exception 'Provenance permissions exposed';end if;
+end $ownership_grants$;
+reset role;
+select 'PASS private ban provenance guard, mismatch rejection and pending ownership denial (synthetic fixture)' as result;
+`;
+process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+'\nrollback;\n');
