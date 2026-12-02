@@ -1048,6 +1048,29 @@ runInNewContext(source.slice(companyLabelStart,companyLabelEnd),companyLabelCont
 for(const [key,expected] of [['unverified',['Unverified','មិនទាន់ផ្ទៀងផ្ទាត់','未认证']],['pending',['Pending','កំពុងរង់ចាំ','待审核']],['verified',['Verified','បានផ្ទៀងផ្ទាត់','已认证']],['rejected',['Rejected','បានបដិសេធ','已拒绝']],['unexpected',['Unknown','មិនស្គាល់','未知']]]){
  for(companyLanguage=0;companyLanguage<3;companyLanguage++)assert.equal(companyLabelContext.companyVerificationLabel(key),expected[companyLanguage]);
 }
+const candidateDashboardStart=source.indexOf('const candidateMetricKeys=');
+const candidateDashboardEnd=source.indexOf('const employerMetricLabels=',candidateDashboardStart);
+assert.ok(candidateDashboardStart>=0&&candidateDashboardEnd>candidateDashboardStart);
+const candidateDashboardOutput=stageNode('div');
+let candidateDashboardHandler,candidateDashboardAllowed=true,candidateDashboardCalls=0;
+const candidateDashboardData={applications:3,draft:1,submitted:1,reviewing:0,shortlisted:0,interview:1,hired:0,rejected:0,withdrawn:0};
+let candidateDashboardResponse={...candidateDashboardData};
+const candidateDashboardContext={account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,canApplyAsCandidate:()=>candidateDashboardAllowed,el:()=>candidateDashboardOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},handle:(id,fn)=>{assert.equal(id,'candidateDashboardRefresh');candidateDashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_candidate_dashboard');assert.equal(method,'POST');candidateDashboardCalls++;return candidateDashboardResponse;}};
+runInNewContext(source.slice(candidateDashboardStart,candidateDashboardEnd),candidateDashboardContext);
+await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,9);
+assert.equal(candidateDashboardOutput.children[0].children[0].textContent,'3');
+candidateDashboardAllowed=false;await candidateDashboardHandler();assert.equal(candidateDashboardCalls,1);
+candidateDashboardAllowed=true;
+for(const bad of [null,{...candidateDashboardData,draft:-1},{...candidateDashboardData,applications:4},{...candidateDashboardData,interview:'1'}]){
+ candidateDashboardOutput.replaceChildren();candidateDashboardResponse=bad;await candidateDashboardHandler();
+ assert.equal(candidateDashboardOutput.children.length,0);assert.match(candidateDashboardOutput.textContent,/Statistics unavailable/);
+}
+let completeCandidateDashboard;
+candidateDashboardContext.api=()=>new Promise(resolve=>{completeCandidateDashboard=resolve;});
+const pendingCandidateDashboard=candidateDashboardHandler();candidateDashboardContext.sessionGeneration++;candidateDashboardOutput.replaceChildren();completeCandidateDashboard(candidateDashboardData);await pendingCandidateDashboard;
+assert.equal(candidateDashboardOutput.children.length,0);
+console.log('PASS candidate dashboard role, totals, malformed response and account isolation');
+
 const dashboardStart=source.indexOf('const employerMetricLabels=');
 const dashboardEnd=source.indexOf("submitCloudVacancy=async",dashboardStart);
 assert.ok(dashboardStart>=0&&dashboardEnd>dashboardStart);
