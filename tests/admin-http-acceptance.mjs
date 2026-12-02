@@ -66,6 +66,24 @@ async function runAudit(request,tokens,syntheticId){
   console.log('PASS '+name+' synthetic filter and three negative roles');
  }
 }
+// Only inspect designated synthetic role rows, never enumerate real users.
+// RLS may deny access with HTTP 403 or a filtered empty successful response.
+async function runRoleDirectory(request,tokens,ids){
+ for(const target of roles){
+  const path='/rest/v1/user_roles?select=user_id,role&user_id=eq.'+ids[target]+'&limit=5';
+  for(const viewer of [...roles,'anonymous']){
+   const res=await request(path,tokens[viewer]??null);
+   if(viewer==='admin'||viewer===target){
+    assert.equal(res.status,200,'Role directory allowed request failed');
+    const rows=await res.json();
+    assert.ok(Array.isArray(rows)&&rows.length===1&&rows[0]?.user_id===ids[target]&&rows[0]?.role===target,'Unexpected synthetic role directory response');
+   }else if(res.status===200){
+    assert.ok(Array.isArray(await res.clone().json())&&(await res.json()).length===0,'Cross-account role row exposed');
+   }else assert.ok([401,403].includes(res.status),'Unexpected role directory denial status');
+  }
+ }
+ console.log('PASS synthetic role directory visibility matrix (12 outcomes)');
+}
 const fixtureIds=Object.fromEntries(roles.map((r,i)=>[r,'10000000-0000-4000-8000-00000000000'+(i+1)]));
 const zero=keys=>Object.fromEntries(keys.map(k=>[k,0]));
 async function selfTest(){
@@ -119,6 +137,19 @@ async function selfTest(){
  assert.equal(auditCalls,12);
  auditBypass=true;await assert.rejects(runAudit(auditMock,tokens,syntheticId),/expected denial/);auditBypass=false;
  auditFilterFailure=true;await assert.rejects(runAudit(auditMock,tokens,syntheticId),/unexpected filtered response/);
+ let directoryCalls=0,directoryBypass=false;
+ const directoryMock=async(path,token)=>{
+  directoryCalls++;
+  const target=roles.find(r=>path.includes('user_id=eq.'+fixtureIds[r]+'&'));
+  const viewer=roles.find(r=>tokens[r]===token);
+  assert.ok(target,'Synthetic target required');
+  if(viewer==='admin'||viewer===target||directoryBypass)return Response.json([{user_id:fixtureIds[target],role:target}]);
+  if(!viewer)return new Response(null,{status:403});
+  return Response.json([]);
+ };
+ await runRoleDirectory(directoryMock,tokens,fixtureIds);
+ assert.equal(directoryCalls,12);
+ directoryBypass=true;await assert.rejects(runRoleDirectory(directoryMock,tokens,fixtureIds),/Cross-account role row exposed/);
  console.log('PASS mock administrator acceptance and negative-path detection; no network');
 }
 if(process.argv.includes('--self-test'))await selfTest();
@@ -134,4 +165,5 @@ else{
  const request=(path,token,method='GET',body)=>fetch(origin.origin+path,{method,headers:{apikey:key,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
  await run(request,tokens,ids);
  await runAudit(request,tokens,randomUUID());
+ await runRoleDirectory(request,tokens,ids);
 }
