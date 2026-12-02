@@ -58,7 +58,32 @@ window.addEventListener('load',()=>{
        check(canPostAsEmployer()===employer,name+' employer capability');
        check(!canManageRecruitment(),name+' delegated recruiter capability remains disabled');
      }
-   }finally{currentUser=originalUser;updateAuthUI();}
+     currentUser={id:'browser-fixture',name:'Offline Candidate',email:'candidate@example.invalid',phone:'012345678',verifiedRoles:['candidate'],rolesVerified:true};
+     updateAuthUI();
+     openApply(fixture.id);
+     check(byId('applyModal').classList.contains('open'),'Verified candidate opens application');
+     check(byId('applyJob').value===String(fixture.id),'Application targets selected vacancy');
+     check(byId('candidateName').value==='Offline Candidate','Candidate name autofilled');
+     check(byId('candidateEmail').value==='candidate@example.invalid'&&byId('candidateEmail').readOnly,'Candidate email locked to account');
+     check(byId('candidateCV').files.length===0&&byId('candidateCertificates').files.length===0,'No previous files retained');
+     closeModal('applyModal');
+     handlePostJobNav();
+     check(!byId('postModal').classList.contains('open'),'Candidate cannot open employer form');
+     currentUser={id:'browser-fixture',name:'Offline Employer',email:'employer@example.invalid',verifiedRoles:['employer'],rolesVerified:true,companiesLoaded:true,ownedCompanies:[{id:'owned-company',owner_id:'browser-fixture',name:'Fixture Employer'},{id:'foreign-company',owner_id:'unrelated',name:'Unrelated Employer'}]};
+     updateAuthUI();
+     openApply(fixture.id);
+     check(!byId('applyModal').classList.contains('open'),'Employer-only account cannot open candidate form');
+     handlePostJobNav();
+     check(byId('postModal').classList.contains('open'),'Verified employer opens posting form');
+     check(byId('postOwnedCompany').value==='owned-company','Owned company selected');
+     check(!Array.from(byId('postOwnedCompany').options).some(option=>option.value==='foreign-company'),'Foreign company excluded');
+     check(byId('employerCompany').value==='Fixture Employer','Employer identity populated');
+     check(byId('employerEmail').disabled&&byId('extra_logo').disabled,'Legacy identity fields disabled');
+     closeModal('postModal');
+     currentUser.ownedCompanies=[];
+     handlePostJobNav();
+     check(!byId('postModal').classList.contains('open'),'Employer without company cannot post');
+   }finally{closeModal('applyModal');closeModal('postModal');currentUser=originalUser;updateAuthUI();}
    check(byId('employerDashboard').hidden&&byId('adminVerificationWorkspace').hidden,'Guest controls restored after role fixture');
    byId('openProductRoadmap').click();
    check(byId('productRoadmap').open,'Roadmap dialog opens');
