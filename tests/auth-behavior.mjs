@@ -604,7 +604,7 @@ for(const [key,expected] of [['unverified',['Unverified','មិនទាន់�
  for(companyLanguage=0;companyLanguage<3;companyLanguage++)assert.equal(companyLabelContext.companyVerificationLabel(key),expected[companyLanguage]);
 }
 const dashboardStart=source.indexOf('const employerMetricLabels=');
-const dashboardEnd=source.indexOf("handle('cloudHistory'",dashboardStart);
+const dashboardEnd=source.indexOf("submitCloudVacancy=async",dashboardStart);
 assert.ok(dashboardStart>=0&&dashboardEnd>dashboardStart);
 const dashboardOutput={textContent:'',children:[],replaceChildren(){this.children=[];this.textContent='';},append(node){this.children.push(node);}};
 let dashboardHandler,dashboardRequests=0,dashboardAllowed=true,dashboardData=Object.fromEntries(['companies','verified_companies','active_vacancies','pending_vacancies','draft_vacancies','applications','submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'].map(key=>[key,0]));
