@@ -446,6 +446,7 @@ assert.ok(cloudCvSubmitStart>=0&&cloudCvSubmitEnd>cloudCvSubmitStart);
 const cloudCvJob={cloudId:'job-1',company_id:'company-1',company:'QA Company',companies:{name:'QA Company'}};
 let cloudCvHandler,cloudCvCalls=[],cloudCvMessages=[],cloudCvConsent=true,cloudCvDuplicate=false,cloudCvReadCount=0,cloudCvRpcFailure=false,cloudCvCommitted=false;
 const cloudCvContext={
+ tr: english => english,
  handle:(id,fn)=>{assert.equal(id,'cloudSubmit');cloudCvHandler=fn;},
  selectedCloudJob:()=>cloudCvJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,
  canApplyAsCandidate:()=>true,el:()=>({value:'Test cover letter'}),confirm:()=>cloudCvConsent,
