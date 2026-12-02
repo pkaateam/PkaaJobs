@@ -890,6 +890,59 @@ begin
  if (select count(*) from public.job_review_events where job_id in ('95000000-0000-4000-8000-000000000005','95000000-0000-4000-8000-000000000006') and action='reopened' and reviewer_id='10000000-0000-4000-8000-000000000004')<>2 then raise exception 'Reopening audit inconsistent';end if;
 end $vacancy_final_state$;
 select 'PASS proposed vacancy approval, rejection, renewal and resubmission (synthetic schema, stub gate)' as result;
+
+-- Atomic vacancy decisions: force audit insertion to fail after job updates.
+insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description)
+select ('96000000-0000-4000-8000-00000000000'||i)::uuid,'91000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000004',
+case when i=3 then 'expired' when i=4 then 'closed' else 'pending' end,
+now(),case when i=3 then now()-interval '1 day' else now()+interval '30 days' end,
+'Synthetic atomic vacancy','Synthetic description'
+from generate_series(1,4) i;
+create trigger synthetic_vacancy_audit_failure before insert on public.job_review_events for each row execute function private.synthetic_audit_failure();
+set local role authenticated;
+do $vacancy_atomic$
+declare
+ a constant uuid:='96000000-0000-4000-8000-000000000001';
+ b constant uuid:='96000000-0000-4000-8000-000000000002';
+ e constant uuid:='96000000-0000-4000-8000-000000000003';
+ c constant uuid:='96000000-0000-4000-8000-000000000004';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin perform private.review_pending_vacancy_atomic(a,now(),'approved','fixture');raise exception 'Approval audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+ begin perform private.review_pending_vacancy_atomic(b,now(),'rejected','fixture');raise exception 'Rejection audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ begin perform private.renew_expired_vacancy_atomic(e,now(),now()+interval '30 days');raise exception 'Renewal audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+ begin perform private.resubmit_closed_vacancy_atomic(c,now());raise exception 'Resubmission audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+end $vacancy_atomic$;
+reset role;
+do $vacancy_atomic_state$
+begin
+ if (select count(*) from public.jobs where id in ('96000000-0000-4000-8000-000000000001','96000000-0000-4000-8000-000000000002') and status='pending')<>2 then raise exception 'Partial review committed';end if;
+ if not exists(select 1 from public.jobs where id='96000000-0000-4000-8000-000000000003' and status='expired' and expires_at=now()-interval '1 day') then raise exception 'Partial renewal committed';end if;
+ if not exists(select 1 from public.jobs where id='96000000-0000-4000-8000-000000000004' and status='closed') then raise exception 'Partial resubmission committed';end if;
+ if exists(select 1 from public.job_review_events where job_id in ('96000000-0000-4000-8000-000000000001','96000000-0000-4000-8000-000000000002','96000000-0000-4000-8000-000000000003','96000000-0000-4000-8000-000000000004')) then raise exception 'Partial audit persisted';end if;
+end $vacancy_atomic_state$;
+drop trigger synthetic_vacancy_audit_failure on public.job_review_events;
+-- Verify the same operations can succeed once the fault has been removed,
+-- without duplicating audit events or requiring a new vacancy.
+set local role authenticated;
+do $vacancy_atomic_retry$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform private.review_pending_vacancy_atomic('96000000-0000-4000-8000-000000000001',now(),'approved','fixture');
+ perform private.review_pending_vacancy_atomic('96000000-0000-4000-8000-000000000002',now(),'rejected','fixture');
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ perform private.renew_expired_vacancy_atomic('96000000-0000-4000-8000-000000000003',now(),now()+interval '30 days');
+ perform private.resubmit_closed_vacancy_atomic('96000000-0000-4000-8000-000000000004',now());
+end $vacancy_atomic_retry$;
+reset role;
+do $vacancy_retry_state$
+begin
+ if (select count(*) from public.job_review_events where job_id in ('96000000-0000-4000-8000-000000000001','96000000-0000-4000-8000-000000000002','96000000-0000-4000-8000-000000000003','96000000-0000-4000-8000-000000000004'))<>4 then raise exception 'Retry audit count inconsistent';end if;
+ if not exists(select 1 from public.jobs where id='96000000-0000-4000-8000-000000000001' and status='approved') or not exists(select 1 from public.jobs where id='96000000-0000-4000-8000-000000000002' and status='rejected') then raise exception 'Retry review failed';end if;
+ if not exists(select 1 from public.jobs where id='96000000-0000-4000-8000-000000000003' and status='pending' and expires_at=now()+interval '30 days') or not exists(select 1 from public.jobs where id='96000000-0000-4000-8000-000000000004' and status='pending') then raise exception 'Retry reopen failed';end if;
+end $vacancy_retry_state$;
+select 'PASS four vacancy transaction rollbacks and four post-failure retries in isolated fixtures' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
