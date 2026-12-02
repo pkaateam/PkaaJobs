@@ -83,7 +83,7 @@ finishRestore({ok:true,json:async()=>({user:{id:'invalid'}})});
 await restoring;assert.equal(restoration.account,null);assert.equal(persisted,2);assert.equal(shown,1);
 console.log('PASS session restoration race and invalid response guards');
 
-const roleStart=source.indexOf('async function syncAccountRoles(){');
+const roleStart=source.indexOf('let roleSyncRevision=0;');
 const roleEnd=source.indexOf('persistAccountProfile=async function(fields)',roleStart);
 assert.ok(roleStart>=0&&roleEnd>roleStart);
 let roleReply;
@@ -106,7 +106,26 @@ assert.equal(roleContext.currentUser.rolesVerified,false);
 assert.equal(roleContext.currentUser.verifiedRoles.length,0);
 roleReply([null]);await syncing;
 assert.equal(roleContext.currentUser.rolesVerified,false);
-console.log('PASS role allowlist, deduplication, failure and stale response guards');
+// An earlier success must never reinstate privileges after a newer check.
+let earlier=roleContext.syncAccountRoles(),finishEarlier=roleReply;
+let later=roleContext.syncAccountRoles(),finishLater=roleReply;
+finishLater([{role:'candidate'}]);await later;
+finishEarlier([{role:'admin'}]);await earlier;
+assert.equal(JSON.stringify(roleContext.currentUser.verifiedRoles),'["candidate"]');
+assert.equal(roleContext.currentUser.rolesVerified,true);
+earlier=roleContext.syncAccountRoles();finishEarlier=roleReply;
+later=roleContext.syncAccountRoles();finishLater=roleReply;
+finishLater(null);await later;
+finishEarlier([{role:'admin'}]);await earlier;
+assert.equal(roleContext.currentUser.rolesVerified,false);
+assert.equal(roleContext.currentUser.verifiedRoles.length,0);
+earlier=roleContext.syncAccountRoles();finishEarlier=roleReply;
+later=roleContext.syncAccountRoles();finishLater=roleReply;
+finishLater([{role:'admin'}]);await later;
+finishEarlier(null);await earlier;
+assert.equal(roleContext.currentUser.rolesVerified,true);
+assert.equal(JSON.stringify(roleContext.currentUser.verifiedRoles),'["admin"]');
+console.log('PASS role allowlist, deduplication, failure, session and overlapping response guards');
 
 const permissionFunctions=['hasVerifiedRole','canApplyAsCandidate','canPostAsEmployer','canManageRecruitment'];
 const permissionContext={currentUser:null};
