@@ -25,8 +25,13 @@ Date: 2 December 2026. Target public release: 12 December 2026. Internal build n
 - Account suspension/restoration across Auth, active sessions, all RLS and storage paths; do not equate role revocation to suspension. No unverified suspension feature.
 - Privileged role administration: keep disabled unless an explicit safe governance model is approved.
 - Automatic security event detection: hosted logs are available; database Auth audit table was empty. No fabricated failure counts, no browser management key, no raw log ingestion without privacy review.
-- Full incident history pagination, audit evidence retention controls, alert routing and aggregation source management; implement only against approved requirements and available free infrastructure.
+- Incident history pagination implemented and CI verified. Remaining: audit evidence retention controls, alert routing and aggregation source management; implement only against approved requirements and available free infrastructure.
 - Complete platform release acceptance, including non-administrator workflows.
 
 ## Operating instructions
 Work in bounded batches, not endless feature expansion. Verify existing results before new work, preserve the $0 additional infrastructure constraint, record commit/CI/database evidence and blockers. Do not claim 100% unless gates actually pass. No real user account mutations, secrets in source, paid services, destructive migrations or production merge without appropriate authorization. Use existing scheduled development where applicable; avoid concurrent branch edits and re-fetch blob SHA before writes.
+
+## Verification checkpoint — 2 December 2026
+- [x] Incident history pagination CI [46851034217](https://github.com/pkaateam/PkaaJobs/actions/runs/46851034217) passed for 2153d060748ed051b55ecaac4dcf7d5938435552.
+- [x] Reusable database catalog and unauthenticated-denial assertions: `tests/admin-database-baseline.sql` ([ab9132c](https://github.com/pkaateam/PkaaJobs/commit/ab9132c490f7663d228bf6653a3fbd3230d7fa28)). Executed successfully against Foundation in rollback-only transaction, with no account fixtures or schema/data writes. Seven sensitive tables verified RLS/grants, 11 public administrator RPCs verified invoker mode, empty search path, authenticated execute and anonymous denial; all 11 denied authenticated database role without user identity. Employer verification retains restricted owner insertion by design.
+- [ ] Populated role-specific and real authenticated HTTP/browser testing remain mandatory. Catalog tests do not prove policy behavior against populated records; a passing no-identity test does not establish full administrator acceptance. Latest new branch CI must still be verified.
