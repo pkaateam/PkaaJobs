@@ -508,9 +508,9 @@ await draftHandlers.cloudLoad();
 assert.equal(draftFields.smartResume.value,'Restored CV');
 assert.equal(draftFields.smartDraft.value,'Restored message');
 assert.match(draftCalls[0][0],/owner_id=eq.owner/);
-for(const changed of ['account','vacancy','edit','role']){
+for(const changed of ['account','vacancy','vacancy-details','edit','role']){
  draftFields.smartResume.value='Original CV';draftFields.smartDraft.value='Original message';draftFields.smartDraftBox.hidden=true;draftStatuses=[];
- draftMutation=()=>{if(changed==='account')draftCtx.sessionGeneration++;if(changed==='vacancy')draftJob={cloudId:'job-2'};if(changed==='edit')draftFields.smartDraft.value='New edit';if(changed==='role')draftCtx.canApplyAsCandidate=()=>false;};
+ draftMutation=()=>{if(changed==='account')draftCtx.sessionGeneration++;if(changed==='vacancy')draftJob={cloudId:'job-2'};if(changed==='vacancy-details')draftJob={cloudId:'job-1',title:'Changed vacancy'};if(changed==='edit')draftFields.smartDraft.value='New edit';if(changed==='role')draftCtx.canApplyAsCandidate=()=>false;};
  await draftHandlers.cloudLoad();
  assert.equal(draftFields.smartResume.value,'Original CV');
  assert.equal(draftFields.smartDraft.value,changed==='edit'?'New edit':'Original message');
@@ -629,10 +629,11 @@ assert.equal(cloudCvCalls.some(call=>call.path.startsWith('/storage/')||call.pat
 assert.equal(cloudCvMessages.length,0);
 liveVacancy=approvedVacancy;
 cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvReadCount++;return goodCv;};
-for(const changed of ['vacancy','message']){
+for(const changed of ['vacancy','vacancy-details','message']){
  cloudCvCalls=[];cloudCvMessages=[];
  cloudCvContext.readPrivateCandidateCv=async()=>{
    if(changed==='vacancy')cloudCvContext.selectedCloudJob=()=>({...cloudCvJob,cloudId:'different-job'});
+   else if(changed==='vacancy-details')cloudCvContext.selectedCloudJob=()=>({...cloudCvJob,company:'Changed company'});
    else cloudCvContext.el=()=>({value:'Changed cover letter'});
    return goodCv;
  };
