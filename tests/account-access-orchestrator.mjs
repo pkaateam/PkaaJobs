@@ -60,3 +60,36 @@ f=fixture();
 await run(f.adapter,'fixture',request);
 await assert.rejects(run(f.adapter,'fixture',{...request,reason:'Changed'}),/Invalid operation journal/);
 console.log('PASS account access orchestration ordering, partial failures, retries and protected targets (mock adapter only)');
+
+const {createAuthBanAdapter}=await import('../server/proposals/supabase-auth-ban-adapter.mjs');
+const clock=Date.parse('2026-12-03T00:00:00Z');
+let until=null,writes=[],allowed=true,readWrong=false,writeIgnored=false;
+const admin={
+ getUserById:async id=>({data:{user:{id:readWrong?actor:id,banned_until:until}},error:null}),
+ updateUserById:async(id,attributes)=>{writes.push({id,attributes});if(!writeIgnored)until=attributes.ban_duration==='none'?null:'2126-12-03T00:00:00Z';return {data:{user:{id}},error:null};}
+};
+const authAdapter=createAuthBanAdapter({admin,guard:async()=>allowed,now:()=>clock});
+const suspendOp={...request,actorId:actor,phase:'gate_closed'};
+const restoreOp={...restore,actorId:actor,phase:'sessions_revoked'};
+await authAdapter.ensureAuthBanned(suspendOp);
+assert.equal(writes.length,1);
+assert.equal(writes[0].attributes.ban_duration,'876000h');
+await authAdapter.ensureAuthBanned(suspendOp);
+assert.equal(writes.length,1,'Already confirmed ban must not be repeated');
+await authAdapter.ensureAuthUnbanned(restoreOp);
+assert.equal(writes[1].attributes.ban_duration,'none');
+await authAdapter.ensureAuthUnbanned(restoreOp);
+assert.equal(writes.length,2);
+allowed=false;
+await assert.rejects(authAdapter.ensureAuthBanned(suspendOp),/denied/);
+assert.equal(writes.length,2);
+allowed=true;
+await assert.rejects(authAdapter.ensureAuthBanned({...suspendOp,targetId:actor}),/Invalid target/);
+await assert.rejects(authAdapter.ensureAuthBanned({...suspendOp,phase:'begin'}),/Invalid Auth phase/);
+readWrong=true;
+await assert.rejects(authAdapter.ensureAuthBanned(suspendOp),/unconfirmed/);
+assert.equal(writes.length,2);
+readWrong=false;writeIgnored=true;
+await assert.rejects(authAdapter.ensureAuthBanned(suspendOp),/unconfirmed/);
+assert.equal(writes.length,3);
+console.log('PASS mock Supabase Auth adapter phase validation, authorization, retry and provider read-back');
