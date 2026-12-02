@@ -599,7 +599,7 @@ const cloudCvContext={
    if(path.startsWith('/rest/v1/jobs?')){vacancyChecks++;return liveVacancy?[liveVacancy]:[];}
    if(path.includes('job_id=eq.'))return cloudCvDuplicate?[{id:'existing'}]:[];
    if(path.includes('/rpc/')){if(cloudCvRpcFailure)throw Error('Network interruption');return 'submission-1';}
-   if(path.includes('id=eq.submission-1'))return cloudCvCommitted?[{id:'submission-1'}]:[];
+   if(path.includes('id=eq.submission-1'))return cloudCvCommitted?[{id:'submission-1',applicant_id:'owner',job_id:'job-1',company_id:'company-1'}]:[];
    return {};
  }
 };
@@ -704,7 +704,22 @@ for(const changed of ['withdrawn','employer','network']){
 liveVacancy=approvedVacancy;cloudCvContext.api=originalCloudCvApi;
 cloudCvRpcFailure=true;cloudCvCommitted=false;cloudCvMessages=[];
 await assert.rejects(cloudCvHandler(),/Submission not confirmed/);assert.equal(cloudCvMessages.length,0);
-cloudCvCommitted=true;await cloudCvHandler();assert.match(cloudCvMessages.at(-1),/Application submitted/);
+cloudCvCommitted=true;
+for(const field of ['id','applicant_id','job_id','company_id','duplicate']){
+ cloudCvMessages=[];
+ cloudCvContext.api=async(...args)=>{
+   const result=await originalCloudCvApi(...args);
+   if(args[0].includes('id=eq.submission-1')){
+     if(field==='duplicate')return [result[0],result[0]];
+     return [{...result[0],[field]:'wrong'}];
+   }
+   return result;
+ };
+ await assert.rejects(cloudCvHandler(),/Submission not confirmed/);
+ assert.equal(cloudCvMessages.length,0);
+}
+cloudCvContext.api=originalCloudCvApi;
+await cloudCvHandler();assert.match(cloudCvMessages.at(-1),/Application submitted/);
 cloudCvCalls=[];cloudCvMessages=[];
 cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvContext.sessionGeneration++;return goodCv;};
 await cloudCvHandler();assert.equal(cloudCvCalls.length,2);assert.equal(cloudCvMessages.length,0);
