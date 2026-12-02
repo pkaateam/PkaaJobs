@@ -1276,6 +1276,13 @@ footer>.container{position:relative;z-index:1}
           </select>
         </div>
       </div>
+      <section class="field full" aria-label="Private CV">
+        <label for="candidateCvFile" data-profile-en="Private CV (PDF, max 10 MiB)" data-profile-km="ប្រវត្តិរូបឯកជន (PDF អតិបរមា 10 MiB)" data-profile-zh="私人简历（PDF，最大 10 MiB）">Private CV (PDF, max 10 MiB)</label>
+        <input type="file" id="candidateCvFile" accept=".pdf,application/pdf">
+        <button type="button" id="candidateCvUpload" data-profile-en="Upload or replace CV" data-profile-km="ផ្ទុកឡើង ឬជំនួសប្រវត្តិរូប" data-profile-zh="上传或替换简历">Upload or replace CV</button>
+        <button type="button" id="candidateCvDownload" data-profile-en="Download CV" data-profile-km="ទាញយកប្រវត្តិរូប" data-profile-zh="下载简历">Download CV</button>
+        <span id="candidateCvStatus" role="status"></span>
+      </section>
       <div class="field full"><label for="profileCompleteness" data-profile-en="Profile completeness" data-profile-km="ភាពពេញលេញនៃប្រវត្តិរូប" data-profile-zh="资料完整度">Profile completeness</label><progress id="profileCompleteness" max="100" value="0" style="width:100%"></progress><span id="profileCompletenessText" aria-live="polite"></span></div>
       <div class="field full"><label for="prof_education" data-profile-en="Education" data-profile-km="ការអប់រំ" data-profile-zh="教育经历">Education</label><textarea id="prof_education" maxlength="2000" rows="3"></textarea></div>
       <div class="field full"><label for="prof_employment_history" data-profile-en="Employment history" data-profile-km="ប្រវត្តិការងារ" data-profile-zh="工作经历">Employment history</label><textarea id="prof_employment_history" maxlength="4000" rows="3"></textarea></div>
@@ -2497,6 +2504,8 @@ function openProfileModal() {
     $('prof_qualifications').value=currentUser.qualifications||'';
     $('prof_job_preferences').value=currentUser.job_preferences||'';
   }
+  $('candidateCvFile').value='';
+  $('candidateCvStatus').textContent='';
   updateProfileCompleteness();
   $('profileForm').oninput=updateProfileCompleteness;
   openModal('profileModal');
@@ -4248,6 +4257,33 @@ commit;
    if(res.headers.get('content-type')?.includes('application/pdf'))return res.blob();
    const text=await res.text();return text?JSON.parse(text):null;
  }
+ let candidateCvBusy=false;
+ async function candidateCvAction(upload){
+   if(candidateCvBusy)return;
+   const owner=account?.user?.id,generation=sessionGeneration;
+   if(!owner||currentUser?.id!==owner)throw Error('Sign in first.');
+   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
+   const path='/storage/v1/object/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf';
+   const input=el('candidateCvFile'),statusNode=el('candidateCvStatus');
+   candidateCvBusy=true;
+   el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=true;
+   try{
+     if(upload){
+       const file=input.files?.[0];
+       if(!file||file.type!=='application/pdf'||file.size<5||file.size>10485760)throw Error('Select a PDF up to 10 MiB.');
+       if(await file.slice(0,5).text()!=='%PDF-')throw Error('Invalid PDF signature.');
+       if(!same())return;
+       await api(path,'PUT',file);
+       if(same()){input.value='';statusNode.textContent=tr('CV saved.','បានរក្សាទុកប្រវត្តិរូប។','简历已保存。');}
+     }else{
+       const blob=await api('/storage/v1/object/authenticated/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf');
+       if(same()&&blob instanceof Blob)downloadFile(blob,'PkaaJobs-CV.pdf');
+     }
+   }catch(error){if(same())statusNode.textContent=error.message||'CV operation failed.';}
+   finally{candidateCvBusy=false;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=false;}
+ }
+ el('candidateCvUpload').onclick=()=>candidateCvAction(true).catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
+ el('candidateCvDownload').onclick=()=>candidateCvAction(false).catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
  function downloadFile(blob,name){
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
