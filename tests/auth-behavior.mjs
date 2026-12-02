@@ -132,7 +132,7 @@ assert.equal(profileContext.currentUser.name,'Updated');assert.equal(profileCont
 loading=profileContext.syncAccountProfile();profileContext.sessionGeneration++;profileReply([{id:'a',full_name:'Stale'}]);await loading;
 assert.equal(profileContext.currentUser.name,'Updated');
 console.log('PASS profile ownership and stale response guards');
-const storageContext={currentUser:{id:'a'},myApplications:[],savedJobIds:[],showingOnlySaved:false,readLocal:(key)=>key.includes('saved_jobs')?[1,1,2,'bad']:[{applicantId:'a'},{applicantId:'b'},{}]};
+const storageContext={currentUser:{id:'a'},myApplications:[],savedJobIds:[],showingOnlySaved:false,readLocal:(key)=>key.includes('saved_jobs')?[1,1,2,'bad',0,-1,1.5,Number.MAX_SAFE_INTEGER+1,null]:[{applicantId:'a'},{applicantId:'b'},{}]};
 for(const name of ['applicationStorageKey','loadAccountApplications']){
  const line=source.split('\n').find(x=>x.startsWith('function '+name+'('));assert.ok(line);runInNewContext(line,storageContext);
 }
