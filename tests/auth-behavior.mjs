@@ -625,3 +625,19 @@ let completeDashboard;dashboardContext.api=()=>new Promise(resolve=>{completeDas
 const pendingDashboard=dashboardHandler();dashboardContext.sessionGeneration++;dashboardOutput.replaceChildren();completeDashboard(dashboardData);await pendingDashboard;
 assert.equal(dashboardOutput.children.length,0);
 console.log('PASS company verification localization and employer dashboard role, response and session validation');
+
+const selectionStart=source.indexOf('select.onclick=()=>{\n       if(!card.isConnected)');
+const selectionEnd=source.indexOf('card.append(tile,detail,select)',selectionStart);
+assert.ok(selectionStart>=0&&selectionEnd>selectionStart);
+let opened=0,focused=0,rerendered=0,chosen='';
+const selectionElements={pkaiTools:{open:false,showModal(){opened++;this.open=true;}},smartJob:{value:'',focus(){focused++;}},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
+const selectionContext={select:{},card:{isConnected:true},row:{id:'job-a'},sharedJobs:[{id:'job-a',status:'approved',expires_at:null}],catalog:[{cloudId:'job-b'},{cloudId:'job-a'}],el:id=>selectionElements[id],choose:id=>{chosen=id;},renderSharedVacancyCards:()=>{rerendered++;},out:{}};
+runInNewContext(source.slice(selectionStart,selectionEnd),selectionContext);
+selectionContext.select.onclick();
+assert.equal(selectionElements.smartJob.value,'1');assert.equal(chosen,'smartCV');assert.equal(opened,1);assert.equal(focused,1);assert.equal(selectionElements.smartDraftBox.hidden,true);assert.equal(selectionElements.smartMatch.textContent,'');
+selectionContext.select.onclick();assert.equal(opened,1);assert.equal(focused,2);
+selectionContext.sharedJobs[0].status='pending';selectionContext.select.onclick();assert.equal(rerendered,1);assert.equal(focused,2);
+selectionContext.sharedJobs[0].status='approved';selectionContext.sharedJobs[0].expires_at='2000-01-01T00:00:00Z';selectionContext.select.onclick();assert.equal(rerendered,2);assert.equal(focused,2);
+selectionContext.sharedJobs[0].expires_at=null;selectionContext.card.isConnected=false;selectionContext.select.onclick();assert.equal(focused,2);assert.equal(rerendered,2);
+selectionContext.card.isConnected=true;selectionContext.catalog=[];selectionContext.select.onclick();assert.equal(focused,2);
+console.log('PASS published vacancy assistant selection, expiry, approval and detached card guards');
