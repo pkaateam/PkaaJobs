@@ -588,6 +588,7 @@ let cloudCvHandler,cloudCvCalls=[],cloudCvMessages=[],cloudCvConsent=true,cloudC
 let liveVacancy={id:'job-1',status:'approved',expires_at:null,company_id:'company-1',companies:{id:'company-1',name:'QA Company'}};
 let vacancyChecks=0;
 const cloudCvContext={
+ refreshApplicationDashboards:()=>{},
  tr: english => english,
  handle:(id,fn)=>{assert.equal(id,'cloudSubmit');cloudCvHandler=fn;},
  selectedCloudJob:()=>cloudCvJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,
@@ -729,7 +730,8 @@ const stageStart=source.indexOf(' const hiringStages='),stageEnd=source.indexOf(
 assert.ok(stageStart>=0&&stageEnd>stageStart);
 function stageNode(tag){return {tag,children:[],isConnected:true,disabled:false,textContent:'',append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;this.textContent='';},add(node){this.children.push(node);},setAttribute(){}};}
 let stageRequests=[],stageNotices=[],stageAllowed=true,stageResponse=[{id:'app-1',status:'reviewing'}];
-const stageCtx={document:{createElement:stageNode},Option:function(label,value){this.label=label;this.value=value;},URLSearchParams,locale:'en',tr:x=>x,sessionGeneration:1,account:{user:{id:'employer'}},currentUser:{id:'employer'},canPostAsEmployer:()=>stageAllowed,status:x=>stageNotices.push(x),api:async(...args)=>{stageRequests.push(args);return stageResponse;}};
+let applicationDashboardRefreshes=0;
+const stageCtx={refreshApplicationDashboards:()=>{applicationDashboardRefreshes++;},document:{createElement:stageNode},Option:function(label,value){this.label=label;this.value=value;},URLSearchParams,locale:'en',tr:x=>x,sessionGeneration:1,account:{user:{id:'employer'}},currentUser:{id:'employer'},canPostAsEmployer:()=>stageAllowed,status:x=>stageNotices.push(x),api:async(...args)=>{stageRequests.push(args);return stageResponse;}};
 runInNewContext(source.slice(stageStart,stageEnd),stageCtx);
 const stageRow=()=>({id:'app-1',status:'submitted',applied_at:'2026-12-01T00:00:00Z',jobs:{title:'QA vacancy',companies:{name:'QA',owner_id:'employer'}},application_documents:[]});
 stageAllowed=false;
@@ -1068,8 +1070,8 @@ runInNewContext(source.slice(companyLabelStart,companyLabelEnd),companyLabelCont
 for(const [key,expected] of [['unverified',['Unverified','មិនទាន់ផ្ទៀងផ្ទាត់','未认证']],['pending',['Pending','កំពុងរង់ចាំ','待审核']],['verified',['Verified','បានផ្ទៀងផ្ទាត់','已认证']],['rejected',['Rejected','បានបដិសេធ','已拒绝']],['unexpected',['Unknown','មិនស្គាល់','未知']]]){
  for(companyLanguage=0;companyLanguage<3;companyLanguage++)assert.equal(companyLabelContext.companyVerificationLabel(key),expected[companyLanguage]);
 }
-const candidateDashboardStart=source.indexOf('const candidateMetricKeys=');
-const candidateDashboardEnd=source.indexOf('const employerMetricLabels=',candidateDashboardStart);
+const candidateDashboardStart=source.indexOf('let candidateDashboardRevision=0;');
+const candidateDashboardEnd=source.indexOf('let employerDashboardRevision=0;',candidateDashboardStart);
 assert.ok(candidateDashboardStart>=0&&candidateDashboardEnd>candidateDashboardStart);
 const candidateDashboardOutput=stageNode('div');
 let candidateDashboardHandler,candidateDashboardAllowed=true,candidateDashboardCalls=0;
@@ -1091,14 +1093,20 @@ for(const bad of [null,{...candidateDashboardData,draft:-1},{...candidateDashboa
  candidateDashboardOutput.replaceChildren();candidateDashboardResponse=bad;await candidateDashboardHandler();
  assert.equal(candidateDashboardOutput.children.length,0);assert.match(candidateDashboardOutput.textContent,/Statistics unavailable/);
 }
+let firstCandidateRefresh,secondCandidateRefresh;
+candidateDashboardContext.api=()=>new Promise(resolve=>{if(!firstCandidateRefresh)firstCandidateRefresh=resolve;else secondCandidateRefresh=resolve;});
+const oldCandidateRefresh=candidateDashboardHandler(),newCandidateRefresh=candidateDashboardHandler();
+secondCandidateRefresh(candidateDashboardData);await newCandidateRefresh;
+firstCandidateRefresh({...candidateDashboardData,applications:4,submitted:2});await oldCandidateRefresh;
+assert.equal(candidateDashboardOutput.children[0].children[0].textContent,'3');
 let completeCandidateDashboard;
 candidateDashboardContext.api=()=>new Promise(resolve=>{completeCandidateDashboard=resolve;});
 const pendingCandidateDashboard=candidateDashboardHandler();candidateDashboardContext.sessionGeneration++;candidateDashboardOutput.replaceChildren();completeCandidateDashboard(candidateDashboardData);await pendingCandidateDashboard;
 assert.equal(candidateDashboardOutput.children.length,0);
 console.log('PASS candidate dashboard role, totals, malformed response and account isolation');
 
-const dashboardStart=source.indexOf('const employerMetricLabels=');
-const dashboardEnd=source.indexOf("submitCloudVacancy=async",dashboardStart);
+const dashboardStart=source.indexOf('let employerDashboardRevision=0;');
+const dashboardEnd=source.indexOf("function refreshApplicationDashboards()",dashboardStart);
 assert.ok(dashboardStart>=0&&dashboardEnd>dashboardStart);
 const dashboardOutput={textContent:'',children:[],replaceChildren(){this.children=[];this.textContent='';},append(node){this.children.push(node);}};
 let dashboardHandler,dashboardRequests=0,dashboardAllowed=true,dashboardData=Object.fromEntries(['companies','verified_companies','active_vacancies','pending_vacancies','draft_vacancies','applications','submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'].map(key=>[key,0]));
@@ -1115,10 +1123,31 @@ assert.equal(employerDashboardLinks.length,2);
 dashboardAllowed=false;await assert.rejects(dashboardHandler(),/Employer required/);assert.equal(dashboardRequests,1);
 dashboardAllowed=true;dashboardData={...dashboardData,companies:-1};await dashboardHandler();assert.equal(dashboardOutput.children.length,0);assert.match(dashboardOutput.textContent,/Statistics unavailable/);
 dashboardData.companies=2;
+let firstEmployerRefresh,secondEmployerRefresh;
+dashboardContext.api=()=>new Promise(resolve=>{if(!firstEmployerRefresh)firstEmployerRefresh=resolve;else secondEmployerRefresh=resolve;});
+const oldEmployerRefresh=dashboardHandler(),newEmployerRefresh=dashboardHandler();
+secondEmployerRefresh(dashboardData);await newEmployerRefresh;
+firstEmployerRefresh({...dashboardData,companies:99});await oldEmployerRefresh;
+assert.equal(dashboardOutput.children[0].children[0].textContent,'2');
 let completeDashboard;dashboardContext.api=()=>new Promise(resolve=>{completeDashboard=resolve;});
 const pendingDashboard=dashboardHandler();dashboardContext.sessionGeneration++;dashboardOutput.replaceChildren();completeDashboard(dashboardData);await pendingDashboard;
 assert.equal(dashboardOutput.children.length,0);
 console.log('PASS company verification localization and employer dashboard role, response and session validation');
+const refreshDashStart=source.indexOf('function refreshApplicationDashboards()');
+const refreshDashEnd=source.indexOf("el('candidateDashboard').addEventListener('toggle'",refreshDashStart);
+assert.ok(refreshDashStart>=0&&refreshDashEnd>refreshDashStart);
+let candidateRefreshes=0,employerRefreshes=0,employerRoleAllowed=true;
+const refreshPanels={candidateDashboard:{hidden:false,open:true},employerDashboard:{hidden:false,open:false},candidateDashboardMetrics:stageNode('div'),employerDashboardMetrics:stageNode('div')};
+refreshPanels.employerDashboardMetrics.append(stageNode('article'));
+const refreshDashCtx={el:id=>refreshPanels[id],canApplyAsCandidate:()=>true,canPostAsEmployer:()=>employerRoleAllowed,refreshCandidateDashboard:async()=>{candidateRefreshes++;},refreshEmployerDashboard:async()=>{employerRefreshes++;},candidateDashboardRevision:0,employerDashboardRevision:0};
+runInNewContext(source.slice(refreshDashStart,refreshDashEnd),refreshDashCtx);
+refreshDashCtx.refreshApplicationDashboards();
+assert.equal(candidateRefreshes,1);assert.equal(employerRefreshes,0);assert.equal(refreshPanels.employerDashboardMetrics.children.length,0);assert.equal(refreshDashCtx.employerDashboardRevision,1);
+refreshPanels.employerDashboard.open=true;refreshPanels.candidateDashboard.hidden=true;
+refreshDashCtx.refreshApplicationDashboards();assert.equal(candidateRefreshes,1);assert.equal(employerRefreshes,1);
+employerRoleAllowed=false;refreshDashCtx.refreshApplicationDashboards();assert.equal(employerRefreshes,1);
+assert.ok(applicationDashboardRefreshes>0);
+console.log('PASS dashboard refresh, stale response protection and role-gated invalidation');
 
 const selectionStart=source.indexOf('select.onclick=()=>{\n       if(!card.isConnected)');
 const selectionEnd=source.indexOf('card.append(tile,detail,select)',selectionStart);
