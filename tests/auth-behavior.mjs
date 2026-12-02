@@ -1796,3 +1796,22 @@ for(const fixture of [{...closedFixture,status:'closed',companies:{...closedFixt
 }
 resubmitRole=false;await assert.rejects(resubmitHandler(),/Employer required/);
 console.log('PASS closed vacancy resubmission confirmation, verified employer company, expiry and revision scoping');
+
+const renewalFixture={...closedFixture,status:'expired',expires_at:'2020-01-01T00:00:00Z',companies:{...closedFixture.companies,verification_status:'verified'}};
+resubmitRows=[renewalFixture];resubmitRole=true;resubmitConsent=true;
+await resubmitHandler();
+const renewalCard=resubmitOutput.children[0],renewalButton=renewalCard.children.find(n=>n.textContent==='Renew and submit for approval'),renewalDate=renewalCard.children.find(n=>n.tag==='label').children[0];
+assert.equal(renewalButton.disabled,false);
+let renewalBefore=resubmitCalls.length;
+renewalDate.value='2020-02-30';await renewalButton.onclick();assert.equal(resubmitCalls.length,renewalBefore);
+renewalDate.value=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
+resubmitConsent=false;await renewalButton.onclick();assert.equal(resubmitCalls.length,renewalBefore);
+resubmitConsent=true;await renewalButton.onclick();
+assert.equal(resubmitCalls.at(-1).path,'/rest/v1/rpc/renew_expired_vacancy');
+assert.equal(resubmitCalls.at(-1).body.p_job_id,resubmitId);
+assert.equal(resubmitCalls.at(-1).body.p_expected_updated_at,renewalFixture.updated_at);
+assert.equal(resubmitCalls.at(-1).body.p_new_expires_at,renewalDate.value+'T16:59:59.000Z');
+assert.equal(renewalFixture.status,'pending');assert.equal(renewalButton.disabled,true);
+resubmitRows=[{...renewalFixture,status:'expired',companies:{...renewalFixture.companies,verification_status:'unverified'}}];await resubmitHandler();
+assert.equal(resubmitOutput.children[0].children.find(n=>n.textContent==='Renew and submit for approval').disabled,true);
+console.log('PASS expired vacancy renewal date, Cambodia timezone, confirmation and company eligibility');
