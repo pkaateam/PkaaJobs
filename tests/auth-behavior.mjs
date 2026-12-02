@@ -537,7 +537,7 @@ assert.equal(orphanOutput.children.length,0);
 console.log('PASS orphan CV audit read-only requests, owner and path validation, result limits and stale response rejection');
 
 const logoTestStart=source.indexOf('function renderCompanyLogo(row)');
-const logoTestEnd=source.indexOf("handle('companyRefresh'",logoTestStart);
+const logoTestEnd=source.indexOf("function resetVerificationPanel()",logoTestStart);
 assert.ok(logoTestStart>=0&&logoTestEnd>logoTestStart);
 const logoOwner='owner',logoCompany='company',logoVersion='00000000-0000-4000-8000-000000000099';
 const logoProject='https://example.invalid';
