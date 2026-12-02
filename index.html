@@ -5719,6 +5719,31 @@ commit;
        };
        card.append(reopen,notice);
      }
+     if(['closed','expired','approved'].includes(row.status)&&row.expires_at&&Date.parse(row.expires_at)<=Date.now()){
+       const wrapper=document.createElement('label'),date=document.createElement('input'),renew=document.createElement('button'),notice=document.createElement('p');
+       wrapper.textContent=tr('New closing date (Cambodia time)','ថ្ងៃបិទថ្មី (ម៉ោងកម្ពុជា)','新截止日期（柬埔寨时间）');date.type='date';wrapper.append(date);
+       renew.type='button';renew.className='btn btn-outline';renew.textContent=tr('Renew and submit for approval','បន្តសុពលភាព និងដាក់ស្នើសុំអនុម័ត','续期并提交审核');
+       const eligible=()=>['closed','expired','approved'].includes(row.status)&&row.companies?.verification_status==='verified'&&Number.isFinite(Date.parse(row.updated_at))&&Date.parse(row.expires_at)<=Date.now();
+       renew.disabled=!eligible();date.disabled=!eligible();
+       if(!eligible())notice.textContent=tr('Company verification required.','ត្រូវការការផ្ទៀងផ្ទាត់ក្រុមហ៊ុន។','需要公司认证。');
+       renew.onclick=async()=>{
+         if(!same()||!card.isConnected||renew.disabled||!eligible())return;
+         const selected=date.value;
+         const timestamp=/^\d{4}-\d{2}-\d{2}$/.test(selected)?Date.parse(selected+'T23:59:59+07:00'):NaN;
+         if(!Number.isFinite(timestamp)||new Date(timestamp+25200000).toISOString().slice(0,10)!==selected||timestamp<=Date.now()||timestamp>Date.now()+366*86400000){notice.textContent=tr('Choose a future closing date within 366 days.','ជ្រើសថ្ងៃបិទនាពេលអនាគតក្នុងរយៈពេល ៣៦៦ ថ្ងៃ។','请选择未来366天内的截止日期。');return;}
+         if(!confirm(tr('Renew this vacancy and submit for fresh administrator review?','បន្តសុពលភាពការងារនេះ និងដាក់ស្នើសុំការពិនិត្យថ្មី?','续期此职位并重新提交管理员审核？')))return;
+         if(!same()||!card.isConnected)return;
+         renew.disabled=date.disabled=true;
+         try{
+           const result=await api('/rest/v1/rpc/renew_expired_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at,p_new_expires_at:new Date(timestamp).toISOString()});
+           if(!same()||!card.isConnected)return;
+           if(result!==row.id)throw Error('Renewal not confirmed.');
+           row.status='pending';meta.textContent=[row.companies.name,row.status,row.location].filter(Boolean).join(' · ');
+           notice.textContent=tr('Renewal submitted for review. Reload vacancies to view updates.','បានដាក់ស្នើបន្តសុពលភាព។ ផ្ទុកការងារឡើងវិញ។','续期已提交审核，请重新加载职位。');
+         }catch{if(same()&&card.isConnected)notice.textContent=tr('Renewal not confirmed. Reload vacancies before retrying.','មិនទាន់បញ្ជាក់ការបន្តសុពលភាព។ ផ្ទុកការងារមុនសាកល្បងម្ដងទៀត។','续期尚未确认，重试前请重新加载职位。');}
+       };
+       card.append(wrapper,renew,notice);
+     }
      out.append(card);
    }
    if(!rows.length)out.textContent=tr('No vacancies yet.','មិនទាន់មានការងារ។','暂无职位。');
