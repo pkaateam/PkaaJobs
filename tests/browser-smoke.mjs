@@ -99,10 +99,14 @@ window.addEventListener('load',()=>{
      const adminSections=['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'];
      const adminControls=['adminOverviewRefresh','adminRoleRefresh','adminRoleTargetLoad','adminVerificationRefresh','adminCompanyHistoryRefresh','adminRevocationRefresh','adminVacancyRefresh','adminVacancyHealthRefresh','adminAuditRefresh','adminIntegratedRefresh','adminIntegrityRefresh','adminEvidenceRefresh','adminActivityRefresh','adminIncidentCreate','adminIncidentRefresh','adminIncidentSummaryRefresh'];
      const privateAdminOutputs=['adminOverviewMetrics','adminRoleRecords','adminRoleTargetRecords','adminRoleEvents','adminVerificationRecords','adminCompanyHistoryRecords','adminRevocationCompanies','adminRevocationEvents','adminVacancyRecords','adminVacancyHealthMetrics','adminAuditRecords','adminIntegratedRecords','adminIntegrityMetrics','adminEvidenceRecords','adminActivityMetrics','adminIncidentRecords','adminIncidentSummaryMetrics','adminIncidentStatus'];
-     const privateAdminInputs=['adminRoleUser','adminRoleTarget','adminVerificationCompany','adminVacancySearch','adminAuditJob','adminIntegratedActor','adminIntegratedSubject','adminEvidenceEvent','adminIncidentTitle','adminIncidentReason','adminIncidentIdFilter'];
+     const privateAdminInputs=['adminAccountAccessTarget','adminAccountAccessReason','adminRoleUser','adminRoleTarget','adminVerificationCompany','adminVacancySearch','adminAuditJob','adminIntegratedActor','adminIntegratedSubject','adminEvidenceEvent','adminIncidentTitle','adminIncidentReason','adminIncidentIdFilter'];
      for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
        setLocale(lang);
        check(byId('adminMenuEntry').textContent===byId('adminMenuEntry').dataset[key],'Administrator shortcut localized '+lang);
+       for(const id of ['adminAccountAccessHeading','adminAccountSuspend','adminAccountRestore']){const node=byId(id);check(node.dataset[key]&&node.textContent===node.dataset[key],id+' account access localization '+lang);}
+       check(byId('adminAccountAccessControls').disabled,'Account access fieldset disabled');
+       for(const id of ['adminAccountAccessTarget','adminAccountAccessReason','adminAccountSuspend','adminAccountRestore'])check(byId(id).disabled&&byId(id).matches(':disabled'),id+' remains disabled');
+       for(const id of ['adminAccountSuspend','adminAccountRestore'])check(!byId(id).onclick&&!byId(id).hasAttribute('onclick'),id+' has no mutation handler');
        for(const id of adminControls){const node=byId(id);check(node&&node.dataset[key]&&node.textContent===node.dataset[key],id+' administrator localization '+lang);}
        for(const id of adminSections)check(!byId(id).hidden,id+' visible to verified admin '+lang);
        for(const link of byId('adminControlCenter').querySelectorAll('nav a[href^="#"]')){const target=byId(link.getAttribute('href').slice(1));check(target&&!target.closest('[hidden]')&&target.getClientRects().length>0,'Admin navigation target visible '+link.getAttribute('href'));}
