@@ -1141,7 +1141,7 @@ const pendingDashboard=dashboardHandler();dashboardContext.sessionGeneration++;d
 assert.equal(dashboardOutput.children.length,0);
 console.log('PASS company verification localization and employer dashboard role, response and session validation');
 const recruitmentActivityStart=source.indexOf('function recruitmentWeeklyTotals(');
-const recruitmentActivityEnd=source.indexOf('function refreshApplicationDashboards()',recruitmentActivityStart);
+const recruitmentActivityEnd=source.indexOf('let recruitmentConversionRevision=0;',recruitmentActivityStart);
 assert.ok(recruitmentActivityStart>=0&&recruitmentActivityEnd>recruitmentActivityStart);
 const activityOutput=trackerNode('div');
 const activityDownloads=[];
@@ -1183,6 +1183,30 @@ let completeActivity;activityCtx.api=()=>new Promise(resolve=>{completeActivity=
 const pendingActivity=activityHandler();activityCtx.sessionGeneration++;activityOutput.replaceChildren();completeActivity(activityExample);await pendingActivity;
 assert.equal(activityOutput.children.length,0);
 console.log('PASS recruitment activity authorization, event totals and stale-session rejection');
+const conversionStart=source.indexOf('let recruitmentConversionRevision=0;');
+const conversionEnd=source.indexOf('function refreshApplicationDashboards()',conversionStart);
+assert.ok(conversionStart>=0&&conversionEnd>conversionStart);
+const conversionOutput=stageNode('div');
+let conversionHandler,conversionAllowed=true,conversionRequests=0;
+const conversionExample={days:30,cohort:4,reviewing:3,shortlisted:2,interview:2,hired:1,rejected:1,withdrawn:1};
+let conversionResponse=conversionExample;
+const conversionCtx={account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canPostAsEmployer:()=>conversionAllowed,el:()=>conversionOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],handle:(id,fn)=>{assert.equal(id,'recruitmentConversionRefresh');conversionHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_employer_recruitment_conversion');assert.equal(method,'POST');conversionRequests++;return conversionResponse;}};
+runInNewContext(source.slice(conversionStart,conversionEnd),conversionCtx);
+await conversionHandler();assert.equal(conversionOutput.children.length,8);
+assert.equal(conversionOutput.children[1].children[0].textContent,'3 · 75%');
+assert.equal(conversionOutput.children[4].children[0].textContent,'1 · 25%');
+conversionAllowed=false;await conversionHandler();assert.equal(conversionRequests,1);conversionAllowed=true;
+for(const bad of [null,{...conversionExample,cohort:0},{...conversionExample,hired:5},{...conversionExample,rejected:-1}]){
+ conversionResponse=bad;conversionOutput.replaceChildren();await conversionHandler();assert.match(conversionOutput.textContent,/Conversion metrics unavailable/);assert.equal(conversionOutput.children.length,0);
+}
+conversionResponse={days:30,cohort:0,reviewing:0,shortlisted:0,interview:0,hired:0,rejected:0,withdrawn:0};await conversionHandler();assert.equal(conversionOutput.children[1].children[0].textContent,'0 · —');
+let firstConversion,secondConversion;conversionCtx.api=()=>new Promise(resolve=>{if(!firstConversion)firstConversion=resolve;else secondConversion=resolve;});
+const oldConversion=conversionHandler(),newConversion=conversionHandler();
+secondConversion(conversionExample);await newConversion;firstConversion({...conversionExample,cohort:10});await oldConversion;
+assert.equal(conversionOutput.children[1].children[0].textContent,'3 · 75%');
+let finishConversion;conversionCtx.api=()=>new Promise(resolve=>{finishConversion=resolve;});
+const pendingConversion=conversionHandler();conversionCtx.sessionGeneration++;conversionOutput.replaceChildren();finishConversion(conversionExample);await pendingConversion;assert.equal(conversionOutput.children.length,0);
+console.log('PASS cohort conversion overlapping stages, denominator validation, zero state and session isolation');
 const refreshDashStart=source.indexOf('function refreshApplicationDashboards()');
 const refreshDashEnd=source.indexOf("el('candidateDashboard').addEventListener('toggle'",refreshDashStart);
 assert.ok(refreshDashStart>=0&&refreshDashEnd>refreshDashStart);
