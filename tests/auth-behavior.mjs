@@ -1146,25 +1146,26 @@ assert.ok(recruitmentActivityStart>=0&&recruitmentActivityEnd>recruitmentActivit
 const activityOutput=trackerNode('div');
 const activityDownloads=[];
 let activityHandler,activityAllowed=true,activityRequests=0;
-const activityExample={days:30,events:5,submitted:2,reviewing:1,shortlisted:0,interview:1,hired:1,rejected:0,withdrawn:0};
+const activityDays=Array.from({length:31},(_,i)=>({date:new Date(Date.UTC(2026,10,2+i)).toISOString().slice(0,10),events:i===30?5:0}));
+const activityExample={days:30,events:5,submitted:2,reviewing:1,shortlisted:0,interview:1,hired:1,rejected:0,withdrawn:0,daily:activityDays};
 let activityResponse=activityExample;
 const activityCtx={Blob,downloadFile:(blob,name)=>activityDownloads.push({blob,name}),account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canPostAsEmployer:()=>activityAllowed,el:()=>activityOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],handle:(id,fn)=>{assert.equal(id,'recruitmentActivityRefresh');activityHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_employer_recruitment_activity');assert.equal(method,'POST');activityRequests++;return activityResponse;}};
 runInNewContext(source.slice(recruitmentActivityStart,recruitmentActivityEnd),activityCtx);
-await activityHandler();assert.equal(activityOutput.children.length,10);
+await activityHandler();assert.equal(activityOutput.children.length,11);assert.equal(activityOutput.children[8].children.length,33);assert.equal(activityOutput.children[8].children[32].children[1].value,5);
 assert.match(activityOutput.children[0].textContent,/last 30 days: 5/);
 assert.equal(activityOutput.children[1].children[0].textContent,'2');
-const activityExport=activityOutput.children[8];assert.equal(activityExport.textContent,'Download activity CSV');
+const activityExport=activityOutput.children[9];assert.equal(activityExport.textContent,'Download activity CSV');
 activityExport.onclick();assert.equal(activityDownloads.length,1);
 const exportedActivity=await activityDownloads[0].blob.text();
 assert.match(activityDownloads[0].name,/^PkaaJobs-Recruitment-Activity-/);
 assert.ok(exportedActivity.includes('window_days,30'));
 assert.ok(exportedActivity.includes('unit,recorded_status_entries_not_unique_applicants'));
 assert.ok(exportedActivity.includes('total_events,5'));
-assert.ok(exportedActivity.includes('submitted,2'));
+assert.ok(exportedActivity.includes('submitted,2'));assert.ok(exportedActivity.includes('date_cambodia,events'));assert.ok(exportedActivity.includes('2026-12-02,5'));
 assert.ok(!exportedActivity.includes('owner'));
 activityAllowed=false;activityExport.onclick();await activityHandler();assert.equal(activityRequests,1);assert.equal(activityDownloads.length,1);
 activityAllowed=true;activityExport.onclick();assert.equal(activityDownloads.length,1);
-for(const bad of [null,{...activityExample,days:31},{...activityExample,events:6},{...activityExample,hired:-1}]){
+for(const bad of [null,{...activityExample,days:31},{...activityExample,events:6},{...activityExample,hired:-1},{...activityExample,daily:[]},{...activityExample,daily:activityDays.map((r,i)=>i===1?{...r,date:activityDays[0].date}:r)},{...activityExample,daily:activityDays.map((r,i)=>i===30?{...r,events:4}:r)}]){
  activityResponse=bad;activityOutput.replaceChildren();await activityHandler();assert.match(activityOutput.textContent,/Activity unavailable/);assert.equal(activityOutput.children.length,0);
 }
 let oldActivityResolve,newActivityResolve;
@@ -1173,7 +1174,7 @@ const oldActivity=activityHandler(),newActivity=activityHandler();
 newActivityResolve(activityExample);await newActivity;
 oldActivityResolve({...activityExample,events:6,submitted:3});await oldActivity;
 assert.match(activityOutput.children[0].textContent,/last 30 days: 5/);
-const detachedExport=activityOutput.children[8];activityOutput.replaceChildren();detachedExport.onclick();assert.equal(activityDownloads.length,1);
+const detachedExport=activityOutput.children[9];activityOutput.replaceChildren();detachedExport.onclick();assert.equal(activityDownloads.length,1);
 let completeActivity;activityCtx.api=()=>new Promise(resolve=>{completeActivity=resolve;});
 const pendingActivity=activityHandler();activityCtx.sessionGeneration++;activityOutput.replaceChildren();completeActivity(activityExample);await pendingActivity;
 assert.equal(activityOutput.children.length,0);
