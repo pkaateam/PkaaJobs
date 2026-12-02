@@ -1680,3 +1680,37 @@ transportCtx.sessionGeneration++;finishError({message:'private fixture'});await 
 console.log('PASS binary request MIME and bucket guards, PDF byte preservation and stale response body cancellation');
 
 execFileSync(process.execPath,[fileURLToPath(new URL('./storage-http-acceptance.mjs',import.meta.url)),'--self-test'],{stdio:'inherit',timeout:10000});
+
+const journeyOwner='employer',journeyCandidate='candidate',journeyCompany='company-journey';
+const journeyRecord={...stageRow(),id:'journey-app',applicant_id:journeyCandidate,company_id:journeyCompany};
+const journeyEvents=[{application_id:journeyRecord.id,old_status:null,new_status:'submitted',created_at:'2026-12-01T00:00:00Z'}],journeyRequests=[];
+const journeyCtx={...stageCtx,sessionGeneration:1,account:{user:{id:journeyOwner}},currentUser:{id:journeyOwner},canPostAsEmployer:()=>journeyCtx.currentUser?.id===journeyOwner,canApplyAsCandidate:()=>journeyCtx.currentUser?.id===journeyCandidate,confirm:()=>true,status:()=>{},refreshApplicationDashboards:()=>{}};
+journeyCtx.api=async(path,method,body)=>{
+ journeyRequests.push({path,method,body});
+ const q=new URLSearchParams(path.split('?')[1]),actor=journeyCtx.currentUser.id;
+ if(method==='PATCH'){
+   if(q.get('id')!=='eq.'+journeyRecord.id||q.get('status')!=='eq.'+journeyRecord.status)return [];
+   if(actor===journeyOwner&&q.get('company_id')!=='eq.'+journeyCompany)return [];
+   if(actor===journeyCandidate&&(q.get('applicant_id')!=='eq.'+journeyCandidate||body.status!=='withdrawn'))return [];
+   if(actor!==journeyOwner&&actor!==journeyCandidate)return [];
+   const old=journeyRecord.status;journeyRecord.status=body.status;
+   journeyEvents.unshift({application_id:journeyRecord.id,old_status:old,new_status:body.status,created_at:'2026-12-02T00:00:00Z'});
+   return [{id:journeyRecord.id,applicant_id:journeyCandidate,status:journeyRecord.status}];
+ }
+ return journeyEvents;
+};
+runInNewContext(source.slice(stageStart,stageEnd),journeyCtx);
+const employerJourneyCard=journeyCtx.displayApplication({...journeyRecord},journeyOwner,1);
+const journeySelect=employerJourneyCard.children.find(x=>x.tag==='select'),journeySave=employerJourneyCard.children.find(x=>x.tag==='button');
+await journeySave.onclick();assert.equal(journeyRequests.length,0,'Unchanged stage must not make a write');
+for(const next of ['reviewing','shortlisted','interview']){journeySelect.value=next;await journeySave.onclick();assert.equal(journeyRecord.status,next);}
+assert.equal(journeyEvents.length,4);
+journeyCtx.sessionGeneration=2;journeyCtx.account={user:{id:journeyCandidate}};journeyCtx.currentUser={id:journeyCandidate};
+const candidateJourneyCard=journeyCtx.displayApplication({...journeyRecord},journeyCandidate,2);
+const journeyPanel=candidateJourneyCard.children.find(x=>typeof x.ontoggle==='function');journeyPanel.open=true;await journeyPanel.ontoggle();
+assert.match(journeyPanel.children[1].children[0].children[0].textContent,/Shortlisted → Interview/);
+await withdrawalButton(candidateJourneyCard).onclick();assert.equal(journeyRecord.status,'withdrawn');
+const beforeJourney=journeyRequests.length;journeySelect.value='hired';await journeySave.onclick();assert.equal(journeyRequests.length,beforeJourney);
+journeyCtx.sessionGeneration=3;journeyCtx.account={user:{id:journeyOwner}};journeyCtx.currentUser={id:journeyOwner};
+assert.equal(journeyCtx.displayApplication({...journeyRecord},journeyOwner,3).children.some(x=>x.tag==='select'),false);
+console.log('PASS simulated recruitment lifecycle, employer company scope, redundant write avoidance and candidate withdrawal handoff');
