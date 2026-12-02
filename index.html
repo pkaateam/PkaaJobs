@@ -2458,8 +2458,8 @@ function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(curr
 let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null;
 function clearAccountApplications(){applyFormRevision++;
   for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode'])if($(id))$(id).value='';
-  $('smartRecommendResults')?.replaceChildren();
-  for(const id of ['smartRecommendStatus','smartMatch','smartTranslation','applySavedCvStatus','applyJobTitleHeader','cloudStatus'])if($(id))$(id).textContent='';
+  $('smartRecommendResults')?.replaceChildren();$('smartCareerResults')?.replaceChildren();if($('smartCareerAlerts'))$('smartCareerAlerts').checked=false;
+  for(const id of ['smartCareerStatus','smartRecommendStatus','smartMatch','smartTranslation','applySavedCvStatus','applyJobTitleHeader','cloudStatus'])if($(id))$(id).textContent='';
   if($('smartDraftBox'))$('smartDraftBox').hidden=true;
   if($('smartOnline')){$('smartOnline').hidden=true;$('smartOnline').removeAttribute('href');}
   if($('postOwnedCompany')){$('postOwnedCompany').replaceChildren(new Option('Choose an owned company',''));$('postOwnedCompany').onchange=null;}
@@ -4093,7 +4093,7 @@ Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 </section>
 <section id="smartCV" hidden><label for="smartJob">Choose a vacancy</label><select id="smartJob"></select>
 <button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button> <button type="button" id="cloudDeleteDraft" class="btn btn-outline" data-profile-en="Delete saved draft" data-profile-km="លុបសេចក្ដីព្រាងដែលបានរក្សាទុក" data-profile-zh="删除已保存的草稿">Delete saved draft</button><details><summary>Private résumé PDF</summary><p>Stored privately in your account. A separate PDF copy is shared only when you confirm cloud application submission.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
-<button type="button" class="btn btn-outline" id="smartUseProfileSkills" data-profile-en="Use my saved profile skills" data-profile-km="ប្រើជំនាញពីប្រវត្តិរូបរបស់ខ្ញុំ" data-profile-zh="使用我的已保存技能">Use my saved profile skills</button><button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p><label for="smartPreferLocation" data-profile-en="Preferred location (optional)" data-profile-km="ទីតាំងដែលចង់បាន (មិនបាច់បំពេញ)" data-profile-zh="首选地点（可选）">Preferred location (optional)</label><input id="smartPreferLocation" maxlength="80"><label for="smartPreferType" data-profile-en="Preferred employment type" data-profile-km="ប្រភេទការងារដែលចង់បាន" data-profile-zh="首选雇佣类型">Preferred employment type</label><select id="smartPreferType"><option value="" data-profile-en="Any type" data-profile-km="គ្រប់ប្រភេទ" data-profile-zh="不限类型">Any type</option><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Temporary</option><option>Internship</option><option>Freelance</option></select><label for="smartPreferMode" data-profile-en="Preferred work mode" data-profile-km="របៀបធ្វើការដែលចង់បាន" data-profile-zh="首选工作模式">Preferred work mode</label><select id="smartPreferMode"><option value="" data-profile-en="Any mode" data-profile-km="គ្រប់របៀប" data-profile-zh="不限模式">Any mode</option><option>On-site</option><option>Remote</option><option>Hybrid</option></select><p class="pj-alert-sub" data-profile-en="Save preferences on this device only. Other people with access to this browser may inspect local storage." data-profile-km="រក្សាទុកចំណូលចិត្តលើឧបករណ៍នេះប៉ុណ្ណោះ។ អ្នកដែលអាចប្រើកម្មវិធីរុករកនេះអាចមើលទិន្នន័យក្នុងឧបករណ៍បាន។" data-profile-zh="偏好仅保存在此设备上。能访问此浏览器的人可能查看本地存储。">Save preferences on this device only. Other people with access to this browser may inspect local storage.</p><button type="button" class="btn btn-outline" id="smartSavePreferences" data-profile-en="Save preferences" data-profile-km="រក្សាទុកចំណូលចិត្ត" data-profile-zh="保存偏好">Save preferences</button> <button type="button" class="btn btn-outline" id="smartRestorePreferences" data-profile-en="Restore preferences" data-profile-km="ស្ដារចំណូលចិត្ត" data-profile-zh="恢复偏好">Restore preferences</button> <button type="button" class="btn btn-outline" id="smartDeletePreferences" data-profile-en="Delete saved preferences" data-profile-km="លុបចំណូលចិត្តដែលបានរក្សាទុក" data-profile-zh="删除已保存偏好">Delete saved preferences</button><button type="button" class="btn btn-outline" id="smartRecommend" data-profile-en="Find matching published vacancies" data-profile-km="ស្វែងរកការងារដែលត្រូវនឹងជំនាញ" data-profile-zh="查找匹配的已发布职位">Find matching published vacancies</button><p id="smartRecommendStatus" role="status"></p><div id="smartRecommendResults"></div>
+<button type="button" class="btn btn-outline" id="smartUseProfileSkills" data-profile-en="Use my saved profile skills" data-profile-km="ប្រើជំនាញពីប្រវត្តិរូបរបស់ខ្ញុំ" data-profile-zh="使用我的已保存技能">Use my saved profile skills</button><button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p><label for="smartPreferLocation" data-profile-en="Preferred location (optional)" data-profile-km="ទីតាំងដែលចង់បាន (មិនបាច់បំពេញ)" data-profile-zh="首选地点（可选）">Preferred location (optional)</label><input id="smartPreferLocation" maxlength="80"><label for="smartPreferType" data-profile-en="Preferred employment type" data-profile-km="ប្រភេទការងារដែលចង់បាន" data-profile-zh="首选雇佣类型">Preferred employment type</label><select id="smartPreferType"><option value="" data-profile-en="Any type" data-profile-km="គ្រប់ប្រភេទ" data-profile-zh="不限类型">Any type</option><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Temporary</option><option>Internship</option><option>Freelance</option></select><label for="smartPreferMode" data-profile-en="Preferred work mode" data-profile-km="របៀបធ្វើការដែលចង់បាន" data-profile-zh="首选工作模式">Preferred work mode</label><select id="smartPreferMode"><option value="" data-profile-en="Any mode" data-profile-km="គ្រប់របៀប" data-profile-zh="不限模式">Any mode</option><option>On-site</option><option>Remote</option><option>Hybrid</option></select><p class="pj-alert-sub" data-profile-en="Save preferences on this device only. Other people with access to this browser may inspect local storage." data-profile-km="រក្សាទុកចំណូលចិត្តលើឧបករណ៍នេះប៉ុណ្ណោះ។ អ្នកដែលអាចប្រើកម្មវិធីរុករកនេះអាចមើលទិន្នន័យក្នុងឧបករណ៍បាន។" data-profile-zh="偏好仅保存在此设备上。能访问此浏览器的人可能查看本地存储。">Save preferences on this device only. Other people with access to this browser may inspect local storage.</p><button type="button" class="btn btn-outline" id="smartSavePreferences" data-profile-en="Save preferences" data-profile-km="រក្សាទុកចំណូលចិត្ត" data-profile-zh="保存偏好">Save preferences</button> <button type="button" class="btn btn-outline" id="smartRestorePreferences" data-profile-en="Restore preferences" data-profile-km="ស្ដារចំណូលចិត្ត" data-profile-zh="恢复偏好">Restore preferences</button> <button type="button" class="btn btn-outline" id="smartDeletePreferences" data-profile-en="Delete saved preferences" data-profile-km="លុបចំណូលចិត្តដែលបានរក្សាទុក" data-profile-zh="删除已保存偏好">Delete saved preferences</button><fieldset><legend data-profile-en="Cloud preferences and recent vacancies" data-profile-km="ចំណូលចិត្តលើពពក និងការងារថ្មីៗ" data-profile-zh="云端偏好与近期职位">Cloud preferences and recent vacancies</legend><label><input type="checkbox" id="smartCareerAlerts"> <span data-profile-en="Enable in-app recent vacancy feed (no email or push)" data-profile-km="បើកបញ្ជីការងារថ្មីក្នុងកម្មវិធី (គ្មានអ៊ីមែល ឬសារ push)" data-profile-zh="启用应用内近期职位列表（无邮件或推送）">Enable in-app recent vacancy feed (no email or push)</span></label><button type="button" id="smartCloudPrefSave" class="btn btn-outline" data-profile-en="Save to account" data-profile-km="រក្សាទុកក្នុងគណនី" data-profile-zh="保存至账户">Save to account</button> <button type="button" id="smartCloudPrefRestore" class="btn btn-outline" data-profile-en="Restore from account" data-profile-km="ស្ដារពីគណនី" data-profile-zh="从账户恢复">Restore from account</button> <button type="button" id="smartCloudPrefDelete" class="btn btn-outline" data-profile-en="Delete account preferences" data-profile-km="លុបចំណូលចិត្តក្នុងគណនី" data-profile-zh="删除账户偏好">Delete account preferences</button> <button type="button" id="smartCareerRefresh" class="btn btn-outline" data-profile-en="Check recent matches" data-profile-km="ពិនិត្យការងារថ្មីដែលត្រូវគ្នា" data-profile-zh="查看近期匹配">Check recent matches</button><p id="smartCareerStatus" role="status"></p><div id="smartCareerResults"></div></fieldset><button type="button" class="btn btn-outline" id="smartRecommend" data-profile-en="Find matching published vacancies" data-profile-km="ស្វែងរកការងារដែលត្រូវនឹងជំនាញ" data-profile-zh="查找匹配的已发布职位">Find matching published vacancies</button><p id="smartRecommendStatus" role="status"></p><div id="smartRecommendResults"></div>
 <div id="smartDraftBox" hidden><label for="smartDraft">Edit your application message</label><textarea id="smartDraft" rows="7"></textarea><button class="btn btn-outline" id="smartDownload">Download draft (.txt)</button> <button id="cloudSave" class="btn btn-outline">Save private draft</button> <button id="cloudSubmit" class="btn btn-primary" data-profile-en="Submit with saved PDF CV" data-profile-km="ដាក់ពាក្យជាមួយប្រវត្តិរូប PDF" data-profile-zh="使用已保存的 PDF 简历申请">Submit with saved PDF CV</button></div></section>
 <section id="smartTranslate" hidden><div class="pj-alert-grid"><div><label for="smartFrom">From</label><select id="smartFrom"><option value="en">English</option><option value="km">Khmer</option><option value="zh-CN">Chinese</option></select></div><div><label for="smartTo">To</label><select id="smartTo"><option value="km">Khmer</option><option value="en">English</option><option value="zh-CN">Chinese</option></select></div></div>
 <label for="smartText">Text to translate</label><textarea id="smartText" rows="5"></textarea>
@@ -6004,6 +6004,74 @@ commit;
  el('smartSavePreferences').onclick=()=>manageCareerPreferences('save');
  el('smartRestorePreferences').onclick=()=>manageCareerPreferences('restore');
  el('smartDeletePreferences').onclick=()=>manageCareerPreferences('delete');
+ let careerCloudLock=null;
+ function cloudCareerPayload(raw,alerts){
+   const prefs=recommendationPreferences(raw);
+   if(!prefs||typeof alerts!=='boolean')throw Error('Invalid preferences');
+   return {location:prefs.location,employment_type:prefs.type,work_mode:prefs.mode,alerts_enabled:alerts};
+ }
+ function parseCareerCloudRow(row,owner){
+   if(!row||row.user_id!==owner||typeof row.alerts_enabled!=='boolean')throw Error('Invalid account preference response');
+   return cloudCareerPayload({location:row.location,type:row.employment_type,mode:row.work_mode},row.alerts_enabled);
+ }
+ function validateCareerFeed(rows){
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+   if(!Array.isArray(rows)||rows.length>50||new Set(rows.map(r=>r?.id)).size!==rows.length||rows.some(r=>!r||!uuid.test(r.id)||typeof r.title!=='string'||!r.title.trim()||!Number.isFinite(Date.parse(r.published_at))))throw Error('Invalid recent vacancy response');
+   return rows;
+ }
+ async function manageCloudCareer(action){
+   const owner=account?.user?.id,generation=sessionGeneration,status=el('smartCareerStatus'),out=el('smartCareerResults');
+   const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate();
+   if(!same()){status.textContent=tr('Verified candidate account required.','ត្រូវការគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់។','需要已验证的求职者账户。');return false;}
+   if(careerCloudLock?.generation===generation)return false;
+   const lock={generation};careerCloudLock=lock;
+   const snapshot=JSON.stringify([currentRecommendationPreferences(),el('smartCareerAlerts').checked]);
+   const unchanged=()=>same()&&snapshot===JSON.stringify([currentRecommendationPreferences(),el('smartCareerAlerts').checked]);
+   const path='/rest/v1/candidate_career_preferences',filter='?user_id=eq.'+encodeURIComponent(owner),select='&select=user_id,location,employment_type,work_mode,alerts_enabled';
+   out.replaceChildren();status.textContent=tr('Working…','កំពុងដំណើរការ…','处理中…');
+   try{
+     if(action==='save'){
+       const payload=cloudCareerPayload(currentRecommendationPreferences(),el('smartCareerAlerts').checked);
+       const rows=await api(path+'?on_conflict=user_id'+select,'POST',{user_id:owner,...payload,updated_at:new Date().toISOString()},'resolution=merge-duplicates,return=representation');
+       if(!same())return false;
+       if(!Array.isArray(rows)||rows.length!==1||JSON.stringify(parseCareerCloudRow(rows[0],owner))!==JSON.stringify(payload))throw Error('Save not confirmed');
+       status.textContent=tr('Account preferences saved.','បានរក្សាទុកចំណូលចិត្តក្នុងគណនី។','账户偏好已保存。');return true;
+     }
+     if(action==='delete'){
+       const rows=await api(path+filter+select,'DELETE',undefined,'return=representation');
+       if(!same())return false;
+       if(!Array.isArray(rows)||rows.length>1||rows.some(row=>row.user_id!==owner))throw Error('Delete not confirmed');
+       if(unchanged())el('smartCareerAlerts').checked=false;
+       status.textContent=tr('Account preferences removed or already absent. Device preferences are separate.','បានលុបចំណូលចិត្តក្នុងគណនី ឬមិនមាន។ ចំណូលចិត្តក្នុងឧបករណ៍គឺដាច់ដោយឡែក។','账户偏好已删除或原本不存在，设备偏好独立保存。');return true;
+     }
+     if(action==='restore'){
+       const rows=await api(path+filter+select);
+       if(!same())return false;
+       if(!unchanged()){status.textContent=tr('Inputs changed; restore again if needed.','ទិន្នន័យបានផ្លាស់ប្ដូរ។ សូមស្ដារម្ដងទៀតបើចាំបាច់។','输入已更改，如需恢复请重试。');return false;}
+       if(!Array.isArray(rows)||rows.length>1)throw Error('Invalid preference response');
+       if(!rows.length){status.textContent=tr('No saved account preferences.','មិនមានចំណូលចិត្តក្នុងគណនីទេ។','账户无已保存偏好。');return false;}
+       const value=parseCareerCloudRow(rows[0],owner);
+       el('smartPreferLocation').value=value.location;el('smartPreferType').value=value.employment_type;el('smartPreferMode').value=value.work_mode;el('smartCareerAlerts').checked=value.alerts_enabled;
+       el('smartRecommendResults').replaceChildren();el('smartRecommendStatus').textContent='';
+       status.textContent=tr('Account preferences restored.','បានស្ដារចំណូលចិត្តក្នុងគណនី។','已恢复账户偏好。');
+       if(!value.alerts_enabled)return true;
+     }
+     if(action==='refresh'||action==='restore'){
+       const rows=await api('/rest/v1/rpc/my_recent_career_matches','POST',{});
+       if(!same())return false;
+       const recent=validateCareerFeed(rows);
+       for(const job of recent){const item=document.createElement('p');item.textContent=[job.title,job.location,job.employment_type,job.work_mode].filter(Boolean).join(' · ');out.append(item);}
+       status.textContent=tr('Recent matches in last 7 days (saved account preferences; up to 50)','ការងារថ្មីដែលត្រូវគ្នាក្នុង ៧ ថ្ងៃចុងក្រោយ (រហូតដល់ ៥០)','最近7天匹配职位（账户已保存偏好，最多50条）')+': '+recent.length;
+       return true;
+     }
+     return false;
+   }catch{if(same())status.textContent=tr('Cloud request not confirmed. Restore or refresh to check.','មិនទាន់បញ្ជាក់សំណើលើពពក។ សូមស្ដារ ឬធ្វើបច្ចុប្បន្នភាព។','云端请求未确认，请恢复或刷新检查。');return false;}
+   finally{if(careerCloudLock===lock)careerCloudLock=null;}
+ }
+ el('smartCloudPrefSave').onclick=()=>void manageCloudCareer('save');
+ el('smartCloudPrefRestore').onclick=()=>void manageCloudCareer('restore');
+ el('smartCloudPrefDelete').onclick=()=>void manageCloudCareer('delete');
+ el('smartCareerRefresh').onclick=()=>void manageCloudCareer('refresh');
  el('smartRecommend').onclick=()=>{
    const cv=el('smartResume').value.trim(),out=el('smartRecommendResults'),status=el('smartRecommendStatus');
    out.replaceChildren();
