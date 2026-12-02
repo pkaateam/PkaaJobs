@@ -243,8 +243,8 @@ authCalls=[];await assert.rejects(verifier('not-a-token'),/Invalid credential/);
 console.log('PASS project-pinned credential verification, claims, Auth identity, ban and redaction (mock provider only)');
 
 const {createAccountAccessService}=await import('../server/proposals/account-access-service.mjs');
-function integratedServiceFixture({permitBan=true,revocationWorks=true}={}){
- let op=null,closed=false,banned=false,remaining=2,revision=0;
+function integratedServiceFixture({permitBan=true,revocationWorks=true,uncertainWrite=false,initialBan=false}={}){
+ let op=null,closed=false,banned=initialBan,remaining=2,revision=0,provenance=null;
  const calls=[],releases=[];
  const db={query:async(sql,p=[])=>{
   if(sql.includes('try_advisory_lock'))return {rows:[{acquired:true}]};
@@ -262,12 +262,21 @@ function integratedServiceFixture({permitBan=true,revocationWorks=true}={}){
    if(op.phase==='complete'&&op.action==='restore'){assert.equal(remaining,0);assert.equal(banned,false);closed=false;revision++;}
    calls.push(op.phase);return {rows:[{...op}]};
   }
+  if(sql.includes('from private.account_access_ban_provenance where'))return {rows:provenance?[{...provenance}]:[]};
+  if(sql.includes('advance_account_ban_provenance')){
+   assert.equal(p[0],op.request_id);assert.equal(p[1],target);
+   if(p[2]==='prepare_ban')provenance={target_user_id:target,state:'pending',suspend_request_id:p[0],observed_until:null};
+   if(p[2]==='confirm_ban')provenance={...provenance,state:'confirmed',observed_until:p[3]};
+   if(p[2]==='prepare_release')provenance={...provenance,state:'release_pending',restore_request_id:p[0]};
+   if(p[2]==='confirm_release')provenance={...provenance,state:'released'};
+   calls.push(p[2]);return {rows:[{advanced:true}]};
+  }
   if(sql.includes('account_access_operations o join'))return {rows:[{allowed:closed&&p[0]===op.request_id&&p[1]===actor&&p[2]===target&&p[4]===op.phase}]};
   if(sql.includes('count(*)::text as remaining'))return {rows:[{remaining:String(remaining)}]};
   return {command:sql.toUpperCase(),rows:[{}]};
  },release:async destroy=>releases.push(destroy)};
  const service=createAccountAccessService({connect:async()=>db,verifyCredential:async()=>({sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600}),now:()=>clock,
- admin:{getUserById:async id=>({data:{user:{id,banned_until:banned?'2126-12-03T00:00:00Z':null}}}),updateUserById:async(id,attrs)=>{assert.equal(id,target);banned=attrs.ban_duration!=='none';calls.push(banned?'provider-ban':'provider-unban');return {data:{user:{id}}};}},
+ admin:{getUserById:async id=>({data:{user:{id,banned_until:banned?'2126-12-03T00:00:00Z':null}}}),updateUserById:async(id,attrs)=>{assert.equal(id,target);banned=attrs.ban_duration!=='none';calls.push(banned?'provider-ban':'provider-unban');if(uncertainWrite)throw Error('fixture transport failure');return {data:{user:{id}}};}},
  authorizeBanOwnership:async()=>permitBan,revokeSessions:async id=>{assert.equal(id,target);calls.push('provider-revoke');if(revocationWorks)remaining=0;}
  });
  return {service,calls,releases,state:()=>({closed,banned,remaining,revision,phase:op?.phase})};
@@ -286,6 +295,14 @@ assert.equal(integrated.state().closed,true);assert.ok(!integrated.calls.include
 integrated=integratedServiceFixture({revocationWorks:false});
 assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
 assert.equal(integrated.state().phase,'auth_banned');assert.equal(integrated.state().closed,true);
+integrated=integratedServiceFixture({initialBan:true});
+assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
+assert.ok(!integrated.calls.includes('provider-ban'));
+integrated=integratedServiceFixture({uncertainWrite:true});
+assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
+assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
+assert.equal(integrated.calls.filter(x=>x==='provider-ban').length,1);
+assert.equal(integrated.state().closed,true);
 assert.throws(()=>createAccountAccessService({}),/dependencies incomplete/);
 console.log('PASS composed account access service, provider guard, suspension/restoration and fail-closed dependency contract (mock only)');
 
