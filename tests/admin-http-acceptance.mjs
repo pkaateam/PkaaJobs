@@ -1,0 +1,85 @@
+// Explicit opt-in, read-only administrator HTTP acceptance.
+// No real accounts, individual records, privileged API keys or data mutations.
+import assert from 'node:assert/strict';
+const roles=['admin','candidate','employer'];
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const count=v=>Number.isSafeInteger(v)&&v>=0;
+const counts=(d,keys)=>keys.every(k=>count(d[k]));
+const health=['total','current_public','pending','expired','closed','due_expiration','invalid_company','expired_last_24h'];
+const validHealth=d=>d&&counts(d,health)&&health.filter(k=>k!=='expired_last_24h').every(k=>d[k]<=d.total);
+const windows=['last_24h','last_7d','last_30d'];
+const validWindow=d=>d&&counts(d,windows)&&d.last_24h<=d.last_7d&&d.last_7d<=d.last_30d;
+const sources=['vacancy','company_review','company_revocation','account_role'];
+const checks={
+ admin_control_overview:d=>counts(d,['accounts_with_roles','candidates','employers','administrators','moderators','companies','verified_companies'])&&d.verified_companies<=d.companies&&['candidates','employers','administrators','moderators'].every(k=>d[k]<=d.accounts_with_roles)&&validHealth(d.vacancy_health),
+ admin_vacancy_health:validHealth,
+ admin_audit_integrity_health:d=>counts(d,['live_events','retained_events','missing_evidence','retained_without_source','metadata_mismatch'])&&d.missing_evidence<=d.live_events&&d.retained_without_source<=d.retained_events&&d.live_events-d.missing_evidence===d.retained_events-d.retained_without_source&&d.metadata_mismatch<=d.live_events-d.missing_evidence,
+ admin_audit_activity_summary:d=>d.sources&&Object.keys(d.sources).length===4&&sources.every(k=>validWindow(d.sources[k]))&&validWindow(d.total)&&windows.every(k=>sources.reduce((n,s)=>n+d.sources[s][k],0)===d.total[k]),
+ admin_security_incident_summary:d=>counts(d,['total','open','investigating','resolved','active_critical','active_high','created_24h'])&&d.open+d.investigating+d.resolved===d.total&&d.active_critical+d.active_high<=d.open+d.investigating&&d.created_24h<=d.total
+};
+async function run(request,tokens,ids){
+ const seen=new Set();
+ for(const role of roles){
+  const response=await request('/auth/v1/user',tokens[role]);
+  assert.equal(response.status,200,role+' synthetic identity verification failed');
+  const u=await response.json();
+  assert.ok(uuid.test(u?.id||'')&&u.id===ids[role]&&u.is_anonymous===false&&typeof u.email==='string'&&new RegExp('^pkaajobs-admin-test-'+role+'-[a-z0-9-]+@example\\.invalid$','i').test(u.email),role+' identity is not a designated synthetic account');
+  assert.ok(!seen.has(u.id),'Fixture identities must be distinct');
+  seen.add(u.id);
+ }
+ for(const [name,validate] of Object.entries(checks)){
+  const path='/rest/v1/rpc/'+name;
+  const res=await request(path,tokens.admin,'POST',{});
+  assert.equal(res.status,200,name+' administrator read failed');
+  const d=await res.json();
+  assert.ok(d&&typeof d.as_of==='string'&&Number.isFinite(Date.parse(d.as_of))&&validate(d),name+' aggregate response invalid');
+  for(const role of ['candidate','employer','anonymous']){
+   const denied=await request(path,tokens[role]??null,'POST',{});
+   assert.ok([401,403].includes(denied.status),name+' '+role+' expected denial; HTTP '+denied.status);
+  }
+  console.log('PASS '+name+' admin read and three negative roles');
+ }
+}
+const fixtureIds=Object.fromEntries(roles.map((r,i)=>[r,'10000000-0000-4000-8000-00000000000'+(i+1)]));
+const zero=keys=>Object.fromEntries(keys.map(k=>[k,0]));
+async function selfTest(){
+ const snapshots={
+ admin_control_overview:{...zero(['accounts_with_roles','candidates','employers','administrators','moderators','companies','verified_companies']),vacancy_health:zero(health)},
+ admin_vacancy_health:zero(health),
+ admin_audit_integrity_health:zero(['live_events','retained_events','missing_evidence','retained_without_source','metadata_mismatch']),
+ admin_audit_activity_summary:{sources:Object.fromEntries(sources.map(s=>[s,zero(windows)])),total:zero(windows)},
+ admin_security_incident_summary:zero(['total','open','investigating','resolved','active_critical','active_high','created_24h'])
+ };
+ const tokens=Object.fromEntries(roles.map(r=>[r,r+'-fixture']));
+ let bypass=false,wrongIdentity=false,invalidShape=false,calls=0;
+ const mock=async(path,token,method='GET',body)=>{
+  if(path==='/auth/v1/user'){
+   const role=roles.find(r=>tokens[r]===token);
+   return Response.json({id:fixtureIds[role],is_anonymous:false,email:wrongIdentity?'real@example.invalid':'pkaajobs-admin-test-'+role+'-fixture@example.invalid'});
+  }
+  calls++;
+  assert.equal(method,'POST');assert.deepEqual(body,{});
+  const name=path.split('/').at(-1);
+  if(token!==tokens.admin&&!bypass)return new Response(null,{status:403});
+  return Response.json({as_of:invalidShape?'invalid':'2026-12-03T00:00:00Z',...snapshots[name]});
+ };
+ await run(mock,tokens,fixtureIds);
+ assert.equal(calls,20);
+ bypass=true;await assert.rejects(run(mock,tokens,fixtureIds),/expected denial/);bypass=false;
+ invalidShape=true;await assert.rejects(run(mock,tokens,fixtureIds),/aggregate response invalid/);invalidShape=false;
+ wrongIdentity=true;const before=calls;await assert.rejects(run(mock,tokens,fixtureIds),/designated synthetic account/);assert.equal(calls,before);
+ console.log('PASS mock administrator acceptance and negative-path detection; no network');
+}
+if(process.argv.includes('--self-test'))await selfTest();
+else{
+ assert.equal(process.env.PK_ADMIN_TEST_OPT_IN,'dedicated-test-accounts-only','Explicit synthetic test opt-in required');
+ const origin=new URL(process.env.PK_TEST_SUPABASE_URL||'');
+ assert.ok(origin.protocol==='https:'&&/^[a-z0-9]+\.supabase\.co$/.test(origin.hostname)&&origin.href===origin.origin+'/','Use project origin only');
+ const key=process.env.PK_TEST_PUBLISHABLE_KEY||'';
+ assert.ok(key.startsWith('sb_publishable_')||(()=>{try{return JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role==='anon';}catch{return false;}})(),'Publishable key required');
+ const tokens=Object.fromEntries(roles.map(r=>[r,process.env['PK_ADMIN_TEST_'+r.toUpperCase()+'_TOKEN']||'']));
+ const ids=Object.fromEntries(roles.map(r=>[r,process.env['PK_ADMIN_TEST_'+r.toUpperCase()+'_ID']||'']));
+ assert.ok(roles.every(r=>tokens[r]&&uuid.test(ids[r]))&&new Set(Object.values(tokens)).size===3,'Three designated synthetic identities required');
+ const request=(path,token,method='GET',body)=>fetch(origin.origin+path,{method,headers:{apikey:key,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
+ await run(request,tokens,ids);
+}
