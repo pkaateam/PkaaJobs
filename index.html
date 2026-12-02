@@ -5200,6 +5200,10 @@ commit;
      if(!same())return;
      const stages=[...hiringStages.filter(key=>key!=='submitted'),'withdrawn'];
      if(!result||result.days!==30||!Number.isSafeInteger(result.cohort)||result.cohort<0||stages.some(key=>!Number.isSafeInteger(result[key])||result[key]<0||result[key]>result.cohort))throw Error('Invalid conversion response.');
+     for(const [stage,key] of [['interview','mean_interview_hours'],['hired','mean_hire_hours']]){
+       const value=result[key];
+       if(result[stage]===0?value!==null:typeof value!=='number'||!Number.isFinite(value)||value<0||value>720)throw Error('Invalid time-to-stage response.');
+     }
      out.replaceChildren();
      const heading=document.createElement('p');heading.textContent=tr('Applications with first recorded submission in the last 30 days: ','ពាក្យសុំដែលបានកត់ត្រាការដាក់ដំបូងក្នុង ៣០ ថ្ងៃចុងក្រោយ៖ ','近30天首次记录提交的申请数：')+result.cohort.toLocaleString(locale);out.append(heading);
      for(const key of stages){
@@ -5207,6 +5211,14 @@ commit;
        count.textContent=result[key].toLocaleString(locale)+' · '+(result.cohort?new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1}).format(result[key]/result.cohort):'—');
        label.textContent=applicationStageLabel(key);card.append(count,label);out.append(card);
      }
+     const timing=document.createElement('article'),timingTitle=document.createElement('strong');
+     timingTitle.textContent=tr('Average time from recorded submission','រយៈពេលមធ្យមពីការដាក់ពាក្យដែលបានកត់ត្រា','从记录提交起的平均耗时');timing.append(timingTitle);
+     for(const [stage,key] of [['interview','mean_interview_hours'],['hired','mean_hire_hours']]){
+       const line=document.createElement('p'),value=result[key];
+       line.textContent=applicationStageLabel(stage)+': '+(value===null?'—':new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(value/24)+' '+tr('days','ថ្ងៃ','天'))+' · '+tr('sample: ','គំរូ៖ ','样本：')+result[stage].toLocaleString(locale);
+       timing.append(line);
+     }
+     const timingNote=document.createElement('p');timingNote.textContent=tr('Elapsed time to the first recorded entry into each stage; only applications that reached the stage are included. Pending applications are excluded.','រយៈពេលរហូតដល់ការចូលដំណាក់កាលដំបូងដែលបានកត់ត្រា។ រាប់តែពាក្យសុំដែលបានឈានដល់ដំណាក់កាលនោះ។ មិនរាប់ពាក្យសុំដែលកំពុងរង់ចាំ។','从提交到首次记录进入各阶段的经过时间，仅统计已达到阶段的申请，不含仍在等待的申请。');timing.append(timingNote);out.append(timing);
      const note=document.createElement('p');note.textContent=tr('Each stage counts distinct applications that reached it after their first recorded submission. Stages can overlap or be skipped; percentages need not sum to 100%. Recent cohorts are incomplete and unrecorded submissions are excluded.','ដំណាក់កាលនីមួយៗរាប់ពាក្យសុំផ្សេងគ្នាដែលបានឈានដល់បន្ទាប់ពីការដាក់ដំបូងដែលបានកត់ត្រា។ ដំណាក់កាលអាចត្រួតគ្នា ឬរំលងបាន។ ភាគរយមិនចាំបាច់សរុប ១០០% ទេ។ ក្រុមថ្មីមិនទាន់ពេញលេញ ហើយការដាក់ដែលមិនបានកត់ត្រាមិនត្រូវបានរាប់។','各阶段统计首次记录提交后曾到达该阶段的不同申请。阶段可重叠或跳过，比例不一定合计100%。近期群组尚未成熟，未记录的提交不计入。');out.append(note);
    }catch(error){if(same())out.textContent=tr('Conversion metrics unavailable. Retry refresh.','មិនអាចបង្ហាញស្ថិតិបម្លែងបានទេ។ សូមសាកល្បងម្ដងទៀត។','转化指标暂不可用，请重试。');}
  }
