@@ -593,3 +593,30 @@ assert.equal(verifyCalls.length,4);assert.match(verifyFields.companyVerification
 verifyContext.currentUser={id:'other'};await assert.rejects(submitVerification(),/saved company/);assert.equal(verifyCalls.length,4);
 verifyContext.currentUser={id:verifyOwner};verifyFields.companyVerificationFile.files=[new Blob(['invalid'],{type:'application/pdf'})];await assert.rejects(submitVerification(),/valid PDF/);
 console.log('PASS employer verification consent, duplicate guard, document validation, owner scope and interrupted submission recovery');
+
+const companyLabelStart=source.indexOf('function companyVerificationLabel(value)');
+const companyLabelEnd=source.indexOf('function companyWorkspaceFill()',companyLabelStart);
+assert.ok(companyLabelStart>=0&&companyLabelEnd>companyLabelStart);
+let companyLanguage=0;
+const companyLabelContext={tr:(...labels)=>labels[companyLanguage]};
+runInNewContext(source.slice(companyLabelStart,companyLabelEnd),companyLabelContext);
+for(const [key,expected] of [['unverified',['Unverified','មិនទាន់ផ្ទៀងផ្ទាត់','未认证']],['pending',['Pending','កំពុងរង់ចាំ','待审核']],['verified',['Verified','បានផ្ទៀងផ្ទាត់','已认证']],['rejected',['Rejected','បានបដិសេធ','已拒绝']],['unexpected',['Unknown','មិនស្គាល់','未知']]]){
+ for(companyLanguage=0;companyLanguage<3;companyLanguage++)assert.equal(companyLabelContext.companyVerificationLabel(key),expected[companyLanguage]);
+}
+const dashboardStart=source.indexOf('const employerMetricLabels=');
+const dashboardEnd=source.indexOf("handle('cloudHistory'",dashboardStart);
+assert.ok(dashboardStart>=0&&dashboardEnd>dashboardStart);
+const dashboardOutput={textContent:'',children:[],replaceChildren(){this.children=[];this.textContent='';},append(node){this.children.push(node);}};
+let dashboardHandler,dashboardRequests=0,dashboardAllowed=true,dashboardData=Object.fromEntries(['companies','verified_companies','active_vacancies','pending_vacancies','draft_vacancies','applications','submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'].map(key=>[key,0]));
+dashboardData.companies=2;
+const dashboardContext={account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canPostAsEmployer:()=>dashboardAllowed,el:()=>dashboardOutput,locale:'en',tr:x=>x,document:{createElement:()=>({textContent:'',children:[],append(...nodes){this.children.push(...nodes);}})},handle:(id,fn)=>{assert.equal(id,'employerDashboardRefresh');dashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_employer_dashboard');assert.equal(method,'POST');dashboardRequests++;return dashboardData;}};
+runInNewContext(source.slice(dashboardStart,dashboardEnd),dashboardContext);
+await dashboardHandler();
+assert.equal(dashboardOutput.children.length,13);assert.equal(dashboardOutput.children[0].children[0].textContent,'2');
+dashboardAllowed=false;await assert.rejects(dashboardHandler(),/Employer required/);assert.equal(dashboardRequests,1);
+dashboardAllowed=true;dashboardData={...dashboardData,companies:-1};await dashboardHandler();assert.equal(dashboardOutput.children.length,0);assert.match(dashboardOutput.textContent,/Statistics unavailable/);
+dashboardData.companies=2;
+let completeDashboard;dashboardContext.api=()=>new Promise(resolve=>{completeDashboard=resolve;});
+const pendingDashboard=dashboardHandler();dashboardContext.sessionGeneration++;dashboardOutput.replaceChildren();completeDashboard(dashboardData);await pendingDashboard;
+assert.equal(dashboardOutput.children.length,0);
+console.log('PASS company verification localization and employer dashboard role, response and session validation');
