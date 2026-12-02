@@ -107,3 +107,21 @@ assert.equal(structured.qualification,'Degree');
 assert.equal(structured.skills,'ETABS');
 assert.equal(metadata({job_category:'Unknown',description:'Category: Engineering'}).jobGroup,undefined);
 console.log('PASS structured metadata takes precedence over legacy description');
+
+
+ // Administrator markup acceptance: static controls, accessible labels and localization.
+ const adminMarkupStart=source.indexOf('<section id="adminControlCenter"'),adminVacancyMarkupStart=source.indexOf('<section id="adminVacancyWorkspace"'),adminMarkupEnd=source.indexOf('</section>',adminVacancyMarkupStart)+10;
+ assert.ok(adminMarkupStart>=0&&adminVacancyMarkupStart>adminMarkupStart&&adminMarkupEnd>adminVacancyMarkupStart);
+ const adminMarkup=source.slice(adminMarkupStart,adminMarkupEnd);
+ const adminIds=[...adminMarkup.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+ assert.equal(new Set(adminIds).size,adminIds.length,'Duplicate admin markup IDs');
+ const adminLabels=new Set([...adminMarkup.matchAll(/<label\b[^>]*for="([^"]+)"/g)].map(m=>m[1]));
+ for(const [tag] of adminMarkup.matchAll(/<(?:input|select|textarea)\b[^>]*>/g)){
+   const id=tag.match(/\bid="([^"]+)"/)?.[1];
+   assert.ok(id&&(adminLabels.has(id)||/\baria-label="[^"]+"/.test(tag)),'Unlabelled admin form control: '+tag);
+ }
+ for(const [tag] of adminMarkup.matchAll(/<(?:option|button|label|h[34])\b[^>]*>[^<]*<\/(?:option|button|label|h[34])>/g)){
+   for(const lang of ['en','km','zh'])assert.ok(new RegExp('data-profile-'+lang+'="[^"]+"').test(tag),'Missing administrator locale '+lang+': '+tag);
+ }
+ for(const [,target] of adminMarkup.matchAll(/href="#([^"]+)"/g))assert.ok(adminIds.includes(target),'Missing administrator navigation target: '+target);
+ console.log('PASS administrator markup IDs, form labels, navigation targets and three-language static labels');
