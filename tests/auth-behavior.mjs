@@ -1730,7 +1730,7 @@ const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser
  if(path.endsWith('/review_pending_vacancy'))return adminJob;
  throw Error('Unexpected mock request');
 }};
-for(const [begin,end] of [[" handle('adminVerificationRefresh',async()=>{"," function adminRevocationSession("],[" let adminVacancyRevision=0;"," let vacancyHealthRevision=0;"]]){
+for(const [begin,end] of [[" let adminVerificationRevision=0;"," function adminRevocationSession("],[" let adminVacancyRevision=0;"," let vacancyHealthRevision=0;"]]){
  const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
 }
 await adminHandlers.adminVerificationRefresh();
@@ -1744,6 +1744,21 @@ verifyQueue=[adminVerifyRow,adminVerifyRow];await assert.rejects(adminHandlers.a
 verifyQueue=[{...adminVerifyRow,document_path:'wrong-owner.pdf'}];await adminHandlers.adminVerificationRefresh();
 assert.equal(adminVerifyOutput.children[0].children.find(x=>x.textContent==='Approve').disabled,true);
 assert.ok(!adminVerifyOutput.children[0].children.some(x=>x.textContent==='Download private verification PDF'));
+// Rejection is independent of document retrieval; a completed or uncertain write stays locked.
+verifyQueue=[adminVerifyRow];await adminHandlers.adminVerificationRefresh();
+const rejectCard=adminVerifyOutput.children[0],rejectVerify=rejectCard.children.find(x=>x.textContent==='Reject'),rejectNotes=rejectCard.children.find(x=>x.tag==='textarea');
+rejectNotes.value='Incomplete documentation';await rejectVerify.onclick();assert.equal(adminRequests.at(-1).body.p_decision,'rejected');assert.equal(rejectVerify.disabled,true);
+verifyQueue=[{...adminVerifyRow,employer_id:adminId}];await adminHandlers.adminVerificationRefresh();
+const selfVerify=adminVerifyOutput.children[0];assert.ok(selfVerify.children.filter(x=>x.tag==='button').every(x=>x.disabled));assert.ok(!selfVerify.children.some(x=>x.textContent==='Download private verification PDF'));
+const originalVerifyApi=adminCtx.api;let releaseVerify;
+adminCtx.api=(path,method,body)=>path.startsWith('/rest/v1/employer_verifications?')?new Promise(resolve=>{releaseVerify=resolve;}):originalVerifyApi(path,method,body);
+const oldVerify=adminHandlers.adminVerificationRefresh();adminCtx.api=originalVerifyApi;verifyQueue=[adminVerifyRow];await adminHandlers.adminVerificationRefresh();
+const latestVerifyCard=adminVerifyOutput.children[0];releaseVerify([]);await oldVerify;assert.equal(adminVerifyOutput.children[0],latestVerifyCard);
+const uncertainVerify=latestVerifyCard.children.find(x=>x.textContent==='Reject');latestVerifyCard.children.find(x=>x.tag==='textarea').value='Fixture rejection';
+let verifyAttempts=0;adminCtx.api=(path,method,body)=>{if(path.endsWith('/review_employer_verification')){verifyAttempts++;throw Error('Network failure');}return originalVerifyApi(path,method,body);};
+await uncertainVerify.onclick();await uncertainVerify.onclick();assert.equal(verifyAttempts,1);assert.equal(uncertainVerify.disabled,true);
+adminCtx.api=originalVerifyApi;
+console.log('PASS employer verification rejection without download, self-review, stale queue and uncertain write locks');
 await adminHandlers.adminVacancyRefresh();
 const vacancyCard=adminVacancyOutput.children[0],vacancyApprove=vacancyCard.children.find(x=>x.textContent==='Approve and publish'),vacancyReject=vacancyCard.children.find(x=>x.textContent==='Reject');
 const noReason=adminRequests.length;await vacancyReject.onclick();assert.equal(adminRequests.length,noReason);
@@ -1949,7 +1964,7 @@ assert.equal(await sharedLoadCtx.recheckCachedVacancies(remoteBase+244000),true)
 assert.ok(checkedIds.some(id=>!firstChecked.has(id)));
 console.log('PASS bounded remote vacancy revalidation, changed identity removal, throttle, network failure and stale session protection');
 
-const healthStart=source.indexOf(' let vacancyHealthRevision=0;'),healthEnd=source.indexOf(' async function openApplicationHistory',healthStart);
+const healthStart=source.indexOf(' let vacancyHealthRevision=0;'),healthEnd=source.indexOf(' let adminAuditRevision=0;',healthStart);
 assert.ok(healthStart>=0&&healthEnd>healthStart);
 const healthNodes={adminVacancyHealthMetrics:stageNode('div'),adminVacancyHealthStatus:stageNode('p')};
 let healthHandler,healthAllowed=true,healthResponse={as_of:'2026-12-02T08:15:00Z',total:6,current_public:1,due_expiration:1,invalid_company:1,pending:1,expired:1,closed:1,expired_last_24h:1};
