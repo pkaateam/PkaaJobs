@@ -1,0 +1,61 @@
+// Browser smoke check: local fixture only, no live account, credentials or backend writes.
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {execFileSync} from 'node:child_process';
+
+const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const temp=mkdtempSync(join(tmpdir(),'pkaajobs-browser-'));
+const harness=String.raw`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; frame-src about: blob:; connect-src 'none'; font-src data:">
+<script>
+window.__browserFailures=[];
+window.addEventListener('error',event=>{if(event.message)window.__browserFailures.push(event.message);});
+window.addEventListener('unhandledrejection',event=>window.__browserFailures.push(String(event.reason)));
+window.fetch=async(input,init={})=>{
+  if((init.method||'GET').toUpperCase()!=='GET')throw Error('Fixture prohibits backend writes');
+  return new Response('[]',{status:200,headers:{'Content-Type':'application/json'}});
+};
+</script>`;
+const checks=String.raw`<script>
+window.addEventListener('load',()=>{
+ const byId=id=>document.getElementById(id);
+ const check=(pass,label)=>{if(!pass)throw Error(label);};
+ try{
+   check(typeof renderJobs==='function','Vacancy renderer available');
+   check(byId('jobList')&&byId('jobCount'),'Vacancy results exist');
+   check(byId('employerDashboard').hidden&&byId('companyWorkspace').hidden,'Guest employer controls hidden');
+   check(byId('adminVerificationWorkspace').hidden&&byId('adminVacancyWorkspace').hidden,'Guest administrator controls hidden');
+   check(byId('candidateCvPreviewPanel').hidden&&!byId('candidateCvFrame').hasAttribute('src'),'Private CV preview initially closed');
+   for(const lang of ['km','zh-Hans','en']){
+     setLocale(lang);
+     check(JSON.parse(localStorage.getItem('pkaajobs_locale'))===lang,'Locale switch '+lang);
+   }
+   byId('openProductRoadmap').click();
+   check(byId('productRoadmap').open,'Roadmap dialog opens');
+   check(byId('roadmapStages').children.length===10,'Roadmap stages present');
+   byId('productRoadmap').close();
+   check(!byId('productRoadmap').open,'Roadmap dialog closes');
+   check(window.__browserFailures.length===0,'Page exceptions: '+window.__browserFailures.join('; '));
+   document.documentElement.dataset.browserSmoke='passed';
+ }catch(error){
+   document.documentElement.dataset.browserSmoke='failed';
+   const result=document.createElement('pre');result.id='browser-smoke-error';result.textContent=String(error);document.body.append(result);
+ }
+});
+</script>`;
+try{
+ assert.match(source,/<head(?:\s[^>]*)?>/i);
+ assert.match(source,/<\/body>/i);
+ const html=source.replace(/<head(?:\s[^>]*)?>/i,match=>match+harness).replace(/<\/body>/i,match=>checks+match);
+ const file=join(temp,'fixture.html');
+ writeFileSync(file,html);
+ const chrome=process.env.CHROME_BIN||'google-chrome';
+ for(const [name,size] of [['desktop','1440,900'],['mobile','390,844']]){
+   const dom=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--user-data-dir='+join(temp,name),'--window-size='+size,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:45000,maxBuffer:12*1024*1024,stdio:['ignore','pipe','ignore']});
+   const error=dom.match(/<pre id="browser-smoke-error">([\s\S]*?)<\/pre>/)?.[1];
+   assert.match(dom,/<html\b[^>]*data-browser-smoke="passed"/i,name+': '+(error||'missing success marker'));
+   console.log('PASS browser smoke '+name);
+ }
+}finally{rmSync(temp,{recursive:true,force:true});}
