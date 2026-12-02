@@ -478,11 +478,12 @@ const approvedVacancy=liveVacancy;
 for(const fixture of [null,{...approvedVacancy,status:'pending'},{...approvedVacancy,expires_at:'2000-01-01T00:00:00Z'},{...approvedVacancy,company_id:'changed'},{...approvedVacancy,companies:{id:'company-1',name:'Changed'}},{...approvedVacancy,expires_at:'invalid'}]){
  liveVacancy=fixture;cloudCvCalls=[];await assert.rejects(cloudCvHandler(),/Vacancy unavailable/);assert.equal(cloudCvReadCount,0);assert.equal(cloudCvCalls.length,2);
 }
-liveVacancy=approvedVacancy;cloudCvCalls=[];vacancyChecks=0;await cloudCvHandler();assert.equal(vacancyChecks,2);
+liveVacancy=approvedVacancy;cloudCvCalls=[];vacancyChecks=0;await cloudCvHandler();assert.equal(vacancyChecks,3);
 assert.equal(cloudCvCalls[3].path,'/storage/v1/object/application-documents/owner/submission-1/cv.pdf');
 assert.equal(cloudCvCalls[3].method,'POST');assert.equal(cloudCvCalls[3].data,goodCv);
-assert.equal(cloudCvCalls[4].path,'/rest/v1/rpc/submit_application_with_cv');
-assert.equal(cloudCvCalls[4].data.p_job_id,'job-1');assert.equal(cloudCvCalls[4].data.p_application_id,'submission-1');
+assert.ok(cloudCvCalls[4].path.startsWith('/rest/v1/jobs?'));
+assert.equal(cloudCvCalls[5].path,'/rest/v1/rpc/submit_application_with_cv');
+assert.equal(cloudCvCalls[5].data.p_job_id,'job-1');assert.equal(cloudCvCalls[5].data.p_application_id,'submission-1');
 assert.match(cloudCvMessages.at(-1),/Application submitted/);
 cloudCvCalls=[];cloudCvMessages=[];
 cloudCvContext.readPrivateCandidateCv=async()=>{liveVacancy={...approvedVacancy,status:'pending'};return goodCv;};
@@ -548,6 +549,22 @@ for(const accountChanged of [false,true]){
  cloudCvContext.sessionGeneration=generationBefore;
 }
 cloudCvContext.api=originalCloudCvApi;
+for(const changed of ['withdrawn','employer','network']){
+ cloudCvCalls=[];cloudCvMessages=[];liveVacancy=approvedVacancy;
+ cloudCvContext.api=async(...args)=>{
+   if(changed==='network'&&args[0].startsWith('/rest/v1/jobs?')&&cloudCvCalls.some(call=>call.path.startsWith('/storage/')))throw Error('Network interruption');
+   const result=await originalCloudCvApi(...args);
+   if(args[0].startsWith('/storage/')){
+     if(changed==='withdrawn')liveVacancy={...approvedVacancy,status:'closed'};
+     if(changed==='employer')liveVacancy={...approvedVacancy,companies:{id:'company-1',name:'New employer'}};
+   }
+   return result;
+ };
+ await assert.rejects(cloudCvHandler(),/Vacancy could not be revalidated.*No application submission was attempted.*submission-1/);
+ assert.equal(cloudCvCalls.filter(call=>call.path.startsWith('/storage/')).length,1);
+ assert.equal(cloudCvCalls.some(call=>call.path.includes('/rpc/')),false);
+}
+liveVacancy=approvedVacancy;cloudCvContext.api=originalCloudCvApi;
 cloudCvRpcFailure=true;cloudCvCommitted=false;cloudCvMessages=[];
 await assert.rejects(cloudCvHandler(),/Submission not confirmed/);assert.equal(cloudCvMessages.length,0);
 cloudCvCommitted=true;await cloudCvHandler();assert.match(cloudCvMessages.at(-1),/Application submitted/);
