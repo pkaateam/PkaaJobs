@@ -1974,6 +1974,22 @@ assert.equal(await sharedLoadCtx.recheckCachedVacancies(remoteBase+244000),true)
 assert.ok(checkedIds.some(id=>!firstChecked.has(id)));
 console.log('PASS bounded remote vacancy revalidation, changed identity removal, throttle, network failure and stale session protection');
 
+const rdStart=source.indexOf(' let adminRoleDirectoryRevision=0;'),rdEnd=source.indexOf(' let adminCompanyHistoryRevision=0;',rdStart);
+assert.ok(rdStart>=0&&rdEnd>rdStart);
+const rdNodes={adminRoleFilter:{value:'candidate'},adminRoleUser:{value:adminEmployer},adminRoleRecords:stageNode('div')},rdHandlers={},rdPaths=[];
+let rdAllowed=true,rdRows=[];
+const rdRow={id:sharedId(4000),user_id:adminEmployer,role:'candidate',created_at:'2026-12-02T00:00:00Z'};
+const rdCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&rdAllowed,el:id=>rdNodes[id],document:{createElement:stageNode},handle:(id,fn)=>rdHandlers[id]=fn,status:()=>{},api:async path=>{rdPaths.push(path);return rdRows;}};
+runInNewContext(source.slice(rdStart,rdEnd),rdCtx);
+rdRows=Array.from({length:26},(_,i)=>({...rdRow,id:sharedId(4100+i)}));await rdHandlers.adminRoleRefresh();
+assert.equal(rdNodes.adminRoleRecords.children.length,26);assert.ok(rdPaths.at(-1).includes('role=eq.candidate')&&rdPaths.at(-1).includes('user_id=eq.'+adminEmployer));
+const rdNext=rdNodes.adminRoleRecords.children.at(-1).children.find(x=>x.textContent==='Next page');
+rdRows=[{...rdRow,id:sharedId(4200)}];await rdNext.onclick();assert.ok(rdPaths.at(-1).includes('id=gt.'+sharedId(4124)));
+rdRows=[{...rdRow,role:'admin'}];await assert.rejects(rdHandlers.adminRoleRefresh(),/Invalid role directory response/);
+rdNodes.adminRoleFilter.value='invalid';const rdCount=rdPaths.length;await assert.rejects(rdHandlers.adminRoleRefresh(),/Invalid role directory filter/);assert.equal(rdPaths.length,rdCount);
+rdAllowed=false;await assert.rejects(rdHandlers.adminRoleRefresh(),/Administrator required/);
+console.log('PASS administrator read-only role directory, filtering, keyset pagination and role gate');
+
 const companyHistoryStart=source.indexOf(' let adminCompanyHistoryRevision=0;'),companyHistoryEnd=source.indexOf(' let candidateDashboardRevision=0;',companyHistoryStart);
 assert.ok(companyHistoryStart>=0&&companyHistoryEnd>companyHistoryStart);
 const chNodes={adminCompanyHistoryStatus:{value:'approved'},adminCompanyHistoryRecords:stageNode('div')},chHandlers={},chPaths=[];
