@@ -592,7 +592,7 @@ const cloudCvSubmitEnd=source.indexOf('const hiringStages=',cloudCvSubmitStart);
 assert.ok(cloudCvSubmitStart>=0&&cloudCvSubmitEnd>cloudCvSubmitStart);
 const cloudCvJob={cloudId:'job-1',company_id:'company-1',company:'QA Company',companies:{name:'QA Company'}};
 let cloudCvHandler,cloudCvCalls=[],cloudCvMessages=[],cloudCvConsent=true,cloudCvDuplicate=false,cloudCvReadCount=0,cloudCvRpcFailure=false,cloudCvCommitted=false;
-let liveVacancy={id:'job-1',status:'approved',expires_at:null,company_id:'company-1',companies:{id:'company-1',name:'QA Company'}};
+let liveVacancy={id:'job-1',status:'approved',expires_at:null,company_id:'company-1',created_by:'employer-1',companies:{id:'company-1',name:'QA Company',owner_id:'employer-1',verification_status:'verified'}};
 let vacancyChecks=0;
 const cloudCvContext={
  refreshApplicationDashboards:()=>{},
@@ -618,7 +618,7 @@ cloudCvConsent=false;await cloudCvHandler();assert.equal(cloudCvCalls.length,0);
 cloudCvConsent=true;cloudCvDuplicate=true;await assert.rejects(cloudCvHandler(),/already exists/);assert.equal(cloudCvReadCount,0);
 cloudCvDuplicate=false;
 const approvedVacancy=liveVacancy;
-for(const fixture of [null,{...approvedVacancy,status:'pending'},{...approvedVacancy,expires_at:'2000-01-01T00:00:00Z'},{...approvedVacancy,company_id:'changed'},{...approvedVacancy,companies:{id:'company-1',name:'Changed'}},{...approvedVacancy,expires_at:'invalid'}]){
+for(const fixture of [null,{...approvedVacancy,status:'pending'},{...approvedVacancy,expires_at:'2000-01-01T00:00:00Z'},{...approvedVacancy,company_id:'changed'},{...approvedVacancy,companies:{id:'company-1',name:'Changed'}},{...approvedVacancy,companies:{...approvedVacancy.companies,verification_status:'rejected'}},{...approvedVacancy,created_by:'other'},{...approvedVacancy,expires_at:'invalid'}]){
  liveVacancy=fixture;cloudCvCalls=[];await assert.rejects(cloudCvHandler(),/Vacancy unavailable/);assert.equal(cloudCvReadCount,0);assert.equal(cloudCvCalls.length,2);
 }
 liveVacancy=approvedVacancy;cloudCvCalls=[];vacancyChecks=0;await cloudCvHandler();assert.equal(vacancyChecks,3);
@@ -1269,7 +1269,7 @@ const sharedLoadStart=source.indexOf('let homeSharedPage=1;');
 const sharedLoadEnd=source.indexOf("window.addEventListener('pkaa-auth-locale',()=>renderSharedVacancyCards",sharedLoadStart);
 assert.ok(sharedLoadStart>=0&&sharedLoadEnd>sharedLoadStart);
 const sharedId=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
-const sharedFixture=i=>({id:sharedId(i),title:'Test vacancy '+i,status:'approved',company_id:sharedId(9999),expires_at:null,companies:{id:sharedId(9999),name:'Test company',verification_status:'verified'}});
+const sharedFixture=i=>({id:sharedId(i),title:'Test vacancy '+i,status:'approved',company_id:sharedId(9999),created_by:sharedId(9998),expires_at:null,companies:{id:sharedId(9999),owner_id:sharedId(9998),name:'Test company',verification_status:'verified'}});
 const sharedPages=[Array.from({length:250},(_,i)=>sharedFixture(i+1)),[sharedFixture(251)]];
 const sharedRequests=[],sharedElements={homeSharedRefresh:{disabled:false},homeSharedStatus:stageNode('p'),homeSharedVacancyCards:stageNode('div'),cloudPending:stageNode('div')};
 let sharedRenders=0;
@@ -1361,7 +1361,7 @@ await sharedLoadCtx.searchServerVacancies({title:'Engineer',location:'Phnom Penh
 assert.equal(sharedLoadCtx.serverSearchRows.length,50);
 assert.equal(dbSearchRequests[0].get('title'),'ilike.*Engineer*');
 assert.equal(dbSearchRequests[0].get('location'),'ilike.*Phnom Penh*');
-assert.equal(dbSearchRequests[0].get('limit'),'51');
+assert.equal(dbSearchRequests[0].get('limit'),'51');assert.equal(dbSearchRequests[0].get('companies.verification_status'),'eq.verified');assert.match(dbSearchRequests[0].get('select'),/companies!inner/);
 assert.deepEqual(dbSearchRequests[0].getAll('skills'),['ilike.*autocad*','ilike.*excel*']);
 for(const [column,value] of Object.entries({job_category:'Engineering',industry:'Construction',employment_type:'Full-time',career_level:'Junior',experience:'1 - 2 Years',work_mode:'On-site',qualification:"Bachelor's Degree",discipline:'Civil Engineering'}))assert.equal(dbSearchRequests[0].get(column),'eq.'+value);
 assert.equal(sharedElements.serverVacancyNext.disabled,false);
@@ -1815,3 +1815,13 @@ assert.equal(renewalFixture.status,'pending');assert.equal(renewalButton.disable
 resubmitRows=[{...renewalFixture,status:'expired',companies:{...renewalFixture.companies,verification_status:'unverified'}}];await resubmitHandler();
 assert.equal(resubmitOutput.children[0].children.find(n=>n.textContent==='Renew and submit for approval').disabled,true);
 console.log('PASS expired vacancy renewal date, Cambodia timezone, confirmation and company eligibility');
+
+for(const bad of [{...sharedFixture(1),companies:{...sharedFixture(1).companies,verification_status:'rejected'}},{...sharedFixture(1),created_by:sharedId(42)},{...sharedFixture(1),companies:null}]){
+ sharedLoadCtx.api=async()=>[bad];
+ await assert.rejects(sharedLoadCtx.refreshShared(),/Invalid vacancy row/);
+ await sharedLoadCtx.searchServerVacancies({title:'',location:''});
+ assert.equal(sharedLoadCtx.serverSearchRows.length,0);
+}
+assert.match(sharedRequests[0],/companies!inner/);
+assert.match(sharedRequests[0],/companies.verification_status=eq.verified/);
+console.log('PASS public catalog and application validation reject unverified, mismatched or absent company records');
