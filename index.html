@@ -4457,7 +4457,18 @@ commit;
      if(row.currency==='USD'&&(row.salary_min!=null||row.salary_max!=null)){const salary=document.createElement('p');const range=row.salary_min==null?tr('Under','ក្រោម','低于')+' $'+row.salary_max:row.salary_max==null?'$'+row.salary_min+'+':'$'+row.salary_min+' – $'+row.salary_max;salary.textContent=tr('Salary','ប្រាក់ខែ','薪资')+': '+range;detail.append(salary);}
      if(row.verified){const badge=document.createElement('span');badge.className='tag';badge.textContent=tr('Verified employer','និយោជកបានផ្ទៀងផ្ទាត់','已认证雇主');detail.append(badge);}
      const select=document.createElement('button');select.type='button';select.className='btn btn-outline';select.textContent=tr('Open application assistant','បើកជំនួយការដាក់ពាក្យ','打开申请助手');
-     select.onclick=()=>{const i=catalog.findIndex(j=>j.cloudId===row.id);if(i<0||!card.isConnected)return;el('smartJob').value=String(i);el('smartDraftBox').hidden=true;el('smartMatch').textContent='';document.querySelector('[data-tool="smartCV"]')?.click();};
+     select.onclick=()=>{
+       if(!card.isConnected)return;
+       const current=sharedJobs.find(j=>j.id===row.id&&j.status==='approved'&&(!j.expires_at||Date.parse(j.expires_at)>Date.now()));
+       if(!current){renderSharedVacancyCards(out);return;}
+       const i=catalog.findIndex(j=>j.cloudId===current.id);
+       if(i<0)return;
+       const dialog=el('pkaiTools');
+       el('smartJob').value=String(i);el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
+       choose('smartCV');
+       if(!dialog.open)dialog.showModal();
+       el('smartJob').focus();
+     };
      card.append(tile,detail,select);out.append(card);
    }
    if(!rows.length)out.textContent=tr('No matching published vacancies.','មិនមានការងារដែលបានផ្សាយត្រូវនឹងការស្វែងរក។','没有匹配的已发布职位。');
