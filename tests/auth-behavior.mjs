@@ -301,3 +301,27 @@ assert.match(resetNotice,/other sessions could not be revoked/);
 assert.equal(resetContext.recoveryToken,'');
 assert.equal(resetFields.cloudNewPassword.value,'');
 console.log('PASS recovery failure and session revocation warning');
+
+
+const handlerStart=source.indexOf('function handle(id,fn){');
+const handlerEnd=source.indexOf('function requireUser()',handlerStart);
+assert.ok(handlerStart>=0&&handlerEnd>handlerStart);
+const actionButton={disabled:false};let actionNotice='',actionCount=0,finishAction;
+const actionContext={el:()=>actionButton,status:message=>{actionNotice=message}};
+runInNewContext(source.slice(handlerStart,handlerEnd),actionContext);
+actionContext.handle('test',()=>{actionCount++;return new Promise(resolve=>{finishAction=resolve})});
+const pendingAction=actionButton.onclick();
+assert.equal(actionButton.disabled,true);
+await actionButton.onclick();
+assert.equal(actionCount,1);
+finishAction();await pendingAction;
+assert.equal(actionButton.disabled,false);
+actionContext.handle('test',async()=>{throw 'unexpected'});
+await actionButton.onclick();
+assert.equal(actionNotice,'Request failed. Please try again.');
+assert.equal(actionButton.disabled,false);
+runInNewContext("handle('test',async()=>{throw new Error('Expected error')})",actionContext);
+await actionButton.onclick();
+assert.equal(actionNotice,'Expected error');
+assert.equal(actionButton.disabled,false);
+console.log('PASS duplicate cloud action guard and failure recovery');
