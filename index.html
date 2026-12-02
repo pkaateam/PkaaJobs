@@ -1281,6 +1281,7 @@ footer>.container{position:relative;z-index:1}
         <input type="file" id="candidateCvFile" accept=".pdf,application/pdf">
         <button type="button" id="candidateCvUpload" data-profile-en="Upload or replace CV" data-profile-km="ផ្ទុកឡើង ឬជំនួសប្រវត្តិរូប" data-profile-zh="上传或替换简历">Upload or replace CV</button>
         <button type="button" id="candidateCvDownload" data-profile-en="Download CV" data-profile-km="ទាញយកប្រវត្តិរូប" data-profile-zh="下载简历">Download CV</button>
+        <button type="button" id="candidateCvDelete" data-profile-en="Delete CV" data-profile-km="លុបប្រវត្តិរូប" data-profile-zh="删除简历">Delete CV</button>
         <span id="candidateCvStatus" role="status"></span>
       </section>
       <div class="field full"><label for="profileCompleteness" data-profile-en="Profile completeness" data-profile-km="ភាពពេញលេញនៃប្រវត្តិរូប" data-profile-zh="资料完整度">Profile completeness</label><progress id="profileCompleteness" max="100" value="0" style="width:100%"></progress><span id="profileCompletenessText" aria-live="polite"></span></div>
@@ -4241,7 +4242,7 @@ commit;
    if(!/^sb_publishable_[\w-]+$/.test(key))throw Error('Use the Supabase publishable key starting with sb_publishable_.');
    project=url.origin;clientKey=key;
  }
- async function api(path,method='GET',data,prefer){
+ async function api(path,method='GET',data,prefer,upsert=false){
    const requestGeneration=sessionGeneration,requestUser=account?.user?.id;
    const protectedRequest=!path.startsWith('/auth/v1/');
    if(account && protectedRequest)await ensureSession();
@@ -4250,6 +4251,7 @@ commit;
    if(account)headers.Authorization='Bearer '+account.access_token;
    if(data!==undefined)headers['Content-Type']=data instanceof Blob?'application/pdf':'application/json';
    if(prefer)headers.Prefer=prefer;
+   if(upsert&&method==='POST'&&path.startsWith('/storage/v1/object/candidate-cvs/'))headers['x-upsert']='true';
    const res=await fetch(project+path,{method,headers,body:data===undefined?undefined:data instanceof Blob?data:JSON.stringify(data)});
    if(protectedRequest&&(requestGeneration!==sessionGeneration||requestUser!==account?.user?.id))throw Error('Account changed. Discarding response.');
    if(!res.ok){let msg={};try{msg=await res.json();}catch{}
@@ -4258,7 +4260,7 @@ commit;
    const text=await res.text();return text?JSON.parse(text):null;
  }
  let candidateCvBusy=false;
- async function candidateCvAction(upload){
+ async function candidateCvAction(action){
    if(candidateCvBusy)return;
    const owner=account?.user?.id,generation=sessionGeneration;
    if(!owner||currentUser?.id!==owner)throw Error('Sign in first.');
@@ -4266,24 +4268,30 @@ commit;
    const path='/storage/v1/object/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf';
    const input=el('candidateCvFile'),statusNode=el('candidateCvStatus');
    candidateCvBusy=true;
-   el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=true;
+   el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=true;
    try{
-     if(upload){
+     if(action==='upload'){
        const file=input.files?.[0];
        if(!file||file.type!=='application/pdf'||file.size<5||file.size>10485760)throw Error('Select a PDF up to 10 MiB.');
        if(await file.slice(0,5).text()!=='%PDF-')throw Error('Invalid PDF signature.');
        if(!same())return;
-       await api(path,'PUT',file);
+       await api(path,'POST',file,undefined,true);
        if(same()){input.value='';statusNode.textContent=tr('CV saved.','បានរក្សាទុកប្រវត្តិរូប។','简历已保存。');}
+     }else if(action==='delete'){
+       if(!confirm(tr('Delete your private CV?','លុបប្រវត្តិរូបឯកជនរបស់អ្នក?','删除您的私人简历？')))return;
+       if(!same())return;
+       await api('/storage/v1/object/candidate-cvs','DELETE',{prefixes:[owner+'/cv.pdf']});
+       if(same()){input.value='';statusNode.textContent=tr('CV deleted.','បានលុបប្រវត្តិរូប។','简历已删除。');}
      }else{
        const blob=await api('/storage/v1/object/authenticated/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf');
        if(same()&&blob instanceof Blob)downloadFile(blob,'PkaaJobs-CV.pdf');
      }
    }catch(error){if(same())statusNode.textContent=error.message||'CV operation failed.';}
-   finally{candidateCvBusy=false;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=false;}
+   finally{candidateCvBusy=false;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=false;}
  }
- el('candidateCvUpload').onclick=()=>candidateCvAction(true).catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
- el('candidateCvDownload').onclick=()=>candidateCvAction(false).catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
+ el('candidateCvUpload').onclick=()=>candidateCvAction('upload').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
+ el('candidateCvDownload').onclick=()=>candidateCvAction('download').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
+ el('candidateCvDelete').onclick=()=>candidateCvAction('delete').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
  function downloadFile(blob,name){
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
