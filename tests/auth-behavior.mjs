@@ -484,6 +484,14 @@ assert.equal(cloudCvCalls[3].method,'POST');assert.equal(cloudCvCalls[3].data,go
 assert.equal(cloudCvCalls[4].path,'/rest/v1/rpc/submit_application_with_cv');
 assert.equal(cloudCvCalls[4].data.p_job_id,'job-1');assert.equal(cloudCvCalls[4].data.p_application_id,'submission-1');
 assert.match(cloudCvMessages.at(-1),/Application submitted/);
+cloudCvCalls=[];cloudCvMessages=[];
+cloudCvContext.readPrivateCandidateCv=async()=>{liveVacancy={...approvedVacancy,status:'pending'};return goodCv;};
+await assert.rejects(cloudCvHandler(),/Vacancy unavailable/);
+assert.equal(cloudCvCalls.filter(call=>call.path.startsWith('/rest/v1/jobs?')).length,2);
+assert.equal(cloudCvCalls.some(call=>call.path.startsWith('/storage/')||call.path.includes('/rpc/')),false);
+assert.equal(cloudCvMessages.length,0);
+liveVacancy=approvedVacancy;
+cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvReadCount++;return goodCv;};
 cloudCvRpcFailure=true;cloudCvCommitted=false;cloudCvMessages=[];
 await assert.rejects(cloudCvHandler(),/Submission not confirmed/);assert.equal(cloudCvMessages.length,0);
 cloudCvCommitted=true;await cloudCvHandler();assert.match(cloudCvMessages.at(-1),/Application submitted/);
