@@ -4173,12 +4173,16 @@ commit;
    project=url.origin;clientKey=key;
  }
  async function api(path,method='GET',data,prefer){
-   if(account && !path.startsWith('/auth/v1/'))await ensureSession();
+   const requestGeneration=sessionGeneration,requestUser=account?.user?.id;
+   const protectedRequest=!path.startsWith('/auth/v1/');
+   if(account && protectedRequest)await ensureSession();
+   if(protectedRequest&&(requestGeneration!==sessionGeneration||requestUser!==account?.user?.id))throw Error('Account changed. Retry the request.');
    const headers={apikey:clientKey};
    if(account)headers.Authorization='Bearer '+account.access_token;
    if(data!==undefined)headers['Content-Type']=data instanceof Blob?'application/pdf':'application/json';
    if(prefer)headers.Prefer=prefer;
    const res=await fetch(project+path,{method,headers,body:data===undefined?undefined:data instanceof Blob?data:JSON.stringify(data)});
+   if(protectedRequest&&(requestGeneration!==sessionGeneration||requestUser!==account?.user?.id))throw Error('Account changed. Discarding response.');
    if(!res.ok){let msg={};try{msg=await res.json();}catch{}
      throw Error(res.status===401?'Session expired or credentials rejected. Sign in again.':msg.message||msg.error_description||msg.msg||'Request failed ('+res.status+').');}
    if(res.headers.get('content-type')?.includes('application/pdf'))return res.blob();
