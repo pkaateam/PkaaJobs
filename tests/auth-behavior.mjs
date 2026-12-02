@@ -1720,8 +1720,8 @@ const adminId=sharedId(901),adminCompany=sharedId(902),adminEmployer=sharedId(90
 const adminVerifyRow={id:adminRequest,company_id:adminCompany,employer_id:adminEmployer,document_path:adminEmployer+'/'+adminCompany+'/'+adminRequest+'.pdf',status:'pending',created_at:'2026-12-01T00:00:00Z',companies:{name:'Fixture Employer'}};
 const adminVacancyRow={id:adminJob,created_at:'2026-12-01T00:00:00Z',title:'Fixture Vacancy',description:'Synthetic data',status:'pending',updated_at:'2026-12-01T00:00:00Z',expires_at:null,company_id:adminCompany,created_by:adminEmployer,companies:{id:adminCompany,name:'Fixture Employer',owner_id:adminEmployer,verification_status:'verified'}};
 let adminRole=true,adminDownloads=0,verifyQueue=[adminVerifyRow],vacancyQueue=[adminVacancyRow],adminPdf=goodCv;
-const adminSearch={value:''};
-const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&adminRole,el:id=>id==='adminVacancySearch'?adminSearch:id==='adminVerificationRecords'?adminVerifyOutput:adminVacancyOutput,document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},handle:(id,fn)=>adminHandlers[id]=fn,status:x=>adminNotices.push(x),confirm:()=>true,downloadFile:()=>{adminDownloads++;},api:async(path,method,body)=>{
+const adminSearch={value:''};const adminVerificationCompany={value:''};
+const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&adminRole,el:id=>id==='adminVerificationCompany'?adminVerificationCompany:id==='adminVacancySearch'?adminSearch:id==='adminVerificationRecords'?adminVerifyOutput:adminVacancyOutput,document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},handle:(id,fn)=>adminHandlers[id]=fn,status:x=>adminNotices.push(x),confirm:()=>true,downloadFile:()=>{adminDownloads++;},api:async(path,method,body)=>{
  adminRequests.push({path,method,body});
  if(path.startsWith('/rest/v1/employer_verifications?'))return verifyQueue;
  if(path.startsWith('/rest/v1/jobs?'))return vacancyQueue;
@@ -1759,6 +1759,16 @@ let verifyAttempts=0;adminCtx.api=(path,method,body)=>{if(path.endsWith('/review
 await uncertainVerify.onclick();await uncertainVerify.onclick();assert.equal(verifyAttempts,1);assert.equal(uncertainVerify.disabled,true);
 adminCtx.api=originalVerifyApi;
 console.log('PASS employer verification rejection without download, self-review, stale queue and uncertain write locks');
+adminVerificationCompany.value=adminCompany;verifyQueue=Array.from({length:26},(_,i)=>({...adminVerifyRow,id:sharedId(3500+i)}));
+await adminHandlers.adminVerificationRefresh();assert.equal(adminVerifyOutput.children.length,26);assert.match(adminRequests.at(-1).path,/limit=26/);assert.ok(adminRequests.at(-1).path.includes('company_id=eq.'+adminCompany));
+const verificationNext=adminVerifyOutput.children.at(-1).children.find(x=>x.textContent==='Next page');
+verifyQueue=[{...adminVerifyRow,id:sharedId(3600)}];await verificationNext.onclick();
+assert.ok(decodeURIComponent(adminRequests.at(-1).path).includes('id.gt.'+sharedId(3524)));assert.ok(adminRequests.at(-1).path.includes('company_id=eq.'+adminCompany));
+await adminVerifyOutput.children.at(-1).children.find(x=>x.textContent==='Previous page').onclick();assert.ok(!adminRequests.at(-1).path.includes('&or='));
+adminVerificationCompany.value='invalid';const beforeInvalidVerification=adminRequests.length;await assert.rejects(adminHandlers.adminVerificationRefresh(),/valid company ID/);assert.equal(adminRequests.length,beforeInvalidVerification);
+adminVerificationCompany.value='';verifyQueue=[adminVerifyRow];
+console.log('PASS company verification queue pagination, company filter and invalid-filter protection');
+
 await adminHandlers.adminVacancyRefresh();
 const vacancyCard=adminVacancyOutput.children[0],vacancyApprove=vacancyCard.children.find(x=>x.textContent==='Approve and publish'),vacancyReject=vacancyCard.children.find(x=>x.textContent==='Reject');
 const noReason=adminRequests.length;await vacancyReject.onclick();assert.equal(adminRequests.length,noReason);
