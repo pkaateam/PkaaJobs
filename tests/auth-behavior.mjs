@@ -1858,7 +1858,7 @@ const iaNodes=Object.fromEntries(['adminIntegratedSource','adminIntegratedAction
 const iaHandlers={},iaRequests=[],iaDownloads=[];
 let iaAllowed=true,iaRows=[],iaRelease;
 const iaRow={source:'vacancy',event_id:sharedId(6100),subject_id:adminJob,actor_id:adminId,action:'approved',detail:null,notes:'=1+1',event_at:'2026-12-02T04:00:00Z'};
-const iaCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&iaAllowed,el:id=>iaNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},handle:(id,fn)=>iaHandlers[id]=fn,status:()=>{},downloadFile:(blob,name)=>iaDownloads.push({blob,name}),api:async(path,method,body)=>{iaRequests.push({path,method,body});return iaRows;}};
+const iaCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&iaAllowed,el:id=>iaNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},handle:(id,fn)=>iaHandlers[id]=fn,status:()=>{},confirm:()=>true,downloadFile:(blob,name)=>iaDownloads.push({blob,name}),api:async(path,method,body)=>{iaRequests.push({path,method,body});return iaRows;}};
 runInNewContext(source.slice(iaStart,iaEnd),iaCtx);
 iaNodes.adminIntegratedActor.value=adminId;iaNodes.adminIntegratedFrom.value='2026-12-02';iaNodes.adminIntegratedTo.value='2026-12-02';
 iaRows=[iaRow,{...iaRow,source:'company_review',subject_id:adminCompany,action:'rejected',detail:'Request: '+iaRow.event_id},{...iaRow,source:'company_revocation',subject_id:adminCompany,action:'revoked'},{...iaRow,source:'account_role',subject_id:adminEmployer,action:'granted',detail:'employer'}];
@@ -1873,6 +1873,18 @@ iaNodes.adminIntegratedActor.value='bad';const iaCount=iaRequests.length;await a
 iaRows=[{...iaRow,action:'rejected'}];await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Invalid integrated audit response/);
 iaRows=[{...iaRow,event_at:'2026-12-02T17:00:00Z'}];await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Invalid integrated audit response/);
 const iaOriginal=iaCtx.api;iaCtx.api=()=>new Promise(resolve=>iaRelease=resolve);const iaPending=iaHandlers.adminIntegratedRefresh();iaCtx.api=iaOriginal;iaRows=[iaRow];await iaHandlers.adminIntegratedRefresh();const iaCurrent=iaNodes.adminIntegratedRecords.children[0];iaRelease([]);await iaPending;assert.equal(iaNodes.adminIntegratedRecords.children[0],iaCurrent);
+// Filtered export restarts at first page, respects the loaded filters, and never writes partial files.
+iaNodes.adminIntegratedSource.value='vacancy';iaRows=[iaRow];await iaHandlers.adminIntegratedRefresh();
+let iaAll=iaNodes.adminIntegratedRecords.children.at(-1).children.find(n=>n.textContent==='Export filtered audit (max 500 records)');
+const iaBatch=Array.from({length:26},(_,i)=>({...iaRow,event_id:sharedId(7000+i)}));
+let iaCalls=0;iaCtx.api=async(path,method,body)=>{iaRequests.push({path,method,body});iaCalls++;return iaCalls===1?iaBatch:[iaBatch[25]];};
+const iaExportBefore=iaDownloads.length;await iaAll.onclick();assert.equal(iaDownloads.length,iaExportBefore+1);assert.equal(iaCalls,2);assert.equal(iaRequests.at(-2).body.p_before_id,null);assert.equal(iaRequests.at(-1).body.p_before_id,iaBatch[24].event_id);assert.equal(iaRequests.at(-1).body.p_source,'vacancy');assert.equal((await iaDownloads.at(-1).blob.text()).split('\r\n').length,27);
+iaCalls=0;iaCtx.api=async()=>{iaCalls++;if(iaCalls===2)throw Error('Network interrupted');return iaBatch;};const iaCompleteCount=iaDownloads.length;await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);
+iaCalls=0;iaCtx.api=async()=>{iaCalls++;return iaCalls===1?iaBatch:[iaBatch[0]];};await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);
+iaCalls=0;iaCtx.api=async()=>Array.from({length:26},(_,i)=>({...iaRow,event_id:sharedId(8000+(iaCalls++))}));await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);assert.equal(iaCalls,520);
+let iaReleaseExport;iaCtx.api=()=>new Promise(resolve=>iaReleaseExport=resolve);const iaPendingExport=iaAll.onclick();await iaAll.onclick();iaCtx.sessionGeneration++;iaReleaseExport(iaBatch);await iaPendingExport;assert.equal(iaDownloads.length,iaCompleteCount);
+iaCtx.api=iaOriginal;
+console.log('PASS integrated audit bounded filtered export, CSV rows, error/duplicate/cap protection and stale session');
 iaAllowed=false;await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Administrator required/);
 console.log('PASS integrated audit sources, actor and date filters, cursor, CSV safety, stale guards and role access');
 
