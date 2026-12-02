@@ -101,6 +101,60 @@ end $all$;
 reset role;
 select 'PASS 26 restrictive policy definitions and 24 synthetic relation CRUD permission checks' as result;
 `;
+
+ // Compile and run the actual proposed audit RPC bodies in a mock schema.
+ // Fingerprint assertions refer to the real existing Foundation functions;
+ // intentionally omit those assertions ONLY in this disposable fixture.
+const auditBodies=[...audit.matchAll(/CREATE OR REPLACE FUNCTION public\.[\s\S]*?end \$function\$;/g)].map(m=>m[0]);
+assert.equal(auditBodies.length,5);
+const auditFixture=String.raw`
+alter table public.job_review_events add column job_id uuid,add column reviewer_id uuid,add column action text,add column notes text,add column created_at timestamptz;
+alter table public.employer_verifications add column company_id uuid,add column reviewed_by uuid,add column status text,add column notes text,add column reviewed_at timestamptz;
+alter table public.company_verification_events add column company_id uuid,add column reviewer_id uuid,add column action text,add column closed_vacancies integer,add column reason text,add column created_at timestamptz;
+alter table public.account_role_events add column target_user_id uuid,add column actor_id uuid,add column action text,add column role text,add column reason text,add column created_at timestamptz;
+grant select on public.job_review_events,public.employer_verifications,public.company_verification_events,public.account_role_events,public.audit_evidence_register to authenticated;
+`+['job_review_events','employer_verifications','company_verification_events','account_role_events','audit_evidence_register'].map(t=>"create policy fixture_admin_audit_read on public."+t+" for select to authenticated using ((select private.is_admin()));\n").join('');
+const auditTests=String.raw`
+-- Synthetic rows from the actual gate transaction must appear in all five RPCs.
+set local role authenticated;
+do $audit$
+declare payload jsonb; health jsonb; activity jsonb; n integer;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ select count(*) into n from public.admin_integrated_audit(p_source=>'account_access');
+ if n<>2 then raise exception 'Missing account access audit rows';end if;
+ if exists(select 1 from public.admin_integrated_audit(p_source=>'account_access') where notes is not null) then raise exception 'Private audit reason exposed';end if;
+ if (select count(*) from public.admin_integrated_audit(p_source=>'account_access',p_action=>'suspended'))<>1 then raise exception 'Suspension filter mismatch';end if;
+ payload:=public.admin_integrated_audit_export(p_source=>'account_access');
+ if payload->>'status'<>'complete' or jsonb_array_length(payload->'rows')<>2 then raise exception 'Audit export mismatch';end if;
+ if (select count(*) from public.admin_audit_evidence_page(p_source=>'account_access',p_state=>'matched'))<>2 then raise exception 'Evidence mismatch';end if;
+ health:=public.admin_audit_integrity_health();
+ if (health->>'live_events')::int<>2 or (health->>'retained_events')::int<>2 or (health->>'metadata_mismatch')::int<>0 then raise exception 'Integrity metrics mismatch';end if;
+ activity:=public.admin_audit_activity_summary();
+ if (activity#>>'{sources,account_access,last_30d}')::int<>2 or (activity#>>'{total,last_30d}')::int<>2 then raise exception 'Activity totals mismatch';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000004',true);
+ if (select count(request_id) from private.account_access_events)<>0 then raise exception 'Candidate sees private event metadata';end if;
+ begin perform public.admin_integrated_audit();raise exception 'Candidate audit access accepted';exception when insufficient_privilege then null;end;
+ begin perform public.admin_integrated_audit_export();raise exception 'Candidate export accepted';exception when insufficient_privilege then null;end;
+ begin perform public.admin_audit_evidence_page();raise exception 'Candidate evidence access accepted';exception when insufficient_privilege then null;end;
+ begin perform public.admin_audit_integrity_health();raise exception 'Candidate health access accepted';exception when insufficient_privilege then null;end;
+ begin perform public.admin_audit_activity_summary();raise exception 'Candidate activity access accepted';exception when insufficient_privilege then null;end;
+end $audit$;
+reset role;
+-- Retention behaviour: remove one synthetic source and check preserved evidence.
+delete from private.account_access_events where request_id='30000000-0000-4000-8000-000000000001';
+set local role authenticated;
+do $retained$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ if (select count(*) from public.admin_audit_evidence_page(p_source=>'account_access',p_state=>'source_absent'))<>1 then raise exception 'Retained evidence lost';end if;
+end $retained$;
+reset role;
+select 'PASS five proposed audit RPCs, candidate denial and evidence retention in synthetic fixture' as result;
+`;
 const tests=String.raw`
 do $test$
 declare
@@ -193,4 +247,4 @@ end $rls$;
 reset role;
 select 'PASS isolated synthetic SQL transaction and evidence tests (not live Supabase acceptance)' as result;
 `;
-process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+'\nrollback;\n');
+process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n')+auditTests+'\nrollback;\n');
