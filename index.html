@@ -5152,11 +5152,25 @@ commit;
  });
  handle('cloudHistory',async()=>{
    requireUser();const owner=account.user.id,generation=sessionGeneration;
-   const rows=await api('/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,jobs(title,companies(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc&limit=100');
-   if(generation!==sessionGeneration||account?.user?.id!==owner||currentUser?.id!==owner)return;
-   if(!Array.isArray(rows))throw Error('Invalid application history response.');
-   el('cloudRecords').replaceChildren(...rows.map(row=>displayApplication(row,owner,generation)));
-   if(!rows.length)el('cloudRecords').textContent=tr('No applications yet.','មិនទាន់មានពាក្យសុំការងារ។','暂无申请记录。');
+   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
+   const output=el('cloudRecords');
+   if(!same())return;
+   output.textContent=tr('Loading applications…','កំពុងផ្ទុកពាក្យសុំ…','正在加载申请…');
+   try{
+     const rows=await api('/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,jobs(title,companies(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc,id.desc&limit=101');
+     if(!same())return;
+     const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
+     if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!row.id||typeof row.applicant_id!=='string'||!row.applicant_id||!validStatus(row.status)||!Number.isFinite(Date.parse(row.applied_at)))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
+     output.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation)));
+     if(!rows.length)output.textContent=tr('No applications yet.','មិនទាន់មានពាក្យសុំការងារ។','暂无申请记录。');
+     if(rows.length>100){
+       const note=document.createElement('p');
+       note.textContent=tr('Showing the latest 100 applications. Older records are not displayed here.','បង្ហាញពាក្យសុំចុងក្រោយ ១០០។ កំណត់ត្រាចាស់ជាងនេះមិនត្រូវបានបង្ហាញទេ។','显示最近 100 份申请，较早的记录未在此显示。');
+       output.append(note);
+     }
+   }catch(error){
+     if(same())output.textContent=tr('Application history unavailable. Refresh to retry.','មិនអាចបង្ហាញប្រវត្តិពាក្យសុំបានទេ។ សូមធ្វើបច្ចុប្បន្នភាពដើម្បីសាកល្បងម្ដងទៀត។','申请记录暂不可用，请刷新后重试。');
+   }
  });
  handle('cloudUpload',async()=>{
    if(candidateCvBusy){status(candidateCvError(Error('Another CV operation is in progress.')));return;}
