@@ -1768,7 +1768,28 @@ transportResponse=()=>({ok:false,status:403,json:()=>new Promise(resolve=>finish
 const pendingError=transportCtx.api('/rest/v1/profiles');
 while(!finishError)await new Promise(resolve=>setImmediate(resolve));
 transportCtx.sessionGeneration++;finishError({message:'private fixture'});await assert.rejects(pendingError,/Account changed/);
-console.log('PASS binary request MIME and bucket guards, PDF byte preservation and stale response body cancellation');
+const rejectedApiSessions=[];
+transportCtx.discardRejectedSession=(generation,user)=>rejectedApiSessions.push({generation,user});
+transportResponse=()=>new Response('{"message":"denied"}',{status:403});
+await assert.rejects(transportCtx.api('/rest/v1/profiles'),/denied/);
+assert.equal(rejectedApiSessions.length,0,'Ordinary permission denial must not clear session');
+transportResponse=()=>new Response('{"message":"unauthorized"}',{status:401});
+await assert.rejects(transportCtx.api('/rest/v1/profiles'),/Session expired/);
+assert.equal(rejectedApiSessions.length,1);
+assert.equal(rejectedApiSessions[0].generation,transportCtx.sessionGeneration);
+assert.equal(rejectedApiSessions[0].user,'owner');
+let finishRejectedToken;
+transportResponse=()=>({ok:false,status:401,json:()=>new Promise(resolve=>finishRejectedToken=resolve)});
+const oldTokenResponse=transportCtx.api('/rest/v1/profiles');
+while(!finishRejectedToken)await new Promise(resolve=>setImmediate(resolve));
+transportCtx.account.access_token='rotated-token';
+finishRejectedToken({message:'old token rejected'});
+await assert.rejects(oldTokenResponse,/Session expired/);
+assert.equal(rejectedApiSessions.length,1,'Old token rejection must not clear rotated credentials');
+transportResponse=()=>new Response('{"message":"unauthorized"}',{status:401});
+await assert.rejects(transportCtx.api('/auth/v1/token','POST',{}),/Session expired/);
+assert.equal(rejectedApiSessions.length,1,'Auth action rejection must not discard existing account');
+console.log('PASS binary guards, stale response cancellation and current API credential rejection isolation');
 
 execFileSync(process.execPath,[fileURLToPath(new URL('./storage-http-acceptance.mjs',import.meta.url)),'--self-test'],{stdio:'inherit',timeout:10000});
 
