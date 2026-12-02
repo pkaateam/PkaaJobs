@@ -35,6 +35,11 @@ jobs:
       - name: Account access release barrier
         if: ${{ !cancelled() }}
         run: node tests/account-access-release-barrier.mjs
+      - name: Administrator and Storage HTTP harness self-tests
+        if: ${{ !cancelled() }}
+        run: |
+          node tests/admin-http-acceptance.mjs --self-test
+          node tests/storage-http-acceptance.mjs --self-test
       - name: Verification summary
         if: ${{ always() }}
         run: |
