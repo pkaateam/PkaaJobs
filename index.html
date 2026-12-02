@@ -4415,12 +4415,29 @@ commit;
    const bands={'Under $300':[0,300],'$300 - $500':[300,500],'$500 - $1,000':[500,1000],'$1,000 - $2,000':[1000,2000],'$2,000+':[2000,Infinity]};
    const band=bands[selected];return Boolean(band&&hi>=band[0]&&lo<band[1]);
  }
+ function sharedSearchRecord(row){
+   const fields={Category:'jobGroup',Industry:'industry',Field:'discipline',Level:'level',Experience:'experience','Work mode':'workMode',Qualification:'qualification','Preferred skills':'skills'};
+   const record={...row,type:row.employment_type,category:'',salary:'',experience:''};
+   const seen=new Set(),ambiguous=new Set();
+   for(const block of String(row.description||'').split(/\r?\n\r?\n/)){
+     const match=block.match(/^([^:\n]+): ([^\r\n]+)$/);
+     if(!match||!Object.prototype.hasOwnProperty.call(fields,match[1]))continue;
+     const key=fields[match[1]];
+     if(seen.has(key)){ambiguous.add(key);continue;}
+     seen.add(key);record[key]=match[2].trim();
+   }
+   for(const key of ambiguous)delete record[key];
+   if(!occupations.some(([name])=>name===record.jobGroup))delete record.jobGroup;
+   if(!industries.some(([name])=>name===record.industry))delete record.industry;
+   record.category=record.discipline||'';
+   return record;
+ }
  function renderSharedVacancyCards(out=el('sharedVacancyCards')){
    if(!out)return;out.replaceChildren();
    const home=out===el('homeSharedVacancyCards');
    const from=el('postedFrom').value,to=el('postedTo').value;
    const eligible=sharedJobs.filter(row=>row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now()));
-   const rows=home?(showingOnlySaved?[]:matchingJobs(eligible.map(row=>({...row,type:row.employment_type,category:'',salary:'',experience:''})),{...appliedSearch,salary:''}).filter(row=>!appliedSearch.discipline&&!appliedSearch.group&&sharedSalaryMatches(row,appliedSearch.salary)&&sharedPublicationMatches(row,from,to))):eligible;
+   const rows=home?(showingOnlySaved?[]:matchingJobs(eligible.map(sharedSearchRecord),{...appliedSearch,salary:''}).filter(row=>(!appliedSearch.discipline||Boolean(row.discipline))&&(!appliedSearch.group||row.jobGroup===appliedSearch.group)&&sharedSalaryMatches(row,appliedSearch.salary)&&sharedPublicationMatches(row,from,to))):eligible;
    const pages=Math.max(1,Math.ceil(rows.length/100));
    if(home)homeSharedPage=Math.min(homeSharedPage,pages);
    const start=home?(homeSharedPage-1)*100:0;
