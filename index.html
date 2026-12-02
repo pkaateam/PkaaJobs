@@ -5800,12 +5800,13 @@ commit;
    }
    if(!rows.length)out.textContent=tr('No vacancies yet.','មិនទាន់មានការងារ។','暂无职位。');
  });
+ let adminVacancyRevision=0;
  handle('adminVacancyRefresh',async()=>{
-   const owner=account?.user?.id,generation=sessionGeneration;
-   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&hasVerifiedRole('admin');
+   const owner=account?.user?.id,generation=sessionGeneration,revision=++adminVacancyRevision;
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===adminVacancyRevision&&hasVerifiedRole('admin');
    if(!same())throw Error('Administrator required.');
    const out=el('adminVacancyRecords');out.replaceChildren();
-   const rows=await api('/rest/v1/jobs?select=id,title,description,status,updated_at,expires_at,location,employment_type,salary_min,salary_max,currency,company_id,created_by,companies(id,name,owner_id,verification_status)&status=eq.pending&order=created_at.asc&limit=100');
+   const rows=await api('/rest/v1/jobs?select=id,title,description,status,updated_at,expires_at,location,employment_type,salary_min,salary_max,currency,company_id,created_by,companies(id,name,owner_id,verification_status)&status=eq.pending&order=created_at.asc,id.asc&limit=100');
    if(!same())return;
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
    if(!Array.isArray(rows)||rows.length>100||new Set(rows.map(row=>row?.id)).size!==rows.length||rows.some(row=>!row||row.status!=='pending'||!uuid.test(row.id)||typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at))))throw Error('Invalid vacancy review response.');
@@ -5816,31 +5817,33 @@ commit;
      const closing=document.createElement('p');closing.textContent=row.expires_at?tr('Closing date: ','ថ្ងៃបិទ៖ ','截止日期：')+new Date(row.expires_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'}):tr('No closing date','មិនមានថ្ងៃបិទ','无截止日期');card.append(closing);
      const notes=document.createElement('textarea');notes.maxLength=2000;notes.setAttribute('aria-label',tr('Review notes','កំណត់សម្គាល់ការពិនិត្យ','审核备注'));notes.placeholder=tr('Review notes (required for rejection)','កំណត់សម្គាល់ការពិនិត្យ (តម្រូវឱ្យមានពេលបដិសេធ)','审核备注（拒绝时必填）');
      const approve=document.createElement('button'),reject=document.createElement('button'),notice=document.createElement('p');
-     const eligible=()=>row.companies?.id===row.company_id&&row.companies?.owner_id===row.created_by&&row.companies?.verification_status==='verified'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now());
+     const canReview=()=>row.created_by!==owner&&row.companies?.owner_id!==owner;
+     const eligible=()=>canReview()&&row.companies?.id===row.company_id&&row.companies?.owner_id===row.created_by&&row.companies?.verification_status==='verified'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now());
      for(const [button,decision] of [[approve,'approved'],[reject,'rejected']]){
        button.type='button';button.className='btn btn-outline';button.textContent=decision==='approved'?tr('Approve and publish','អនុម័ត និងផ្សព្វផ្សាយ','批准并发布'):tr('Reject','បដិសេធ','拒绝');
        button.onclick=async()=>{
-         if(!same()||!card.isConnected||button.disabled)return;
+         if(!same()||!card.isConnected||button.disabled||!canReview())return;
          if(decision==='approved'&&!eligible()){notice.textContent=tr('Verified company and unexpired vacancy required.','ត្រូវការក្រុមហ៊ុនដែលបានផ្ទៀងផ្ទាត់ និងការងារមិនទាន់ផុតកំណត់។','需要已认证的公司及未过期职位。');return;}
          if(notes.value.trim().length>2000){notice.textContent=tr('Review notes are too long.','កំណត់សម្គាល់វែងពេក។','审核备注过长。');return;}
          if(decision==='rejected'&&!notes.value.trim()){notice.textContent=tr('Enter a rejection reason.','បញ្ចូលមូលហេតុបដិសេធ។','请输入拒绝原因。');return;}
          if(!confirm(decision==='approved'?tr('Approve and publish this vacancy?','អនុម័ត និងផ្សព្វផ្សាយការងារនេះ?','批准并发布此职位？'):tr('Reject this vacancy?','បដិសេធការងារនេះ?','拒绝此职位？')))return;
          if(!same()||!card.isConnected)return;
-         approve.disabled=reject.disabled=true;
+         approve.disabled=reject.disabled=notes.disabled=true;
          try{
            const result=await api('/rest/v1/rpc/review_pending_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at,p_decision:decision,p_notes:notes.value.trim()||null});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Review not confirmed.');
            card.replaceChildren();card.textContent=tr('Vacancy review saved.','បានរក្សាទុកការពិនិត្យការងារ។','职位审核已保存。');
          }catch(error){if(same()&&card.isConnected)notice.textContent=tr('Review not confirmed. Refresh the queue before retrying.','មិនទាន់បញ្ជាក់ការពិនិត្យ។ សូមធ្វើបច្ចុប្បន្នភាពបញ្ជីមុនសាកល្បងម្ដងទៀត។','审核尚未确认。重试前请刷新列表。');}
-         finally{approve.disabled=!eligible();reject.disabled=false;}
        };
      }
-     approve.disabled=!eligible();
-     if(!eligible())notice.textContent=tr('Approval unavailable: company must be verified and vacancy must be unexpired.','មិនអាចអនុម័តបាន៖ ក្រុមហ៊ុនត្រូវបានផ្ទៀងផ្ទាត់ ហើយការងារមិនទាន់ផុតកំណត់។','无法批准：公司须已认证且职位未过期。');
+     approve.disabled=!eligible();reject.disabled=!canReview();
+     if(!canReview())notice.textContent=tr('You cannot review your own vacancy.','អ្នកមិនអាចពិនិត្យការងាររបស់ខ្លួនឯងបានទេ។','不能审核自己的职位。');
+     else if(!eligible())notice.textContent=tr('Approval unavailable: company must be verified and vacancy must be unexpired.','មិនអាចអនុម័តបាន៖ ក្រុមហ៊ុនត្រូវបានផ្ទៀងផ្ទាត់ ហើយការងារមិនទាន់ផុតកំណត់។','无法批准：公司须已认证且职位未过期。');
      card.append(notes,approve,reject,notice);out.append(card);
    }
    if(!rows.length)out.textContent=tr('No pending vacancies.','មិនមានការងាររង់ចាំ។','暂无待审核职位。');
+   if(rows.length===100){const limit=document.createElement('p');limit.textContent=tr('Showing the first 100 pending vacancies. Refresh after processing reviews.','បង្ហាញការងាររង់ចាំ ១០០ ដំបូង។ សូមធ្វើបច្ចុប្បន្នភាពបន្ទាប់ពីពិនិត្យ។','显示前100个待审核职位，处理后请刷新。');out.append(limit);}
  });
  let vacancyHealthRevision=0;
  handle('adminVacancyHealthRefresh',async()=>{
