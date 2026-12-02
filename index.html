@@ -4830,11 +4830,27 @@ commit;
    catch{if(generation===sessionGeneration&&owner===account?.user?.id&&revision===sharedRefreshRevision){resetSharedVacancies();notice.textContent=tr('Published vacancies unavailable. Retry.','មិនអាចទាញយកការងារបាន។ សូមព្យាយាមម្តងទៀត។','无法加载已发布职位，请重试。');}}
    finally{button.disabled=false;}
  }
+ function pruneExpiredVacancyCache(now=Date.now()){
+   const current=row=>row?.status==='approved'&&(row.expires_at===null||(Number.isFinite(Date.parse(row.expires_at))&&Date.parse(row.expires_at)>now));
+   const shared=sharedJobs.filter(current),searched=serverSearchRows.filter(current);
+   const sharedChanged=shared.length!==sharedJobs.length,searchChanged=searched.length!==serverSearchRows.length;
+   if(!sharedChanged&&!searchChanged)return false;
+   sharedJobs=shared;serverSearchRows=searched;
+   loadCatalog();scan();
+   if(sharedChanged){renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));}
+   if(searchChanged)renderSharedVacancyCards(el('serverVacancyCards'),serverSearchRows);
+   el('smartCareerResults')?.replaceChildren();
+   const notice=el('smartCareerStatus');
+   if(notice)notice.textContent=tr('Vacancy availability changed. Check recent matches again.','ការងារដែលមានបានផ្លាស់ប្ដូរ។ សូមពិនិត្យការងារថ្មីម្ដងទៀត។','职位可用性已变更，请重新检查近期匹配。');
+   return true;
+ }
+ window.addEventListener('focus',()=>pruneExpiredVacancyCache());
+ window.setInterval?.(()=>pruneExpiredVacancyCache(),30000);
  el('homeSharedRefresh').onclick=refreshHomeShared;
  window.addEventListener('pkaa-auth-locale',()=>renderSharedVacancyCards(el('homeSharedVacancyCards')));
  function selectedCloudJob(){
    requireUser();const j=catalog[el('smartJob').value];
-   if(!j?.cloudId)throw Error('Select an approved shared vacancy marked [Shared].');return j;
+   if(!j?.cloudId||j.status!=='approved'||!j.approved||!(j.expires_at===null||Date.parse(j.expires_at)>Date.now()))throw Error('Select an approved shared vacancy marked [Shared].');return j;
  }
  async function verifyApplicationVacancy(job){
    const rows=await api('/rest/v1/jobs?select=id,status,expires_at,company_id,created_by,companies!inner(id,name,owner_id,verification_status)&companies.verification_status=eq.verified&id=eq.'+encodeURIComponent(job.cloudId)+'&limit=1');
