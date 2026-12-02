@@ -725,6 +725,31 @@ cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvContext.sessionGeneration
 await cloudCvHandler();assert.equal(cloudCvCalls.length,2);assert.equal(cloudCvMessages.length,0);
 console.log('PASS cloud CV submission consent, duplicates, independent attachment, uncertain response and stale account protection');
 
+const stageStart=source.indexOf(' const hiringStages='),stageEnd=source.indexOf(' async function reviewUnlinkedCvAttachments',stageStart);
+assert.ok(stageStart>=0&&stageEnd>stageStart);
+function stageNode(tag){return {tag,children:[],isConnected:true,disabled:false,textContent:'',append(...nodes){this.children.push(...nodes);},add(node){this.children.push(node);},setAttribute(){}};}
+let stageRequests=[],stageNotices=[],stageAllowed=true,stageResponse=[{id:'app-1',status:'reviewing'}];
+const stageCtx={document:{createElement:stageNode},Option:function(label,value){this.label=label;this.value=value;},URLSearchParams,locale:'en',tr:x=>x,sessionGeneration:1,account:{user:{id:'employer'}},currentUser:{id:'employer'},canPostAsEmployer:()=>stageAllowed,status:x=>stageNotices.push(x),api:async(...args)=>{stageRequests.push(args);return stageResponse;}};
+runInNewContext(source.slice(stageStart,stageEnd),stageCtx);
+const stageRow=()=>({id:'app-1',status:'submitted',applied_at:'2026-12-01T00:00:00Z',jobs:{title:'QA vacancy',companies:{name:'QA',owner_id:'employer'}},application_documents:[]});
+stageAllowed=false;
+assert.equal(stageCtx.displayApplication(stageRow(),'employer',1).children.some(x=>x.tag==='select'),false);
+stageAllowed=true;
+for(const response of [[{id:'app-1',status:'hired'}],[{id:'other',status:'reviewing'}],[],[{id:'app-1',status:'reviewing'}]]){
+ const row=stageRow(),card=stageCtx.displayApplication(row,'employer',1);
+ const select=card.children.find(x=>x.tag==='select'),save=card.children.find(x=>x.tag==='button');
+ select.value='reviewing';stageResponse=response;stageNotices=[];
+ await save.onclick();
+ const valid=response.length===1&&response[0].id==='app-1'&&response[0].status==='reviewing';
+ assert.equal(row.status,valid?'reviewing':'submitted');
+ assert.match(stageNotices.at(-1),valid?/Hiring stage saved/:/Could not update hiring stage/);
+}
+const revokedCard=stageCtx.displayApplication(stageRow(),'employer',1);
+stageAllowed=false;const beforeStage=stageRequests.length;
+await revokedCard.children.find(x=>x.tag==='button').onclick();
+assert.equal(stageRequests.length,beforeStage);
+console.log('PASS hiring stage role and exact response validation');
+
 const previewStart=source.indexOf('let candidateCvPreviewUrl=null');
 const previewEnd=source.indexOf('function toast(msg)',previewStart);
 const previewActionStart=source.indexOf('async function candidateCvAction(action)');
