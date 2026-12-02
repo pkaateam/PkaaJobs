@@ -5140,7 +5140,9 @@ commit;
      try{
        if(!hiringStages.includes(stage.value))throw Error('Invalid hiring stage.');
        const target=stage.value;
+       if(target===row.status){status(tr('Hiring stage unchanged.','ដំណាក់កាលជ្រើសរើសមិនផ្លាស់ប្ដូរ។','招聘阶段未变更。'));return;}
        const where=new URLSearchParams({id:'eq.'+row.id,status:'eq.'+row.status,select:'id,status'});
+       if(row.company_id)where.set('company_id','eq.'+row.company_id);
        const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:target},'return=representation');
        if(!same()||!card.isConnected)return;
        if(!canPostAsEmployer()||!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].status!==target)throw Error('The application changed or access expired. Refresh the tracker.');
