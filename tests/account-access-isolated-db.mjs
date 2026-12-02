@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+// Emit SQL only for a fresh, disposable PostgreSQL CI database.
+// This is a mock Auth schema, NOT a Supabase migration or live fixture loader.
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const gate=read('database/proposals/account-access-gate.sql');
+const audit=read('database/proposals/account-access-audit.sql');
+const cutoff=gate.indexOf('-- Privileged entrypoint coverage.');
+const auditEnd=audit.indexOf('do $guard$');
+assert.ok(cutoff>0&&auditEnd>0&&gate.trimEnd().endsWith('rollback;'));
+const core=gate.slice(0,cutoff);
+const evidence=audit.slice(audit.indexOf('/*')+2,auditEnd);
+const relations=[...core.matchAll(/'(public|storage)\.([a-z_]+)'/g)].map(x=>x[1]+'.'+x[2]);
+assert.equal(new Set(relations).size,26);
+const fixture=String.raw`
+\set ON_ERROR_STOP on
+do $$ begin
+ if current_database()<>'pkaa_access_fixture' or to_regnamespace('auth') is not null or to_regnamespace('private') is not null
+ then raise exception 'Refusing non-disposable fixture database'; end if;
+end $$;
+create role anon nologin;
+create role authenticated nologin;
+create role service_role nologin;
+create schema auth;
+create schema private;
+create schema storage;
+create table auth.users(id uuid primary key,is_anonymous boolean not null default false,banned_until timestamptz);
+create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),created_at timestamptz,not_after timestamptz);
+create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('fixture.actor',true),'')::uuid$$;
+create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('session_id',current_setting('fixture.session',true))$$;
+create table public.user_roles(user_id uuid not null,role text not null,primary key(user_id,role));
+create function private.is_admin() returns boolean language sql stable security definer set search_path='' as $$select exists(select 1 from public.user_roles where user_id=auth.uid() and role='admin')$$;
+create table public.audit_evidence_register(source text not null,event_id uuid not null,action text not null,event_at timestamptz not null,captured_at timestamptz not null default clock_timestamp(),primary key(source,event_id),
+ constraint audit_evidence_register_source_check check(source in ('vacancy','company_review','company_revocation','account_role')),
+ constraint audit_evidence_register_action_check check(action in ('approved','rejected','returned','closed','reopened','expired','revoked','granted')));
+grant usage on schema auth,private,storage to authenticated;
+grant select on public.user_roles to authenticated;
+insert into auth.users(id) values('10000000-0000-4000-8000-000000000001'),('10000000-0000-4000-8000-000000000002'),('10000000-0000-4000-8000-000000000003');
+insert into auth.sessions(id,user_id,created_at) values
+ ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',now()-interval '1 day'),
+ ('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',now()-interval '1 day'),
+ ('20000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000003',now()-interval '1 day');
+insert into public.user_roles values('10000000-0000-4000-8000-000000000001','admin'),('10000000-0000-4000-8000-000000000002','candidate'),('10000000-0000-4000-8000-000000000003','moderator');
+`;
+const tableFixtures=relations.map(r=>(['public.user_roles','public.audit_evidence_register'].includes(r)?'':'create table '+r+'(id uuid);\n')+'alter table '+r+' enable row level security;\n').join('');
+const tests=String.raw`
+do $test$
+declare
+ admin_id constant uuid:='10000000-0000-4000-8000-000000000001';
+ target constant uuid:='10000000-0000-4000-8000-000000000002';
+ moderator_id constant uuid:='10000000-0000-4000-8000-000000000003';
+ admin_session constant uuid:='20000000-0000-4000-8000-000000000001';
+ target_session constant uuid:='20000000-0000-4000-8000-000000000002';
+ fresh_session constant uuid:='20000000-0000-4000-8000-000000000004';
+ suspend_id constant uuid:='30000000-0000-4000-8000-000000000001';
+ restore_id constant uuid:='30000000-0000-4000-8000-000000000002';
+ competing_id constant uuid:='30000000-0000-4000-8000-000000000003';
+begin
+ perform set_config('fixture.actor',target::text,true);
+ perform set_config('fixture.session',target_session::text,true);
+ if not private.account_access_allowed() then raise exception 'Valid candidate denied';end if;
+ perform set_config('fixture.session',admin_session::text,true);
+ if private.account_access_allowed() then raise exception 'Cross-account session accepted';end if;
+ perform set_config('fixture.session','invalid',true);
+ if private.account_access_allowed() then raise exception 'Malformed session accepted';end if;
+ perform set_config('fixture.session',target_session::text,true);
+ begin
+  perform private.begin_account_access_operation(suspend_id,target,'suspend',0,'fixture');
+  raise exception 'Candidate operation accepted';
+ exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',admin_id::text,true);
+ perform set_config('fixture.session',admin_session::text,true);
+ begin
+  perform private.begin_account_access_operation(suspend_id,moderator_id,'suspend',0,'fixture');
+  raise exception 'Protected target accepted';
+ exception when insufficient_privilege then null;end;
+ if (private.begin_account_access_operation(suspend_id,target,'suspend',0,'fixture')).phase<>'begin' then raise exception 'Invalid initial phase';end if;
+ begin
+  perform private.begin_account_access_operation(competing_id,target,'suspend',0,'competing');
+  raise exception 'Concurrent request accepted';
+ exception when unique_violation then null;end;
+ begin
+  perform private.advance_account_access_operation(suspend_id,'begin','complete');
+  raise exception 'Skipped phase accepted';
+ exception when invalid_parameter_value then null;end;
+ perform private.advance_account_access_operation(suspend_id,'begin','gate_closed');
+ if not exists(select 1 from private.account_access_state where user_id=target and suspended and revision=1) then raise exception 'Gate not closed';end if;
+ if not exists(select 1 from public.audit_evidence_register where source='account_access' and event_id=suspend_id and action='suspended') then raise exception 'Audit capture missing';end if;
+ perform set_config('fixture.actor',target::text,true);
+ perform set_config('fixture.session',target_session::text,true);
+ if private.account_access_allowed() then raise exception 'Suspended candidate accepted';end if;
+ perform set_config('fixture.actor',admin_id::text,true);
+ perform set_config('fixture.session',admin_session::text,true);
+ -- Synthetic phase progression ONLY: no real provider calls are simulated as evidence.
+ perform private.advance_account_access_operation(suspend_id,'gate_closed','auth_banned');
+ perform private.advance_account_access_operation(suspend_id,'auth_banned','sessions_revoked');
+ perform private.advance_account_access_operation(suspend_id,'sessions_revoked','complete');
+ perform private.begin_account_access_operation(restore_id,target,'restore',1,'fixture restore');
+ perform private.advance_account_access_operation(restore_id,'begin','sessions_revoked');
+ perform private.advance_account_access_operation(restore_id,'sessions_revoked','auth_unbanned');
+ perform private.advance_account_access_operation(restore_id,'auth_unbanned','complete');
+ if not exists(select 1 from private.account_access_state where user_id=target and not suspended and revision=2) then raise exception 'Gate not restored';end if;
+ if (select count(*) from public.audit_evidence_register where source='account_access')<>2 then raise exception 'Incorrect evidence count';end if;
+ perform set_config('fixture.actor',target::text,true);
+ perform set_config('fixture.session',target_session::text,true);
+ if private.account_access_allowed() then raise exception 'Pre-restoration session revived';end if;
+ insert into auth.sessions(id,user_id,created_at) values(fresh_session,target,clock_timestamp()+interval '1 second');
+ perform set_config('fixture.session',fresh_session::text,true);
+ if not private.account_access_allowed() then raise exception 'Fresh login denied';end if;
+end $test$;
+select 'PASS isolated synthetic SQL transaction and evidence tests (not live Supabase acceptance)' as result;
+rollback;
+`;
+process.stdout.write(fixture+tableFixtures+core+evidence+tests);
