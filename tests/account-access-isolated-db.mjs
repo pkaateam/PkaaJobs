@@ -485,4 +485,75 @@ end $reconcile_grants$;
 reset role;
 select 'PASS read-only reconciliation status and privacy barrier (synthetic fixture)' as result;
 `;
-process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
+
+const populatedAdminBaseline=String.raw`
+-- Catalog-derived SELECT expressions captured from Foundation 3 Dec 2026.
+-- Disposable minimal relations, not full schema/trigger or live Auth acceptance.
+begin;
+create or replace function private.is_admin() returns boolean language sql stable security definer set search_path='' as $baseline_admin$
+ select exists(select 1 from public.user_roles ur where ur.user_id=(select auth.uid()) and ur.role='admin');
+$baseline_admin$;
+insert into public.user_roles values ('10000000-0000-4000-8000-000000000004','employer');
+create policy roles_read_self_admin on public.user_roles for select to authenticated using ((user_id=(select auth.uid())) or (select private.is_admin()));
+alter table public.employer_verifications add column employer_id uuid;
+do $baseline_setup$
+declare relation_name text;
+begin
+ foreach relation_name in array array['account_role_events','audit_evidence_register','company_verification_events','job_review_events','security_incident_events','security_incidents'] loop
+  execute format('grant select on public.%I to authenticated',relation_name);
+  execute format('create policy captured_admin_read on public.%I for select to authenticated using ((select private.is_admin()))',relation_name);
+  if relation_name='audit_evidence_register' then
+   insert into public.audit_evidence_register(source,event_id,action,event_at) values('account_role','90000000-0000-4000-8000-000000000001','granted',now());
+  else
+   execute format('insert into public.%I(id) values ($1)',relation_name) using '90000000-0000-4000-8000-000000000001'::uuid;
+  end if;
+ end loop;
+end $baseline_setup$;
+grant select on public.employer_verifications to authenticated;
+create policy verification_admin_all on public.employer_verifications for all to authenticated using ((select private.is_admin())) with check ((select private.is_admin()));
+create policy verification_owner_read on public.employer_verifications for select to authenticated using ((employer_id=(select auth.uid())) or (select private.is_admin()));
+insert into public.employer_verifications(id,employer_id) values('90000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000004');
+set local role authenticated;
+do $baseline_matrix$
+declare viewer text; relation_name text; actor_id uuid; seen bigint; expected bigint;
+begin
+ foreach viewer in array array['admin','candidate','moderator','employer'] loop
+  actor_id:=('10000000-0000-4000-8000-00000000000'||case viewer when 'admin' then '1' when 'candidate' then '2' when 'moderator' then '3' else '4' end)::uuid;
+  perform set_config('fixture.actor',actor_id::text,true);
+  foreach relation_name in array array['account_role_events','audit_evidence_register','company_verification_events','job_review_events','security_incident_events','security_incidents','employer_verifications'] loop
+   execute format('select count(*) from public.%I',relation_name) into seen;
+   expected:=case when viewer='admin' or (viewer='employer' and relation_name='employer_verifications') then 1 else 0 end;
+   if seen<>expected then raise exception 'Sensitive SELECT mismatch: % %',viewer,relation_name;end if;
+  end loop;
+  select count(*) into seen from public.user_roles;
+  if seen<>(case when viewer='admin' then 4 else 1 end) then raise exception 'Role directory visibility mismatch: %',viewer;end if;
+  if viewer<>'admin' and exists(select 1 from public.user_roles where user_id<>actor_id) then raise exception 'Foreign role exposed';end if;
+ end loop;
+end $baseline_matrix$;
+reset role;
+set local role anon;
+do $baseline_guest$
+declare relation_name text;
+begin
+ foreach relation_name in array array['account_role_events','audit_evidence_register','company_verification_events','job_review_events','security_incident_events','security_incidents','employer_verifications','user_roles'] loop
+  begin
+   execute format('select count(*) from public.%I',relation_name);
+   raise exception 'Anonymous table access accepted: %',relation_name;
+  exception when insufficient_privilege then null;end;
+ end loop;
+end $baseline_guest$;
+reset role;
+-- Deliberately break one copied SELECT policy in this isolated transaction,
+-- and confirm an ordinary account can now see its seeded confidential row.
+create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
+set local role authenticated;
+do $baseline_fault$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ if (select count(*) from public.account_role_events)<>1 then raise exception 'Fault injection did not expose seeded row';end if;
+end $baseline_fault$;
+reset role;
+rollback;
+select 'PASS populated catalog-derived sensitive SELECT matrix (40 role/relation outcomes; isolated fixtures only)' as result;
+`;
+process.stdout.write(fixture+tableFixtures+populatedAdminBaseline+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
