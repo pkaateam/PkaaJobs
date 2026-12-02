@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const line=source.split('\n').find(x=>x.startsWith('const accountPage = '));
 const account=JSON.parse(line.slice('const accountPage = '.length).replace(/;$/,''));
@@ -1676,3 +1678,5 @@ const pendingError=transportCtx.api('/rest/v1/profiles');
 while(!finishError)await new Promise(resolve=>setImmediate(resolve));
 transportCtx.sessionGeneration++;finishError({message:'private fixture'});await assert.rejects(pendingError,/Account changed/);
 console.log('PASS binary request MIME and bucket guards, PDF byte preservation and stale response body cancellation');
+
+execFileSync(process.execPath,[fileURLToPath(new URL('./storage-http-acceptance.mjs',import.meta.url)),'--self-test'],{stdio:'inherit',timeout:10000});
