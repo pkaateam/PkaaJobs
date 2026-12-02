@@ -32,6 +32,9 @@ jobs:
       - name: Account access orchestration prototype checks
         if: ${{ !cancelled() }}
         run: node tests/account-access-orchestrator.mjs
+      - name: Account access release barrier
+        if: ${{ !cancelled() }}
+        run: node tests/account-access-release-barrier.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
