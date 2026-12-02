@@ -826,6 +826,70 @@ begin
  if (select count(*) from public.job_review_events where job_id='93000000-0000-4000-8000-000000000001' and action='closed')<>2 then raise exception 'Rejection vacancy audit missing';end if;
 end $reject_state$;
 select 'PASS proposed review rejection, document validation, pending guard and atomic audit failure rollback' as result;
+
+-- Vacancy review, renewal and resubmission: actual proposed function bodies.
+alter table public.jobs add column created_by uuid,add column updated_at timestamptz,add column expires_at timestamptz,add column title text,add column description text;
+update public.companies set verification_status='verified' where id='91000000-0000-4000-8000-000000000001';
+-- VACANCY_BODIES_INSERT
+revoke all on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text),private.renew_expired_vacancy_atomic(uuid,timestamptz,timestamptz),private.resubmit_closed_vacancy_atomic(uuid,timestamptz) from public;
+grant execute on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text),private.renew_expired_vacancy_atomic(uuid,timestamptz,timestamptz),private.resubmit_closed_vacancy_atomic(uuid,timestamptz) to authenticated;
+insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description)
+select ('95000000-0000-4000-8000-00000000000'||i)::uuid,'91000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000004',
+case when i=5 then 'expired' when i=6 then 'closed' else 'pending' end,
+now(),case when i in (3,5) then now()-interval '1 day' else now()+interval '30 days' end,
+case when i=4 then '' else 'Synthetic vacancy' end,'Synthetic description'
+from generate_series(1,6) i;
+set local role authenticated;
+do $vacancy_review_accept$
+declare
+ a constant uuid:='95000000-0000-4000-8000-000000000001';
+ b constant uuid:='95000000-0000-4000-8000-000000000002';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ begin perform private.review_pending_vacancy_atomic(a,now(),'approved','');raise exception 'Employer review accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin perform private.review_pending_vacancy_atomic(a,now()-interval '1 second','approved','');raise exception 'Stale decision accepted';exception when raise_exception then if sqlerrm<>'Pending vacancy changed or unavailable' then raise;end if;end;
+ begin perform private.review_pending_vacancy_atomic(b,now(),'rejected',' ');raise exception 'Blank rejection accepted';exception when raise_exception then if sqlerrm<>'Rejection reason required' then raise;end if;end;
+ begin perform private.review_pending_vacancy_atomic('95000000-0000-4000-8000-000000000003',now(),'approved','');raise exception 'Expired vacancy approved';exception when raise_exception then if sqlerrm<>'Vacancy has expired' then raise;end if;end;
+ begin perform private.review_pending_vacancy_atomic('95000000-0000-4000-8000-000000000004',now(),'approved','');raise exception 'Invalid vacancy approved';exception when raise_exception then if sqlerrm<>'Invalid vacancy content' then raise;end if;end;
+ if private.review_pending_vacancy_atomic(a,now(),'approved',' fixture approval ') is distinct from a then raise exception 'Approval failed';end if;
+ if private.review_pending_vacancy_atomic(b,now(),'rejected',' fixture rejection ') is distinct from b then raise exception 'Rejection failed';end if;
+ begin perform private.review_pending_vacancy_atomic(a,now(),'approved','');raise exception 'Duplicate review accepted';exception when raise_exception then if sqlerrm<>'Pending vacancy changed or unavailable' then raise;end if;end;
+end $vacancy_review_accept$;
+reset role;
+update public.companies set verification_status='unverified' where id='91000000-0000-4000-8000-000000000001';
+set local role authenticated;
+do $vacancy_company_guard$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ begin perform private.renew_expired_vacancy_atomic('95000000-0000-4000-8000-000000000005',now(),now()+interval '30 days');raise exception 'Unverified company renewal accepted';exception when raise_exception then if sqlerrm<>'Verified company required' then raise;end if;end;
+end $vacancy_company_guard$;
+reset role;
+update public.companies set verification_status='verified' where id='91000000-0000-4000-8000-000000000001';
+set local role authenticated;
+do $vacancy_reopen_accept$
+declare
+ e constant uuid:='95000000-0000-4000-8000-000000000005';
+ c constant uuid:='95000000-0000-4000-8000-000000000006';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ begin perform private.renew_expired_vacancy_atomic(e,now(),now()+interval '30 days');raise exception 'Candidate renewal accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ begin perform private.renew_expired_vacancy_atomic(e,now(),now()+interval '367 days');raise exception 'Invalid closing date accepted';exception when raise_exception then if sqlerrm<>'New closing date must be within the next 366 days' then raise;end if;end;
+ begin perform private.resubmit_closed_vacancy_atomic(c,now()-interval '1 second');raise exception 'Stale resubmission accepted';exception when raise_exception then if sqlerrm<>'Closed vacancy changed or unavailable' then raise;end if;end;
+ if private.renew_expired_vacancy_atomic(e,now(),now()+interval '30 days') is distinct from e then raise exception 'Renewal failed';end if;
+ if private.resubmit_closed_vacancy_atomic(c,now()) is distinct from c then raise exception 'Resubmission failed';end if;
+end $vacancy_reopen_accept$;
+reset role;
+do $vacancy_final_state$
+begin
+ if not exists(select 1 from public.jobs where id='95000000-0000-4000-8000-000000000001' and status='approved') or not exists(select 1 from public.jobs where id='95000000-0000-4000-8000-000000000002' and status='rejected') then raise exception 'Decision states inconsistent';end if;
+ if (select count(*) from public.jobs where id in ('95000000-0000-4000-8000-000000000003','95000000-0000-4000-8000-000000000004','95000000-0000-4000-8000-000000000005','95000000-0000-4000-8000-000000000006') and status='pending')<>4 then raise exception 'Pending state inconsistent';end if;
+ if not exists(select 1 from public.jobs where id='95000000-0000-4000-8000-000000000005' and expires_at=now()+interval '30 days') then raise exception 'Renewed deadline inconsistent';end if;
+ if (select count(*) from public.job_review_events where job_id in ('95000000-0000-4000-8000-000000000001','95000000-0000-4000-8000-000000000002','95000000-0000-4000-8000-000000000005','95000000-0000-4000-8000-000000000006'))<>4 then raise exception 'Vacancy audit event count inconsistent';end if;
+ if (select count(*) from public.job_review_events where job_id in ('95000000-0000-4000-8000-000000000005','95000000-0000-4000-8000-000000000006') and action='reopened' and reviewer_id='10000000-0000-4000-8000-000000000004')<>2 then raise exception 'Reopening audit inconsistent';end if;
+end $vacancy_final_state$;
+select 'PASS proposed vacancy approval, rejection, renewal and resubmission (synthetic schema, stub gate)' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
@@ -845,4 +909,10 @@ const reviewBodies=['review_employer_verification_atomic','revoke_company_verifi
  assert.ok(start>=0&&end>start,name+' body available');
  return gate.slice(start,end+'end $function$;'.length);
 }).join('\n');
-process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
+const vacancyBodies=['review_pending_vacancy_atomic','renew_expired_vacancy_atomic','resubmit_closed_vacancy_atomic'].map(name=>{
+ const start=gate.indexOf('CREATE OR REPLACE FUNCTION private.'+name+'(');
+ const end=gate.indexOf('end $function$;',start);
+ assert.ok(start>=0&&end>start,name+' body available');
+ return gate.slice(start,end+'end $function$;'.length);
+}).join('\n');
+process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
