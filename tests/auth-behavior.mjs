@@ -1923,19 +1923,19 @@ evRows=[evRow];await evHandlers.adminEvidenceRefresh();const evOldExport=evNodes
 evAllowed=false;await assert.rejects(evHandlers.adminEvidenceRefresh(),/Administrator required/);
 console.log('PASS evidence browser four integrity states, filtering, keyset paging, export confirmation and session guards');
 
-const activityStart=source.indexOf(' let adminActivityRevision=0;'),activityEnd=source.indexOf(' async function openApplicationHistory(',activityStart);
-assert.ok(activityStart>=0&&activityEnd>activityStart);
-const activityNodes={adminActivityStatus:stageNode('p'),adminActivityMetrics:stageNode('div')},activityHandlers={};
-const activityCounts={last_24h:1,last_7d:2,last_30d:3};
-let activityAllowed=true,activityReply={as_of:'2026-12-02T08:00:00Z',sources:{vacancy:activityCounts,company_review:activityCounts,company_revocation:activityCounts,account_role:activityCounts},total:{last_24h:4,last_7d:8,last_30d:12}};
-const activityCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&activityAllowed,el:id=>activityNodes[id],document:{createElement:stageNode},handle:(id,fn)=>activityHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_audit_activity_summary');assert.equal(method,'POST');return activityReply;}};
-runInNewContext(source.slice(activityStart,activityEnd),activityCtx);
-await activityHandlers.adminActivityRefresh();assert.equal(activityNodes.adminActivityMetrics.children.length,5);
-const activityValid=activityReply;
-activityReply={...activityValid,total:{last_24h:5,last_7d:8,last_30d:12}};await activityHandlers.adminActivityRefresh();assert.equal(activityNodes.adminActivityMetrics.children.length,0);assert.match(activityNodes.adminActivityStatus.textContent,/unavailable/);
-activityReply={...activityValid,sources:{...activityValid.sources,vacancy:{last_24h:3,last_7d:2,last_30d:3}}};await activityHandlers.adminActivityRefresh();assert.equal(activityNodes.adminActivityMetrics.children.length,0);
-let releaseActivity;activityCtx.api=()=>new Promise(resolve=>releaseActivity=resolve);const pendingActivity=activityHandlers.adminActivityRefresh();activityCtx.sessionGeneration++;releaseActivity(activityValid);await pendingActivity;assert.equal(activityNodes.adminActivityMetrics.children.length,0);
-activityAllowed=false;await assert.rejects(activityHandlers.adminActivityRefresh(),/Administrator required/);
+const auditSummaryActivityStart=source.indexOf(' let adminActivityRevision=0;'),auditSummaryActivityEnd=source.indexOf(' async function openApplicationHistory(',auditSummaryActivityStart);
+assert.ok(auditSummaryActivityStart>=0&&auditSummaryActivityEnd>auditSummaryActivityStart);
+const auditSummaryActivityNodes={adminActivityStatus:stageNode('p'),adminActivityMetrics:stageNode('div')},auditSummaryActivityHandlers={};
+const auditSummaryActivityCounts={last_24h:1,last_7d:2,last_30d:3};
+let auditSummaryActivityAllowed=true,auditSummaryActivityReply={as_of:'2026-12-02T08:00:00Z',sources:{vacancy:auditSummaryActivityCounts,company_review:auditSummaryActivityCounts,company_revocation:auditSummaryActivityCounts,account_role:auditSummaryActivityCounts},total:{last_24h:4,last_7d:8,last_30d:12}};
+const auditSummaryActivityCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&auditSummaryActivityAllowed,el:id=>auditSummaryActivityNodes[id],document:{createElement:stageNode},handle:(id,fn)=>auditSummaryActivityHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_audit_activity_summary');assert.equal(method,'POST');return auditSummaryActivityReply;}};
+runInNewContext(source.slice(auditSummaryActivityStart,auditSummaryActivityEnd),auditSummaryActivityCtx);
+await auditSummaryActivityHandlers.adminActivityRefresh();assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,5);
+const auditSummaryActivityValid=auditSummaryActivityReply;
+auditSummaryActivityReply={...auditSummaryActivityValid,total:{last_24h:5,last_7d:8,last_30d:12}};await auditSummaryActivityHandlers.adminActivityRefresh();assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,0);assert.match(auditSummaryActivityNodes.adminActivityStatus.textContent,/unavailable/);
+auditSummaryActivityReply={...auditSummaryActivityValid,sources:{...auditSummaryActivityValid.sources,vacancy:{last_24h:3,last_7d:2,last_30d:3}}};await auditSummaryActivityHandlers.adminActivityRefresh();assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,0);
+let auditSummaryReleaseActivity;auditSummaryActivityCtx.api=()=>new Promise(resolve=>auditSummaryReleaseActivity=resolve);const auditSummaryPendingActivity=auditSummaryActivityHandlers.adminActivityRefresh();auditSummaryActivityCtx.sessionGeneration++;auditSummaryReleaseActivity(auditSummaryActivityValid);await auditSummaryPendingActivity;assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,0);
+auditSummaryActivityAllowed=false;await assert.rejects(auditSummaryActivityHandlers.adminActivityRefresh(),/Administrator required/);
 console.log('PASS retained audit activity windows, totals, role and session guards');
 
 const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
