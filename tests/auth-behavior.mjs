@@ -811,13 +811,13 @@ await Promise.resolve();
 assert.match(employerHistoryPanel.children[1].children[0].children[0].textContent,/Submitted → Reviewing/);
 console.log('PASS open history refresh after confirmed withdrawal and employer stage update');
 
-const trackerStart=source.indexOf(" handle('cloudHistory',async()=>{");
+const trackerStart=source.indexOf(" async function openApplicationHistory(");
 const trackerEnd=source.indexOf(" handle('cloudUpload',async()=>{",trackerStart);
 assert.ok(trackerStart>=0&&trackerEnd>trackerStart);
 function trackerNode(tag){const n=stageNode(tag);n.contains=function(node){return this===node||this.children.some(child=>child===node||child.contains?.(node));};return n;}
 const trackerOutput=trackerNode('div');
 let trackerHandler,trackerResponse,trackerQuery,trackerRendered=[];
-const trackerCtx={handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:trackerNode},applicationStageLabel:value=>value,hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return trackerNode('article');}};
+const trackerCtx={canApplyAsCandidate:()=>true,handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:trackerNode},applicationStageLabel:value=>value,hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return trackerNode('article');}};
 runInNewContext(source.slice(trackerStart,trackerEnd),trackerCtx);
 const trackerId=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const trackerRow={id:trackerId(101),applicant_id:'candidate',status:'submitted',applied_at:'2026-12-01T00:00:00.123456+00:00'};
@@ -911,6 +911,13 @@ console.log('PASS application title and company searches, multilingual input, wi
 
 
 
+trackerResponse=[trackerRow];await trackerCtx.openApplicationHistory('submitted','mine');
+assert.match(trackerQuery,/&applicant_id=eq.candidate/);assert.match(trackerQuery,/&status=eq.submitted/);
+trackerResponse=[{...trackerRow,applicant_id:'other'}];await trackerCtx.openApplicationHistory('submitted','mine');
+assert.match(trackerRoot().children[0].textContent,/Application history unavailable/);
+const priorOwnerQuery=trackerQuery;trackerCtx.canApplyAsCandidate=()=>false;
+await trackerCtx.openApplicationHistory('hired','mine');assert.equal(trackerQuery,priorOwnerQuery);
+trackerCtx.canApplyAsCandidate=()=>true;
 let rejectTracker;
 trackerCtx.api=()=>new Promise((resolve,reject)=>{rejectTracker=reject;});
 const pendingTracker=trackerHandler();trackerCtx.sessionGeneration++;trackerOutput.replaceChildren(trackerNode('div'));
@@ -1055,10 +1062,16 @@ const candidateDashboardOutput=stageNode('div');
 let candidateDashboardHandler,candidateDashboardAllowed=true,candidateDashboardCalls=0;
 const candidateDashboardData={applications:3,draft:1,submitted:1,reviewing:0,shortlisted:0,interview:1,hired:0,rejected:0,withdrawn:0};
 let candidateDashboardResponse={...candidateDashboardData};
-const candidateDashboardContext={account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,canApplyAsCandidate:()=>candidateDashboardAllowed,el:()=>candidateDashboardOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},handle:(id,fn)=>{assert.equal(id,'candidateDashboardRefresh');candidateDashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_candidate_dashboard');assert.equal(method,'POST');candidateDashboardCalls++;return candidateDashboardResponse;}};
+const candidateDashboardLinks=[];
+const candidateDashboardContext={openApplicationHistory:(...args)=>candidateDashboardLinks.push(args),account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,canApplyAsCandidate:()=>candidateDashboardAllowed,el:()=>candidateDashboardOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},handle:(id,fn)=>{assert.equal(id,'candidateDashboardRefresh');candidateDashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_candidate_dashboard');assert.equal(method,'POST');candidateDashboardCalls++;return candidateDashboardResponse;}};
 runInNewContext(source.slice(candidateDashboardStart,candidateDashboardEnd),candidateDashboardContext);
 await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,9);
 assert.equal(candidateDashboardOutput.children[0].children[0].textContent,'3');
+candidateDashboardOutput.children[0].children[2].onclick();
+candidateDashboardOutput.children[2].children[2].onclick();
+assert.deepEqual(candidateDashboardLinks,[['','mine'],['submitted','mine']]);
+candidateDashboardOutput.children[2].isConnected=false;
+candidateDashboardOutput.children[2].children[2].onclick();assert.equal(candidateDashboardLinks.length,2);
 candidateDashboardAllowed=false;await candidateDashboardHandler();assert.equal(candidateDashboardCalls,1);
 candidateDashboardAllowed=true;
 for(const bad of [null,{...candidateDashboardData,draft:-1},{...candidateDashboardData,applications:4},{...candidateDashboardData,interview:'1'}]){
