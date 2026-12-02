@@ -1271,7 +1271,7 @@ const sharedFixture=i=>({id:sharedId(i),title:'Test vacancy '+i,status:'approved
 const sharedPages=[Array.from({length:250},(_,i)=>sharedFixture(i+1)),[sharedFixture(251)]];
 const sharedRequests=[],sharedElements={homeSharedRefresh:{disabled:false},homeSharedStatus:stageNode('p'),homeSharedVacancyCards:stageNode('div'),cloudPending:stageNode('div')};
 let sharedRenders=0;
-for(const id of ['serverVacancyForm','serverVacancyTitle','serverVacancyLocation','serverVacancySkills','serverVacancyAdvanced','serverVacancyStatus','serverVacancyCards','serverVacancyPrev','serverVacancyNext','serverVacancyRetry','serverVacancySort'])sharedElements[id]=stageNode('div');
+for(const id of ['serverVacancyForm','serverVacancyTitle','serverVacancyLocation','serverVacancySkills','serverVacancyAdvanced','serverVacancyStatus','serverVacancyCards','serverVacancyPrev','serverVacancyNext','serverVacancyRetry','serverVacancySort','serverVacancySkillMode'])sharedElements[id]=stageNode('div');
 const sharedSearchEvents={};
 const sharedLoadCtx={window:{addEventListener:(name,fn)=>{sharedSearchEvents[name]=fn;}},URLSearchParams,serverSearchRows:[],renderHomeShared:null,resetSharedVacancies:null,sharedJobs:[],sessionGeneration:1,account:null,el:id=>sharedElements[id],configure:()=>{},loadCatalog:()=>{},scan:()=>{},renderSharedVacancyCards:()=>{sharedRenders++;},tr:x=>x,api:async path=>{sharedRequests.push(path);return sharedPages.shift();}};
 runInNewContext(source.slice(sharedLoadStart,sharedLoadEnd),sharedLoadCtx);
@@ -1484,3 +1484,27 @@ assert.throws(()=>sharedLoadCtx.vacancyPublicationKey('2026-12-02),invalid'),/In
 sharedLoadCtx.api=async()=>[{...sharedFixture(1),published_at:null},{...sharedFixture(2),published_at:pub}];
 await sharedLoadCtx.searchServerVacancies({sort:'newest'});assert.equal(sharedLoadCtx.serverSearchRows.length,0);
 console.log('PASS newest-first keyset, salary conjunction, tied timestamps, microsecond ordering and missing publication dates');
+
+const skillModeParams=new URLSearchParams();
+sharedLoadCtx.addServerVacancyRangeFilters(skillModeParams,{salary:'$300 - $500',postedFrom:'2026-12-01'});
+sharedLoadCtx.addServerVacancySkills(skillModeParams,'AutoCAD, Excel, AUTOCAD','any');
+assert.ok(skillModeParams.get('and').includes('salary_max.gte.300'));
+assert.ok(skillModeParams.get('and').includes('or(skills.ilike."*autocad*",skills.ilike."*excel*")'));
+assert.equal(skillModeParams.get('published_at'),'gte.2026-11-30T17:00:00.000Z');
+sharedLoadCtx.addVacancyCursor(skillModeParams,{id:sharedId(50),published_at:pub},true);
+assert.ok(skillModeParams.get('and').includes('published_at.eq."'+pub+'"'));
+assert.ok(skillModeParams.get('and').includes('skills.ilike."*excel*"'));
+const allSkillParams=new URLSearchParams();sharedLoadCtx.addServerVacancySkills(allSkillParams,'AutoCAD, Excel','all');
+assert.deepEqual(allSkillParams.getAll('skills'),['ilike.*autocad*','ilike.*excel*']);
+const emptySkillParams=new URLSearchParams();sharedLoadCtx.addServerVacancySkills(emptySkillParams,'','any');assert.equal(emptySkillParams.toString(),'');
+assert.throws(()=>sharedLoadCtx.addServerVacancySkills(new URLSearchParams(),'Excel','invalid'),/Invalid skill matching mode/);
+assert.throws(()=>sharedLoadCtx.addServerVacancySkills(new URLSearchParams(),'Excel*','any'),/Invalid skills filter/);
+sharedSearchEvents['pkaa-invalidate-vacancy-search']();assert.equal(sharedElements.serverVacancySkillMode.value,'all');
+let anySkillQuery;
+sharedLoadCtx.api=async path=>{anySkillQuery=new URLSearchParams(path.split('?')[1]);return [];};
+await sharedLoadCtx.searchServerVacancies({title:'Engineer',skills:'AutoCAD, Excel',skillMode:'any',sort:'newest'});
+assert.equal(anySkillQuery.get('status'),'eq.approved');
+assert.match(anySkillQuery.get('or'),/expires_at/);
+assert.equal(anySkillQuery.get('title'),'ilike.*Engineer*');
+assert.equal(anySkillQuery.get('and'),'(or(skills.ilike."*autocad*",skills.ilike."*excel*"))');
+console.log('PASS flexible skills matching, conjunction isolation and cursor compatibility');
