@@ -4283,6 +4283,18 @@ commit;
    await api('/storage/v1/object/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf','POST',file,undefined,true);
    if(!same())throw Error('Account changed.');
  }
+ const candidateCvMessages={
+   'Sign in first.':['សូមចូលគណនីជាមុន។','请先登录。'],
+   'Select a PDF up to 10 MiB.':['ជ្រើសឯកសារ PDF ទំហំមិនលើស 10 MiB។','请选择不超过 10 MiB 的 PDF。'],
+   'Invalid PDF signature.':['ទម្រង់ឯកសារ PDF មិនត្រឹមត្រូវ។','PDF 文件签名无效。'],
+   'Invalid stored PDF.':['ឯកសារ PDF ដែលបានរក្សាទុកមិនត្រឹមត្រូវ។','已保存的 PDF 无效。'],
+   'Account changed.':['គណនីត្រូវបានផ្លាស់ប្តូរ។','账户已更改。'],
+   'Another CV operation is in progress.':['ប្រតិបត្តិការប្រវត្តិរូបមួយកំពុងដំណើរការ។','另一项简历操作正在进行。']
+ };
+ function candidateCvError(error){
+   const message=error?.message, known=Object.hasOwn(candidateCvMessages,message)?candidateCvMessages[message]:null;
+   return known?tr(message,known[0],known[1]):tr('CV operation failed. Sign in again or retry.','ប្រតិបត្តិការប្រវត្តិរូបបរាជ័យ។ សូមចូលគណនីម្តងទៀត ឬសាកល្បងឡើងវិញ។','简历操作失败，请重新登录或重试。');
+ }
  let candidateCvBusy=false;
  async function candidateCvAction(action){
    if(candidateCvBusy)return;
@@ -4306,12 +4318,12 @@ commit;
        const blob=await readPrivateCandidateCv();
        if(same())downloadFile(blob,'PkaaJobs-CV.pdf');
      }
-   }catch(error){if(same())statusNode.textContent=error.message||'CV operation failed.';}
+   }catch(error){if(same())statusNode.textContent=candidateCvError(error);}
    finally{candidateCvBusy=false;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=false;}
  }
- el('candidateCvUpload').onclick=()=>candidateCvAction('upload').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
- el('candidateCvDownload').onclick=()=>candidateCvAction('download').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
- el('candidateCvDelete').onclick=()=>candidateCvAction('delete').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
+ el('candidateCvUpload').onclick=()=>candidateCvAction('upload').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
+ el('candidateCvDownload').onclick=()=>candidateCvAction('download').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
+ el('candidateCvDelete').onclick=()=>candidateCvAction('delete').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
  el('applySavedCv').onclick=async()=>{
    const button=el('applySavedCv'),notice=el('applySavedCvStatus'),input=el('candidateCV');
    if(button.disabled||!canApplyAsCandidate())return;
@@ -4545,21 +4557,21 @@ commit;
    if(!rows.length)el('cloudRecords').textContent='No applications yet.';
  });
  handle('cloudUpload',async()=>{
-   if(candidateCvBusy)throw Error('Another CV operation is in progress.');
+   if(candidateCvBusy){status(candidateCvError(Error('Another CV operation is in progress.')));return;}
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
-   if(!same())throw Error('Sign in first.');
+   if(!same()){status(candidateCvError(Error('Sign in first.')));return;}
    candidateCvBusy=true;
-   try{await savePrivateCandidateCv(el('cloudPdf').files?.[0]);if(same()){el('cloudPdf').value='';status('Private PDF saved.');}}
-   catch(error){if(same())throw error;}
+   try{await savePrivateCandidateCv(el('cloudPdf').files?.[0]);if(same()){el('cloudPdf').value='';status(tr('Private PDF saved.','បានរក្សាទុក PDF ឯកជន។','私人 PDF 已保存。'));}}
+   catch(error){if(same())status(candidateCvError(error));}
    finally{candidateCvBusy=false;}
  });
  handle('cloudGetPdf',async()=>{
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
-   if(!same())throw Error('Sign in first.');
-   try{const blob=await readPrivateCandidateCv();if(same()){downloadFile(blob,'PkaaJobs-CV.pdf');status('Private PDF downloaded.');}}
-   catch(error){if(same())throw error;}
+   if(!same()){status(candidateCvError(Error('Sign in first.')));return;}
+   try{const blob=await readPrivateCandidateCv();if(same()){downloadFile(blob,'PkaaJobs-CV.pdf');status(tr('Private PDF downloaded.','បានទាញយក PDF ឯកជន។','私人 PDF 已下载。'));}}
+   catch(error){if(same())status(candidateCvError(error));}
  });
  el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Supabase-Setup.sql');
  el('cloudUrl').value='https://oqpnpmlhmkrdrncczjgp.supabase.co';el('cloudKey').value='sb_publishable_2Sn2WF5avI9QO7lKWSapzQ_CRDaxjYn';el('cloudUrl').readOnly=true;el('cloudKey').readOnly=true;
