@@ -1326,3 +1326,27 @@ let finishBookmarkSync;cloudBookmarkCtx.api=()=>new Promise(resolve=>finishBookm
 const pendingBookmarkSync=cloudBookmarkCtx.syncPublishedBookmarks();cloudBookmarkCtx.sessionGeneration++;cloudBookmarkCtx.account={user:{id:'other'}};cloudBookmarkCtx.currentUser={id:'other'};cloudBookmarkCtx.savedJobIds=[];
 finishBookmarkSync([{user_id:'owner',job_id:cloudBookmarkId}]);assert.equal(await pendingBookmarkSync,false);assert.equal(cloudBookmarkCtx.savedJobIds.length,0);
 console.log('PASS cloud bookmark synchronization, confirmed mutations, malformed ownership and account-change protection');
+
+cloudBookmarkCtx.sessionGeneration++;cloudBookmarkCtx.account={user:{id:'owner'}};cloudBookmarkCtx.currentUser={id:'owner'};cloudBookmarkCtx.savedJobIds=[3];
+const legacyA='cloud:'+sharedId(101),legacyB='cloud:'+sharedId(102),legacyC='cloud:'+sharedId(103);
+let legacyStore=[3,legacyA,legacyA,legacyB,legacyC,'cloud:bad'],legacyCloud=new Set([sharedId(101)]),legacyMutations=[];
+cloudBookmarkCtx.readLocal=(key)=>{assert.equal(key,'pkaajobs_saved_jobs:owner');return legacyStore;};
+cloudBookmarkCtx.localStorage={setItem:(key,value)=>{assert.equal(key,'pkaajobs_saved_jobs:owner');legacyStore=JSON.parse(value);}};
+cloudBookmarkCtx.api=async(path,method,body)=>{
+ if(path.startsWith('/rest/v1/saved_jobs?'))return [...legacyCloud].sort().map(job_id=>({user_id:'owner',job_id}));
+ assert.equal(path,'/rest/v1/rpc/set_my_saved_job');assert.equal(body.p_saved,true);legacyMutations.push(body.p_job_id);
+ if(body.p_job_id===sharedId(103))throw Error('Unavailable');
+ legacyCloud.add(body.p_job_id);return true;
+};
+assert.equal(await cloudBookmarkCtx.syncPublishedBookmarks(),true);assert.equal(legacyMutations.length,0);
+assert.equal(await cloudBookmarkCtx.importLegacyPublishedBookmarks(),true);
+assert.deepEqual(legacyMutations,[sharedId(102),sharedId(103)]);
+assert.deepEqual(legacyStore,[3,legacyC,'cloud:bad']);assert.match(cloudBookmarkNotices.textContent,/Confirmed imports: 2.*Unconfirmed: 1/);
+legacyStore=[3,...Array.from({length:51},(_,i)=>'cloud:'+sharedId(200+i))];legacyMutations=[];
+assert.equal(await cloudBookmarkCtx.importLegacyPublishedBookmarks(),true);assert.equal(legacyMutations.length,50);assert.deepEqual(legacyStore,[3,'cloud:'+sharedId(250)]);
+let finishLegacySave,enteredLegacySave;const legacyEntered=new Promise(resolve=>enteredLegacySave=resolve);
+cloudBookmarkCtx.api=async(path)=>{if(path.startsWith('/rest/v1/saved_jobs?'))return [];enteredLegacySave();return new Promise(resolve=>finishLegacySave=resolve);};
+const pendingLegacy=cloudBookmarkCtx.importLegacyPublishedBookmarks();await legacyEntered;
+cloudBookmarkCtx.sessionGeneration++;cloudBookmarkCtx.account={user:{id:'other'}};cloudBookmarkCtx.currentUser={id:'other'};cloudBookmarkCtx.savedJobIds=[];
+finishLegacySave(true);assert.equal(await pendingLegacy,false);assert.deepEqual(legacyStore,[3,'cloud:'+sharedId(250)]);assert.equal(cloudBookmarkCtx.savedJobIds.length,0);
+console.log('PASS explicit legacy import, deduplication, partial failure, bounded batch and account isolation');
