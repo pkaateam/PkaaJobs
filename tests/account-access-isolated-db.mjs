@@ -1074,6 +1074,43 @@ begin
 end $incident_rollback$;
 drop trigger synthetic_incident_audit_failure on public.security_incident_events;
 select 'PASS proposed security incident lifecycle, idempotency, conflict detection and audit rollback (synthetic fixture)' as result;
+
+-- Remaining three private definer predicates. All eleven proposed function
+-- bodies are now exercised in this fixture; original fingerprint guards and
+-- the real combined gate still require compatible-schema integration.
+alter table public.applications add column job_id uuid;
+insert into public.applications(id,applicant_id,job_id) values
+ ('99000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','95000000-0000-4000-8000-000000000001');
+-- HELPER_BODIES_INSERT
+revoke all on function private.has_own_application_for_job(uuid),private.owns_company(uuid),private.is_admin() from public;
+grant execute on function private.has_own_application_for_job(uuid),private.owns_company(uuid),private.is_admin() to authenticated;
+set local role authenticated;
+do $private_helper_matrix$
+declare
+ job constant uuid:='95000000-0000-4000-8000-000000000001';
+ company constant uuid:='91000000-0000-4000-8000-000000000001';
+ viewer text; actor_id uuid;
+begin
+ foreach viewer in array array['admin','candidate','moderator','employer','none'] loop
+  actor_id:=case viewer when 'none' then null else ('10000000-0000-4000-8000-00000000000'||case viewer when 'admin' then '1' when 'candidate' then '2' when 'moderator' then '3' else '4' end)::uuid end;
+  perform set_config('fixture.actor',coalesce(actor_id::text,''),true);
+  perform set_config('fixture.gate','open',true);
+  if private.is_admin() is distinct from (viewer='admin') then raise exception 'Admin predicate mismatch: %',viewer;end if;
+  if private.has_own_application_for_job(job) is distinct from (viewer='candidate') then raise exception 'Application predicate mismatch: %',viewer;end if;
+  if private.owns_company(company) is distinct from (viewer='employer') then raise exception 'Company predicate mismatch: %',viewer;end if;
+  perform set_config('fixture.gate','closed',true);
+  if private.is_admin() is distinct from false or private.has_own_application_for_job(job) is distinct from false or private.owns_company(company) is distinct from false then raise exception 'Closed gate predicate bypass: %',viewer;end if;
+ end loop;
+ perform set_config('fixture.gate','open',true);
+end $private_helper_matrix$;
+reset role;
+set local role anon;
+do $helper_guest$
+begin
+ if has_function_privilege(current_user,'private.has_own_application_for_job(uuid)','EXECUTE') or has_function_privilege(current_user,'private.owns_company(uuid)','EXECUTE') or has_function_privilege(current_user,'private.is_admin()','EXECUTE') then raise exception 'Anonymous private helper grant';end if;
+end $helper_guest$;
+reset role;
+select 'PASS three proposed private predicates across five identities and open/closed stub gate (30 outcomes)' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
@@ -1109,4 +1146,11 @@ const incidentBodies=['create_security_incident_once','manage_security_incident'
  assert.ok(start>=0&&end>start,name+' body available');
  return gate.slice(start,end+'end $function$;'.length);
 }).join('\n');
-process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies).replace('-- ROLE_BODY_INSERT',()=>roleBody).replace('-- INCIDENT_BODIES_INSERT',()=>incidentBodies)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
+const helperBodies=['has_own_application_for_job','owns_company','is_admin'].map(name=>{
+ const start=gate.indexOf('CREATE OR REPLACE FUNCTION private.'+name+'(');
+ const first=gate.indexOf('$function$',start);
+ const end=gate.indexOf('$function$;',first+'$function$'.length);
+ assert.ok(start>=0&&first>start&&end>first,name+' body available');
+ return gate.slice(start,end+'$function$;'.length);
+}).join('\n');
+process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies).replace('-- ROLE_BODY_INSERT',()=>roleBody).replace('-- INCIDENT_BODIES_INSERT',()=>incidentBodies).replace('-- HELPER_BODIES_INSERT',()=>helperBodies)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
