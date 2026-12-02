@@ -67,3 +67,15 @@ assert.equal(salaryMatch({currency:'USD',salary_min:null,salary_max:450},'$300 -
 assert.equal(salaryMatch({currency:'USD',salary_min:450,salary_max:350},'$300 - $500'),false);
 assert.equal(salaryMatch({},''),true);
 console.log('PASS published salary range behavior');
+
+const dateStart=source.indexOf('function sharedPublishedDate('),dateEnd=source.indexOf('function sharedSalaryMatches(',dateStart);
+assert.ok(dateStart>=0&&dateEnd>dateStart);
+const publication=new Script(source.slice(dateStart,dateEnd)+';sharedPublicationMatches').runInNewContext();
+assert.equal(publication({published_at:'2026-12-01T17:00:00Z'},'2026-12-02','2026-12-02'),true);
+assert.equal(publication({published_at:'2026-12-01T16:59:59Z'},'2026-12-02','2026-12-02'),false);
+assert.equal(publication({published_at:null},'2026-12-01',''),false);
+assert.equal(publication({published_at:'invalid'},'','2026-12-02'),false);
+assert.equal(publication({published_at:null},'',''),true);
+assert.equal(publication({published_at:'2026-12-02T00:00:00Z'},'2026-12-03','2026-12-01'),false);
+assert.ok(source.includes('sharedPublicationMatches(row,from,to)'));
+console.log('PASS publication date boundaries and unknown timestamps');
