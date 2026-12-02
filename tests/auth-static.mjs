@@ -43,7 +43,7 @@ for (const id of ['homeSharedHeading','homeSharedRefresh','homeSharedStatus','ho
 assert.ok(source.includes("renderSharedVacancyCards(el('homeSharedVacancyCards'))"),'Homepage uses shared renderer');
 assert.ok(source.includes("el('homeSharedRefresh').onclick=refreshHomeShared"),'Homepage refresh handler');
 assert.ok(source.includes("if(!row.verified||!company?.owner_id||company.id!==row.company_id"),'Company logo trust gate');
-assert.ok(source.includes("resetSharedVacancies=()=>{sharedRefreshRevision++;sharedJobs=[];loadCatalog();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));};"),'Both catalog views clear and in-flight requests invalidate on account reset');
+assert.ok(source.includes("resetSharedVacancies=()=>{sharedRefreshRevision++;sharedJobs=[];resetServerVacancySearch();loadCatalog();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));};"),'Both catalog views clear and in-flight requests invalidate on account reset');
 console.log('PASS homepage published vacancy static integration');
 
 assert.ok(source.includes('await restoreSession();await refreshHomeShared();'),'Automatic catalog load follows session restoration');
