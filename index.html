@@ -4614,10 +4614,34 @@ commit;
    const rows=await api('/rest/v1/pk_sources?select=source,decision,pk_jobs(title,company)&order=source');
    el('cloudRecords').textContent=rows.map(r=>[r.pk_jobs?.title,r.pk_jobs?.company,r.source,r.decision].join(' · ')).join('\n')||'No sources recorded.';
  });
- function payload(j){const cv=el('smartResume').value.trim(),message=el('smartDraft').value.trim();if(!cv||!message)throw Error('Enter CV text and prepare a message first.');return {job_id:j.cloudId,owner_id:account.user.id,cv,message};}
- handle('cloudSave',async()=>{const j=selectedCloudJob();await api('/rest/v1/pk_drafts?on_conflict=owner_id,job_id','POST',payload(j),'resolution=merge-duplicates');status('Private draft saved.');});
- handle('cloudLoad',async()=>{const j=selectedCloudJob(),rows=await api('/rest/v1/pk_drafts?job_id=eq.'+j.cloudId+'&select=cv,message');
-   if(!rows.length)throw Error('No saved draft for this vacancy.');el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;status('Private draft restored.');});
+ function draftContext(){
+   const j=selectedCloudJob(),owner=account?.user?.id,generation=sessionGeneration;
+   if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error('Verified candidate account required.');
+   const cv=el('smartResume').value,message=el('smartDraft').value;
+   const same=()=>{
+     if(generation!==sessionGeneration||account?.user?.id!==owner||currentUser?.id!==owner||!canApplyAsCandidate())return false;
+     try{return selectedCloudJob().cloudId===j.cloudId&&el('smartResume').value===cv&&el('smartDraft').value===message;}catch{return false;}
+   };
+   return {j,owner,cv,message,same};
+ }
+ handle('cloudSave',async()=>{
+   const {j,owner,cv,message,same}=draftContext();
+   if(!cv.trim()||!message.trim())throw Error('Enter CV text and prepare a message first.');
+   try{await api('/rest/v1/pk_drafts?on_conflict=owner_id,job_id','POST',{job_id:j.cloudId,owner_id:owner,cv:cv.trim(),message:message.trim()},'resolution=merge-duplicates');}
+   catch(error){if(same())throw error;return;}
+   if(same())status('Private draft saved.');
+ });
+ handle('cloudLoad',async()=>{
+   const {j,owner,same}=draftContext();
+   let rows;
+   try{rows=await api('/rest/v1/pk_drafts?job_id=eq.'+encodeURIComponent(j.cloudId)+'&owner_id=eq.'+encodeURIComponent(owner)+'&select=cv,message&limit=2');}
+   catch(error){if(same())throw error;return;}
+   if(!same())return;
+   if(!Array.isArray(rows)||rows.length>1)throw Error('Invalid draft response.');
+   if(!rows.length)throw Error('No saved draft for this vacancy.');
+   if(typeof rows[0]?.cv!=='string'||typeof rows[0]?.message!=='string')throw Error('Invalid draft response.');
+   el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;status('Private draft restored.');
+ });
  handle('cloudSubmit',async()=>{
    const j=selectedCloudJob(),owner=account?.user?.id,generation=sessionGeneration;
    if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error(tr('Verified candidate account required.','ត្រូវការគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់។','需要已验证的求职者账户。'));
