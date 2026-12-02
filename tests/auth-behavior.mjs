@@ -347,3 +347,17 @@ await concurrentButtons.cloudLogin.onclick();
 await concurrentButtons.cloudLogout.onclick();
 assert.equal(logoutCount,2);
 console.log('PASS conflicting authentication operation lock and release');
+
+const profileSaveStart=source.indexOf('async function saveUserProfile(e) {');
+const profileSaveEnd=source.indexOf('// Enhanced Open Apply',profileSaveStart);
+assert.ok(profileSaveStart>=0&&profileSaveEnd>profileSaveStart);
+const profileFields={profName:{value:'Candidate'},profPhone:{value:''},profLocation:{value:''},profBio:{value:''}};
+const profileButton={disabled:false};let finishProfileSave,profileFeedback=0,profileClosed=0;
+const profileSaveContext={currentUser:{id:'a'},persistAccountProfile:()=>new Promise(resolve=>{finishProfileSave=resolve}),$:id=>profileFields[id],toast:()=>{profileFeedback++},tr:x=>x,closeModal:()=>{profileClosed++},updateAuthUI:()=>{}};
+runInNewContext(source.slice(profileSaveStart,profileSaveEnd),profileSaveContext);
+const profileEvent={preventDefault:()=>{},currentTarget:{querySelector:()=>profileButton}};
+const pendingProfileSave=profileSaveContext.saveUserProfile(profileEvent);
+profileSaveContext.currentUser={id:'b'};
+finishProfileSave();await pendingProfileSave;
+assert.equal(profileFeedback,0);assert.equal(profileClosed,0);assert.equal(profileButton.disabled,false);
+console.log('PASS profile save suppresses stale account feedback');
