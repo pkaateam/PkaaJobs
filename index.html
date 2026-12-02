@@ -1088,8 +1088,8 @@ footer>.container{position:relative;z-index:1}
       </div>
       
       <div class="posted-range" role="group" aria-label="Vacancy posting dates">
-        <div><label for="postedFrom" data-km="កាលបរិច្ឆេទផ្សាយចាប់ពី">Posted from</label><input id="postedFrom" type="date" value="2026-01-01" max="2026-11-25" aria-controls="jobList"></div>
-        <div><label for="postedTo" data-km="កាលបរិច្ឆេទផ្សាយរហូតដល់">Posted through</label><input id="postedTo" type="date" value="2026-11-25" min="2026-01-01" aria-controls="jobList"></div>
+        <div><label for="postedFrom" data-km="កាលបរិច្ឆេទផ្សាយចាប់ពី">Posted from</label><input id="postedFrom" type="date" aria-controls="jobList homeSharedVacancyCards"></div>
+        <div><label for="postedTo" data-km="កាលបរិច្ឆេទផ្សាយរហូតដល់">Posted through</label><input id="postedTo" type="date" aria-controls="jobList homeSharedVacancyCards"></div>
       </div>
       <div class="workspace-steps" aria-label="Job search steps">
         <button type="button" class="btn btn-outline" onclick="openWorkspace(0)">Workspace</button>
@@ -4393,6 +4393,20 @@ commit;
    const prefix=project+'/storage/v1/object/public/company-logos/'+encodeURIComponent(company.owner_id)+'/'+encodeURIComponent(company.id)+'/';
    return company.logo_url.startsWith(prefix)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$/i.test(company.logo_url.slice(prefix.length))?company.logo_url:'';
  }
+ function sharedPublishedDate(row){
+   if(typeof row.published_at!=='string'||!row.published_at.trim())return '';
+   const date=new Date(row.published_at);
+   if(!Number.isFinite(+date))return '';
+   const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Phnom_Penh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+   const part=type=>parts.find(p=>p.type===type)?.value;
+   return [part('year'),part('month'),part('day')].join('-');
+ }
+ function sharedPublicationMatches(row,from,to){
+   if(!from&&!to)return true;
+   if(from&&to&&from>to)return false;
+   const date=sharedPublishedDate(row);
+   return Boolean(date&&(!from||date>=from)&&(!to||date<=to));
+ }
  function sharedSalaryMatches(row,selected){
    if(!selected)return true;
    if(row.currency!=='USD'||row.salary_min==null||row.salary_max==null)return false;
@@ -4406,7 +4420,7 @@ commit;
    const home=out===el('homeSharedVacancyCards');
    const from=el('postedFrom').value,to=el('postedTo').value;
    const eligible=sharedJobs.filter(row=>row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now()));
-   const rows=home?(showingOnlySaved||from||to?[]:matchingJobs(eligible.map(row=>({...row,type:row.employment_type,category:'',salary:'',experience:''})),{...appliedSearch,salary:''}).filter(row=>!appliedSearch.discipline&&!appliedSearch.group&&sharedSalaryMatches(row,appliedSearch.salary))):eligible;
+   const rows=home?(showingOnlySaved?[]:matchingJobs(eligible.map(row=>({...row,type:row.employment_type,category:'',salary:'',experience:''})),{...appliedSearch,salary:''}).filter(row=>!appliedSearch.discipline&&!appliedSearch.group&&sharedSalaryMatches(row,appliedSearch.salary)&&sharedPublicationMatches(row,from,to))):eligible;
    const pages=Math.max(1,Math.ceil(rows.length/100));
    if(home)homeSharedPage=Math.min(homeSharedPage,pages);
    const start=home?(homeSharedPage-1)*100:0;
@@ -4418,6 +4432,9 @@ commit;
      if(url){const img=document.createElement('img');img.loading='lazy';img.referrerPolicy='no-referrer';img.alt=row.company;img.onerror=()=>img.remove();img.src=url;tile.append(img);}
      const detail=document.createElement('div'),title=document.createElement('h3'),company=document.createElement('p');
      title.textContent=row.title;company.textContent=[row.company,row.location,row.employment_type].filter(Boolean).join(' · ');detail.append(title,company);
+     const publication=document.createElement('p'),published=sharedPublishedDate(row);
+     publication.textContent=published?tr('Published','បានផ្សាយ','发布日期')+': '+published:tr('Publication date unavailable','មិនមានកាលបរិច្ឆេទផ្សាយ','发布日期未知');
+     detail.append(publication);
      if(row.currency==='USD'&&row.salary_min!=null&&row.salary_max!=null){const salary=document.createElement('p');salary.textContent=tr('Salary','ប្រាក់ខែ','薪资')+': $'+row.salary_min+' – $'+row.salary_max;detail.append(salary);}
      if(row.verified){const badge=document.createElement('span');badge.className='tag';badge.textContent=tr('Verified employer','និយោជកបានផ្ទៀងផ្ទាត់','已认证雇主');detail.append(badge);}
      const select=document.createElement('button');select.type='button';select.className='btn btn-outline';select.textContent=tr('Open application assistant','បើកជំនួយការដាក់ពាក្យ','打开申请助手');
@@ -4437,7 +4454,7 @@ commit;
    const rows=[];let batch;
    const cutoff=encodeURIComponent(new Date().toISOString());
    do{
-     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+cutoff+')&order=id&limit=250&offset='+rows.length);
+     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,published_at,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+cutoff+')&order=id&limit=250&offset='+rows.length);
      if(revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id)return;
      if(!Array.isArray(batch))throw Error('Invalid vacancy response.');
      rows.push(...batch);
