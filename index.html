@@ -4620,7 +4620,7 @@ commit;
  }
  function serverVacancyTerm(value){
    const term=String(value??'').trim().normalize('NFC');
-   if(term.length>80||!(/^[\p{L}\p{M}\p{N} +#.-]*$/u.test(term)))throw Error('Invalid search term');
+   if(term.length>80||!(/^[\p{L}\p{M}\p{N} +#.&'’/-]*$/u.test(term))||(term&&!/[\p{L}\p{N}]/u.test(term)))throw Error('Invalid search term');
    return term;
  }
  function serverVacancySkillTerms(value){
