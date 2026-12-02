@@ -4289,6 +4289,17 @@ commit;
    }catch{if(generation===sessionGeneration){account=null;persistSession();}}
  }
 
+ function discardRejectedSession(generation,userId){
+   if(generation!==sessionGeneration||account?.user?.id!==userId)return false;
+   sessionGeneration++;account=null;persistSession();currentUser=null;
+   clearAccountApplications();lockLocalAdmin();closeUserDropdown();
+   el('cloudAdmin').hidden=el('cloudAccount').hidden=true;
+   el('cloudCredentials').hidden=false;
+   el('cloudPending').replaceChildren();
+   sharedJobs=[];serverSearchRows=[];
+   updateAuthUI();renderJobs();
+   return true;
+ }
  async function ensureSession(){
    if(!account?.user?.id)throw Error('Sign in to Supabase first.');
    const generation=sessionGeneration,userId=account.user.id;
@@ -4301,7 +4312,12 @@ commit;
      operation.promise=(async()=>{
        const res=await fetch(project+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:refreshToken})});
        if(!same())throw Error('Session changed.');
-       if(!res.ok)throw Error('Session refresh failed. Sign out and sign in again.');
+       if(!res.ok){
+         // A definitive credential rejection invalidates the local account;
+         // transient failures do not destroy a recoverable session.
+         if(res.status===400||res.status===401||res.status===403)discardRejectedSession(generation,userId);
+         throw Error('Session refresh failed. Sign out and sign in again.');
+       }
        const refreshed=await res.json();
        if(!same())throw Error('Session changed.');
        const expiry=refreshed?.expires_at??(Date.now()/1000+refreshed?.expires_in);
