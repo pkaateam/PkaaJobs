@@ -4716,6 +4716,7 @@ commit;
      if(!same())return;
      if(!Array.isArray(rows)||rows.length!==1||rows[0]?.id!==id||rows[0].applicant_id!==owner||rows[0].job_id!==j.cloudId||rows[0].company_id!==j.company_id)throw Error(tr('Submission not confirmed. Check application history before retrying. Reference: ','មិនទាន់បញ្ជាក់ការដាក់ពាក្យ។ សូមពិនិត្យប្រវត្តិពាក្យសុំមុនពេលសាកល្បងម្ដងទៀត។ លេខយោង៖ ','尚未确认提交。重试前请检查申请记录。参考编号：')+id);
    }
+   refreshApplicationDashboards();
    status(tr('Application submitted to '+j.company+'. Reference: ','បានដាក់ពាក្យទៅ '+j.company+'។ លេខយោង៖ ','已向 '+j.company+' 提交申请。参考编号：')+id);
  });
  const hiringStages=['submitted','reviewing','shortlisted','interview','hired','rejected'];
@@ -4802,6 +4803,7 @@ commit;
          if(!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].applicant_id!==userId||changed[0].status!=='withdrawn')throw Error('Withdrawal not confirmed.');
          row.status='withdrawn';showStatus();withdraw.hidden=true;
          if(historyPanel.open)void refreshStatusHistory();
+         refreshApplicationDashboards();
          status(tr('Application withdrawn.','បានដកពាក្យសុំការងារ។','申请已撤回。'));
        }catch(error){if(allowed())status(tr('Withdrawal not confirmed. Refresh application history before retrying.','មិនទាន់បញ្ជាក់ការដកពាក្យសុំទេ។ សូមធ្វើបច្ចុប្បន្នភាពប្រវត្តិមុនសាកល្បងម្ដងទៀត។','撤回尚未确认，请刷新申请记录后重试。'));}
        finally{withdraw.disabled=false;}
@@ -4823,7 +4825,7 @@ commit;
        const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:target},'return=representation');
        if(!same()||!card.isConnected)return;
        if(!canPostAsEmployer()||!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].status!==target)throw Error('The application changed or access expired. Refresh the tracker.');
-       row.status=changed[0].status;showStatus();if(historyPanel.open)void refreshStatusHistory();status(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
+       row.status=changed[0].status;showStatus();if(historyPanel.open)void refreshStatusHistory();refreshApplicationDashboards();status(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
      }catch(error){if(same()&&card.isConnected){stage.value=row.status;status(tr('Could not update hiring stage. Refresh and retry.','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។','无法更新招聘阶段，请刷新并重试。'));}}
      finally{save.disabled=stage.disabled=false;}
    };
@@ -5039,10 +5041,12 @@ commit;
    }
    if(!rows.length)out.textContent=tr('No pending requests.','មិនមានសំណើរង់ចាំ។','暂无待审核申请。');
  });
+ let candidateDashboardRevision=0;
  const candidateMetricKeys=['applications','draft','submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'];
  async function refreshCandidateDashboard(){
+   const revision=++candidateDashboardRevision;
    const owner=account?.user?.id,generation=sessionGeneration;
-   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canApplyAsCandidate();
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===candidateDashboardRevision&&canApplyAsCandidate();
    if(!same())return;
    const out=el('candidateDashboardMetrics');
    out.textContent=tr('Loading statistics…','កំពុងផ្ទុកស្ថិតិ…','正在加载统计…');
@@ -5067,10 +5071,12 @@ commit;
    }catch(error){if(same())out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');}
  }
  handle('candidateDashboardRefresh',refreshCandidateDashboard);
+ let employerDashboardRevision=0;
  const employerMetricLabels={companies:['Companies','ក្រុមហ៊ុន','公司'],verified_companies:['Verified companies','ក្រុមហ៊ុនបានផ្ទៀងផ្ទាត់','已认证公司'],active_vacancies:['Active vacancies','ការងារកំពុងបើក','开放职位'],pending_vacancies:['Pending vacancies','ការងាររង់ចាំ','待审核职位'],draft_vacancies:['Draft vacancies','សេចក្ដីព្រាងការងារ','职位草稿'],applications:['Applications received','ពាក្យសុំដែលបានទទួល','收到的申请'],submitted:['Submitted','បានដាក់ពាក្យ','已提交'],reviewing:['Reviewing','កំពុងពិនិត្យ','审核中'],shortlisted:['Shortlisted','ជាប់បញ្ជីសម្រាំង','已入围'],interview:['Interview','សម្ភាសន៍','面试'],hired:['Hired','បានជ្រើសរើស','已录用'],rejected:['Rejected','មិនបានជ្រើសរើស','未录用'],withdrawn:['Withdrawn','បានដកពាក្យ','已撤回']};
  async function refreshEmployerDashboard(){
+   const revision=++employerDashboardRevision;
    const owner=account?.user?.id,generation=sessionGeneration;
-   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===employerDashboardRevision&&canPostAsEmployer();
    if(!same())throw Error('Employer required.');
    const out=el('employerDashboardMetrics');out.replaceChildren();
    try{
@@ -5092,6 +5098,20 @@ commit;
    }catch(error){if(same())out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');}
  }
  handle('employerDashboardRefresh',refreshEmployerDashboard);
+ function refreshApplicationDashboards(){
+   const dashboards=[
+     ['candidateDashboard','candidateDashboardMetrics',canApplyAsCandidate,refreshCandidateDashboard,()=>{candidateDashboardRevision++;}],
+     ['employerDashboard','employerDashboardMetrics',canPostAsEmployer,refreshEmployerDashboard,()=>{employerDashboardRevision++;}]
+   ];
+   for(const [id,metrics,allowed,refresh,invalidate] of dashboards){
+     const panel=el(id);
+     if(!panel||panel.hidden||!allowed())continue;
+     if(panel.open)void refresh().catch(()=>{});
+     else{invalidate();el(metrics)?.replaceChildren();}
+   }
+ }
+ el('candidateDashboard').addEventListener('toggle',()=>{if(el('candidateDashboard').open&&!el('candidateDashboard').hidden&&canApplyAsCandidate())void refreshCandidateDashboard().catch(()=>{});});
+ el('employerDashboard').addEventListener('toggle',()=>{if(el('employerDashboard').open&&!el('employerDashboard').hidden&&canPostAsEmployer())void refreshEmployerDashboard().catch(()=>{});});
  submitCloudVacancy=async function(data,destination='pending'){
    if(!['draft','pending'].includes(destination))throw Error('Invalid vacancy status.');
    const owner=account?.user?.id,generation=sessionGeneration;
