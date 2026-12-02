@@ -63,7 +63,14 @@ const salaryMatch=new Script('('+source.slice(salaryStart,salaryEnd).trim()+')')
 assert.equal(salaryMatch({currency:'USD',salary_min:350,salary_max:450},'$300 - $500'),true);
 assert.equal(salaryMatch({currency:'USD',salary_min:350,salary_max:450},'Under $300'),false);
 assert.equal(salaryMatch({currency:'KHR',salary_min:350,salary_max:450},'$300 - $500'),false);
-assert.equal(salaryMatch({currency:'USD',salary_min:null,salary_max:450},'$300 - $500'),false);
+assert.equal(salaryMatch({currency:'USD',salary_min:null,salary_max:450},'$300 - $500'),true);
+assert.equal(salaryMatch({currency:'USD',salary_min:null,salary_max:300},'Under $300'),true);
+assert.equal(salaryMatch({currency:'USD',salary_min:null,salary_max:300},'$300 - $500'),false);
+assert.equal(salaryMatch({currency:'USD',salary_min:2000,salary_max:null},'$2,000+'),true);
+assert.equal(salaryMatch({currency:'USD',salary_min:2000,salary_max:null},'$1,000 - $2,000'),false);
+assert.equal(salaryMatch({currency:'USD',salary_min:null,salary_max:null},'$2,000+'),false);
+assert.equal(salaryMatch({currency:'USD',salary_min:-1,salary_max:null},'$2,000+'),false);
+assert.equal(salaryMatch({currency:'USD',salary_min:100,salary_max:'invalid'},'Under $300'),false);
 assert.equal(salaryMatch({currency:'USD',salary_min:450,salary_max:350},'$300 - $500'),false);
 assert.equal(salaryMatch({},''),true);
 console.log('PASS published salary range behavior');
