@@ -1291,3 +1291,20 @@ for(const available of [10000,10001]){
 }
 console.log('PASS published vacancy keyset pagination, response validation, failure cleanup and stale request rejection');
 console.log('PASS exact catalog limit and disclosed truncation without discarding vacancies');
+
+sharedLoadCtx.account={user:{id:'owner'}};sharedLoadCtx.currentUser={id:'owner'};
+sharedLoadCtx.savedJobIds=['cloud:'+sharedId(1),'cloud:'+sharedId(10001),'cloud:'+sharedId(10002),'cloud:invalid'];
+const lookupRequests=[];
+sharedLoadCtx.api=async path=>{lookupRequests.push(path);return path.includes('&id=in.')?[sharedFixture(10001)]:[sharedFixture(1)];};
+await sharedLoadCtx.refreshShared();assert.equal(sharedLoadCtx.sharedJobs.length,2);
+assert.equal(sharedLoadCtx.sharedJobs[1].id,sharedId(10001));assert.equal(lookupRequests.length,2);
+assert.ok(lookupRequests[1].includes('&id=in.('+sharedId(10001)+','+sharedId(10002)+')'));
+assert.ok(!lookupRequests[1].includes('invalid'));
+sharedLoadCtx.api=async path=>path.includes('&id=in.')?[sharedFixture(50000)]:[sharedFixture(1)];
+await sharedLoadCtx.refreshShared();assert.equal(sharedLoadCtx.sharedJobs.length,1);assert.match(sharedElements.homeSharedStatus.textContent,/Some saved vacancies could not be checked/);
+let finishSavedLookup,enteredSavedLookup;const lookupEntered=new Promise(resolve=>enteredSavedLookup=resolve);
+sharedLoadCtx.api=async path=>{if(!path.includes('&id=in.'))return [sharedFixture(1)];enteredSavedLookup();return new Promise(resolve=>finishSavedLookup=resolve);};
+const pendingSavedLookup=sharedLoadCtx.refreshShared();await lookupEntered;
+sharedLoadCtx.sessionGeneration++;sharedLoadCtx.account={user:{id:'other'}};sharedLoadCtx.currentUser={id:'other'};sharedLoadCtx.savedJobIds=[];sharedLoadCtx.resetSharedVacancies();
+finishSavedLookup([sharedFixture(10001)]);await pendingSavedLookup;assert.equal(sharedLoadCtx.sharedJobs.length,0);
+console.log('PASS missing saved vacancy lookup, allowlist validation and account-switch isolation');
