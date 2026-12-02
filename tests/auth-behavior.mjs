@@ -1571,3 +1571,20 @@ assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{l
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'',mode:'Remote'}).items.length,1);
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows).items.length,5);
 console.log('PASS optional career preferences, multilingual location, strict employment filters and missing work mode');
+
+const prefStoreStart=source.indexOf(' function preferenceStorageKey('),prefStoreEnd=source.indexOf(" el('smartRecommend').onclick=",prefStoreStart);
+assert.ok(prefStoreStart>=0&&prefStoreEnd>prefStoreStart);
+const prefMemory=new Map(),prefFields={smartRecommendStatus:{textContent:''},smartPreferLocation:{value:'Phnom Penh'},smartPreferType:{value:'Full-time'},smartPreferMode:{value:'Hybrid'},smartRecommendResults:{replaceChildren(){}},smartSavePreferences:{},smartRestorePreferences:{},smartDeletePreferences:{}};
+const prefStoreCtx={currentUser:{id:'owner'},account:{user:{id:'owner'}},canApplyAsCandidate:()=>true,el:id=>prefFields[id],tr:x=>x,recommendationPreferences:rankingCtx.recommendationPreferences,currentRecommendationPreferences:()=>({location:prefFields.smartPreferLocation.value,type:prefFields.smartPreferType.value,mode:prefFields.smartPreferMode.value}),localStorage:{setItem:(k,v)=>prefMemory.set(k,v),getItem:k=>prefMemory.get(k)??null,removeItem:k=>prefMemory.delete(k)}};
+runInNewContext(source.slice(prefStoreStart,prefStoreEnd),prefStoreCtx);
+assert.equal(prefStoreCtx.manageCareerPreferences('save'),true);
+assert.equal(prefMemory.size,1);
+prefFields.smartPreferLocation.value='';assert.equal(prefStoreCtx.manageCareerPreferences('restore'),true);assert.equal(prefFields.smartPreferLocation.value,'phnom penh');
+prefStoreCtx.account={user:{id:'other'}};assert.equal(prefStoreCtx.manageCareerPreferences('delete'),false);assert.equal(prefMemory.size,1);
+prefStoreCtx.currentUser={id:'other'};assert.equal(prefStoreCtx.manageCareerPreferences('restore'),false);
+prefStoreCtx.account={user:{id:'owner'}};prefStoreCtx.currentUser={id:'owner'};
+prefMemory.set('pkaajobs_career_preferences:v1:owner','{invalid');assert.equal(prefStoreCtx.manageCareerPreferences('restore'),false);
+assert.equal(prefFields.smartPreferLocation.value,'phnom penh');
+assert.equal(prefStoreCtx.manageCareerPreferences('delete'),true);assert.equal(prefMemory.size,0);
+prefStoreCtx.canApplyAsCandidate=()=>false;assert.equal(prefStoreCtx.manageCareerPreferences('save'),false);
+console.log('PASS device-only career preference persistence, account isolation, invalid storage and role checks');
