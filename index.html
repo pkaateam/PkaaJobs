@@ -4733,6 +4733,35 @@ commit;
    const detail=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('p');
    label.textContent=tr('View application','មើលពាក្យសុំ','查看申请');content.textContent=row.cover_letter||'';
    detail.append(label,content);card.append(heading,summary,detail);
+   const historyPanel=document.createElement('details'),historyLabel=document.createElement('summary'),historyContent=document.createElement('div');
+   historyLabel.textContent=tr('Status history','ប្រវត្តិស្ថានភាព','状态历史');
+   historyContent.setAttribute('aria-live','polite');historyPanel.append(historyLabel,historyContent);card.append(historyPanel);
+   let historyRevision=0;
+   historyPanel.ontoggle=async()=>{
+     const revision=++historyRevision;
+     historyContent.replaceChildren();
+     const active=()=>same()&&card.isConnected&&historyPanel.open&&revision===historyRevision;
+     if(!active())return;
+     historyContent.textContent=tr('Loading status history…','កំពុងផ្ទុកប្រវត្តិស្ថានភាព…','正在加载状态历史…');
+     try{
+       const query=new URLSearchParams({application_id:'eq.'+row.id,select:'application_id,old_status,new_status,created_at',order:'created_at.desc,id.desc',limit:'101'});
+       const events=await api('/rest/v1/application_status_history?'+query);
+       if(!active())return;
+       const known=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
+       if(!Array.isArray(events)||events.length>101||events.some(event=>event?.application_id!==row.id||!known(event.new_status)||(event.old_status!==null&&!known(event.old_status))||!Number.isFinite(Date.parse(event.created_at))))throw Error('Invalid status history.');
+       historyContent.replaceChildren();
+       if(!events.length){historyContent.textContent=tr('No recorded status changes yet.','មិនទាន់មានកំណត់ត្រាប្ដូរស្ថានភាពទេ។','暂无状态变更记录。');return;}
+       const list=document.createElement('ol');
+       for(const event of events.slice(0,100)){
+         const item=document.createElement('li');
+         const change=(event.old_status?applicationStageLabel(event.old_status)+' → ':'')+applicationStageLabel(event.new_status);
+         item.textContent=change+' · '+new Date(event.created_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'});
+         list.append(item);
+       }
+       historyContent.append(list);
+       if(events.length>100){const note=document.createElement('p');note.textContent=tr('Showing the latest 100 changes.','បង្ហាញការផ្លាស់ប្ដូរចុងក្រោយ ១០០។','显示最近 100 次变更。');historyContent.append(note);}
+     }catch(error){if(active())historyContent.textContent=tr('Status history unavailable. Close and reopen to retry.','មិនអាចបង្ហាញប្រវត្តិស្ថានភាពទេ។ បិទហើយបើកម្ដងទៀត។','状态历史暂不可用，请关闭后重新打开。');}
+   };
    for(const doc of Array.isArray(row.application_documents)?row.application_documents:[]){
      const expected=row.applicant_id+'/'+row.id+'/cv.pdf';
      if(doc.owner_id!==row.applicant_id||doc.storage_path!==expected||doc.content_type!=='application/pdf')continue;
