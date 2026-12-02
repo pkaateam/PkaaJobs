@@ -1262,11 +1262,11 @@ footer>.container{position:relative;z-index:1}
         </div>
         <div class="field">
           <label>Job field</label>
-          <input id="profDiscipline" list="profDisciplineList" maxlength="70" disabled><datalist id="profDisciplineList"></datalist>
+          <input id="profDiscipline" list="profDisciplineList" maxlength="70"><datalist id="profDisciplineList"></datalist>
         </div>
         <div class="field full">
           <label>Experience Level</label>
-          <select id="profExp" disabled>
+          <select id="profExp">
             <option value="">Not specified</option>
             <option>Fresh graduate</option>
             <option>1–2 years</option>
@@ -2489,15 +2489,17 @@ async function saveUserProfile(e) {
   const owner=currentUser.id;
   const name=$('profName').value.trim(),phone=$('profPhone').value.trim();
   const location=$('profLocation').value.trim(),bio=$('profBio').value.trim();
+  const discipline=$('profDiscipline').value.trim(),experience=$('profExp').value;
+  if(discipline.length>70||!['','Fresh graduate','1–2 years','3–5 years','6–10 years','10+ years'].includes(experience)){toast(tr('Invalid professional profile.','ព័ត៌មានវិជ្ជាជីវៈមិនត្រឹមត្រូវ។','职业资料无效。'));return;}
   if(!name||name.length>120||phone.length>40||location.length>120||bio.length>1000){toast(tr("Enter a valid name and phone number.","សូមពិនិត្យឈ្មោះ និងប្រវែងព័ត៌មានដែលបានបញ្ចូល។","请检查姓名及输入内容长度。"));return;}
   const button=e.currentTarget.querySelector('[type=submit]');
   if(button.disabled)return;
   button.disabled=true;
   try{
-    await persistAccountProfile({full_name:name,phone,location,bio});
+    await persistAccountProfile({full_name:name,phone,location,bio,discipline,experience});
     if(currentUser?.id!==owner)return;
     closeModal('profileModal');updateAuthUI();
-    toast(tr("Profile saved to your account. Discipline and experience are not yet stored.","បានរក្សាទុកប្រវត្តិរូប។ វិស័យការងារ និងបទពិសោធន៍មិនទាន់ត្រូវបានរក្សាទុកទេ។","个人资料已保存。工作领域和经验暂未保存。"));
+    toast(tr("Profile saved to your account.","បានរក្សាទុកប្រវត្តិរូប។","个人资料已保存。"));
   }catch{if(currentUser?.id!==owner)return;toast(tr("Profile could not be saved. Please sign in again or retry.","មិនអាចរក្សាទុកប្រវត្តិរូបបានទេ។ សូមចូលគណនីម្តងទៀត ឬសាកល្បងឡើងវិញ។","无法保存个人资料，请重新登录或重试。"));}
   finally{button.disabled=false;}
 }
@@ -4116,10 +4118,10 @@ commit;
    if(!userId||currentUser?.id!==userId)throw Error('Sign in first.');
    await ensureSession();
    if(generation!==sessionGeneration||account?.user?.id!==userId)throw Error('Account changed.');
-   const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone,location:fields.location,bio:fields.bio},'resolution=merge-duplicates,return=representation');
+   const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone,location:fields.location,bio:fields.bio,discipline:fields.discipline,experience:fields.experience},'resolution=merge-duplicates,return=representation');
    if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)throw Error('Account changed.');
    if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==userId)throw Error('Profile save not confirmed.');
-   currentUser={...currentUser,name:rows[0].full_name,phone:rows[0].phone,location:rows[0].location,bio:rows[0].bio,profileLoaded:true};
+   currentUser={...currentUser,name:rows[0].full_name,phone:rows[0].phone,location:rows[0].location,bio:rows[0].bio,discipline:rows[0].discipline,exp:rows[0].experience,profileLoaded:true};
  };
  async function syncOwnedCompanies(){
    const generation=sessionGeneration,userId=account?.user?.id;
@@ -4136,11 +4138,11 @@ commit;
    const generation=sessionGeneration,userId=account?.user?.id;
    if(!userId||currentUser?.id!==userId)return;
    try{
-     const rows=await api('/rest/v1/profiles?select=id,full_name,phone,location,bio,avatar_url&id=eq.'+encodeURIComponent(userId));
+     const rows=await api('/rest/v1/profiles?select=id,full_name,phone,location,bio,avatar_url,discipline,experience&id=eq.'+encodeURIComponent(userId));
      if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)return;
      if(!Array.isArray(rows)||rows.length>1||(rows.length&&rows[0].id!==userId))throw Error('Invalid profile response.');
      const profile=rows[0];
-     if(profile)currentUser={...currentUser,name:typeof profile.full_name==='string'&&profile.full_name.trim()?profile.full_name:currentUser.name,phone:typeof profile.phone==='string'?profile.phone:'',location:typeof profile.location==='string'?profile.location:'',bio:typeof profile.bio==='string'?profile.bio:'',profileLoaded:true};
+     if(profile)currentUser={...currentUser,name:typeof profile.full_name==='string'&&profile.full_name.trim()?profile.full_name:currentUser.name,phone:typeof profile.phone==='string'?profile.phone:'',location:typeof profile.location==='string'?profile.location:'',bio:typeof profile.bio==='string'?profile.bio:'',discipline:typeof profile.discipline==='string'?profile.discipline:'',exp:typeof profile.experience==='string'?profile.experience:'',profileLoaded:true};
      else currentUser={...currentUser,profileLoaded:true};
      updateAuthUI();
    }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,profileLoaded:false};}
