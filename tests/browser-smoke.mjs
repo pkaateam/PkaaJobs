@@ -48,14 +48,15 @@ window.addEventListener('load',()=>{
 try{
  assert.match(source,/<head(?:\s[^>]*)?>/i);
  assert.match(source,/<\/body>/i);
- const html=source.replace(/<head(?:\s[^>]*)?>/i,match=>match+harness).replace(/<\/body>/i,match=>checks+match);
+ // Account iframe templates contain literal closing body tags; only inject at the outer document end.
+ const html=source.replace(/<head(?:\s[^>]*)?>/i,match=>match+harness).replace(/<\/body>\s*<\/html>\s*$/i,match=>checks+match);
  const file=join(temp,'fixture.html');
  writeFileSync(file,html);
  const chrome=process.env.CHROME_BIN||'google-chrome';
  for(const [name,size] of [['desktop','1440,900'],['mobile','390,844']]){
    const dom=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--user-data-dir='+join(temp,name),'--window-size='+size,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:45000,maxBuffer:12*1024*1024,stdio:['ignore','pipe','ignore']});
    const error=dom.match(/<pre id="browser-smoke-error">([\s\S]*?)<\/pre>/)?.[1];
-   assert.match(dom,/<html\b[^>]*data-browser-smoke="passed"/i,name+': '+(error||'missing success marker'));
+   assert.ok(/<html\b[^>]*data-browser-smoke="passed"/i.test(dom),name+': '+(error||'missing success marker'));
    console.log('PASS browser smoke '+name);
  }
 }finally{rmSync(temp,{recursive:true,force:true});}
