@@ -1276,6 +1276,7 @@ footer>.container{position:relative;z-index:1}
           </select>
         </div>
       </div>
+      <div class="field full"><label for="profileCompleteness">Profile completeness</label><progress id="profileCompleteness" max="100" value="0" style="width:100%"></progress><span id="profileCompletenessText" aria-live="polite"></span></div>
       <div class="field full"><label for="prof_education">Education</label><textarea id="prof_education" maxlength="2000" rows="3"></textarea></div>
       <div class="field full"><label for="prof_employment_history">Employment history</label><textarea id="prof_employment_history" maxlength="4000" rows="3"></textarea></div>
       <div class="field full"><label for="prof_skills">Professional skills</label><textarea id="prof_skills" maxlength="1000" rows="3"></textarea></div>
@@ -2468,6 +2469,13 @@ async function withdrawApplication(idx) {
 }
 
 // User Profile Modal
+function updateProfileCompleteness(){
+  const ids=['profName','profPhone','profLocation','profBio','profDiscipline','profExp','prof_education','prof_employment_history','prof_skills','prof_qualifications','prof_job_preferences'];
+  const filled=ids.filter(id=>$(id)?.value?.trim()).length;
+  const percent=Math.round(filled/ids.length*100);
+  $('profileCompleteness').value=percent;
+  $('profileCompletenessText').textContent=percent+'% · '+tr('Optional fields may be left blank.','អាចទុកចន្លោះព័ត៌មានជាជម្រើស។','选填项目可以留空。');
+}
 function openProfileModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast(tr("Sign in to view your profile.","សូមចូលគណនីដើម្បីមើលប្រវត្តិរូប។","请登录以查看个人资料。"));return;}
@@ -2489,6 +2497,8 @@ function openProfileModal() {
     $('prof_qualifications').value=currentUser.qualifications||'';
     $('prof_job_preferences').value=currentUser.job_preferences||'';
   }
+  updateProfileCompleteness();
+  $('profileForm').oninput=updateProfileCompleteness;
   openModal('profileModal');
 }
 
