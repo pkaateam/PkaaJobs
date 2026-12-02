@@ -39,3 +39,10 @@ Rollback-only SQL tests confirmed company owner writes, candidate denial, cross-
 - No production merge or public release approval implied. No new paid infrastructure introduced.
 
 Build 009 core implementation recorded; automated checks passed for the cited revision; final live acceptance remains open.
+
+## Build 009-G — Application submission security (2026-12-02)
+- CI run [231](https://github.com/pkaateam/PkaaJobs/actions/runs/46802922413) passed for revision 6aedcae1f33cc68b0ebead9e4a9844ef10cd4896, including live-vacancy revalidation mocks and withdrawal during private CV preparation.
+- Live catalog checks confirmed RLS on jobs, applications, and application_documents, validated metadata constraints, and authenticated-only SECURITY INVOKER application submission RPC (anonymous EXECUTE denied).
+- Applied migration build_009_harden_candidate_application_insert in Foundation. Verified the updated policy definition through pg_policies. Direct candidate INSERT requires own applicant ID, candidate role from user_roles, draft/submitted status, approved vacancy with company association and unexpired or null expiry, and cover letter at most 10000 characters. Admin policy is unchanged.
+- Existing authenticated UPDATE column grants permit status and updated_at only; application transition authorization and cross-account runtime behavior remain to be tested. No new elevated privileges.
+- Configuration verification is not proof of live positive/negative role tests. Browser, Storage API, and final release acceptance remain open.
