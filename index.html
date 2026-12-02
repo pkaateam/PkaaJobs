@@ -5118,9 +5118,11 @@ commit;
    }catch(error){if(same())out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');}
  }
  handle('employerDashboardRefresh',refreshEmployerDashboard);
+ let recruitmentActivityRevision=0;
  async function refreshRecruitmentActivity(){
+   const revision=++recruitmentActivityRevision;
    const owner=account?.user?.id,generation=sessionGeneration;
-   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===recruitmentActivityRevision&&canPostAsEmployer();
    if(!same())return;
    const out=el('recruitmentActivityMetrics');
    out.textContent=tr('Loading activity…','កំពុងផ្ទុកសកម្មភាព…','正在加载活动…');
@@ -5136,6 +5138,15 @@ commit;
        const card=document.createElement('article'),count=document.createElement('strong'),label=document.createElement('span');
        count.textContent=result[key].toLocaleString(locale);label.textContent=applicationStageLabel(key);card.append(count,label);out.append(card);
      }
+     const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='btn btn-outline';
+     exportButton.textContent=tr('Download activity CSV','ទាញយករបាយការណ៍ CSV','下载活动 CSV');
+     const reportTime=new Date().toISOString();
+     const csvRows=[['report','PkaaJobs recruitment activity'],['retrieved_at_utc',reportTime],['window_days',30],['unit','recorded_status_entries_not_unique_applicants'],['metric','count'],['total_events',result.events],...stages.map(key=>[key,result[key]])];
+     exportButton.onclick=()=>{
+       if(!same()||!out.contains(exportButton))return;
+       downloadFile(new Blob(['\uFEFF'+csvRows.map(row=>row.join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),'PkaaJobs-Recruitment-Activity-'+reportTime.slice(0,10)+'.csv');
+     };
+     out.append(exportButton);
      const note=document.createElement('p');note.textContent=tr('Counts recorded entries into each status, not unique applicants. Repeated transitions can count again. Refresh to update.','រាប់ចំនួនការផ្លាស់ប្ដូរចូលស្ថានភាពនីមួយៗ មិនមែនចំនួនបេក្ខជនខុសគ្នាទេ។ ការផ្លាស់ប្ដូរដដែលអាចរាប់ម្ដងទៀត។','统计进入各状态的记录次数，而非独立申请人数。重复变更可能再次计数。请刷新更新。');out.append(note);
    }catch(error){if(same())out.textContent=tr('Activity unavailable. Retry refresh.','មិនអាចបង្ហាញសកម្មភាពបានទេ។ សូមសាកល្បងម្ដងទៀត។','活动暂不可用，请重试。');}
  }
