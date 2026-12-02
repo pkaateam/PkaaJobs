@@ -5665,7 +5665,7 @@ commit;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
    if(!same())throw Error('Employer required.');
    const out=el('employerVacanciesRecords');out.replaceChildren();
-   const rows=await api('/rest/v1/jobs?select=id,company_id,created_by,title,description,location,employment_type,salary_min,salary_max,currency,status,expires_at,updated_at,companies(name,owner_id)&created_by=eq.'+encodeURIComponent(owner)+'&order=updated_at.desc&limit=100');
+   const rows=await api('/rest/v1/jobs?select=id,company_id,created_by,title,description,location,employment_type,salary_min,salary_max,currency,status,expires_at,updated_at,companies(name,owner_id,verification_status)&created_by=eq.'+encodeURIComponent(owner)+'&order=updated_at.desc&limit=100');
    if(!same())return;
    if(!Array.isArray(rows)||rows.some(row=>row.created_by!==owner||row.companies?.owner_id!==owner))throw Error('Invalid owned vacancy response.');
    for(const row of rows){
@@ -5697,6 +5697,27 @@ commit;
          };
        }
        card.append(draft,pending,notice);
+     }
+     if(row.status==='closed'){
+       const reopen=document.createElement('button'),notice=document.createElement('p');
+       reopen.type='button';reopen.className='btn btn-outline';reopen.textContent=tr('Resubmit for approval','ដាក់ស្នើសុំការអនុម័តឡើងវិញ','重新提交审核');
+       const eligible=()=>row.status==='closed'&&row.companies?.verification_status==='verified'&&Number.isFinite(Date.parse(row.updated_at))&&(row.expires_at===null||Date.parse(row.expires_at)>Date.now());
+       reopen.disabled=!eligible();
+       if(!eligible())notice.textContent=tr('Resubmission requires a verified company and an unexpired vacancy.','ត្រូវការក្រុមហ៊ុនដែលបានផ្ទៀងផ្ទាត់ និងការងារមិនទាន់ផុតកំណត់។','重新提交需要已认证的公司和未过期的职位。');
+       reopen.onclick=async()=>{
+         if(!same()||!card.isConnected||reopen.disabled||!eligible())return;
+         if(!confirm(tr('Resubmit this closed vacancy for a new administrator review? It will not be published automatically.','ដាក់ស្នើការងារដែលបានបិទនេះសម្រាប់ការពិនិត្យថ្មី? វាមិនត្រូវបានផ្សព្វផ្សាយដោយស្វ័យប្រវត្តិទេ។','将已关闭职位重新提交管理员审核？不会自动发布。')))return;
+         if(!same()||!card.isConnected)return;
+         reopen.disabled=true;
+         try{
+           const result=await api('/rest/v1/rpc/resubmit_closed_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at});
+           if(!same()||!card.isConnected)return;
+           if(result!==row.id)throw Error('Resubmission not confirmed.');
+           row.status='pending';meta.textContent=[row.companies.name,row.status,row.location].filter(Boolean).join(' · ');
+           notice.textContent=tr('Resubmitted for review. Reload vacancies to view or edit.','បានដាក់ស្នើសម្រាប់ការពិនិត្យ។ ផ្ទុកការងារឡើងវិញដើម្បីមើល ឬកែ។','已重新提交审核，请重新加载职位以查看或编辑。');
+         }catch{if(same()&&card.isConnected)notice.textContent=tr('Resubmission not confirmed. Reload vacancies before retrying.','មិនទាន់បញ្ជាក់ការដាក់ស្នើឡើងវិញ។ សូមផ្ទុកការងារមុនសាកល្បងម្ដងទៀត។','重新提交尚未确认，重试前请重新加载职位。');}
+       };
+       card.append(reopen,notice);
      }
      out.append(card);
    }
