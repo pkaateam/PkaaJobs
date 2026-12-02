@@ -48,7 +48,7 @@ console.log('PASS homepage published vacancy static integration');
 
 assert.ok(source.includes('await restoreSession();await refreshHomeShared();'),'Automatic catalog load follows session restoration');
 assert.ok(source.includes('revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id'),'Catalog rejects stale account responses');
-assert.ok(source.includes("cutoff+')&order=id&limit=250&offset='+rows.length"),'Consistent pagination cutoff');
+assert.ok(source.includes("cutoff+')&order=id.asc&limit=250'+(cursor?'&id=gt.'+cursor:'')"),'Consistent pagination cutoff and keyset cursor');
 console.log('PASS automatic published catalog wiring');
 
 assert.ok(source.includes('function matchingJobs(source=jobs,search=appliedSearch)'),'Shared search accepts explicit dataset');
