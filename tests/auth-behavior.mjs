@@ -12,6 +12,11 @@ runInNewContext(account.slice(start,end),context);
 for(const [locale,expected] of [['km','ពាក្យសម្ងាត់'],['zh-Hans','密码'],['en','Password'],['km','ពាក្យសម្ងាត់']]){
  context.setAuthLocale(locale);assert.equal(label.textContent,expected);
 }
+for(const [locale,expected] of [['km','ប្រើយ៉ាងតិច ១២ តួអក្សរ និងពាក្យសម្ងាត់ដូចគ្នា។'],['zh-Hans','请使用至少12个字符，并确保密码一致。'],['en','Use at least 12 characters and matching passwords.']]){
+ context.setAuthLocale(locale);
+ assert.equal(context.authText('Use at least 12 characters and matching passwords.'),expected);
+}
+console.log('PASS multilingual password requirement consistency');
 console.log('PASS repeated language switching');
 const signup=source.match(/async function apiAfterSignup\(\)\{[^\n]+\}/)?.[0];
 assert.ok(signup);
