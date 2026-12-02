@@ -2413,7 +2413,7 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-function clearAccountApplications(){applyFormRevision++;myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+function clearAccountApplications(){applyFormRevision++;$('cloudRecords')?.replaceChildren();myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -4479,39 +4479,63 @@ commit;
    }
    status('Application submitted to '+j.company+'. Reference: '+id);
  });
- const hiringStages=['submitted','shortlisted','interview','hired','rejected'];
- function displayApplication(row,userId){
+ const hiringStages=['submitted','reviewing','shortlisted','interview','hired','rejected'];
+ function displayApplication(row,userId,generation){
+   const same=()=>generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId;
    const card=document.createElement('article');
    const heading=document.createElement('strong');
-   heading.textContent=[row.pk_jobs?.title || 'Vacancy',row.pk_jobs?.company].filter(Boolean).join(' · ');
+   heading.textContent=[row.jobs?.title||'Vacancy',row.jobs?.companies?.name].filter(Boolean).join(' · ');
    const summary=document.createElement('p');
-   function showStatus(){summary.textContent='Status: '+row.status+' · Applied '+new Date(row.submitted_at).toLocaleDateString();}
+   function showStatus(){summary.textContent='Status: '+row.status+' · Applied '+new Date(row.applied_at).toLocaleDateString();}
    showStatus();
    const detail=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('p');
-   label.textContent='View application';content.textContent=[row.message,row.cv].join('\n\n');
+   label.textContent='View application';content.textContent=row.cover_letter||'';
    detail.append(label,content);card.append(heading,summary,detail);
-   if(row.pk_jobs?.employer_id!==userId)return card;
+   for(const doc of Array.isArray(row.application_documents)?row.application_documents:[]){
+     const expected=row.applicant_id+'/'+row.id+'/cv.pdf';
+     if(doc.owner_id!==row.applicant_id||doc.storage_path!==expected||doc.content_type!=='application/pdf')continue;
+     const download=document.createElement('button');
+     download.type='button';download.className='btn btn-outline';
+     download.textContent=tr('Download submitted CV','ទាញយកប្រវត្តិរូបដែលបានដាក់ពាក្យ','下载已提交的简历');
+     download.onclick=async()=>{
+       if(!same()||download.disabled||!card.isConnected)return;
+       download.disabled=true;
+       try{
+         const blob=await api('/storage/v1/object/authenticated/application-documents/'+expected.split('/').map(encodeURIComponent).join('/'));
+         if(!same()||!card.isConnected)return;
+         if(!(blob instanceof Blob)||blob.size<5||blob.size>10485760||await blob.slice(0,5).text()!=='%PDF-')throw Error('Invalid PDF attachment.');
+         if(same()&&card.isConnected)downloadFile(blob,'PkaaJobs-submitted-CV.pdf');
+       }catch(error){if(same()&&card.isConnected)status('Unable to download this attachment. Refresh history and retry.');}
+       finally{download.disabled=false;}
+     };
+     card.append(download);
+   }
+   if(row.jobs?.companies?.owner_id!==userId||!hiringStages.includes(row.status))return card;
    const stage=document.createElement('select'),save=document.createElement('button');
    stage.setAttribute('aria-label','Hiring stage for '+heading.textContent);
    for(const value of hiringStages)stage.add(new Option(value,value));
    stage.value=row.status;save.type='button';save.className='btn btn-outline';save.textContent='Save stage';
    save.onclick=async()=>{
+     if(!same()||save.disabled||!card.isConnected)return;
      save.disabled=stage.disabled=true;
      try{
-       const where=new URLSearchParams({job_id:'eq.'+row.job_id,owner_id:'eq.'+row.owner_id,status:'eq.'+row.status,select:'status'});
-       const changed=await api('/rest/v1/pk_applications?'+where,'PATCH',{status:stage.value},'return=representation');
-       if(!changed.length)throw Error('The application changed or access expired. Refresh the tracker.');
+       if(!hiringStages.includes(stage.value))throw Error('Invalid hiring stage.');
+       const where=new URLSearchParams({id:'eq.'+row.id,status:'eq.'+row.status,select:'id,status'});
+       const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:stage.value},'return=representation');
+       if(!same()||!card.isConnected)return;
+       if(!Array.isArray(changed)||changed.length!==1||changed[0].id!==row.id)throw Error('The application changed or access expired. Refresh the tracker.');
        row.status=changed[0].status;showStatus();status('Hiring stage saved.');
-     }catch(error){stage.value=row.status;status(error.message);}
+     }catch(error){if(same()&&card.isConnected){stage.value=row.status;status(error.message);}}
      finally{save.disabled=stage.disabled=false;}
    };
    card.append(stage,save);return card;
  }
  handle('cloudHistory',async()=>{
-   requireUser();const current=account;
-   const rows=await api('/rest/v1/pk_applications?select=cv,message,submitted_at,status,owner_id,job_id,pk_jobs(title,company,employer_id)&order=submitted_at.desc');
-   if(current!==account)return;
-   el('cloudRecords').replaceChildren(...rows.map(row=>displayApplication(row,current.user.id)));
+   requireUser();const owner=account.user.id,generation=sessionGeneration;
+   const rows=await api('/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,jobs(title,companies(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc&limit=100');
+   if(generation!==sessionGeneration||account?.user?.id!==owner||currentUser?.id!==owner)return;
+   if(!Array.isArray(rows))throw Error('Invalid application history response.');
+   el('cloudRecords').replaceChildren(...rows.map(row=>displayApplication(row,owner,generation)));
    if(!rows.length)el('cloudRecords').textContent='No applications yet.';
  });
  function pdfPath(){requireUser();return '/storage/v1/object/pkaa-private-cvs/'+account.user.id+'/resume.pdf';}
