@@ -1852,7 +1852,7 @@ releaseAudit([{...auditRow,notes:'Stale response'}]);await staleAudit;assert.equ
 auditAllowed=false;await assert.rejects(auditHandlers.adminAuditRefresh(),/Administrator required/);
 console.log('PASS administrator audit filters, pagination, CSV formula protection, stale response and role gate');
 
-const iaStart=source.indexOf(' let adminIntegratedRevision=0;'),iaEnd=source.indexOf(' async function openApplicationHistory(',iaStart);
+const iaStart=source.indexOf(' let adminIntegratedRevision=0;'),iaEnd=source.indexOf(' let adminIntegrityRevision=0;',iaStart);
 assert.ok(iaStart>=0&&iaEnd>iaStart);
 const iaNodes=Object.fromEntries(['adminIntegratedSource','adminIntegratedAction','adminIntegratedActor','adminIntegratedSubject','adminIntegratedFrom','adminIntegratedTo','adminIntegratedRecords'].map(id=>[id,{...stageNode('div'),value:''}]));
 const iaHandlers={},iaRequests=[],iaDownloads=[];
@@ -1890,6 +1890,19 @@ iaCtx.api=iaOriginal;
 console.log('PASS integrated audit single-snapshot filtered export, CSV rows, error/duplicate/cap protection and stale session');
 iaAllowed=false;await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Administrator required/);
 console.log('PASS integrated audit sources, actor and date filters, cursor, CSV safety, stale guards and role access');
+
+const integrityStart=source.indexOf(' let adminIntegrityRevision=0;'),integrityEnd=source.indexOf(' async function openApplicationHistory(',integrityStart);
+assert.ok(integrityStart>=0&&integrityEnd>integrityStart);
+const integrityNodes={adminIntegrityStatus:stageNode('p'),adminIntegrityMetrics:stageNode('div')},integrityHandlers={};
+let integrityAllowed=true,integrityReply={as_of:'2026-12-02T08:00:00Z',live_events:4,retained_events:5,missing_evidence:0,retained_without_source:1,metadata_mismatch:0};
+const integrityCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&integrityAllowed,el:id=>integrityNodes[id],document:{createElement:stageNode},handle:(id,fn)=>integrityHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_audit_integrity_health');assert.equal(method,'POST');return integrityReply;}};
+runInNewContext(source.slice(integrityStart,integrityEnd),integrityCtx);
+await integrityHandlers.adminIntegrityRefresh();assert.equal(integrityNodes.adminIntegrityMetrics.children.length,5);assert.match(integrityNodes.adminIntegrityStatus.textContent,/No missing or mismatched metadata/);
+integrityReply={...integrityReply,metadata_mismatch:1};await integrityHandlers.adminIntegrityRefresh();assert.match(integrityNodes.adminIntegrityStatus.textContent,/differences require review/);
+integrityReply={...integrityReply,missing_evidence:1};await integrityHandlers.adminIntegrityRefresh();assert.equal(integrityNodes.adminIntegrityMetrics.children.length,0);assert.match(integrityNodes.adminIntegrityStatus.textContent,/unavailable/);
+integrityReply={...integrityReply,missing_evidence:0};let releaseIntegrity;integrityCtx.api=()=>new Promise(resolve=>releaseIntegrity=resolve);const integrityPending=integrityHandlers.adminIntegrityRefresh();integrityCtx.sessionGeneration++;releaseIntegrity(integrityReply);await integrityPending;assert.equal(integrityNodes.adminIntegrityMetrics.children.length,0);
+integrityAllowed=false;await assert.rejects(integrityHandlers.adminIntegrityRefresh(),/Administrator required/);
+console.log('PASS audit evidence integrity counts, discrepancy warnings, malformed response and session guards');
 
 const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
