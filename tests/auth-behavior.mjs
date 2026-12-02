@@ -1637,3 +1637,42 @@ openCtx.refreshShared=()=>new Promise(resolve=>finishRefresh=()=>{openCtx.catalo
 const refreshOpen=openCtx.openCareerMatch({id:thirdOpenJob.cloudId},{isConnected:true,disabled:false});
 careerOpenNodes.smartJob.value='0';finishRefresh();assert.equal(await refreshOpen,false);assert.equal(careerOpenNodes.smartJob.value,'0');
 console.log('PASS latest career vacancy selection wins and refresh preserves user-selected vacancy');
+
+const transportStart=source.indexOf(" async function api(path,method='GET',data,prefer,upsert=false){"),transportEnd=source.indexOf(' async function readPrivateCandidateCv(){',transportStart);
+assert.ok(transportStart>=0&&transportEnd>transportStart);
+const transportCalls=[],transportPdf=new Blob(['%PDF-1.7\nfixture'],{type:'application/pdf'}),transportPng=new Blob([new Uint8Array([137,80,78,71])],{type:'image/png'});
+let transportResponse=()=>new Response('{"ok":true}',{headers:{'Content-Type':'application/json'}});
+const transportCtx={Blob,sessionGeneration:1,account:{user:{id:'owner'},access_token:'fixture-token'},clientKey:'fixture-key',project:'https://example.invalid',ensureSession:async()=>{},fetch:async(url,init)=>{transportCalls.push({url,...init});return transportResponse();}};
+runInNewContext(source.slice(transportStart,transportEnd),transportCtx);
+for(const bucket of ['candidate-cvs','application-documents','employer-verification']){
+ await transportCtx.api('/storage/v1/object/'+bucket+'/owner/fixture.pdf','POST',transportPdf,undefined,true);
+ const call=transportCalls.at(-1);
+ assert.equal(call.headers['Content-Type'],'application/pdf');assert.equal(call.body,transportPdf);
+ assert.equal(call.headers['x-upsert'],bucket==='candidate-cvs'?'true':undefined);
+}
+await transportCtx.api('/storage/v1/object/company-logos/owner/company/fixture.png','POST',transportPng);
+assert.equal(transportCalls.at(-1).headers['Content-Type'],'image/png');assert.equal(transportCalls.at(-1).body,transportPng);
+const priorCalls=transportCalls.length;
+await assert.rejects(transportCtx.api('/storage/v1/object/company-logos/owner/company/fixture.png','POST',transportPdf),/Unsupported binary upload/);
+await assert.rejects(transportCtx.api('/storage/v1/object/candidate-cvs/owner/cv.pdf','POST',transportPng),/Unsupported binary upload/);
+await assert.rejects(transportCtx.api('/rest/v1/profiles','POST',transportPdf),/Unsupported binary upload/);
+assert.equal(transportCalls.length,priorCalls);
+transportResponse=()=>new Response(transportPdf,{headers:{'Content-Type':'Application/PDF; charset=binary'}});
+const downloaded=await transportCtx.api('/storage/v1/object/authenticated/candidate-cvs/owner/cv.pdf');
+assert.equal(await downloaded.text(),await transportPdf.text());assert.equal(downloaded.size,transportPdf.size);
+let finishBody;
+transportResponse=()=>({ok:true,headers:{get:()=> 'application/pdf'},blob:()=>new Promise(resolve=>finishBody=resolve)});
+const pendingBody=transportCtx.api('/storage/v1/object/authenticated/candidate-cvs/owner/cv.pdf');
+while(!finishBody)await new Promise(resolve=>setImmediate(resolve));
+transportCtx.sessionGeneration++;finishBody(transportPdf);await assert.rejects(pendingBody,/Account changed/);
+let finishText;
+transportResponse=()=>({ok:true,headers:{get:()=> 'application/json'},text:()=>new Promise(resolve=>finishText=resolve)});
+const pendingText=transportCtx.api('/rest/v1/profiles');
+while(!finishText)await new Promise(resolve=>setImmediate(resolve));
+transportCtx.sessionGeneration++;finishText('[]');await assert.rejects(pendingText,/Account changed/);
+let finishError;
+transportResponse=()=>({ok:false,status:403,json:()=>new Promise(resolve=>finishError=resolve)});
+const pendingError=transportCtx.api('/rest/v1/profiles');
+while(!finishError)await new Promise(resolve=>setImmediate(resolve));
+transportCtx.sessionGeneration++;finishError({message:'private fixture'});await assert.rejects(pendingError,/Account changed/);
+console.log('PASS binary request MIME and bucket guards, PDF byte preservation and stale response body cancellation');
