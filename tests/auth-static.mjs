@@ -50,3 +50,9 @@ assert.ok(source.includes('await restoreSession();await refreshHomeShared();'),'
 assert.ok(source.includes('revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id'),'Catalog rejects stale account responses');
 assert.ok(source.includes("cutoff+')&order=id&limit=250&offset='+rows.length"),'Consistent pagination cutoff');
 console.log('PASS automatic published catalog wiring');
+
+assert.ok(source.includes('function matchingJobs(source=jobs)'),'Shared search accepts explicit dataset');
+assert.ok(source.includes('matchingJobs(eligible.map(row=>'),'Homepage published vacancies use search');
+assert.ok(source.includes('rows.slice(start,start+100)'),'Published pagination');
+assert.ok(source.includes("row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now())"),'Expired or unapproved vacancies excluded');
+console.log('PASS homepage published search static wiring');
