@@ -90,7 +90,7 @@
       if (userError) throw userError;
       if (!user) throw new Error('Please sign in again.');
       const allowed = {};
-      for (const key of ['full_name','phone','location','bio','avatar_url']) {
+      for (const key of ['full_name','phone']) {
         if (values[key] !== undefined) allowed[key] = values[key];
       }
       const { data, error } = await client.from('profiles').upsert({ id: user.id, ...allowed }, { onConflict: 'id' })
