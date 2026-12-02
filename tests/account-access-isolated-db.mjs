@@ -606,6 +606,79 @@ begin
  if (select count(*) from public.employer_verifications)<>1 or not exists(select 1 from public.employer_verifications where id='90000000-0000-4000-8000-000000000002' and employer_id='10000000-0000-4000-8000-000000000004') then raise exception 'Employer verification changed';end if;
 end $baseline_unchanged$;
 select 'PASS 101 direct sensitive-write denials and seed-record preservation (isolated fixtures)' as result;
+-- Employer INSERT predicate captured from Foundation catalog, 3 Dec 2026.
+-- Minimal synthetic company/storage ownership policies stand in for the
+-- related live policies. This exercises the verification predicate, not the
+-- full Storage HTTP authorization or production triggers.
+alter table public.employer_verifications add column company_id uuid,add column status text,add column reviewed_by uuid,add column reviewed_at timestamptz,add column notes text,add column document_path text;
+alter table public.companies add column owner_id uuid;
+alter table storage.objects add column bucket_id text,add column name text;
+grant select on public.companies,storage.objects to authenticated;
+create policy synthetic_company_owner_read on public.companies for select to authenticated using (owner_id=(select auth.uid()));
+create policy synthetic_document_owner_read on storage.objects for select to authenticated using (split_part(name,'/',1)=(select auth.uid())::text);
+grant insert on public.employer_verifications to authenticated;
+create policy verification_owner_insert on public.employer_verifications for insert to authenticated with check (
+ employer_id=(select auth.uid())
+ and exists(select 1 from public.user_roles r where r.user_id=(select auth.uid()) and r.role='employer')
+ and status='pending' and reviewed_by is null and reviewed_at is null and notes is null
+ and exists(select 1 from public.companies c where c.id=employer_verifications.company_id and c.owner_id=(select auth.uid()))
+ and document_path=employer_id::text||'/'||company_id::text||'/'||id::text||'.pdf'
+ and exists(select 1 from storage.objects o where o.bucket_id='employer-verification' and o.name=employer_verifications.document_path)
+);
+insert into public.companies(id,owner_id) values
+ ('91000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000004'),
+ ('91000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000005');
+-- Supply a matching document for the positive case and for negative cases
+-- where the tested constraint is unrelated to document existence.
+insert into storage.objects(bucket_id,name)
+select 'employer-verification','10000000-0000-4000-8000-000000000004/91000000-0000-4000-8000-000000000001/92000000-0000-4000-8000-00000000000'||i||'.pdf' from generate_series(1,6) i;
+insert into storage.objects(bucket_id,name) values
+ ('employer-verification','10000000-0000-4000-8000-000000000004/91000000-0000-4000-8000-000000000002/92000000-0000-4000-8000-000000000007.pdf'),
+ ('candidate-cvs','10000000-0000-4000-8000-000000000004/91000000-0000-4000-8000-000000000001/92000000-0000-4000-8000-000000000009.pdf');
+set local role authenticated;
+do $verification_submit$
+declare employer constant uuid:='10000000-0000-4000-8000-000000000004';
+ company constant uuid:='91000000-0000-4000-8000-000000000001';
+ event_id uuid;
+ test_case integer;
+ target_employer uuid;
+ target_company uuid;
+ submitted_status text;
+ reviewer uuid;
+ reviewed_time timestamptz;
+ submitted_notes text;
+ path text;
+begin
+ perform set_config('fixture.actor',employer::text,true);
+ for test_case in 1..10 loop
+  event_id:=('92000000-0000-4000-8000-0000000000'||lpad(test_case::text,2,'0'))::uuid;
+  target_employer:=employer;target_company:=company;submitted_status:='pending';reviewer:=null;reviewed_time:=null;submitted_notes:=null;
+  if test_case=2 then target_employer:='10000000-0000-4000-8000-000000000005';end if;
+  if test_case=3 then submitted_status:='approved';end if;
+  if test_case=4 then reviewer:='10000000-0000-4000-8000-000000000001';end if;
+  if test_case=5 then reviewed_time:=now();end if;
+  if test_case=6 then submitted_notes:='forged review';end if;
+  if test_case=7 then target_company:='91000000-0000-4000-8000-000000000002';end if;
+  path:=target_employer::text||'/'||target_company::text||'/'||event_id::text||'.pdf';
+  if test_case=10 then path:=employer::text||'/'||company::text||'/92000000-0000-4000-8000-000000000001.pdf';end if;
+  if test_case=1 then
+   insert into public.employer_verifications(id,employer_id,company_id,status,reviewed_by,reviewed_at,notes,document_path)
+   values(event_id,target_employer,target_company,submitted_status,reviewer,reviewed_time,submitted_notes,path);
+  else
+   begin
+    insert into public.employer_verifications(id,employer_id,company_id,status,reviewed_by,reviewed_at,notes,document_path)
+    values(event_id,target_employer,target_company,submitted_status,reviewer,reviewed_time,submitted_notes,path);
+    raise exception 'Invalid employer submission accepted: %',test_case;
+   exception when insufficient_privilege then null;end;
+  end if;
+ end loop;
+end $verification_submit$;
+reset role;
+do $verification_preserved$
+begin
+ if (select count(*) from public.employer_verifications)<>2 or not exists(select 1 from public.employer_verifications where id='92000000-0000-4000-8000-000000000001' and status='pending' and reviewed_by is null and reviewed_at is null and notes is null) then raise exception 'Employer fixture acceptance mismatch';end if;
+end $verification_preserved$;
+select 'PASS one legitimate employer submission and nine invalid submissions (isolated fixture)' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
