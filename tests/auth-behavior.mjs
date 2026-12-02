@@ -445,6 +445,27 @@ finishCv(goodCv);
 await assert.rejects(pendingCv,/Account changed/);
 console.log('PASS private CV validation, upload path, retrieval and stale account rejection');
 
+const catalogStart=source.indexOf(' function loadCatalog()'),catalogEnd=source.indexOf(' function parseCsv(',catalogStart);
+assert.ok(catalogStart>=0&&catalogEnd>catalogStart);
+const catalogFields={smartJob:{value:'0',replaceChildren(...options){this.options=options;this.value=options[0]?.value||'';}},smartDraft:{value:''},smartDraftBox:{hidden:true},smartMatch:{textContent:''}};
+const catalogJob={id:'job-a',title:'Engineer',company:'QA Employer',location:'Phnom Penh',approved:true,description:'Original'};
+const catalogOther={id:'job-b',title:'Designer',company:'Other Employer',location:'Phnom Penh',approved:true};
+const catalogCtx={catalog:[],jobs:[],sharedJobs:[catalogJob],imported:()=>[],isExpired:()=>false,el:id=>catalogFields[id],Option:function(label,value){this.label=label;this.value=value;}};
+runInNewContext(source.slice(catalogStart,catalogEnd),catalogCtx);
+catalogCtx.loadCatalog();
+catalogFields.smartDraft.value='Keep my unsaved message';catalogFields.smartDraftBox.hidden=false;catalogFields.smartMatch.textContent='Match';
+catalogCtx.sharedJobs=[catalogOther,{...catalogJob}];catalogCtx.loadCatalog();
+assert.equal(catalogFields.smartJob.value,'1');assert.equal(catalogFields.smartDraft.value,'Keep my unsaved message');assert.equal(catalogFields.smartDraftBox.hidden,false);
+catalogCtx.sharedJobs=[catalogOther,{...catalogJob,description:'Changed'}];catalogCtx.loadCatalog();
+assert.equal(catalogFields.smartDraft.value,'');assert.equal(catalogFields.smartDraftBox.hidden,true);assert.equal(catalogFields.smartMatch.textContent,'');
+catalogCtx.sharedJobs=[catalogJob];catalogCtx.loadCatalog();
+catalogFields.smartDraft.value='Unsaved';catalogCtx.sharedJobs=[catalogJob,{...catalogJob}];catalogCtx.loadCatalog();
+assert.equal(catalogFields.smartDraft.value,'');
+catalogCtx.sharedJobs=[catalogJob];catalogCtx.loadCatalog();
+catalogFields.smartDraft.value='Unsaved';catalogCtx.sharedJobs=[catalogOther];catalogCtx.loadCatalog();
+assert.equal(catalogFields.smartDraft.value,'');
+console.log('PASS catalog refresh retains only unique unchanged vacancy editor context');
+
 const clearDraftStart=source.indexOf(' function clearDraft()'),clearDraftEnd=source.indexOf(" el('smartCompare').onclick=",clearDraftStart);
 assert.ok(clearDraftStart>=0&&clearDraftEnd>clearDraftStart);
 const clearDraftFields={smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
