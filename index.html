@@ -2429,7 +2429,7 @@ function leaveAccount() {
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
 let resetCompanyWorkspace=null;
-function clearAccountApplications(){applyFormRevision++;resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+function clearAccountApplications(){applyFormRevision++;resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminVerificationRecords')?.replaceChildren();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -4052,7 +4052,7 @@ renderJobs();
 <button type="button" class="btn btn-outline" id="companyVerificationSubmit" data-profile-en="Submit for verification" data-profile-km="ស្នើសុំការផ្ទៀងផ្ទាត់" data-profile-zh="提交认证">Submit for verification</button>
 <button type="button" class="btn btn-outline" id="companyVerificationRefresh" data-profile-en="Review verification history" data-profile-km="មើលប្រវត្តិការផ្ទៀងផ្ទាត់" data-profile-zh="查看认证记录">Review verification history</button>
 <div id="companyVerificationResults" aria-live="polite"></div></section></details>
-<div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
+<div id="cloudAdmin" hidden><section aria-label="Employer verification review"><h4>Employer verification review</h4><button type="button" class="btn btn-outline" id="adminVerificationRefresh">Load pending verification requests</button><div id="adminVerificationRecords" aria-live="polite"></div></section><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
 <p id="cloudStatus" role="status"></p>
 <div id="smartOptions" aria-label="Choose a tool">
 <button type="button" data-tool="smartFeed">Job Aggregation &amp; Duplicate Detection</button>
@@ -4754,6 +4754,53 @@ commit;
    await loadCompanyWorkspace();if(!same())return;
    el('companySelect').value=savedId;companyWorkspaceFill();await syncOwnedCompanies();
    if(same())el('companyWorkspaceStatus').textContent=tr('Company profile saved.','បានរក្សាទុកប្រវត្តិក្រុមហ៊ុន។','公司资料已保存。');
+ });
+ handle('adminVerificationRefresh',async()=>{
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&hasVerifiedRole('admin');
+   if(!same())throw Error('Administrator required.');
+   const out=el('adminVerificationRecords');out.replaceChildren();
+   const rows=await api('/rest/v1/employer_verifications?select=id,company_id,employer_id,document_path,status,created_at,companies(name)&status=eq.pending&order=created_at.asc&limit=100');
+   if(!same())return;
+   if(!Array.isArray(rows))throw Error('Invalid review response.');
+   for(const row of rows){
+     if(row.status!=='pending')continue;
+     const card=document.createElement('article'),heading=document.createElement('strong'),detail=document.createElement('p');
+     heading.textContent=row.companies?.name||'Company';detail.textContent=row.id+' · '+new Date(row.created_at).toLocaleDateString(locale);
+     card.append(heading,detail);
+     const expected=row.employer_id+'/'+row.company_id+'/'+row.id+'.pdf';
+     if(row.document_path===expected){
+       const download=document.createElement('button');download.type='button';download.textContent=tr('Download private verification PDF','ទាញយក PDF ផ្ទៀងផ្ទាត់ឯកជន','下载私人认证 PDF');
+       download.onclick=async()=>{
+         if(!same()||!card.isConnected||download.disabled)return;
+         download.disabled=true;
+         try{const blob=await api('/storage/v1/object/authenticated/employer-verification/'+expected.split('/').map(encodeURIComponent).join('/'));
+           if(!same()||!card.isConnected)return;
+           if(!(blob instanceof Blob)||blob.size<5||blob.size>10485760||await blob.slice(0,5).text()!=='%PDF-')throw Error('Invalid document');
+           if(same()&&card.isConnected)downloadFile(blob,'PkaaJobs-verification.pdf');
+         }catch(error){if(same()&&card.isConnected)status('Unable to download verification PDF.');}finally{download.disabled=false;}
+       };card.append(download);
+     }
+     const notes=document.createElement('textarea');notes.maxLength=2000;notes.placeholder='Review notes (required for rejection)';notes.setAttribute('aria-label','Review notes');
+     const approve=document.createElement('button'),reject=document.createElement('button');
+     for(const [button,decision] of [[approve,'approved'],[reject,'rejected']]){
+       button.type='button';button.textContent=decision==='approved'?tr('Approve','អនុម័ត','批准'):tr('Reject','បដិសេធ','拒绝');
+       button.onclick=async()=>{
+         if(!same()||!card.isConnected||approve.disabled||reject.disabled)return;
+         if(decision==='rejected'&&!notes.value.trim()){status('Enter a rejection reason.');return;}
+         if(!confirm('Confirm '+decision+' verification decision?'))return;
+         approve.disabled=reject.disabled=true;
+         try{const result=await api('/rest/v1/rpc/review_employer_verification','POST',{p_request_id:row.id,p_decision:decision,p_notes:notes.value.trim()||null});
+           if(!same()||!card.isConnected)return;
+           if(result!==row.id)throw Error('Review not confirmed');
+           card.replaceChildren();card.textContent=tr('Review saved.','បានរក្សាទុកការពិនិត្យ។','审核已保存。');
+         }catch(error){if(same()&&card.isConnected)status('Review not confirmed. Refresh pending requests before retrying.');}
+         finally{approve.disabled=reject.disabled=false;}
+       };
+     }
+     card.append(notes,approve,reject);out.append(card);
+   }
+   if(!rows.length)out.textContent=tr('No pending requests.','មិនមានសំណើរង់ចាំ។','暂无待审核申请。');
  });
  handle('cloudHistory',async()=>{
    requireUser();const owner=account.user.id,generation=sessionGeneration;
