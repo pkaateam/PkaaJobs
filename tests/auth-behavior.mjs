@@ -280,3 +280,19 @@ assert.equal(resetFields.cloudNewPassword.value,'');
 assert.equal(resetFields.cloudConfirmPassword.value,'');
 assert.equal(resetContext.account,null);
 console.log('PASS recovery token, HTTPS, password boundary and session cleanup with mocked transport');
+
+
+resetContext.recoveryToken='mock-expired';
+resetFields.cloudNewPassword.value=resetFields.cloudConfirmPassword.value='123456789012';
+resetContext.fetch=async()=>({ok:false});
+await assert.rejects(resetAction(),/Password update failed/);
+assert.equal(resetContext.recoveryToken,'mock-expired');
+assert.equal(resetFields.cloudNewPassword.value,'123456789012');
+let resetNotice='';
+resetContext.status=message=>{resetNotice=message};
+resetContext.fetch=async(url)=>({ok:!url.includes('/logout')});
+await resetAction();
+assert.match(resetNotice,/other sessions could not be revoked/);
+assert.equal(resetContext.recoveryToken,'');
+assert.equal(resetFields.cloudNewPassword.value,'');
+console.log('PASS recovery failure and session revocation warning');
