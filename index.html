@@ -5322,13 +5322,15 @@ commit;
    const out=el('adminVerificationRecords');out.replaceChildren();
    const rows=await api('/rest/v1/employer_verifications?select=id,company_id,employer_id,document_path,status,created_at,companies(name)&status=eq.pending&order=created_at.asc&limit=100');
    if(!same())return;
-   if(!Array.isArray(rows))throw Error('Invalid review response.');
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+   if(!Array.isArray(rows)||rows.length>100||new Set(rows.map(row=>row?.id)).size!==rows.length||rows.some(row=>!row||row.status!=='pending'||!uuid.test(row.id)||!uuid.test(row.company_id)||!uuid.test(row.employer_id)||!Number.isFinite(Date.parse(row.created_at))))throw Error('Invalid review response.');
    for(const row of rows){
      if(row.status!=='pending')continue;
      const card=document.createElement('article'),heading=document.createElement('strong'),detail=document.createElement('p');
      heading.textContent=row.companies?.name||'Company';detail.textContent=row.id+' · '+new Date(row.created_at).toLocaleDateString(locale);
      card.append(heading,detail);
      const expected=row.employer_id+'/'+row.company_id+'/'+row.id+'.pdf';
+     let documentReviewed=false;
      if(row.document_path===expected){
        const download=document.createElement('button');download.type='button';download.textContent=tr('Download private verification PDF','ទាញយក PDF ផ្ទៀងផ្ទាត់ឯកជន','下载私人认证 PDF');
        download.onclick=async()=>{
@@ -5337,7 +5339,7 @@ commit;
          try{const blob=await api('/storage/v1/object/authenticated/employer-verification/'+expected.split('/').map(encodeURIComponent).join('/'));
            if(!same()||!card.isConnected)return;
            if(!(blob instanceof Blob)||blob.size<5||blob.size>10485760||await blob.slice(0,5).text()!=='%PDF-')throw Error('Invalid document');
-           if(same()&&card.isConnected)downloadFile(blob,'PkaaJobs-verification.pdf');
+           if(same()&&card.isConnected){downloadFile(blob,'PkaaJobs-verification.pdf');documentReviewed=true;approve.disabled=false;}
          }catch(error){if(same()&&card.isConnected)status(tr('Unable to download verification PDF.','មិនអាចទាញយក PDF ផ្ទៀងផ្ទាត់បានទេ។','无法下载认证 PDF。'));}finally{download.disabled=false;}
        };card.append(download);
      }
@@ -5347,18 +5349,23 @@ commit;
        button.type='button';button.textContent=decision==='approved'?tr('Approve','អនុម័ត','批准'):tr('Reject','បដិសេធ','拒绝');
        button.onclick=async()=>{
          if(!same()||!card.isConnected||approve.disabled||reject.disabled)return;
+         if(decision==='approved'&&!documentReviewed)return;
+         if(notes.value.trim().length>2000){status(tr('Review notes are too long.','កំណត់សម្គាល់វែងពេក។','审核备注过长。'));return;}
          if(decision==='rejected'&&!notes.value.trim()){status(tr('Enter a rejection reason.','បញ្ចូលមូលហេតុបដិសេធ។','请输入拒绝原因。'));return;}
          if(!confirm(decision==='approved'?tr('Approve this verification request?','អនុម័តសំណើផ្ទៀងផ្ទាត់នេះ?','批准此认证申请？'):tr('Reject this verification request?','បដិសេធសំណើផ្ទៀងផ្ទាត់នេះ?','拒绝此认证申请？')))return;
+         if(!same()||!card.isConnected)return;
          approve.disabled=reject.disabled=true;
          try{const result=await api('/rest/v1/rpc/review_employer_verification','POST',{p_request_id:row.id,p_decision:decision,p_notes:notes.value.trim()||null});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Review not confirmed');
            card.replaceChildren();card.textContent=tr('Review saved.','បានរក្សាទុកការពិនិត្យ។','审核已保存。');
          }catch(error){if(same()&&card.isConnected)status(tr('Review not confirmed. Refresh pending requests before retrying.','មិនទាន់បញ្ជាក់ការពិនិត្យ។ ធ្វើបច្ចុប្បន្នភាពសំណើមុនសាកល្បងម្តងទៀត។','审核尚未确认。重试前请刷新待审核申请。'));}
-         finally{approve.disabled=reject.disabled=false;}
+         finally{approve.disabled=!documentReviewed;reject.disabled=false;}
        };
      }
-     card.append(notes,approve,reject);out.append(card);
+     approve.disabled=true;
+     const reviewHint=document.createElement('p');reviewHint.textContent=tr('Download and inspect the private verification PDF before approval.','ទាញយក និងពិនិត្យ PDF ផ្ទៀងផ្ទាត់ឯកជនមុនអនុម័ត។','批准前请下载并检查私人认证 PDF。');
+     card.append(notes,approve,reject,reviewHint);out.append(card);
    }
    if(!rows.length)out.textContent=tr('No pending requests.','មិនមានសំណើរង់ចាំ។','暂无待审核申请。');
  });
@@ -5646,22 +5653,25 @@ commit;
    const out=el('adminVacancyRecords');out.replaceChildren();
    const rows=await api('/rest/v1/jobs?select=id,title,description,status,updated_at,expires_at,location,employment_type,salary_min,salary_max,currency,company_id,created_by,companies(id,name,owner_id,verification_status)&status=eq.pending&order=created_at.asc&limit=100');
    if(!same())return;
-   if(!Array.isArray(rows)||rows.some(row=>!row||row.status!=='pending'||typeof row.id!=='string'||typeof row.updated_at!=='string'))throw Error('Invalid vacancy review response.');
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+   if(!Array.isArray(rows)||rows.length>100||new Set(rows.map(row=>row?.id)).size!==rows.length||rows.some(row=>!row||row.status!=='pending'||!uuid.test(row.id)||typeof row.updated_at!=='string'||!Number.isFinite(Date.parse(row.updated_at))))throw Error('Invalid vacancy review response.');
    for(const row of rows){
      const card=document.createElement('article'),title=document.createElement('strong'),meta=document.createElement('p'),description=document.createElement('p');
      title.textContent=row.title;meta.textContent=[row.companies?.name||'Company unavailable',row.location,row.employment_type,row.companies?.verification_status].filter(Boolean).join(' · ');
      description.textContent=row.description;description.style.whiteSpace='pre-wrap';card.append(title,meta,description);
      const closing=document.createElement('p');closing.textContent=row.expires_at?tr('Closing date: ','ថ្ងៃបិទ៖ ','截止日期：')+new Date(row.expires_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'}):tr('No closing date','មិនមានថ្ងៃបិទ','无截止日期');card.append(closing);
-     const notes=document.createElement('textarea');notes.maxLength=2000;notes.placeholder=tr('Review notes (required for rejection)','កំណត់សម្គាល់ការពិនិត្យ (តម្រូវឱ្យមានពេលបដិសេធ)','审核备注（拒绝时必填）');
+     const notes=document.createElement('textarea');notes.maxLength=2000;notes.setAttribute('aria-label',tr('Review notes','កំណត់សម្គាល់ការពិនិត្យ','审核备注'));notes.placeholder=tr('Review notes (required for rejection)','កំណត់សម្គាល់ការពិនិត្យ (តម្រូវឱ្យមានពេលបដិសេធ)','审核备注（拒绝时必填）');
      const approve=document.createElement('button'),reject=document.createElement('button'),notice=document.createElement('p');
      const eligible=()=>row.companies?.id===row.company_id&&row.companies?.owner_id===row.created_by&&row.companies?.verification_status==='verified'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now());
      for(const [button,decision] of [[approve,'approved'],[reject,'rejected']]){
        button.type='button';button.className='btn btn-outline';button.textContent=decision==='approved'?tr('Approve and publish','អនុម័ត និងផ្សព្វផ្សាយ','批准并发布'):tr('Reject','បដិសេធ','拒绝');
        button.onclick=async()=>{
          if(!same()||!card.isConnected||button.disabled)return;
-         if(decision==='approved'&&!eligible()){notice.textContent='Verified company and unexpired vacancy required.';return;}
+         if(decision==='approved'&&!eligible()){notice.textContent=tr('Verified company and unexpired vacancy required.','ត្រូវការក្រុមហ៊ុនដែលបានផ្ទៀងផ្ទាត់ និងការងារមិនទាន់ផុតកំណត់។','需要已认证的公司及未过期职位。');return;}
+         if(notes.value.trim().length>2000){notice.textContent=tr('Review notes are too long.','កំណត់សម្គាល់វែងពេក។','审核备注过长。');return;}
          if(decision==='rejected'&&!notes.value.trim()){notice.textContent=tr('Enter a rejection reason.','បញ្ចូលមូលហេតុបដិសេធ។','请输入拒绝原因。');return;}
          if(!confirm(decision==='approved'?tr('Approve and publish this vacancy?','អនុម័ត និងផ្សព្វផ្សាយការងារនេះ?','批准并发布此职位？'):tr('Reject this vacancy?','បដិសេធការងារនេះ?','拒绝此职位？')))return;
+         if(!same()||!card.isConnected)return;
          approve.disabled=reject.disabled=true;
          try{
            const result=await api('/rest/v1/rpc/review_pending_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at,p_decision:decision,p_notes:notes.value.trim()||null});
