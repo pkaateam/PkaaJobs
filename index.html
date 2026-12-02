@@ -4311,19 +4311,32 @@ commit;
  async function api(path,method='GET',data,prefer,upsert=false){
    const requestGeneration=sessionGeneration,requestUser=account?.user?.id;
    const protectedRequest=!path.startsWith('/auth/v1/');
-   if(account && protectedRequest)await ensureSession();
-   if(protectedRequest&&(requestGeneration!==sessionGeneration||requestUser!==account?.user?.id))throw Error('Account changed. Retry the request.');
+   const assertCurrent=()=>{if(protectedRequest&&(requestGeneration!==sessionGeneration||requestUser!==account?.user?.id))throw Error('Account changed. Discarding response.');};
+   if(account&&protectedRequest)await ensureSession();
+   assertCurrent();
    const headers={apikey:clientKey};
    if(account)headers.Authorization='Bearer '+account.access_token;
-   if(data!==undefined)headers['Content-Type']=data instanceof Blob?(path.startsWith('/storage/v1/object/company-logos/')&&method==='POST'&&data.type==='image/png'?'image/png':'application/pdf'):'application/json';
+   const binary=data instanceof Blob;
+   if(binary){
+     const logo=path.startsWith('/storage/v1/object/company-logos/');
+     const pdf=['candidate-cvs','application-documents','employer-verification'].some(bucket=>path.startsWith('/storage/v1/object/'+bucket+'/'));
+     const mime=logo?'image/png':'application/pdf';
+     if(method!=='POST'||(!logo&&!pdf)||data.type!==mime)throw Error('Unsupported binary upload.');
+     headers['Content-Type']=mime;
+   }else if(data!==undefined)headers['Content-Type']='application/json';
    if(prefer)headers.Prefer=prefer;
    if(upsert&&method==='POST'&&path.startsWith('/storage/v1/object/candidate-cvs/'))headers['x-upsert']='true';
-   const res=await fetch(project+path,{method,headers,body:data===undefined?undefined:data instanceof Blob?data:JSON.stringify(data)});
-   if(protectedRequest&&(requestGeneration!==sessionGeneration||requestUser!==account?.user?.id))throw Error('Account changed. Discarding response.');
-   if(!res.ok){let msg={};try{msg=await res.json();}catch{}
-     throw Error(res.status===401?'Session expired or credentials rejected. Sign in again.':msg.message||msg.error_description||msg.msg||'Request failed ('+res.status+').');}
-   if(res.headers.get('content-type')?.includes('application/pdf'))return res.blob();
-   const text=await res.text();return text?JSON.parse(text):null;
+   const res=await fetch(project+path,{method,headers,body:data===undefined?undefined:binary?data:JSON.stringify(data)});
+   assertCurrent();
+   if(!res.ok){
+     let msg={};try{msg=await res.json();}catch{}
+     assertCurrent();
+     throw Error(res.status===401?'Session expired or credentials rejected. Sign in again.':msg?.message||msg?.error_description||msg?.msg||'Request failed ('+res.status+').');
+   }
+   if(res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/pdf'){
+     const blob=await res.blob();assertCurrent();return blob;
+   }
+   const responseText=await res.text();assertCurrent();return responseText?JSON.parse(responseText):null;
  }
  async function readPrivateCandidateCv(){
    const owner=account?.user?.id,generation=sessionGeneration;
