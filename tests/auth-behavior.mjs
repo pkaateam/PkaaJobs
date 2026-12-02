@@ -879,6 +879,37 @@ assert.ok(!trackerQuery.includes('&applied_at='));
 assert.equal(trackerDates()[0].value,'');assert.equal(trackerDates()[1].value,'');
 console.log('PASS application date bounds, invalid date rejection, exclusive end and clear filters');
 
+const trackerSearches=()=>trackerRoot().children.at(-1).children.filter(n=>n.tag==='label').map(n=>n.children[0]).filter(n=>n.type==='search');
+let [titleSearchInput,companySearchInput]=trackerSearches();
+titleSearchInput.value='  Site Engineer  ';companySearchInput.value='ក្រុមហ៊ុន';
+trackerResponse=[{...trackerRow,jobs:{title:'Site Engineer',companies:{name:'ក្រុមហ៊ុន',owner_id:'owner'}}}];
+await trackerButton('Apply filter').onclick();
+assert.ok(decodeURIComponent(trackerQuery).includes('jobs!inner(title,companies!inner(name,owner_id))'));
+assert.ok(decodeURIComponent(trackerQuery).includes('jobs.title=ilike.*Site Engineer*'));
+assert.ok(decodeURIComponent(trackerQuery).includes('jobs.companies.name=ilike.*ក្រុមហ៊ុន*'));
+assert.equal(trackerSearches()[0].value,'Site Engineer');
+assert.equal(trackerSearches()[1].value,'ក្រុមហ៊ុន');
+const priorSearchQuery=trackerQuery;
+for(const invalid of ['*','%','_','x'.repeat(81)]){
+ trackerSearches()[0].value=invalid;
+ await trackerButton('Apply filter').onclick();assert.equal(trackerQuery,priorSearchQuery);
+}
+trackerSearches()[0].value='工程师';trackerSearches()[1].value='';
+trackerResponse=[{...trackerRow,jobs:{title:'工程师'}}];await trackerButton('Apply filter').onclick();
+assert.ok(decodeURIComponent(trackerQuery).includes('jobs!inner(title,companies(name,owner_id))'));
+assert.ok(decodeURIComponent(trackerQuery).includes('jobs.title=ilike.*工程师*'));
+assert.ok(!trackerQuery.includes('jobs.companies.name='));
+trackerResponse=[trackerRow];await trackerButton('Apply filter').onclick();
+assert.match(trackerRoot().children[0].textContent,/Application history unavailable/);
+trackerResponse=[{...trackerRow,jobs:{title:'工程师'}}];
+await trackerRoot().children.find(n=>n.textContent==='Retry').onclick();
+trackerResponse=[trackerRow];await trackerButton('Clear filters').onclick();
+assert.ok(!trackerQuery.includes('!inner'));assert.ok(!trackerQuery.includes('ilike.'));
+assert.equal(trackerSearches()[0].value,'');
+assert.equal(trackerSearches()[1].value,'');
+console.log('PASS application title and company searches, multilingual input, wildcard rejection and reset');
+
+
 
 let rejectTracker;
 trackerCtx.api=()=>new Promise((resolve,reject)=>{rejectTracker=reject;});
