@@ -4356,8 +4356,9 @@ commit;
    const assertCurrent=()=>{if(protectedRequest&&(requestGeneration!==sessionGeneration||requestUser!==account?.user?.id))throw Error('Account changed. Discarding response.');};
    if(account&&protectedRequest)await ensureSession();
    assertCurrent();
+   const requestToken=account?.access_token;
    const headers={apikey:clientKey};
-   if(account)headers.Authorization='Bearer '+account.access_token;
+   if(requestToken)headers.Authorization='Bearer '+requestToken;
    const binary=data instanceof Blob;
    if(binary){
      const logo=path.startsWith('/storage/v1/object/company-logos/');
@@ -4373,6 +4374,9 @@ commit;
    if(!res.ok){
      let msg={};try{msg=await res.json();}catch{}
      assertCurrent();
+     // A rejection of the current authenticated token must clear privileged UI.
+     // A stale token response or ordinary permission denial must not sign out a newer session.
+     if(protectedRequest&&res.status===401&&requestUser&&requestToken&&account?.access_token===requestToken)discardRejectedSession(requestGeneration,requestUser);
      throw Error(res.status===401?'Session expired or credentials rejected. Sign in again.':msg?.message||msg?.error_description||msg?.msg||'Request failed ('+res.status+').');
    }
    if(res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/pdf'){
