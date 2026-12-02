@@ -1729,7 +1729,7 @@ const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser
  if(path.endsWith('/review_pending_vacancy'))return adminJob;
  throw Error('Unexpected mock request');
 }};
-for(const [begin,end] of [[" handle('adminVerificationRefresh',async()=>{"," function adminRevocationSession("],[" handle('adminVacancyRefresh',async()=>{"," async function openApplicationHistory"]]){
+for(const [begin,end] of [[" handle('adminVerificationRefresh',async()=>{"," function adminRevocationSession("],[" handle('adminVacancyRefresh',async()=>{"," let vacancyHealthRevision=0;"]]){
  const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
 }
 await adminHandlers.adminVerificationRefresh();
@@ -1874,3 +1874,16 @@ const firstChecked=new Set(checkedIds);
 assert.equal(await sharedLoadCtx.recheckCachedVacancies(remoteBase+244000),true);
 assert.ok(checkedIds.some(id=>!firstChecked.has(id)));
 console.log('PASS bounded remote vacancy revalidation, changed identity removal, throttle, network failure and stale session protection');
+
+const healthStart=source.indexOf(' let vacancyHealthRevision=0;'),healthEnd=source.indexOf(' async function openApplicationHistory',healthStart);
+assert.ok(healthStart>=0&&healthEnd>healthStart);
+const healthNodes={adminVacancyHealthMetrics:stageNode('div'),adminVacancyHealthStatus:stageNode('p')};
+let healthHandler,healthAllowed=true,healthResponse={as_of:'2026-12-02T08:15:00Z',total:6,current_public:1,due_expiration:1,invalid_company:1,pending:1,expired:1,closed:1,expired_last_24h:1};
+const healthCtx={account:{user:{id:'admin'}},currentUser:{id:'admin'},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&healthAllowed,handle:(id,fn)=>healthHandler=fn,el:id=>healthNodes[id],tr:x=>x,locale:'en',document:{createElement:stageNode},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_vacancy_health');assert.equal(method,'POST');return healthResponse;}};
+runInNewContext(source.slice(healthStart,healthEnd),healthCtx);
+await healthHandler();assert.equal(healthNodes.adminVacancyHealthMetrics.children.length,8);assert.match(healthNodes.adminVacancyHealthStatus.textContent,/Review outstanding publication conditions/);
+healthResponse={...healthResponse,due_expiration:-1};await healthHandler();assert.equal(healthNodes.adminVacancyHealthMetrics.children.length,0);assert.match(healthNodes.adminVacancyHealthStatus.textContent,/Vacancy health unavailable/);
+healthAllowed=false;await assert.rejects(healthHandler(),/Administrator required/);
+healthAllowed=true;let finishHealth;healthCtx.api=()=>new Promise(resolve=>finishHealth=resolve);
+const pendingHealth=healthHandler();healthCtx.sessionGeneration++;finishHealth({...healthResponse,due_expiration:1});await pendingHealth;assert.equal(healthNodes.adminVacancyHealthMetrics.children.length,0);
+console.log('PASS administrator vacancy health metrics, invalid response handling and stale account guards');
