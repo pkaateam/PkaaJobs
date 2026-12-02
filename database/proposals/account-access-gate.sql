@@ -245,6 +245,20 @@ begin
  when op.action='restore' and op.phase='auth_unbanned' then 'complete'
  end;
  if next_allowed is null or p_next_phase is distinct from next_allowed then raise exception 'Invalid operation transition' using errcode='22023';end if;
+ -- Verify observed provider state independently of the caller's phase claim.
+ -- Read-only checks against Auth's managed tables; no direct Auth mutation.
+ -- External calls still require a trusted adapter and race reconciliation.
+ if op.action='suspend' and next_allowed in ('auth_banned','sessions_revoked','complete')
+    and not exists(select 1 from auth.users where id=target and banned_until>clock_timestamp())
+ then raise exception 'Auth ban not confirmed' using errcode='55000';end if;
+ if next_allowed in ('sessions_revoked','auth_unbanned','complete') then
+   if exists(select 1 from auth.sessions where user_id=target)
+   then raise exception 'Auth session revocation not confirmed' using errcode='55000';end if;
+ end if;
+ if op.action='restore' and next_allowed in ('auth_unbanned','complete')
+    and exists(select 1 from auth.users where id=target and banned_until>clock_timestamp())
+ then raise exception 'Auth unban not confirmed' using errcode='55000';end if;
+
  if op.action='suspend' and next_allowed='gate_closed' then
   perform private.change_account_access_state(op.request_id,target,op.expected_revision,true,op.reason);
  elsif op.action='restore' and next_allowed='complete' then
