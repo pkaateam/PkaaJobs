@@ -1554,3 +1554,20 @@ profileSkillCtx.account={user:{id:'owner'}};profileSkillCtx.canApplyAsCandidate=
 assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:false,skills:'Excel'},'owner',true),'');
 assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:true,skills:'x'.repeat(1001)},'owner',true),'');
 console.log('PASS explicit profile skill reuse, ownership, verified role, loaded profile and existing CV protection');
+
+const preferenceRows=[
+ published('a','Excel',{location:'Phnom Penh',employment_type:'Full-time',work_mode:'Hybrid'}),
+ published('b','Excel',{location:'Siem Reap',employment_type:'Full-time',work_mode:'Remote'}),
+ published('c','Excel',{location:'Phnom Penh',employment_type:'Part-time',work_mode:'Hybrid'}),
+ published('d','Excel',{location:'ភ្នំពេញ',employment_type:'Contract',work_mode:'On-site'}),
+ published('e','Excel',{location:'Phnom Penh',employment_type:'Full-time',work_mode:null})
+];
+const preferredRanking=rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'  PHNOM   PENH ',type:'Full-time',mode:'Hybrid'});
+assert.deepEqual(Array.from(preferredRanking.items,x=>x.job.cloudId),['a']);
+assert.equal(preferredRanking.scanned,1);
+assert.deepEqual(Array.from(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'ភ្នំពេញ',type:'Contract'}).items,x=>x.job.cloudId),['d']);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'',mode:'Invalid'}).invalidPreferences,true);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'x'.repeat(81)}).invalidPreferences,true);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'',mode:'Remote'}).items.length,1);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows).items.length,5);
+console.log('PASS optional career preferences, multilingual location, strict employment filters and missing work mode');
