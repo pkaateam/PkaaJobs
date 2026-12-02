@@ -4844,7 +4844,43 @@ commit;
    if(notice)notice.textContent=tr('Vacancy availability changed. Check recent matches again.','ការងារដែលមានបានផ្លាស់ប្ដូរ។ សូមពិនិត្យការងារថ្មីម្ដងទៀត។','职位可用性已变更，请重新检查近期匹配。');
    return true;
  }
- window.addEventListener('focus',()=>pruneExpiredVacancyCache());
+ let remoteCatalogCheck=null,remoteCatalogLast=null,remoteCatalogOffset=0;
+ async function recheckCachedVacancies(now=Date.now()){
+   const generation=sessionGeneration,owner=account?.user?.id;
+   if(remoteCatalogCheck?.generation===generation&&remoteCatalogCheck?.owner===owner)return false;
+   if(remoteCatalogLast?.generation===generation&&remoteCatalogLast?.owner===owner&&now-remoteCatalogLast.at<60000)return false;
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+   const browse=sharedJobs,search=serverSearchRows,browseRevision=sharedRefreshRevision,searchRevision=serverSearchRevision;
+   const current=()=>generation===sessionGeneration&&owner===account?.user?.id&&browse===sharedJobs&&search===serverSearchRows&&browseRevision===sharedRefreshRevision&&searchRevision===serverSearchRevision;
+   const priority=search.map(j=>j.id).filter(id=>uuid.test(id));
+   const other=[...new Set(browse.map(j=>j.id).filter(id=>uuid.test(id)&&!priority.includes(id)))];
+   const offset=remoteCatalogOffset%Math.max(1,other.length);
+   const ids=[...new Set([...priority,...other.slice(offset),...other.slice(0,offset)])].slice(0,100);
+   if(!ids.length)return false;
+   remoteCatalogOffset=offset+Math.max(1,ids.length-new Set(priority).size);
+   const token={generation,owner};remoteCatalogCheck=token;remoteCatalogLast={generation,owner,at:now};
+   try{
+     const params=new URLSearchParams({select:'id,status,expires_at,company_id,created_by,companies!inner(id,name,owner_id,verification_status)',id:'in.('+ids.join(',')+')',status:'eq.approved','companies.verification_status':'eq.verified',or:'(expires_at.is.null,expires_at.gt.'+new Date(now).toISOString()+')',limit:'100'});
+     const rows=await api('/rest/v1/jobs?'+params.toString());
+     if(!current())return false;
+     if(!Array.isArray(rows)||rows.length>ids.length||new Set(rows.map(j=>j?.id)).size!==rows.length||rows.some(j=>!j||!ids.includes(j.id)||j.status!=='approved'||!uuid.test(j.company_id)||!uuid.test(j.created_by)||j.companies?.id!==j.company_id||j.companies?.owner_id!==j.created_by||j.companies?.verification_status!=='verified'||typeof j.companies?.name!=='string'||!(j.expires_at===null||Number.isFinite(Date.parse(j.expires_at)))))throw Error('Invalid catalog check');
+     const byId=new Map(rows.map(j=>[j.id,j])),requested=new Set(ids);
+     const retain=j=>{
+       if(!requested.has(j.id))return true;
+       const live=byId.get(j.id);
+       return Boolean(live&&live.company_id===j.company_id&&live.created_by===j.created_by&&live.companies.name===j.companies?.name&&live.expires_at===j.expires_at&&(live.expires_at===null||Date.parse(live.expires_at)>Date.now()));
+     };
+     const nextBrowse=browse.filter(retain),nextSearch=search.filter(retain);
+     if(nextBrowse.length===browse.length&&nextSearch.length===search.length)return true;
+     sharedJobs=nextBrowse;serverSearchRows=nextSearch;
+     loadCatalog();scan();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));renderSharedVacancyCards(el('serverVacancyCards'),serverSearchRows);
+     el('smartCareerResults')?.replaceChildren();
+     const status=el('homeSharedStatus');if(status)status.textContent=tr('Some vacancies changed. Refresh to see current listings.','ការងារមួយចំនួនបានផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព។','部分职位已变更，请刷新查看当前列表。');
+     return true;
+   }catch{if(current()){const status=el('homeSharedStatus');if(status)status.textContent=tr('Live vacancy check unavailable. Refresh before applying.','មិនអាចពិនិត្យការងារបច្ចុប្បន្ន។ សូមធ្វើបច្ចុប្បន្នភាពមុនដាក់ពាក្យ។','实时职位检查不可用，请刷新后申请。');}return false;}
+   finally{if(remoteCatalogCheck===token)remoteCatalogCheck=null;}
+ }
+ window.addEventListener('focus',()=>{pruneExpiredVacancyCache();void recheckCachedVacancies();});
  window.setInterval?.(()=>pruneExpiredVacancyCache(),30000);
  el('homeSharedRefresh').onclick=refreshHomeShared;
  window.addEventListener('pkaa-auth-locale',()=>renderSharedVacancyCards(el('homeSharedVacancyCards')));
