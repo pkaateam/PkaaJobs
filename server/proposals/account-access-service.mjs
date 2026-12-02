@@ -4,11 +4,11 @@
 import {runAccountAccessOperation} from './account-access-orchestrator.mjs';
 import {withAccountTargetLock,createJournalAdapter} from './account-access-journal-adapter.mjs';
 import {createVerifiedTransaction} from './verified-admin-transaction.mjs';
-import {createAuthBanAdapter} from './supabase-auth-ban-adapter.mjs';
+import {createBanProvenanceAdapter} from './ban-provenance-adapter.mjs';
 import {createSessionVerificationAdapter} from './session-verification-adapter.mjs';
 
 export function createAccountAccessService({connect,verifyCredential,admin,authorizeBanOwnership,revokeSessions,now=Date.now}){
- if(typeof connect!=='function'||typeof verifyCredential!=='function'||typeof authorizeBanOwnership!=='function'||typeof revokeSessions!=='function')throw Error('Account access backend dependencies incomplete');
+ if(typeof admin?.getUserById!=='function'||typeof admin?.updateUserById!=='function'||typeof connect!=='function'||typeof verifyCredential!=='function'||typeof authorizeBanOwnership!=='function'||typeof revokeSessions!=='function')throw Error('Account access backend dependencies incomplete');
  const runVerifiedTransaction=createVerifiedTransaction({verifyCredential,now});
  return async function execute(credential,input){
   // All request-specific state stays inside this invocation, not a shared
@@ -33,7 +33,44 @@ export function createAccountAccessService({connect,verifyCredential,admin,autho
    if(['ban','unban','verify_ban','verify_unban'].includes(action)&&await authorizeBanOwnership(op,action)!==true)throw Error('Ban ownership unconfirmed');
    return true;
   };
-  const authAdapter=createAuthBanAdapter({admin,guard,now});
+  // Compare exact UTC timestamps, preserving provider microseconds.
+  const canonical=value=>{
+   if(value==null)return null;
+   if(typeof value!=='string')throw Error('Invalid ban timestamp');
+   const m=value.match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(?:Z|\+00:00)$/);
+   if(!m||!Number.isFinite(Date.parse(value)))throw Error('Invalid ban timestamp');
+   return m[1]+'.'+(m[2]||'').padEnd(6,'0')+'Z';
+  };
+  const authAdapter=createBanProvenanceAdapter({guard,now,
+   readRecord:async id=>{
+    if(id!==targetId)throw Error('Provenance scope mismatch');
+    return tx(async db=>{
+     const result=await db.query("select target_user_id,state,suspend_request_id,restore_request_id,to_char(observed_banned_until at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as observed_until from private.account_access_ban_provenance where target_user_id=$1::uuid",[id]);
+     if(!Array.isArray(result?.rows)||result.rows.length>1)throw Error('Provenance inventory unconfirmed');
+     if(!result.rows.length)return null;
+     const r=result.rows[0];
+     return {targetId:r.target_user_id,state:r.state,suspendRequestId:r.suspend_request_id,restoreRequestId:r.restore_request_id,observedUntil:canonical(r.observed_until)};
+    });
+   },
+   readProvider:async id=>{
+    if(id!==targetId)throw Error('Provider scope mismatch');
+    const result=await admin.getUserById(id);
+    if(result?.error||result?.data?.user?.id!==id)throw Error('Provider state unconfirmed');
+    return {targetId:id,bannedUntil:canonical(result.data.user.banned_until)};
+   },
+   advance:async(op,step,until)=>{
+    assertScope(op);
+    return tx(async db=>{
+     const r=await db.query('select private.advance_account_ban_provenance($1::uuid,$2::uuid,$3::text,$4::timestamptz) as advanced',[op.requestId,targetId,step,until]);
+     return r?.rows?.length===1&&r.rows[0].advanced===true;
+    });
+   },
+   writeProvider:async(id,ban)=>{
+    if(id!==targetId)throw Error('Provider scope mismatch');
+    const result=await admin.updateUserById(id,{ban_duration:ban?'876000h':'none'});
+    return !result?.error&&result?.data?.user?.id===id;
+   }
+  });
   const sessions=createSessionVerificationAdapter({guard,revoke:revokeSessions,observe:async id=>{
    if(id!==targetId)throw Error('Session scope mismatch');
    return tx(async db=>{
