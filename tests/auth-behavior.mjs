@@ -1271,7 +1271,7 @@ const sharedFixture=i=>({id:sharedId(i),title:'Test vacancy '+i,status:'approved
 const sharedPages=[Array.from({length:250},(_,i)=>sharedFixture(i+1)),[sharedFixture(251)]];
 const sharedRequests=[],sharedElements={homeSharedRefresh:{disabled:false},homeSharedStatus:stageNode('p'),homeSharedVacancyCards:stageNode('div'),cloudPending:stageNode('div')};
 let sharedRenders=0;
-for(const id of ['serverVacancyForm','serverVacancyTitle','serverVacancyLocation','serverVacancyAdvanced','serverVacancyStatus','serverVacancyCards','serverVacancyPrev','serverVacancyNext'])sharedElements[id]=stageNode('div');
+for(const id of ['serverVacancyForm','serverVacancyTitle','serverVacancyLocation','serverVacancySkills','serverVacancyAdvanced','serverVacancyStatus','serverVacancyCards','serverVacancyPrev','serverVacancyNext'])sharedElements[id]=stageNode('div');
 const sharedLoadCtx={URLSearchParams,serverSearchRows:[],renderHomeShared:null,resetSharedVacancies:null,sharedJobs:[],sessionGeneration:1,account:null,el:id=>sharedElements[id],configure:()=>{},loadCatalog:()=>{},scan:()=>{},renderSharedVacancyCards:()=>{sharedRenders++;},tr:x=>x,api:async path=>{sharedRequests.push(path);return sharedPages.shift();}};
 runInNewContext(source.slice(sharedLoadStart,sharedLoadEnd),sharedLoadCtx);
 await sharedLoadCtx.refreshShared();assert.equal(sharedLoadCtx.sharedJobs.length,251);assert.ok(sharedRequests[1].includes('&id=gt.'+sharedId(250)));assert.ok(!sharedRequests[0].includes('&offset='));assert.equal(sharedRenders,2);
@@ -1354,18 +1354,19 @@ console.log('PASS explicit legacy import, deduplication, partial failure, bounde
 
 const dbSearchRequests=[];
 sharedLoadCtx.api=async path=>{dbSearchRequests.push(new URLSearchParams(path.split('?')[1]));return Array.from({length:51},(_,i)=>sharedFixture(i+1));};
-await sharedLoadCtx.searchServerVacancies({title:'Engineer',location:'Phnom Penh',group:'Engineering',industry:'Construction',type:'Full-time',level:'Junior',experience:'1 - 2 Years',workMode:'On-site',qualification:"Bachelor's Degree",discipline:'Civil Engineering'});
+await sharedLoadCtx.searchServerVacancies({title:'Engineer',location:'Phnom Penh',group:'Engineering',industry:'Construction',type:'Full-time',level:'Junior',experience:'1 - 2 Years',workMode:'On-site',qualification:"Bachelor's Degree",discipline:'Civil Engineering',skills:'AutoCAD, Excel; AutoCAD'});
 assert.equal(sharedLoadCtx.serverSearchRows.length,50);
 assert.equal(dbSearchRequests[0].get('title'),'ilike.*Engineer*');
 assert.equal(dbSearchRequests[0].get('location'),'ilike.*Phnom Penh*');
 assert.equal(dbSearchRequests[0].get('limit'),'51');
+assert.deepEqual(dbSearchRequests[0].getAll('skills'),['ilike.*autocad*','ilike.*excel*']);
 for(const [column,value] of Object.entries({job_category:'Engineering',industry:'Construction',employment_type:'Full-time',career_level:'Junior',experience:'1 - 2 Years',work_mode:'On-site',qualification:"Bachelor's Degree",discipline:'Civil Engineering'}))assert.equal(dbSearchRequests[0].get(column),'eq.'+value);
 assert.equal(sharedElements.serverVacancyNext.disabled,false);
 assert.equal(sharedElements.serverVacancyPrev.disabled,true);
 sharedLoadCtx.api=async path=>{dbSearchRequests.push(new URLSearchParams(path.split('?')[1]));return [sharedFixture(51)];};
 sharedElements.serverVacancyNext.onclick();
 await new Promise(resolve=>setImmediate(resolve));
-assert.equal(dbSearchRequests[1].get('id'),'gt.'+sharedId(50));assert.equal(dbSearchRequests[1].get('industry'),'eq.Construction');
+assert.equal(dbSearchRequests[1].get('id'),'gt.'+sharedId(50));assert.equal(dbSearchRequests[1].get('industry'),'eq.Construction');assert.deepEqual(dbSearchRequests[1].getAll('skills'),['ilike.*autocad*','ilike.*excel*']);
 assert.equal(sharedLoadCtx.serverSearchRows[0].id,sharedId(51));
 assert.equal(sharedElements.serverVacancyNext.disabled,true);
 assert.equal(sharedElements.serverVacancyPrev.disabled,false);
@@ -1394,3 +1395,9 @@ assert.throws(()=>sharedLoadCtx.addServerVacancyRangeFilters(new URLSearchParams
 assert.throws(()=>sharedLoadCtx.addServerVacancyRangeFilters(new URLSearchParams(),{salary:'Negotiable'}),/not separately recorded/);
 assert.throws(()=>sharedLoadCtx.addServerVacancyRangeFilters(new URLSearchParams(),{salary:'constructor'}),/Invalid salary filter/);
 console.log('PASS server salary overlap, open-ended ranges and Cambodia publication date boundaries');
+
+assert.deepEqual(Array.from(sharedLoadCtx.serverVacancySkillTerms('AutoCAD, Excel; AUTOCAD\nC++')),['autocad','excel','c++']);
+assert.deepEqual(Array.from(sharedLoadCtx.serverVacancySkillTerms('ភាសាខ្មែរ, 中文')),['ភាសាខ្មែរ','中文']);
+assert.deepEqual(Array.from(sharedLoadCtx.serverVacancySkillTerms('  , ; ')),[]);
+for(const invalid of ['%', 'Excel*', 'Excel_','a,b,c,d,e,f,g,h,i','a'.repeat(61),'+','a'.repeat(481)])assert.throws(()=>sharedLoadCtx.serverVacancySkillTerms(invalid),/Invalid skills filter/);
+console.log('PASS multilingual database skills, bounded phrases, deduplication and wildcard rejection');
