@@ -292,7 +292,7 @@ console.log('PASS composed account access service, provider guard, suspension/re
 const {createAccountAccessHandler}=await import('../server/proposals/account-access-http-handler.mjs');
 const apiOrigin='https://fixture.example.invalid',apiToken='fixture.claims.signature';
 let apiCalls=0,authorizeCalls=0,rateAllowed=true,apiActor=actor,apiReply='complete',apiError=false;
-const apiConfig={origin:apiOrigin,authorize:async token=>{assert.equal(token,apiToken);authorizeCalls++;return apiActor;},consumeRateLimit:async id=>{assert.equal(id,actor);return rateAllowed;},execute:async(token,input)=>{assert.equal(token,apiToken);apiCalls++;assert.deepEqual(input,request);if(apiError)throw Error('confidential provider error');return {requestId:input.requestId,status:apiReply,private:'not exposed'};}};
+const apiConfig={origin:apiOrigin,authorizeRequest:async token=>{assert.equal(token,apiToken);authorizeCalls++;return {actorId:apiActor,allowed:rateAllowed};},execute:async(token,input)=>{assert.equal(token,apiToken);apiCalls++;assert.deepEqual(input,request);if(apiError)throw Error('confidential provider error');return {requestId:input.requestId,status:apiReply,private:'not exposed'};}};
 const makeApiRequest=(body=JSON.stringify(request),headers={},method='POST')=>new Request(apiOrigin+'/admin/account-access',{method,headers:{origin:apiOrigin,'content-type':'application/json',authorization:'Bearer '+apiToken,...headers},...(method==='POST'?{body}:{})});
 const disabledApi=createAccountAccessHandler(apiConfig);
 assert.equal((await disabledApi(makeApiRequest())).status,503);
@@ -322,3 +322,25 @@ apiActor=actor;apiReply='unconfirmed';
 apiResponse=await enabledApi(makeApiRequest());assert.equal(apiResponse.status,409);assert.equal((await apiResponse.json()).status,'unconfirmed');
 apiError=true;apiResponse=await enabledApi(makeApiRequest());assert.equal(apiResponse.status,409);assert.deepEqual(await apiResponse.json(),{requestId:request.requestId,status:'unconfirmed'});
 console.log('PASS disabled-by-default HTTP boundary, origin, credential, rate limit, strict input and confidential result handling (mock only)');
+
+const {createAdministratorRequestAuthorizer}=await import('../server/proposals/administrator-request-authorizer.mjs');
+let admissionAllowed=true,admissionActive=true,admissionCalls=[],admissionReleased=[];
+const admissionClient={query:async(sql,p)=>{
+ admissionCalls.push({sql,p});
+ if(sql.includes('try_advisory_lock'))return {rows:[{acquired:true}]};
+ if(sql.includes('advisory_unlock'))return {rows:[{released:true}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:admissionActive,administrator:true}]};
+ if(sql.includes('consume_account_access_rate_limit'))return {rows:[{allowed:admissionAllowed}]};
+ return {command:sql.toUpperCase(),rows:[{}]};
+},release:async destroy=>admissionReleased.push(destroy)};
+const admission=createAdministratorRequestAuthorizer({connect:async()=>admissionClient,verifyCredential:async t=>{assert.equal(t,apiToken);return {sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600};},now:()=>clock});
+assert.deepEqual(await admission(apiToken),{actorId:actor,allowed:true});
+admissionAllowed=false;
+assert.deepEqual(await admission(apiToken),{actorId:actor,allowed:false});
+assert.equal(admissionCalls.filter(c=>c.sql.includes('consume_account_access_rate_limit')).length,2);
+admissionActive=false;
+await assert.rejects(admission(apiToken),/unconfirmed/);
+assert.equal(admissionCalls.filter(c=>c.sql.includes('consume_account_access_rate_limit')).length,2);
+assert.deepEqual(admissionReleased,[false,false,false]);
+assert.equal((await createAccountAccessHandler({...apiConfig,enabled:'true'})(makeApiRequest())).status,503);
+console.log('PASS credential-bound API admission, durable limiter contract and strict activation flag (mock only)');
