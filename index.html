@@ -6275,7 +6275,33 @@ commit;
        try{const id=await api('/rest/v1/rpc/admin_manage_security_incident','POST',{p_id:r.id,p_expected_status:r.status,p_action:action,p_category:null,p_severity:null,p_title:null,p_reason:memo});if(!same()||!card.isConnected)return;if(id!==r.id)throw Error('Unexpected incident ID.');notice.textContent=tr('Status updated. Refresh the list.','បានកែស្ថានភាព។ សូមផ្ទុកឡើងវិញ។','状态已更新，请刷新列表。');}
        catch(e){if(same()&&card.isConnected)notice.textContent=tr('Change not confirmed. Refresh before retrying.','មិនទាន់បញ្ជាក់។ សូមផ្ទុកឡើងវិញ។','变更未确认，请先刷新再重试。');}
      };buttons.push(b);card.append(b);}
-     const h=document.createElement('button');h.type='button';h.textContent=tr('Load history','បង្ហាញប្រវត្តិ','加载历史');h.onclick=async()=>{if(!same()||!card.isConnected||h.disabled)return;h.disabled=true;history.replaceChildren();try{const events=await api('/rest/v1/security_incident_events?select=id,incident_id,actor_id,action,reason,created_at&incident_id=eq.'+r.id+'&order=created_at.desc,id.desc&limit=50');if(!same()||!card.isConnected)return;if(!Array.isArray(events)||events.length>50||events.some(e=>!e||!incidentUUID(e.id)||e.incident_id!==r.id||!incidentUUID(e.actor_id)||!['created','investigating','resolved','reopened'].includes(e.action)||typeof e.reason!=='string'||e.reason.length>2000||!Number.isFinite(Date.parse(e.created_at))))throw Error('Invalid history.');for(const e of events){const line=document.createElement('p');line.textContent=e.action+' · '+new Date(e.created_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'})+' · '+e.actor_id+' · '+e.reason;history.append(line);}if(!events.length)history.textContent=tr('No events.','គ្មានព្រឹត្តិការណ៍។','没有事件。');if(events.length===50){const p=document.createElement('p');p.textContent=tr('Showing latest 50 events.','បង្ហាញ ៥០ ព្រឹត្តិការណ៍ថ្មីៗ។','显示最近50条事件。');history.append(p);}}catch(e){if(same()&&card.isConnected)history.textContent=tr('History unavailable.','មិនអាចផ្ទុកប្រវត្តិ។','历史不可用。');}finally{if(same()&&card.isConnected)h.disabled=false;}};card.append(h,history);out.append(card);
+     const h=document.createElement('button');h.type='button';h.textContent=tr('Load history','បង្ហាញប្រវត្តិ','加载历史');
+     let historyRevision=0;
+     const loadHistory=async(cursors)=>{
+       if(!same()||!card.isConnected)return;
+       const revision=++historyRevision,active=()=>same()&&card.isConnected&&revision===historyRevision;
+       h.disabled=true;history.replaceChildren();
+       try{
+         const cursor=cursors.at(-1);
+         if(cursor&&(!incidentUUID(cursor.id)||!stamp(cursor.created_at)))throw Error('Invalid history cursor.');
+         let path='/rest/v1/security_incident_events?select=id,incident_id,actor_id,action,reason,created_at&incident_id=eq.'+r.id+'&order=created_at.desc,id.desc&limit=26';
+         if(cursor)path+='&or='+encodeURIComponent('(created_at.lt.'+cursor.created_at+',and(created_at.eq.'+cursor.created_at+',id.lt.'+cursor.id+'))');
+         const events=await api(path);if(!active())return;
+         if(!Array.isArray(events)||events.length>26||new Set(events.map(e=>e?.id)).size!==events.length||events.some(e=>!e||!incidentUUID(e.id)||e.incident_id!==r.id||!incidentUUID(e.actor_id)||!['created','investigating','resolved','reopened'].includes(e.action)||typeof e.reason!=='string'||!e.reason.trim()||e.reason.length>2000||!stamp(e.created_at)||(cursor&&e.id===cursor.id)))throw Error('Invalid history.');
+         const visible=events.slice(0,25);
+         for(const e of visible){const line=document.createElement('p');line.textContent=e.action+' · '+new Date(e.created_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'})+' · '+e.actor_id+' · '+e.reason;history.append(line);}
+         if(!visible.length)history.textContent=tr('No events.','គ្មានព្រឹត្តិការណ៍។','没有事件。');
+         if(visible.length||cursors.length>1){
+           const nav=document.createElement('div'),p=document.createElement('p');p.textContent=tr('History page ','ទំព័រប្រវត្តិ ','历史页 ')+cursors.length;nav.append(p);
+           const navigate=next=>{if(active()&&nav.isConnected)return loadHistory(next);};
+           if(cursors.length>1){const b=document.createElement('button');b.type='button';b.textContent=tr('Previous history page','ទំព័រប្រវត្តិមុន','上一历史页');b.onclick=()=>navigate(cursors.slice(0,-1));nav.append(b);}
+           if(events.length>25){const b=document.createElement('button'),last=visible.at(-1);b.type='button';b.textContent=tr('Next history page','ទំព័រប្រវត្តិបន្ទាប់','下一历史页');b.onclick=()=>navigate([...cursors,{id:last.id,created_at:last.created_at}]);nav.append(b);}
+           history.append(nav);
+         }
+       }catch(e){if(active()){history.replaceChildren();history.textContent=tr('History unavailable.','មិនអាចផ្ទុកប្រវត្តិ។','历史不可用。');}}
+       finally{if(active())h.disabled=false;}
+     };
+     h.onclick=()=>{if(!h.disabled)return loadHistory([null]);};card.append(h,history);out.append(card);
    }
    if(visible.length||cursors.length>1){const nav=document.createElement('div'),p=document.createElement('p');p.textContent=tr('Page ','ទំព័រ ','第 ')+cursors.length;nav.append(p);
      const navigate=async next=>{if(!same()||!nav.isConnected)return;try{await loadIncidentPage(filters,next);}catch(e){status(e.message||'Unable to load incidents.');}};
