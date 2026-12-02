@@ -33,6 +33,7 @@ In Supabase Dashboard → Authentication → URL Configuration:
 - [ ] Confirmation email arrives and link returns to the allowed site origin.
 - [ ] Unverified user cannot sign in (expected while confirmation is enabled).
 - [ ] Confirmed test user signs in; header and account menu show the real user.
+- [ ] Sign-in submits the email/password action, while recovery mode submits the password-update action (mode-specific form routing).
 - [ ] Reload restores the session and profile.
 - [ ] Profile name/phone edits update `public.profiles` for the signed-in UUID only.
 - [ ] Password-reset request returns a generic success message (avoid revealing whether an address exists).
