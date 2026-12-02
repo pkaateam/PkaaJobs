@@ -1276,12 +1276,12 @@ footer>.container{position:relative;z-index:1}
           </select>
         </div>
       </div>
-      <div class="field full"><label for="profileCompleteness">Profile completeness</label><progress id="profileCompleteness" max="100" value="0" style="width:100%"></progress><span id="profileCompletenessText" aria-live="polite"></span></div>
-      <div class="field full"><label for="prof_education">Education</label><textarea id="prof_education" maxlength="2000" rows="3"></textarea></div>
-      <div class="field full"><label for="prof_employment_history">Employment history</label><textarea id="prof_employment_history" maxlength="4000" rows="3"></textarea></div>
-      <div class="field full"><label for="prof_skills">Professional skills</label><textarea id="prof_skills" maxlength="1000" rows="3"></textarea></div>
-      <div class="field full"><label for="prof_qualifications">Qualifications and certifications</label><textarea id="prof_qualifications" maxlength="2000" rows="3"></textarea></div>
-      <div class="field full"><label for="prof_job_preferences">Job preferences</label><textarea id="prof_job_preferences" maxlength="1000" rows="3"></textarea></div>
+      <div class="field full"><label for="profileCompleteness" data-profile-en="Profile completeness" data-profile-km="ភាពពេញលេញនៃប្រវត្តិរូប" data-profile-zh="资料完整度">Profile completeness</label><progress id="profileCompleteness" max="100" value="0" style="width:100%"></progress><span id="profileCompletenessText" aria-live="polite"></span></div>
+      <div class="field full"><label for="prof_education" data-profile-en="Education" data-profile-km="ការអប់រំ" data-profile-zh="教育经历">Education</label><textarea id="prof_education" maxlength="2000" rows="3"></textarea></div>
+      <div class="field full"><label for="prof_employment_history" data-profile-en="Employment history" data-profile-km="ប្រវត្តិការងារ" data-profile-zh="工作经历">Employment history</label><textarea id="prof_employment_history" maxlength="4000" rows="3"></textarea></div>
+      <div class="field full"><label for="prof_skills" data-profile-en="Professional skills" data-profile-km="ជំនាញវិជ្ជាជីវៈ" data-profile-zh="专业技能">Professional skills</label><textarea id="prof_skills" maxlength="1000" rows="3"></textarea></div>
+      <div class="field full"><label for="prof_qualifications" data-profile-en="Qualifications and certifications" data-profile-km="គុណវុឌ្ឍិ និងវិញ្ញាបនបត្រ" data-profile-zh="资历与证书">Qualifications and certifications</label><textarea id="prof_qualifications" maxlength="2000" rows="3"></textarea></div>
+      <div class="field full"><label for="prof_job_preferences" data-profile-en="Job preferences" data-profile-km="ចំណូលចិត្តការងារ" data-profile-zh="求职偏好">Job preferences</label><textarea id="prof_job_preferences" maxlength="1000" rows="3"></textarea></div>
       <div class="notice notice-info">
         💡 Profile details automatically pre-fill your applications for faster submission!
       </div>
@@ -3819,6 +3819,8 @@ function applyLocale() {
       node.nodeValue = localize(original,khmer);
     }
   });
+  document.querySelectorAll('[data-profile-en]').forEach(label=>{label.textContent=tr(label.dataset.profileEn,label.dataset.profileKm,label.dataset.profileZh);});
+  if($('profileCompleteness'))updateProfileCompleteness();
   for (const id of ['heroSearchKeyword','searchKeyword','heroSearchLocation','searchLocation']) {
     $(id).placeholder = localize(id.endsWith('Location') ? 'City, province or district' : 'Job title, skill or company');
   }
