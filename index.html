@@ -4059,7 +4059,7 @@ Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 <p role="status" id="smartNotice"></p><div id="smartReview"></div><section aria-label="Shared vacancies"><h4 data-profile-en="Shared vacancies" data-profile-km="ការងារដែលបានចែករំលែក" data-profile-zh="共享职位">Shared vacancies</h4><div id="sharedVacancyCards" aria-live="polite"></div></section>
 </section>
 <section id="smartCV" hidden><label for="smartJob">Choose a vacancy</label><select id="smartJob"></select>
-<button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button><details><summary>Private résumé PDF</summary><p>Stored privately in your account. A separate PDF copy is shared only when you confirm cloud application submission.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
+<button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button> <button type="button" id="cloudDeleteDraft" class="btn btn-outline" data-profile-en="Delete saved draft" data-profile-km="លុបសេចក្ដីព្រាងដែលបានរក្សាទុក" data-profile-zh="删除已保存的草稿">Delete saved draft</button><details><summary>Private résumé PDF</summary><p>Stored privately in your account. A separate PDF copy is shared only when you confirm cloud application submission.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
 <button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p>
 <div id="smartDraftBox" hidden><label for="smartDraft">Edit your application message</label><textarea id="smartDraft" rows="7"></textarea><button class="btn btn-outline" id="smartDownload">Download draft (.txt)</button> <button id="cloudSave" class="btn btn-outline">Save private draft</button> <button id="cloudSubmit" class="btn btn-primary" data-profile-en="Submit with saved PDF CV" data-profile-km="ដាក់ពាក្យជាមួយប្រវត្តិរូប PDF" data-profile-zh="使用已保存的 PDF 简历申请">Submit with saved PDF CV</button></div></section>
 <section id="smartTranslate" hidden><div class="pj-alert-grid"><div><label for="smartFrom">From</label><select id="smartFrom"><option value="en">English</option><option value="km">Khmer</option><option value="zh-CN">Chinese</option></select></div><div><label for="smartTo">To</label><select id="smartTo"><option value="km">Khmer</option><option value="en">English</option><option value="zh-CN">Chinese</option></select></div></div>
@@ -4642,6 +4642,18 @@ commit;
    if(!rows.length)throw Error('No saved draft for this vacancy.');
    if(typeof rows[0]?.cv!=='string'||typeof rows[0]?.message!=='string')throw Error('Invalid draft response.');
    el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;status('Private draft restored.');
+ });
+ handle('cloudDeleteDraft',async()=>{
+   const {j,owner,same}=draftContext();
+   if(!confirm(tr('Delete the saved private draft for this vacancy? Your current editor text and saved PDF CV will remain unchanged.','លុបសេចក្ដីព្រាងឯកជនដែលបានរក្សាទុកសម្រាប់ការងារនេះ? អត្ថបទកំពុងកែសម្រួល និង CV PDF នឹងនៅដដែល។','删除此职位的已保存私人草稿？当前编辑内容和已保存的 PDF 简历将保持不变。')))return;
+   if(!same())return;
+   try{await api('/rest/v1/pk_drafts?owner_id=eq.'+encodeURIComponent(owner)+'&job_id=eq.'+encodeURIComponent(j.cloudId),'DELETE');}
+   catch(error){if(same())throw error;return;}
+   if(!same())return;
+   const rows=await api('/rest/v1/pk_drafts?owner_id=eq.'+encodeURIComponent(owner)+'&job_id=eq.'+encodeURIComponent(j.cloudId)+'&select=job_id&limit=1').catch(()=>null);
+   if(!same())return;
+   if(!Array.isArray(rows)||rows.length)throw Error(tr('Draft deletion not confirmed. Check again before retrying.','មិនទាន់បញ្ជាក់ការលុបសេចក្ដីព្រាង។ សូមពិនិត្យម្តងទៀតមុនសាកល្បង។','草稿删除尚未确认，请检查后重试。'));
+   status(tr('Saved draft removed. Your editor text and PDF CV are unchanged.','បានលុបសេចក្ដីព្រាងដែលបានរក្សាទុក។ អត្ថបទកំពុងកែសម្រួល និង CV PDF នៅដដែល។','已删除保存的草稿，当前编辑内容和 PDF 简历未更改。'));
  });
  handle('cloudSubmit',async()=>{
    const j=selectedCloudJob(),owner=account?.user?.id,generation=sessionGeneration;
