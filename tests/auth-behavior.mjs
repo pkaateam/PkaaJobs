@@ -1526,3 +1526,15 @@ assert.equal(coverageCtx.explicitSkillCoverage('AutoCAD','a'.repeat(151)),null);
 assert.equal(coverageCtx.explicitSkillCoverage('AutoCAD',Array.from({length:101},(_,i)=>'Skill '+i).join(', ')),null);
 assert.equal(coverageCtx.explicitSkillCoverage('Excel','ETABS').percent,0);
 console.log('PASS explicit skill coverage, deduplication, multilingual phrases, technical skill boundaries and unavailable scores');
+
+const rankingStart=source.indexOf(' function explicitSkillCoverage('),rankingEnd=source.indexOf(' function clearDraft()',rankingStart);
+const rankingCtx={};runInNewContext(source.slice(rankingStart,rankingEnd),rankingCtx);
+const published=(id,skills,extra={})=>({cloudId:id,skills,approved:true,status:'approved',expires_at:null,...extra});
+const ranked=rankingCtx.rankPublishedSkills('AutoCAD and Excel',[published('a','AutoCAD, Revit'),published('b','Excel'),published('c','AutoCAD, Excel'),published('d','AutoCAD',{status:'draft'}),published('e','Excel',{expires_at:'2020-01-01T00:00:00Z'}),published('f','Revit'),published('g','AutoCAD'),published('g','Excel'),{skills:'AutoCAD'}],Date.parse('2026-12-02T00:00:00Z'));
+assert.deepEqual(Array.from(ranked.items,x=>x.job.cloudId),['c','b','a']);
+assert.equal(ranked.scanned,4);
+assert.equal(rankingCtx.rankPublishedSkills('',[]).invalid,true);
+assert.equal(rankingCtx.rankPublishedSkills('a'.repeat(10001),[]).invalid,true);
+const largeRanking=rankingCtx.rankPublishedSkills('Excel',Array.from({length:1001},(_,i)=>published(String(i).padStart(4,'0'),'Excel')));
+assert.equal(largeRanking.scanned,1000);assert.equal(largeRanking.truncated,true);assert.equal(largeRanking.items.length,10);
+console.log('PASS local vacancy recommendation ranking, eligibility, duplicate exclusion and bounded results');
