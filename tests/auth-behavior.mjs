@@ -445,6 +445,33 @@ finishCv(goodCv);
 await assert.rejects(pendingCv,/Account changed/);
 console.log('PASS private CV validation, upload path, retrieval and stale account rejection');
 
+const draftStart=source.indexOf(' function draftContext()'),draftEnd=source.indexOf(" handle('cloudSubmit'",draftStart);
+assert.ok(draftStart>=0&&draftEnd>draftStart);
+const draftFields={smartResume:{value:'Original CV'},smartDraft:{value:'Original message'},smartDraftBox:{hidden:true}};
+let draftJob={cloudId:'job-1'},draftHandlers={},draftCalls=[],draftStatuses=[],draftMutation=()=>{},draftRows=[{cv:'Restored CV',message:'Restored message'}];
+const draftCtx={selectedCloudJob:()=>draftJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>draftFields[id],handle:(id,fn)=>{draftHandlers[id]=fn;},status:m=>draftStatuses.push(m),api:async(...args)=>{draftCalls.push(args);draftMutation();return draftRows;}};
+runInNewContext(source.slice(draftStart,draftEnd),draftCtx);
+await draftHandlers.cloudLoad();
+assert.equal(draftFields.smartResume.value,'Restored CV');
+assert.equal(draftFields.smartDraft.value,'Restored message');
+assert.match(draftCalls[0][0],/owner_id=eq.owner/);
+for(const changed of ['account','vacancy','edit','role']){
+ draftFields.smartResume.value='Original CV';draftFields.smartDraft.value='Original message';draftFields.smartDraftBox.hidden=true;draftStatuses=[];
+ draftMutation=()=>{if(changed==='account')draftCtx.sessionGeneration++;if(changed==='vacancy')draftJob={cloudId:'job-2'};if(changed==='edit')draftFields.smartDraft.value='New edit';if(changed==='role')draftCtx.canApplyAsCandidate=()=>false;};
+ await draftHandlers.cloudLoad();
+ assert.equal(draftFields.smartResume.value,'Original CV');
+ assert.equal(draftFields.smartDraft.value,changed==='edit'?'New edit':'Original message');
+ assert.equal(draftFields.smartDraftBox.hidden,true);assert.equal(draftStatuses.length,0);
+ draftJob={cloudId:'job-1'};draftCtx.canApplyAsCandidate=()=>true;
+}
+draftMutation=()=>{};draftRows=[{cv:123,message:'invalid'}];await assert.rejects(draftHandlers.cloudLoad(),/Invalid draft response/);
+draftFields.smartResume.value='Original CV';draftFields.smartDraft.value='Original message';
+draftStatuses=[];draftMutation=()=>{draftCtx.sessionGeneration++;};await draftHandlers.cloudSave();assert.equal(draftStatuses.length,0);
+draftMutation=()=>{};await draftHandlers.cloudSave();assert.equal(draftStatuses.at(-1),'Private draft saved.');
+assert.equal(draftCalls.at(-1)[2].owner_id,'owner');
+draftCtx.canApplyAsCandidate=()=>false;await assert.rejects(draftHandlers.cloudLoad(),/Verified candidate/);
+console.log('PASS private draft ownership, stale session, vacancy and input safeguards');
+
 const cloudCvSubmitStart=source.indexOf("handle('cloudSubmit',async()=>{");
 const cloudCvSubmitEnd=source.indexOf('const hiringStages=',cloudCvSubmitStart);
 assert.ok(cloudCvSubmitStart>=0&&cloudCvSubmitEnd>cloudCvSubmitStart);
