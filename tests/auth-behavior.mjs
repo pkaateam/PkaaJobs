@@ -1974,6 +1974,18 @@ assert.equal(await sharedLoadCtx.recheckCachedVacancies(remoteBase+244000),true)
 assert.ok(checkedIds.some(id=>!firstChecked.has(id)));
 console.log('PASS bounded remote vacancy revalidation, changed identity removal, throttle, network failure and stale session protection');
 
+const overviewStart=source.indexOf(' let adminOverviewRevision=0;'),overviewEnd=source.indexOf(' let adminRoleDirectoryRevision=0;',overviewStart);
+assert.ok(overviewStart>=0&&overviewEnd>overviewStart);
+const ovNodes={adminOverviewStatus:stageNode('p'),adminOverviewMetrics:stageNode('div')},ovHandlers={};
+let ovAllowed=true,ovReply={as_of:'2026-12-02T00:00:00Z',accounts_with_roles:5,candidates:4,employers:2,administrators:1,moderators:0,companies:2,verified_companies:1,pending_verifications:1,applications:3,vacancy_health:{total:4,current_public:1,pending:1,expired:1,closed:1,due_expiration:0,invalid_company:0,expired_last_24h:5}};
+const ovCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&ovAllowed,el:id=>ovNodes[id],document:{createElement:stageNode},handle:(id,fn)=>ovHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_control_overview');assert.equal(method,'POST');return ovReply;}};
+runInNewContext(source.slice(overviewStart,overviewEnd),ovCtx);
+await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,17);assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
+ovReply={...ovReply,verified_companies:3};await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,0);assert.match(ovNodes.adminOverviewStatus.textContent,/unavailable/);
+ovReply={...ovReply,verified_companies:1};let releaseOverview;ovCtx.api=()=>new Promise(resolve=>releaseOverview=resolve);const ovPending=ovHandlers.adminOverviewRefresh();ovCtx.sessionGeneration++;releaseOverview(ovReply);await ovPending;assert.equal(ovNodes.adminOverviewMetrics.children.length,0);
+ovAllowed=false;await assert.rejects(ovHandlers.adminOverviewRefresh(),/Administrator required/);
+console.log('PASS admin platform overview validation, account change and administrator gate');
+
 const rdStart=source.indexOf(' let adminRoleDirectoryRevision=0;'),rdEnd=source.indexOf(' let adminCompanyHistoryRevision=0;',rdStart);
 assert.ok(rdStart>=0&&rdEnd>rdStart);
 const rdNodes={adminRoleFilter:{value:'candidate'},adminRoleUser:{value:adminEmployer},adminRoleRecords:stageNode('div')},rdHandlers={},rdPaths=[];
