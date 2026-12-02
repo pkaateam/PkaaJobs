@@ -1,6 +1,7 @@
 // Explicit opt-in, read-only administrator HTTP acceptance.
 // No real accounts, individual records, privileged API keys or data mutations.
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 const roles=['admin','candidate','employer'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -44,6 +45,27 @@ async function run(request,tokens,ids){
   console.log('PASS '+name+' admin read and three negative roles');
  }
 }
+// Random non-existent identifiers constrain acceptance to empty, synthetic
+// lookups. A filter failure must fail the test without logging returned rows.
+async function runAudit(request,tokens,syntheticId){
+ const base={p_source:'account_role',p_action:null,p_actor:null,p_subject:syntheticId,p_from:null,p_to:null};
+ const cases=[
+  ['admin_integrated_audit',{...base,p_before_time:null,p_before_source:null,p_before_id:null},d=>Array.isArray(d)&&d.length===0],
+  ['admin_audit_evidence_page',{p_source:'account_role',p_state:null,p_event:syntheticId,p_after_source:null,p_after_id:null},d=>Array.isArray(d)&&d.length===0],
+  ['admin_integrated_audit_export',base,d=>d?.status==='complete'&&typeof d.as_of==='string'&&Number.isFinite(Date.parse(d.as_of))&&Array.isArray(d.rows)&&d.rows.length===0]
+ ];
+ for(const [name,body,validate] of cases){
+  const path='/rest/v1/rpc/'+name;
+  const res=await request(path,tokens.admin,'POST',body);
+  assert.equal(res.status,200,name+' administrator filtered read failed');
+  assert.ok(validate(await res.json()),name+' unexpected filtered response; do not log records');
+  for(const role of ['candidate','employer','anonymous']){
+   const denied=await request(path,tokens[role]??null,'POST',body);
+   assert.ok([401,403].includes(denied.status),name+' '+role+' expected denial; HTTP '+denied.status);
+  }
+  console.log('PASS '+name+' synthetic filter and three negative roles');
+ }
+}
 const fixtureIds=Object.fromEntries(roles.map((r,i)=>[r,'10000000-0000-4000-8000-00000000000'+(i+1)]));
 const zero=keys=>Object.fromEntries(keys.map(k=>[k,0]));
 async function selfTest(){
@@ -81,6 +103,22 @@ async function selfTest(){
  wrongIdentity=false;wrongRole=true;
  await assert.rejects(run(mock,tokens,fixtureIds),/exactly the designated database role/);
  assert.equal(calls,before,'Incorrect database role must prevent aggregate requests');
+ const syntheticId='70000000-0000-4000-8000-000000000001';
+ let auditCalls=0,auditBypass=false,auditFilterFailure=false;
+ const auditMock=async(path,token,method,body)=>{
+  auditCalls++;
+  assert.equal(method,'POST');
+  const name=path.split('/').at(-1);
+  assert.equal(body.p_source,'account_role');
+  assert.equal(body.p_event??body.p_subject,syntheticId);
+  if(token!==tokens.admin&&!auditBypass)return new Response(null,{status:403});
+  const rows=auditFilterFailure?[{fixture:true}]:[];
+  return Response.json(name==='admin_integrated_audit_export'?{status:'complete',as_of:'2026-12-03T00:00:00Z',rows}:rows);
+ };
+ await runAudit(auditMock,tokens,syntheticId);
+ assert.equal(auditCalls,12);
+ auditBypass=true;await assert.rejects(runAudit(auditMock,tokens,syntheticId),/expected denial/);auditBypass=false;
+ auditFilterFailure=true;await assert.rejects(runAudit(auditMock,tokens,syntheticId),/unexpected filtered response/);
  console.log('PASS mock administrator acceptance and negative-path detection; no network');
 }
 if(process.argv.includes('--self-test'))await selfTest();
@@ -95,4 +133,5 @@ else{
  assert.ok(roles.every(r=>tokens[r]&&uuid.test(ids[r]))&&new Set(Object.values(tokens)).size===3,'Three designated synthetic identities required');
  const request=(path,token,method='GET',body)=>fetch(origin.origin+path,{method,headers:{apikey:key,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
  await run(request,tokens,ids);
+ await runAudit(request,tokens,randomUUID());
 }
