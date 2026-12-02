@@ -1104,10 +1104,20 @@ begin
  perform set_config('fixture.gate','open',true);
 end $private_helper_matrix$;
 reset role;
+-- Resolve function identities as fixture owner, since anon cannot resolve
+-- names in the private schema. Check both privileges and actual denial.
+do $helper_guest_grants$
+begin
+ if has_schema_privilege('anon','private','USAGE') or has_function_privilege('anon','private.has_own_application_for_job(uuid)','EXECUTE') or has_function_privilege('anon','private.owns_company(uuid)','EXECUTE') or has_function_privilege('anon','private.is_admin()','EXECUTE') then raise exception 'Anonymous private helper grant';end if;
+end $helper_guest_grants$;
 set local role anon;
 do $helper_guest$
+declare call_sql text;
 begin
- if has_function_privilege(current_user,'private.has_own_application_for_job(uuid)','EXECUTE') or has_function_privilege(current_user,'private.owns_company(uuid)','EXECUTE') or has_function_privilege(current_user,'private.is_admin()','EXECUTE') then raise exception 'Anonymous private helper grant';end if;
+ foreach call_sql in array array['select private.has_own_application_for_job(null::uuid)','select private.owns_company(null::uuid)','select private.is_admin()'] loop
+  begin execute call_sql;raise exception 'Anonymous private helper invocation accepted';
+  exception when insufficient_privilege then null;end;
+ end loop;
 end $helper_guest$;
 reset role;
 select 'PASS three proposed private predicates across five identities and open/closed stub gate (30 outcomes)' as result;
@@ -1118,7 +1128,7 @@ set local role authenticated;
 do $baseline_fault$
 begin
  perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
- if (select count(*) from public.account_role_events)<>1 then raise exception 'Fault injection did not expose seeded row';end if;
+ if (select count(*) from public.account_role_events where id='90000000-0000-4000-8000-000000000001')<>1 then raise exception 'Fault injection did not expose seeded row';end if;
 end $baseline_fault$;
 reset role;
 rollback;
