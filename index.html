@@ -4752,6 +4752,30 @@ commit;
      };
      card.append(download);
    }
+   if(row.applicant_id===userId){
+     const withdrawable=['submitted','reviewing','shortlisted','interview'];
+     if(!canApplyAsCandidate()||!withdrawable.includes(row.status))return card;
+     const withdraw=document.createElement('button');
+     withdraw.type='button';withdraw.className='btn btn-outline';
+     withdraw.textContent=tr('Withdraw application','ដកពាក្យសុំការងារ','撤回申请');
+     withdraw.onclick=async()=>{
+       const allowed=()=>same()&&canApplyAsCandidate()&&card.isConnected;
+       if(!allowed()||withdraw.disabled||!withdrawable.includes(row.status))return;
+       if(!confirm(tr('Withdraw this application? This changes its status but does not delete the submitted CV or application record.','ដកពាក្យសុំនេះ? វានឹងប្ដូរស្ថានភាព ប៉ុន្តែមិនលុប CV ឬកំណត់ត្រាពាក្យសុំទេ។','撤回此申请？这将更改状态，但不会删除已提交的简历或申请记录。')))return;
+       if(!allowed())return;
+       withdraw.disabled=true;
+       try{
+         const where=new URLSearchParams({id:'eq.'+row.id,applicant_id:'eq.'+userId,status:'eq.'+row.status,select:'id,applicant_id,status'});
+         const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:'withdrawn'},'return=representation');
+         if(!allowed())return;
+         if(!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].applicant_id!==userId||changed[0].status!=='withdrawn')throw Error('Withdrawal not confirmed.');
+         row.status='withdrawn';showStatus();withdraw.hidden=true;
+         status(tr('Application withdrawn.','បានដកពាក្យសុំការងារ។','申请已撤回。'));
+       }catch(error){if(allowed())status(tr('Withdrawal not confirmed. Refresh application history before retrying.','មិនទាន់បញ្ជាក់ការដកពាក្យសុំទេ។ សូមធ្វើបច្ចុប្បន្នភាពប្រវត្តិមុនសាកល្បងម្ដងទៀត។','撤回尚未确认，请刷新申请记录后重试。'));}
+       finally{withdraw.disabled=false;}
+     };
+     card.append(withdraw);return card;
+   }
    if(row.jobs?.companies?.owner_id!==userId||!canPostAsEmployer()||!hiringStages.includes(row.status))return card;
    const stage=document.createElement('select'),save=document.createElement('button');
    stage.setAttribute('aria-label','Hiring stage for '+heading.textContent);
