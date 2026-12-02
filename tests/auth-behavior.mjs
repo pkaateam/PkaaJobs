@@ -1272,7 +1272,8 @@ const sharedPages=[Array.from({length:250},(_,i)=>sharedFixture(i+1)),[sharedFix
 const sharedRequests=[],sharedElements={homeSharedRefresh:{disabled:false},homeSharedStatus:stageNode('p'),homeSharedVacancyCards:stageNode('div'),cloudPending:stageNode('div')};
 let sharedRenders=0;
 for(const id of ['serverVacancyForm','serverVacancyTitle','serverVacancyLocation','serverVacancySkills','serverVacancyAdvanced','serverVacancyStatus','serverVacancyCards','serverVacancyPrev','serverVacancyNext'])sharedElements[id]=stageNode('div');
-const sharedLoadCtx={URLSearchParams,serverSearchRows:[],renderHomeShared:null,resetSharedVacancies:null,sharedJobs:[],sessionGeneration:1,account:null,el:id=>sharedElements[id],configure:()=>{},loadCatalog:()=>{},scan:()=>{},renderSharedVacancyCards:()=>{sharedRenders++;},tr:x=>x,api:async path=>{sharedRequests.push(path);return sharedPages.shift();}};
+const sharedSearchEvents={};
+const sharedLoadCtx={window:{addEventListener:(name,fn)=>{sharedSearchEvents[name]=fn;}},URLSearchParams,serverSearchRows:[],renderHomeShared:null,resetSharedVacancies:null,sharedJobs:[],sessionGeneration:1,account:null,el:id=>sharedElements[id],configure:()=>{},loadCatalog:()=>{},scan:()=>{},renderSharedVacancyCards:()=>{sharedRenders++;},tr:x=>x,api:async path=>{sharedRequests.push(path);return sharedPages.shift();}};
 runInNewContext(source.slice(sharedLoadStart,sharedLoadEnd),sharedLoadCtx);
 await sharedLoadCtx.refreshShared();assert.equal(sharedLoadCtx.sharedJobs.length,251);assert.ok(sharedRequests[1].includes('&id=gt.'+sharedId(250)));assert.ok(!sharedRequests[0].includes('&offset='));assert.equal(sharedRenders,2);
 sharedLoadCtx.api=async()=>[sharedFixture(2),sharedFixture(2)];await assert.rejects(sharedLoadCtx.refreshShared(),/pagination order/);
@@ -1428,3 +1429,14 @@ homepageBridgeNodes.serverVacancyForm.onsubmit=null;
 homepageBridgeCtx.submitPublishedVacancySearch();
 assert.equal(homepageDatabaseSubmissions,1);
 console.log('PASS homepage database search bridge and unavailable handler guard');
+
+let finishInvalidatedSearch;
+sharedLoadCtx.api=()=>new Promise(resolve=>finishInvalidatedSearch=resolve);
+const invalidatedSearch=sharedLoadCtx.searchServerVacancies({title:'Engineer'});
+sharedSearchEvents['pkaa-invalidate-vacancy-search']();
+finishInvalidatedSearch([sharedFixture(1)]);await invalidatedSearch;
+assert.equal(sharedLoadCtx.serverSearchRows.length,0);
+assert.equal(sharedElements.serverVacancyStatus.textContent,'');
+assert.equal(sharedElements.serverVacancyNext.disabled,true);
+assert.equal(sharedElements.serverVacancyPrev.disabled,true);
+console.log('PASS main search invalidation discards in-flight database results');
