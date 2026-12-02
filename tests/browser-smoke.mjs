@@ -32,6 +32,15 @@ window.addEventListener('load',()=>{
      setLocale(lang);
      check(JSON.parse(localStorage.getItem('pkaajobs_locale'))===lang,'Locale switch '+lang);
    }
+   check(document.documentElement.lang==='en','Document language follows selection');
+   const fixture=jobs.find(job=>!isExpired(job));
+   check(Boolean(fixture),'Active vacancy fixture available');
+   showDetails(fixture.id);
+   check(byId('jobDetail').open,'Vacancy detail opens');
+   check(byId('detailBody').textContent.includes(fixture.company),'Vacancy detail shows selected employer');
+   byId('jobDetail').close();
+   openApply(fixture.id);
+   check(!byId('applyModal').classList.contains('open'),'Guest cannot open application form');
    byId('openProductRoadmap').click();
    check(byId('productRoadmap').open,'Roadmap dialog opens');
    check(byId('roadmapStages').children.length===10,'Roadmap stages present');
