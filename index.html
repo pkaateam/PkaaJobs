@@ -4752,20 +4752,21 @@ commit;
      };
      card.append(download);
    }
-   if(row.jobs?.companies?.owner_id!==userId||!hiringStages.includes(row.status))return card;
+   if(row.jobs?.companies?.owner_id!==userId||!canPostAsEmployer()||!hiringStages.includes(row.status))return card;
    const stage=document.createElement('select'),save=document.createElement('button');
    stage.setAttribute('aria-label','Hiring stage for '+heading.textContent);
    for(const value of hiringStages)stage.add(new Option(applicationStageLabel(value),value));
    stage.value=row.status;save.type='button';save.className='btn btn-outline';save.textContent=tr('Save stage','រក្សាទុកដំណាក់កាល','保存招聘阶段');
    save.onclick=async()=>{
-     if(!same()||save.disabled||!card.isConnected)return;
+     if(!same()||!canPostAsEmployer()||save.disabled||!card.isConnected)return;
      save.disabled=stage.disabled=true;
      try{
        if(!hiringStages.includes(stage.value))throw Error('Invalid hiring stage.');
+       const target=stage.value;
        const where=new URLSearchParams({id:'eq.'+row.id,status:'eq.'+row.status,select:'id,status'});
-       const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:stage.value},'return=representation');
+       const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:target},'return=representation');
        if(!same()||!card.isConnected)return;
-       if(!Array.isArray(changed)||changed.length!==1||changed[0].id!==row.id)throw Error('The application changed or access expired. Refresh the tracker.');
+       if(!canPostAsEmployer()||!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].status!==target)throw Error('The application changed or access expired. Refresh the tracker.');
        row.status=changed[0].status;showStatus();status(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
      }catch(error){if(same()&&card.isConnected){stage.value=row.status;status(tr('Could not update hiring stage. Refresh and retry.','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។','无法更新招聘阶段，请刷新并重试。'));}}
      finally{save.disabled=stage.disabled=false;}
