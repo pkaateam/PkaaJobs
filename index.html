@@ -3338,6 +3338,11 @@ function lockLocalAdmin() {
   clearTimeout(adminTimer);
   closeModal('qualityAdmin');
   closeModal('backupModal');
+  document.querySelectorAll('[id^="fileDownloads"]').forEach(node => node.replaceChildren());
+  for (const id of ['adminPassphrase','adminConfirm']) {
+    const field = $(id);
+    if (field) field.value = '';
+  }
 }
 
 $('adminLockForm').addEventListener('submit', async event => {
