@@ -4041,6 +4041,9 @@ renderJobs();
 <label for="companyAddress">Business address</label><input id="companyAddress" maxlength="240">
 <label for="companyWebsite">Website (HTTPS)</label><input id="companyWebsite" type="url" maxlength="300">
 <p id="companyVerificationStatus" role="status"></p>
+<div class="field"><img id="companyLogoPreview" alt="Public company logo" hidden width="96" height="96" style="object-fit:contain;border:1px solid #ddd;border-radius:8px"><span id="companyLogoInitials" aria-label="Company initials"></span>
+<label for="companyLogoFile" data-profile-en="Public company logo (PNG, JPEG or WebP, max 5 MiB)" data-profile-km="និមិត្តសញ្ញាក្រុមហ៊ុនសាធារណៈ (PNG, JPEG ឬ WebP, អតិបរមា 5 MiB)" data-profile-zh="公开公司标志（PNG、JPEG 或 WebP，最大 5 MiB）">Public company logo (PNG, JPEG or WebP, max 5 MiB)</label>
+<input id="companyLogoFile" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="btn btn-outline" id="companyLogoUpload" data-profile-en="Upload or replace public logo" data-profile-km="ផ្ទុកឡើង ឬជំនួសនិមិត្តសញ្ញាសាធារណៈ" data-profile-zh="上传或替换公开标志">Upload or replace public logo</button><p id="companyLogoStatus" role="status"></p></div>
 <button type="button" class="btn btn-primary" id="companySave" data-profile-en="Save company profile" data-profile-km="រក្សាទុកប្រវត្តិក្រុមហ៊ុន" data-profile-zh="保存公司资料">Save company profile</button>
 <p id="companyWorkspaceStatus" role="status"></p></details>
 <div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
@@ -4281,7 +4284,7 @@ commit;
    if(protectedRequest&&(requestGeneration!==sessionGeneration||requestUser!==account?.user?.id))throw Error('Account changed. Retry the request.');
    const headers={apikey:clientKey};
    if(account)headers.Authorization='Bearer '+account.access_token;
-   if(data!==undefined)headers['Content-Type']=data instanceof Blob?'application/pdf':'application/json';
+   if(data!==undefined)headers['Content-Type']=data instanceof Blob?(path.startsWith('/storage/v1/object/company-logos/')&&method==='POST'&&data.type==='image/png'?'image/png':'application/pdf'):'application/json';
    if(prefer)headers.Prefer=prefer;
    if(upsert&&method==='POST'&&path.startsWith('/storage/v1/object/candidate-cvs/'))headers['x-upsert']='true';
    const res=await fetch(project+path,{method,headers,body:data===undefined?undefined:data instanceof Blob?data:JSON.stringify(data)});
@@ -4609,31 +4612,81 @@ commit;
    }catch(error){if(same())output.textContent=tr('Could not review attachments. Please retry.','មិនអាចពិនិត្យឯកសារបានទេ។ សូមសាកល្បងម្ដងទៀត។','无法检查附件，请重试。');}
  }
  handle('cloudOrphanAudit',reviewUnlinkedCvAttachments);
- let companyWorkspaceRows=[];
+ let companyWorkspaceRows=[],companyLogoRevision=0;
  function clearCompanyWorkspace(){
+   companyLogoRevision++;
    companyWorkspaceRows=[];
+   el('companyLogoFile').value='';el('companyLogoStatus').textContent='';el('companyLogoPreview').removeAttribute('src');el('companyLogoPreview').hidden=true;el('companyLogoInitials').textContent='';
    el('companySelect').replaceChildren(new Option('New company',''));
    for(const id of ['companyName','companyDescription','companyIndustry','companyAddress','companyWebsite'])el(id).value='';
    el('companyVerificationStatus').textContent=el('companyWorkspaceStatus').textContent='';
  }
  resetCompanyWorkspace=clearCompanyWorkspace;
  function companyWorkspaceFill(){
+   companyLogoRevision++;
+   el('companyLogoFile').value='';el('companyLogoStatus').textContent='';
    const row=companyWorkspaceRows.find(c=>c.id===el('companySelect').value);
    for(const [id,key] of [['companyName','name'],['companyDescription','description'],['companyIndustry','industry'],['companyAddress','address'],['companyWebsite','website']])el(id).value=row?.[key]||'';
    el('companyVerificationStatus').textContent=row?'Verification: '+row.verification_status:'';
+   renderCompanyLogo(row);
  }
  el('companySelect').onchange=companyWorkspaceFill;
  async function loadCompanyWorkspace(){
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
    if(!same())throw Error('Verified employer role required.');
-   const rows=await api('/rest/v1/companies?select=id,owner_id,name,description,industry,address,website,verification_status&owner_id=eq.'+encodeURIComponent(owner)+'&order=name');
+   const rows=await api('/rest/v1/companies?select=id,owner_id,name,description,industry,address,website,logo_url,verification_status&owner_id=eq.'+encodeURIComponent(owner)+'&order=name');
    if(!same())return;
    if(!Array.isArray(rows)||rows.some(row=>!row||row.owner_id!==owner||typeof row.id!=='string'||typeof row.name!=='string'))throw Error('Invalid company response.');
    companyWorkspaceRows=rows;
    el('companySelect').replaceChildren(new Option('New company',''),...rows.map(row=>new Option(row.name,row.id)));
    companyWorkspaceFill();
  }
+ function renderCompanyLogo(row){
+   const image=el('companyLogoPreview'),initials=el('companyLogoInitials');
+   image.removeAttribute('src');image.hidden=true;
+   initials.textContent=String(row?.name||'').trim().split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]||'').join('').toUpperCase();
+   if(!row?.id||!row?.owner_id||typeof row.logo_url!=='string')return;
+   const prefix=project+'/storage/v1/object/public/company-logos/'+encodeURIComponent(row.owner_id)+'/'+encodeURIComponent(row.id)+'/';
+   const suffix=row.logo_url.slice(prefix.length);
+   if(!row.logo_url.startsWith(prefix)||!/^[-0-9a-f]{36}\.png$/i.test(suffix))return;
+   image.src=row.logo_url;image.hidden=false;
+ }
+ async function prepareCompanyLogo(file){
+   if(!file||!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size<1||file.size>5242880)throw Error('Choose a PNG, JPEG or WebP image up to 5 MiB.');
+   const bitmap=await createImageBitmap(file);
+   try{
+     if(!bitmap.width||!bitmap.height||bitmap.width>4096||bitmap.height>4096)throw Error('Image dimensions must not exceed 4096 pixels.');
+     const scale=Math.min(1,512/Math.max(bitmap.width,bitmap.height));
+     const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image processing unavailable.');
+     ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+     if(!blob||blob.type!=='image/png'||blob.size>5242880)throw Error('Image conversion failed.');
+     return blob;
+   }finally{bitmap.close();}
+ }
+ handle('companyLogoUpload',async()=>{
+   const owner=account?.user?.id,generation=sessionGeneration,id=el('companySelect').value,revision=companyLogoRevision;
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer()&&el('companySelect').value===id&&revision===companyLogoRevision;
+   const row=companyWorkspaceRows.find(c=>c.id===id&&c.owner_id===owner);
+   if(!same()||!row)throw Error('Save and select an owned company first.');
+   const file=el('companyLogoFile').files?.[0];
+   if(!file)throw Error('Choose a company logo.');
+   if(!confirm(tr('Publish this image as the company logo?','បង្ហោះរូបនេះជានិមិត្តសញ្ញាក្រុមហ៊ុនសាធារណៈ?','将此图片公开为公司标志？')))return;
+   try{
+     const blob=await prepareCompanyLogo(file);if(!same())return;
+     const path=encodeURIComponent(owner)+'/'+encodeURIComponent(id)+'/'+crypto.randomUUID()+'.png';
+     await api('/storage/v1/object/company-logos/'+path,'POST',blob);
+     if(!same())return;
+     const url=project+'/storage/v1/object/public/company-logos/'+path;
+     const updated=await api('/rest/v1/companies?id=eq.'+encodeURIComponent(id)+'&owner_id=eq.'+encodeURIComponent(owner),'PATCH',{logo_url:url},'return=representation');
+     if(!same())return;
+     if(!Array.isArray(updated)||updated.length!==1||updated[0].id!==id||updated[0].owner_id!==owner||updated[0].logo_url!==url)throw Error('Logo update not confirmed.');
+     row.logo_url=url;renderCompanyLogo(row);el('companyLogoFile').value='';
+     el('companyLogoStatus').textContent=tr('Public logo saved.','បានរក្សាទុកនិមិត្តសញ្ញាសាធារណៈ។','公开标志已保存。');
+   }catch(error){if(same())el('companyLogoStatus').textContent=tr('Logo could not be saved. Refresh and retry.','មិនអាចរក្សាទុកនិមិត្តសញ្ញាបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព ហើយសាកល្បងម្ដងទៀត។','无法保存标志，请刷新并重试。');}
+ });
  handle('companyRefresh',loadCompanyWorkspace);
  handle('companySave',async()=>{
    const owner=account?.user?.id,generation=sessionGeneration;
