@@ -543,6 +543,69 @@ begin
  end loop;
 end $baseline_guest$;
 reset role;
+-- The captured Foundation baseline grants SELECT, but not direct INSERT,
+-- UPDATE or DELETE, on these six administrator audit/security relations.
+-- Employer verification INSERT is intentionally excluded: owner submissions
+-- are allowed under a separate policy that this minimal fixture does not model.
+set local role authenticated;
+do $baseline_write_matrix$
+declare viewer text; relation_name text; actor_id uuid; statement_text text;
+begin
+ foreach viewer in array array['admin','candidate','moderator','employer'] loop
+  actor_id:=('10000000-0000-4000-8000-00000000000'||case viewer when 'admin' then '1' when 'candidate' then '2' when 'moderator' then '3' else '4' end)::uuid;
+  perform set_config('fixture.actor',actor_id::text,true);
+  foreach relation_name in array array['account_role_events','audit_evidence_register','company_verification_events','job_review_events','security_incident_events','security_incidents'] loop
+   foreach statement_text in array array[
+    format('insert into public.%I default values',relation_name),
+    case when relation_name='audit_evidence_register' then 'update public.audit_evidence_register set action=''revoked''' else format('update public.%I set id=null',relation_name) end,
+    format('delete from public.%I',relation_name)
+   ] loop
+    begin
+     execute statement_text;
+     raise exception 'Direct sensitive write accepted: % %',viewer,relation_name;
+    exception when insufficient_privilege then null;end;
+   end loop;
+  end loop;
+  foreach statement_text in array array['update public.employer_verifications set employer_id=null','delete from public.employer_verifications'] loop
+   begin
+    execute statement_text;
+    raise exception 'Direct verification write accepted: %',viewer;
+   exception when insufficient_privilege then null;end;
+  end loop;
+ end loop;
+end $baseline_write_matrix$;
+reset role;
+set local role anon;
+do $baseline_guest_write$
+declare relation_name text; statement_text text;
+begin
+ foreach relation_name in array array['account_role_events','audit_evidence_register','company_verification_events','job_review_events','security_incident_events','security_incidents','employer_verifications'] loop
+  foreach statement_text in array array[
+   format('insert into public.%I default values',relation_name),
+   case when relation_name='audit_evidence_register' then 'update public.audit_evidence_register set action=''revoked''' else format('update public.%I set id=null',relation_name) end,
+   format('delete from public.%I',relation_name)
+  ] loop
+   begin
+    execute statement_text;
+    raise exception 'Anonymous sensitive write accepted: %',relation_name;
+   exception when insufficient_privilege then null;end;
+  end loop;
+ end loop;
+end $baseline_guest_write$;
+reset role;
+do $baseline_unchanged$
+declare relation_name text; n bigint;
+begin
+ foreach relation_name in array array['account_role_events','company_verification_events','job_review_events','security_incident_events','security_incidents'] loop
+  execute format('select count(*) from public.%I where id=$1',relation_name) into n using '90000000-0000-4000-8000-000000000001'::uuid;
+  if n<>1 then raise exception 'Seed record changed: %',relation_name;end if;
+  execute format('select count(*) from public.%I',relation_name) into n;
+  if n<>1 then raise exception 'Unexpected additional records: %',relation_name;end if;
+ end loop;
+ if (select count(*) from public.audit_evidence_register)<>1 or not exists(select 1 from public.audit_evidence_register where source='account_role' and event_id='90000000-0000-4000-8000-000000000001' and action='granted') then raise exception 'Audit evidence changed';end if;
+ if (select count(*) from public.employer_verifications)<>1 or not exists(select 1 from public.employer_verifications where id='90000000-0000-4000-8000-000000000002' and employer_id='10000000-0000-4000-8000-000000000004') then raise exception 'Employer verification changed';end if;
+end $baseline_unchanged$;
+select 'PASS 101 direct sensitive-write denials and seed-record preservation (isolated fixtures)' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
