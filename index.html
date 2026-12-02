@@ -1144,7 +1144,7 @@ footer>.container{position:relative;z-index:1}
       </form>
         </section>
         <div class="jobs" id="jobList" aria-live="polite"></div>
-        <section aria-labelledby="homeSharedHeading" style="margin-top:24px"><h3 id="homeSharedHeading" data-profile-en="Published employer vacancies" data-profile-km="ការងារដែលបានផ្សាយដោយនិយោជក" data-profile-zh="雇主发布的职位">Published employer vacancies</h3><button type="button" class="btn btn-outline" id="homeSharedRefresh" data-profile-en="Refresh published vacancies" data-profile-km="ធ្វើបច្ចុប្បន្នភាពការងារ" data-profile-zh="刷新已发布职位">Refresh published vacancies</button><p id="homeSharedStatus" role="status"></p><button type="button" id="savedCloudRefresh" class="btn btn-outline" hidden data-profile-en="Sync saved vacancies" data-profile-km="ធ្វើសមកាលកម្មការងាររក្សាទុក" data-profile-zh="同步收藏职位">Sync saved vacancies</button><button type="button" id="savedCloudImport" class="btn btn-outline" hidden data-profile-en="Import older device bookmarks (up to 50)" data-profile-km="នាំចូលការងាររក្សាទុកចាស់ពីឧបករណ៍ (រហូតដល់ ៥០)" data-profile-zh="导入旧设备收藏（最多50个）">Import older device bookmarks (up to 50)</button><p id="savedCloudStatus" role="status"></p><div class="jobs" id="homeSharedVacancyCards" aria-live="polite"></div></section>
+        <section aria-labelledby="homeSharedHeading" style="margin-top:24px"><h3 id="homeSharedHeading" data-profile-en="Published employer vacancies" data-profile-km="ការងារដែលបានផ្សាយដោយនិយោជក" data-profile-zh="雇主发布的职位">Published employer vacancies</h3><button type="button" class="btn btn-outline" id="homeSharedRefresh" data-profile-en="Refresh published vacancies" data-profile-km="ធ្វើបច្ចុប្បន្នភាពការងារ" data-profile-zh="刷新已发布职位">Refresh published vacancies</button><p id="homeSharedStatus" role="status"></p><button type="button" id="savedCloudRefresh" class="btn btn-outline" hidden data-profile-en="Sync saved vacancies" data-profile-km="ធ្វើសមកាលកម្មការងាររក្សាទុក" data-profile-zh="同步收藏职位">Sync saved vacancies</button><button type="button" id="savedCloudImport" class="btn btn-outline" hidden data-profile-en="Import older device bookmarks (up to 50)" data-profile-km="នាំចូលការងាររក្សាទុកចាស់ពីឧបករណ៍ (រហូតដល់ ៥០)" data-profile-zh="导入旧设备收藏（最多50个）">Import older device bookmarks (up to 50)</button><p id="savedCloudStatus" role="status"></p><div class="jobs" id="homeSharedVacancyCards" aria-live="polite"></div><details id="serverVacancySearch"><summary data-profile-en="Search all published vacancies (database)" data-profile-km="ស្វែងរកការងារដែលបានផ្សាយទាំងអស់ (មូលដ្ឋានទិន្នន័យ)" data-profile-zh="搜索所有已发布职位（数据库）">Search all published vacancies (database)</summary><form id="serverVacancyForm"><label for="serverVacancyTitle" data-profile-en="Job title" data-profile-km="តួនាទីការងារ" data-profile-zh="职位名称">Job title</label><input id="serverVacancyTitle" maxlength="80"><label for="serverVacancyLocation" data-profile-en="Location" data-profile-km="ទីតាំង" data-profile-zh="地点">Location</label><input id="serverVacancyLocation" maxlength="80"><button type="submit" class="btn btn-primary" data-profile-en="Search database" data-profile-km="ស្វែងរកមូលដ្ឋានទិន្នន័យ" data-profile-zh="搜索数据库">Search database</button></form><p id="serverVacancyStatus" role="status"></p><div id="serverVacancyCards" class="jobs" aria-live="polite"></div><button type="button" id="serverVacancyPrev" class="btn btn-outline" disabled data-profile-en="Previous" data-profile-km="មុន" data-profile-zh="上一页">Previous</button><button type="button" id="serverVacancyNext" class="btn btn-outline" disabled data-profile-en="Next" data-profile-km="បន្ទាប់" data-profile-zh="下一页">Next</button></details></section>
       </div>
     </div>
   </section>
@@ -4179,7 +4179,7 @@ commit;
  const el=id=>document.getElementById(id);
  const storageKey='pkaaJobsImportedVacanciesV1';
  let catalog=[];
- let account=null, project='', clientKey='', sharedJobs=[];
+ let account=null, project='', clientKey='', sharedJobs=[],serverSearchRows=[];
  let refreshPending=null, sessionGeneration=0;
  const sessionKey='pkaaAuthSession';
  function persistSession(){try{if(account)sessionStorage.setItem(sessionKey,JSON.stringify({refresh_token:account.refresh_token}));else sessionStorage.removeItem(sessionKey);}catch{}}
@@ -4418,7 +4418,7 @@ commit;
  function applySavedCloudIds(ids){
    savedJobIds=[...savedJobIds.filter(Number.isSafeInteger),...ids.map(id=>'cloud:'+id)];
    if(showingOnlySaved)el('jobsSectionHeading').textContent='Saved Jobs ('+savedJobIds.length+')';
-   updateAuthUI();renderJobs();renderSharedVacancyCards();
+   updateAuthUI();renderJobs();renderSharedVacancyCards();if(serverSearchRows.length)renderSharedVacancyCards(el('serverVacancyCards'),serverSearchRows);
  }
  async function readSavedCloudIds(session){
    const ids=[];let cursor='',batch;
@@ -4555,11 +4555,11 @@ commit;
    record.category=record.discipline||'';
    return record;
  }
- function renderSharedVacancyCards(out=el('sharedVacancyCards')){
+ function renderSharedVacancyCards(out=el('sharedVacancyCards'),serverRows=null){
    if(!out)return;out.replaceChildren();
    const home=out===el('homeSharedVacancyCards');
    const from=el('postedFrom').value,to=el('postedTo').value;
-   const eligible=sharedJobs.filter(row=>row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now()));
+   const eligible=(serverRows||sharedJobs).filter(row=>row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now()));
    const rows=home?(showingOnlySaved?eligible.filter(row=>savedJobIds.includes('cloud:'+row.id)):matchingJobs(eligible.map(sharedSearchRecord),{...appliedSearch,salary:''}).filter(row=>(!appliedSearch.discipline||Boolean(row.discipline))&&(!appliedSearch.group||row.jobGroup===appliedSearch.group)&&sharedSalaryMatches(row,appliedSearch.salary)&&sharedPublicationMatches(row,from,to))):eligible;
    const pages=Math.max(1,Math.ceil(rows.length/100));
    if(home)homeSharedPage=Math.min(homeSharedPage,pages);
@@ -4580,7 +4580,7 @@ commit;
      const select=document.createElement('button');select.type='button';select.className='btn btn-outline';select.textContent=tr('Open application assistant','បើកជំនួយការដាក់ពាក្យ','打开申请助手');
      select.onclick=()=>{
        if(!card.isConnected)return;
-       const current=sharedJobs.find(j=>j.id===row.id&&j.status==='approved'&&(!j.expires_at||Date.parse(j.expires_at)>Date.now()));
+       const current=(serverRows||sharedJobs).find(j=>j.id===row.id&&j.status==='approved'&&(!j.expires_at||Date.parse(j.expires_at)>Date.now()));
        if(!current){renderSharedVacancyCards(out);return;}
        const i=catalog.findIndex(j=>j.cloudId===current.id);
        if(i<0)return;
@@ -4596,9 +4596,9 @@ commit;
      bookmark.textContent=bookmarked?tr('★ Saved','★ បានរក្សាទុក','★ 已收藏'):tr('☆ Save','☆ រក្សាទុក','☆ 收藏');
      bookmark.setAttribute('aria-pressed',String(bookmarked));
      bookmark.onclick=()=>{
-       if(!card.isConnected||!sharedJobs.some(j=>j.id===row.id&&j.status==='approved'&&(!j.expires_at||Date.parse(j.expires_at)>Date.now())))return;
+       if(!card.isConnected||!(serverRows||sharedJobs).some(j=>j.id===row.id&&j.status==='approved'&&(!j.expires_at||Date.parse(j.expires_at)>Date.now())))return;
        toggleBookmark(bookmarkKey);
-       if(!home)renderSharedVacancyCards(out);
+       if(!home)renderSharedVacancyCards(out,serverRows);
      };
      card.append(tile,detail,select,bookmark);out.append(card);
    }
@@ -4609,7 +4609,57 @@ commit;
  }
  let homeSharedPage=1;
  renderHomeShared=()=>{homeSharedPage=1;renderSharedVacancyCards(el('homeSharedVacancyCards'));};
- resetSharedVacancies=()=>{sharedRefreshRevision++;sharedJobs=[];loadCatalog();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));};
+ resetSharedVacancies=()=>{sharedRefreshRevision++;sharedJobs=[];resetServerVacancySearch();loadCatalog();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));};
+ let serverSearchRevision=0,serverSearchCriteria=null,serverSearchCursors=[''],serverSearchPage=0,serverSearchNext='';
+ function resetServerVacancySearch(){
+   serverSearchRevision++;serverSearchRows=[];serverSearchCriteria=null;serverSearchCursors=[''];serverSearchPage=0;serverSearchNext='';
+   for(const id of ['serverVacancyTitle','serverVacancyLocation'])el(id).value='';
+   el('serverVacancyCards').replaceChildren();el('serverVacancyStatus').textContent='';
+   el('serverVacancyPrev').disabled=el('serverVacancyNext').disabled=true;
+ }
+ function serverVacancyTerm(value){
+   const term=String(value??'').trim().normalize('NFC');
+   if(term.length>80||!(/^[\p{L}\p{M}\p{N} +#.-]*$/u.test(term)))throw Error('Invalid search term');
+   return term;
+ }
+ async function searchServerVacancies(criteria,page=0){
+   const revision=++serverSearchRevision,generation=sessionGeneration,owner=account?.user?.id;
+   const same=()=>revision===serverSearchRevision&&generation===sessionGeneration&&owner===account?.user?.id;
+   const status=el('serverVacancyStatus'),prev=el('serverVacancyPrev'),next=el('serverVacancyNext');
+   prev.disabled=next.disabled=true;
+   status.textContent=tr('Searching published vacancies…','កំពុងស្វែងរកការងារ…','正在搜索已发布职位…');
+   try{
+     configure();
+     const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+     const cursor=serverSearchCursors[page]||'',cutoff=new Date().toISOString();
+     const params=new URLSearchParams({select:'id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies(id,owner_id,name,logo_url,verification_status)',status:'eq.approved',company_id:'not.is.null',or:'(expires_at.is.null,expires_at.gt.'+cutoff+')',order:'id.asc',limit:'51'});
+     if(criteria.title)params.set('title','ilike.*'+serverVacancyTerm(criteria.title)+'*');
+     if(criteria.location)params.set('location','ilike.*'+serverVacancyTerm(criteria.location)+'*');
+     if(cursor)params.set('id','gt.'+cursor);
+     const batch=await api('/rest/v1/jobs?'+params.toString());
+     if(!same())return;
+     let last=cursor;
+     if(!Array.isArray(batch)||batch.length>51)throw Error('Invalid search response');
+     for(const row of batch){
+       if(!row||!uuid.test(row.id)||row.id<=last||!uuid.test(row.company_id)||row.status!=='approved'||typeof row.title!=='string'||!row.title.trim()||(row.expires_at!==null&&(!Number.isFinite(Date.parse(row.expires_at))||Date.parse(row.expires_at)<=Date.parse(cutoff))))throw Error('Invalid search vacancy');
+       last=row.id;
+     }
+     serverSearchRows=batch.slice(0,50).map(j=>({...j,approved:true,company:j.companies?.name||'Vacancy',location:j.location||'',verified:j.companies?.id===j.company_id&&j.companies?.verification_status==='verified'}));
+     serverSearchCriteria=criteria;serverSearchPage=page;serverSearchNext=batch.length===51?serverSearchRows.at(-1).id:'';
+     loadCatalog();renderSharedVacancyCards(el('serverVacancyCards'),serverSearchRows);
+     status.textContent=tr('Database results · Page ','លទ្ធផលមូលដ្ឋានទិន្នន័យ · ទំព័រ ','数据库结果 · 第 ')+(page+1);
+     prev.disabled=page===0;next.disabled=!serverSearchNext;
+   }catch(error){
+     if(!same())return;
+     serverSearchRows=[];serverSearchNext='';loadCatalog();el('serverVacancyCards').replaceChildren();status.textContent=tr('Search unavailable or invalid search term. Retry.','មិនអាចស្វែងរកបាន។ សូមព្យាយាមម្ដងទៀត។','搜索不可用或搜索词无效，请重试。');prev.disabled=next.disabled=true;
+   }
+ }
+ el('serverVacancyForm').onsubmit=event=>{
+   event.preventDefault();serverSearchCursors=[''];serverSearchPage=0;serverSearchNext='';
+   void searchServerVacancies({title:el('serverVacancyTitle').value,location:el('serverVacancyLocation').value},0);
+ };
+ el('serverVacancyPrev').onclick=()=>{if(serverSearchCriteria&&serverSearchPage>0)void searchServerVacancies(serverSearchCriteria,serverSearchPage-1);};
+ el('serverVacancyNext').onclick=()=>{if(serverSearchCriteria&&serverSearchNext){serverSearchCursors[serverSearchPage+1]=serverSearchNext;void searchServerVacancies(serverSearchCriteria,serverSearchPage+1);}};
  let sharedRefreshRevision=0;
  async function refreshShared(){
    const revision=++sharedRefreshRevision,generation=sessionGeneration,owner=account?.user?.id;
@@ -5674,7 +5724,7 @@ commit;
    const previous=catalog[el('smartJob').value];
    const snapshot=previous?JSON.stringify(previous):null;
    catalog=jobs.filter(j=>!isExpired(j)).map(j=>({...j,source:'PkaaJobs'})).concat(imported());
-   const approved=sharedJobs.filter(j=>j.approved).map(j=>({...j,cloudId:j.id,source:'Supabase'}));
+   const approved=Array.from(new Map([...sharedJobs,...serverSearchRows].filter(j=>j.approved).map(j=>[j.id,j])).values()).filter(j=>j.status==='approved'&&(!j.expires_at||Date.parse(j.expires_at)>Date.now())).map(j=>({...j,cloudId:j.id,source:'Supabase'}));
    const keys=new Set(approved.map(vacancyKey));
    catalog=approved.concat(catalog.filter(j=>!keys.has(vacancyKey(j))));
    el('smartJob').replaceChildren(...catalog.map((j,i)=>new Option((j.cloudId?'[Shared] ':'')+j.title+' — '+j.company+' · '+j.location,String(i))));
