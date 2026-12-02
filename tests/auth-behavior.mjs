@@ -506,3 +506,31 @@ assert.equal(previewCreated,1);assert.equal(previewFields.candidateCvPreview.dis
 previewContext.readPrivateCandidateCv=async()=>goodCv;
 await previewContext.candidateCvAction('download');assert.equal(previewDownloaded,1);
 console.log('PASS private CV preview cleanup, stale modal and account rejection, download fallback');
+
+const orphanAuditStart=source.indexOf('async function reviewUnlinkedCvAttachments(){');
+const orphanAuditEnd=source.indexOf("handle('cloudOrphanAudit'",orphanAuditStart);
+assert.ok(orphanAuditStart>=0&&orphanAuditEnd>orphanAuditStart);
+const orphanOwner='00000000-0000-4000-8000-000000000071',orphanId='00000000-0000-4000-8000-000000000072';
+const orphanFixture={storage_path:orphanOwner+'/'+orphanId+'/cv.pdf',last_modified:'2026-11-29T12:00:00Z'};
+const orphanOutput={textContent:'',children:[],replaceChildren(...nodes){this.children=nodes;},append(node){this.children.push(node);}};
+let orphanRequests=[],orphanResponse=[];
+const orphanContext={account:{user:{id:orphanOwner}},currentUser:{id:orphanOwner},sessionGeneration:1,el:()=>orphanOutput,locale:'en',tr:x=>x,document:{createElement:()=>({textContent:''})},api:async(...args)=>{orphanRequests.push(args);return orphanResponse;}};
+runInNewContext(source.slice(orphanAuditStart,orphanAuditEnd),orphanContext);
+await orphanContext.reviewUnlinkedCvAttachments();
+assert.match(orphanOutput.children[0].textContent,/No unlinked attachments/);
+orphanResponse=[orphanFixture];
+await orphanContext.reviewUnlinkedCvAttachments();
+assert.match(orphanOutput.children[0].textContent,/read-only.*1/);
+assert.match(orphanOutput.children[1].textContent,new RegExp(orphanId));
+assert.ok(orphanRequests.every(args=>args[0]==='/rest/v1/rpc/audit_my_unlinked_application_cvs'&&args[1]==='POST'));
+for(const invalid of [[{...orphanFixture,storage_path:'another-owner/'+orphanId+'/cv.pdf'}],[{...orphanFixture,storage_path:orphanOwner+'/../cv.pdf'}],[{...orphanFixture,last_modified:'invalid'}],Array(101).fill(orphanFixture)]){
+ orphanResponse=invalid;
+ await orphanContext.reviewUnlinkedCvAttachments();
+ assert.match(orphanOutput.textContent,/Could not review/);
+}
+let finishOrphanAudit;
+orphanContext.api=()=>new Promise(resolve=>{finishOrphanAudit=resolve;});
+const staleOrphanAudit=orphanContext.reviewUnlinkedCvAttachments();
+orphanContext.sessionGeneration++;orphanOutput.replaceChildren();finishOrphanAudit([orphanFixture]);await staleOrphanAudit;
+assert.equal(orphanOutput.children.length,0);
+console.log('PASS orphan CV audit read-only requests, owner and path validation, result limits and stale response rejection');
