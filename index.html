@@ -4484,31 +4484,37 @@ commit;
  }
  let homeSharedPage=1;
  renderHomeShared=()=>{homeSharedPage=1;renderSharedVacancyCards(el('homeSharedVacancyCards'));};
- resetSharedVacancies=()=>{sharedJobs=[];loadCatalog();renderSharedVacancyCards(el('homeSharedVacancyCards'));};
+ resetSharedVacancies=()=>{sharedRefreshRevision++;sharedJobs=[];loadCatalog();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));};
  let sharedRefreshRevision=0;
  async function refreshShared(){
    const revision=++sharedRefreshRevision,generation=sessionGeneration,owner=account?.user?.id;
-   const rows=[];let batch;
+   const rows=[];let batch,cursor='';
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    const cutoff=encodeURIComponent(new Date().toISOString());
    do{
-     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+cutoff+')&order=id&limit=250&offset='+rows.length);
+     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+cutoff+')&order=id.asc&limit=250'+(cursor?'&id=gt.'+cursor:''));
      if(revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id)return;
-     if(!Array.isArray(batch))throw Error('Invalid vacancy response.');
-     rows.push(...batch);
+     if(!Array.isArray(batch)||batch.length>250)throw Error('Invalid vacancy response.');
+     for(const row of batch){
+       if(!row||typeof row.id!=='string'||!uuid.test(row.id)||row.id<=cursor||row.status!=='approved'||typeof row.company_id!=='string'||!uuid.test(row.company_id)||typeof row.title!=='string'||!row.title.trim()||(row.expires_at!==null&&(!Number.isFinite(Date.parse(row.expires_at))||Date.parse(row.expires_at)<=Date.parse(decodeURIComponent(cutoff)))) )throw Error('Invalid vacancy row or pagination order.');
+       cursor=row.id;rows.push(row);
+     }
+     if(rows.length>=10000&&batch.length===250)throw Error('Vacancy catalog exceeds safe loading limit.');
    }while(batch.length===250);
    if(revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id)return;
    sharedJobs=rows.map(j=>({...j,approved:true,company:j.companies?.name||'Vacancy',location:j.location||'',verified:j.companies?.id===j.company_id&&j.companies?.verification_status==='verified'}));
    loadCatalog();scan();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));
    el('cloudPending').replaceChildren();
-   el('homeSharedStatus').textContent='';
+   el('homeSharedStatus').textContent='';return true;
  }
  async function refreshHomeShared(){
    const button=el('homeSharedRefresh'),notice=el('homeSharedStatus');
    if(!button||button.disabled)return;
    button.disabled=true;notice.textContent='';
-   const generation=sessionGeneration;
-   try{configure();await refreshShared();}
-   catch{if(generation===sessionGeneration){el('homeSharedVacancyCards').replaceChildren();notice.textContent=tr('Published vacancies unavailable. Retry.','មិនអាចទាញយកការងារបាន។ សូមព្យាយាមម្តងទៀត។','无法加载已发布职位，请重试。');}}
+   const generation=sessionGeneration,owner=account?.user?.id;
+   let revision=sharedRefreshRevision;
+   try{configure();const pending=refreshShared();revision=sharedRefreshRevision;await pending;}
+   catch{if(generation===sessionGeneration&&owner===account?.user?.id&&revision===sharedRefreshRevision){resetSharedVacancies();notice.textContent=tr('Published vacancies unavailable. Retry.','មិនអាចទាញយកការងារបាន។ សូមព្យាយាមម្តងទៀត។','无法加载已发布职位，请重试。');}}
    finally{button.disabled=false;}
  }
  el('homeSharedRefresh').onclick=refreshHomeShared;
