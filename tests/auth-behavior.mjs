@@ -817,7 +817,7 @@ assert.ok(trackerStart>=0&&trackerEnd>trackerStart);
 function trackerNode(tag){const n=stageNode(tag);n.contains=function(node){return this===node||this.children.some(child=>child===node||child.contains?.(node));};return n;}
 const trackerOutput=trackerNode('div');
 let trackerHandler,trackerResponse,trackerQuery,trackerRendered=[];
-const trackerCtx={canApplyAsCandidate:()=>true,handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:trackerNode},applicationStageLabel:value=>value,hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return trackerNode('article');}};
+const trackerCtx={canPostAsEmployer:()=>true,canApplyAsCandidate:()=>true,handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:trackerNode},applicationStageLabel:value=>value,hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return trackerNode('article');}};
 runInNewContext(source.slice(trackerStart,trackerEnd),trackerCtx);
 const trackerId=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const trackerRow={id:trackerId(101),applicant_id:'candidate',status:'submitted',applied_at:'2026-12-01T00:00:00.123456+00:00'};
@@ -918,6 +918,19 @@ assert.match(trackerRoot().children[0].textContent,/Application history unavaila
 const priorOwnerQuery=trackerQuery;trackerCtx.canApplyAsCandidate=()=>false;
 await trackerCtx.openApplicationHistory('hired','mine');assert.equal(trackerQuery,priorOwnerQuery);
 trackerCtx.canApplyAsCandidate=()=>true;
+const receivedRow={...trackerRow,applicant_id:'other',jobs:{title:'Engineer',companies:{name:'Owned company',owner_id:'candidate'}}};
+trackerResponse=[receivedRow];await trackerCtx.openApplicationHistory('submitted','received');
+assert.match(trackerQuery,/&jobs.companies.owner_id=eq.candidate/);
+assert.match(trackerQuery,/&status=neq.draft/);assert.match(trackerQuery,/&status=eq.submitted/);
+assert.ok(trackerQuery.includes('jobs!inner(title,companies!inner(name,owner_id))'));
+assert.ok(!trackerFilter().children.some(n=>n.value==='draft'));
+for(const bad of [{...receivedRow,status:'draft'},{...receivedRow,jobs:{companies:{owner_id:'unrelated'}}}]){
+ trackerResponse=[bad];await trackerCtx.openApplicationHistory('','received');
+ assert.match(trackerRoot().children[0].textContent,/Application history unavailable/);
+}
+const priorEmployerQuery=trackerQuery;trackerCtx.canPostAsEmployer=()=>false;
+await trackerCtx.openApplicationHistory('','received');assert.equal(trackerQuery,priorEmployerQuery);
+trackerCtx.canPostAsEmployer=()=>true;
 let rejectTracker;
 trackerCtx.api=()=>new Promise((resolve,reject)=>{rejectTracker=reject;});
 const pendingTracker=trackerHandler();trackerCtx.sessionGeneration++;trackerOutput.replaceChildren(trackerNode('div'));
@@ -1090,10 +1103,15 @@ assert.ok(dashboardStart>=0&&dashboardEnd>dashboardStart);
 const dashboardOutput={textContent:'',children:[],replaceChildren(){this.children=[];this.textContent='';},append(node){this.children.push(node);}};
 let dashboardHandler,dashboardRequests=0,dashboardAllowed=true,dashboardData=Object.fromEntries(['companies','verified_companies','active_vacancies','pending_vacancies','draft_vacancies','applications','submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'].map(key=>[key,0]));
 dashboardData.companies=2;
-const dashboardContext={account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canPostAsEmployer:()=>dashboardAllowed,el:()=>dashboardOutput,locale:'en',tr:x=>x,document:{createElement:()=>({textContent:'',children:[],append(...nodes){this.children.push(...nodes);}})},handle:(id,fn)=>{assert.equal(id,'employerDashboardRefresh');dashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_employer_dashboard');assert.equal(method,'POST');dashboardRequests++;return dashboardData;}};
+const employerDashboardLinks=[];
+const dashboardContext={hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],openApplicationHistory:(...args)=>employerDashboardLinks.push(args),account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canPostAsEmployer:()=>dashboardAllowed,el:()=>dashboardOutput,locale:'en',tr:x=>x,document:{createElement:stageNode},handle:(id,fn)=>{assert.equal(id,'employerDashboardRefresh');dashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_employer_dashboard');assert.equal(method,'POST');dashboardRequests++;return dashboardData;}};
 runInNewContext(source.slice(dashboardStart,dashboardEnd),dashboardContext);
 await dashboardHandler();
 assert.equal(dashboardOutput.children.length,13);assert.equal(dashboardOutput.children[0].children[0].textContent,'2');
+dashboardOutput.children[5].children[2].onclick();dashboardOutput.children[8].children[2].onclick();
+assert.deepEqual(employerDashboardLinks,[['','received'],['shortlisted','received']]);
+dashboardOutput.children[8].isConnected=false;dashboardOutput.children[8].children[2].onclick();
+assert.equal(employerDashboardLinks.length,2);
 dashboardAllowed=false;await assert.rejects(dashboardHandler(),/Employer required/);assert.equal(dashboardRequests,1);
 dashboardAllowed=true;dashboardData={...dashboardData,companies:-1};await dashboardHandler();assert.equal(dashboardOutput.children.length,0);assert.match(dashboardOutput.textContent,/Statistics unavailable/);
 dashboardData.companies=2;
