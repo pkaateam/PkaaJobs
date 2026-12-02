@@ -1904,7 +1904,7 @@ integrityReply={...integrityReply,missing_evidence:0};let releaseIntegrity;integ
 integrityAllowed=false;await assert.rejects(integrityHandlers.adminIntegrityRefresh(),/Administrator required/);
 console.log('PASS audit evidence integrity counts, discrepancy warnings, malformed response and session guards');
 
-const evStart=source.indexOf(' let adminEvidenceRevision=0;'),evEnd=source.indexOf(' async function openApplicationHistory(',evStart);
+const evStart=source.indexOf(' let adminEvidenceRevision=0;'),evEnd=source.indexOf(' let adminActivityRevision=0;',evStart);
 assert.ok(evStart>=0&&evEnd>evStart);
 const evNodes=Object.fromEntries(['adminEvidenceSource','adminEvidenceState','adminEvidenceEvent','adminEvidenceRecords'].map(id=>[id,{...stageNode('div'),value:''}]));
 const evHandlers={},evRequests=[],evDownloads=[];let evAllowed=true,evRows=[],evConsent=true;
@@ -1922,6 +1922,21 @@ evRows=[{...evRow,retained_at:null}];await assert.rejects(evHandlers.adminEviden
 evRows=[evRow];await evHandlers.adminEvidenceRefresh();const evOldExport=evNodes.adminEvidenceRecords.children.at(-1).children.find(x=>x.textContent==='Export evidence page (CSV)');evCtx.sessionGeneration++;evOldExport.onclick();assert.equal(evDownloads.length,1);
 evAllowed=false;await assert.rejects(evHandlers.adminEvidenceRefresh(),/Administrator required/);
 console.log('PASS evidence browser four integrity states, filtering, keyset paging, export confirmation and session guards');
+
+const activityStart=source.indexOf(' let adminActivityRevision=0;'),activityEnd=source.indexOf(' async function openApplicationHistory(',activityStart);
+assert.ok(activityStart>=0&&activityEnd>activityStart);
+const activityNodes={adminActivityStatus:stageNode('p'),adminActivityMetrics:stageNode('div')},activityHandlers={};
+const activityCounts={last_24h:1,last_7d:2,last_30d:3};
+let activityAllowed=true,activityReply={as_of:'2026-12-02T08:00:00Z',sources:{vacancy:activityCounts,company_review:activityCounts,company_revocation:activityCounts,account_role:activityCounts},total:{last_24h:4,last_7d:8,last_30d:12}};
+const activityCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&activityAllowed,el:id=>activityNodes[id],document:{createElement:stageNode},handle:(id,fn)=>activityHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_audit_activity_summary');assert.equal(method,'POST');return activityReply;}};
+runInNewContext(source.slice(activityStart,activityEnd),activityCtx);
+await activityHandlers.adminActivityRefresh();assert.equal(activityNodes.adminActivityMetrics.children.length,5);
+const activityValid=activityReply;
+activityReply={...activityValid,total:{last_24h:5,last_7d:8,last_30d:12}};await activityHandlers.adminActivityRefresh();assert.equal(activityNodes.adminActivityMetrics.children.length,0);assert.match(activityNodes.adminActivityStatus.textContent,/unavailable/);
+activityReply={...activityValid,sources:{...activityValid.sources,vacancy:{last_24h:3,last_7d:2,last_30d:3}}};await activityHandlers.adminActivityRefresh();assert.equal(activityNodes.adminActivityMetrics.children.length,0);
+let releaseActivity;activityCtx.api=()=>new Promise(resolve=>releaseActivity=resolve);const pendingActivity=activityHandlers.adminActivityRefresh();activityCtx.sessionGeneration++;releaseActivity(activityValid);await pendingActivity;assert.equal(activityNodes.adminActivityMetrics.children.length,0);
+activityAllowed=false;await assert.rejects(activityHandlers.adminActivityRefresh(),/Administrator required/);
+console.log('PASS retained audit activity windows, totals, role and session guards');
 
 const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
