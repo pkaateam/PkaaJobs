@@ -814,27 +814,39 @@ console.log('PASS open history refresh after confirmed withdrawal and employer s
 const trackerStart=source.indexOf(" handle('cloudHistory',async()=>{");
 const trackerEnd=source.indexOf(" handle('cloudUpload',async()=>{",trackerStart);
 assert.ok(trackerStart>=0&&trackerEnd>trackerStart);
-const trackerOutput=stageNode('div');
+function trackerNode(tag){const n=stageNode(tag);n.contains=function(node){return this===node||this.children.some(child=>child===node||child.contains?.(node));};return n;}
+const trackerOutput=trackerNode('div');
 let trackerHandler,trackerResponse,trackerQuery,trackerRendered=[];
-const trackerCtx={handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:stageNode},hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return stageNode('article');}};
+const trackerCtx={handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:trackerNode},hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return trackerNode('article');}};
 runInNewContext(source.slice(trackerStart,trackerEnd),trackerCtx);
-const trackerRow={id:'app-1',applicant_id:'candidate',status:'submitted',applied_at:'2026-12-01T00:00:00Z'};
-for(const bad of [null,[null],[{...trackerRow,status:'invalid'}],[{...trackerRow,applied_at:'invalid'}],[trackerRow,trackerRow]]){
+const trackerId=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
+const trackerRow={id:trackerId(101),applicant_id:'candidate',status:'submitted',applied_at:'2026-12-01T00:00:00.123456+00:00'};
+const trackerRoot=()=>trackerOutput.children[0];
+const trackerButton=name=>trackerRoot().children.at(-1).children.find(n=>n.textContent===name);
+for(const bad of [null,[null],[{...trackerRow,status:'invalid'}],[{...trackerRow,applied_at:'invalid'}],[{...trackerRow,id:'bad,id'}],[trackerRow,trackerRow]]){
  trackerResponse=bad;trackerRendered=[];await trackerHandler();
- assert.match(trackerOutput.textContent,/Application history unavailable/);assert.equal(trackerRendered.length,0);
+ assert.match(trackerRoot().children[0].textContent,/Application history unavailable/);assert.equal(trackerRendered.length,0);
 }
-trackerResponse=Array.from({length:101},(_,i)=>({...trackerRow,id:'app-'+i}));
+trackerResponse=Array.from({length:101},(_,i)=>({...trackerRow,id:trackerId(101-i)}));
 await trackerHandler();
 assert.equal(trackerRendered.length,100);
-assert.match(trackerOutput.children.at(-1).textContent,/latest 100 applications/);
 assert.match(trackerQuery,/order=applied_at.desc,id.desc&limit=101/);
-trackerResponse=[];await trackerHandler();assert.match(trackerOutput.textContent,/No applications yet/);
+const nextTracker=trackerButton('Next page');assert.ok(nextTracker);
+trackerResponse=[{...trackerRow,id:trackerId(1)}];trackerRendered=[];
+await nextTracker.onclick();
+assert.equal(trackerRendered.length,1);assert.match(decodeURIComponent(trackerQuery),/applied_at\.lt\.2026-12-01T00:00:00\.123456\+00:00/);
+assert.ok(decodeURIComponent(trackerQuery).includes('id.lt.'+trackerId(2)));
+assert.equal(trackerButton('Next page'),undefined);
+const previousTracker=trackerButton('Previous page');assert.ok(previousTracker);
+trackerResponse=[];await previousTracker.onclick();assert.match(trackerRoot().children[0].textContent,/No applications/);
+assert.ok(!trackerQuery.includes('&or='));
 let rejectTracker;
 trackerCtx.api=()=>new Promise((resolve,reject)=>{rejectTracker=reject;});
-const pendingTracker=trackerHandler();trackerCtx.sessionGeneration++;trackerOutput.textContent='New account';
+const pendingTracker=trackerHandler();trackerCtx.sessionGeneration++;trackerOutput.replaceChildren(trackerNode('div'));
+const newTrackerRoot=trackerRoot();newTrackerRoot.textContent='New account';
 rejectTracker(Error('old request'));await pendingTracker;
-assert.equal(trackerOutput.textContent,'New account');
-console.log('PASS application tracker validation, truncation notice and stale error suppression');
+assert.equal(trackerRoot().textContent,'New account');
+console.log('PASS application tracker validation, cursor pagination and stale error suppression');
 
 
 console.log('PASS hiring stage role and exact response validation');
