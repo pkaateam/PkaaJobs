@@ -3216,9 +3216,13 @@ function reviewApplication(index, status) {
 async function downloadApplicationDocuments(index) {
   if (!requireLocalAdmin()) return;
   const app = myApplications[index];
+  const owner = currentUser?.id;
   const target = $('fileDownloads' + index);
+  if (!owner || !app?.reference || app.applicantId !== owner || !target) return;
+  const authorized = () => currentUser?.id === owner && myApplications[index] === app && requireLocalAdmin();
   try {
     const files = await documentStore('get', app.reference);
+    if (!authorized()) return;
     if (!files || !files.length) { target.textContent = 'Documents unavailable in this browser.'; return; }
     target.replaceChildren();
     for (const file of files) {
@@ -3226,10 +3230,10 @@ async function downloadApplicationDocuments(index) {
       link.type = 'button';
       link.className = 'btn btn-outline btn-sm';
       link.textContent = 'Download ' + file.name;
-      link.onclick = () => downloadFile(file, file.name);
+      link.onclick = () => { if (authorized()) downloadFile(file, file.name); };
       target.append(link);
     }
-  } catch { target.textContent = 'Documents could not be opened.'; }
+  } catch { if (authorized()) target.textContent = 'Documents could not be opened.'; }
 }
 
 function archiveExpired() {
