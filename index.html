@@ -5118,6 +5118,16 @@ commit;
    }catch(error){if(same())out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');}
  }
  handle('employerDashboardRefresh',refreshEmployerDashboard);
+ function recruitmentWeeklyTotals(daily){
+   const weeks=new Map();
+   for(const row of daily){
+     const date=new Date(row.date+'T00:00:00Z');
+     const monday=new Date(date.getTime()-((date.getUTCDay()+6)%7)*86400000).toISOString().slice(0,10);
+     if(!weeks.has(monday))weeks.set(monday,{weekStart:monday,from:row.date,to:row.date,events:0,dates:0});
+     const week=weeks.get(monday);week.to=row.date;week.events+=row.events;week.dates++;
+   }
+   return Array.from(weeks.values());
+ }
  let recruitmentActivityRevision=0;
  async function refreshRecruitmentActivity(){
    const revision=++recruitmentActivityRevision;
@@ -5153,10 +5163,22 @@ commit;
        bar.setAttribute('aria-label',label.textContent);line.append(label,bar);trend.append(line);
      }
      out.append(trend);
+     const weekly=recruitmentWeeklyTotals(result.daily);
+     const weeklyPanel=document.createElement('article'),weeklyTitle=document.createElement('strong'),weeklyNote=document.createElement('p');
+     weeklyTitle.textContent=tr('Weekly activity — Monday to Sunday','សកម្មភាពប្រចាំសប្ដាហ៍ — ចន្ទ ដល់ អាទិត្យ','每周活动 — 周一至周日');
+     weeklyNote.textContent=tr('Weeks include only dates inside the rolling reporting window. Edge weeks may be partial.','សប្ដាហ៍រាប់តែកាលបរិច្ឆេទក្នុងចន្លោះរបាយការណ៍ប៉ុណ្ណោះ។ សប្ដាហ៍ដំបូង និងចុងក្រោយអាចមិនពេញ។','每周仅统计报告窗口内的日期，首尾周可能不完整。');
+     weeklyPanel.append(weeklyTitle,weeklyNote);
+     const weeklyPeak=Math.max(1,...weekly.map(row=>row.events));
+     for(const row of weekly){
+       const line=document.createElement('div'),label=document.createElement('span'),bar=document.createElement('progress');
+       label.textContent=row.from+' – '+row.to+' · '+row.events.toLocaleString(locale);
+       bar.max=weeklyPeak;bar.value=row.events;bar.setAttribute('aria-label',label.textContent);line.append(label,bar);weeklyPanel.append(line);
+     }
+     out.append(weeklyPanel);
      const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='btn btn-outline';
      exportButton.textContent=tr('Download activity CSV','ទាញយករបាយការណ៍ CSV','下载活动 CSV');
      const reportTime=new Date().toISOString();
-     const csvRows=[['report','PkaaJobs recruitment activity'],['retrieved_at_utc',reportTime],['window_days',30],['unit','recorded_status_entries_not_unique_applicants'],['metric','count'],['total_events',result.events],...stages.map(key=>[key,result[key]]),[],['date_cambodia','events'],...result.daily.map(row=>[row.date,row.events])];
+     const csvRows=[['report','PkaaJobs recruitment activity'],['retrieved_at_utc',reportTime],['window_days',30],['unit','recorded_status_entries_not_unique_applicants'],['metric','count'],['total_events',result.events],...stages.map(key=>[key,result[key]]),[],['date_cambodia','events'],...result.daily.map(row=>[row.date,row.events]),[],['week_monday_cambodia','included_from','included_to','events'],...weekly.map(row=>[row.weekStart,row.from,row.to,row.events])];
      exportButton.onclick=()=>{
        if(!same()||!out.contains(exportButton))return;
        downloadFile(new Blob(['\uFEFF'+csvRows.map(row=>row.join(',')).join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}),'PkaaJobs-Recruitment-Activity-'+reportTime.slice(0,10)+'.csv');
