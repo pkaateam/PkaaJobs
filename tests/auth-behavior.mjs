@@ -445,6 +445,16 @@ finishCv(goodCv);
 await assert.rejects(pendingCv,/Account changed/);
 console.log('PASS private CV validation, upload path, retrieval and stale account rejection');
 
+const clearDraftStart=source.indexOf(' function clearDraft()'),clearDraftEnd=source.indexOf(" el('smartCompare').onclick=",clearDraftStart);
+assert.ok(clearDraftStart>=0&&clearDraftEnd>clearDraftStart);
+const clearDraftFields={smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
+runInNewContext(source.slice(clearDraftStart,clearDraftEnd),{el:id=>clearDraftFields[id]});
+for(const [field,event] of [['smartResume','oninput'],['smartJob','onchange']]){
+ clearDraftFields.smartDraft.value='Previous message';clearDraftFields.smartDraftBox.hidden=false;clearDraftFields.smartMatch.textContent='Previous match';
+ clearDraftFields[field][event]();
+ assert.equal(clearDraftFields.smartDraft.value,'');assert.equal(clearDraftFields.smartDraftBox.hidden,true);assert.equal(clearDraftFields.smartMatch.textContent,'');
+}
+console.log('PASS stale application message cleanup when CV or vacancy changes');
 const translateStart=source.indexOf(' let revision=0;\n function updateTranslation()'),translateEnd=source.indexOf(' const buttons=[...el(\'smartOptions\')',translateStart);
 assert.ok(translateStart>=0&&translateEnd>translateStart);
 const translateFields={smartText:{value:'Private fixture',addEventListener(){}},smartFrom:{value:'en',addEventListener(){}},smartTo:{value:'km',addEventListener(){}},smartOnline:{},smartTranslation:{textContent:''},smartLocal:{}};
@@ -826,11 +836,11 @@ const selectionStart=source.indexOf('select.onclick=()=>{\n       if(!card.isCon
 const selectionEnd=source.indexOf('card.append(tile,detail,select)',selectionStart);
 assert.ok(selectionStart>=0&&selectionEnd>selectionStart);
 let opened=0,focused=0,rerendered=0,chosen='';
-const selectionElements={pkaiTools:{open:false,showModal(){opened++;this.open=true;}},smartJob:{value:'',focus(){focused++;}},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
+const selectionElements={pkaiTools:{open:false,showModal(){opened++;this.open=true;}},smartJob:{value:'',focus(){focused++;}},smartDraft:{value:'Previous vacancy message'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
 const selectionContext={select:{},card:{isConnected:true},row:{id:'job-a'},sharedJobs:[{id:'job-a',status:'approved',expires_at:null}],catalog:[{cloudId:'job-b'},{cloudId:'job-a'}],el:id=>selectionElements[id],choose:id=>{chosen=id;},renderSharedVacancyCards:()=>{rerendered++;},out:{}};
 runInNewContext(source.slice(selectionStart,selectionEnd),selectionContext);
 selectionContext.select.onclick();
-assert.equal(selectionElements.smartJob.value,'1');assert.equal(chosen,'smartCV');assert.equal(opened,1);assert.equal(focused,1);assert.equal(selectionElements.smartDraftBox.hidden,true);assert.equal(selectionElements.smartMatch.textContent,'');
+assert.equal(selectionElements.smartJob.value,'1');assert.equal(chosen,'smartCV');assert.equal(opened,1);assert.equal(focused,1);assert.equal(selectionElements.smartDraftBox.hidden,true);assert.equal(selectionElements.smartDraft.value,'');assert.equal(selectionElements.smartMatch.textContent,'');
 selectionContext.select.onclick();assert.equal(opened,1);assert.equal(focused,2);
 selectionContext.sharedJobs[0].status='pending';selectionContext.select.onclick();assert.equal(rerendered,1);assert.equal(focused,2);
 selectionContext.sharedJobs[0].status='approved';selectionContext.sharedJobs[0].expires_at='2000-01-01T00:00:00Z';selectionContext.select.onclick();assert.equal(rerendered,2);assert.equal(focused,2);
