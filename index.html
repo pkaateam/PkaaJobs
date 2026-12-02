@@ -2267,6 +2267,7 @@ function renderJobs(list = showingOnlySaved
 
 // Search & Filter
 function searchJobs(e, moveToResults = true, featuredOnly = false) {
+  window.dispatchEvent(new Event('pkaa-invalidate-vacancy-search'));
   vacancyPage = 1;
   if (e) e.preventDefault();
   showingOnlySaved = false;
@@ -2298,6 +2299,7 @@ function filterCategory(cat) {
 }
 
 function resetJobs() {
+  window.dispatchEvent(new Event('pkaa-invalidate-vacancy-search'));
   vacancyPage = 1;
   $('postedFrom').value = $('postedTo').value = '';
   $('matchSkills').value = '';
@@ -2318,6 +2320,7 @@ function resetJobs() {
 }
 
 function toggleSavedFilter() {
+  window.dispatchEvent(new Event('pkaa-invalidate-vacancy-search'));
   vacancyPage = 1;
   openWorkspace(2);
   showingOnlySaved = !showingOnlySaved;
@@ -2332,6 +2335,7 @@ function toggleSavedFilter() {
 }
 
 function showSavedJobsOnly() {
+  window.dispatchEvent(new Event('pkaa-invalidate-vacancy-search'));
   vacancyPage = 1;
   openWorkspace(2);
   closeUserDropdown();
@@ -4631,6 +4635,7 @@ commit;
    el('serverVacancyCards').replaceChildren();el('serverVacancyStatus').textContent='';
    el('serverVacancyPrev').disabled=el('serverVacancyNext').disabled=true;
  }
+ window.addEventListener('pkaa-invalidate-vacancy-search',()=>{resetServerVacancySearch();loadCatalog();});
  function serverVacancyTerm(value){
    const term=String(value??'').trim().normalize('NFC');
    if(term.length>80||!(/^[\p{L}\p{M}\p{N} +#.&'’/-]*$/u.test(term))||(term&&!/[\p{L}\p{N}]/u.test(term)))throw Error('Invalid search term');
@@ -4669,6 +4674,7 @@ commit;
    const same=()=>revision===serverSearchRevision&&generation===sessionGeneration&&owner===account?.user?.id;
    const status=el('serverVacancyStatus'),prev=el('serverVacancyPrev'),next=el('serverVacancyNext');
    prev.disabled=next.disabled=true;
+   serverSearchRows=[];serverSearchNext='';el('serverVacancyCards').replaceChildren();
    status.textContent=tr('Searching published vacancies…','កំពុងស្វែងរកការងារ…','正在搜索已发布职位…');
    try{
      configure();
