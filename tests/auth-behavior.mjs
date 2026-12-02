@@ -1409,3 +1409,22 @@ assert.equal(sharedLoadCtx.serverVacancyTerm("  ភ្នំពេញ  "),"ភ�
 assert.equal(sharedLoadCtx.serverVacancyTerm(""),"");
 for(const invalid of ["***","%","_","---","a,b","a(b)","a".repeat(81)])assert.throws(()=>sharedLoadCtx.serverVacancyTerm(invalid),/Invalid search term/);
 console.log('PASS legitimate vacancy search punctuation, multilingual input and wildcard rejection');
+
+const homepageBridgeStart=source.indexOf('function submitPublishedVacancySearch()');
+const homepageBridgeEnd=source.indexOf('function applyHomepageSearch',homepageBridgeStart);
+assert.ok(homepageBridgeStart>=0&&homepageBridgeEnd>homepageBridgeStart);
+let homepageDatabaseSubmissions=0;
+const homepageBridgeNodes={serverVacancyForm:{onsubmit:()=>{},requestSubmit(){homepageDatabaseSubmissions++;}},searchKeyword:{value:'  UI/UX Designer  '},searchLocation:{value:'Phnom Penh'},matchSkills:{value:' Excel '},serverVacancyTitle:{},serverVacancyLocation:{},serverVacancySkills:{},serverVacancyAdvanced:{checked:false},serverVacancySearch:{open:false}};
+const homepageBridgeCtx={$:id=>homepageBridgeNodes[id]};
+runInNewContext(source.slice(homepageBridgeStart,homepageBridgeEnd),homepageBridgeCtx);
+homepageBridgeCtx.submitPublishedVacancySearch();
+assert.equal(homepageDatabaseSubmissions,1);
+assert.equal(homepageBridgeNodes.serverVacancyTitle.value,'UI/UX Designer');
+assert.equal(homepageBridgeNodes.serverVacancyLocation.value,'Phnom Penh');
+assert.equal(homepageBridgeNodes.serverVacancySkills.value,'Excel');
+assert.equal(homepageBridgeNodes.serverVacancyAdvanced.checked,true);
+assert.equal(homepageBridgeNodes.serverVacancySearch.open,true);
+homepageBridgeNodes.serverVacancyForm.onsubmit=null;
+homepageBridgeCtx.submitPublishedVacancySearch();
+assert.equal(homepageDatabaseSubmissions,1);
+console.log('PASS homepage database search bridge and unavailable handler guard');
