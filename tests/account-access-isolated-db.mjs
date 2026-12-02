@@ -758,6 +758,74 @@ begin
  if (select count(*) from public.company_verification_events where company_id='91000000-0000-4000-8000-000000000001' and action='revoked' and reason='fixture revocation' and closed_vacancies=1)<>1 then raise exception 'Company audit missing';end if;
 end $revoked_state$;
 select 'PASS proposed employer review and company revocation bodies with seeded decision/audit assertions (stub gate)' as result;
+
+-- Additional re-verification rejection and failure atomicity fixtures.
+update public.companies set verification_status='verified' where id='91000000-0000-4000-8000-000000000001';
+update public.jobs set status='approved' where id='93000000-0000-4000-8000-000000000001';
+insert into public.employer_verifications(id,employer_id,company_id,status,document_path) values
+ ('94000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000004','91000000-0000-4000-8000-000000000001','pending','invalid.pdf');
+set local role authenticated;
+do $review_document$
+declare rid constant uuid:='94000000-0000-4000-8000-000000000001';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin
+  perform private.review_employer_verification_atomic(rid,'approved','');
+  raise exception 'Invalid path accepted';
+ exception when raise_exception then if sqlerrm<>'Verification document missing' then raise;end if;end;
+end $review_document$;
+reset role;
+update public.employer_verifications set document_path=employer_id::text||'/'||company_id::text||'/'||id::text||'.pdf' where id='94000000-0000-4000-8000-000000000001';
+insert into storage.objects(bucket_id,name,metadata)
+select 'employer-verification',document_path,'{"mimetype":"text/plain"}'::jsonb from public.employer_verifications where id='94000000-0000-4000-8000-000000000001';
+set local role authenticated;
+do $review_mime$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin
+  perform private.review_employer_verification_atomic('94000000-0000-4000-8000-000000000001','approved','');
+  raise exception 'Invalid MIME accepted';
+ exception when raise_exception then if sqlerrm<>'Verification document missing or invalid MIME' then raise;end if;end;
+ begin
+  perform private.revoke_company_verification_atomic('91000000-0000-4000-8000-000000000001','Synthetic Company','fixture');
+  raise exception 'Revocation with pending review accepted';
+ exception when raise_exception then if sqlerrm<>'Resolve pending verification request first' then raise;end if;end;
+end $review_mime$;
+reset role;
+-- Force the final audit insert to fail after the decision and vacancy update.
+create function private.synthetic_audit_failure() returns trigger language plpgsql as $fault$
+begin raise exception 'synthetic audit failure';end $fault$;
+create trigger synthetic_audit_failure before insert on public.company_verification_events for each row execute function private.synthetic_audit_failure();
+set local role authenticated;
+do $review_atomic$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin
+  perform private.review_employer_verification_atomic('94000000-0000-4000-8000-000000000001','rejected','synthetic rejection');
+  raise exception 'Audit failure ignored';
+ exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+end $review_atomic$;
+reset role;
+do $rollback_check$
+begin
+ if not exists(select 1 from public.employer_verifications where id='94000000-0000-4000-8000-000000000001' and status='pending' and reviewed_by is null and notes is null) or not exists(select 1 from public.companies where id='91000000-0000-4000-8000-000000000001' and verification_status='verified') or not exists(select 1 from public.jobs where id='93000000-0000-4000-8000-000000000001' and status='approved') then raise exception 'Review partially committed after audit failure';end if;
+ if (select count(*) from public.job_review_events where job_id='93000000-0000-4000-8000-000000000001')<>1 then raise exception 'Partial vacancy audit persisted';end if;
+end $rollback_check$;
+drop trigger synthetic_audit_failure on public.company_verification_events;
+set local role authenticated;
+do $reject_success$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ if private.review_employer_verification_atomic('94000000-0000-4000-8000-000000000001','rejected',' synthetic rejection ') is distinct from '94000000-0000-4000-8000-000000000001'::uuid then raise exception 'Rejection failed';end if;
+end $reject_success$;
+reset role;
+do $reject_state$
+begin
+ if not exists(select 1 from public.employer_verifications where id='94000000-0000-4000-8000-000000000001' and status='rejected' and notes='synthetic rejection') or not exists(select 1 from public.companies where id='91000000-0000-4000-8000-000000000001' and verification_status='rejected') or not exists(select 1 from public.jobs where id='93000000-0000-4000-8000-000000000001' and status='closed') or not exists(select 1 from public.jobs where id='93000000-0000-4000-8000-000000000002' and status='pending') then raise exception 'Rejection state inconsistent';end if;
+ if (select count(*) from public.company_verification_events where company_id='91000000-0000-4000-8000-000000000001' and action='revoked' and reason='synthetic rejection' and closed_vacancies=1)<>1 then raise exception 'Rejection audit missing';end if;
+ if (select count(*) from public.job_review_events where job_id='93000000-0000-4000-8000-000000000001' and action='closed')<>2 then raise exception 'Rejection vacancy audit missing';end if;
+end $reject_state$;
+select 'PASS proposed review rejection, document validation, pending guard and atomic audit failure rollback' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
