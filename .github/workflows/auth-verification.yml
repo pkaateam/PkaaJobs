@@ -24,4 +24,12 @@ jobs:
       - name: Static authentication checks
         run: node tests/auth-static.mjs
       - name: Authentication behavior checks
+        if: ${{ !cancelled() }}
         run: node tests/auth-behavior.mjs
+      - name: Verification summary
+        if: ${{ always() }}
+        run: |
+          echo '## Authentication verification' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Revision: ${{ github.sha }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Mocked and static checks only; live backend verification remains required.' >> "$GITHUB_STEP_SUMMARY"
