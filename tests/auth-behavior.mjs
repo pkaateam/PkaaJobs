@@ -486,6 +486,25 @@ for(const character of ['A','ក','中','😀']){
 draftFields.smartResume.value='   ';draftFields.smartDraft.value='Message';
 await assert.rejects(draftHandlers.cloudSave(),/Enter CV text/);
 draftCtx.canApplyAsCandidate=()=>false;await assert.rejects(draftHandlers.cloudLoad(),/Verified candidate/);
+draftCtx.canApplyAsCandidate=()=>true;
+draftFields.smartResume.value='Keep CV';draftFields.smartDraft.value='Keep message';
+let draftDeleteConsent=false;
+draftCtx.confirm=()=>draftDeleteConsent;
+draftMutation=()=>{};
+const deleteBefore=draftCalls.length;
+await draftHandlers.cloudDeleteDraft();assert.equal(draftCalls.length,deleteBefore);
+draftDeleteConsent=true;draftRows=[];draftStatuses=[];
+await draftHandlers.cloudDeleteDraft();
+assert.equal(draftCalls.at(-2)[1],'DELETE');
+assert.match(draftCalls.at(-2)[0],/owner_id=eq.owner&job_id=eq.job-1/);
+assert.match(draftCalls.at(-1)[0],/select=job_id&limit=1/);
+assert.match(draftStatuses.at(-1),/Saved draft removed/);
+assert.equal(draftFields.smartResume.value,'Keep CV');assert.equal(draftFields.smartDraft.value,'Keep message');
+draftRows=[{job_id:'job-1'}];await assert.rejects(draftHandlers.cloudDeleteDraft(),/Draft deletion not confirmed/);
+draftRows=[];draftStatuses=[];draftMutation=()=>{draftCtx.sessionGeneration++;};
+const staleDeleteBefore=draftCalls.length;
+await draftHandlers.cloudDeleteDraft();assert.equal(draftCalls.length,staleDeleteBefore+1);assert.equal(draftStatuses.length,0);
+console.log('PASS private draft deletion consent, ownership, confirmation and stale account safeguards');
 console.log('PASS private draft ownership, stale session, vacancy and input safeguards');
 
 const cloudCvSubmitStart=source.indexOf("handle('cloudSubmit',async()=>{");
