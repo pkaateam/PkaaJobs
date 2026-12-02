@@ -4036,25 +4036,25 @@ renderJobs();
 <div id="cloudAccount" hidden><button class="btn btn-outline" id="cloudRefresh">Refresh shared vacancies</button> <button class="btn btn-outline" id="cloudHistory">View my submitted or received applications</button> <button class="btn btn-outline" id="cloudOrphanAudit" type="button" data-profile-en="Review unlinked CV attachments" data-profile-km="ពិនិត្យឯកសារប្រវត្តិរូបមិនបានភ្ជាប់" data-profile-zh="检查未关联的简历附件">Review unlinked CV attachments</button> <button class="btn btn-outline" id="cloudLogout">Sign out</button>
 <div id="cloudOrphanResults" role="status" aria-live="polite"></div><details id="employerDashboard" hidden><summary data-profile-en="Employer dashboard" data-profile-km="ផ្ទាំងគ្រប់គ្រងនិយោជក" data-profile-zh="雇主仪表板">Employer dashboard</summary><button type="button" id="employerDashboardRefresh" class="btn btn-outline" data-profile-en="Refresh recruitment statistics" data-profile-km="ធ្វើបច្ចុប្បន្នភាពស្ថិតិជ្រើសរើស" data-profile-zh="刷新招聘统计">Refresh recruitment statistics</button><div id="employerDashboardMetrics" class="employer-dashboard-grid" aria-live="polite"></div></details><details id="companyWorkspace"><summary data-profile-en="Employer company profiles" data-profile-km="ប្រវត្តិក្រុមហ៊ុននិយោជក" data-profile-zh="雇主公司资料">Employer company profiles</summary>
 <button type="button" class="btn btn-outline" id="companyRefresh" data-profile-en="Load my companies" data-profile-km="បង្ហាញក្រុមហ៊ុនរបស់ខ្ញុំ" data-profile-zh="加载我的公司">Load my companies</button>
-<label for="companySelect">Company</label><select id="companySelect"><option value="">New company</option></select>
-<label for="companyName">Company name</label><input id="companyName" maxlength="120">
-<label for="companyDescription">Company description</label><textarea id="companyDescription" maxlength="2000" rows="3"></textarea>
-<label for="companyIndustry">Industry</label><input id="companyIndustry" maxlength="120">
-<label for="companyAddress">Business address</label><input id="companyAddress" maxlength="240">
-<label for="companyWebsite">Website (HTTPS)</label><input id="companyWebsite" type="url" maxlength="300">
+<label for="companySelect" data-profile-en="Company" data-profile-km="ក្រុមហ៊ុន" data-profile-zh="公司">Company</label><select id="companySelect"><option value="" data-profile-en="New company" data-profile-km="ក្រុមហ៊ុនថ្មី" data-profile-zh="新公司">New company</option></select>
+<label for="companyName" data-profile-en="Company name" data-profile-km="ឈ្មោះក្រុមហ៊ុន" data-profile-zh="公司名称">Company name</label><input id="companyName" maxlength="120">
+<label for="companyDescription" data-profile-en="Company description" data-profile-km="ការពិពណ៌នាក្រុមហ៊ុន" data-profile-zh="公司简介">Company description</label><textarea id="companyDescription" maxlength="2000" rows="3"></textarea>
+<label for="companyIndustry" data-profile-en="Industry" data-profile-km="វិស័យ" data-profile-zh="行业">Industry</label><input id="companyIndustry" maxlength="120">
+<label for="companyAddress" data-profile-en="Business address" data-profile-km="អាសយដ្ឋានអាជីវកម្ម" data-profile-zh="企业地址">Business address</label><input id="companyAddress" maxlength="240">
+<label for="companyWebsite" data-profile-en="Website (HTTPS)" data-profile-km="គេហទំព័រ (HTTPS)" data-profile-zh="网站（HTTPS）">Website (HTTPS)</label><input id="companyWebsite" type="url" maxlength="300">
 <p id="companyVerificationStatus" role="status"></p>
 <div class="field"><img id="companyLogoPreview" alt="Public company logo" hidden width="96" height="96" style="object-fit:contain;border:1px solid #ddd;border-radius:8px"><span id="companyLogoInitials" aria-label="Company initials"></span>
 <label for="companyLogoFile" data-profile-en="Public company logo (PNG, JPEG or WebP, max 5 MiB)" data-profile-km="និមិត្តសញ្ញាក្រុមហ៊ុនសាធារណៈ (PNG, JPEG ឬ WebP, អតិបរមា 5 MiB)" data-profile-zh="公开公司标志（PNG、JPEG 或 WebP，最大 5 MiB）">Public company logo (PNG, JPEG or WebP, max 5 MiB)</label>
 <input id="companyLogoFile" type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="btn btn-outline" id="companyLogoUpload" data-profile-en="Upload or replace public logo" data-profile-km="ផ្ទុកឡើង ឬជំនួសនិមិត្តសញ្ញាសាធារណៈ" data-profile-zh="上传或替换公开标志">Upload or replace public logo</button><p id="companyLogoStatus" role="status"></p></div>
 <button type="button" class="btn btn-primary" id="companySave" data-profile-en="Save company profile" data-profile-km="រក្សាទុកប្រវត្តិក្រុមហ៊ុន" data-profile-zh="保存公司资料">Save company profile</button>
 <p id="companyWorkspaceStatus" role="status"></p>
-<section aria-label="Company verification"><h4>Company verification</h4>
-<p>Upload a business registration PDF for private administrator review. Do not include unnecessary personal information.</p>
-<label for="companyVerificationFile">Business registration PDF (10 MiB maximum)</label><input type="file" id="companyVerificationFile" accept="application/pdf">
+<section aria-label="Company verification"><h4 data-profile-en="Company verification" data-profile-km="ការផ្ទៀងផ្ទាត់ក្រុមហ៊ុន" data-profile-zh="公司认证">Company verification</h4>
+<p data-profile-en="Upload a business registration PDF for private administrator review. Do not include unnecessary personal information." data-profile-km="ផ្ទុកឯកសារ PDF ចុះបញ្ជីអាជីវកម្មសម្រាប់ការពិនិត្យឯកជនដោយអ្នកគ្រប់គ្រង។ កុំបញ្ចូលព័ត៌មានផ្ទាល់ខ្លួនដែលមិនចាំបាច់។" data-profile-zh="上传企业注册 PDF 供管理员私下审核。请勿包含不必要的个人信息。">Upload a business registration PDF for private administrator review. Do not include unnecessary personal information.</p>
+<label for="companyVerificationFile" data-profile-en="Business registration PDF (10 MiB maximum)" data-profile-km="PDF ចុះបញ្ជីអាជីវកម្ម (អតិបរមា 10 MiB)" data-profile-zh="企业注册 PDF（最大 10 MiB）">Business registration PDF (10 MiB maximum)</label><input type="file" id="companyVerificationFile" accept="application/pdf">
 <button type="button" class="btn btn-outline" id="companyVerificationSubmit" data-profile-en="Submit for verification" data-profile-km="ស្នើសុំការផ្ទៀងផ្ទាត់" data-profile-zh="提交认证">Submit for verification</button>
 <button type="button" class="btn btn-outline" id="companyVerificationRefresh" data-profile-en="Review verification history" data-profile-km="មើលប្រវត្តិការផ្ទៀងផ្ទាត់" data-profile-zh="查看认证记录">Review verification history</button>
 <div id="companyVerificationResults" aria-live="polite"></div></section></details>
-<div id="cloudAdmin" hidden><section aria-label="Employer verification review"><h4>Employer verification review</h4><button type="button" class="btn btn-outline" id="adminVerificationRefresh">Load pending verification requests</button><div id="adminVerificationRecords" aria-live="polite"></div></section><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
+<div id="cloudAdmin" hidden><section aria-label="Employer verification review"><h4 data-profile-en="Employer verification review" data-profile-km="ពិនិត្យការផ្ទៀងផ្ទាត់និយោជក" data-profile-zh="雇主认证审核">Employer verification review</h4><button type="button" class="btn btn-outline" id="adminVerificationRefresh" data-profile-en="Load pending verification requests" data-profile-km="បង្ហាញសំណើផ្ទៀងផ្ទាត់ដែលកំពុងរង់ចាំ" data-profile-zh="加载待审核认证申请">Load pending verification requests</button><div id="adminVerificationRecords" aria-live="polite"></div></section><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
 <p id="cloudStatus" role="status"></p>
 <div id="smartOptions" aria-label="Choose a tool">
 <button type="button" data-tool="smartFeed">Job Aggregation &amp; Duplicate Detection</button>
@@ -4651,30 +4651,34 @@ commit;
    resetVerificationPanel();
    companyWorkspaceRows=[];
    el('companyLogoFile').value='';el('companyLogoStatus').textContent='';el('companyLogoPreview').removeAttribute('src');el('companyLogoPreview').hidden=true;el('companyLogoInitials').textContent='';
-   el('companySelect').replaceChildren(new Option('New company',''));
+   el('companySelect').replaceChildren(new Option(tr('New company','ក្រុមហ៊ុនថ្មី','新公司'),''));
    for(const id of ['companyName','companyDescription','companyIndustry','companyAddress','companyWebsite'])el(id).value='';
    el('companyVerificationStatus').textContent=el('companyWorkspaceStatus').textContent='';
  }
  resetCompanyWorkspace=clearCompanyWorkspace;
+ function companyVerificationLabel(value){
+   const labels={unverified:['Unverified','មិនទាន់ផ្ទៀងផ្ទាត់','未认证'],pending:['Pending','កំពុងរង់ចាំ','待审核'],verified:['Verified','បានផ្ទៀងផ្ទាត់','已认证'],rejected:['Rejected','បានបដិសេធ','已拒绝']};
+   return Object.hasOwn(labels,value)?tr(...labels[value]):tr('Unknown','មិនស្គាល់','未知');
+ }
  function companyWorkspaceFill(){
    companyLogoRevision++;
    resetVerificationPanel();
    el('companyLogoFile').value='';el('companyLogoStatus').textContent='';
    const row=companyWorkspaceRows.find(c=>c.id===el('companySelect').value);
    for(const [id,key] of [['companyName','name'],['companyDescription','description'],['companyIndustry','industry'],['companyAddress','address'],['companyWebsite','website']])el(id).value=row?.[key]||'';
-   el('companyVerificationStatus').textContent=row?'Verification: '+row.verification_status:'';
+   el('companyVerificationStatus').textContent=row?tr('Verification: ','ការផ្ទៀងផ្ទាត់៖ ','认证：')+companyVerificationLabel(row.verification_status):'';
    renderCompanyLogo(row);
  }
  el('companySelect').onchange=companyWorkspaceFill;
  async function loadCompanyWorkspace(){
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
-   if(!same())throw Error('Verified employer role required.');
+   if(!same())throw Error(tr('Verified employer role required.','ត្រូវការតួនាទីនិយោជកដែលបានផ្ទៀងផ្ទាត់។','需要已验证的雇主角色。'));
    const rows=await api('/rest/v1/companies?select=id,owner_id,name,description,industry,address,website,logo_url,verification_status&owner_id=eq.'+encodeURIComponent(owner)+'&order=name');
    if(!same())return;
-   if(!Array.isArray(rows)||rows.some(row=>!row||row.owner_id!==owner||typeof row.id!=='string'||typeof row.name!=='string'))throw Error('Invalid company response.');
+   if(!Array.isArray(rows)||rows.some(row=>!row||row.owner_id!==owner||typeof row.id!=='string'||typeof row.name!=='string'))throw Error(tr('Invalid company response.','ទិន្នន័យក្រុមហ៊ុនមិនត្រឹមត្រូវ។','公司响应无效。'));
    companyWorkspaceRows=rows;
-   el('companySelect').replaceChildren(new Option('New company',''),...rows.map(row=>new Option(row.name,row.id)));
+   el('companySelect').replaceChildren(new Option(tr('New company','ក្រុមហ៊ុនថ្មី','新公司'),''),...rows.map(row=>new Option(row.name,row.id)));
    companyWorkspaceFill();
  }
  function renderCompanyLogo(row){
@@ -4728,7 +4732,7 @@ commit;
  function verificationContext(){
    const owner=account?.user?.id,generation=sessionGeneration,id=el('companySelect').value,revision=companyLogoRevision;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer()&&el('companySelect').value===id&&revision===companyLogoRevision;
-   if(!same()||!companyWorkspaceRows.some(c=>c.id===id&&c.owner_id===owner))throw Error('Select a saved company first.');
+   if(!same()||!companyWorkspaceRows.some(c=>c.id===id&&c.owner_id===owner))throw Error(tr('Select a saved company first.','ជ្រើសរើសក្រុមហ៊ុនដែលបានរក្សាទុកជាមុន។','请先选择已保存的公司。'));
    return {owner,id,same};
  }
  async function loadCompanyVerification(){
@@ -4745,12 +4749,12 @@ commit;
  handle('companyVerificationSubmit',async()=>{
    const {owner,id,same}=verificationContext();
    const file=el('companyVerificationFile').files?.[0];
-   if(!file||file.type!=='application/pdf'||file.size<5||file.size>10485760||await file.slice(0,5).text()!=='%PDF-')throw Error('Choose a valid PDF up to 10 MiB.');
+   if(!file||file.type!=='application/pdf'||file.size<5||file.size>10485760||await file.slice(0,5).text()!=='%PDF-')throw Error(tr('Choose a valid PDF up to 10 MiB.','ជ្រើសរើស PDF ត្រឹមត្រូវ ទំហំមិនលើស 10 MiB។','请选择不超过 10 MiB 的有效 PDF。'));
    if(!same())return;
    if(!confirm(tr('Share this confidential business PDF with authorized administrators for verification?','ចែករំលែក PDF អាជីវកម្មសម្ងាត់នេះជាមួយអ្នកគ្រប់គ្រងដែលមានសិទ្ធិដើម្បីផ្ទៀងផ្ទាត់?','将此机密商业 PDF 提交给授权管理员进行认证？')))return;
    const pending=await api('/rest/v1/employer_verifications?select=id&company_id=eq.'+encodeURIComponent(id)+'&status=eq.pending&limit=1');
    if(!same())return;
-   if(!Array.isArray(pending)||pending.length)throw Error('A pending request exists or its status cannot be checked.');
+   if(!Array.isArray(pending)||pending.length)throw Error(tr('A pending request exists or its status cannot be checked.','មានសំណើរង់ចាំ ឬមិនអាចពិនិត្យស្ថានភាពបាន។','已有待审核申请或无法检查状态。'));
    const requestId=crypto.randomUUID(),path=owner+'/'+id+'/'+requestId+'.pdf';
    try{
      await api('/storage/v1/object/employer-verification/'+path,'POST',file);
@@ -4768,15 +4772,15 @@ commit;
  handle('companySave',async()=>{
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
-   if(!same())throw Error('Verified employer role required.');
+   if(!same())throw Error(tr('Verified employer role required.','ត្រូវការតួនាទីនិយោជកដែលបានផ្ទៀងផ្ទាត់។','需要已验证的雇主角色。'));
    const id=el('companySelect').value;
-   if(id&&!companyWorkspaceRows.some(row=>row.id===id&&row.owner_id===owner))throw Error('Select an owned company.');
+   if(id&&!companyWorkspaceRows.some(row=>row.id===id&&row.owner_id===owner))throw Error(tr('Select an owned company.','ជ្រើសរើសក្រុមហ៊ុនរបស់អ្នក។','请选择您拥有的公司。'));
    const data={name:el('companyName').value.trim(),description:el('companyDescription').value.trim(),industry:el('companyIndustry').value.trim(),address:el('companyAddress').value.trim(),website:el('companyWebsite').value.trim()};
-   if(!data.name||data.name.length>120||data.description.length>2000||data.industry.length>120||data.address.length>240||data.website.length>300)throw Error('Invalid company profile.');
-   if(data.website){const url=new URL(data.website);if(url.protocol!=='https:'||url.username||url.password)throw Error('Enter a valid HTTPS website.');}
+   if(!data.name||data.name.length>120||data.description.length>2000||data.industry.length>120||data.address.length>240||data.website.length>300)throw Error(tr('Invalid company profile.','ព័ត៌មានក្រុមហ៊ុនមិនត្រឹមត្រូវ។','公司资料无效。'));
+   if(data.website){const url=new URL(data.website);if(url.protocol!=='https:'||url.username||url.password)throw Error(tr('Enter a valid HTTPS website.','បញ្ចូលគេហទំព័រ HTTPS ត្រឹមត្រូវ។','请输入有效的 HTTPS 网站。'));}
    const rows=id?await api('/rest/v1/companies?id=eq.'+encodeURIComponent(id)+'&owner_id=eq.'+encodeURIComponent(owner),'PATCH',data,'return=representation'):await api('/rest/v1/companies','POST',{...data,owner_id:owner},'return=representation');
    if(!same())return;
-   if(!Array.isArray(rows)||rows.length!==1||rows[0].owner_id!==owner||(id&&rows[0].id!==id))throw Error('Company save not confirmed.');
+   if(!Array.isArray(rows)||rows.length!==1||rows[0].owner_id!==owner||(id&&rows[0].id!==id))throw Error(tr('Company save not confirmed.','មិនទាន់បញ្ជាក់ការរក្សាទុកក្រុមហ៊ុន។','尚未确认公司保存。'));
    const savedId=rows[0].id;
    await loadCompanyWorkspace();if(!same())return;
    el('companySelect').value=savedId;companyWorkspaceFill();await syncOwnedCompanies();
@@ -4785,7 +4789,7 @@ commit;
  handle('adminVerificationRefresh',async()=>{
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&hasVerifiedRole('admin');
-   if(!same())throw Error('Administrator required.');
+   if(!same())throw Error(tr('Administrator required.','ត្រូវការអ្នកគ្រប់គ្រង។','需要管理员权限。'));
    const out=el('adminVerificationRecords');out.replaceChildren();
    const rows=await api('/rest/v1/employer_verifications?select=id,company_id,employer_id,document_path,status,created_at,companies(name)&status=eq.pending&order=created_at.asc&limit=100');
    if(!same())return;
@@ -4805,23 +4809,23 @@ commit;
            if(!same()||!card.isConnected)return;
            if(!(blob instanceof Blob)||blob.size<5||blob.size>10485760||await blob.slice(0,5).text()!=='%PDF-')throw Error('Invalid document');
            if(same()&&card.isConnected)downloadFile(blob,'PkaaJobs-verification.pdf');
-         }catch(error){if(same()&&card.isConnected)status('Unable to download verification PDF.');}finally{download.disabled=false;}
+         }catch(error){if(same()&&card.isConnected)status(tr('Unable to download verification PDF.','មិនអាចទាញយក PDF ផ្ទៀងផ្ទាត់បានទេ។','无法下载认证 PDF。'));}finally{download.disabled=false;}
        };card.append(download);
      }
-     const notes=document.createElement('textarea');notes.maxLength=2000;notes.placeholder='Review notes (required for rejection)';notes.setAttribute('aria-label','Review notes');
+     const notes=document.createElement('textarea');notes.maxLength=2000;notes.placeholder=tr('Review notes (required for rejection)','កំណត់សម្គាល់ការពិនិត្យ (តម្រូវឱ្យមានពេលបដិសេធ)','审核备注（拒绝时必填）');notes.setAttribute('aria-label',tr('Review notes','កំណត់សម្គាល់ការពិនិត្យ','审核备注'));
      const approve=document.createElement('button'),reject=document.createElement('button');
      for(const [button,decision] of [[approve,'approved'],[reject,'rejected']]){
        button.type='button';button.textContent=decision==='approved'?tr('Approve','អនុម័ត','批准'):tr('Reject','បដិសេធ','拒绝');
        button.onclick=async()=>{
          if(!same()||!card.isConnected||approve.disabled||reject.disabled)return;
-         if(decision==='rejected'&&!notes.value.trim()){status('Enter a rejection reason.');return;}
-         if(!confirm('Confirm '+decision+' verification decision?'))return;
+         if(decision==='rejected'&&!notes.value.trim()){status(tr('Enter a rejection reason.','បញ្ចូលមូលហេតុបដិសេធ។','请输入拒绝原因。'));return;}
+         if(!confirm(decision==='approved'?tr('Approve this verification request?','អនុម័តសំណើផ្ទៀងផ្ទាត់នេះ?','批准此认证申请？'):tr('Reject this verification request?','បដិសេធសំណើផ្ទៀងផ្ទាត់នេះ?','拒绝此认证申请？')))return;
          approve.disabled=reject.disabled=true;
          try{const result=await api('/rest/v1/rpc/review_employer_verification','POST',{p_request_id:row.id,p_decision:decision,p_notes:notes.value.trim()||null});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Review not confirmed');
            card.replaceChildren();card.textContent=tr('Review saved.','បានរក្សាទុកការពិនិត្យ។','审核已保存。');
-         }catch(error){if(same()&&card.isConnected)status('Review not confirmed. Refresh pending requests before retrying.');}
+         }catch(error){if(same()&&card.isConnected)status(tr('Review not confirmed. Refresh pending requests before retrying.','មិនទាន់បញ្ជាក់ការពិនិត្យ។ ធ្វើបច្ចុប្បន្នភាពសំណើមុនសាកល្បងម្តងទៀត។','审核尚未确认。重试前请刷新待审核申请。'));}
          finally{approve.disabled=reject.disabled=false;}
        };
      }
