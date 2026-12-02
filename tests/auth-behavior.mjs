@@ -1836,6 +1836,7 @@ assert.deepEqual(Array.from(sharedLoadCtx.serverSearchRows,j=>j.id),[sharedId(4)
 assert.equal(sharedRenders,beforeCacheRender+3);
 assert.equal(sharedLoadCtx.pruneExpiredVacancyCache(cacheNow),false);
 assert.equal(sharedRenders,beforeCacheRender+3);
+sharedLoadCtx.serverSearchRows=[];
 sharedLoadCtx.sharedJobs=[{...sharedFixture(5),expires_at:'2000-01-01T00:00:00Z'}];
 sharedSearchEvents.focus();assert.equal(sharedLoadCtx.sharedJobs.length,0);
 console.log('PASS cached vacancy expiration across browse and search, focus refresh and idempotence');
