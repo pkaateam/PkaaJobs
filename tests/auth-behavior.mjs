@@ -1964,6 +1964,22 @@ assert.equal(await sharedLoadCtx.recheckCachedVacancies(remoteBase+244000),true)
 assert.ok(checkedIds.some(id=>!firstChecked.has(id)));
 console.log('PASS bounded remote vacancy revalidation, changed identity removal, throttle, network failure and stale session protection');
 
+const companyHistoryStart=source.indexOf(' let adminCompanyHistoryRevision=0;'),companyHistoryEnd=source.indexOf(' let candidateDashboardRevision=0;',companyHistoryStart);
+assert.ok(companyHistoryStart>=0&&companyHistoryEnd>companyHistoryStart);
+const chNodes={adminCompanyHistoryStatus:{value:'approved'},adminCompanyHistoryRecords:stageNode('div')},chHandlers={},chPaths=[];
+let chAllowed=true,chRows=[];
+const chRow={id:sharedId(3000),company_id:adminCompany,status:'approved',reviewed_by:adminId,reviewed_at:'2026-12-02T04:00:00Z',notes:'Verified'};
+const chCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&chAllowed,el:id=>chNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},handle:(id,fn)=>chHandlers[id]=fn,status:()=>{},api:async path=>{chPaths.push(path);return chRows;}};
+runInNewContext(source.slice(companyHistoryStart,companyHistoryEnd),chCtx);
+chRows=Array.from({length:26},(_,i)=>({...chRow,id:sharedId(3100+i)}));await chHandlers.adminCompanyHistoryRefresh();
+assert.equal(chNodes.adminCompanyHistoryRecords.children.length,26);assert.match(chPaths.at(-1),/status=eq.approved/);assert.ok(!chPaths.at(-1).includes('document_path'));
+const chNext=chNodes.adminCompanyHistoryRecords.children.at(-1).children.find(x=>x.textContent==='Next page');
+chRows=[{...chRow,id:sharedId(3200)}];await chNext.onclick();assert.ok(decodeURIComponent(chPaths.at(-1)).includes('id.lt.'+sharedId(3124)));
+chRows=[{...chRow,status:'rejected'}];await assert.rejects(chHandlers.adminCompanyHistoryRefresh(),/Invalid company history response/);
+chNodes.adminCompanyHistoryStatus.value='invalid';const chCount=chPaths.length;await assert.rejects(chHandlers.adminCompanyHistoryRefresh(),/Invalid company review filter/);assert.equal(chPaths.length,chCount);
+chAllowed=false;await assert.rejects(chHandlers.adminCompanyHistoryRefresh(),/Administrator required/);
+console.log('PASS company review history filtering, bounded pagination and role restrictions');
+
 const healthStart=source.indexOf(' let vacancyHealthRevision=0;'),healthEnd=source.indexOf(' let adminAuditRevision=0;',healthStart);
 assert.ok(healthStart>=0&&healthEnd>healthStart);
 const healthNodes={adminVacancyHealthMetrics:stageNode('div'),adminVacancyHealthStatus:stageNode('p')};
