@@ -83,7 +83,7 @@ finishRestore({ok:true,json:async()=>({user:{id:'invalid'}})});
 await restoring;assert.equal(restoration.account,null);assert.equal(persisted,2);assert.equal(shown,1);
 console.log('PASS session restoration race and invalid response guards');
 
-const refreshStart=source.indexOf('async function ensureSession(){');
+const refreshStart=source.indexOf('function discardRejectedSession(generation,userId){');
 const refreshEnd=source.indexOf('const cloudAuthTranslations=',refreshStart);
 assert.ok(refreshStart>=0&&refreshEnd>refreshStart);
 const refreshCalls=[];
@@ -126,7 +126,34 @@ refreshCalls[3].resolve({ok:true,json:async()=>refreshedSession('second','retry-
 await retryRefresh;
 assert.equal(refreshCtx.account.refresh_token,'retry-token');
 assert.equal(refreshPersists,2);
-console.log('PASS account-isolated token refresh, shared refresh lock, stale cleanup and invalid expiry rejection');
+// A definitive Auth rejection clears the current browser session, but a stale
+// rejection cannot clear a newer login and a transient outage permits retry.
+const cleanupCalls=[];
+const cloudElements=Object.fromEntries(['cloudAdmin','cloudAccount','cloudCredentials','cloudPending'].map(id=>[id,{hidden:false,replaceChildren:()=>cleanupCalls.push('pending')}]));
+Object.assign(refreshCtx,{currentUser:{id:'second'},sharedJobs:[1],serverSearchRows:[1],el:id=>cloudElements[id]});
+for(const name of ['clearAccountApplications','lockLocalAdmin','closeUserDropdown','updateAuthUI','renderJobs'])refreshCtx[name]=()=>cleanupCalls.push(name);
+refreshCtx.account.expires_at=1;
+let denied=refreshCtx.ensureSession(),deniedCheck=assert.rejects(denied,/Session refresh failed/);
+refreshCalls.at(-1).resolve({ok:false,status:503});await deniedCheck;
+assert.equal(refreshCtx.account.user.id,'second');
+assert.equal(cleanupCalls.length,0);
+denied=refreshCtx.ensureSession();deniedCheck=assert.rejects(denied,/Session changed/);
+refreshCtx.sessionGeneration++;
+refreshCtx.account=refreshSession('third','third-token');refreshCtx.currentUser={id:'third'};
+refreshCalls.at(-1).resolve({ok:false,status:401});await deniedCheck;
+assert.equal(refreshCtx.account.user.id,'third');
+assert.equal(cleanupCalls.length,0);
+denied=refreshCtx.ensureSession();deniedCheck=assert.rejects(denied,/Session refresh failed/);
+refreshCalls.at(-1).resolve({ok:false,status:403});await deniedCheck;
+assert.equal(refreshCtx.account,null);
+assert.equal(refreshCtx.currentUser,null);
+assert.equal(refreshCtx.sharedJobs.length,0);
+assert.equal(refreshCtx.serverSearchRows.length,0);
+assert.equal(cloudElements.cloudAdmin.hidden,true);
+assert.equal(cloudElements.cloudAccount.hidden,true);
+assert.equal(cloudElements.cloudCredentials.hidden,false);
+assert.deepEqual(cleanupCalls,['clearAccountApplications','lockLocalAdmin','closeUserDropdown','pending','updateAuthUI','renderJobs']);
+console.log('PASS account-isolated token refresh, definitive rejection cleanup and transient failure recovery');
 
 const roleStart=source.indexOf('let roleSyncRevision=0;');
 const roleEnd=source.indexOf('persistAccountProfile=async function(fields)',roleStart);
