@@ -27,6 +27,8 @@ window.addEventListener('load',()=>{
    check(byId('jobList')&&byId('jobCount'),'Vacancy results exist');
    check(byId('employerDashboard').hidden&&byId('companyWorkspace').hidden,'Guest employer controls hidden');
    check(byId('adminVerificationWorkspace').hidden&&byId('adminVacancyWorkspace').hidden,'Guest administrator controls hidden');
+   check(byId('adminMenuEntry').hidden&&getComputedStyle(byId('adminMenuEntry')).display==='none','Guest administrator menu hidden');
+   check(openAdministratorCenter()===false&&!byId('pkaiTools').open,'Guest direct administrator navigation denied');
    check(byId('candidateCvPreviewPanel').hidden&&!byId('candidateCvFrame').hasAttribute('src'),'Private CV preview initially closed');
    for(const lang of ['km','zh-Hans','en']){
      setLocale(lang);
@@ -79,22 +81,28 @@ window.addEventListener('load',()=>{
        updateAuthUI();
        for(const id of ['employerDashboard','companyWorkspace','employerVacancies'])check(byId(id).hidden===!employer,name+' employer visibility '+id);
        for(const id of ['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'])check(byId(id).hidden===!admin,name+' administrator visibility '+id);
+       check(byId('adminMenuEntry').hidden===!admin,name+' administrator shortcut visibility');
+       if(!admin)check(openAdministratorCenter()===false,name+' direct administrator navigation denied');
        check(canApplyAsCandidate()===candidate,name+' candidate capability');
        check(canPostAsEmployer()===employer,name+' employer capability');
        check(!canManageRecruitment(),name+' delegated recruiter capability remains disabled');
      }
      currentUser={id:'browser-fixture',name:'Offline Administrator',email:'admin@example.invalid',verifiedRoles:['admin'],rolesVerified:true};
      updateAuthUI();
-     // Model the authenticated shell opened by the real sign-in flow before checking navigation.
+     // Model the authenticated shell opened by the real sign-in flow, then use the actual menu entry.
+     check(openAdministratorCenter()===false,'Administrator cannot open before authenticated shell is ready');
      byId('cloudAccount').hidden=false;
-     byId('cloudSettings').open=true;
-     if(!byId('pkaiTools').open)byId('pkaiTools').showModal();
+     byId('userDropdownCard').classList.add('show');
+     byId('adminMenuEntry').click();
+     check(byId('pkaiTools').open&&byId('cloudSettings').open&&!byId('userDropdownCard').classList.contains('show'),'Administrator shortcut opens account workspace');
+     check(document.activeElement===byId('adminCenterHeading'),'Administrator shortcut focuses heading');
      const adminSections=['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'];
      const adminControls=['adminOverviewRefresh','adminRoleRefresh','adminRoleTargetLoad','adminVerificationRefresh','adminCompanyHistoryRefresh','adminRevocationRefresh','adminVacancyRefresh','adminVacancyHealthRefresh','adminAuditRefresh','adminIntegratedRefresh','adminIntegrityRefresh','adminEvidenceRefresh','adminActivityRefresh','adminIncidentCreate','adminIncidentRefresh','adminIncidentSummaryRefresh'];
      const privateAdminOutputs=['adminOverviewMetrics','adminRoleRecords','adminRoleTargetRecords','adminRoleEvents','adminVerificationRecords','adminCompanyHistoryRecords','adminRevocationCompanies','adminRevocationEvents','adminVacancyRecords','adminVacancyHealthMetrics','adminAuditRecords','adminIntegratedRecords','adminIntegrityMetrics','adminEvidenceRecords','adminActivityMetrics','adminIncidentRecords','adminIncidentSummaryMetrics','adminIncidentStatus'];
      const privateAdminInputs=['adminRoleUser','adminRoleTarget','adminVerificationCompany','adminVacancySearch','adminAuditJob','adminIntegratedActor','adminIntegratedSubject','adminEvidenceEvent','adminIncidentTitle','adminIncidentReason','adminIncidentIdFilter'];
      for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
        setLocale(lang);
+       check(byId('adminMenuEntry').textContent===byId('adminMenuEntry').dataset[key],'Administrator shortcut localized '+lang);
        for(const id of adminControls){const node=byId(id);check(node&&node.dataset[key]&&node.textContent===node.dataset[key],id+' administrator localization '+lang);}
        for(const id of adminSections)check(!byId(id).hidden,id+' visible to verified admin '+lang);
        for(const link of byId('adminControlCenter').querySelectorAll('nav a[href^="#"]')){const target=byId(link.getAttribute('href').slice(1));check(target&&!target.closest('[hidden]')&&target.getClientRects().length>0,'Admin navigation target visible '+link.getAttribute('href'));}
@@ -102,6 +110,7 @@ window.addEventListener('load',()=>{
      for(const id of privateAdminOutputs)byId(id).textContent='Synthetic confidential administrator data';
      for(const id of privateAdminInputs)byId(id).value='Synthetic private value';
      currentUser={...currentUser,verifiedRoles:['candidate'],rolesVerified:true};updateAuthUI();
+     check(byId('adminMenuEntry').hidden&&getComputedStyle(byId('adminMenuEntry')).display==='none'&&openAdministratorCenter()===false,'Administrator shortcut denied on role loss');
      for(const id of adminSections)check(byId(id).hidden,id+' hidden after role loss');
      for(const id of privateAdminOutputs)check(byId(id).textContent==='',id+' cleared after role loss');
      for(const id of privateAdminInputs)check(byId(id).value==='',id+' cleared after role loss');
@@ -112,6 +121,7 @@ window.addEventListener('load',()=>{
      byId('cloudAccount').hidden=true;
      byId('cloudSettings').open=false;
      byId('pkaiTools').close();
+     check(byId('adminMenuEntry').hidden&&openAdministratorCenter()===false,'Administrator shortcut denied on account reset');
      for(const id of adminSections)check(byId(id).hidden,id+' hidden on account reset');
      for(const id of privateAdminOutputs)check(byId(id).textContent==='',id+' cleared on account reset');
      for(const id of privateAdminInputs)check(byId(id).value==='',id+' cleared on account reset');
