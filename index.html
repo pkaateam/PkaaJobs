@@ -1144,7 +1144,7 @@ footer>.container{position:relative;z-index:1}
       </form>
         </section>
         <div class="jobs" id="jobList" aria-live="polite"></div>
-        <section aria-labelledby="homeSharedHeading" style="margin-top:24px"><h3 id="homeSharedHeading" data-profile-en="Published employer vacancies" data-profile-km="ការងារដែលបានផ្សាយដោយនិយោជក" data-profile-zh="雇主发布的职位">Published employer vacancies</h3><button type="button" class="btn btn-outline" id="homeSharedRefresh" data-profile-en="Refresh published vacancies" data-profile-km="ធ្វើបច្ចុប្បន្នភាពការងារ" data-profile-zh="刷新已发布职位">Refresh published vacancies</button><p id="homeSharedStatus" role="status"></p><button type="button" id="savedCloudRefresh" class="btn btn-outline" hidden data-profile-en="Sync saved vacancies" data-profile-km="ធ្វើសមកាលកម្មការងាររក្សាទុក" data-profile-zh="同步收藏职位">Sync saved vacancies</button><p id="savedCloudStatus" role="status"></p><div class="jobs" id="homeSharedVacancyCards" aria-live="polite"></div></section>
+        <section aria-labelledby="homeSharedHeading" style="margin-top:24px"><h3 id="homeSharedHeading" data-profile-en="Published employer vacancies" data-profile-km="ការងារដែលបានផ្សាយដោយនិយោជក" data-profile-zh="雇主发布的职位">Published employer vacancies</h3><button type="button" class="btn btn-outline" id="homeSharedRefresh" data-profile-en="Refresh published vacancies" data-profile-km="ធ្វើបច្ចុប្បន្នភាពការងារ" data-profile-zh="刷新已发布职位">Refresh published vacancies</button><p id="homeSharedStatus" role="status"></p><button type="button" id="savedCloudRefresh" class="btn btn-outline" hidden data-profile-en="Sync saved vacancies" data-profile-km="ធ្វើសមកាលកម្មការងាររក្សាទុក" data-profile-zh="同步收藏职位">Sync saved vacancies</button><button type="button" id="savedCloudImport" class="btn btn-outline" hidden data-profile-en="Import older device bookmarks (up to 50)" data-profile-km="នាំចូលការងាររក្សាទុកចាស់ពីឧបករណ៍ (រហូតដល់ ៥០)" data-profile-zh="导入旧设备收藏（最多50个）">Import older device bookmarks (up to 50)</button><p id="savedCloudStatus" role="status"></p><div class="jobs" id="homeSharedVacancyCards" aria-live="polite"></div></section>
       </div>
     </div>
   </section>
@@ -1994,6 +1994,7 @@ function updateAuthUI() {
   if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=!hasVerifiedRole('admin');
   if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=!hasVerifiedRole('admin');
   if($('savedCloudRefresh'))$('savedCloudRefresh').hidden=!currentUser?.id;
+  if($('savedCloudImport'))$('savedCloudImport').hidden=!currentUser?.id;
   if(!currentUser?.id&&$('savedCloudStatus'))$('savedCloudStatus').textContent='';
   const guestBtns = $('guestNavBtns');
   const userMenu = $('userMenuWrap');
@@ -4462,6 +4463,50 @@ commit;
    }catch(error){if(savedCloudSame(session)){savedCloudReady=null;savedCloudNotice('Bookmark change could not be confirmed. Sync before retrying.','មិនអាចបញ្ជាក់ការកែប្រែបានទេ។ សូមធ្វើសមកាលកម្មម្ដងទៀត។','无法确认收藏变更，请先同步再试。');}}
    finally{if(savedCloudLock===session)savedCloudLock=null;}
  };
+ async function importLegacyPublishedBookmarks(){
+   const session=savedCloudSession();if(!session)return false;
+   if(savedCloudLock&&savedCloudSame(savedCloudLock))return false;
+   const key='pkaajobs_saved_jobs:'+session.owner;
+   const valid=value=>typeof value==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+   const legacy=readLocal(key,[]);
+   const pending=Array.isArray(legacy)?[...new Set(legacy.filter(valid))]:[];
+   if(!pending.length){savedCloudNotice('No older published bookmarks to import.','មិនមានការងាររក្សាទុកចាស់សម្រាប់នាំចូលទេ។','没有旧的发布职位收藏可导入。');return false;}
+   savedCloudLock=session;
+   let confirmed=new Set(),failed=0,cleanupFailed=false;
+   try{
+     const ids=await readSavedCloudIds(session);if(!savedCloudSame(session))return false;
+     const cloud=new Set(ids);
+     // Each click explicitly authorizes at most 50 legacy saves; sync alone never imports.
+     for(const item of pending.slice(0,50)){
+       if(!savedCloudSame(session))return false;
+       const id=item.slice(6);
+       try{
+         if(!cloud.has(id)){
+           const actual=await api('/rest/v1/rpc/set_my_saved_job','POST',{p_job_id:id,p_saved:true});
+           if(!savedCloudSame(session))return false;
+           if(actual!==true)throw Error('Import unconfirmed');
+           cloud.add(id);
+         }
+         confirmed.add(item);
+       }catch(error){if(!savedCloudSame(session))return false;failed++;}
+     }
+     if(!savedCloudSame(session))return false;
+     // Read storage again to preserve intervening sample bookmark changes.
+     if(confirmed.size){
+       try{
+         const latest=readLocal(key,[]);
+         if(!Array.isArray(latest))throw Error('Invalid local bookmarks');
+         localStorage.setItem(key,JSON.stringify(latest.filter(item=>!confirmed.has(item))));
+       }catch(error){cleanupFailed=true;}
+     }
+     const current=await readSavedCloudIds(session);if(!savedCloudSame(session))return false;
+     savedCloudReady=session;applySavedCloudIds(current);
+     savedCloudNotice('Confirmed imports: '+confirmed.size+' · Unconfirmed: '+failed+' · Remaining device records: '+(cleanupFailed?pending.length:pending.length-confirmed.size)+(cleanupFailed?' · Local cleanup failed; avoid importing again until reviewed.':''),'បានបញ្ជាក់ការនាំចូល៖ '+confirmed.size+' · មិនបានបញ្ជាក់៖ '+failed+' · នៅសល់លើឧបករណ៍៖ '+(cleanupFailed?pending.length:pending.length-confirmed.size)+(cleanupFailed?' · មិនអាចសម្អាតទិន្នន័យក្នុងឧបករណ៍។':''),'已确认导入：'+confirmed.size+' · 未确认：'+failed+' · 剩余设备记录：'+(cleanupFailed?pending.length:pending.length-confirmed.size)+(cleanupFailed?' · 本地清理失败，请先检查。':''));
+     return true;
+   }catch(error){if(savedCloudSame(session)){savedCloudReady=null;savedCloudNotice('Import or final sync incomplete. Sync before retrying.','ការនាំចូល ឬសមកាលកម្មមិនពេញលេញ។ សូមធ្វើសមកាលកម្មម្ដងទៀត។','导入或最终同步未完成，请先同步。');}return false;}
+   finally{if(savedCloudLock===session)savedCloudLock=null;}
+ }
+ handle('savedCloudImport',async()=>{if(await importLegacyPublishedBookmarks())await refreshShared();});
  handle('savedCloudRefresh',async()=>{if(await syncPublishedBookmarks())await refreshShared();});
  function trustedSharedLogo(row){
    const company=row.companies;
