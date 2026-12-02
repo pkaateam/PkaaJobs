@@ -51,8 +51,19 @@ assert.ok(source.includes('revision!==sharedRefreshRevision||generation!==sessio
 assert.ok(source.includes("cutoff+')&order=id&limit=250&offset='+rows.length"),'Consistent pagination cutoff');
 console.log('PASS automatic published catalog wiring');
 
-assert.ok(source.includes('function matchingJobs(source=jobs)'),'Shared search accepts explicit dataset');
+assert.ok(source.includes('function matchingJobs(source=jobs,search=appliedSearch)'),'Shared search accepts explicit dataset');
 assert.ok(source.includes('matchingJobs(eligible.map(row=>'),'Homepage published vacancies use search');
 assert.ok(source.includes('rows.slice(start,start+100)'),'Published pagination');
 assert.ok(source.includes("row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now())"),'Expired or unapproved vacancies excluded');
 console.log('PASS homepage published search static wiring');
+
+const salaryStart=source.indexOf('function sharedSalaryMatches('),salaryEnd=source.indexOf('function renderSharedVacancyCards(',salaryStart);
+assert.ok(salaryStart>=0&&salaryEnd>salaryStart);
+const salaryMatch=new Script('('+source.slice(salaryStart,salaryEnd).trim()+')').runInNewContext();
+assert.equal(salaryMatch({currency:'USD',salary_min:350,salary_max:450},'$300 - $500'),true);
+assert.equal(salaryMatch({currency:'USD',salary_min:350,salary_max:450},'Under $300'),false);
+assert.equal(salaryMatch({currency:'KHR',salary_min:350,salary_max:450},'$300 - $500'),false);
+assert.equal(salaryMatch({currency:'USD',salary_min:null,salary_max:450},'$300 - $500'),false);
+assert.equal(salaryMatch({currency:'USD',salary_min:450,salary_max:350},'$300 - $500'),false);
+assert.equal(salaryMatch({},''),true);
+console.log('PASS published salary range behavior');
