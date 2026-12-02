@@ -1891,7 +1891,7 @@ console.log('PASS integrated audit single-snapshot filtered export, CSV rows, er
 iaAllowed=false;await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Administrator required/);
 console.log('PASS integrated audit sources, actor and date filters, cursor, CSV safety, stale guards and role access');
 
-const integrityStart=source.indexOf(' let adminIntegrityRevision=0;'),integrityEnd=source.indexOf(' async function openApplicationHistory(',integrityStart);
+const integrityStart=source.indexOf(' let adminIntegrityRevision=0;'),integrityEnd=source.indexOf(' let adminEvidenceRevision=0;',integrityStart);
 assert.ok(integrityStart>=0&&integrityEnd>integrityStart);
 const integrityNodes={adminIntegrityStatus:stageNode('p'),adminIntegrityMetrics:stageNode('div')},integrityHandlers={};
 let integrityAllowed=true,integrityReply={as_of:'2026-12-02T08:00:00Z',live_events:4,retained_events:5,missing_evidence:0,retained_without_source:1,metadata_mismatch:0};
@@ -1903,6 +1903,25 @@ integrityReply={...integrityReply,missing_evidence:1};await integrityHandlers.ad
 integrityReply={...integrityReply,missing_evidence:0};let releaseIntegrity;integrityCtx.api=()=>new Promise(resolve=>releaseIntegrity=resolve);const integrityPending=integrityHandlers.adminIntegrityRefresh();integrityCtx.sessionGeneration++;releaseIntegrity(integrityReply);await integrityPending;assert.equal(integrityNodes.adminIntegrityMetrics.children.length,0);
 integrityAllowed=false;await assert.rejects(integrityHandlers.adminIntegrityRefresh(),/Administrator required/);
 console.log('PASS audit evidence integrity counts, discrepancy warnings, malformed response and session guards');
+
+const evStart=source.indexOf(' let adminEvidenceRevision=0;'),evEnd=source.indexOf(' async function openApplicationHistory(',evStart);
+assert.ok(evStart>=0&&evEnd>evStart);
+const evNodes=Object.fromEntries(['adminEvidenceSource','adminEvidenceState','adminEvidenceEvent','adminEvidenceRecords'].map(id=>[id,{...stageNode('div'),value:''}]));
+const evHandlers={},evRequests=[],evDownloads=[];let evAllowed=true,evRows=[],evConsent=true;
+const evTime='2026-12-02T00:00:00Z',evRow={source:'vacancy',event_id:sharedId(9100),integrity_state:'matched',live_action:'approved',retained_action:'approved',live_at:evTime,retained_at:evTime,captured_at:evTime};
+const evCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&evAllowed,el:id=>evNodes[id],document:{createElement:stageNode},handle:(id,fn)=>evHandlers[id]=fn,status:()=>{},confirm:()=>evConsent,downloadFile:(blob,name)=>evDownloads.push({blob,name}),api:async(path,method,body)=>{evRequests.push({path,method,body});return evRows;}};
+runInNewContext(source.slice(evStart,evEnd),evCtx);
+evRows=[evRow,{...evRow,event_id:sharedId(9101),integrity_state:'missing',retained_action:null,retained_at:null,captured_at:null},{...evRow,event_id:sharedId(9102),integrity_state:'source_absent',live_action:null,live_at:null},{...evRow,event_id:sharedId(9103),integrity_state:'mismatch',retained_action:'rejected'}];
+await evHandlers.adminEvidenceRefresh();assert.equal(evNodes.adminEvidenceRecords.children.length,5);
+let evExport=evNodes.adminEvidenceRecords.children.at(-1).children.find(x=>x.textContent==='Export evidence page (CSV)');evConsent=false;evExport.onclick();assert.equal(evDownloads.length,0);evConsent=true;evExport.onclick();assert.equal(evDownloads.length,1);assert.match(await evDownloads[0].blob.text(),/source_absent/);
+evNodes.adminEvidenceSource.value='vacancy';evNodes.adminEvidenceState.value='matched';evRows=Array.from({length:26},(_,i)=>({...evRow,event_id:sharedId(9200+i)}));await evHandlers.adminEvidenceRefresh();assert.equal(evNodes.adminEvidenceRecords.children.length,26);assert.equal(evRequests.at(-1).body.p_state,'matched');assert.equal(evRequests.at(-1).body.p_source,'vacancy');
+evExport.onclick();assert.equal(evDownloads.length,1);
+const evNext=evNodes.adminEvidenceRecords.children.at(-1).children.find(x=>x.textContent==='Next page');evRows=[{...evRow,event_id:sharedId(9300)}];await evNext.onclick();assert.equal(evRequests.at(-1).body.p_after_id,sharedId(9224));assert.equal(evRequests.at(-1).body.p_after_source,'vacancy');
+evNodes.adminEvidenceEvent.value='bad';const evCount=evRequests.length;await assert.rejects(evHandlers.adminEvidenceRefresh(),/Invalid evidence filters/);assert.equal(evRequests.length,evCount);evNodes.adminEvidenceEvent.value='';
+evRows=[{...evRow,retained_at:null}];await assert.rejects(evHandlers.adminEvidenceRefresh(),/Invalid evidence response/);
+evRows=[evRow];await evHandlers.adminEvidenceRefresh();const evOldExport=evNodes.adminEvidenceRecords.children.at(-1).children.find(x=>x.textContent==='Export evidence page (CSV)');evCtx.sessionGeneration++;evOldExport.onclick();assert.equal(evDownloads.length,1);
+evAllowed=false;await assert.rejects(evHandlers.adminEvidenceRefresh(),/Administrator required/);
+console.log('PASS evidence browser four integrity states, filtering, keyset paging, export confirmation and session guards');
 
 const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
