@@ -12,6 +12,13 @@ Status: IN PROGRESS — production release gate not passed.
 - [x] Storage migration `fix_application_document_participant_read` applied to Foundation: employer access checks exact registered object path, candidate ownership and company ownership.
 - [x] Post-migration catalog checks: storage RLS enabled, corrected policy active, application bucket private.
 
+## Password security verification — 2026-12-02
+- [x] Cloud signup and recovery enforce a 12-character client-side minimum; existing login remains compatible.
+- [x] Mocked signup boundary, recovery HTTPS/token checks, failed update, session revocation warning and credential cleanup tests.
+- [x] English, Khmer and Chinese password requirement translation tests.
+- [x] [CI run 73](https://github.com/pkaateam/PkaaJobs/actions/runs/46778901722) passed at revision ec1fc822073a1f52ac00ecca4db8b5f9c990b04d.
+- [ ] Server-side password minimum and compromised-password protection: Auth configuration is not exposed by the available connector. Client validation is not a server security boundary.
+
 ## Outstanding acceptance tests
 - [ ] Actual browser signup, email confirmation, valid/invalid login, CAPTCHA, recovery, refresh and logout.
 - [ ] Khmer, English and Chinese account surfaces; mobile and desktop regression.
