@@ -4,14 +4,19 @@
 // This is a dependency contract, not a deployed Supabase Auth verifier.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validId=v=>typeof v==='string'&&uuid.test(v);
+// Connection identity is shared with the lock owner. An uncertain transaction
+// must not return its physical connection to a reusable pool.
+const poisonedClients=new WeakSet();
+export const isTransactionConnectionPoisoned=client=>poisonedClients.has(client);
 export function createVerifiedTransaction({verifyCredential,now=Date.now}){
  if(typeof verifyCredential!=='function'||typeof now!=='function')throw Error('Trusted verifier required');
  return async function runVerifiedTransaction(client,credential,actorId,work){
   if(typeof client?.query!=='function'||typeof work!=='function'||!validId(actorId)||typeof credential!=='string'||!credential||credential.length>16384)throw Error('Invalid transaction request');
+  if(isTransactionConnectionPoisoned(client))throw Error('Database connection unusable');
   const claims=await verifyCredential(credential);
   const active=()=>claims&&claims.sub===actorId&&validId(claims.session_id)&&claims.role==='authenticated'&&claims.is_anonymous===false&&Number.isSafeInteger(claims.exp)&&claims.exp>now()/1000;
   if(!active())throw Error('Administrator identity unconfirmed');
-  let started=false;
+  let started=false,committing=false;
   try{
    // Use transaction-local settings only. Do not persist raw JWT or claims
    // received directly from the browser; pass minimal verified identity.
@@ -22,13 +27,16 @@ export function createVerifiedTransaction({verifyCredential,now=Date.now}){
    if(!active()||check?.rows?.length!==1||check.rows[0].actor!==actorId||check.rows[0].active!==true||check.rows[0].administrator!==true)throw Error('Administrator authorization denied');
    const result=await work(client);
    if(!active())throw Error('Administrator credential expired');
-   await client.query('commit');
+   committing=true;
+   const committed=await client.query('commit');
+   if(committed?.command!=='COMMIT')throw Error('Commit not confirmed');
    started=false;
    return result;
   }catch{
+   if(!started||committing)poisonedClients.add(client);
    if(started){
-    try{await client.query('rollback');}
-    catch{throw Error('Transaction rollback unconfirmed; discard physical connection');}
+    try{const rolledBack=await client.query('rollback');if(rolledBack?.command!=='ROLLBACK')throw Error('Rollback not confirmed');}
+    catch{poisonedClients.add(client);throw Error('Transaction rollback unconfirmed; discard physical connection');}
    }
    throw Error('Administrator transaction unconfirmed');
   }
