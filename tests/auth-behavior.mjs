@@ -529,6 +529,25 @@ for(const changed of ['vacancy','message','account']){
  cloudCvContext.sessionGeneration=generationBefore;
 }
 cloudCvContext.api=originalCloudCvApi;
+for(const accountChanged of [false,true]){
+ cloudCvCalls=[];cloudCvMessages=[];
+ const generationBefore=cloudCvContext.sessionGeneration;
+ cloudCvContext.api=async(...args)=>{
+   const result=await originalCloudCvApi(...args);
+   if(args[0].startsWith('/storage/')){
+     if(accountChanged)cloudCvContext.sessionGeneration++;
+     throw Error('Connection interrupted');
+   }
+   return result;
+ };
+ if(accountChanged)await cloudCvHandler();
+ else await assert.rejects(cloudCvHandler(),/CV upload not confirmed.*No application submission was attempted.*submission-1/);
+ assert.equal(cloudCvCalls.filter(call=>call.path.startsWith('/storage/')).length,1);
+ assert.equal(cloudCvCalls.some(call=>call.path.includes('/rpc/')),false);
+ assert.equal(cloudCvMessages.length,0);
+ cloudCvContext.sessionGeneration=generationBefore;
+}
+cloudCvContext.api=originalCloudCvApi;
 cloudCvRpcFailure=true;cloudCvCommitted=false;cloudCvMessages=[];
 await assert.rejects(cloudCvHandler(),/Submission not confirmed/);assert.equal(cloudCvMessages.length,0);
 cloudCvCommitted=true;await cloudCvHandler();assert.match(cloudCvMessages.at(-1),/Application submitted/);
