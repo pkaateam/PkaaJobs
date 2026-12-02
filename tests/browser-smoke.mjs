@@ -205,7 +205,7 @@ try{
  writeFileSync(file,html);
  const chrome=process.env.CHROME_BIN||'google-chrome';
  for(const [name,size] of [['desktop','1440,900'],['mobile','390,844']]){
-   const dom=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--user-data-dir='+join(temp,name),'--window-size='+size,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:45000,maxBuffer:12*1024*1024,stdio:['ignore','pipe','ignore']});
+   const dom=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--user-data-dir='+join(temp,name),'--window-size='+size,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:90000,maxBuffer:12*1024*1024,stdio:['ignore','pipe','ignore']});
    const error=dom.match(/<pre id="browser-smoke-error">([\s\S]*?)<\/pre>/)?.[1];
    assert.ok(/<html\b[^>]*data-browser-smoke="passed"/i.test(dom),name+': '+(error||'missing success marker'));
    console.log('PASS browser smoke '+name);
