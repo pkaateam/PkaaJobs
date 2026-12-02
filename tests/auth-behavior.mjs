@@ -325,3 +325,25 @@ await actionButton.onclick();
 assert.equal(actionNotice,'Expected error');
 assert.equal(actionButton.disabled,false);
 console.log('PASS duplicate cloud action guard and failure recovery');
+
+
+const concurrentButtons={cloudLogin:{disabled:false},cloudLogout:{disabled:false},cloudRefresh:{disabled:false}};
+actionContext.el=id=>concurrentButtons[id];
+let finishLogin,logoutCount=0,refreshCount=0;
+actionContext.handle('cloudLogin',()=>new Promise(resolve=>{finishLogin=resolve}));
+actionContext.handle('cloudLogout',async()=>{logoutCount++});
+actionContext.handle('cloudRefresh',async()=>{refreshCount++});
+const pendingLogin=concurrentButtons.cloudLogin.onclick();
+await concurrentButtons.cloudLogout.onclick();
+assert.equal(logoutCount,0);
+assert.match(actionNotice,/Another account operation/);
+await concurrentButtons.cloudRefresh.onclick();
+assert.equal(refreshCount,1);
+finishLogin();await pendingLogin;
+await concurrentButtons.cloudLogout.onclick();
+assert.equal(logoutCount,1);
+actionContext.handle('cloudLogin',async()=>{throw 'failure'});
+await concurrentButtons.cloudLogin.onclick();
+await concurrentButtons.cloudLogout.onclick();
+assert.equal(logoutCount,2);
+console.log('PASS conflicting authentication operation lock and release');
