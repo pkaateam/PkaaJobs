@@ -445,6 +445,28 @@ finishCv(goodCv);
 await assert.rejects(pendingCv,/Account changed/);
 console.log('PASS private CV validation, upload path, retrieval and stale account rejection');
 
+const translateStart=source.indexOf(' let revision=0;\n function updateTranslation()'),translateEnd=source.indexOf(' const buttons=[...el(\'smartOptions\')',translateStart);
+assert.ok(translateStart>=0&&translateEnd>translateStart);
+const translateFields={smartText:{value:'Private fixture',addEventListener(){}},smartFrom:{value:'en',addEventListener(){}},smartTo:{value:'km',addEventListener(){}},smartOnline:{},smartTranslation:{textContent:''},smartLocal:{}};
+let translateRelease,translateDestroyed=0;
+const translateContext={URL,URLSearchParams,el:id=>translateFields[id],sessionGeneration:1,applyFormRevision:1,Translator:{availability:async()=> 'available',create:async()=>({translate:()=>new Promise(resolve=>{translateRelease=resolve;}),destroy:()=>{translateDestroyed++;}})}};
+runInNewContext(source.slice(translateStart,translateEnd),translateContext);
+for(const change of ['account','reset','text','language','none']){
+ translateFields.smartText.value='Private fixture';translateFields.smartTo.value='km';translateFields.smartTranslation.textContent='';translateRelease=null;
+ const pending=translateFields.smartLocal.onclick();
+ for(let i=0;i<8&&!translateRelease;i++)await Promise.resolve();
+ assert.equal(typeof translateRelease,'function');
+ if(change==='account')translateContext.sessionGeneration++;
+ if(change==='reset')translateContext.applyFormRevision++;
+ if(change==='text')translateFields.smartText.value='New content';
+ if(change==='language')translateFields.smartTo.value='zh-CN';
+ translateFields.smartTranslation.textContent='';
+ translateRelease('Translated private fixture');await pending;
+ assert.equal(translateFields.smartTranslation.textContent,change==='none'?'Translated private fixture':'');
+}
+assert.equal(translateDestroyed,5);
+console.log('PASS translation stale account, reset, input and language response isolation');
+
 const draftStart=source.indexOf(' function draftContext()'),draftEnd=source.indexOf(" handle('cloudSubmit'",draftStart);
 assert.ok(draftStart>=0&&draftEnd>draftStart);
 const draftFields={smartResume:{value:'Original CV'},smartDraft:{value:'Original message'},smartDraftBox:{hidden:true}};
