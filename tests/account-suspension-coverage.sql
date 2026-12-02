@@ -18,6 +18,12 @@ begin
  and not exists(select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e');
  if actual is distinct from expected then raise exception 'Suspension function coverage changed: %',actual;end if;
  if exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=any(expected) and p.prosecdef) then raise exception 'Review privileged function bypass';end if;
+ -- Private SECURITY DEFINER functions require separate review because they bypass RLS.
+ expected:=array['change_ordinary_account_role','create_security_incident_once','has_own_application_for_job','is_admin','manage_security_incident','owns_company','renew_expired_vacancy_atomic','resubmit_closed_vacancy_atomic','review_employer_verification_atomic','review_pending_vacancy_atomic','revoke_company_verification_atomic'];
+ select array_agg(p.proname::text order by p.proname,pg_get_function_identity_arguments(p.oid)) into actual
+ from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='private' and p.prosecdef and has_function_privilege('authenticated',p.oid,'EXECUTE');
+ if actual is distinct from expected then raise exception 'Private definer suspension coverage changed: %',actual;end if;
 end $$;
 select 'PASS: suspension coverage inventory only; enforcement unimplemented' as result;
 rollback;
