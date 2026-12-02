@@ -318,4 +318,39 @@ end $rls$;
 reset role;
 select 'PASS isolated synthetic SQL transaction and evidence tests (not live Supabase acceptance)' as result;
 `;
-process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n')+auditTests+'\nrollback;\n');
+
+const rateProposal=read('database/proposals/account-access-rate-limit.sql');
+assert.ok(rateProposal.startsWith('/*')&&rateProposal.trimEnd().endsWith('*/'));
+const rateSQL=rateProposal.trim().slice(2,-2);
+const rateTests=String.raw`
+do $rate_test$
+declare actor uuid:='10000000-0000-4000-8000-000000000001';
+begin
+ perform set_config('fixture.actor',actor::text,true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ for i in 1..10 loop
+   if private.consume_account_access_rate_limit() is distinct from true then raise exception 'Allowed request denied: %',i;end if;
+ end loop;
+ if private.consume_account_access_rate_limit() is distinct from false then raise exception 'Rate limit bypass';end if;
+ if (select request_count from private.account_access_rate_limits where actor_id=actor)<>10 then raise exception 'Invalid counter';end if;
+ update private.account_access_rate_limits set window_start=window_start-interval '1 minute' where actor_id=actor;
+ if private.consume_account_access_rate_limit() is distinct from true then raise exception 'Window reset denied';end if;
+ if (select request_count from private.account_access_rate_limits where actor_id=actor)<>1 then raise exception 'Window reset count invalid';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000004',true);
+ begin
+  perform private.consume_account_access_rate_limit();
+  raise exception 'Candidate rate limit access accepted';
+ exception when insufficient_privilege then null;end;
+end $rate_test$;
+set local role authenticated;
+do $rate_grants$
+begin
+ if has_table_privilege(current_user,'private.account_access_rate_limits','SELECT') or
+ has_function_privilege(current_user,'private.consume_account_access_rate_limit()','EXECUTE')
+ then raise exception 'Browser rate limiter permissions exposed';end if;
+end $rate_grants$;
+reset role;
+select 'PASS private per-administrator request rate limit and window reset' as result;
+`;
+process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+'\nrollback;\n');
