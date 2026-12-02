@@ -1923,7 +1923,7 @@ evRows=[evRow];await evHandlers.adminEvidenceRefresh();const evOldExport=evNodes
 evAllowed=false;await assert.rejects(evHandlers.adminEvidenceRefresh(),/Administrator required/);
 console.log('PASS evidence browser four integrity states, filtering, keyset paging, export confirmation and session guards');
 
-const auditSummaryActivityStart=source.indexOf(' let adminActivityRevision=0;'),auditSummaryActivityEnd=source.indexOf(' async function openApplicationHistory(',auditSummaryActivityStart);
+const auditSummaryActivityStart=source.indexOf(' let adminActivityRevision=0;'),auditSummaryActivityEnd=source.indexOf(' let adminIncidentRevision=0,',auditSummaryActivityStart);
 assert.ok(auditSummaryActivityStart>=0&&auditSummaryActivityEnd>auditSummaryActivityStart);
 const auditSummaryActivityNodes={adminActivityStatus:stageNode('p'),adminActivityMetrics:stageNode('div')},auditSummaryActivityHandlers={};
 const auditSummaryActivityCounts={last_24h:1,last_7d:2,last_30d:3};
@@ -1937,6 +1937,26 @@ auditSummaryActivityReply={...auditSummaryActivityValid,sources:{...auditSummary
 let auditSummaryReleaseActivity;auditSummaryActivityCtx.api=()=>new Promise(resolve=>auditSummaryReleaseActivity=resolve);const auditSummaryPendingActivity=auditSummaryActivityHandlers.adminActivityRefresh();auditSummaryActivityCtx.sessionGeneration++;auditSummaryReleaseActivity(auditSummaryActivityValid);await auditSummaryPendingActivity;assert.equal(auditSummaryActivityNodes.adminActivityMetrics.children.length,0);
 auditSummaryActivityAllowed=false;await assert.rejects(auditSummaryActivityHandlers.adminActivityRefresh(),/Administrator required/);
 console.log('PASS retained audit activity windows, totals, role and session guards');
+
+const incTestStart=source.indexOf(' let adminIncidentRevision=0,'),incTestEnd=source.indexOf(' async function openApplicationHistory(',incTestStart);
+assert.ok(incTestStart>=0&&incTestEnd>incTestStart);
+const incTestNodes=Object.fromEntries(['adminIncidentCategory','adminIncidentSeverity','adminIncidentTitle','adminIncidentReason','adminIncidentCreate','adminIncidentFilter','adminIncidentStatus','adminIncidentRecords'].map(id=>[id,{...stageNode('div'),value:''}]));
+const incTestHandlers={},incTestRequests=[];
+const incTestId=sharedId(9700),incTestTime='2026-12-02T08:00:00Z';
+let incTestAllowed=true,incTestConsent=true,incTestRows=[{id:incTestId,category:'authorization',severity:'high',title:'Synthetic incident',status:'open',created_at:incTestTime,updated_at:incTestTime}],incTestFail=false;
+const incTestCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&incTestAllowed,el:id=>incTestNodes[id],document:{createElement:tag=>({...stageNode(tag),value:''})},handle:(id,fn)=>incTestHandlers[id]=fn,confirm:()=>incTestConsent,api:async(path,method,body)=>{incTestRequests.push({path,method,body});if(path.includes('/rpc/')){if(incTestFail)throw Error('Network');return incTestId;}if(path.includes('security_incident_events?'))return [{id:sharedId(9701),incident_id:incTestId,actor_id:adminId,action:'created',reason:'Synthetic finding',created_at:incTestTime}];return incTestRows;}};
+runInNewContext(source.slice(incTestStart,incTestEnd),incTestCtx);
+Object.assign(incTestNodes.adminIncidentCategory,{value:'authorization'});incTestNodes.adminIncidentSeverity.value='high';incTestNodes.adminIncidentTitle.value='Synthetic incident';
+await assert.rejects(incTestHandlers.adminIncidentCreate(),/Invalid incident details/);assert.equal(incTestRequests.length,0);
+incTestNodes.adminIncidentReason.value='Synthetic finding';incTestConsent=false;await incTestHandlers.adminIncidentCreate();assert.equal(incTestRequests.length,0);
+incTestConsent=true;await incTestHandlers.adminIncidentCreate();assert.equal(incTestRequests.at(-1).body.p_action,'created');assert.equal(incTestNodes.adminIncidentTitle.value,'');
+incTestNodes.adminIncidentFilter.value='open';await incTestHandlers.adminIncidentRefresh();assert.match(incTestRequests.at(-1).path,/status=eq.open/);
+let incTestCard=incTestNodes.adminIncidentRecords.children[0];const incTestHistory=incTestCard.children.find(x=>x.textContent==='Load history');await incTestHistory.onclick();assert.match(incTestRequests.at(-1).path,/security_incident_events/);
+const incTestInvestigate=incTestCard.children.find(x=>x.textContent==='Investigate');const incTestReason=incTestCard.children.find(x=>x.tag==='textarea');const incTestBefore=incTestRequests.length;await incTestInvestigate.onclick();assert.equal(incTestRequests.length,incTestBefore);
+incTestReason.value='Investigation started';await incTestInvestigate.onclick();assert.equal(incTestRequests.at(-1).body.p_expected_status,'open');assert.equal(incTestRequests.at(-1).body.p_action,'investigating');await incTestInvestigate.onclick();assert.equal(incTestRequests.length,incTestBefore+1);
+incTestRows=[{...incTestRows[0],status:'resolved'}];incTestNodes.adminIncidentFilter.value='resolved';await incTestHandlers.adminIncidentRefresh();incTestCard=incTestNodes.adminIncidentRecords.children[0];const incTestReopen=incTestCard.children.find(x=>x.textContent==='Reopen');incTestCard.children.find(x=>x.tag==='textarea').value='New evidence';incTestFail=true;await incTestReopen.onclick();const incTestAfter=incTestRequests.length;await incTestReopen.onclick();assert.equal(incTestRequests.length,incTestAfter);assert.equal(incTestReopen.disabled,true);
+incTestAllowed=false;await assert.rejects(incTestHandlers.adminIncidentRefresh(),/Administrator required/);await assert.rejects(incTestHandlers.adminIncidentCreate(),/Administrator required/);
+console.log('PASS security incident recording, history, status transitions, retry locks and role gate');
 
 const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
