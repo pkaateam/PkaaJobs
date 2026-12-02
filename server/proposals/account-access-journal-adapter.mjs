@@ -3,6 +3,7 @@
 // not a transaction-mode pooler, and a trusted transaction implementation
 // that verifies administrator identity/session using server-side credentials.
 // No privileged database connection string or client-side access is provided.
+import {isTransactionConnectionPoisoned} from './verified-admin-transaction.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const phases={suspend:['begin','gate_closed','auth_banned','sessions_revoked','complete'],restore:['begin','sessions_revoked','auth_unbanned','complete']};
 const id=v=>typeof v==='string'&&uuid.test(v);
@@ -24,6 +25,7 @@ export async function withAccountTargetLock(connect,targetId,work){
  let locked=false,healthy=false;
  const key='pkaajobs:account-access:'+targetId.toLowerCase();
  try{
+  if(isTransactionConnectionPoisoned(client))throw Error('Database connection unusable');
   const result=await client.query('select pg_try_advisory_lock(hashtextextended($1,0)) as acquired',[key]);
   if(result?.rows?.length!==1||typeof result.rows[0].acquired!=='boolean')throw Error('Lock state unconfirmed');
   if(!result.rows[0].acquired){healthy=true;throw Error('Account operation busy');}
@@ -31,14 +33,14 @@ export async function withAccountTargetLock(connect,targetId,work){
   return await work(client);
  }finally{
   try{
-   if(locked){
+   if(locked&&!isTransactionConnectionPoisoned(client)){
     const result=await client.query('select pg_advisory_unlock(hashtextextended($1,0)) as released',[key]);
     if(result?.rows?.length!==1||result.rows[0].released!==true)throw Error('Account lock release unconfirmed');
     healthy=true;
    }
   }finally{
    // Adapter contract: release(true) DESTROYS the physical connection.
-   await client.release(!healthy);
+   await client.release(!healthy||isTransactionConnectionPoisoned(client));
   }
  }
 }
