@@ -4470,7 +4470,7 @@ commit;
        const i=catalog.findIndex(j=>j.cloudId===current.id);
        if(i<0)return;
        const dialog=el('pkaiTools');
-       el('smartJob').value=String(i);el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
+       el('smartJob').value=String(i);el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
        choose('smartCV');
        if(!dialog.open)dialog.showModal();
        el('smartJob').focus();
@@ -5152,7 +5152,7 @@ commit;
    const keys=new Set(approved.map(vacancyKey));
    catalog=approved.concat(catalog.filter(j=>!keys.has(vacancyKey(j))));
    el('smartJob').replaceChildren(...catalog.map((j,i)=>new Option((j.cloudId?'[Shared] ':'')+j.title+' — '+j.company+' · '+j.location,String(i))));
-   el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
+   el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
  }
  function vacancyKey(job){
    return JSON.stringify(['title','company','location'].map(k=>String(job[k]).normalize('NFKC').toLowerCase().replace(/[\p{P}\s]+/gu,' ').trim()));
@@ -5214,7 +5214,7 @@ commit;
    const words=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter('km',{granularity:'word'}).segment(normal)).filter(t=>t.isWordLike).map(t=>t.segment):normal.match(/[\p{L}\p{M}\p{N}]+/gu)||[];
    return [...new Set(words.filter(w=>w.length>1&&!stop.has(w)))];
  }
- function clearDraft(){el('smartDraftBox').hidden=true;el('smartMatch').textContent='';}
+ function clearDraft(){el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';}
  el('smartResume').oninput=clearDraft;el('smartJob').onchange=clearDraft;
  el('smartCompare').onclick=()=>{
    const cv=el('smartResume').value.trim(),j=catalog[el('smartJob').value];clearDraft();
