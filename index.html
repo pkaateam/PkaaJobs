@@ -2457,7 +2457,7 @@ function applicationStorageKey(userId){if(!userId)throw Error('Account required.
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>(Number.isSafeInteger(id)&&id>0)||(typeof id==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
 let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null;
 function clearAccountApplications(){applyFormRevision++;
-  for(const id of ['smartResume','smartDraft','smartText','candidateCvFile'])if($(id))$(id).value='';
+  for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode'])if($(id))$(id).value='';
   $('smartRecommendResults')?.replaceChildren();
   for(const id of ['smartRecommendStatus','smartMatch','smartTranslation','applySavedCvStatus','applyJobTitleHeader','cloudStatus'])if($(id))$(id).textContent='';
   if($('smartDraftBox'))$('smartDraftBox').hidden=true;
@@ -4093,7 +4093,7 @@ Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 </section>
 <section id="smartCV" hidden><label for="smartJob">Choose a vacancy</label><select id="smartJob"></select>
 <button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button> <button type="button" id="cloudDeleteDraft" class="btn btn-outline" data-profile-en="Delete saved draft" data-profile-km="លុបសេចក្ដីព្រាងដែលបានរក្សាទុក" data-profile-zh="删除已保存的草稿">Delete saved draft</button><details><summary>Private résumé PDF</summary><p>Stored privately in your account. A separate PDF copy is shared only when you confirm cloud application submission.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
-<button type="button" class="btn btn-outline" id="smartUseProfileSkills" data-profile-en="Use my saved profile skills" data-profile-km="ប្រើជំនាញពីប្រវត្តិរូបរបស់ខ្ញុំ" data-profile-zh="使用我的已保存技能">Use my saved profile skills</button><button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p><button type="button" class="btn btn-outline" id="smartRecommend" data-profile-en="Find matching published vacancies" data-profile-km="ស្វែងរកការងារដែលត្រូវនឹងជំនាញ" data-profile-zh="查找匹配的已发布职位">Find matching published vacancies</button><p id="smartRecommendStatus" role="status"></p><div id="smartRecommendResults"></div>
+<button type="button" class="btn btn-outline" id="smartUseProfileSkills" data-profile-en="Use my saved profile skills" data-profile-km="ប្រើជំនាញពីប្រវត្តិរូបរបស់ខ្ញុំ" data-profile-zh="使用我的已保存技能">Use my saved profile skills</button><button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p><label for="smartPreferLocation" data-profile-en="Preferred location (optional)" data-profile-km="ទីតាំងដែលចង់បាន (មិនបាច់បំពេញ)" data-profile-zh="首选地点（可选）">Preferred location (optional)</label><input id="smartPreferLocation" maxlength="80"><label for="smartPreferType" data-profile-en="Preferred employment type" data-profile-km="ប្រភេទការងារដែលចង់បាន" data-profile-zh="首选雇佣类型">Preferred employment type</label><select id="smartPreferType"><option value="" data-profile-en="Any type" data-profile-km="គ្រប់ប្រភេទ" data-profile-zh="不限类型">Any type</option><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Temporary</option><option>Internship</option><option>Freelance</option></select><label for="smartPreferMode" data-profile-en="Preferred work mode" data-profile-km="របៀបធ្វើការដែលចង់បាន" data-profile-zh="首选工作模式">Preferred work mode</label><select id="smartPreferMode"><option value="" data-profile-en="Any mode" data-profile-km="គ្រប់របៀប" data-profile-zh="不限模式">Any mode</option><option>On-site</option><option>Remote</option><option>Hybrid</option></select><button type="button" class="btn btn-outline" id="smartRecommend" data-profile-en="Find matching published vacancies" data-profile-km="ស្វែងរកការងារដែលត្រូវនឹងជំនាញ" data-profile-zh="查找匹配的已发布职位">Find matching published vacancies</button><p id="smartRecommendStatus" role="status"></p><div id="smartRecommendResults"></div>
 <div id="smartDraftBox" hidden><label for="smartDraft">Edit your application message</label><textarea id="smartDraft" rows="7"></textarea><button class="btn btn-outline" id="smartDownload">Download draft (.txt)</button> <button id="cloudSave" class="btn btn-outline">Save private draft</button> <button id="cloudSubmit" class="btn btn-primary" data-profile-en="Submit with saved PDF CV" data-profile-km="ដាក់ពាក្យជាមួយប្រវត្តិរូប PDF" data-profile-zh="使用已保存的 PDF 简历申请">Submit with saved PDF CV</button></div></section>
 <section id="smartTranslate" hidden><div class="pj-alert-grid"><div><label for="smartFrom">From</label><select id="smartFrom"><option value="en">English</option><option value="km">Khmer</option><option value="zh-CN">Chinese</option></select></div><div><label for="smartTo">To</label><select id="smartTo"><option value="km">Khmer</option><option value="en">English</option><option value="zh-CN">Chinese</option></select></div></div>
 <label for="smartText">Text to translate</label><textarea id="smartText" rows="5"></textarea>
@@ -5922,15 +5922,25 @@ commit;
    }
    return {matched,missing,total:phrases.length,percent:Math.round(matched.length*100/phrases.length)};
  }
- function rankPublishedSkills(cv,rows,now=Date.now()){
+ function recommendationPreferences(raw={}){
+   const location=typeof raw.location==='string'?raw.location.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase():null;
+   const type=raw.type??'',mode=raw.mode??'';
+   if(location===null||location.length>80||!['','Full-time','Part-time','Contract','Temporary','Internship','Freelance'].includes(type)||!['','On-site','Remote','Hybrid'].includes(mode))return null;
+   return {location,type,mode};
+ }
+ function rankPublishedSkills(cv,rows,now=Date.now(),rawPreferences={location:''}){
+   const preferences=recommendationPreferences(rawPreferences);
+   if(!preferences)return {items:[],scanned:0,truncated:false,invalid:true,invalidPreferences:true};
    if(typeof cv!=='string'||!cv.trim()||cv.length>10000)return {items:[],scanned:0,truncated:false,invalid:true};
    const eligible=rows.filter(j=>j?.cloudId&&j.approved===true&&j.status==='approved'&&(j.expires_at===null||(Number.isFinite(Date.parse(j.expires_at))&&Date.parse(j.expires_at)>now)));
    const counts=new Map();for(const j of eligible)counts.set(j.cloudId,(counts.get(j.cloudId)||0)+1);
    const unique=eligible.filter(j=>counts.get(j.cloudId)===1);
-   const bounded=unique.slice(0,1000),items=[];
+   const normalize=value=>typeof value==='string'?value.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase():'';
+   const preferred=unique.filter(j=>(!preferences.location||normalize(j.location).includes(preferences.location))&&(!preferences.type||normalize(j.employment_type)===normalize(preferences.type))&&(!preferences.mode||normalize(j.work_mode)===normalize(preferences.mode)));
+   const bounded=preferred.slice(0,1000),items=[];
    for(const job of bounded){const coverage=explicitSkillCoverage(cv,job.skills);if(coverage?.matched.length)items.push({job,coverage});}
    items.sort((a,b)=>b.coverage.percent-a.coverage.percent||b.coverage.matched.length-a.coverage.matched.length||a.job.cloudId.localeCompare(b.job.cloudId));
-   return {items:items.slice(0,10),scanned:bounded.length,truncated:unique.length>bounded.length,invalid:false};
+   return {items:items.slice(0,10),scanned:bounded.length,truncated:preferred.length>bounded.length,invalid:false};
  }
  function clearDraft(){el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';}
  el('smartResume').oninput=()=>{clearDraft();el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';};el('smartJob').onchange=clearDraft;
@@ -5959,19 +5969,23 @@ commit;
    el('smartDraft').value='Dear '+j.company+' hiring team,\n\nI am applying for the '+j.title+' position in '+j.location+'.\n\n'+cv+'\n\nI would welcome the opportunity to discuss my application.\n\nKind regards,\n[Your name]';
    el('smartDraftBox').hidden=false;
  };
+ function currentRecommendationPreferences(){return {location:el('smartPreferLocation').value,type:el('smartPreferType').value,mode:el('smartPreferMode').value};}
+ for(const id of ['smartPreferLocation','smartPreferType','smartPreferMode'])el(id).oninput=()=>{el('smartRecommendResults').replaceChildren();el('smartRecommendStatus').textContent='';};
  el('smartRecommend').onclick=()=>{
    const cv=el('smartResume').value.trim(),out=el('smartRecommendResults'),status=el('smartRecommendStatus');
    out.replaceChildren();
-   const ranked=rankPublishedSkills(cv,catalog);
+   const preferences=currentRecommendationPreferences();
+   const ranked=rankPublishedSkills(cv,catalog,Date.now(),preferences);
+   if(ranked.invalidPreferences){status.textContent=tr('Check your career preferences.','សូមពិនិត្យចំណូលចិត្តការងារ។','请检查职业偏好。');return;}
    if(ranked.invalid){status.textContent=tr('Enter CV text or skills (up to 10,000 characters).','បញ្ចូលអត្ថបទ CV ឬជំនាញ (រហូតដល់ ១០០០០ តួអក្សរ)។','请输入简历文本或技能（最多10000字符）。');return;}
-   status.textContent=tr('Loaded published vacancies checked','ការងារដែលបានផ្សាយ និងពិនិត្យ','已检查载入的发布职位')+': '+ranked.scanned+'. '+tr('Top text matches only; not hiring probability.','ផ្គូផ្គងតាមអត្ថបទប៉ុណ្ណោះ មិនមែនប្រូបាបនៃការជ្រើសរើសទេ។','仅按文本匹配，不代表录用概率。')+(ranked.truncated?' '+tr('Limited to first 1,000 loaded vacancies.','កំណត់ត្រឹម ១០០០ ការងារដំបូង។','仅限前1000个已载入职位。'):'');
+   status.textContent=tr('Loaded published vacancies checked','ការងារដែលបានផ្សាយ និងពិនិត្យ','已检查载入的发布职位')+': '+ranked.scanned+'. '+tr('Top text matches within selected preferences only; not hiring probability.','ផ្គូផ្គងតាមអត្ថបទប៉ុណ្ណោះ មិនមែនប្រូបាបនៃការជ្រើសរើសទេ។','仅按文本匹配，不代表录用概率。')+(ranked.truncated?' '+tr('Limited to first 1,000 loaded vacancies.','កំណត់ត្រឹម ១០០០ ការងារដំបូង។','仅限前1000个已载入职位。'):'');
    if(!ranked.items.length){status.textContent+=' '+tr('No recorded skill matches found.','រកមិនឃើញជំនាញដែលត្រូវគ្នា។','未找到记录技能匹配。');return;}
    for(const {job,coverage} of ranked.items){
      const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
      button.textContent=job.title+' — '+job.company+' · '+coverage.matched.length+'/'+coverage.total+' ('+coverage.percent+'%)';
      const snapshot=JSON.stringify(job);
      button.onclick=()=>{
-       if(!button.isConnected||el('smartResume').value.trim()!==cv)return;
+       if(!button.isConnected||el('smartResume').value.trim()!==cv||JSON.stringify(currentRecommendationPreferences())!==JSON.stringify(preferences))return;
        const matches=catalog.map((j,i)=>j.cloudId===job.cloudId&&JSON.stringify(j)===snapshot&&j.approved===true&&j.status==='approved'&&(j.expires_at===null||Date.parse(j.expires_at)>Date.now())?i:-1).filter(i=>i>=0);
        if(matches.length!==1){out.replaceChildren();status.textContent=tr('Vacancy changed. Refresh and search again.','ការងារបានផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព ហើយស្វែងរកម្ដងទៀត។','职位已变更，请刷新后重新搜索。');return;}
        el('smartJob').value=String(matches[0]);clearDraft();el('smartCompare').focus();
