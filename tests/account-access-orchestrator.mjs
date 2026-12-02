@@ -241,3 +241,50 @@ await assert.rejects(verifier(token),{message:'Credential verification failed'})
 userError=null;
 authCalls=[];await assert.rejects(verifier('not-a-token'),/Invalid credential/);assert.equal(authCalls.length,0);
 console.log('PASS project-pinned credential verification, claims, Auth identity, ban and redaction (mock provider only)');
+
+const {createAccountAccessService}=await import('../server/proposals/account-access-service.mjs');
+function integratedServiceFixture({permitBan=true,revocationWorks=true}={}){
+ let op=null,closed=false,banned=false,remaining=2,revision=0;
+ const calls=[],releases=[];
+ const db={query:async(sql,p=[])=>{
+  if(sql.includes('try_advisory_lock'))return {rows:[{acquired:true}]};
+  if(sql.includes('advisory_unlock'))return {rows:[{released:true}]};
+  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
+  if(sql.includes('begin_account_access_operation')){
+   if(!op||op.request_id!==p[0]){
+    assert.equal(p[3],revision);op={request_id:p[0],target_user_id:p[1],actor_id:actor,action:p[2],expected_revision:p[3],reason:p[4],phase:'begin'};
+   }
+   return {rows:[{...op}]};
+  }
+  if(sql.includes('advance_account_access_operation')){
+   assert.equal(op.request_id,p[0]);assert.equal(op.phase,p[1]);op.phase=p[2];
+   if(op.phase==='gate_closed'){closed=true;revision++;}
+   if(op.phase==='complete'&&op.action==='restore'){assert.equal(remaining,0);assert.equal(banned,false);closed=false;revision++;}
+   calls.push(op.phase);return {rows:[{...op}]};
+  }
+  if(sql.includes('account_access_operations o join'))return {rows:[{allowed:closed&&p[0]===op.request_id&&p[1]===actor&&p[2]===target&&p[4]===op.phase}]};
+  if(sql.includes('count(*)::text as remaining'))return {rows:[{remaining:String(remaining)}]};
+  return {command:sql.toUpperCase(),rows:[{}]};
+ },release:async destroy=>releases.push(destroy)};
+ const service=createAccountAccessService({connect:async()=>db,verifyCredential:async()=>({sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600}),now:()=>clock,
+ admin:{getUserById:async id=>({data:{user:{id,banned_until:banned?'2126-12-03T00:00:00Z':null}}}),updateUserById:async(id,attrs)=>{assert.equal(id,target);banned=attrs.ban_duration!=='none';calls.push(banned?'provider-ban':'provider-unban');return {data:{user:{id}}};}},
+ authorizeBanOwnership:async()=>permitBan,revokeSessions:async id=>{assert.equal(id,target);calls.push('provider-revoke');if(revocationWorks)remaining=0;}
+ });
+ return {service,calls,releases,state:()=>({closed,banned,remaining,revision,phase:op?.phase})};
+}
+let integrated=integratedServiceFixture();
+assert.equal((await integrated.service('fixture',request)).status,'complete');
+assert.deepEqual(integrated.state(),{closed:true,banned:true,remaining:0,revision:1,phase:'complete'});
+assert.ok(integrated.calls.indexOf('gate_closed')<integrated.calls.indexOf('provider-ban'));
+const restoreIntegrated={...restore,requestId:'55555555-5555-4555-8555-555555555555'};
+assert.equal((await integrated.service('fixture',restoreIntegrated)).status,'complete');
+assert.deepEqual(integrated.state(),{closed:false,banned:false,remaining:0,revision:2,phase:'complete'});
+assert.deepEqual(integrated.releases,[false,false]);
+integrated=integratedServiceFixture({permitBan:false});
+assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
+assert.equal(integrated.state().closed,true);assert.ok(!integrated.calls.includes('provider-ban'));
+integrated=integratedServiceFixture({revocationWorks:false});
+assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
+assert.equal(integrated.state().phase,'auth_banned');assert.equal(integrated.state().closed,true);
+assert.throws(()=>createAccountAccessService({}),/dependencies incomplete/);
+console.log('PASS composed account access service, provider guard, suspension/restoration and fail-closed dependency contract (mock only)');
