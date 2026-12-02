@@ -84,6 +84,26 @@ async function runRoleDirectory(request,tokens,ids){
  }
  console.log('PASS synthetic role directory visibility matrix (12 outcomes)');
 }
+// Zero-row probes verify REST relation admission without retrieving records.
+// Successful authenticated empty responses do NOT establish populated RLS
+// isolation. That remains a separate synthetic-record acceptance requirement.
+const sensitiveRelations=['account_role_events','audit_evidence_register','company_verification_events','job_review_events','security_incident_events','security_incidents','employer_verifications'];
+async function runSensitiveAdmission(request,tokens){
+ for(const table of sensitiveRelations){
+  const path='/rest/v1/'+table+'?select=*&limit=0';
+  for(const viewer of [...roles,'anonymous']){
+   const res=await request(path,tokens[viewer]??null);
+   if(viewer==='anonymous'){
+    assert.ok([401,403].includes(res.status),table+' anonymous relation access must be denied');
+   }else{
+    assert.equal(res.status,200,table+' authenticated relation admission failed');
+    const rows=await res.json();
+    assert.ok(Array.isArray(rows)&&rows.length===0,table+' zero-row probe returned records or invalid shape');
+   }
+  }
+ }
+ console.log('PASS sensitive relation REST admission (28 zero-row outcomes; not populated RLS acceptance)');
+}
 const fixtureIds=Object.fromEntries(roles.map((r,i)=>[r,'10000000-0000-4000-8000-00000000000'+(i+1)]));
 const zero=keys=>Object.fromEntries(keys.map(k=>[k,0]));
 async function selfTest(){
@@ -150,6 +170,18 @@ async function selfTest(){
  await runRoleDirectory(directoryMock,tokens,fixtureIds);
  assert.equal(directoryCalls,12);
  directoryBypass=true;await assert.rejects(runRoleDirectory(directoryMock,tokens,fixtureIds),/Cross-account role row exposed/);
+ let sensitiveCalls=0,sensitiveBypass=false,sensitiveUnexpectedRows=false;
+ const sensitiveMock=async(path,token,method='GET')=>{
+  sensitiveCalls++;
+  assert.equal(method,'GET');
+  assert.ok(sensitiveRelations.some(t=>path==='/rest/v1/'+t+'?select=*&limit=0'),'Only zero-row sensitive probes permitted');
+  if(!token&&!sensitiveBypass)return new Response(null,{status:403});
+  return Response.json(sensitiveUnexpectedRows?[{fixture:true}]:[]);
+ };
+ await runSensitiveAdmission(sensitiveMock,tokens);
+ assert.equal(sensitiveCalls,28);
+ sensitiveBypass=true;await assert.rejects(runSensitiveAdmission(sensitiveMock,tokens),/anonymous relation access must be denied/);sensitiveBypass=false;
+ sensitiveUnexpectedRows=true;await assert.rejects(runSensitiveAdmission(sensitiveMock,tokens),/zero-row probe returned records/);
  console.log('PASS mock administrator acceptance and negative-path detection; no network');
 }
 if(process.argv.includes('--self-test'))await selfTest();
@@ -166,4 +198,5 @@ else{
  await run(request,tokens,ids);
  await runAudit(request,tokens,randomUUID());
  await runRoleDirectory(request,tokens,ids);
+ await runSensitiveAdmission(request,tokens);
 }
