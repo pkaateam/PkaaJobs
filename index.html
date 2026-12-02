@@ -6102,7 +6102,7 @@ commit;
    let rows;try{rows=await api('/rest/v1/rpc/admin_integrated_audit','POST',body);}catch(e){if(!same())return;throw e;}
    if(!same())return;
    const validText=v=>v===null||typeof v==='string';
-   const validate=(rows,body,cursor)=>{if(!Array.isArray(rows)||rows.length>26||new Set(rows.map(r=>r?.source+':'+r?.event_id)).size!==rows.length||rows.some(r=>!r||!has(sources,r.source)||!has(actions,r.action)||!uuid(r.event_id)||!uuid(r.subject_id)||(r.actor_id!==null&&!uuid(r.actor_id))||!stamp(r.event_at)||!validText(r.detail)||!validText(r.notes)||(source&&r.source!==source)||(action&&r.action!==action)||(actor&&r.actor_id?.toLowerCase()!==actor.toLowerCase())||(subject&&r.subject_id.toLowerCase()!==subject.toLowerCase())||(body.p_from&&Date.parse(r.event_at)<Date.parse(body.p_from))||(body.p_to&&Date.parse(r.event_at)>=Date.parse(body.p_to))||(cursor&&r.source===cursor.source&&r.event_id===cursor.event_id)))throw Error('Invalid integrated audit response.');return rows;};
+   const validate=(rows,body,cursor,maxRows=26)=>{if(!Array.isArray(rows)||rows.length>maxRows||new Set(rows.map(r=>r?.source+':'+r?.event_id)).size!==rows.length||rows.some(r=>!r||!has(sources,r.source)||!has(actions,r.action)||!uuid(r.event_id)||!uuid(r.subject_id)||(r.actor_id!==null&&!uuid(r.actor_id))||!stamp(r.event_at)||!validText(r.detail)||!validText(r.notes)||(source&&r.source!==source)||(action&&r.action!==action)||(actor&&r.actor_id?.toLowerCase()!==actor.toLowerCase())||(subject&&r.subject_id.toLowerCase()!==subject.toLowerCase())||(body.p_from&&Date.parse(r.event_at)<Date.parse(body.p_from))||(body.p_to&&Date.parse(r.event_at)>=Date.parse(body.p_to))||(cursor&&r.source===cursor.source&&r.event_id===cursor.event_id)))throw Error('Invalid integrated audit response.');return rows;};
    validate(rows,body,cursor);
    const visible=rows.slice(0,25);
    for(const r of visible){const card=document.createElement('article'),head=document.createElement('strong'),meta=document.createElement('p'),notes=document.createElement('p');
@@ -6130,28 +6130,23 @@ commit;
          if(!same()||!nav.isConnected||exporting)return;
          exporting=true;allExport.disabled=true;
          const active=()=>same()&&nav.isConnected;
-         const records=[],seen=new Set();let next=null,finished=false;
          try{
-           for(let batch=0;batch<20;batch++){
-             if(!active())return;
-             const request=bodyFor(next);
-             const response=await api('/rest/v1/rpc/admin_integrated_audit','POST',request);
-             if(!active())return;
-             validate(response,request,next);
-             const page=response.slice(0,25);
-             for(const row of page){const key=row.source+':'+row.event_id;if(seen.has(key))throw Error('Repeated audit event during export.');seen.add(key);records.push(row);}
-             exportNotice.textContent=tr('Collected records: ','បានប្រមូល៖ ','已收集记录：')+records.length;
-             if(response.length<=25){finished=true;break;}
-             const last=page.at(-1);next={source:last.source,event_id:last.event_id,event_at:last.event_at};
-           }
+           const {p_before_time,p_before_source,p_before_id,...request}=bodyFor(null);
+           const response=await api('/rest/v1/rpc/admin_integrated_audit_export','POST',request);
            if(!active())return;
-           if(!finished){exportNotice.textContent=tr('More than 500 matching records. Narrow the filters; no file exported.','លើស ៥០០ កំណត់ត្រា។ បង្រួមតម្រង មិនបាននាំចេញឯកសារ។','匹配记录超过500条，请缩小筛选范围；未导出文件。');return;}
+           if(!response||!stamp(response.as_of)||!['complete','record_limit','size_limit'].includes(response.status)||!Array.isArray(response.rows))throw Error('Invalid audit export response.');
+           if(response.status!=='complete'){
+             if(response.rows.length)throw Error('Invalid overflow response.');
+             exportNotice.textContent=response.status==='record_limit'?tr('More than 500 matching records. Narrow the filters; no file exported.','លើស ៥០០ កំណត់ត្រា។ បង្រួមតម្រង មិនបាននាំចេញឯកសារ។','匹配记录超过500条，请缩小筛选范围；未导出文件。'):tr('Export exceeds size limit. Narrow the filters; no file exported.','ឯកសារធំពេក។ បង្រួមតម្រង។','导出超过大小限制，请缩小筛选范围。');
+             return;
+           }
+           const records=validate(response.rows,request,null,500);
            if(!records.length){exportNotice.textContent=tr('No matching records to export.','គ្មានកំណត់ត្រាសម្រាប់នាំចេញ។','没有可导出的记录。');return;}
            const blob=new Blob(['\uFEFF'+csvFor(records)],{type:'text/csv;charset=utf-8'});
            if(blob.size>8*1024*1024)throw Error('Export exceeds size limit.');
            if(!active())return;
            downloadFile(blob,'PkaaJobs-integrated-audit-filtered.csv');
-           exportNotice.textContent=tr('Exported records: ','បាននាំចេញ៖ ','已导出记录：')+records.length;
+           exportNotice.textContent=tr('Exported records: ','បាននាំចេញ៖ ','已导出记录：')+records.length+' · '+tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+new Date(response.as_of).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'});
          }catch(e){if(active())exportNotice.textContent=tr('Export not completed. Refresh and retry; no partial file exported.','មិនបាននាំចេញពេញលេញ។ សូមផ្ទុកឡើងវិញ។','导出未完成，请刷新重试；未导出部分文件。');}
          finally{exporting=false;if(active())allExport.disabled=false;}
        };nav.append(allExport,exportNotice);
