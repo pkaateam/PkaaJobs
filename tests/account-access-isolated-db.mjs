@@ -443,4 +443,46 @@ end $transition_test$;
 select 'PASS guarded ban provenance transitions in synthetic fixture' as result;
 
 `;
-process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+'\nrollback;\n');
+
+const reconcileProposal=read('database/proposals/account-access-reconciliation.sql');
+assert.ok(reconcileProposal.startsWith('/*')&&reconcileProposal.trimEnd().endsWith('*/'));
+const reconcileSQL=reconcileProposal.trim().slice(2,-2);
+const reconcileTests=String.raw`
+do $reconcile_test$
+declare
+ target constant uuid:='10000000-0000-4000-8000-000000000002';
+ rid constant uuid:='60000000-0000-4000-8000-000000000004';
+ sid constant uuid:='60000000-0000-4000-8000-000000000003';
+ snapshot jsonb;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ snapshot:=private.account_access_reconciliation_status(sid);
+ if snapshot->>'status'<>'historical_complete' then raise exception 'Historical operation classification failed';end if;
+ snapshot:=private.account_access_reconciliation_status('60000000-0000-4000-8000-000000000099');
+ if snapshot is distinct from '{"status":"not_found"}'::jsonb then raise exception 'Unknown request classification failed';end if;
+ update private.account_access_ban_provenance set state='release_pending' where target_user_id=target;
+ snapshot:=private.account_access_reconciliation_status(rid);
+ if snapshot->>'status'<>'release_reconciliation_required' or snapshot->>'gateClosed'<>'true' then raise exception 'Pending release classification failed';end if;
+ if snapshot ?| array['reason','actorId','targetId','sessionId','token'] then raise exception 'Sensitive reconciliation fields exposed';end if;
+ update private.account_access_ban_provenance set state='confirmed',restore_request_id=null where target_user_id=target;
+ snapshot:=private.account_access_reconciliation_status(rid);
+ if snapshot->>'status'<>'provider_state_mismatch' then raise exception 'Provider mismatch classification failed';end if;
+ if not exists(select 1 from private.account_access_state where user_id=target and suspended) then raise exception 'Status query changed gate';end if;
+ perform set_config('fixture.actor',target::text,true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000004',true);
+ begin
+  perform private.account_access_reconciliation_status(rid);
+  raise exception 'Candidate reconciliation access accepted';
+ exception when insufficient_privilege then null;end;
+end $reconcile_test$;
+set local role authenticated;
+do $reconcile_grants$
+begin
+ if has_function_privilege(current_user,'private.account_access_reconciliation_status(uuid)','EXECUTE')
+ then raise exception 'Reconciliation RPC exposed to browser';end if;
+end $reconcile_grants$;
+reset role;
+select 'PASS read-only reconciliation status and privacy barrier (synthetic fixture)' as result;
+`;
+process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
