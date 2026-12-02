@@ -679,6 +679,85 @@ begin
  if (select count(*) from public.employer_verifications)<>2 or not exists(select 1 from public.employer_verifications where id='92000000-0000-4000-8000-000000000001' and status='pending' and reviewed_by is null and reviewed_at is null and notes is null) then raise exception 'Employer fixture acceptance mismatch';end if;
 end $verification_preserved$;
 select 'PASS one legitimate employer submission and nine invalid submissions (isolated fixture)' as result;
+
+-- Exercise the actual proposed private review/revoke function bodies on
+-- minimal synthetic relations. Gate stub isolates their business rules;
+-- this does not validate production triggers or fingerprint compatibility.
+alter table public.employer_verifications add column updated_at timestamptz;
+alter table public.companies add column verification_status text,add column name text,add column updated_at timestamptz;
+alter table public.jobs add column company_id uuid,add column status text;
+alter table public.job_review_events add column job_id uuid,add column reviewer_id uuid,add column action text,add column notes text;
+alter table public.company_verification_events add column company_id uuid,add column reviewer_id uuid,add column action text,add column reason text,add column closed_vacancies integer;
+alter table storage.objects add column metadata jsonb;
+update storage.objects set metadata='{"mimetype":"application/pdf"}' where bucket_id='employer-verification';
+update public.companies set verification_status='unverified',name='Synthetic Company' where id='91000000-0000-4000-8000-000000000001';
+create function private.account_access_allowed() returns boolean language sql stable as $fixture_gate$select coalesce(current_setting('fixture.gate',true),'open')='open'$fixture_gate$;
+-- REVIEW_BODIES_INSERT
+revoke all on function private.review_employer_verification_atomic(uuid,text,text),private.revoke_company_verification_atomic(uuid,text,text) from public;
+grant execute on function private.review_employer_verification_atomic(uuid,text,text),private.revoke_company_verification_atomic(uuid,text,text) to authenticated;
+set local role authenticated;
+do $review_accept$
+declare rid constant uuid:='92000000-0000-4000-8000-000000000001';
+ cid constant uuid:='91000000-0000-4000-8000-000000000001';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ begin
+  perform private.review_employer_verification_atomic(rid,'approved','');
+  raise exception 'Employer review accepted';
+ exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.gate','closed',true);
+ begin
+  perform private.review_employer_verification_atomic(rid,'approved','');
+  raise exception 'Closed gate review accepted';
+ exception when insufficient_privilege then null;end;
+ perform set_config('fixture.gate','open',true);
+ begin
+  perform private.review_employer_verification_atomic(rid,'rejected',' ');
+  raise exception 'Blank rejection accepted';
+ exception when raise_exception then if sqlerrm<>'Rejection reason required' then raise;end if;end;
+ if private.review_employer_verification_atomic(rid,'approved',' reviewed ') is distinct from rid then raise exception 'Approval failed';end if;
+ begin
+  perform private.review_employer_verification_atomic(rid,'approved','');
+  raise exception 'Duplicate decision accepted';
+ exception when raise_exception then if sqlerrm<>'Pending request not found' then raise;end if;end;
+end $review_accept$;
+reset role;
+do $approved_state$
+begin
+ if not exists(select 1 from public.employer_verifications where id='92000000-0000-4000-8000-000000000001' and status='approved' and notes='reviewed' and reviewed_by='10000000-0000-4000-8000-000000000001' and reviewed_at is not null) or not exists(select 1 from public.companies where id='91000000-0000-4000-8000-000000000001' and verification_status='verified') then raise exception 'Approval state inconsistent';end if;
+end $approved_state$;
+insert into public.jobs(id,company_id,status) values
+ ('93000000-0000-4000-8000-000000000001','91000000-0000-4000-8000-000000000001','approved'),
+ ('93000000-0000-4000-8000-000000000002','91000000-0000-4000-8000-000000000001','pending');
+set local role authenticated;
+do $revoke_accept$
+declare cid constant uuid:='91000000-0000-4000-8000-000000000001';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ begin
+  perform private.revoke_company_verification_atomic(cid,'Synthetic Company','fixture');
+  raise exception 'Candidate revocation accepted';
+ exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ begin
+  perform private.revoke_company_verification_atomic(cid,'Synthetic Company',' ');
+  raise exception 'Blank revocation accepted';
+ exception when raise_exception then if sqlerrm<>'Revocation reason required' then raise;end if;end;
+ begin
+  perform private.revoke_company_verification_atomic(cid,'Wrong name','fixture');
+  raise exception 'Stale company accepted';
+ exception when raise_exception then if sqlerrm<>'Verified company changed or unavailable' then raise;end if;end;
+ if private.revoke_company_verification_atomic(cid,'Synthetic Company',' fixture revocation ') is distinct from cid then raise exception 'Revocation failed';end if;
+end $revoke_accept$;
+reset role;
+do $revoked_state$
+begin
+ if not exists(select 1 from public.companies where id='91000000-0000-4000-8000-000000000001' and verification_status='unverified') or not exists(select 1 from public.jobs where id='93000000-0000-4000-8000-000000000001' and status='closed') or not exists(select 1 from public.jobs where id='93000000-0000-4000-8000-000000000002' and status='pending') then raise exception 'Revocation state inconsistent';end if;
+ if (select count(*) from public.job_review_events where job_id='93000000-0000-4000-8000-000000000001' and action='closed' and reviewer_id='10000000-0000-4000-8000-000000000001')<>1 then raise exception 'Vacancy audit missing';end if;
+ if (select count(*) from public.company_verification_events where company_id='91000000-0000-4000-8000-000000000001' and action='revoked' and reason='fixture revocation' and closed_vacancies=1)<>1 then raise exception 'Company audit missing';end if;
+end $revoked_state$;
+select 'PASS proposed employer review and company revocation bodies with seeded decision/audit assertions (stub gate)' as result;
 -- Deliberately break one copied SELECT policy in this isolated transaction,
 -- and confirm an ordinary account can now see its seeded confidential row.
 create policy synthetic_fault on public.account_role_events for select to authenticated using (true);
@@ -692,4 +771,10 @@ reset role;
 rollback;
 select 'PASS populated catalog-derived sensitive SELECT matrix (40 role/relation outcomes; isolated fixtures only)' as result;
 `;
-process.stdout.write(fixture+tableFixtures+populatedAdminBaseline+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
+const reviewBodies=['review_employer_verification_atomic','revoke_company_verification_atomic'].map(name=>{
+ const start=gate.indexOf('CREATE OR REPLACE FUNCTION private.'+name+'(');
+ const end=gate.indexOf('end $function$;',start);
+ assert.ok(start>=0&&end>start,name+' body available');
+ return gate.slice(start,end+'end $function$;'.length);
+}).join('\n');
+process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
