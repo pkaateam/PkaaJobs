@@ -6024,13 +6024,19 @@ commit;
    const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate()&&button.isConnected;
    if(!same()||button.disabled)return false;
    if(el('smartDraft').value.trim()){status.textContent=tr('Keep or clear your existing application draft before opening another vacancy.','សូមរក្សាទុក ឬសម្អាតសេចក្ដីព្រាងមុនពេលបើកការងារផ្សេង។','打开其他职位前请保留或清空现有申请草稿。');return false;}
-   const cv=el('smartResume').value;
-   const unchanged=()=>same()&&el('smartResume').value===cv&&!el('smartDraft').value.trim();
+   const cv=el('smartResume').value,revision=(openCareerMatch.revision||0)+1;
+   openCareerMatch.revision=revision;
+   const unchanged=()=>same()&&revision===openCareerMatch.revision&&el('smartResume').value===cv&&!el('smartDraft').value.trim();
    const find=()=>catalog.map((j,i)=>j.cloudId===job.id&&j.status==='approved'&&j.approved===true&&(j.expires_at===null||Date.parse(j.expires_at)>Date.now())?i:-1).filter(i=>i>=0);
    button.disabled=true;
    try{
      let indices=find();
-     if(!indices.length){await refreshShared();if(!unchanged())return false;indices=find();}
+     if(!indices.length){
+       const previousSelection=JSON.stringify(catalog[el('smartJob').value]??null);
+       await refreshShared();
+       if(!unchanged()||JSON.stringify(catalog[el('smartJob').value]??null)!==previousSelection)return false;
+       indices=find();
+     }
      if(indices.length!==1)throw Error('Vacancy not loaded or ambiguous');
      const selected=catalog[indices[0]],snapshot=JSON.stringify(selected),selectionAfterRefresh=el('smartJob').value;
      await verifyApplicationVacancy(selected);
@@ -6039,7 +6045,7 @@ commit;
      if(indices.length!==1||JSON.stringify(catalog[indices[0]])!==snapshot)throw Error('Vacancy changed');
      el('smartJob').value=String(indices[0]);clearDraft();el('smartCompare').focus();
      status.textContent=tr('Vacancy opened. Review your application before submitting.','បានបើកការងារ។ សូមពិនិត្យពាក្យសុំមុនដាក់។','已打开职位，请在提交前核对申请。');return true;
-   }catch{if(same())status.textContent=tr('Vacancy unavailable or not in the loaded catalog. Refresh published vacancies and try again.','ការងារមិនមាន ឬមិនបានផ្ទុក។ សូមធ្វើបច្ចុប្បន្នភាព ហើយព្យាយាមម្ដងទៀត។','职位不可用或未载入，请刷新已发布职位后重试。');return false;}
+   }catch{if(unchanged())status.textContent=tr('Vacancy unavailable or not in the loaded catalog. Refresh published vacancies and try again.','ការងារមិនមាន ឬមិនបានផ្ទុក។ សូមធ្វើបច្ចុប្បន្នភាព ហើយព្យាយាមម្ដងទៀត។','职位不可用或未载入，请刷新已发布职位后重试。');return false;}
    finally{button.disabled=false;}
  }
  async function manageCloudCareer(action){
