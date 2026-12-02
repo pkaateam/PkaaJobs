@@ -5157,10 +5157,21 @@ commit;
    if(currentUser?.id!==owner)return;
    output.replaceChildren(root);
    const cursors=[null];
-   let busy=false,selectedStatus='';
+   let busy=false,selectedStatus='',dateFrom='',dateTo='';
    const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
    const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+   function validDate(value){
+     if(value==='')return true;
+     if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'1900-01-01'||value>'9999-12-30')return false;
+     const date=new Date(value+'T00:00:00Z');
+     return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
+   }
+   function dateBounds(from,to){
+     const start=from?Date.parse(from+'T00:00:00+07:00'):null;
+     const end=to?Date.parse(to+'T00:00:00+07:00')+86400000:null;
+     return {start,end};
+   }
    async function loadPage(page,cursor){
      if(!same()||busy)return;
      busy=true;
@@ -5178,13 +5189,17 @@ commit;
          if(!validStatus(selectedStatus))throw Error('Invalid application status filter.');
          query+='&status=eq.'+encodeURIComponent(selectedStatus);
        }
+       if(!validDate(dateFrom)||!validDate(dateTo)||(dateFrom&&dateTo&&dateFrom>dateTo))throw Error('Invalid date range.');
+       const {start,end}=dateBounds(dateFrom,dateTo);
+       if(start!==null)query+='&applied_at=gte.'+encodeURIComponent(new Date(start).toISOString());
+       if(end!==null)query+='&applied_at=lt.'+encodeURIComponent(new Date(end).toISOString());
        if(cursor){
          if(!uuid.test(cursor.id)||!timestamp.test(cursor.applied_at))throw Error('Invalid cursor.');
          query+='&or='+encodeURIComponent('(applied_at.lt.'+cursor.applied_at+',and(applied_at.eq.'+cursor.applied_at+',id.lt.'+cursor.id+'))');
        }
        const rows=await api(query);
        if(!same())return;
-       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||!validStatus(row.status)||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at)))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
+       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||!validStatus(row.status)||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
        cursors[page]=cursor;cursors.length=page+1;
        root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation)));
        if(!rows.length){const empty=document.createElement('p');empty.textContent=tr('No applications on this page.','មិនមានពាក្យសុំនៅទំព័រនេះទេ។','本页暂无申请。');root.append(empty);}
@@ -5197,9 +5212,24 @@ commit;
          const option=document.createElement('option');option.value=value;option.textContent=value?applicationStageLabel(value):tr('All statuses','គ្រប់ស្ថានភាព','全部状态');filter.append(option);
        }
        filter.value=selectedStatus;nav.append(filter);
+       const from=document.createElement('input'),to=document.createElement('input'),filterNotice=document.createElement('p');
+       from.type=to.type='date';from.value=dateFrom;to.value=dateTo;
+       from.setAttribute('aria-label',tr('Applied from (Cambodia time)','ដាក់ពាក្យចាប់ពី (ម៉ោងកម្ពុជា)','申请起始日期（柬埔寨时间）'));
+       to.setAttribute('aria-label',tr('Applied through (Cambodia time)','ដាក់ពាក្យរហូតដល់ (ម៉ោងកម្ពុជា)','申请结束日期（柬埔寨时间）'));
+       const fromLabel=document.createElement('label'),toLabel=document.createElement('label');
+       fromLabel.textContent=tr('From date','ចាប់ពីថ្ងៃ','起始日期');toLabel.textContent=tr('Through date','រហូតដល់ថ្ងៃ','结束日期');
+       fromLabel.append(from);toLabel.append(to);
+       filterNotice.setAttribute('role','status');nav.append(fromLabel,toLabel,filterNotice);
        addButton(nav,tr('Apply filter','អនុវត្តតម្រង','应用筛选'),()=>{
          if(busy||!root.contains(filter)||(filter.value!==''&&!validStatus(filter.value)))return;
-         selectedStatus=filter.value;cursors.length=1;return loadPage(0,null);
+         if(!validDate(from.value)||!validDate(to.value)||(from.value&&to.value&&from.value>to.value)){
+           filterNotice.textContent=tr('Enter a valid date range. The start must not be after the end.','សូមបញ្ចូលចន្លោះកាលបរិច្ឆេទត្រឹមត្រូវ។ ថ្ងៃចាប់ផ្ដើមមិនត្រូវក្រោយថ្ងៃបញ្ចប់ទេ។','请输入有效日期范围，起始日期不得晚于结束日期。');return;
+         }
+         selectedStatus=filter.value;dateFrom=from.value;dateTo=to.value;cursors.length=1;return loadPage(0,null);
+       });
+       addButton(nav,tr('Clear filters','សម្អាតតម្រង','清除筛选'),()=>{
+         if(busy)return;
+         selectedStatus=dateFrom=dateTo='';cursors.length=1;return loadPage(0,null);
        });
        if(page>0)addButton(nav,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
        if(rows.length>100){const last=rows[99];addButton(nav,tr('Next page','ទំព័របន្ទាប់','下一页'),()=>loadPage(page+1,{id:last.id,applied_at:last.applied_at}));}
