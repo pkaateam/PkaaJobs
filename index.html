@@ -4034,7 +4034,7 @@ Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 <section id="smartCV" hidden><label for="smartJob">Choose a vacancy</label><select id="smartJob"></select>
 <button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button><details><summary>Private résumé PDF</summary><p>Stored for your own use. Applications send the CV text and message below.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
 <button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p>
-<div id="smartDraftBox" hidden><label for="smartDraft">Edit your application message</label><textarea id="smartDraft" rows="7"></textarea><button class="btn btn-outline" id="smartDownload">Download draft (.txt)</button> <button id="cloudSave" class="btn btn-outline">Save private draft</button> <button id="cloudSubmit" class="btn btn-primary">Submit application</button></div></section>
+<div id="smartDraftBox" hidden><label for="smartDraft">Edit your application message</label><textarea id="smartDraft" rows="7"></textarea><button class="btn btn-outline" id="smartDownload">Download draft (.txt)</button> <button id="cloudSave" class="btn btn-outline">Save private draft</button> <button id="cloudSubmit" class="btn btn-primary" data-profile-en="Submit with saved PDF CV" data-profile-km="ដាក់ពាក្យជាមួយប្រវត្តិរូប PDF" data-profile-zh="使用已保存的 PDF 简历申请">Submit with saved PDF CV</button></div></section>
 <section id="smartTranslate" hidden><div class="pj-alert-grid"><div><label for="smartFrom">From</label><select id="smartFrom"><option value="en">English</option><option value="km">Khmer</option><option value="zh-CN">Chinese</option></select></div><div><label for="smartTo">To</label><select id="smartTo"><option value="km">Khmer</option><option value="en">English</option><option value="zh-CN">Chinese</option></select></div></div>
 <label for="smartText">Text to translate</label><textarea id="smartText" rows="5"></textarea>
 <button class="btn btn-primary" id="smartLocal">Translate on this device</button>
@@ -4341,10 +4341,14 @@ commit;
  function requireUser(){if(!account)throw Error('Sign in to Supabase first.');}
  async function refreshShared(){
    const rows=[];let batch;
-   do{batch=await api('/rest/v1/pk_jobs?select=*&order=id&limit=250&offset='+rows.length);rows.push(...batch);}while(batch.length===250);
-   sharedJobs=rows;loadCatalog();scan();
-   const pending=rows.filter(j=>!j.approved);
-   el('cloudPending').replaceChildren(...pending.map(j=>new Option(j.title+' — '+j.company,j.id)));
+   do{
+     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,companies(name)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+encodeURIComponent(new Date().toISOString())+')&order=id&limit=250&offset='+rows.length);
+     if(!Array.isArray(batch))throw Error('Invalid vacancy response.');
+     rows.push(...batch);
+   }while(batch.length===250);
+   sharedJobs=rows.map(j=>({...j,approved:true,company:j.companies?.name||'Verified vacancy',location:j.location||''}));
+   loadCatalog();scan();
+   el('cloudPending').replaceChildren();
  }
  function selectedCloudJob(){
    requireUser();const j=catalog[el('smartJob').value];
@@ -4447,9 +4451,34 @@ commit;
  handle('cloudSave',async()=>{const j=selectedCloudJob();await api('/rest/v1/pk_drafts?on_conflict=owner_id,job_id','POST',payload(j),'resolution=merge-duplicates');status('Private draft saved.');});
  handle('cloudLoad',async()=>{const j=selectedCloudJob(),rows=await api('/rest/v1/pk_drafts?job_id=eq.'+j.cloudId+'&select=cv,message');
    if(!rows.length)throw Error('No saved draft for this vacancy.');el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;status('Private draft restored.');});
- handle('cloudSubmit',async()=>{const j=selectedCloudJob();if(!j.employer_id)throw Error('Employer access has not been assigned to this vacancy yet.');
-   const data=payload(j);if(!confirm('Send this CV text and application message to '+j.company+'?'))return;
-   await api('/rest/v1/pk_applications','POST',data);status('Application submitted to '+j.company+'.');});
+ handle('cloudSubmit',async()=>{
+   const j=selectedCloudJob(),owner=account?.user?.id,generation=sessionGeneration;
+   if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error('Verified candidate account required.');
+   if(!j.company_id||!j.companies?.name)throw Error('Employer identity is unavailable.');
+   const message=el('smartDraft').value.trim();
+   if(message.length>10000)throw Error('Application message exceeds 10,000 characters.');
+   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate();
+   if(!confirm('Submit your saved private PDF CV and application message to '+j.company+'? A separate copy will be shared.'))return;
+   const existing=await api('/rest/v1/applications?select=id&job_id=eq.'+encodeURIComponent(j.cloudId)+'&applicant_id=eq.'+encodeURIComponent(owner)+'&limit=1');
+   if(!same())return;
+   if(!Array.isArray(existing)||existing.length)throw Error('Application already exists or could not be checked.');
+   const blob=await readPrivateCandidateCv();
+   if(!same())return;
+   const id=crypto.randomUUID(),path=owner+'/'+id+'/cv.pdf';
+   await api('/storage/v1/object/application-documents/'+path,'POST',blob);
+   if(!same())return;
+   try{
+     const result=await api('/rest/v1/rpc/submit_application_with_cv','POST',{p_job_id:j.cloudId,p_application_id:id,p_cover_letter:message});
+     if(!same())return;
+     if(result!==id)throw Error('Submission response could not be confirmed.');
+   }catch(error){
+     if(!same())return;
+     const rows=await api('/rest/v1/applications?select=id&applicant_id=eq.'+encodeURIComponent(owner)+'&id=eq.'+encodeURIComponent(id)).catch(()=>null);
+     if(!same())return;
+     if(!Array.isArray(rows)||!rows.some(row=>row.id===id))throw Error('Submission not confirmed. Check application history before retrying. Reference: '+id);
+   }
+   status('Application submitted to '+j.company+'. Reference: '+id);
+ });
  const hiringStages=['submitted','shortlisted','interview','hired','rejected'];
  function displayApplication(row,userId){
    const card=document.createElement('article');
