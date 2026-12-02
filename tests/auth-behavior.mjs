@@ -52,7 +52,7 @@ const restoreEnd=source.indexOf('async function ensureSession(){',restoreStart);
 assert.ok(restoreStart>=0&&restoreEnd>restoreStart);
 let finishRestore, persisted=0, shown=0;
 const restoredAccount={user:{id:'old-user'},access_token:'mock-access',refresh_token:'mock-refresh',expires_in:3600};
-const restoration={sessionGeneration:0,account:null,sessionKey:'test',sessionStorage:{getItem:()=>JSON.stringify({refresh_token:'mock'})},configure:()=>{},project:'https://example.invalid',clientKey:'mock',fetch:()=>new Promise(resolve=>{finishRestore=resolve}),persistSession:()=>{persisted++},showAuthenticated:()=>{shown++},syncAccountRoles:async()=>{},syncAccountProfile:async()=>{},status:()=>{}};
+const restoration={sessionGeneration:0,account:null,sessionKey:'test',sessionStorage:{getItem:()=>JSON.stringify({refresh_token:'mock'})},configure:()=>{},project:'https://example.invalid',clientKey:'mock',fetch:()=>new Promise(resolve=>{finishRestore=resolve}),persistSession:()=>{persisted++},showAuthenticated:()=>{shown++},syncAccountRoles:async()=>{},syncAccountProfile:async()=>{},syncOwnedCompanies:async()=>{},status:()=>{}};
 runInNewContext(source.slice(restoreStart,restoreEnd),restoration);
 let restoring=restoration.restoreSession();
 restoration.sessionGeneration++;
