@@ -5152,25 +5152,54 @@ commit;
  });
  handle('cloudHistory',async()=>{
    requireUser();const owner=account.user.id,generation=sessionGeneration;
-   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
-   const output=el('cloudRecords');
-   if(!same())return;
-   output.textContent=tr('Loading applications…','កំពុងផ្ទុកពាក្យសុំ…','正在加载申请…');
-   try{
-     const rows=await api('/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,jobs(title,companies(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc,id.desc&limit=101');
-     if(!same())return;
-     const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
-     if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!row.id||typeof row.applicant_id!=='string'||!row.applicant_id||!validStatus(row.status)||!Number.isFinite(Date.parse(row.applied_at)))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
-     output.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation)));
-     if(!rows.length)output.textContent=tr('No applications yet.','មិនទាន់មានពាក្យសុំការងារ។','暂无申请记录。');
-     if(rows.length>100){
-       const note=document.createElement('p');
-       note.textContent=tr('Showing the latest 100 applications. Older records are not displayed here.','បង្ហាញពាក្យសុំចុងក្រោយ ១០០។ កំណត់ត្រាចាស់ជាងនេះមិនត្រូវបានបង្ហាញទេ។','显示最近 100 份申请，较早的记录未在此显示。');
-       output.append(note);
-     }
-   }catch(error){
-     if(same())output.textContent=tr('Application history unavailable. Refresh to retry.','មិនអាចបង្ហាញប្រវត្តិពាក្យសុំបានទេ។ សូមធ្វើបច្ចុប្បន្នភាពដើម្បីសាកល្បងម្ដងទៀត។','申请记录暂不可用，请刷新后重试。');
+   const output=el('cloudRecords'),root=document.createElement('div');
+   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&output.contains(root);
+   if(currentUser?.id!==owner)return;
+   output.replaceChildren(root);
+   const cursors=[null];
+   let busy=false;
+   const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+   const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+   async function loadPage(page,cursor){
+     if(!same()||busy)return;
+     busy=true;
+     const notice=document.createElement('p');
+     notice.setAttribute('role','status');
+     notice.textContent=tr('Loading applications…','កំពុងផ្ទុកពាក្យសុំ…','正在加载申请…');
+     root.replaceChildren(notice);
+     const addButton=(parent,title,action)=>{
+       const button=document.createElement('button');button.type='button';button.className='btn btn-outline';button.textContent=title;
+       button.onclick=()=>{if(same()&&root.contains(button))return action();};parent.append(button);
+     };
+     try{
+       let query='/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,jobs(title,companies(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc,id.desc&limit=101';
+       if(cursor){
+         if(!uuid.test(cursor.id)||!timestamp.test(cursor.applied_at))throw Error('Invalid cursor.');
+         query+='&or='+encodeURIComponent('(applied_at.lt.'+cursor.applied_at+',and(applied_at.eq.'+cursor.applied_at+',id.lt.'+cursor.id+'))');
+       }
+       const rows=await api(query);
+       if(!same())return;
+       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||!validStatus(row.status)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at)))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
+       cursors[page]=cursor;cursors.length=page+1;
+       root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation)));
+       if(!rows.length){const empty=document.createElement('p');empty.textContent=tr('No applications on this page.','មិនមានពាក្យសុំនៅទំព័រនេះទេ។','本页暂无申请。');root.append(empty);}
+       const nav=document.createElement('div'),label=document.createElement('p');
+       label.textContent=tr('Page ','ទំព័រ ','第 ')+(page+1)+tr(' · Up to 100 applications',' · រហូតដល់ ១០០ ពាក្យសុំ',' 页 · 最多 100 份申请');
+       nav.append(label);
+       if(page>0)addButton(nav,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
+       if(rows.length>100){const last=rows[99];addButton(nav,tr('Next page','ទំព័របន្ទាប់','下一页'),()=>loadPage(page+1,{id:last.id,applied_at:last.applied_at}));}
+       root.append(nav);
+     }catch(error){
+       if(same()){
+         notice.textContent=tr('Application history unavailable. Retry this page.','មិនអាចបង្ហាញប្រវត្តិពាក្យសុំបានទេ។ សូមសាកល្បងទំព័រនេះម្ដងទៀត។','申请记录暂不可用，请重试本页。');
+         root.replaceChildren(notice);
+         addButton(root,tr('Retry','សាកល្បងម្ដងទៀត','重试'),()=>loadPage(page,cursor));
+         if(page>0)addButton(root,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
+       }
+     }finally{busy=false;}
    }
+   await loadPage(0,null);
  });
  handle('cloudUpload',async()=>{
    if(candidateCvBusy){status(candidateCvError(Error('Another CV operation is in progress.')));return;}
