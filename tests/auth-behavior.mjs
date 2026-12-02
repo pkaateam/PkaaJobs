@@ -1822,7 +1822,7 @@ console.log('PASS administrator vacancy keyset pagination, title filter, cursor 
 adminRole=false;await assert.rejects(adminHandlers.adminVerificationRefresh(),/Administrator required/);await assert.rejects(adminHandlers.adminVacancyRefresh(),/Administrator required/);
 console.log('PASS administrator queue validation, PDF retrieval approval gate, rejection reason and verified company protection');
 
-const auditStart=source.indexOf(' let adminAuditRevision=0;'),auditEnd=source.indexOf(' async function openApplicationHistory(',auditStart);
+const auditStart=source.indexOf(' let adminAuditRevision=0;'),auditEnd=source.indexOf(' let adminIntegratedRevision=0;',auditStart);
 assert.ok(auditStart>=0&&auditEnd>auditStart);
 const auditNodes=Object.fromEntries(['adminAuditAction','adminAuditJob','adminAuditFrom','adminAuditTo','adminAuditRecords'].map(id=>[id,{...stageNode('div'),value:''}]));
 const auditHandlers={},auditRequests=[],auditDownloads=[];
@@ -1851,6 +1851,30 @@ auditCtx.api=normalAuditApi;auditRows=[auditRow];await auditHandlers.adminAuditR
 releaseAudit([{...auditRow,notes:'Stale response'}]);await staleAudit;assert.equal(auditNodes.adminAuditRecords.children[0],latestAuditCard);
 auditAllowed=false;await assert.rejects(auditHandlers.adminAuditRefresh(),/Administrator required/);
 console.log('PASS administrator audit filters, pagination, CSV formula protection, stale response and role gate');
+
+const iaStart=source.indexOf(' let adminIntegratedRevision=0;'),iaEnd=source.indexOf(' async function openApplicationHistory(',iaStart);
+assert.ok(iaStart>=0&&iaEnd>iaStart);
+const iaNodes=Object.fromEntries(['adminIntegratedSource','adminIntegratedAction','adminIntegratedActor','adminIntegratedSubject','adminIntegratedFrom','adminIntegratedTo','adminIntegratedRecords'].map(id=>[id,{...stageNode('div'),value:''}]));
+const iaHandlers={},iaRequests=[],iaDownloads=[];
+let iaAllowed=true,iaRows=[],iaRelease;
+const iaRow={source:'vacancy',event_id:sharedId(6100),subject_id:adminJob,actor_id:adminId,action:'approved',detail:null,notes:'=1+1',event_at:'2026-12-02T04:00:00Z'};
+const iaCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&iaAllowed,el:id=>iaNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},handle:(id,fn)=>iaHandlers[id]=fn,status:()=>{},downloadFile:(blob,name)=>iaDownloads.push({blob,name}),api:async(path,method,body)=>{iaRequests.push({path,method,body});return iaRows;}};
+runInNewContext(source.slice(iaStart,iaEnd),iaCtx);
+iaNodes.adminIntegratedActor.value=adminId;iaNodes.adminIntegratedFrom.value='2026-12-02';iaNodes.adminIntegratedTo.value='2026-12-02';
+iaRows=[iaRow,{...iaRow,source:'company_review',subject_id:adminCompany,action:'rejected',detail:'Request: '+iaRow.event_id},{...iaRow,source:'company_revocation',subject_id:adminCompany,action:'revoked'},{...iaRow,source:'account_role',subject_id:adminEmployer,action:'granted',detail:'employer'}];
+await iaHandlers.adminIntegratedRefresh();assert.equal(iaNodes.adminIntegratedRecords.children.length,5);assert.equal(iaRequests.at(-1).body.p_actor,adminId);assert.equal(iaRequests.at(-1).body.p_from,'2026-12-01T17:00:00.000Z');assert.equal(iaRequests.at(-1).body.p_to,'2026-12-02T17:00:00.000Z');
+const iaExport=iaNodes.adminIntegratedRecords.children.at(-1).children.find(n=>n.textContent==='Export this page (CSV)');iaExport.onclick();assert.equal(iaDownloads.length,1);assert.ok((await iaDownloads[0].blob.text()).includes("'=1+1"));
+iaNodes.adminIntegratedSource.value='vacancy';iaNodes.adminIntegratedAction.value='approved';iaNodes.adminIntegratedSubject.value=adminJob;
+iaRows=Array.from({length:26},(_,i)=>({...iaRow,event_id:sharedId(6200+i)}));await iaHandlers.adminIntegratedRefresh();assert.equal(iaNodes.adminIntegratedRecords.children.length,26);
+assert.equal(iaRequests.at(-1).body.p_source,'vacancy');assert.equal(iaRequests.at(-1).body.p_action,'approved');assert.equal(iaRequests.at(-1).body.p_subject,adminJob);
+iaExport.onclick();assert.equal(iaDownloads.length,1);
+const iaNext=iaNodes.adminIntegratedRecords.children.at(-1).children.find(n=>n.textContent==='Next page');iaRows=[{...iaRow,event_id:sharedId(6300)}];await iaNext.onclick();assert.equal(iaRequests.at(-1).body.p_before_id,sharedId(6224));assert.equal(iaRequests.at(-1).body.p_before_source,'vacancy');assert.equal(iaRequests.at(-1).body.p_before_time,iaRow.event_at);
+iaNodes.adminIntegratedActor.value='bad';const iaCount=iaRequests.length;await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Invalid audit filters/);assert.equal(iaRequests.length,iaCount);iaNodes.adminIntegratedActor.value=adminId;
+iaRows=[{...iaRow,action:'rejected'}];await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Invalid integrated audit response/);
+iaRows=[{...iaRow,event_at:'2026-12-02T17:00:00Z'}];await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Invalid integrated audit response/);
+const iaOriginal=iaCtx.api;iaCtx.api=()=>new Promise(resolve=>iaRelease=resolve);const iaPending=iaHandlers.adminIntegratedRefresh();iaCtx.api=iaOriginal;iaRows=[iaRow];await iaHandlers.adminIntegratedRefresh();const iaCurrent=iaNodes.adminIntegratedRecords.children[0];iaRelease([]);await iaPending;assert.equal(iaNodes.adminIntegratedRecords.children[0],iaCurrent);
+iaAllowed=false;await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Administrator required/);
+console.log('PASS integrated audit sources, actor and date filters, cursor, CSV safety, stale guards and role access');
 
 const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
