@@ -33,6 +33,31 @@ window.addEventListener('load',()=>{
      check(JSON.parse(localStorage.getItem('pkaajobs_locale'))===lang,'Locale switch '+lang);
    }
    check(document.documentElement.lang==='en','Document language follows selection');
+   const careerControls=['smartUseProfileSkills','smartCompare','smartPreferLocation','smartPreferType','smartPreferMode','smartSavePreferences','smartRestorePreferences','smartDeletePreferences','smartCareerAlerts','smartCloudPrefSave','smartCloudPrefRestore','smartCloudPrefDelete','smartCareerRefresh','smartRecommend'];
+   for(const id of careerControls)check(Boolean(byId(id)),id+' exists');
+   for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
+     setLocale(lang);
+     for(const id of ['smartUseProfileSkills','smartCloudPrefSave','smartCareerRefresh','smartRecommend'])check(byId(id).textContent===byId(id).dataset[key],id+' localized '+lang);
+   }
+   byId('smartUseProfileSkills').click();
+   check(byId('smartResume').value===''&&byId('smartRecommendStatus').textContent.includes('verified candidate'),'Guest profile access blocked');
+   byId('smartSavePreferences').click();
+   check(byId('smartRecommendStatus').textContent.includes('verified candidate'),'Guest device preference save blocked');
+   byId('smartCloudPrefSave').click();
+   check(byId('smartCareerStatus').textContent.includes('Verified candidate'),'Guest cloud save blocked');
+   byId('smartCareerRefresh').click();
+   check(byId('smartCareerStatus').textContent.includes('Verified candidate'),'Guest career feed blocked');
+   byId('smartResume').value='Excel';
+   byId('smartRecommend').click();
+   check(byId('smartRecommendStatus').textContent.includes('No recorded skill matches'),'Empty published catalog recommendation handled');
+   byId('smartPreferLocation').value='Phnom Penh';
+   byId('smartPreferLocation').dispatchEvent(new Event('input'));
+   check(byId('smartRecommendStatus').textContent===''&&byId('smartRecommendResults').children.length===0,'Preference change clears stale recommendations');
+   byId('smartResume').value='';
+   byId('smartResume').dispatchEvent(new Event('input'));
+   byId('smartRecommend').click();
+   check(byId('smartRecommendStatus').textContent.includes('Enter CV text or skills'),'Empty CV recommendation validation');
+
    const fixture=jobs.find(job=>!isExpired(job));
    check(Boolean(fixture),'Active vacancy fixture available');
    showDetails(fixture.id);
@@ -91,8 +116,17 @@ window.addEventListener('load',()=>{
      byId('smartOnline').hidden=false;
      byId('cloudRecords').textContent='Previous account records';
      byId('candidateName').value='Previous candidate';
+     byId('smartPreferLocation').value='Phnom Penh';
+     byId('smartPreferType').value='Full-time';
+     byId('smartPreferMode').value='Hybrid';
+     byId('smartCareerAlerts').checked=true;
+     for(const id of ['smartRecommendResults','smartCareerResults','smartRecommendStatus','smartCareerStatus'])byId(id).textContent='Private career fixture';
      currentUser=null;
      clearAccountApplications();
+     for(const id of ['smartPreferLocation','smartPreferType','smartPreferMode'])check(byId(id).value==='',id+' cleared on account reset');
+     check(!byId('smartCareerAlerts').checked,'Career feed opt-in reset');
+     for(const id of ['smartRecommendResults','smartCareerResults','smartRecommendStatus','smartCareerStatus'])check(byId(id).textContent==='',id+' cleared on account reset');
+
      for(const id of ['smartResume','smartDraft','smartText','candidateName'])check(byId(id).value==='',id+' cleared on account reset');
      check(byId('smartDraftBox').hidden&&byId('smartMatch').textContent==='','Private draft hidden and match cleared');
      check(byId('smartTranslation').textContent===''&&byId('smartOnline').hidden&&!byId('smartOnline').hasAttribute('href'),'Private translation cleared');
