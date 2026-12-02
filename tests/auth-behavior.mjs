@@ -789,6 +789,28 @@ let finishHistory;stageCtx.api=()=>new Promise(resolve=>{finishHistory=resolve;}
 const pendingHistory=historyPanel.ontoggle();historyPanel.open=false;await historyPanel.ontoggle();finishHistory([event]);await pendingHistory;
 assert.equal(historyOutput.children.length,0);assert.equal(historyOutput.textContent,'');
 console.log('PASS application status history scoped query, response validation and close cancellation');
+
+stageCtx.api=async(url,method)=>{
+ if(method==='PATCH')return [{id:'app-1',applicant_id:'candidate',status:'withdrawn'}];
+ return [{...event,new_status:'withdrawn'}];
+};
+const refreshCard=stageCtx.displayApplication(candidateRow(),'candidate',1);
+const refreshPanel=refreshCard.children.find(x=>typeof x.ontoggle==='function');
+refreshPanel.open=true;
+await withdrawalButton(refreshCard).onclick();
+await Promise.resolve();
+assert.match(refreshPanel.children[1].children[0].children[0].textContent,/Submitted → Withdrawn/);
+stageCtx.account={user:{id:'employer'}};stageCtx.currentUser={id:'employer'};stageAllowed=true;
+stageCtx.api=async(url,method)=>method==='PATCH'?[{id:'app-1',status:'reviewing'}]:[event];
+const employerHistoryCard=stageCtx.displayApplication(stageRow(),'employer',1);
+const employerHistoryPanel=employerHistoryCard.children.find(x=>typeof x.ontoggle==='function');
+employerHistoryPanel.open=true;
+employerHistoryCard.children.find(x=>x.tag==='select').value='reviewing';
+await employerHistoryCard.children.find(x=>x.tag==='button').onclick();
+await Promise.resolve();
+assert.match(employerHistoryPanel.children[1].children[0].children[0].textContent,/Submitted → Reviewing/);
+console.log('PASS open history refresh after confirmed withdrawal and employer stage update');
+
 console.log('PASS hiring stage role and exact response validation');
 
 const previewStart=source.indexOf('let candidateCvPreviewUrl=null');
