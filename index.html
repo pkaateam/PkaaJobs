@@ -2428,7 +2428,7 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-function clearAccountApplications(){applyFormRevision++;$('cloudRecords')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+function clearAccountApplications(){applyFormRevision++;$('cloudRecords')?.replaceChildren();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -4030,7 +4030,8 @@ renderJobs();
 <label>Password <input type="password" id="cloudPassword" autocomplete="current-password"></label><label>Confirm password (registration only) <input type="password" id="cloudSignupConfirm" autocomplete="new-password"></label>
 <div id="pkaaTurnstile" aria-label="Security verification"></div><p id="pkaaTurnstileStatus" role="status">Complete security verification before continuing.</p><button class="btn btn-primary" id="cloudLogin">Sign in</button> <button class="btn btn-outline" id="cloudSignup">Create account</button> <button type="button" class="btn btn-outline" id="cloudForgot">Forgot password?</button></fieldset>
 <fieldset id="cloudReset" hidden><legend>Reset password</legend><label>New password <input type="password" id="cloudNewPassword" autocomplete="new-password" minlength="12"></label><label>Confirm password <input type="password" id="cloudConfirmPassword" autocomplete="new-password"></label><button type="button" class="btn btn-primary" id="cloudResetSubmit">Update password</button></fieldset>
-<div id="cloudAccount" hidden><button class="btn btn-outline" id="cloudRefresh">Refresh shared vacancies</button> <button class="btn btn-outline" id="cloudHistory">View my submitted or received applications</button> <button class="btn btn-outline" id="cloudLogout">Sign out</button>
+<div id="cloudAccount" hidden><button class="btn btn-outline" id="cloudRefresh">Refresh shared vacancies</button> <button class="btn btn-outline" id="cloudHistory">View my submitted or received applications</button> <button class="btn btn-outline" id="cloudOrphanAudit" type="button" data-profile-en="Review unlinked CV attachments" data-profile-km="ពិនិត្យឯកសារប្រវត្តិរូបមិនបានភ្ជាប់" data-profile-zh="检查未关联的简历附件">Review unlinked CV attachments</button> <button class="btn btn-outline" id="cloudLogout">Sign out</button>
+<div id="cloudOrphanResults" role="status" aria-live="polite"></div>
 <div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
 <p id="cloudStatus" role="status"></p>
 <div id="smartOptions" aria-label="Choose a tool">
@@ -4571,6 +4572,28 @@ commit;
    };
    card.append(stage,save);return card;
  }
+ async function reviewUnlinkedCvAttachments(){
+   const owner=account?.user?.id,generation=sessionGeneration,output=el('cloudOrphanResults');
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration;
+   if(!same())return;
+   output.textContent='';
+   try{
+     const rows=await api('/rest/v1/rpc/audit_my_unlinked_application_cvs','POST',{});
+     if(!same())return;
+     if(!Array.isArray(rows)||rows.length>100)throw Error('Invalid audit response.');
+     const pattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+     if(rows.some(row=>{const parts=String(row?.storage_path||'').split('/');return parts.length!==3||parts[0]!==owner||!pattern.test(parts[1])||parts[2]!=='cv.pdf'||!Number.isFinite(Date.parse(row.last_modified));}))throw Error('Invalid audit response.');
+     const title=document.createElement('p');
+     title.textContent=rows.length?tr('Potentially unlinked attachments (read-only): ','ឯកសារដែលអាចមិនបានភ្ជាប់ (មើលតែប៉ុណ្ណោះ)៖ ','可能未关联的附件（只读）：')+rows.length:tr('No unlinked attachments found.','រកមិនឃើញឯកសារមិនបានភ្ជាប់ទេ។','未发现未关联附件。');
+     output.replaceChildren(title);
+     for(const row of rows){
+       const item=document.createElement('p');
+       item.textContent=row.storage_path.split('/')[1]+' · '+new Date(row.last_modified).toLocaleDateString(locale);
+       output.append(item);
+     }
+   }catch(error){if(same())output.textContent=tr('Could not review attachments. Please retry.','មិនអាចពិនិត្យឯកសារបានទេ។ សូមសាកល្បងម្ដងទៀត។','无法检查附件，请重试。');}
+ }
+ handle('cloudOrphanAudit',reviewUnlinkedCvAttachments);
  handle('cloudHistory',async()=>{
    requireUser();const owner=account.user.id,generation=sessionGeneration;
    const rows=await api('/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,jobs(title,companies(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc&limit=100');
