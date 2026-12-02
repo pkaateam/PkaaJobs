@@ -504,6 +504,26 @@ draftRows=[{job_id:'job-1'}];await assert.rejects(draftHandlers.cloudDeleteDraft
 draftRows=[];draftStatuses=[];draftMutation=()=>{draftCtx.sessionGeneration++;};
 const staleDeleteBefore=draftCalls.length;
 await draftHandlers.cloudDeleteDraft();assert.equal(draftCalls.length,staleDeleteBefore+1);assert.equal(draftStatuses.length,0);
+draftMutation=()=>{};draftRows=[];draftStatuses=[];
+const originalDraftApi=draftCtx.api;
+let releaseDraft;
+draftCtx.api=async(...args)=>{
+ if(args[1]==='POST')await new Promise(resolve=>{releaseDraft=resolve;});
+ return originalDraftApi(...args);
+};
+const pendingDraftSave=draftHandlers.cloudSave();
+assert.equal(typeof releaseDraft,'function');
+await assert.rejects(draftHandlers.cloudLoad(),/Another draft operation/);
+await assert.rejects(draftHandlers.cloudDeleteDraft(),/Another draft operation/);
+await assert.rejects(draftHandlers.cloudSave(),/Another draft operation/);
+releaseDraft();await pendingDraftSave;
+assert.match(draftStatuses.at(-1),/Private draft saved/);
+draftCtx.api=async()=>{throw Error('Network interrupted');};
+await assert.rejects(draftHandlers.cloudSave(),/Network interrupted/);
+draftCtx.api=originalDraftApi;
+await draftHandlers.cloudDeleteDraft();
+assert.match(draftStatuses.at(-1),/Saved draft removed/);
+console.log('PASS private draft operation serialization and lock recovery after failure');
 console.log('PASS private draft deletion consent, ownership, confirmation and stale account safeguards');
 console.log('PASS private draft ownership, stale session, vacancy and input safeguards');
 
