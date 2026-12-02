@@ -5147,11 +5147,15 @@ commit;
    return rows;
  }
  function loadCatalog(){
+   const previous=catalog[el('smartJob').value];
+   const snapshot=previous?JSON.stringify(previous):null;
    catalog=jobs.filter(j=>!isExpired(j)).map(j=>({...j,source:'PkaaJobs'})).concat(imported());
    const approved=sharedJobs.filter(j=>j.approved).map(j=>({...j,cloudId:j.id,source:'Supabase'}));
    const keys=new Set(approved.map(vacancyKey));
    catalog=approved.concat(catalog.filter(j=>!keys.has(vacancyKey(j))));
    el('smartJob').replaceChildren(...catalog.map((j,i)=>new Option((j.cloudId?'[Shared] ':'')+j.title+' — '+j.company+' · '+j.location,String(i))));
+   const matches=snapshot===null?[]:catalog.map((job,index)=>JSON.stringify(job)===snapshot?index:-1).filter(index=>index>=0);
+   if(matches.length===1){el('smartJob').value=String(matches[0]);return;}
    el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
  }
  function vacancyKey(job){
