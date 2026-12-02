@@ -439,3 +439,39 @@ cvContext.sessionGeneration++;
 finishCv(goodCv);
 await assert.rejects(pendingCv,/Account changed/);
 console.log('PASS private CV validation, upload path, retrieval and stale account rejection');
+
+const cloudCvSubmitStart=source.indexOf("handle('cloudSubmit',async()=>{");
+const cloudCvSubmitEnd=source.indexOf('const hiringStages=',cloudCvSubmitStart);
+assert.ok(cloudCvSubmitStart>=0&&cloudCvSubmitEnd>cloudCvSubmitStart);
+const cloudCvJob={cloudId:'job-1',company_id:'company-1',company:'QA Company',companies:{name:'QA Company'}};
+let cloudCvHandler,cloudCvCalls=[],cloudCvMessages=[],cloudCvConsent=true,cloudCvDuplicate=false,cloudCvReadCount=0,cloudCvRpcFailure=false,cloudCvCommitted=false;
+const cloudCvContext={
+ handle:(id,fn)=>{assert.equal(id,'cloudSubmit');cloudCvHandler=fn;},
+ selectedCloudJob:()=>cloudCvJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,
+ canApplyAsCandidate:()=>true,el:()=>({value:'Test cover letter'}),confirm:()=>cloudCvConsent,
+ readPrivateCandidateCv:async()=>{cloudCvReadCount++;return goodCv;},crypto:{randomUUID:()=> 'submission-1'},
+ status:message=>cloudCvMessages.push(message),
+ api:async(path,method,data)=>{
+   cloudCvCalls.push({path,method,data});
+   if(path.includes('job_id=eq.'))return cloudCvDuplicate?[{id:'existing'}]:[];
+   if(path.includes('/rpc/')){if(cloudCvRpcFailure)throw Error('Network interruption');return 'submission-1';}
+   if(path.includes('id=eq.submission-1'))return cloudCvCommitted?[{id:'submission-1'}]:[];
+   return {};
+ }
+};
+runInNewContext(source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),cloudCvContext);
+cloudCvConsent=false;await cloudCvHandler();assert.equal(cloudCvCalls.length,0);assert.equal(cloudCvReadCount,0);
+cloudCvConsent=true;cloudCvDuplicate=true;await assert.rejects(cloudCvHandler(),/already exists/);assert.equal(cloudCvReadCount,0);
+cloudCvDuplicate=false;cloudCvCalls=[];await cloudCvHandler();
+assert.equal(cloudCvCalls[1].path,'/storage/v1/object/application-documents/owner/submission-1/cv.pdf');
+assert.equal(cloudCvCalls[1].method,'POST');assert.equal(cloudCvCalls[1].data,goodCv);
+assert.equal(cloudCvCalls[2].path,'/rest/v1/rpc/submit_application_with_cv');
+assert.equal(cloudCvCalls[2].data.p_job_id,'job-1');assert.equal(cloudCvCalls[2].data.p_application_id,'submission-1');
+assert.match(cloudCvMessages.at(-1),/Application submitted/);
+cloudCvRpcFailure=true;cloudCvCommitted=false;cloudCvMessages=[];
+await assert.rejects(cloudCvHandler(),/Submission not confirmed/);assert.equal(cloudCvMessages.length,0);
+cloudCvCommitted=true;await cloudCvHandler();assert.match(cloudCvMessages.at(-1),/Application submitted/);
+cloudCvCalls=[];cloudCvMessages=[];
+cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvContext.sessionGeneration++;return goodCv;};
+await cloudCvHandler();assert.equal(cloudCvCalls.length,1);assert.equal(cloudCvMessages.length,0);
+console.log('PASS cloud CV submission consent, duplicates, independent attachment, uncertain response and stale account protection');
