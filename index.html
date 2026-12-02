@@ -5238,15 +5238,17 @@ commit;
  for(const id of ['smartFrom','smartTo','smartText'])el(id).addEventListener('input',updateTranslation);
  el('smartLocal').onclick=async()=>{
    const text=el('smartText').value.trim(),from=el('smartFrom').value,to=el('smartTo').value;
-   const out=el('smartTranslation'),token=++revision;
+   const out=el('smartTranslation'),token=++revision,generation=sessionGeneration,accountRevision=applyFormRevision;
+   const same=()=>token===revision&&generation===sessionGeneration&&accountRevision===applyFormRevision&&el('smartText').value.trim()===text&&el('smartFrom').value===from&&el('smartTo').value===to;
    if(!text){out.textContent='Enter text first.';return;}
    if(from===to){out.textContent=text;return;}
    const options={sourceLanguage:from,targetLanguage:to};let translator;
    try{
      if(!globalThis.Translator||await Translator.availability(options)==='unavailable')throw Error();
-     if(token!==revision)return;out.textContent='Preparing translation…';translator=await Translator.create(options);
-     const result=await translator.translate(text);if(token===revision)out.textContent=result;
-   }catch{if(token===revision)out.textContent='On-device translation is unavailable for this pair. Open Google Translate above to translate the text.';}
+     if(!same())return;out.textContent='Preparing translation…';translator=await Translator.create(options);
+     if(!same())return;
+     const result=await translator.translate(text);if(same())out.textContent=result;
+   }catch{if(same())out.textContent='On-device translation is unavailable for this pair. Open Google Translate above to translate the text.';}
    finally{translator?.destroy();}
  };
  const buttons=[...el('smartOptions').querySelectorAll('button')];
