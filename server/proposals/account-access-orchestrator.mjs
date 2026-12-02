@@ -76,6 +76,7 @@ export async function runAccountAccessOperation(adapter,credential,input){
             await advance('auth_unbanned','advancePhase');
           }else if(op.phase==='auth_unbanned'){
             await adapter.assertAuthUnbanned(op);
+            await adapter.assertSessionsRevoked(op);
             // Atomically set fresh session cutoff, open gate, write audit
             // and finish journal. Never reopen gate on a failed operation.
             await advance('complete','openGateAndComplete');
