@@ -1996,6 +1996,7 @@ function updateAuthUI() {
   const adminVisible=hasVerifiedRole('admin');
   if($('adminMenuEntry'))$('adminMenuEntry').hidden=!adminVisible;
   for(const id of ['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'])if($(id))$(id).hidden=!adminVisible;
+  if(!adminVisible){for(const id of ['adminAccountAccessTarget','adminAccountAccessReason'])if($(id))$(id).value='';}
   if(!adminVisible){for(const id of ['adminIncidentSummaryMetrics','adminIncidentSummaryStatus','adminIncidentRecords','adminIncidentStatus','adminActivityMetrics','adminActivityStatus','adminEvidenceRecords','adminIntegrityMetrics','adminIntegrityStatus','adminIntegratedRecords','adminRoleTargetRecords','adminRoleEvents','adminOverviewMetrics','adminOverviewStatus','adminRoleRecords','adminCompanyHistoryRecords','adminVerificationRecords','adminRevocationCompanies','adminRevocationEvents','adminRevocationStatus','adminVacancyRecords','adminVacancyHealthMetrics','adminVacancyHealthStatus','adminAuditRecords'])$(id)?.replaceChildren();for(const id of ['adminIncidentTitle','adminIncidentReason','adminIncidentFilter','adminIncidentSeverityFilter','adminIncidentCategoryFilter','adminIncidentIdFilter','adminEvidenceSource','adminEvidenceState','adminEvidenceEvent','adminIntegratedSource','adminIntegratedAction','adminIntegratedActor','adminIntegratedSubject','adminIntegratedFrom','adminIntegratedTo','adminRoleTarget','adminRoleFilter','adminRoleUser','adminVerificationCompany','adminCompanyHistoryStatus','adminVacancySearch','adminAuditAction','adminAuditJob','adminAuditFrom','adminAuditTo'])if($(id))$(id).value='';}
   if($('savedCloudRefresh'))$('savedCloudRefresh').hidden=!currentUser?.id;
   if($('savedCloudImport'))$('savedCloudImport').hidden=!currentUser?.id;
@@ -2470,6 +2471,7 @@ function applicationStorageKey(userId){if(!userId)throw Error('Account required.
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>(Number.isSafeInteger(id)&&id>0)||(typeof id==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
 let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null;
 function clearAccountApplications(){applyFormRevision++;
+  for(const id of ['adminAccountAccessTarget','adminAccountAccessReason'])if($(id))$(id).value='';
   if($('adminMenuEntry'))$('adminMenuEntry').hidden=true;
   for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode'])if($(id))$(id).value='';
   $('smartRecommendResults')?.replaceChildren();$('smartCareerResults')?.replaceChildren();if($('smartCareerAlerts'))$('smartCareerAlerts').checked=false;
