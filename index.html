@@ -2413,7 +2413,7 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-function clearAccountApplications(){applyFormRevision++;$('cloudRecords')?.replaceChildren();myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+function clearAccountApplications(){applyFormRevision++;$('cloudRecords')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -4032,7 +4032,7 @@ Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 <p role="status" id="smartNotice"></p><div id="smartReview"></div>
 </section>
 <section id="smartCV" hidden><label for="smartJob">Choose a vacancy</label><select id="smartJob"></select>
-<button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button><details><summary>Private résumé PDF</summary><p>Stored for your own use. Applications send the CV text and message below.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
+<button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button><details><summary>Private résumé PDF</summary><p>Stored privately in your account. A separate PDF copy is shared only when you confirm cloud application submission.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
 <button class="btn btn-primary" id="smartCompare">Compare and draft</button><p role="status" id="smartMatch"></p>
 <div id="smartDraftBox" hidden><label for="smartDraft">Edit your application message</label><textarea id="smartDraft" rows="7"></textarea><button class="btn btn-outline" id="smartDownload">Download draft (.txt)</button> <button id="cloudSave" class="btn btn-outline">Save private draft</button> <button id="cloudSubmit" class="btn btn-primary" data-profile-en="Submit with saved PDF CV" data-profile-km="ដាក់ពាក្យជាមួយប្រវត្តិរូប PDF" data-profile-zh="使用已保存的 PDF 简历申请">Submit with saved PDF CV</button></div></section>
 <section id="smartTranslate" hidden><div class="pj-alert-grid"><div><label for="smartFrom">From</label><select id="smartFrom"><option value="en">English</option><option value="km">Khmer</option><option value="zh-CN">Chinese</option></select></div><div><label for="smartTo">To</label><select id="smartTo"><option value="km">Khmer</option><option value="en">English</option><option value="zh-CN">Chinese</option></select></div></div>
@@ -4273,6 +4273,16 @@ commit;
    if(generation!==sessionGeneration||account?.user?.id!==owner||currentUser?.id!==owner)throw Error('Account changed.');
    return blob;
  }
+ async function savePrivateCandidateCv(file){
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
+   if(!same())throw Error('Sign in first.');
+   if(!file||file.type!=='application/pdf'||file.size<5||file.size>10485760)throw Error('Select a PDF up to 10 MiB.');
+   if(await file.slice(0,5).text()!=='%PDF-')throw Error('Invalid PDF signature.');
+   if(!same())throw Error('Account changed.');
+   await api('/storage/v1/object/candidate-cvs/'+encodeURIComponent(owner)+'/cv.pdf','POST',file,undefined,true);
+   if(!same())throw Error('Account changed.');
+ }
  let candidateCvBusy=false;
  async function candidateCvAction(action){
    if(candidateCvBusy)return;
@@ -4285,11 +4295,7 @@ commit;
    el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=true;
    try{
      if(action==='upload'){
-       const file=input.files?.[0];
-       if(!file||file.type!=='application/pdf'||file.size<5||file.size>10485760)throw Error('Select a PDF up to 10 MiB.');
-       if(await file.slice(0,5).text()!=='%PDF-')throw Error('Invalid PDF signature.');
-       if(!same())return;
-       await api(path,'POST',file,undefined,true);
+       await savePrivateCandidateCv(input.files?.[0]);
        if(same()){input.value='';statusNode.textContent=tr('CV saved.','បានរក្សាទុកប្រវត្តិរូប។','简历已保存。');}
      }else if(action==='delete'){
        if(!confirm(tr('Delete your private CV?','លុបប្រវត្តិរូបឯកជនរបស់អ្នក?','删除您的私人简历？')))return;
@@ -4538,13 +4544,23 @@ commit;
    el('cloudRecords').replaceChildren(...rows.map(row=>displayApplication(row,owner,generation)));
    if(!rows.length)el('cloudRecords').textContent='No applications yet.';
  });
- function pdfPath(){requireUser();return '/storage/v1/object/pkaa-private-cvs/'+account.user.id+'/resume.pdf';}
  handle('cloudUpload',async()=>{
-   await ensureSession();const path=pdfPath(),f=el('cloudPdf').files[0];if(!f||f.size>5242880||!f.name.toLowerCase().endsWith('.pdf'))throw Error('Select a PDF up to 5 MB.');
-   const res=await fetch(project+path,{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+account.access_token,'Content-Type':'application/pdf','x-upsert':'true'},body:f});
-   if(!res.ok)throw Error('CV upload failed ('+res.status+'). Check your session and bucket setup.');status('Private résumé PDF saved.');
+   if(candidateCvBusy)throw Error('Another CV operation is in progress.');
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
+   if(!same())throw Error('Sign in first.');
+   candidateCvBusy=true;
+   try{await savePrivateCandidateCv(el('cloudPdf').files?.[0]);if(same()){el('cloudPdf').value='';status('Private PDF saved.');}}
+   catch(error){if(same())throw error;}
+   finally{candidateCvBusy=false;}
  });
- handle('cloudGetPdf',async()=>{const blob=await api(pdfPath());downloadFile(blob,'PkaaCV-resume.pdf');status('Private PDF downloaded.');});
+ handle('cloudGetPdf',async()=>{
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
+   if(!same())throw Error('Sign in first.');
+   try{const blob=await readPrivateCandidateCv();if(same()){downloadFile(blob,'PkaaJobs-CV.pdf');status('Private PDF downloaded.');}}
+   catch(error){if(same())throw error;}
+ });
  el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Supabase-Setup.sql');
  el('cloudUrl').value='https://oqpnpmlhmkrdrncczjgp.supabase.co';el('cloudKey').value='sb_publishable_2Sn2WF5avI9QO7lKWSapzQ_CRDaxjYn';el('cloudUrl').readOnly=true;el('cloudKey').readOnly=true;
 
