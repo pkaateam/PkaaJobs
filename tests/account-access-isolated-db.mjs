@@ -1104,6 +1104,83 @@ begin
  perform set_config('fixture.gate','open',true);
 end $private_helper_matrix$;
 reset role;
+-- Replace the stub only after its independent business-rule tests finish.
+-- The gate SQL is extracted verbatim from the inactive proposal.
+drop function private.account_access_allowed();
+-- REAL_GATE_INSERT
+insert into auth.sessions(id,user_id,created_at) values
+ ('20000000-0000-4000-8000-000000000014','10000000-0000-4000-8000-000000000004',now()-interval '1 day');
+set local role authenticated;
+do $real_gate_positive$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ if not private.is_admin() then raise exception 'Active administrator denied';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000002',true);
+ if not private.has_own_application_for_job('95000000-0000-4000-8000-000000000001') then raise exception 'Active candidate ownership denied';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000014',true);
+ if not private.owns_company('91000000-0000-4000-8000-000000000001') then raise exception 'Active employer ownership denied';end if;
+end $real_gate_positive$;
+reset role;
+insert into private.account_access_state(user_id,suspended) values
+ ('10000000-0000-4000-8000-000000000001',true),
+ ('10000000-0000-4000-8000-000000000002',true),
+ ('10000000-0000-4000-8000-000000000004',true);
+set local role authenticated;
+do $real_gate_denials$
+declare call_sql text;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ if private.is_admin() is distinct from false then raise exception 'Suspended admin predicate bypass';end if;
+ foreach call_sql in array array[
+ 'select private.change_ordinary_account_role(null,null,null,null,null)',
+ 'select private.create_security_incident_once(null,null,null,null,null)',
+ 'select private.manage_security_incident(null,null,null,null,null,null,null)',
+ 'select private.review_employer_verification_atomic(null,null,null)',
+ 'select private.review_pending_vacancy_atomic(null,null,null,null)',
+ 'select private.revoke_company_verification_atomic(null,null,null)'
+ ] loop
+  begin execute call_sql;raise exception 'Suspended admin mutation accepted';exception when insufficient_privilege then if sqlerrm<>'Active account session required' then raise;end if;end;
+ end loop;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000002',true);
+ if private.has_own_application_for_job('95000000-0000-4000-8000-000000000001') is distinct from false then raise exception 'Suspended candidate ownership bypass';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000014',true);
+ if private.owns_company('91000000-0000-4000-8000-000000000001') is distinct from false then raise exception 'Suspended employer ownership bypass';end if;
+ foreach call_sql in array array['select private.renew_expired_vacancy_atomic(null,null,null)','select private.resubmit_closed_vacancy_atomic(null,null)'] loop
+  begin execute call_sql;raise exception 'Suspended employer mutation accepted';exception when insufficient_privilege then if sqlerrm<>'Active account session required' then raise;end if;end;
+ end loop;
+end $real_gate_denials$;
+reset role;
+update private.account_access_state set suspended=false,sessions_valid_after=now();
+set local role authenticated;
+do $real_gate_cutoff$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ if private.is_admin() is distinct from false then raise exception 'Old admin session revived';end if;
+ perform set_config('fixture.session','invalid',true);
+ if private.is_admin() is distinct from false then raise exception 'Malformed session accepted';end if;
+end $real_gate_cutoff$;
+reset role;
+insert into auth.sessions(id,user_id,created_at) values ('20000000-0000-4000-8000-000000000015','10000000-0000-4000-8000-000000000001',now()+interval '1 second');
+set local role authenticated;
+do $real_gate_restored$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000015',true);
+ if not private.is_admin() then raise exception 'New administrator session denied';end if;
+end $real_gate_restored$;
+reset role;
+-- Restore baseline helper for the separate SELECT fault-injection test.
+create or replace function private.is_admin() returns boolean language sql stable security definer set search_path='' as $baseline_admin$
+ select exists(select 1 from public.user_roles ur where ur.user_id=(select auth.uid()) and ur.role='admin');
+$baseline_admin$;
+select 'PASS all eleven proposed private entrypoints composed with actual session gate in disposable fixture' as result;
 -- Resolve function identities as fixture owner, since anon cannot resolve
 -- names in the private schema. Check both privileges and actual denial.
 do $helper_guest_grants$
@@ -1163,4 +1240,8 @@ const helperBodies=['has_own_application_for_job','owns_company','is_admin'].map
  assert.ok(start>=0&&first>start&&end>first,name+' body available');
  return gate.slice(start,end+'$function$;'.length);
 }).join('\n');
-process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies).replace('-- ROLE_BODY_INSERT',()=>roleBody).replace('-- INCIDENT_BODIES_INSERT',()=>incidentBodies).replace('-- HELPER_BODIES_INSERT',()=>helperBodies)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
+const realGateStart=gate.indexOf('create table private.account_access_state');
+const realGateEnd=gate.indexOf('-- Restrictive policies intersect',realGateStart);
+assert.ok(realGateStart>=0&&realGateEnd>realGateStart);
+const realGate=gate.slice(realGateStart,realGateEnd);
+process.stdout.write(fixture+tableFixtures+populatedAdminBaseline.replace('-- REVIEW_BODIES_INSERT',()=>reviewBodies).replace('-- VACANCY_BODIES_INSERT',()=>vacancyBodies).replace('-- ROLE_BODY_INSERT',()=>roleBody).replace('-- INCIDENT_BODIES_INSERT',()=>incidentBodies).replace('-- HELPER_BODIES_INSERT',()=>helperBodies).replace('-- REAL_GATE_INSERT',()=>realGate)+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+auditFixture+auditBodies.join('\n') +auditTests+rateSQL+rateTests+provenanceSQL+provenanceTests+reconcileSQL+reconcileTests+'\nrollback;\n');
