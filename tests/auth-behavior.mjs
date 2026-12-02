@@ -351,7 +351,7 @@ console.log('PASS conflicting authentication operation lock and release');
 const profileSaveStart=source.indexOf('async function saveUserProfile(e) {');
 const profileSaveEnd=source.indexOf('// Enhanced Open Apply',profileSaveStart);
 assert.ok(profileSaveStart>=0&&profileSaveEnd>profileSaveStart);
-const profileFields={profName:{value:'Candidate'},profPhone:{value:''},profLocation:{value:''},profBio:{value:''}};
+const profileFields={profName:{value:'Candidate'},profPhone:{value:''},profLocation:{value:''},profBio:{value:''},profDiscipline:{value:'Civil Engineering'},profExp:{value:'3–5 years'}};
 const profileButton={disabled:false};let finishProfileSave,profileFeedback=0,profileClosed=0;
 const profileSaveContext={currentUser:{id:'a'},persistAccountProfile:()=>new Promise(resolve=>{finishProfileSave=resolve}),$:id=>profileFields[id],toast:()=>{profileFeedback++},tr:x=>x,closeModal:()=>{profileClosed++},updateAuthUI:()=>{}};
 runInNewContext(source.slice(profileSaveStart,profileSaveEnd),profileSaveContext);
