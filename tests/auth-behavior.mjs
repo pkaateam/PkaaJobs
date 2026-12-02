@@ -1729,7 +1729,7 @@ const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser
  if(path.endsWith('/review_pending_vacancy'))return adminJob;
  throw Error('Unexpected mock request');
 }};
-for(const [begin,end] of [[" handle('adminVerificationRefresh',async()=>{"," let candidateDashboardRevision"],[" handle('adminVacancyRefresh',async()=>{"," async function openApplicationHistory"]]){
+for(const [begin,end] of [[" handle('adminVerificationRefresh',async()=>{"," function adminRevocationSession("],[" handle('adminVacancyRefresh',async()=>{"," async function openApplicationHistory"]]){
  const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
 }
 await adminHandlers.adminVerificationRefresh();
@@ -1752,3 +1752,26 @@ assert.equal(adminVacancyOutput.children[0].children.find(x=>x.textContent==='Ap
 vacancyQueue=[adminVacancyRow,adminVacancyRow];await assert.rejects(adminHandlers.adminVacancyRefresh(),/Invalid vacancy review response/);
 adminRole=false;await assert.rejects(adminHandlers.adminVerificationRefresh(),/Administrator required/);await assert.rejects(adminHandlers.adminVacancyRefresh(),/Administrator required/);
 console.log('PASS administrator queue validation, PDF retrieval approval gate, rejection reason and verified company protection');
+
+const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
+assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
+const revOwner=sharedId(950),revCompany=sharedId(951),revAdmin=sharedId(952),revEvent=sharedId(953);
+const revCompanyRow={id:revCompany,owner_id:revOwner,name:'Fixture Company',verification_status:'verified'};
+const revEventRow={id:revEvent,company_id:revCompany,reviewer_id:revAdmin,action:'revoked',reason:'Fixture reason',closed_vacancies:2,created_at:'2026-12-02T00:00:00Z'};
+const revNodes={adminRevocationCompanies:stageNode('div'),adminRevocationEvents:stageNode('div'),adminRevocationStatus:stageNode('p')},revHandlers={},revRequests=[];
+let revRole=true,revConsent=false,revCompanies=[revCompanyRow],revEvents=[revEventRow],revRefreshes=0,revInvalidations=0;
+const revCtx={account:{user:{id:revAdmin}},currentUser:{id:revAdmin},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&revRole,el:id=>revNodes[id],tr:x=>x,locale:'en',handle:(id,fn)=>revHandlers[id]=fn,document:{createElement:tag=>({...stageNode(tag),value:''})},confirm:()=>revConsent,window:{dispatchEvent:()=>{revInvalidations++;}},Event:class{},refreshShared:async()=>{revRefreshes++;},api:async(path,method,body)=>{revRequests.push({path,method,body});if(path.startsWith('/rest/v1/companies?'))return revCompanies;if(path.startsWith('/rest/v1/company_verification_events?'))return revEvents;if(path.endsWith('/revoke_company_verification'))return revCompany;throw Error('Unexpected request');}};
+runInNewContext(source.slice(revocationStart,revocationEnd),revCtx);
+await revHandlers.adminRevocationRefresh();
+const revCard=revNodes.adminRevocationCompanies.children[0],revReason=revCard.children.find(n=>n.tag==='textarea'),revButton=revCard.children.find(n=>n.tag==='button');
+const revBefore=revRequests.length;
+await revButton.onclick();assert.equal(revRequests.length,revBefore);
+revReason.value='Fixture reason';await revButton.onclick();assert.equal(revRequests.length,revBefore);
+revConsent=true;await revButton.onclick();assert.equal(revRequests.at(-1).body.p_company_id,revCompany);assert.equal(revRequests.at(-1).body.p_expected_name,'Fixture Company');assert.equal(revRequests.at(-1).body.p_reason,'Fixture reason');assert.equal(revRefreshes,1);assert.equal(revInvalidations,1);assert.equal(revButton.disabled,true);
+await revHandlers.adminRevocationHistory();assert.equal(revNodes.adminRevocationEvents.children[0].children[2].textContent,'Fixture reason');
+revEvents=[{...revEventRow,closed_vacancies:-1}];await assert.rejects(revHandlers.adminRevocationHistory(),/Invalid revocation response/);
+revCompanies=[{...revCompanyRow,owner_id:revAdmin}];await revHandlers.adminRevocationRefresh();assert.equal(revNodes.adminRevocationCompanies.children[0].children.find(n=>n.tag==='button').disabled,true);
+revCompanies=[revCompanyRow,revCompanyRow];await assert.rejects(revHandlers.adminRevocationRefresh(),/Invalid revocation response/);
+revRole=false;await assert.rejects(revHandlers.adminRevocationRefresh(),/Administrator required/);await assert.rejects(revHandlers.adminRevocationHistory(),/Administrator required/);
+revRole=true;let finishRev;revCtx.api=()=>new Promise(resolve=>finishRev=resolve);const pendingRev=revHandlers.adminRevocationHistory();revCtx.sessionGeneration++;finishRev([revEventRow]);await pendingRev;assert.equal(revNodes.adminRevocationEvents.children.length,0);
+console.log('PASS administrator revocation UI consent, reason, self-review block, audit validation and stale account protection');
