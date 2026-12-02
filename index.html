@@ -4215,20 +4215,22 @@ commit;
  let refreshPending=null, sessionGeneration=0;
  const sessionKey='pkaaAuthSession';
  function persistSession(){try{if(account)sessionStorage.setItem(sessionKey,JSON.stringify({refresh_token:account.refresh_token}));else sessionStorage.removeItem(sessionKey);}catch{}}
+ let roleSyncRevision=0;
  async function syncAccountRoles(){
-   const generation=sessionGeneration,userId=account?.user?.id;
-   if(!userId||currentUser?.id!==userId)return;
+   const generation=sessionGeneration,userId=account?.user?.id,revision=++roleSyncRevision;
+   const same=()=>generation===sessionGeneration&&revision===roleSyncRevision&&account?.user?.id===userId&&currentUser?.id===userId;
+   if(!userId||!same())return;
    currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};
    lockLocalAdmin();
    updateAuthUI();
    try{
      const rows=await api('/rest/v1/user_roles?select=role&user_id=eq.'+encodeURIComponent(userId));
-     if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)return;
+     if(!same())return;
      if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.role!=='string'))throw Error('Invalid role response.');
      const roles=[...new Set(rows.map(row=>row.role).filter(role=>['candidate','employer','admin','moderator'].includes(role)))];
      currentUser={...currentUser,verifiedRoles:roles,rolesVerified:true};
      updateAuthUI();
-   }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};}
+   }catch{if(same()){currentUser={...currentUser,verifiedRoles:[],rolesVerified:false};updateAuthUI();}}
  }
  persistAccountProfile=async function(fields){
    const generation=sessionGeneration,userId=account?.user?.id;
