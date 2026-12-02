@@ -506,6 +506,29 @@ for(const changed of ['vacancy','message']){
  cloudCvContext.el=()=>({value:'Test cover letter'});
 }
 cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvReadCount++;return goodCv;};
+const originalCloudCvApi=cloudCvContext.api;
+for(const changed of ['vacancy','message','account']){
+ cloudCvCalls=[];cloudCvMessages=[];
+ const generationBefore=cloudCvContext.sessionGeneration;
+ cloudCvContext.api=async(...args)=>{
+   const result=await originalCloudCvApi(...args);
+   if(args[0].startsWith('/storage/')){
+     if(changed==='vacancy')cloudCvContext.selectedCloudJob=()=>({...cloudCvJob,cloudId:'different-job'});
+     else if(changed==='message')cloudCvContext.el=()=>({value:'Changed during upload'});
+     else cloudCvContext.sessionGeneration++;
+   }
+   return result;
+ };
+ await cloudCvHandler();
+ assert.equal(cloudCvCalls.filter(call=>call.path.startsWith('/storage/')).length,1);
+ assert.equal(cloudCvCalls.some(call=>call.path.includes('/rpc/')),false);
+ if(changed==='account')assert.equal(cloudCvMessages.length,0);
+ else assert.match(cloudCvMessages.at(-1),/Application cancelled.*unlinked CV attachments.*submission-1/);
+ cloudCvContext.selectedCloudJob=()=>cloudCvJob;
+ cloudCvContext.el=()=>({value:'Test cover letter'});
+ cloudCvContext.sessionGeneration=generationBefore;
+}
+cloudCvContext.api=originalCloudCvApi;
 cloudCvRpcFailure=true;cloudCvCommitted=false;cloudCvMessages=[];
 await assert.rejects(cloudCvHandler(),/Submission not confirmed/);assert.equal(cloudCvMessages.length,0);
 cloudCvCommitted=true;await cloudCvHandler();assert.match(cloudCvMessages.at(-1),/Application submitted/);
