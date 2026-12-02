@@ -248,14 +248,40 @@ begin
  if private.account_access_allowed() then raise exception 'Suspended candidate accepted';end if;
  perform set_config('fixture.actor',admin_id::text,true);
  perform set_config('fixture.session',admin_session::text,true);
- -- Synthetic phase progression ONLY: no real provider calls are simulated as evidence.
+ -- Synthetic Auth table changes in the disposable PostgreSQL database only.
+ -- No provider API calls or real account changes occur in this harness.
+ begin
+  perform private.advance_account_access_operation(suspend_id,'gate_closed','auth_banned');
+  raise exception 'Unverified ban accepted';
+ exception when object_not_in_prerequisite_state then null;end;
+ update auth.users set banned_until=clock_timestamp()+interval '1 day' where id=target;
  perform private.advance_account_access_operation(suspend_id,'gate_closed','auth_banned');
+ begin
+  perform private.advance_account_access_operation(suspend_id,'auth_banned','sessions_revoked');
+  raise exception 'Unverified session revocation accepted';
+ exception when object_not_in_prerequisite_state then null;end;
+ delete from auth.sessions where user_id=target;
  perform private.advance_account_access_operation(suspend_id,'auth_banned','sessions_revoked');
  perform private.advance_account_access_operation(suspend_id,'sessions_revoked','complete');
  perform private.begin_account_access_operation(restore_id,target,'restore',1,'fixture restore');
  perform private.advance_account_access_operation(restore_id,'begin','sessions_revoked');
+ begin
+  perform private.advance_account_access_operation(restore_id,'sessions_revoked','auth_unbanned');
+  raise exception 'Unverified unban accepted';
+ exception when object_not_in_prerequisite_state then null;end;
+ update auth.users set banned_until=null where id=target;
  perform private.advance_account_access_operation(restore_id,'sessions_revoked','auth_unbanned');
+ insert into auth.sessions(id,user_id,created_at) values(fresh_session,target,clock_timestamp());
+ begin
+  perform private.advance_account_access_operation(restore_id,'auth_unbanned','complete');
+  raise exception 'Restoration accepted with unconfirmed session cleanup';
+ exception when object_not_in_prerequisite_state then null;end;
+ if not exists(select 1 from private.account_access_state where user_id=target and suspended and revision=1) then raise exception 'Gate reopened after failed restoration';end if;
+ delete from auth.sessions where user_id=target;
  perform private.advance_account_access_operation(restore_id,'auth_unbanned','complete');
+ -- Reintroduce a synthetic pre-restoration session to test the cutoff independently
+ -- of the absence check. This is deliberately impossible in normal fixture flow.
+ insert into auth.sessions(id,user_id,created_at) values(target_session,target,clock_timestamp()-interval '1 day');
  if not exists(select 1 from private.account_access_state where user_id=target and not suspended and revision=2) then raise exception 'Gate not restored';end if;
  if (select count(*) from public.audit_evidence_register where source='account_access')<>2 then raise exception 'Incorrect evidence count';end if;
  perform set_config('fixture.actor',target::text,true);
