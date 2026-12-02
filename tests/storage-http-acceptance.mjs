@@ -48,9 +48,10 @@ async function verifyBytes(token,expected){
   assert.equal(res.headers.get('content-type')?.split(';')[0].toLowerCase(),'application/pdf');
   assert.equal(sha(Buffer.from(await res.arrayBuffer())),sha(expected),'PDF bytes changed');
 }
-let failure;
+let failure,cleanupNeeded=false;
 try{
   denied(await request(download+path,a),'Random test object must not exist');
+  cleanupNeeded=true;
   assert.ok((await request(bucket+'/'+path,a,'POST',first,binary)).ok,'Owner upload failed');
   await verifyBytes(a,first);
   denied(await request(download+path,b),'Unrelated account read must fail');
@@ -67,7 +68,7 @@ try{
   console.log('PASS authenticated synthetic PDF upload, download, replacement and cross-account denial');
 }catch(error){failure=error;}
 finally{
-  try{
+  if(cleanupNeeded)try{
     const cleanup=await request(bucket,a,'DELETE',JSON.stringify({prefixes:[path,foreignPath]}),{'Content-Type':'application/json'});
     assert.ok(cleanup.ok,'Fixture cleanup failed');
     denied(await request(download+path,a),'Fixture must be removed');
