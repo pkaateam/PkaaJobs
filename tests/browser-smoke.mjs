@@ -83,6 +83,21 @@ window.addEventListener('load',()=>{
      currentUser.ownedCompanies=[];
      handlePostJobNav();
      check(!byId('postModal').classList.contains('open'),'Employer without company cannot post');
+     for(const id of ['smartResume','smartDraft','smartText'])byId(id).value='Private offline fixture';
+     byId('smartDraftBox').hidden=false;
+     byId('smartMatch').textContent='Private match';
+     byId('smartTranslation').textContent='Private translation';
+     byId('smartOnline').href='https://example.invalid/private';
+     byId('smartOnline').hidden=false;
+     byId('cloudRecords').textContent='Previous account records';
+     byId('candidateName').value='Previous candidate';
+     currentUser=null;
+     clearAccountApplications();
+     for(const id of ['smartResume','smartDraft','smartText','candidateName'])check(byId(id).value==='',id+' cleared on account reset');
+     check(byId('smartDraftBox').hidden&&byId('smartMatch').textContent==='','Private draft hidden and match cleared');
+     check(byId('smartTranslation').textContent===''&&byId('smartOnline').hidden&&!byId('smartOnline').hasAttribute('href'),'Private translation cleared');
+     check(byId('postOwnedCompany').options.length===1&&byId('postOwnedCompany').onchange===null,'Previous employer selection and handler cleared');
+     check(byId('cloudRecords').textContent==='','Previous application records cleared');
    }finally{closeModal('applyModal');closeModal('postModal');currentUser=originalUser;updateAuthUI();}
    check(byId('employerDashboard').hidden&&byId('adminVerificationWorkspace').hidden,'Guest controls restored after role fixture');
    byId('openProductRoadmap').click();
