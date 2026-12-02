@@ -1714,3 +1714,41 @@ const beforeJourney=journeyRequests.length;journeySelect.value='hired';await jou
 journeyCtx.sessionGeneration=3;journeyCtx.account={user:{id:journeyOwner}};journeyCtx.currentUser={id:journeyOwner};
 assert.equal(journeyCtx.displayApplication({...journeyRecord},journeyOwner,3).children.some(x=>x.tag==='select'),false);
 console.log('PASS simulated recruitment lifecycle, employer company scope, redundant write avoidance and candidate withdrawal handoff');
+
+const adminHandlers={},adminVerifyOutput=stageNode('div'),adminVacancyOutput=stageNode('div'),adminRequests=[],adminNotices=[];
+const adminId=sharedId(901),adminCompany=sharedId(902),adminEmployer=sharedId(903),adminRequest=sharedId(904),adminJob=sharedId(905);
+const adminVerifyRow={id:adminRequest,company_id:adminCompany,employer_id:adminEmployer,document_path:adminEmployer+'/'+adminCompany+'/'+adminRequest+'.pdf',status:'pending',created_at:'2026-12-01T00:00:00Z',companies:{name:'Fixture Employer'}};
+const adminVacancyRow={id:adminJob,title:'Fixture Vacancy',description:'Synthetic data',status:'pending',updated_at:'2026-12-01T00:00:00Z',expires_at:null,company_id:adminCompany,created_by:adminEmployer,companies:{id:adminCompany,name:'Fixture Employer',owner_id:adminEmployer,verification_status:'verified'}};
+let adminRole=true,adminDownloads=0,verifyQueue=[adminVerifyRow],vacancyQueue=[adminVacancyRow],adminPdf=goodCv;
+const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&adminRole,el:id=>id==='adminVerificationRecords'?adminVerifyOutput:adminVacancyOutput,document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},handle:(id,fn)=>adminHandlers[id]=fn,status:x=>adminNotices.push(x),confirm:()=>true,downloadFile:()=>{adminDownloads++;},api:async(path,method,body)=>{
+ adminRequests.push({path,method,body});
+ if(path.startsWith('/rest/v1/employer_verifications?'))return verifyQueue;
+ if(path.startsWith('/rest/v1/jobs?'))return vacancyQueue;
+ if(path.startsWith('/storage/'))return adminPdf;
+ if(path.endsWith('/review_employer_verification'))return adminRequest;
+ if(path.endsWith('/review_pending_vacancy'))return adminJob;
+ throw Error('Unexpected mock request');
+}};
+for(const [begin,end] of [[" handle('adminVerificationRefresh',async()=>{"," let candidateDashboardRevision"],[" handle('adminVacancyRefresh',async()=>{"," async function openApplicationHistory"]]){
+ const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
+}
+await adminHandlers.adminVerificationRefresh();
+const verifyCard=adminVerifyOutput.children[0],verifyApprove=verifyCard.children.find(x=>x.textContent==='Approve'),verifyDownload=verifyCard.children.find(x=>x.textContent==='Download private verification PDF');
+assert.equal(verifyApprove.disabled,true);
+const verifyBefore=adminRequests.length;await verifyApprove.onclick();assert.equal(adminRequests.length,verifyBefore);
+adminPdf=badCv;await verifyDownload.onclick();assert.equal(verifyApprove.disabled,true);assert.equal(adminDownloads,0);
+adminPdf=goodCv;await verifyDownload.onclick();assert.equal(verifyApprove.disabled,false);assert.equal(adminDownloads,1);
+await verifyApprove.onclick();assert.equal(adminRequests.at(-1).body.p_request_id,adminRequest);assert.equal(adminRequests.at(-1).body.p_decision,'approved');
+verifyQueue=[adminVerifyRow,adminVerifyRow];await assert.rejects(adminHandlers.adminVerificationRefresh(),/Invalid review response/);
+verifyQueue=[{...adminVerifyRow,document_path:'wrong-owner.pdf'}];await adminHandlers.adminVerificationRefresh();
+assert.equal(adminVerifyOutput.children[0].children.find(x=>x.textContent==='Approve').disabled,true);
+assert.ok(!adminVerifyOutput.children[0].children.some(x=>x.textContent==='Download private verification PDF'));
+await adminHandlers.adminVacancyRefresh();
+const vacancyCard=adminVacancyOutput.children[0],vacancyApprove=vacancyCard.children.find(x=>x.textContent==='Approve and publish'),vacancyReject=vacancyCard.children.find(x=>x.textContent==='Reject');
+const noReason=adminRequests.length;await vacancyReject.onclick();assert.equal(adminRequests.length,noReason);
+await vacancyApprove.onclick();assert.equal(adminRequests.at(-1).body.p_job_id,adminJob);assert.equal(adminRequests.at(-1).body.p_expected_updated_at,adminVacancyRow.updated_at);
+vacancyQueue=[{...adminVacancyRow,companies:{...adminVacancyRow.companies,verification_status:'pending'}}];await adminHandlers.adminVacancyRefresh();
+assert.equal(adminVacancyOutput.children[0].children.find(x=>x.textContent==='Approve and publish').disabled,true);
+vacancyQueue=[adminVacancyRow,adminVacancyRow];await assert.rejects(adminHandlers.adminVacancyRefresh(),/Invalid vacancy review response/);
+adminRole=false;await assert.rejects(adminHandlers.adminVerificationRefresh(),/Administrator required/);await assert.rejects(adminHandlers.adminVacancyRefresh(),/Administrator required/);
+console.log('PASS administrator queue validation, PDF retrieval approval gate, rejection reason and verified company protection');
