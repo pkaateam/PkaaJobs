@@ -1797,6 +1797,36 @@ console.log('PASS administrator vacancy keyset pagination, title filter, cursor 
 adminRole=false;await assert.rejects(adminHandlers.adminVerificationRefresh(),/Administrator required/);await assert.rejects(adminHandlers.adminVacancyRefresh(),/Administrator required/);
 console.log('PASS administrator queue validation, PDF retrieval approval gate, rejection reason and verified company protection');
 
+const auditStart=source.indexOf(' let adminAuditRevision=0;'),auditEnd=source.indexOf(' async function openApplicationHistory(',auditStart);
+assert.ok(auditStart>=0&&auditEnd>auditStart);
+const auditNodes=Object.fromEntries(['adminAuditAction','adminAuditJob','adminAuditFrom','adminAuditTo','adminAuditRecords'].map(id=>[id,{...stageNode('div'),value:''}]));
+const auditHandlers={},auditRequests=[],auditDownloads=[];
+let auditAllowed=true,auditRows=[],releaseAudit;
+const auditRow={id:sharedId(2000),job_id:adminJob,reviewer_id:adminId,action:'approved',created_at:'2026-12-02T04:00:00Z',notes:'=1+1'};
+const auditCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&auditAllowed,el:id=>auditNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},handle:(id,fn)=>auditHandlers[id]=fn,status:()=>{},downloadFile:(blob,name)=>auditDownloads.push({blob,name}),api:async path=>{auditRequests.push(path);return auditRows;}};
+runInNewContext(source.slice(auditStart,auditEnd),auditCtx);
+auditNodes.adminAuditAction.value='approved';auditNodes.adminAuditJob.value=adminJob;auditNodes.adminAuditFrom.value='2026-12-02';auditNodes.adminAuditTo.value='2026-12-02';
+auditRows=Array.from({length:26},(_,i)=>({...auditRow,id:sharedId(2100+i)}));
+await auditHandlers.adminAuditRefresh();
+assert.equal(auditNodes.adminAuditRecords.children.length,26);
+const auditPath=decodeURIComponent(auditRequests.at(-1));
+assert.ok(auditPath.includes('action=eq.approved')&&auditPath.includes('job_id=eq.'+adminJob)&&auditPath.includes('created_at=gte.2026-12-01T17:00:00.000Z')&&auditPath.includes('created_at=lt.2026-12-02T17:00:00.000Z'));
+let auditNav=auditNodes.adminAuditRecords.children.at(-1),auditExport=auditNav.children.find(n=>n.textContent==='Export this page (CSV)');
+auditExport.onclick();assert.equal(auditDownloads.length,1);assert.ok((await auditDownloads[0].blob.text()).includes("'=1+1"));
+const auditNext=auditNav.children.find(n=>n.textContent==='Next page');auditRows=[{...auditRow,id:sharedId(2200)}];await auditNext.onclick();
+assert.ok(decodeURIComponent(auditRequests.at(-1)).includes('id.lt.'+sharedId(2124)));
+assert.equal(auditNodes.adminAuditRecords.children.length,2);
+auditExport.onclick();assert.equal(auditDownloads.length,1,'Stale export must not operate');
+auditNodes.adminAuditFrom.value='2026-02-30';const auditCount=auditRequests.length;
+await assert.rejects(auditHandlers.adminAuditRefresh(),/Invalid audit filters/);assert.equal(auditRequests.length,auditCount);
+auditNodes.adminAuditFrom.value='';auditNodes.adminAuditTo.value='';
+auditRows=[{...auditRow,reviewer_id:'invalid'}];await assert.rejects(auditHandlers.adminAuditRefresh(),/Invalid audit response/);
+const normalAuditApi=auditCtx.api;auditCtx.api=()=>new Promise(resolve=>{releaseAudit=resolve;});const staleAudit=auditHandlers.adminAuditRefresh();
+auditCtx.api=normalAuditApi;auditRows=[auditRow];await auditHandlers.adminAuditRefresh();const latestAuditCard=auditNodes.adminAuditRecords.children[0];
+releaseAudit([{...auditRow,notes:'Stale response'}]);await staleAudit;assert.equal(auditNodes.adminAuditRecords.children[0],latestAuditCard);
+auditAllowed=false;await assert.rejects(auditHandlers.adminAuditRefresh(),/Administrator required/);
+console.log('PASS administrator audit filters, pagination, CSV formula protection, stale response and role gate');
+
 const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
 const revOwner=sharedId(950),revCompany=sharedId(951),revAdmin=sharedId(952),revEvent=sharedId(953);
