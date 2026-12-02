@@ -85,6 +85,10 @@ window.addEventListener('load',()=>{
      }
      currentUser={id:'browser-fixture',name:'Offline Administrator',email:'admin@example.invalid',verifiedRoles:['admin'],rolesVerified:true};
      updateAuthUI();
+     // Model the authenticated shell opened by the real sign-in flow before checking navigation.
+     byId('cloudAccount').hidden=false;
+     byId('cloudSettings').open=true;
+     if(!byId('pkaiTools').open)byId('pkaiTools').showModal();
      const adminSections=['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'];
      const adminControls=['adminOverviewRefresh','adminRoleRefresh','adminRoleTargetLoad','adminVerificationRefresh','adminCompanyHistoryRefresh','adminRevocationRefresh','adminVacancyRefresh','adminVacancyHealthRefresh','adminAuditRefresh','adminIntegratedRefresh','adminIntegrityRefresh','adminEvidenceRefresh','adminActivityRefresh','adminIncidentCreate','adminIncidentRefresh','adminIncidentSummaryRefresh'];
      const privateAdminOutputs=['adminOverviewMetrics','adminRoleRecords','adminRoleTargetRecords','adminRoleEvents','adminVerificationRecords','adminCompanyHistoryRecords','adminRevocationCompanies','adminRevocationEvents','adminVacancyRecords','adminVacancyHealthMetrics','adminAuditRecords','adminIntegratedRecords','adminIntegrityMetrics','adminEvidenceRecords','adminActivityMetrics','adminIncidentRecords','adminIncidentSummaryMetrics','adminIncidentStatus'];
@@ -93,7 +97,7 @@ window.addEventListener('load',()=>{
        setLocale(lang);
        for(const id of adminControls){const node=byId(id);check(node&&node.dataset[key]&&node.textContent===node.dataset[key],id+' administrator localization '+lang);}
        for(const id of adminSections)check(!byId(id).hidden,id+' visible to verified admin '+lang);
-       for(const link of byId('adminControlCenter').querySelectorAll('nav a[href^="#"]')){const target=byId(link.getAttribute('href').slice(1));check(target&&!target.closest('[hidden]'),'Admin navigation target visible '+link.getAttribute('href'));}
+       for(const link of byId('adminControlCenter').querySelectorAll('nav a[href^="#"]')){const target=byId(link.getAttribute('href').slice(1));check(target&&!target.closest('[hidden]')&&target.getClientRects().length>0,'Admin navigation target visible '+link.getAttribute('href'));}
      }
      for(const id of privateAdminOutputs)byId(id).textContent='Synthetic confidential administrator data';
      for(const id of privateAdminInputs)byId(id).value='Synthetic private value';
@@ -105,6 +109,9 @@ window.addEventListener('load',()=>{
      for(const id of privateAdminOutputs)byId(id).textContent='Synthetic prior account data';
      for(const id of privateAdminInputs)byId(id).value='Synthetic prior account value';
      currentUser=null;clearAccountApplications();
+     byId('cloudAccount').hidden=true;
+     byId('cloudSettings').open=false;
+     byId('pkaiTools').close();
      for(const id of adminSections)check(byId(id).hidden,id+' hidden on account reset');
      for(const id of privateAdminOutputs)check(byId(id).textContent==='',id+' cleared on account reset');
      for(const id of privateAdminInputs)check(byId(id).value==='',id+' cleared on account reset');
