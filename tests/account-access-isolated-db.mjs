@@ -43,6 +43,64 @@ insert into auth.sessions(id,user_id,created_at) values
 insert into public.user_roles values('10000000-0000-4000-8000-000000000001','admin'),('10000000-0000-4000-8000-000000000002','candidate'),('10000000-0000-4000-8000-000000000003','moderator');
 `;
 const tableFixtures=relations.map(r=>(['public.user_roles','public.audit_evidence_register'].includes(r)?'':'create table '+r+'(id uuid);\n')+'alter table '+r+' enable row level security;\n').join('');
+
+const allRelationTests=String.raw`
+-- Verify all 26 restrictive policies exist with both USING and WITH CHECK,
+-- including the two tables with specialized fixture schemas.
+do $coverage$
+begin
+ if (select count(*) from pg_policy p join pg_class c on c.oid=p.polrelid join pg_namespace n on n.oid=c.relnamespace
+ where p.polname='account_active_gate' and n.nspname in ('public','storage') and not p.polpermissive
+ and p.polcmd='*' and p.polqual is not null and p.polwithcheck is not null
+ and p.polroles=array[(select oid from pg_roles where rolname='authenticated')])<>26
+ then raise exception 'Incomplete restrictive policy coverage';end if;
+end $coverage$;
+`;
+const genericRelations=relations.filter(r=>!['public.user_roles','public.audit_evidence_register'].includes(r));
+const allRelationSetup=genericRelations.map(r=>
+ "grant select,insert,update,delete on "+r+" to authenticated;\n"+
+ "create policy fixture_all_commands on "+r+" for all to authenticated using (true) with check (true);\n").join('');
+const allRelationAssertions=String.raw`
+set local role authenticated;
+do $all$
+declare
+ target uuid:='10000000-0000-4000-8000-000000000002';
+ old_session uuid:='20000000-0000-4000-8000-000000000002';
+ fresh_session uuid:='20000000-0000-4000-8000-000000000004';
+ row_id uuid:='40000000-0000-4000-8000-000000000001';
+ other_id uuid:='40000000-0000-4000-8000-000000000002';
+ rel text; affected bigint;
+begin
+ perform set_config('fixture.actor',target::text,true);
+ foreach rel in array array[`+genericRelations.map(r=>"'"+r+"'").join(',')+String.raw`]
+ loop
+  perform set_config('fixture.session',fresh_session::text,true);
+  execute format('insert into %s(id) values($1)',rel) using row_id;
+  execute format('update %s set id=$1 where id=$2',rel) using other_id,row_id;
+  get diagnostics affected=row_count;
+  if affected<>1 then raise exception 'Fresh session update denied: %',rel;end if;
+  perform set_config('fixture.session',old_session::text,true);
+  execute format('select count(*) from %s where id=$1',rel) into affected using other_id;
+  if affected<>0 then raise exception 'Old session read bypass: %',rel;end if;
+  execute format('update %s set id=$1 where id=$2',rel) using row_id,other_id;
+  get diagnostics affected=row_count;
+  if affected<>0 then raise exception 'Old session update bypass: %',rel;end if;
+  execute format('delete from %s where id=$1',rel) using other_id;
+  get diagnostics affected=row_count;
+  if affected<>0 then raise exception 'Old session delete bypass: %',rel;end if;
+  begin
+   execute format('insert into %s(id) values($1)',rel) using row_id;
+   raise exception 'Old session insert bypass: %',rel;
+  exception when insufficient_privilege then null;end;
+  perform set_config('fixture.session',fresh_session::text,true);
+  execute format('delete from %s where id=$1',rel) using other_id;
+  get diagnostics affected=row_count;
+  if affected<>1 then raise exception 'Fresh session delete denied: %',rel;end if;
+ end loop;
+end $all$;
+reset role;
+select 'PASS 26 restrictive policy definitions and 24 synthetic relation CRUD permission checks' as result;
+`;
 const tests=String.raw`
 do $test$
 declare
@@ -134,6 +192,5 @@ begin
 end $rls$;
 reset role;
 select 'PASS isolated synthetic SQL transaction and evidence tests (not live Supabase acceptance)' as result;
-rollback;
 `;
-process.stdout.write(fixture+tableFixtures+core+evidence+tests);
+process.stdout.write(fixture+tableFixtures+core+evidence+tests+allRelationTests+allRelationSetup+allRelationAssertions+'\nrollback;\n');
