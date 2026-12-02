@@ -108,6 +108,31 @@ begin
  perform set_config('fixture.session',fresh_session::text,true);
  if not private.account_access_allowed() then raise exception 'Fresh login denied';end if;
 end $test$;
+
+-- Exercise the restrictive policies as a real non-owner database role.
+-- The permissive fixture policies alone would expose these synthetic rows.
+insert into public.profiles(id) values('10000000-0000-4000-8000-000000000002');
+insert into storage.objects(id) values('10000000-0000-4000-8000-000000000002');
+grant select on public.profiles,storage.objects to authenticated;
+create policy fixture_profile_read on public.profiles for select to authenticated using (true);
+create policy fixture_storage_read on storage.objects for select to authenticated using (true);
+set local role authenticated;
+do $rls$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000004',true);
+ if (select count(*) from public.profiles)<>1 or (select count(*) from storage.objects)<>1 then
+  raise exception 'Fresh session denied by restrictive policies';end if;
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000002',true);
+ if (select count(*) from public.profiles)<>0 or (select count(*) from storage.objects)<>0 then
+  raise exception 'Old session bypassed restrictive policies';end if;
+ if has_table_privilege(current_user,'private.account_access_state','SELECT')
+ or has_table_privilege(current_user,'private.account_access_operations','SELECT')
+ or has_column_privilege(current_user,'private.account_access_events','reason','SELECT')
+ or has_function_privilege(current_user,'private.advance_account_access_operation(uuid,text,text)','EXECUTE')
+ then raise exception 'Private operation permissions exposed';end if;
+end $rls$;
+reset role;
 select 'PASS isolated synthetic SQL transaction and evidence tests (not live Supabase acceptance)' as result;
 rollback;
 `;
