@@ -159,7 +159,7 @@ const {createVerifiedTransaction}=await import('../server/proposals/verified-adm
 const sessionId='44444444-4444-4444-8444-444444444444';
 let transactionClaims={sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600};
 let txCalls=[],txActive=true,txAdmin=true,txActor=actor;
-const txClient={query:async(sql,params)=>{txCalls.push({sql,params});return {rows:[{actor:txActor,active:txActive,administrator:txAdmin}]};}};
+const txClient={query:async(sql,params)=>{txCalls.push({sql,params});return {command:sql.toUpperCase(),rows:[{actor:txActor,active:txActive,administrator:txAdmin}]};}};
 const transaction=createVerifiedTransaction({verifyCredential:async credential=>{assert.equal(credential,'fixture');return transactionClaims;},now:()=>clock});
 assert.equal(await transaction(txClient,'fixture',actor,async c=>{assert.equal(c,txClient);return 123;}),123);
 assert.equal(txCalls[0].sql,'begin');assert.equal(txCalls.at(-1).sql,'commit');
@@ -181,3 +181,35 @@ txCalls=[];
 await assert.rejects(transaction(txClient,'fixture',actor,async()=>{throw Error('fixture failure');}),/unconfirmed/);
 assert.equal(txCalls.at(-1).sql,'rollback');
 console.log('PASS verified administrator transaction contract, minimal claims, authorization and rollback (mock only)');
+
+const {isTransactionConnectionPoisoned}=await import('../server/proposals/verified-admin-transaction.mjs');
+function uncertainClient(failAt){
+ const calls=[],releases=[];
+ const client={query:async(sql,params)=>{
+  calls.push(sql);
+  if(sql===failAt)throw Error('fixture transport failure');
+  if(sql.includes('try_advisory'))return {rows:[{acquired:true}]};
+  if(sql.includes('advisory_unlock'))return {rows:[{released:true}]};
+  return {command:sql.toUpperCase(),rows:[{actor,active:true,administrator:true}]};
+ },release:async destroy=>releases.push(destroy)};
+ return {client,calls,releases};
+}
+for(const failure of ['begin','commit','rollback']){
+ const u=uncertainClient(failure);
+ await withAccountTargetLock(async()=>u.client,target,async c=>{
+  await assert.rejects(transaction(c,'fixture',actor,async()=>{if(failure==='rollback')throw Error('fixture operation failure');return 1;}),/unconfirmed/);
+  assert.equal(isTransactionConnectionPoisoned(c),true);
+  const prior=u.calls.length;
+  await assert.rejects(transaction(c,'fixture',actor,async()=>assert.fail('Poisoned connection reused')),/unusable/);
+  assert.equal(u.calls.length,prior);
+ });
+ assert.deepEqual(u.releases,[true]);
+ assert.ok(!u.calls.some(sql=>sql.includes('advisory_unlock')));
+}
+const clean=uncertainClient('');
+await withAccountTargetLock(async()=>clean.client,target,async c=>{
+ await assert.rejects(transaction(c,'fixture',actor,async()=>{throw Error('ordinary failure');}),/unconfirmed/);
+ assert.equal(isTransactionConnectionPoisoned(c),false);
+});
+assert.deepEqual(clean.releases,[false]);
+console.log('PASS uncertain transaction quarantine and physical connection disposal, including caught errors (mock only)');
