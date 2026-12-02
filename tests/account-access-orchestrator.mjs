@@ -288,3 +288,37 @@ assert.equal((await integrated.service('fixture',request)).status,'unconfirmed')
 assert.equal(integrated.state().phase,'auth_banned');assert.equal(integrated.state().closed,true);
 assert.throws(()=>createAccountAccessService({}),/dependencies incomplete/);
 console.log('PASS composed account access service, provider guard, suspension/restoration and fail-closed dependency contract (mock only)');
+
+const {createAccountAccessHandler}=await import('../server/proposals/account-access-http-handler.mjs');
+const apiOrigin='https://fixture.example.invalid',apiToken='fixture.claims.signature';
+let apiCalls=0,authorizeCalls=0,rateAllowed=true,apiActor=actor,apiReply='complete',apiError=false;
+const apiConfig={origin:apiOrigin,authorize:async token=>{assert.equal(token,apiToken);authorizeCalls++;return apiActor;},consumeRateLimit:async id=>{assert.equal(id,actor);return rateAllowed;},execute:async(token,input)=>{assert.equal(token,apiToken);apiCalls++;assert.deepEqual(input,request);if(apiError)throw Error('confidential provider error');return {requestId:input.requestId,status:apiReply,private:'not exposed'};}};
+const makeApiRequest=(body=JSON.stringify(request),headers={},method='POST')=>new Request(apiOrigin+'/admin/account-access',{method,headers:{origin:apiOrigin,'content-type':'application/json',authorization:'Bearer '+apiToken,...headers},...(method==='POST'?{body}:{})});
+const disabledApi=createAccountAccessHandler(apiConfig);
+assert.equal((await disabledApi(makeApiRequest())).status,503);
+assert.equal(authorizeCalls,0);assert.equal(apiCalls,0);
+const enabledApi=createAccountAccessHandler({...apiConfig,enabled:true});
+let apiResponse=await enabledApi(makeApiRequest());
+assert.equal(apiResponse.status,200);
+assert.equal(apiResponse.headers.get('cache-control'),'no-store');
+assert.deepEqual(await apiResponse.json(),{requestId:request.requestId,status:'complete'});
+for(const [req,expected] of [
+ [makeApiRequest('',{},'GET'),405],
+ [makeApiRequest(undefined,{origin:'https://attacker.invalid'}),403],
+ [makeApiRequest(undefined,{'content-type':'text/plain'}),415],
+ [makeApiRequest(undefined,{authorization:'Bearer invalid'}),401],
+ [makeApiRequest('{'),400],
+ [makeApiRequest(JSON.stringify({...request,actorId:actor})),400],
+ [makeApiRequest(JSON.stringify({...request,targetId:actor})),400],
+ [makeApiRequest(JSON.stringify({...request,expectedRevision:-1})),400],
+ [makeApiRequest('x'.repeat(17000)),413]
+]){
+ assert.equal((await enabledApi(req)).status,expected);
+}
+assert.equal(apiCalls,1);
+rateAllowed=false;assert.equal((await enabledApi(makeApiRequest())).status,429);
+rateAllowed=true;apiActor=null;assert.equal((await enabledApi(makeApiRequest())).status,403);
+apiActor=actor;apiReply='unconfirmed';
+apiResponse=await enabledApi(makeApiRequest());assert.equal(apiResponse.status,409);assert.equal((await apiResponse.json()).status,'unconfirmed');
+apiError=true;apiResponse=await enabledApi(makeApiRequest());assert.equal(apiResponse.status,409);assert.deepEqual(await apiResponse.json(),{requestId:request.requestId,status:'unconfirmed'});
+console.log('PASS disabled-by-default HTTP boundary, origin, credential, rate limit, strict input and confidential result handling (mock only)');
