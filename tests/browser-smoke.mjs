@@ -41,6 +41,25 @@ window.addEventListener('load',()=>{
    byId('jobDetail').close();
    openApply(fixture.id);
    check(!byId('applyModal').classList.contains('open'),'Guest cannot open application form');
+   const originalUser=currentUser;
+   try{
+     for(const [name,roles,verified,employer,admin,candidate] of [
+       ['candidate',['candidate'],true,false,false,true],
+       ['employer',['employer'],true,true,false,false],
+       ['administrator',['admin'],true,false,true,false],
+       ['unverified',['candidate','employer','admin'],false,false,false,false],
+       ['dual role',['candidate','employer'],true,true,false,true]
+     ]){
+       currentUser={id:'browser-fixture',name:'Offline Test',email:'test@example.invalid',verifiedRoles:roles,rolesVerified:verified};
+       updateAuthUI();
+       for(const id of ['employerDashboard','companyWorkspace','employerVacancies'])check(byId(id).hidden===!employer,name+' employer visibility '+id);
+       for(const id of ['adminVerificationWorkspace','adminVacancyWorkspace'])check(byId(id).hidden===!admin,name+' administrator visibility '+id);
+       check(canApplyAsCandidate()===candidate,name+' candidate capability');
+       check(canPostAsEmployer()===employer,name+' employer capability');
+       check(!canManageRecruitment(),name+' delegated recruiter capability remains disabled');
+     }
+   }finally{currentUser=originalUser;updateAuthUI();}
+   check(byId('employerDashboard').hidden&&byId('adminVerificationWorkspace').hidden,'Guest controls restored after role fixture');
    byId('openProductRoadmap').click();
    check(byId('productRoadmap').open,'Roadmap dialog opens');
    check(byId('roadmapStages').children.length===10,'Roadmap stages present');
