@@ -1990,6 +1990,7 @@ function updateAuthUI() {
   if($('companyWorkspace'))$('companyWorkspace').hidden=!canPostAsEmployer();
   if($('employerVacancies'))$('employerVacancies').hidden=!canPostAsEmployer();
   if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=!hasVerifiedRole('admin');
+  if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=!hasVerifiedRole('admin');
   const guestBtns = $('guestNavBtns');
   const userMenu = $('userMenuWrap');
   const topbarText = $('topbarStatusText');
@@ -2434,7 +2435,7 @@ function leaveAccount() {
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
 let resetCompanyWorkspace=null,resetSharedVacancies=null;
-function clearAccountApplications(){applyFormRevision++;resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminVerificationRecords')?.replaceChildren();$('employerVacanciesRecords')?.replaceChildren();if($('employerVacancies'))$('employerVacancies').hidden=true;if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=true;if($('companyWorkspace'))$('companyWorkspace').hidden=true;$('employerDashboardMetrics')?.replaceChildren();if($('employerDashboard'))$('employerDashboard').hidden=true;$('sharedVacancyCards')?.replaceChildren();resetSharedVacancies?.();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+function clearAccountApplications(){applyFormRevision++;resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminVerificationRecords')?.replaceChildren();$('adminVacancyRecords')?.replaceChildren();if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=true;$('employerVacanciesRecords')?.replaceChildren();if($('employerVacancies'))$('employerVacancies').hidden=true;if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=true;if($('companyWorkspace'))$('companyWorkspace').hidden=true;$('employerDashboardMetrics')?.replaceChildren();if($('employerDashboard'))$('employerDashboard').hidden=true;$('sharedVacancyCards')?.replaceChildren();resetSharedVacancies?.();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -4032,7 +4033,7 @@ renderJobs();
 <button type="button" class="btn btn-outline" id="companyVerificationSubmit" data-profile-en="Submit for verification" data-profile-km="ស្នើសុំការផ្ទៀងផ្ទាត់" data-profile-zh="提交认证">Submit for verification</button>
 <button type="button" class="btn btn-outline" id="companyVerificationRefresh" data-profile-en="Review verification history" data-profile-km="មើលប្រវត្តិការផ្ទៀងផ្ទាត់" data-profile-zh="查看认证记录">Review verification history</button>
 <div id="companyVerificationResults" aria-live="polite"></div></section></details>
-<section id="adminVerificationWorkspace" hidden aria-label="Employer verification review"><h4 data-profile-en="Employer verification review" data-profile-km="ពិនិត្យការផ្ទៀងផ្ទាត់និយោជក" data-profile-zh="雇主认证审核">Employer verification review</h4><button type="button" class="btn btn-outline" id="adminVerificationRefresh" data-profile-en="Load pending verification requests" data-profile-km="បង្ហាញសំណើផ្ទៀងផ្ទាត់ដែលកំពុងរង់ចាំ" data-profile-zh="加载待审核认证申请">Load pending verification requests</button><div id="adminVerificationRecords" aria-live="polite"></div></section><div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
+<section id="adminVerificationWorkspace" hidden aria-label="Employer verification review"><h4 data-profile-en="Employer verification review" data-profile-km="ពិនិត្យការផ្ទៀងផ្ទាត់និយោជក" data-profile-zh="雇主认证审核">Employer verification review</h4><button type="button" class="btn btn-outline" id="adminVerificationRefresh" data-profile-en="Load pending verification requests" data-profile-km="បង្ហាញសំណើផ្ទៀងផ្ទាត់ដែលកំពុងរង់ចាំ" data-profile-zh="加载待审核认证申请">Load pending verification requests</button><div id="adminVerificationRecords" aria-live="polite"></div></section><section id="adminVacancyWorkspace" hidden aria-label="Vacancy review"><h4 data-profile-en="Vacancy review" data-profile-km="ពិនិត្យការងារ" data-profile-zh="职位审核">Vacancy review</h4><button type="button" class="btn btn-outline" id="adminVacancyRefresh" data-profile-en="Load pending vacancies" data-profile-km="បង្ហាញការងាររង់ចាំ" data-profile-zh="加载待审核职位">Load pending vacancies</button><div id="adminVacancyRecords" aria-live="polite"></div></section><div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
 <p id="cloudStatus" role="status"></p>
 <div id="smartOptions" aria-label="Choose a tool">
 <button type="button" data-tool="smartFeed">Job Aggregation &amp; Duplicate Detection</button>
@@ -4883,6 +4884,45 @@ commit;
      out.append(card);
    }
    if(!rows.length)out.textContent=tr('No vacancies yet.','មិនទាន់មានការងារ។','暂无职位。');
+ });
+ handle('adminVacancyRefresh',async()=>{
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&hasVerifiedRole('admin');
+   if(!same())throw Error('Administrator required.');
+   const out=el('adminVacancyRecords');out.replaceChildren();
+   const rows=await api('/rest/v1/jobs?select=id,title,description,status,updated_at,expires_at,location,employment_type,salary_min,salary_max,currency,company_id,created_by,companies(id,name,owner_id,verification_status)&status=eq.pending&order=created_at.asc&limit=100');
+   if(!same())return;
+   if(!Array.isArray(rows)||rows.some(row=>!row||row.status!=='pending'||typeof row.id!=='string'||typeof row.updated_at!=='string'))throw Error('Invalid vacancy review response.');
+   for(const row of rows){
+     const card=document.createElement('article'),title=document.createElement('strong'),meta=document.createElement('p'),description=document.createElement('p');
+     title.textContent=row.title;meta.textContent=[row.companies?.name||'Company unavailable',row.location,row.employment_type,row.companies?.verification_status].filter(Boolean).join(' · ');
+     description.textContent=row.description;description.style.whiteSpace='pre-wrap';card.append(title,meta,description);
+     const closing=document.createElement('p');closing.textContent=row.expires_at?tr('Closing date: ','ថ្ងៃបិទ៖ ','截止日期：')+new Date(row.expires_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'}):tr('No closing date','មិនមានថ្ងៃបិទ','无截止日期');card.append(closing);
+     const notes=document.createElement('textarea');notes.maxLength=2000;notes.placeholder=tr('Review notes (required for rejection)','កំណត់សម្គាល់ការពិនិត្យ (តម្រូវឱ្យមានពេលបដិសេធ)','审核备注（拒绝时必填）');
+     const approve=document.createElement('button'),reject=document.createElement('button'),notice=document.createElement('p');
+     const eligible=()=>row.companies?.id===row.company_id&&row.companies?.owner_id===row.created_by&&row.companies?.verification_status==='verified'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now());
+     for(const [button,decision] of [[approve,'approved'],[reject,'rejected']]){
+       button.type='button';button.className='btn btn-outline';button.textContent=decision==='approved'?tr('Approve and publish','អនុម័ត និងផ្សព្វផ្សាយ','批准并发布'):tr('Reject','បដិសេធ','拒绝');
+       button.onclick=async()=>{
+         if(!same()||!card.isConnected||button.disabled)return;
+         if(decision==='approved'&&!eligible()){notice.textContent='Verified company and unexpired vacancy required.';return;}
+         if(decision==='rejected'&&!notes.value.trim()){notice.textContent=tr('Enter a rejection reason.','បញ្ចូលមូលហេតុបដិសេធ។','请输入拒绝原因。');return;}
+         if(!confirm(decision==='approved'?tr('Approve and publish this vacancy?','អនុម័ត និងផ្សព្វផ្សាយការងារនេះ?','批准并发布此职位？'):tr('Reject this vacancy?','បដិសេធការងារនេះ?','拒绝此职位？')))return;
+         approve.disabled=reject.disabled=true;
+         try{
+           const result=await api('/rest/v1/rpc/review_pending_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at,p_decision:decision,p_notes:notes.value.trim()||null});
+           if(!same()||!card.isConnected)return;
+           if(result!==row.id)throw Error('Review not confirmed.');
+           card.replaceChildren();card.textContent=tr('Vacancy review saved.','បានរក្សាទុកការពិនិត្យការងារ។','职位审核已保存。');
+         }catch(error){if(same()&&card.isConnected)notice.textContent=tr('Review not confirmed. Refresh the queue before retrying.','មិនទាន់បញ្ជាក់ការពិនិត្យ។ សូមធ្វើបច្ចុប្បន្នភាពបញ្ជីមុនសាកល្បងម្ដងទៀត។','审核尚未确认。重试前请刷新列表。');}
+         finally{approve.disabled=!eligible();reject.disabled=false;}
+       };
+     }
+     approve.disabled=!eligible();
+     if(!eligible())notice.textContent=tr('Approval unavailable: company must be verified and vacancy must be unexpired.','មិនអាចអនុម័តបាន៖ ក្រុមហ៊ុនត្រូវបានផ្ទៀងផ្ទាត់ ហើយការងារមិនទាន់ផុតកំណត់។','无法批准：公司须已认证且职位未过期。');
+     card.append(notes,approve,reject,notice);out.append(card);
+   }
+   if(!rows.length)out.textContent=tr('No pending vacancies.','មិនមានការងាររង់ចាំ។','暂无待审核职位。');
  });
  handle('cloudHistory',async()=>{
    requireUser();const owner=account.user.id,generation=sessionGeneration;
