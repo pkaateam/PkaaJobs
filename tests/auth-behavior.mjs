@@ -1273,4 +1273,14 @@ sharedLoadCtx.api=async()=>[sharedFixture(2),sharedFixture(2)];await assert.reje
 sharedLoadCtx.api=async()=>[{...sharedFixture(2),status:'pending'}];await sharedLoadCtx.refreshHomeShared();assert.equal(sharedLoadCtx.sharedJobs.length,0);assert.match(sharedElements.homeSharedStatus.textContent,/Published vacancies unavailable/);
 let completeShared;sharedLoadCtx.api=()=>new Promise(resolve=>{completeShared=resolve;});
 const oldShared=sharedLoadCtx.refreshShared();sharedLoadCtx.resetSharedVacancies();completeShared([sharedFixture(3)]);await oldShared;assert.equal(sharedLoadCtx.sharedJobs.length,0);
+for(const available of [10000,10001]){
+ let requests=0;
+ sharedLoadCtx.api=async()=>{const first=requests++*250+1;return Array.from({length:Math.max(0,Math.min(250,available-first+1))},(_,i)=>sharedFixture(first+i));};
+ await sharedLoadCtx.refreshShared();
+ assert.equal(sharedLoadCtx.sharedJobs.length,10000);
+ assert.equal(requests,41);
+ assert.equal(sharedLoadCtx.sharedJobs[9999].id,sharedId(10000));
+ assert.equal(sharedElements.homeSharedStatus.textContent,available===10000?'':'Showing up to 10,000 published vacancies. Search covers loaded vacancies only.');
+}
 console.log('PASS published vacancy keyset pagination, response validation, failure cleanup and stale request rejection');
+console.log('PASS exact catalog limit and disclosed truncation without discarding vacancies');
