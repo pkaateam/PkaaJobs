@@ -1621,3 +1621,19 @@ careerOpenNodes.smartDraft.value='';openCtx.catalog=[openJob,openJob];assert.equ
 openCtx.catalog=[openJob];let finishOpen;openCtx.verifyApplicationVacancy=()=>new Promise(resolve=>finishOpen=resolve);
 const pendingOpen=openCtx.openCareerMatch(feedJob,feedButton);openCtx.sessionGeneration++;finishOpen();assert.equal(await pendingOpen,false);assert.equal(clears,1);
 console.log('PASS recent vacancy opening, duplicate protection, unsaved draft preservation and stale account guard');
+
+const secondOpenJob={...openJob,cloudId:sharedId(3),title:'Second vacancy'};
+openCtx.catalog=[openJob,secondOpenJob];careerOpenNodes.smartJob.value='0';
+const openResolvers=[];
+openCtx.verifyApplicationVacancy=()=>new Promise(resolve=>openResolvers.push(resolve));
+const firstButton={isConnected:true,disabled:false},secondButton={isConnected:true,disabled:false};
+const firstOpen=openCtx.openCareerMatch(feedJob,firstButton);
+const secondOpen=openCtx.openCareerMatch({id:secondOpenJob.cloudId},secondButton);
+openResolvers[0]();assert.equal(await firstOpen,false);
+openResolvers[1]();assert.equal(await secondOpen,true);assert.equal(careerOpenNodes.smartJob.value,'1');
+const thirdOpenJob={...openJob,cloudId:sharedId(4),title:'Third vacancy'};
+let finishRefresh;
+openCtx.refreshShared=()=>new Promise(resolve=>finishRefresh=()=>{openCtx.catalog.push(thirdOpenJob);resolve();});
+const refreshOpen=openCtx.openCareerMatch({id:thirdOpenJob.cloudId},{isConnected:true,disabled:false});
+careerOpenNodes.smartJob.value='0';finishRefresh();assert.equal(await refreshOpen,false);assert.equal(careerOpenNodes.smartJob.value,'0');
+console.log('PASS latest career vacancy selection wins and refresh preserves user-selected vacancy');
