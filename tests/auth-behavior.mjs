@@ -811,6 +811,32 @@ await Promise.resolve();
 assert.match(employerHistoryPanel.children[1].children[0].children[0].textContent,/Submitted → Reviewing/);
 console.log('PASS open history refresh after confirmed withdrawal and employer stage update');
 
+const trackerStart=source.indexOf(" handle('cloudHistory',async()=>{");
+const trackerEnd=source.indexOf(" handle('cloudUpload',async()=>{",trackerStart);
+assert.ok(trackerStart>=0&&trackerEnd>trackerStart);
+const trackerOutput=stageNode('div');
+let trackerHandler,trackerResponse,trackerQuery,trackerRendered=[];
+const trackerCtx={handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:stageNode},hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return stageNode('article');}};
+runInNewContext(source.slice(trackerStart,trackerEnd),trackerCtx);
+const trackerRow={id:'app-1',applicant_id:'candidate',status:'submitted',applied_at:'2026-12-01T00:00:00Z'};
+for(const bad of [null,[null],[{...trackerRow,status:'invalid'}],[{...trackerRow,applied_at:'invalid'}],[trackerRow,trackerRow]]){
+ trackerResponse=bad;trackerRendered=[];await trackerHandler();
+ assert.match(trackerOutput.textContent,/Application history unavailable/);assert.equal(trackerRendered.length,0);
+}
+trackerResponse=Array.from({length:101},(_,i)=>({...trackerRow,id:'app-'+i}));
+await trackerHandler();
+assert.equal(trackerRendered.length,100);
+assert.match(trackerOutput.children.at(-1).textContent,/latest 100 applications/);
+assert.match(trackerQuery,/order=applied_at.desc,id.desc&limit=101/);
+trackerResponse=[];await trackerHandler();assert.match(trackerOutput.textContent,/No applications yet/);
+let rejectTracker;
+trackerCtx.api=()=>new Promise((resolve,reject)=>{rejectTracker=reject;});
+const pendingTracker=trackerHandler();trackerCtx.sessionGeneration++;trackerOutput.textContent='New account';
+rejectTracker(Error('old request'));await pendingTracker;
+assert.equal(trackerOutput.textContent,'New account');
+console.log('PASS application tracker validation, truncation notice and stale error suppression');
+
+
 console.log('PASS hiring stage role and exact response validation');
 
 const previewStart=source.indexOf('let candidateCvPreviewUrl=null');
