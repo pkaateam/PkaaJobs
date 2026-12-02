@@ -1188,18 +1188,18 @@ const conversionEnd=source.indexOf('function refreshApplicationDashboards()',con
 assert.ok(conversionStart>=0&&conversionEnd>conversionStart);
 const conversionOutput=stageNode('div');
 let conversionHandler,conversionAllowed=true,conversionRequests=0;
-const conversionExample={days:30,cohort:4,reviewing:3,shortlisted:2,interview:2,hired:1,rejected:1,withdrawn:1};
+const conversionExample={days:30,cohort:4,reviewing:3,shortlisted:2,interview:2,hired:1,rejected:1,withdrawn:1,mean_interview_hours:36,mean_hire_hours:96};
 let conversionResponse=conversionExample;
 const conversionCtx={account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canPostAsEmployer:()=>conversionAllowed,el:()=>conversionOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],handle:(id,fn)=>{assert.equal(id,'recruitmentConversionRefresh');conversionHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_employer_recruitment_conversion');assert.equal(method,'POST');conversionRequests++;return conversionResponse;}};
 runInNewContext(source.slice(conversionStart,conversionEnd),conversionCtx);
-await conversionHandler();assert.equal(conversionOutput.children.length,8);
+await conversionHandler();assert.equal(conversionOutput.children.length,9);assert.equal(conversionOutput.children[7].children[1].textContent,'interview: 1.5 days · sample: 2');assert.equal(conversionOutput.children[7].children[2].textContent,'hired: 4 days · sample: 1');
 assert.equal(conversionOutput.children[1].children[0].textContent,'3 · 75%');
 assert.equal(conversionOutput.children[4].children[0].textContent,'1 · 25%');
 conversionAllowed=false;await conversionHandler();assert.equal(conversionRequests,1);conversionAllowed=true;
-for(const bad of [null,{...conversionExample,cohort:0},{...conversionExample,hired:5},{...conversionExample,rejected:-1}]){
+for(const bad of [null,{...conversionExample,cohort:0},{...conversionExample,hired:5},{...conversionExample,rejected:-1},{...conversionExample,mean_hire_hours:null},{...conversionExample,mean_interview_hours:721},{...conversionExample,mean_interview_hours:-1},{...conversionExample,mean_hire_hours:'96'}]){
  conversionResponse=bad;conversionOutput.replaceChildren();await conversionHandler();assert.match(conversionOutput.textContent,/Conversion metrics unavailable/);assert.equal(conversionOutput.children.length,0);
 }
-conversionResponse={days:30,cohort:0,reviewing:0,shortlisted:0,interview:0,hired:0,rejected:0,withdrawn:0};await conversionHandler();assert.equal(conversionOutput.children[1].children[0].textContent,'0 · —');
+conversionResponse={days:30,cohort:0,reviewing:0,shortlisted:0,interview:0,hired:0,rejected:0,withdrawn:0,mean_interview_hours:null,mean_hire_hours:null};await conversionHandler();assert.equal(conversionOutput.children[1].children[0].textContent,'0 · —');assert.equal(conversionOutput.children[7].children[1].textContent,'interview: — · sample: 0');
 let firstConversion,secondConversion;conversionCtx.api=()=>new Promise(resolve=>{if(!firstConversion)firstConversion=resolve;else secondConversion=resolve;});
 const oldConversion=conversionHandler(),newConversion=conversionHandler();
 secondConversion(conversionExample);await newConversion;firstConversion({...conversionExample,cohort:10});await oldConversion;
