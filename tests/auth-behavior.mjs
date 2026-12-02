@@ -1572,7 +1572,7 @@ assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{l
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows).items.length,5);
 console.log('PASS optional career preferences, multilingual location, strict employment filters and missing work mode');
 
-const prefStoreStart=source.indexOf(' function preferenceStorageKey('),prefStoreEnd=source.indexOf(" el('smartRecommend').onclick=",prefStoreStart);
+const prefStoreStart=source.indexOf(' function preferenceStorageKey('),prefStoreEnd=source.indexOf(' let careerCloudLock=null;',prefStoreStart);
 assert.ok(prefStoreStart>=0&&prefStoreEnd>prefStoreStart);
 const prefMemory=new Map(),prefFields={smartRecommendStatus:{textContent:''},smartPreferLocation:{value:'Phnom Penh'},smartPreferType:{value:'Full-time'},smartPreferMode:{value:'Hybrid'},smartRecommendResults:{replaceChildren(){}},smartSavePreferences:{},smartRestorePreferences:{},smartDeletePreferences:{}};
 const prefStoreCtx={currentUser:{id:'owner'},account:{user:{id:'owner'}},canApplyAsCandidate:()=>true,el:id=>prefFields[id],tr:x=>x,recommendationPreferences:rankingCtx.recommendationPreferences,currentRecommendationPreferences:()=>({location:prefFields.smartPreferLocation.value,type:prefFields.smartPreferType.value,mode:prefFields.smartPreferMode.value}),localStorage:{setItem:(k,v)=>prefMemory.set(k,v),getItem:k=>prefMemory.get(k)??null,removeItem:k=>prefMemory.delete(k)}};
@@ -1588,3 +1588,21 @@ assert.equal(prefFields.smartPreferLocation.value,'phnom penh');
 assert.equal(prefStoreCtx.manageCareerPreferences('delete'),true);assert.equal(prefMemory.size,0);
 prefStoreCtx.canApplyAsCandidate=()=>false;assert.equal(prefStoreCtx.manageCareerPreferences('save'),false);
 console.log('PASS device-only career preference persistence, account isolation, invalid storage and role checks');
+
+const cloudCareerStart=source.indexOf(' let careerCloudLock=null;'),cloudCareerEnd=source.indexOf(" el('smartRecommend').onclick=",cloudCareerStart);
+assert.ok(cloudCareerStart>=0&&cloudCareerEnd>cloudCareerStart);
+const careerNodes={smartCareerStatus:{textContent:''},smartCareerResults:stageNode('div'),smartCareerAlerts:{checked:true},smartPreferLocation:{value:'Phnom Penh'},smartPreferType:{value:'Full-time'},smartPreferMode:{value:'Hybrid'},smartRecommendResults:stageNode('div'),smartRecommendStatus:{textContent:''},smartCloudPrefSave:{},smartCloudPrefRestore:{},smartCloudPrefDelete:{},smartCareerRefresh:{}};
+const careerRequests=[],careerOwner=sharedId(900),careerRecord={user_id:careerOwner,location:'phnom penh',employment_type:'Full-time',work_mode:'Hybrid',alerts_enabled:true};
+const careerCtx={account:{user:{id:careerOwner}},currentUser:{id:careerOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>careerNodes[id],tr:x=>x,document:{createElement:stageNode},recommendationPreferences:rankingCtx.recommendationPreferences,currentRecommendationPreferences:()=>({location:careerNodes.smartPreferLocation.value,type:careerNodes.smartPreferType.value,mode:careerNodes.smartPreferMode.value}),api:async(...args)=>{careerRequests.push(args);return [careerRecord];}};
+runInNewContext(source.slice(cloudCareerStart,cloudCareerEnd),careerCtx);
+assert.equal(await careerCtx.manageCloudCareer('save'),true);
+assert.equal(careerRequests[0][2].user_id,careerOwner);assert.equal(careerRequests[0][2].alerts_enabled,true);
+careerCtx.api=async path=>path.includes('/rpc/')?[{id:sharedId(1),title:'Engineer',published_at:'2026-12-02T00:00:00Z'}]:[careerRecord];
+careerNodes.smartPreferLocation.value='';assert.equal(await careerCtx.manageCloudCareer('restore'),true);assert.equal(careerNodes.smartPreferLocation.value,'phnom penh');assert.equal(careerNodes.smartCareerResults.children.length,1);
+careerCtx.api=async()=>[{...careerRecord,user_id:'other'}];assert.equal(await careerCtx.manageCloudCareer('restore'),false);
+let finishCareer;careerCtx.api=()=>new Promise(resolve=>finishCareer=resolve);
+const oldCareer=careerCtx.manageCloudCareer('restore');careerCtx.sessionGeneration++;careerCtx.account={user:{id:'other'}};careerCtx.currentUser={id:'other'};careerNodes.smartPreferLocation.value='';
+finishCareer([careerRecord]);assert.equal(await oldCareer,false);assert.equal(careerNodes.smartPreferLocation.value,'');
+assert.throws(()=>careerCtx.validateCareerFeed([{id:'bad',title:'Engineer',published_at:'2026-12-02T00:00:00Z'}]),/Invalid recent vacancy response/);
+careerCtx.api=async()=>[];assert.equal(await careerCtx.manageCloudCareer('delete'),true);
+console.log('PASS cloud career preference synchronization, feed validation and stale account response protection');
