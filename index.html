@@ -5073,6 +5073,25 @@ commit;
  handle('candidateDashboardRefresh',refreshCandidateDashboard);
  let employerDashboardRevision=0;
  const employerMetricLabels={companies:['Companies','ក្រុមហ៊ុន','公司'],verified_companies:['Verified companies','ក្រុមហ៊ុនបានផ្ទៀងផ្ទាត់','已认证公司'],active_vacancies:['Active vacancies','ការងារកំពុងបើក','开放职位'],pending_vacancies:['Pending vacancies','ការងាររង់ចាំ','待审核职位'],draft_vacancies:['Draft vacancies','សេចក្ដីព្រាងការងារ','职位草稿'],applications:['Applications received','ពាក្យសុំដែលបានទទួល','收到的申请'],submitted:['Submitted','បានដាក់ពាក្យ','已提交'],reviewing:['Reviewing','កំពុងពិនិត្យ','审核中'],shortlisted:['Shortlisted','ជាប់បញ្ជីសម្រាំង','已入围'],interview:['Interview','សម្ភាសន៍','面试'],hired:['Hired','បានជ្រើសរើស','已录用'],rejected:['Rejected','មិនបានជ្រើសរើស','未录用'],withdrawn:['Withdrawn','បានដកពាក្យ','已撤回']};
+ function renderEmployerRecruitmentSummary(result){
+   const section=document.createElement('article'),heading=document.createElement('strong'),note=document.createElement('p');
+   heading.textContent=tr('Recruitment status distribution','ការបែងចែកស្ថានភាពជ្រើសរើស','招聘状态分布');
+   section.append(heading);
+   const active=result.submitted+result.reviewing+result.shortlisted+result.interview;
+   const groups=[
+     [active,tr('In progress','កំពុងដំណើរការ','进行中')],
+     [result.hired,tr('Hired','បានជ្រើសរើស','已录用')],
+     [result.rejected,tr('Rejected','មិនបានជ្រើសរើស','未录用')],
+     [result.withdrawn,tr('Withdrawn','បានដកពាក្យ','已撤回')]
+   ];
+   for(const [count,label] of groups){
+     const line=document.createElement('p');
+     line.textContent=label+': '+count.toLocaleString(locale)+' · '+(result.applications?new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1}).format(count/result.applications):'—');
+     section.append(line);
+   }
+   note.textContent=tr('Current status shares of all received applications, excluding drafts. These are not historical stage conversion rates.','ភាគរយស្ថានភាពបច្ចុប្បន្ននៃពាក្យសុំដែលទទួលបានទាំងអស់ មិនរាប់សេចក្ដីព្រាង។ នេះមិនមែនជាអត្រាផ្លាស់ប្ដូរដំណាក់កាលតាមប្រវត្តិទេ។','全部已收到申请的当前状态占比，不含草稿；并非历史阶段转化率。');
+   section.append(note);return section;
+ }
  async function refreshEmployerDashboard(){
    const revision=++employerDashboardRevision;
    const owner=account?.user?.id,generation=sessionGeneration;
@@ -5082,7 +5101,7 @@ commit;
    try{
      const result=await api('/rest/v1/rpc/my_employer_dashboard','POST',{});
      if(!same())return;
-     if(!result||Object.keys(employerMetricLabels).some(key=>!Number.isSafeInteger(result[key])||result[key]<0))throw Error('Invalid statistics response.');
+     if(!result||Object.keys(employerMetricLabels).some(key=>!Number.isSafeInteger(result[key])||result[key]<0)||[...hiringStages,'withdrawn'].reduce((sum,key)=>sum+result[key],0)!==result.applications)throw Error('Invalid statistics response.');
      for(const [key,labels] of Object.entries(employerMetricLabels)){
        const card=document.createElement('article'),count=document.createElement('strong'),label=document.createElement('span');
        count.textContent=result[key].toLocaleString(locale);label.textContent=tr(...labels);card.append(count,label);
@@ -5095,6 +5114,7 @@ commit;
        }
        out.append(card);
      }
+     out.append(renderEmployerRecruitmentSummary(result));
    }catch(error){if(same())out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');}
  }
  handle('employerDashboardRefresh',refreshEmployerDashboard);
