@@ -4272,21 +4272,45 @@ commit;
    currentUser={id:account.user.id,email:account.user.email,name:(account.user.email||'').split('@')[0],role:'candidate',verifiedRoles:[],rolesVerified:false};
    loadAccountApplications();updateAuthUI();renderJobs();
  }
+ let restorePending=null;
  async function restoreSession(){
+   if(account)return;
    const generation=sessionGeneration;
-   try{
-     const saved=JSON.parse(sessionStorage.getItem(sessionKey)||'null');
-     if(!saved?.refresh_token)return;
-     configure();
-     const res=await fetch(project+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:saved.refresh_token})});
-     if(!res.ok)throw Error('Session expired.');
-     const restored=await res.json();
-     if(generation!==sessionGeneration)return;
-     if(!restored?.user?.id||!restored.access_token||!restored.refresh_token)throw Error('Invalid session.');
-     account=restored;
-     account.expires_at=account.expires_at||Date.now()/1000+account.expires_in;
-     persistSession();showAuthenticated();await syncAccountRoles();await syncAccountProfile();await syncOwnedCompanies();if(generation===sessionGeneration)await syncPublishedBookmarks();if(generation===sessionGeneration)status('Session restored.');
-   }catch{if(generation===sessionGeneration){account=null;persistSession();}}
+   if(restorePending?.generation===generation)return restorePending.promise;
+   const operation={generation,promise:null};
+   operation.promise=(async()=>{
+     let restoredUser=null;
+     const same=()=>generation===sessionGeneration;
+     const owns=()=>same()&&account?.user?.id===restoredUser;
+     try{
+       const saved=JSON.parse(sessionStorage.getItem(sessionKey)||'null');
+       if(!saved?.refresh_token)return;
+       configure();
+       const res=await fetch(project+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:clientKey,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:saved.refresh_token})});
+       if(!same()||account)return;
+       if(!res.ok){
+         if([400,401,403].includes(res.status))persistSession();
+         return;
+       }
+       const restored=await res.json();
+       if(!same()||account)return;
+       const expiry=restored?.expires_at??(Date.now()/1000+restored?.expires_in);
+       if(typeof restored?.user?.id!=='string'||!restored.user.id||typeof restored.access_token!=='string'||!restored.access_token||typeof restored.refresh_token!=='string'||!restored.refresh_token||!Number.isFinite(expiry)||expiry<=Date.now()/1000){persistSession();return;}
+       restoredUser=restored.user.id;
+       account={...restored,expires_at:expiry};
+       persistSession();showAuthenticated();
+       await syncAccountRoles();if(!owns())return;
+       await syncAccountProfile();if(!owns())return;
+       await syncOwnedCompanies();if(!owns())return;
+       await syncPublishedBookmarks();if(owns())status('Session restored.');
+     }catch{
+       // Do not discard a newer login. A partially initialized session must
+       // never leave the authenticated interface active after failure.
+       if(restoredUser&&owns())discardRejectedSession(generation,restoredUser);
+     }
+   })().finally(()=>{if(restorePending===operation)restorePending=null;});
+   restorePending=operation;
+   return operation.promise;
  }
 
  function discardRejectedSession(generation,userId){
