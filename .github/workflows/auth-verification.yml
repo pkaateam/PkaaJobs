@@ -73,3 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           node tests/account-access-isolated-db.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_access_fixture -v ON_ERROR_STOP=1
+      - name: Concurrent administrator database acceptance
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/admin-db-concurrency.mjs
