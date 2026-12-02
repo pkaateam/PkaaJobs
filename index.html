@@ -1331,7 +1331,7 @@ footer>.container{position:relative;z-index:1}
             <option>10+ years</option>
           </select>
         </div>
-        <div class="field full"><label for="candidateCV" data-km="ប្រវត្តិរូបសង្ខេប (PDF)">CV / Resume (PDF)</label><input type="file" id="candidateCV" accept=".pdf,application/pdf"></div>
+        <div class="field full"><label for="candidateCV" data-km="ប្រវត្តិរូបសង្ខេប (PDF)">CV / Resume (PDF)</label><input type="file" id="candidateCV" accept=".pdf,application/pdf"><button type="button" class="btn btn-outline" id="applySavedCv" data-profile-en="Use saved CV (browser-only application)" data-profile-km="ប្រើប្រវត្តិរូបដែលបានរក្សាទុក (ពាក្យសុំនៅក្នុងកម្មវិធីរុករកប៉ុណ្ណោះ)" data-profile-zh="使用已保存的简历（仅在浏览器保存申请）">Use saved CV (browser-only application)</button><span id="applySavedCvStatus" role="status"></span></div>
       <div class="field full"><label for="candidateCertificates" data-km="ឯកសារបន្ថែម (PDF)">More Docs (PDF)</label><input type="file" id="candidateCertificates" accept=".pdf,application/pdf"></div>
         <div class="field full"><label for="candidateMessage">Short message</label><textarea id="candidateMessage" placeholder="Tell the employer briefly about your professional background..."></textarea></div>
       </div>
@@ -2413,7 +2413,7 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-function clearAccountApplications(){myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+function clearAccountApplications(){applyFormRevision++;myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -2542,11 +2542,16 @@ async function saveUserProfile(e) {
 
 // Enhanced Open Apply
 function canApplyAsCandidate(user=currentUser){return Boolean(user?.email&&hasVerifiedRole('candidate',user));}
+let applyFormRevision=0;
 function openApply(id) {
   if(!canApplyAsCandidate()){toast('Sign in with a verified candidate account to apply.');return;}
   let j = jobs.find(x => x.id === id);
   if (!j || isExpired(j)) return;
 
+  applyFormRevision++;
+  $('candidateCV').value='';
+  $('candidateCertificates').value='';
+  $('applySavedCvStatus').textContent='';
   $('applyJob').value = id;
   $('applyJobTitleHeader').textContent = `${j.title} at ${j.company} · ${j.location}`;
 
@@ -4301,6 +4306,25 @@ commit;
  el('candidateCvUpload').onclick=()=>candidateCvAction('upload').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
  el('candidateCvDownload').onclick=()=>candidateCvAction('download').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
  el('candidateCvDelete').onclick=()=>candidateCvAction('delete').catch(()=>{el('candidateCvStatus').textContent='Sign in first.';});
+ el('applySavedCv').onclick=async()=>{
+   const button=el('applySavedCv'),notice=el('applySavedCvStatus'),input=el('candidateCV');
+   if(button.disabled||!canApplyAsCandidate())return;
+   const owner=account?.user?.id,generation=sessionGeneration,revision=applyFormRevision,job=el('applyJob').value;
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===applyFormRevision&&el('applyJob').value===job&&canApplyAsCandidate();
+   if(!same())return;
+   const original=input.files?.[0];
+   button.disabled=true;
+   try{
+     const blob=await readPrivateCandidateCv();
+     if(!same()||input.files?.[0]!==original)return;
+     if(blob.size>5*1024*1024)throw Error(tr('This browser-only application accepts PDFs up to 5 MiB.','ពាក្យសុំនេះទទួល PDF រហូតដល់ 5 MiB។','此浏览器申请仅支持不超过 5 MiB 的 PDF。'));
+     const transfer=new DataTransfer();
+     transfer.items.add(new File([blob],'PkaaJobs-CV.pdf',{type:'application/pdf'}));
+     input.files=transfer.files;
+     notice.textContent=tr('CV selected. Submission stays in this browser; it is not sent to the employer.','បានជ្រើសប្រវត្តិរូប។ ពាក្យសុំរក្សាទុកក្នុងកម្មវិធីរុករកប៉ុណ្ណោះ។','已选择简历。申请仅保存在浏览器中，不会发送给雇主。');
+   }catch(error){if(same())notice.textContent=tr('Could not select the saved CV. Choose a PDF manually.','មិនអាចជ្រើសប្រវត្តិរូបបានទេ។ សូមជ្រើស PDF ដោយផ្ទាល់។','无法选择已保存的简历，请手动选择 PDF。');}
+   finally{button.disabled=false;}
+ };
  function downloadFile(blob,name){
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }
