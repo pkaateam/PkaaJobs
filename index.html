@@ -2310,17 +2310,19 @@ function showSavedJobsOnly() {
 // Bookmark toggler
 function toggleBookmark(id) {
   if(!currentUser?.id){toast('Sign in to save jobs.');return;}
+  if(typeof id!=='number'&&typeof id!=='string')return;
   id = Number(id);
-  if(!Number.isSafeInteger(id))return;
-  const idx = savedJobIds.indexOf(id);
-  if (idx > -1) {
-    savedJobIds.splice(idx, 1);
-    toast("Job removed from saved bookmarks.");
-  } else {
-    savedJobIds.push(id);
-    toast("⭐ Job saved to your favorites!");
+  if(!Number.isSafeInteger(id)||id<=0)return;
+  const exists = savedJobIds.includes(id);
+  const next = exists ? savedJobIds.filter(value=>value!==id) : [...savedJobIds,id];
+  try {
+    localStorage.setItem('pkaajobs_saved_jobs:'+currentUser.id, JSON.stringify(next));
+  } catch {
+    toast('Unable to save bookmarks on this device.');
+    return;
   }
-  localStorage.setItem('pkaajobs_saved_jobs:'+currentUser.id, JSON.stringify(savedJobIds));
+  savedJobIds = next;
+  toast(exists ? 'Job removed from saved bookmarks.' : '⭐ Job saved to your favorites!');
   updateAuthUI();
   if (showingOnlySaved) {
     renderJobs(jobs.filter(j => savedJobIds.includes(Number(j.id))));
