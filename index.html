@@ -4655,7 +4655,7 @@ commit;
      return;
    }
    try{
-     const result=await api('/rest/v1/rpc/submit_application_with_cv','POST',{p_job_id:j.cloudId,p_application_id:id,p_cover_letter:message});
+     const result=await api('/rest/v1/rpc/submit_application_with_cv_verified','POST',{p_job_id:j.cloudId,p_application_id:id,p_cover_letter:message,p_company_id:j.company_id,p_company_name:j.companies.name});
      if(!same())return;
      if(result!==id)throw Error('Submission response could not be confirmed.');
    }catch(error){
