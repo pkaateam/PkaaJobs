@@ -1986,7 +1986,7 @@ ovReply={...ovReply,verified_companies:1};let releaseOverview;ovCtx.api=()=>new 
 ovAllowed=false;await assert.rejects(ovHandlers.adminOverviewRefresh(),/Administrator required/);
 console.log('PASS admin platform overview validation, account change and administrator gate');
 
-const rdStart=source.indexOf(' let adminRoleDirectoryRevision=0;'),rdEnd=source.indexOf(' let adminCompanyHistoryRevision=0;',rdStart);
+const rdStart=source.indexOf(' let adminRoleDirectoryRevision=0;'),rdEnd=source.indexOf(' let adminRoleTargetRevision=0,',rdStart);
 assert.ok(rdStart>=0&&rdEnd>rdStart);
 const rdNodes={adminRoleFilter:{value:'candidate'},adminRoleUser:{value:adminEmployer},adminRoleRecords:stageNode('div')},rdHandlers={},rdPaths=[];
 let rdAllowed=true,rdRows=[];
@@ -2001,6 +2001,26 @@ rdRows=[{...rdRow,role:'admin'}];await assert.rejects(rdHandlers.adminRoleRefres
 rdNodes.adminRoleFilter.value='invalid';const rdCount=rdPaths.length;await assert.rejects(rdHandlers.adminRoleRefresh(),/Invalid role directory filter/);assert.equal(rdPaths.length,rdCount);
 rdAllowed=false;await assert.rejects(rdHandlers.adminRoleRefresh(),/Administrator required/);
 console.log('PASS administrator read-only role directory, filtering, keyset pagination and role gate');
+
+const rtStart=source.indexOf(' let adminRoleTargetRevision=0,'),rtEnd=source.indexOf(' let adminCompanyHistoryRevision=0;',rtStart);
+assert.ok(rtStart>=0&&rtEnd>rtStart);
+const rtNodes=Object.fromEntries(['adminRoleTarget','adminRoleTargetRecords','adminRoleEvents','adminRoleRecords','adminOverviewMetrics','adminOverviewStatus'].map(id=>[id,{...stageNode('div'),value:''}]));
+const rtHandlers={},rtRequests=[];let rtAllowed=true,rtRows=[],rtEvents=[],rtConsent=true,rtFail=false;
+const rtActor=sharedId(5000),rtTarget=sharedId(5001),rtEvent=sharedId(5002);
+rtNodes.adminRoleTarget.value=rtTarget;
+const rtCtx={locale:'en',tr:x=>x,account:{user:{id:rtActor}},currentUser:{id:rtActor},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&rtAllowed,el:id=>rtNodes[id],document:{createElement:tag=>({...stageNode(tag),value:''})},handle:(id,fn)=>rtHandlers[id]=fn,confirm:()=>rtConsent,api:async(path,method,body)=>{rtRequests.push({path,method,body});if(path.includes('/rpc/')){if(rtFail)throw Error('Uncertain network result');return rtEvent;}if(path.includes('/account_role_events?'))return rtEvents;return rtRows;}};
+runInNewContext(source.slice(rtStart,rtEnd),rtCtx);
+rtRows=[{user_id:rtTarget,role:'candidate'}];await rtHandlers.adminRoleTargetLoad();
+const rtGrant=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Grant Employer'),rtRevoke=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Revoke Candidate'),rtReason=rtNodes.adminRoleTargetRecords.children.find(x=>x.tag==='textarea');
+assert.equal(rtRevoke.disabled,true);const rtBefore=rtRequests.length;await rtGrant.onclick();assert.equal(rtRequests.length,rtBefore);
+rtReason.value='Approved role request';rtConsent=false;await rtGrant.onclick();assert.equal(rtRequests.length,rtBefore);
+rtConsent=true;await rtGrant.onclick();assert.equal(rtRequests.at(-1).body.p_expected_present,false);assert.equal(rtRequests.at(-1).body.p_grant,true);assert.equal(rtRequests.at(-1).body.p_target,rtTarget);assert.equal(rtGrant.disabled,true);await rtGrant.onclick();assert.equal(rtRequests.length,rtBefore+1);
+rtRows=[{user_id:rtTarget,role:'candidate'},{user_id:rtTarget,role:'employer'}];await rtHandlers.adminRoleTargetLoad();const rtUncertain=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Revoke Employer');rtNodes.adminRoleTargetRecords.children.find(x=>x.tag==='textarea').value='Fixture';rtFail=true;await rtUncertain.onclick();const rtAfter=rtRequests.length;await rtUncertain.onclick();assert.equal(rtRequests.length,rtAfter);assert.equal(rtUncertain.disabled,true);rtFail=false;
+rtRows=[{user_id:rtTarget,role:'admin'}];await rtHandlers.adminRoleTargetLoad();assert.ok(!rtNodes.adminRoleTargetRecords.children.some(x=>x.tag==='button'));
+rtRows=[{user_id:rtTarget,role:'candidate'}];await rtHandlers.adminRoleTargetLoad();const rtStale=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Grant Employer');rtNodes.adminRoleTarget.value=sharedId(5003);const rtStaleCount=rtRequests.length;await rtStale.onclick();assert.equal(rtRequests.length,rtStaleCount);rtNodes.adminRoleTarget.value=rtTarget;
+rtEvents=[{id:rtEvent,target_user_id:rtTarget,actor_id:rtActor,role:'employer',action:'granted',reason:'Approved role request',created_at:'2026-12-02T00:00:00Z'}];await rtHandlers.adminRoleEventsRefresh();assert.equal(rtNodes.adminRoleEvents.children.length,1);
+rtAllowed=false;await assert.rejects(rtHandlers.adminRoleTargetLoad(),/Administrator required/);await assert.rejects(rtHandlers.adminRoleEventsRefresh(),/Administrator required/);
+console.log('PASS audited role controls, expected state, protected roles, required reasons and retry locks');
 
 const companyHistoryStart=source.indexOf(' let adminCompanyHistoryRevision=0;'),companyHistoryEnd=source.indexOf(' let candidateDashboardRevision=0;',companyHistoryStart);
 assert.ok(companyHistoryStart>=0&&companyHistoryEnd>companyHistoryStart);
