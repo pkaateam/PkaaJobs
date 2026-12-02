@@ -5079,7 +5079,15 @@ commit;
      if(!result||Object.keys(employerMetricLabels).some(key=>!Number.isSafeInteger(result[key])||result[key]<0))throw Error('Invalid statistics response.');
      for(const [key,labels] of Object.entries(employerMetricLabels)){
        const card=document.createElement('article'),count=document.createElement('strong'),label=document.createElement('span');
-       count.textContent=result[key].toLocaleString(locale);label.textContent=tr(...labels);card.append(count,label);out.append(card);
+       count.textContent=result[key].toLocaleString(locale);label.textContent=tr(...labels);card.append(count,label);
+       if(key==='applications'||hiringStages.includes(key)||key==='withdrawn'){
+         const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
+         button.textContent=tr('View applications','មើលពាក្យសុំ','查看申请');
+         button.setAttribute('aria-label',button.textContent+' — '+label.textContent);
+         button.onclick=()=>{if(same()&&card.isConnected)return openApplicationHistory(key==='applications'?'':key,'received');};
+         card.append(button);
+       }
+       out.append(card);
      }
    }catch(error){if(same())out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');}
  }
@@ -5182,8 +5190,8 @@ commit;
  async function openApplicationHistory(initialStatus='',scope='all'){
    requireUser();const owner=account.user.id,generation=sessionGeneration;
    const output=el('cloudRecords'),root=document.createElement('div');
-   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&output.contains(root)&&(scope!=='mine'||canApplyAsCandidate());
-   if(currentUser?.id!==owner||!['all','mine'].includes(scope)||(scope==='mine'&&!canApplyAsCandidate()))return;
+   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&output.contains(root)&&(scope!=='mine'||canApplyAsCandidate())&&(scope!=='received'||canPostAsEmployer());
+   if(currentUser?.id!==owner||!['all','mine','received'].includes(scope)||(scope==='mine'&&!canApplyAsCandidate())||(scope==='received'&&!canPostAsEmployer()))return;
    output.replaceChildren(root);
    const cursors=[null];
    let busy=false,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='';
@@ -5215,14 +5223,15 @@ commit;
      };
      try{
        if(!validSearch(titleSearch)||!validSearch(companySearch))throw Error('Invalid search.');
-       const jobsJoin=titleSearch||companySearch?'jobs!inner':'jobs';
-       const companyJoin=companySearch?'companies!inner':'companies';
+       const jobsJoin=titleSearch||companySearch||scope==='received'?'jobs!inner':'jobs';
+       const companyJoin=companySearch||scope==='received'?'companies!inner':'companies';
        let query='/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,'+jobsJoin+'(title,'+companyJoin+'(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc,id.desc&limit=101';
        if(scope==='mine')query+='&applicant_id=eq.'+encodeURIComponent(owner);
+       if(scope==='received')query+='&jobs.companies.owner_id=eq.'+encodeURIComponent(owner)+'&status=neq.draft';
        if(titleSearch)query+='&jobs.title=ilike.'+encodeURIComponent('*'+titleSearch+'*');
        if(companySearch)query+='&jobs.companies.name=ilike.'+encodeURIComponent('*'+companySearch+'*');
        if(selectedStatus){
-         if(!validStatus(selectedStatus))throw Error('Invalid application status filter.');
+         if(!validStatus(selectedStatus)||(scope==='received'&&selectedStatus==='draft'))throw Error('Invalid application status filter.');
          query+='&status=eq.'+encodeURIComponent(selectedStatus);
        }
        if(!validDate(dateFrom)||!validDate(dateTo)||(dateFrom&&dateTo&&dateFrom>dateTo))throw Error('Invalid date range.');
@@ -5235,7 +5244,7 @@ commit;
        }
        const rows=await api(query);
        if(!same())return;
-       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||(scope==='mine'&&row.applicant_id!==owner)||!validStatus(row.status)||(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
+       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||(scope==='mine'&&row.applicant_id!==owner)||(scope==='received'&&(row.jobs?.companies?.owner_id!==owner||row.status==='draft'))||!validStatus(row.status)||(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
        cursors[page]=cursor;cursors.length=page+1;
        root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation)));
        if(!rows.length){const empty=document.createElement('p');empty.textContent=tr('No applications on this page.','មិនមានពាក្យសុំនៅទំព័រនេះទេ។','本页暂无申请。');root.append(empty);}
@@ -5243,9 +5252,10 @@ commit;
        label.textContent=tr('Page ','ទំព័រ ','第 ')+(page+1)+tr(' · Up to 100 applications',' · រហូតដល់ ១០០ ពាក្យសុំ',' 页 · 最多 100 份申请');
        nav.append(label);
        if(scope==='mine'){const scopeLabel=document.createElement('p');scopeLabel.textContent=tr('My own applications only','ពាក្យសុំផ្ទាល់ខ្លួនរបស់ខ្ញុំប៉ុណ្ណោះ','仅我的个人申请');nav.append(scopeLabel);}
+       if(scope==='received'){const scopeLabel=document.createElement('p');scopeLabel.textContent=tr('Applications to my companies, excluding drafts','ពាក្យសុំទៅក្រុមហ៊ុនរបស់ខ្ញុំ មិនរាប់សេចក្ដីព្រាង','我的公司收到的申请，不含草稿');nav.append(scopeLabel);}
        const filter=document.createElement('select');
        filter.setAttribute('aria-label',tr('Filter applications by status','ត្រងពាក្យសុំតាមស្ថានភាព','按状态筛选申请'));
-       for(const value of ['',...hiringStages,'withdrawn','draft']){
+       for(const value of ['',...hiringStages,'withdrawn',...(scope==='received'?[]:['draft'])]){
          const option=document.createElement('option');option.value=value;option.textContent=value?applicationStageLabel(value):tr('All statuses','គ្រប់ស្ថានភាព','全部状态');filter.append(option);
        }
        filter.value=selectedStatus;nav.append(filter);
@@ -5265,7 +5275,7 @@ commit;
        filterNotice.setAttribute('role','status');nav.append(fromLabel,toLabel,titleLabel,companyLabel,filterNotice);
        const searchHelp=document.createElement('p');searchHelp.textContent=tr('Search uses currently visible vacancy and company details. Records with unavailable details may be omitted.','ការស្វែងរកប្រើព័ត៌មានការងារ និងក្រុមហ៊ុនដែលអាចមើលបាន។ កំណត់ត្រាដែលគ្មានព័ត៌មានអាចមិនបង្ហាញ។','搜索使用当前可见的职位和公司信息，信息不可用的记录可能被省略。');nav.append(searchHelp);
        addButton(nav,tr('Apply filter','អនុវត្តតម្រង','应用筛选'),()=>{
-         if(busy||!root.contains(filter)||(filter.value!==''&&!validStatus(filter.value)))return;
+         if(busy||!root.contains(filter)||(filter.value!==''&&!validStatus(filter.value))||(scope==='received'&&filter.value==='draft'))return;
          if(!validDate(from.value)||!validDate(to.value)||(from.value&&to.value&&from.value>to.value)){
            filterNotice.textContent=tr('Enter a valid date range. The start must not be after the end.','សូមបញ្ចូលចន្លោះកាលបរិច្ឆេទត្រឹមត្រូវ។ ថ្ងៃចាប់ផ្ដើមមិនត្រូវក្រោយថ្ងៃបញ្ចប់ទេ។','请输入有效日期范围，起始日期不得晚于结束日期。');return;
          }
