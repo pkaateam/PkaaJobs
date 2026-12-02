@@ -52,7 +52,7 @@ assert.ok(source.includes("cutoff+')&order=id&limit=250&offset='+rows.length"),'
 console.log('PASS automatic published catalog wiring');
 
 assert.ok(source.includes('function matchingJobs(source=jobs,search=appliedSearch)'),'Shared search accepts explicit dataset');
-assert.ok(source.includes('matchingJobs(eligible.map(row=>'),'Homepage published vacancies use search');
+assert.ok(source.includes('matchingJobs(eligible.map(sharedSearchRecord)'),'Homepage published vacancies use search');
 assert.ok(source.includes('rows.slice(start,start+100)'),'Published pagination');
 assert.ok(source.includes("row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now())"),'Expired or unapproved vacancies excluded');
 console.log('PASS homepage published search static wiring');
@@ -79,3 +79,12 @@ assert.equal(publication({published_at:null},'',''),true);
 assert.equal(publication({published_at:'2026-12-02T00:00:00Z'},'2026-12-03','2026-12-01'),false);
 assert.ok(source.includes('sharedPublicationMatches(row,from,to)'));
 console.log('PASS publication date boundaries and unknown timestamps');
+
+const metadataStart=source.indexOf('function sharedSearchRecord('),metadataEnd=source.indexOf('function renderSharedVacancyCards(',metadataStart);
+assert.ok(metadataStart>=0&&metadataEnd>metadataStart);
+const metadata=new Script('('+source.slice(metadataStart,metadataEnd).trim()+')').runInNewContext({occupations:[['Engineering']],industries:[['Construction']]});
+const parsed=metadata({description:'Vacancy\n\nCategory: Engineering\n\nIndustry: Construction\n\nField: Civil Engineering',employment_type:'Full-time'});
+assert.equal(parsed.jobGroup,'Engineering');assert.equal(parsed.industry,'Construction');assert.equal(parsed.discipline,'Civil Engineering');assert.equal(parsed.type,'Full-time');
+assert.equal(metadata({description:'Category: Engineering\n\nCategory: Other'}).jobGroup,undefined);
+assert.equal(metadata({description:'Industry: Unknown'}).industry,undefined);
+console.log('PASS shared vacancy metadata validation');
