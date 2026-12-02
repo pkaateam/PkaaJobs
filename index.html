@@ -4733,7 +4733,7 @@ commit;
      configure();
      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
      const cursor=serverSearchCursors[page]||'',cutoff=new Date().toISOString();
-     const params=new URLSearchParams({select:'id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies(id,owner_id,name,logo_url,verification_status)',status:'eq.approved',company_id:'not.is.null',or:'(expires_at.is.null,expires_at.gt.'+cutoff+')',order:'id.asc',limit:'51'});
+     const params=new URLSearchParams({select:'id,title,description,location,employment_type,company_id,created_by,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies!inner(id,owner_id,name,logo_url,verification_status)','companies.verification_status':'eq.verified',status:'eq.approved',company_id:'not.is.null',or:'(expires_at.is.null,expires_at.gt.'+cutoff+')',order:'id.asc',limit:'51'});
      const title=serverVacancyTerm(criteria.title),location=serverVacancyTerm(criteria.location);
      if(title)params.set('title','ilike.*'+title+'*');
      if(location)params.set('location','ilike.*'+location+'*');
@@ -4754,7 +4754,7 @@ commit;
      let last=cursor;
      if(!Array.isArray(batch)||batch.length>51)throw Error('Invalid search response');
      for(const row of batch){
-       if(!row||!uuid.test(row.id)||!vacancyAfter(last,row,newest)||!uuid.test(row.company_id)||row.status!=='approved'||typeof row.title!=='string'||!row.title.trim()||(row.expires_at!==null&&(!Number.isFinite(Date.parse(row.expires_at))||Date.parse(row.expires_at)<=Date.parse(cutoff))))throw Error('Invalid search vacancy');
+       if(!row||!uuid.test(row.id)||!vacancyAfter(last,row,newest)||!uuid.test(row.company_id)||!uuid.test(row.created_by)||row.companies?.id!==row.company_id||row.companies.owner_id!==row.created_by||row.companies.verification_status!=='verified'||row.status!=='approved'||typeof row.title!=='string'||!row.title.trim()||(row.expires_at!==null&&(!Number.isFinite(Date.parse(row.expires_at))||Date.parse(row.expires_at)<=Date.parse(cutoff))))throw Error('Invalid search vacancy');
        if(newest)vacancyPublicationKey(row.published_at);
        last=newest?{id:row.id,published_at:row.published_at}:row.id;
      }
@@ -4783,8 +4783,8 @@ commit;
    const rows=[];let batch,cursor='',truncated=false,savedLookupIncomplete=false;
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    const cutoff=encodeURIComponent(new Date().toISOString());
-   const base='/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.';
-   const validRow=row=>row&&typeof row.id==='string'&&uuid.test(row.id)&&row.status==='approved'&&typeof row.company_id==='string'&&uuid.test(row.company_id)&&typeof row.title==='string'&&row.title.trim()&&(row.expires_at===null||(typeof row.expires_at==='string'&&Number.isFinite(Date.parse(row.expires_at))&&Date.parse(row.expires_at)>Date.parse(decodeURIComponent(cutoff))));
+   const base='/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,created_by,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies!inner(id,owner_id,name,logo_url,verification_status)&companies.verification_status=eq.verified&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.';
+   const validRow=row=>row&&typeof row.id==='string'&&uuid.test(row.id)&&row.status==='approved'&&typeof row.company_id==='string'&&uuid.test(row.company_id)&&uuid.test(row.created_by)&&row.companies?.id===row.company_id&&row.companies.owner_id===row.created_by&&row.companies.verification_status==='verified'&&typeof row.title==='string'&&row.title.trim()&&(row.expires_at===null||(typeof row.expires_at==='string'&&Number.isFinite(Date.parse(row.expires_at))&&Date.parse(row.expires_at)>Date.parse(decodeURIComponent(cutoff))));
    const same=()=>revision===sharedRefreshRevision&&generation===sessionGeneration&&owner===account?.user?.id;
    do{
      batch=await api(base+cutoff+')&order=id.asc&limit=250'+(cursor?'&id=gt.'+cursor:''));
@@ -4837,9 +4837,9 @@ commit;
    if(!j?.cloudId)throw Error('Select an approved shared vacancy marked [Shared].');return j;
  }
  async function verifyApplicationVacancy(job){
-   const rows=await api('/rest/v1/jobs?select=id,status,expires_at,company_id,companies(id,name)&id=eq.'+encodeURIComponent(job.cloudId)+'&limit=1');
+   const rows=await api('/rest/v1/jobs?select=id,status,expires_at,company_id,created_by,companies!inner(id,name,owner_id,verification_status)&companies.verification_status=eq.verified&id=eq.'+encodeURIComponent(job.cloudId)+'&limit=1');
    const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
-   if(!row||row.id!==job.cloudId||row.status!=='approved'||row.company_id!==job.company_id||row.companies?.id!==job.company_id||row.companies?.name!==job.companies?.name||(row.expires_at&&!(Date.parse(row.expires_at)>Date.now())))throw Error(tr('Vacancy unavailable or employer changed. Refresh before applying.','ការងារលែងមាន ឬនិយោជកបានផ្លាស់ប្តូរ។','职位已不可用或雇主已变更，请刷新。'));
+   if(!row||row.id!==job.cloudId||row.status!=='approved'||row.company_id!==job.company_id||row.companies?.id!==job.company_id||row.companies?.name!==job.companies?.name||row.companies?.verification_status!=='verified'||typeof row.created_by!=='string'||row.companies?.owner_id!==row.created_by||(row.expires_at&&!(Date.parse(row.expires_at)>Date.now())))throw Error(tr('Vacancy unavailable or employer changed. Refresh before applying.','ការងារលែងមាន ឬនិយោជកបានផ្លាស់ប្តូរ។','职位已不可用或雇主已变更，请刷新。'));
  }
  function credentials(){if(account)throw Error('Sign out before changing accounts.');configure();const email=el('cloudEmail').value.trim(),password=el('cloudPassword').value;if(!email||!password)throw Error('Enter your email and password.');return {email,password};}
  let recoveryToken='';
