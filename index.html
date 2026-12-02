@@ -1991,7 +1991,7 @@ function updateAuthUI() {
   if($('candidateDashboard')){const visible=canApplyAsCandidate();$('candidateDashboard').hidden=!visible;if(!visible)$('candidateDashboardMetrics')?.replaceChildren();}
   if($('companyWorkspace'))$('companyWorkspace').hidden=!canPostAsEmployer();
   if($('employerVacancies'))$('employerVacancies').hidden=!canPostAsEmployer();
-  if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=!hasVerifiedRole('admin');
+  if($('adminVerificationWorkspace')){$('adminVerificationWorkspace').hidden=!hasVerifiedRole('admin');if($('adminVerificationWorkspace').hidden){for(const id of ['adminRevocationCompanies','adminRevocationEvents','adminRevocationStatus'])$(id)?.replaceChildren();}}
   if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=!hasVerifiedRole('admin');
   if($('savedCloudRefresh'))$('savedCloudRefresh').hidden=!currentUser?.id;
   if($('savedCloudImport'))$('savedCloudImport').hidden=!currentUser?.id;
@@ -2463,7 +2463,7 @@ function clearAccountApplications(){applyFormRevision++;
   if($('smartDraftBox'))$('smartDraftBox').hidden=true;
   if($('smartOnline')){$('smartOnline').hidden=true;$('smartOnline').removeAttribute('href');}
   if($('postOwnedCompany')){$('postOwnedCompany').replaceChildren(new Option('Choose an owned company',''));$('postOwnedCompany').onchange=null;}
-  resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminVerificationRecords')?.replaceChildren();$('adminVacancyRecords')?.replaceChildren();if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=true;$('employerVacanciesRecords')?.replaceChildren();if($('employerVacancies'))$('employerVacancies').hidden=true;if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=true;if($('companyWorkspace'))$('companyWorkspace').hidden=true;$('candidateDashboardMetrics')?.replaceChildren();if($('candidateDashboard'))$('candidateDashboard').hidden=true;$('recruitmentWorkspaceStatus')?.replaceChildren();$('recruitmentConversionMetrics')?.replaceChildren();$('recruitmentActivityMetrics')?.replaceChildren();$('employerDashboardMetrics')?.replaceChildren();if($('employerDashboard'))$('employerDashboard').hidden=true;$('sharedVacancyCards')?.replaceChildren();resetSharedVacancies?.();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+  resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminVerificationRecords')?.replaceChildren();for(const id of ['adminRevocationCompanies','adminRevocationEvents','adminRevocationStatus'])$(id)?.replaceChildren();$('adminVacancyRecords')?.replaceChildren();if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=true;$('employerVacanciesRecords')?.replaceChildren();if($('employerVacancies'))$('employerVacancies').hidden=true;if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=true;if($('companyWorkspace'))$('companyWorkspace').hidden=true;$('candidateDashboardMetrics')?.replaceChildren();if($('candidateDashboard'))$('candidateDashboard').hidden=true;$('recruitmentWorkspaceStatus')?.replaceChildren();$('recruitmentConversionMetrics')?.replaceChildren();$('recruitmentActivityMetrics')?.replaceChildren();$('employerDashboardMetrics')?.replaceChildren();if($('employerDashboard'))$('employerDashboard').hidden=true;$('sharedVacancyCards')?.replaceChildren();resetSharedVacancies?.();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -4076,7 +4076,7 @@ renderJobs();
 <button type="button" class="btn btn-outline" id="companyVerificationSubmit" data-profile-en="Submit for verification" data-profile-km="ស្នើសុំការផ្ទៀងផ្ទាត់" data-profile-zh="提交认证">Submit for verification</button>
 <button type="button" class="btn btn-outline" id="companyVerificationRefresh" data-profile-en="Review verification history" data-profile-km="មើលប្រវត្តិការផ្ទៀងផ្ទាត់" data-profile-zh="查看认证记录">Review verification history</button>
 <div id="companyVerificationResults" aria-live="polite"></div></section></details>
-<section id="adminVerificationWorkspace" hidden aria-label="Employer verification review"><h4 data-profile-en="Employer verification review" data-profile-km="ពិនិត្យការផ្ទៀងផ្ទាត់និយោជក" data-profile-zh="雇主认证审核">Employer verification review</h4><button type="button" class="btn btn-outline" id="adminVerificationRefresh" data-profile-en="Load pending verification requests" data-profile-km="បង្ហាញសំណើផ្ទៀងផ្ទាត់ដែលកំពុងរង់ចាំ" data-profile-zh="加载待审核认证申请">Load pending verification requests</button><div id="adminVerificationRecords" aria-live="polite"></div></section><section id="adminVacancyWorkspace" hidden aria-label="Vacancy review"><h4 data-profile-en="Vacancy review" data-profile-km="ពិនិត្យការងារ" data-profile-zh="职位审核">Vacancy review</h4><button type="button" class="btn btn-outline" id="adminVacancyRefresh" data-profile-en="Load pending vacancies" data-profile-km="បង្ហាញការងាររង់ចាំ" data-profile-zh="加载待审核职位">Load pending vacancies</button><div id="adminVacancyRecords" aria-live="polite"></div></section><div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
+<section id="adminVerificationWorkspace" hidden aria-label="Employer verification review"><h4 data-profile-en="Employer verification review" data-profile-km="ពិនិត្យការផ្ទៀងផ្ទាត់និយោជក" data-profile-zh="雇主认证审核">Employer verification review</h4><button type="button" class="btn btn-outline" id="adminVerificationRefresh" data-profile-en="Load pending verification requests" data-profile-km="បង្ហាញសំណើផ្ទៀងផ្ទាត់ដែលកំពុងរង់ចាំ" data-profile-zh="加载待审核认证申请">Load pending verification requests</button><div id="adminVerificationRecords" aria-live="polite"></div><h4 data-profile-en="Verification revocation" data-profile-km="ដកការផ្ទៀងផ្ទាត់" data-profile-zh="撤销认证">Verification revocation</h4><p data-profile-en="Revocation closes approved vacancies and retains existing applications. A reason is required." data-profile-km="ការដកការផ្ទៀងផ្ទាត់នឹងបិទការងារដែលបានអនុម័ត និងរក្សាពាក្យសុំដែលមានស្រាប់។ ត្រូវបញ្ជាក់មូលហេតុ។" data-profile-zh="撤销认证将关闭已批准职位并保留现有申请，必须填写原因。">Revocation closes approved vacancies and retains existing applications. A reason is required.</p><button type="button" class="btn btn-outline" id="adminRevocationRefresh" data-profile-en="Load verified companies" data-profile-km="ផ្ទុកក្រុមហ៊ុនដែលបានផ្ទៀងផ្ទាត់" data-profile-zh="加载已认证公司">Load verified companies</button> <button type="button" class="btn btn-outline" id="adminRevocationHistory" data-profile-en="Load revocation history" data-profile-km="ផ្ទុកប្រវត្តិដកការផ្ទៀងផ្ទាត់" data-profile-zh="加载撤销记录">Load revocation history</button><p id="adminRevocationStatus" role="status"></p><div id="adminRevocationCompanies"></div><div id="adminRevocationEvents"></div></section><section id="adminVacancyWorkspace" hidden aria-label="Vacancy review"><h4 data-profile-en="Vacancy review" data-profile-km="ពិនិត្យការងារ" data-profile-zh="职位审核">Vacancy review</h4><button type="button" class="btn btn-outline" id="adminVacancyRefresh" data-profile-en="Load pending vacancies" data-profile-km="បង្ហាញការងាររង់ចាំ" data-profile-zh="加载待审核职位">Load pending vacancies</button><div id="adminVacancyRecords" aria-live="polite"></div></section><div id="cloudAdmin" hidden><label>Pending vacancies <select id="cloudPending"></select></label><button class="btn btn-primary" id="cloudApprove">Approve selected vacancy</button> <button class="btn btn-outline" id="cloudSources">Review import sources</button></div><div id="cloudRecords" aria-live="polite"></div></div></details>
 <p id="cloudStatus" role="status"></p>
 <div id="smartOptions" aria-label="Choose a tool">
 <button type="button" data-tool="smartFeed">Job Aggregation &amp; Duplicate Detection</button>
@@ -5368,6 +5368,62 @@ commit;
      card.append(notes,approve,reject,reviewHint);out.append(card);
    }
    if(!rows.length)out.textContent=tr('No pending requests.','មិនមានសំណើរង់ចាំ។','暂无待审核申请。');
+ });
+ function adminRevocationSession(){
+   const owner=account?.user?.id,generation=sessionGeneration;
+   return {owner,same:()=>Boolean(owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&hasVerifiedRole('admin'))};
+ }
+ const revocationUuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+ function validatedRevocationRows(rows,history=false){
+   if(!Array.isArray(rows)||rows.length>100||new Set(rows.map(row=>row?.id)).size!==rows.length||rows.some(row=>!row||!revocationUuid(row.id)||(history?(!revocationUuid(row.company_id)||(row.reviewer_id!==null&&!revocationUuid(row.reviewer_id))||row.action!=='revoked'||typeof row.reason!=='string'||!row.reason.trim()||row.reason.length>2000||!Number.isSafeInteger(row.closed_vacancies)||row.closed_vacancies<0||!Number.isFinite(Date.parse(row.created_at))):(!revocationUuid(row.owner_id)||typeof row.name!=='string'||!row.name.trim()||row.verification_status!=='verified'))))throw Error('Invalid revocation response.');
+   return rows;
+ }
+ handle('adminRevocationRefresh',async()=>{
+   const {owner,same}=adminRevocationSession();if(!same())throw Error('Administrator required.');
+   const out=el('adminRevocationCompanies'),notice=el('adminRevocationStatus');out.replaceChildren();notice.textContent='';
+   const rows=await api('/rest/v1/companies?select=id,owner_id,name,verification_status&verification_status=eq.verified&order=name.asc,id.asc&limit=100');
+   if(!same())return;
+   for(const row of validatedRevocationRows(rows)){
+     const card=document.createElement('article'),heading=document.createElement('strong'),reference=document.createElement('p'),reason=document.createElement('textarea'),button=document.createElement('button');
+     heading.textContent=row.name;reference.textContent=row.id;
+     reason.maxLength=2000;reason.setAttribute('aria-label',tr('Revocation reason','មូលហេតុនៃការដក','撤销原因'));
+     button.type='button';button.className='btn btn-outline';button.textContent=tr('Revoke verification','ដកការផ្ទៀងផ្ទាត់','撤销认证');
+     button.disabled=row.owner_id===owner;
+     button.onclick=async()=>{
+       if(!same()||!card.isConnected||button.disabled||row.owner_id===owner)return;
+       const value=reason.value.trim();
+       if(!value||value.length>2000){notice.textContent=tr('Enter a reason (1–2000 characters).','បញ្ចូលមូលហេតុ (១–២០០០ តួអក្សរ)។','请输入原因（1–2000 字符）。');return;}
+       if(!confirm(tr('Revoke verification for '+row.name+' and close its approved vacancies?','ដកការផ្ទៀងផ្ទាត់ '+row.name+' និងបិទការងារដែលបានអនុម័ត?','撤销 '+row.name+' 的认证并关闭已批准职位？')))return;
+       if(!same()||!card.isConnected)return;
+       button.disabled=true;reason.disabled=true;
+       try{
+         const result=await api('/rest/v1/rpc/revoke_company_verification','POST',{p_company_id:row.id,p_expected_name:row.name,p_reason:value});
+         if(!same()||!card.isConnected)return;
+         if(result!==row.id)throw Error('Revocation not confirmed.');
+         card.replaceChildren();card.textContent=tr('Verification revoked: ','បានដកការផ្ទៀងផ្ទាត់៖ ','认证已撤销：')+row.name;
+         el('adminRevocationEvents').replaceChildren();
+         notice.textContent=tr('Revocation confirmed. Reload audit history.','បានបញ្ជាក់ការដក។ ផ្ទុកប្រវត្តិឡើងវិញ។','撤销已确认，请重新加载审核记录。');
+         window.dispatchEvent(new Event('pkaa-invalidate-vacancy-search'));void refreshShared().catch(()=>{});
+       }catch{if(same()&&card.isConnected)notice.textContent=tr('Revocation not confirmed. Reload companies before retrying.','មិនទាន់បញ្ជាក់ការដក។ ផ្ទុកក្រុមហ៊ុនមុនព្យាយាមម្ដងទៀត។','撤销尚未确认，重试前请重新加载公司。');}
+       finally{button.disabled=true;reason.disabled=true;}
+     };
+     card.append(heading,reference,reason,button);out.append(card);
+   }
+   notice.textContent=rows.length===100?tr('Showing first 100 verified companies.','បង្ហាញក្រុមហ៊ុន ១០០ ដំបូង។','显示前100家已认证公司。'):tr('Verified companies: ','ក្រុមហ៊ុនដែលបានផ្ទៀងផ្ទាត់៖ ','已认证公司：')+rows.length;
+ });
+ handle('adminRevocationHistory',async()=>{
+   const {same}=adminRevocationSession();if(!same())throw Error('Administrator required.');
+   const out=el('adminRevocationEvents');out.replaceChildren();
+   const rows=await api('/rest/v1/company_verification_events?select=id,company_id,reviewer_id,action,reason,closed_vacancies,created_at&order=created_at.desc,id.desc&limit=100');
+   if(!same())return;
+   for(const row of validatedRevocationRows(rows,true)){
+     const card=document.createElement('article'),heading=document.createElement('strong'),details=document.createElement('p'),reason=document.createElement('p');
+     heading.textContent=tr('Revoked company: ','ក្រុមហ៊ុនដែលបានដក៖ ','已撤销认证公司：')+row.company_id;
+     details.textContent=new Date(row.created_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'})+' · '+tr('Closed vacancies: ','ការងារដែលបានបិទ៖ ','已关闭职位：')+row.closed_vacancies+' · '+tr('Reviewer: ','អ្នកពិនិត្យ៖ ','审核人：')+(row.reviewer_id||tr('Unavailable','មិនមាន','不可用'));
+     reason.textContent=row.reason;card.append(heading,details,reason);out.append(card);
+   }
+   if(!rows.length)out.textContent=tr('No revocation events.','មិនមានប្រវត្តិដក។','暂无撤销记录。');
+   else if(rows.length===100){const note=document.createElement('p');note.textContent=tr('Showing latest 100 events.','បង្ហាញ ១០០ កំណត់ត្រាចុងក្រោយ។','显示最近100条记录。');out.append(note);}
  });
  let candidateDashboardRevision=0;
  const candidateMetricKeys=['applications','draft','submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'];
