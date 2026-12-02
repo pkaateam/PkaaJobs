@@ -154,6 +154,51 @@ begin
 end $retained$;
 reset role;
 select 'PASS five proposed audit RPCs, candidate denial and evidence retention in synthetic fixture' as result;
+
+-- Populate the precise export boundary with synthetic historical records.
+insert into private.account_access_events(request_id,target_user_id,actor_id,old_revision,new_revision,action,reason,occurred_at)
+select md5('fixture-access-'||i::text)::uuid,
+ '10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001',
+ i+2,i+3,'suspended','synthetic boundary',statement_timestamp()-interval '1 minute'
+from generate_series(1,499) i;
+set local role authenticated;
+do $boundary$
+declare
+ payload jsonb; first_count int; second_count int;
+ cursor_time timestamptz; cursor_source text; cursor_id uuid;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ payload:=public.admin_integrated_audit_export(p_source=>'account_access');
+ if payload->>'status'<>'complete' or jsonb_array_length(payload->'rows')<>500 then
+  raise exception '500 record export boundary failed';end if;
+ select count(*) into first_count from public.admin_integrated_audit(p_source=>'account_access');
+ if first_count<>26 then raise exception 'First keyset page mismatch';end if;
+ select event_at,source,event_id into cursor_time,cursor_source,cursor_id
+ from public.admin_integrated_audit(p_source=>'account_access')
+ order by event_at desc,source collate "C" desc,event_id desc offset 24 limit 1;
+ select count(*) into second_count from public.admin_integrated_audit(p_source=>'account_access',p_before_time=>cursor_time,p_before_source=>cursor_source,p_before_id=>cursor_id);
+ if second_count<>26 then raise exception 'Second keyset page mismatch';end if;
+ if exists(select 1 from public.admin_integrated_audit(p_source=>'account_access',p_before_time=>cursor_time,p_before_source=>cursor_source,p_before_id=>cursor_id) e
+ where (e.event_at,e.source collate "C",e.event_id)>=(cursor_time,cursor_source collate "C",cursor_id))
+ then raise exception 'Keyset cursor overlap';end if;
+end $boundary$;
+reset role;
+insert into private.account_access_events(request_id,target_user_id,actor_id,old_revision,new_revision,action,reason)
+values('30000000-0000-4000-8000-000000000099','10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001',502,503,'restored','synthetic overflow');
+set local role authenticated;
+do $overflow$
+declare payload jsonb;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ perform set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
+ payload:=public.admin_integrated_audit_export(p_source=>'account_access');
+ if payload->>'status'<>'record_limit' or jsonb_array_length(payload->'rows')<>0 then
+  raise exception '501 record export must fail without partial data';end if;
+end $overflow$;
+reset role;
+select 'PASS synthetic 500/501 export boundary and keyset cursor checks' as result;
+
 `;
 const tests=String.raw`
 do $test$
