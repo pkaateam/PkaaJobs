@@ -2509,6 +2509,7 @@ function updateProfileCompleteness(){
 function openProfileModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast(tr("Sign in to view your profile.","សូមចូលគណនីដើម្បីមើលប្រវត្តិរូប។","请登录以查看个人资料。"));return;}
+  if(currentUser.profileLoaded!==true){toast(tr('Profile is unavailable. Sign in again before editing.','មិនអាចទាញយកប្រវត្តិរូបបានទេ។ សូមចូលគណនីម្តងទៀត។','无法加载个人资料，请重新登录后编辑。'));return;}
   if (currentUser) {
     $('profileAvatarPreview').textContent=(currentUser.name||'User').trim().split(/\s+/).map(word=>Array.from(word)[0]||'').join('').slice(0,2).toUpperCase();
     $('profName').value = currentUser.name || '';
@@ -2538,6 +2539,7 @@ let persistAccountProfile=null;
 async function saveUserProfile(e) {
   e.preventDefault();
   if(!currentUser?.id||!persistAccountProfile)return;
+  if(currentUser.profileLoaded!==true){toast(tr('Profile is unavailable. Sign in again before editing.','មិនអាចទាញយកប្រវត្តិរូបបានទេ។ សូមចូលគណនីម្តងទៀត។','无法加载个人资料，请重新登录后编辑。'));return;}
   const owner=currentUser.id;
   const name=$('profName').value.trim(),phone=$('profPhone').value.trim();
   const location=$('profLocation').value.trim(),bio=$('profBio').value.trim();
@@ -4176,8 +4178,9 @@ commit;
  persistAccountProfile=async function(fields){
    const generation=sessionGeneration,userId=account?.user?.id;
    if(!userId||currentUser?.id!==userId)throw Error('Sign in first.');
+   if(currentUser.profileLoaded!==true)throw Error('Profile not loaded.');
    await ensureSession();
-   if(generation!==sessionGeneration||account?.user?.id!==userId)throw Error('Account changed.');
+   if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId||currentUser.profileLoaded!==true)throw Error('Account or profile changed.');
    const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone,location:fields.location,bio:fields.bio,discipline:fields.discipline,experience:fields.experience,education:fields.education,employment_history:fields.employment_history,skills:fields.skills,qualifications:fields.qualifications,job_preferences:fields.job_preferences},'resolution=merge-duplicates,return=representation');
    if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)throw Error('Account changed.');
    if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==userId)throw Error('Profile save not confirmed.');
