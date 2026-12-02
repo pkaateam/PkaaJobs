@@ -1873,18 +1873,21 @@ iaNodes.adminIntegratedActor.value='bad';const iaCount=iaRequests.length;await a
 iaRows=[{...iaRow,action:'rejected'}];await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Invalid integrated audit response/);
 iaRows=[{...iaRow,event_at:'2026-12-02T17:00:00Z'}];await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Invalid integrated audit response/);
 const iaOriginal=iaCtx.api;iaCtx.api=()=>new Promise(resolve=>iaRelease=resolve);const iaPending=iaHandlers.adminIntegratedRefresh();iaCtx.api=iaOriginal;iaRows=[iaRow];await iaHandlers.adminIntegratedRefresh();const iaCurrent=iaNodes.adminIntegratedRecords.children[0];iaRelease([]);await iaPending;assert.equal(iaNodes.adminIntegratedRecords.children[0],iaCurrent);
-// Filtered export restarts at first page, respects the loaded filters, and never writes partial files.
+// Filtered export uses one authorized database snapshot, not a series of live pages.
 iaNodes.adminIntegratedSource.value='vacancy';iaRows=[iaRow];await iaHandlers.adminIntegratedRefresh();
 let iaAll=iaNodes.adminIntegratedRecords.children.at(-1).children.find(n=>n.textContent==='Export filtered audit (max 500 records)');
 const iaBatch=Array.from({length:26},(_,i)=>({...iaRow,event_id:sharedId(7000+i)}));
-let iaCalls=0;iaCtx.api=async(path,method,body)=>{iaRequests.push({path,method,body});iaCalls++;return iaCalls===1?iaBatch:[iaBatch[25]];};
-const iaExportBefore=iaDownloads.length;await iaAll.onclick();assert.equal(iaDownloads.length,iaExportBefore+1);assert.equal(iaCalls,2);assert.equal(iaRequests.at(-2).body.p_before_id,null);assert.equal(iaRequests.at(-1).body.p_before_id,iaBatch[24].event_id);assert.equal(iaRequests.at(-1).body.p_source,'vacancy');assert.equal((await iaDownloads.at(-1).blob.text()).split('\r\n').length,27);
-iaCalls=0;iaCtx.api=async()=>{iaCalls++;if(iaCalls===2)throw Error('Network interrupted');return iaBatch;};const iaCompleteCount=iaDownloads.length;await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);
-iaCalls=0;iaCtx.api=async()=>{iaCalls++;return iaCalls===1?iaBatch:[iaBatch[0]];};await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);
-iaCalls=0;iaCtx.api=async()=>Array.from({length:26},(_,i)=>({...iaRow,event_id:sharedId(8000+(iaCalls++))}));await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);assert.equal(iaCalls,520);
-let iaReleaseExport;iaCtx.api=()=>new Promise(resolve=>iaReleaseExport=resolve);const iaPendingExport=iaAll.onclick();await iaAll.onclick();iaCtx.sessionGeneration++;iaReleaseExport(iaBatch);await iaPendingExport;assert.equal(iaDownloads.length,iaCompleteCount);
+const iaSnapshot={as_of:'2026-12-02T05:00:00Z',status:'complete',rows:iaBatch};
+let iaCalls=0;iaCtx.api=async(path,method,body)=>{iaRequests.push({path,method,body});iaCalls++;return iaSnapshot;};
+const iaExportBefore=iaDownloads.length;await iaAll.onclick();assert.equal(iaDownloads.length,iaExportBefore+1);assert.equal(iaCalls,1);assert.equal(iaRequests.at(-1).path,'/rest/v1/rpc/admin_integrated_audit_export');assert.ok(!Object.hasOwn(iaRequests.at(-1).body,'p_before_id'));assert.equal(iaRequests.at(-1).body.p_source,'vacancy');assert.equal((await iaDownloads.at(-1).blob.text()).split('\r\n').length,27);
+iaCtx.api=async()=>{throw Error('Network interrupted');};const iaCompleteCount=iaDownloads.length;await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);
+iaCtx.api=async()=>({...iaSnapshot,rows:[iaBatch[0],iaBatch[0]]});await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);
+for(const reply of [{...iaSnapshot,status:'record_limit',rows:[]},{...iaSnapshot,status:'size_limit',rows:[]},{...iaSnapshot,status:'record_limit',rows:[iaRow]},{...iaSnapshot,as_of:'invalid'},{...iaSnapshot,rows:Array.from({length:501},(_,i)=>({...iaRow,event_id:sharedId(8000+i)}))}]){
+ iaCtx.api=async()=>reply;await iaAll.onclick();assert.equal(iaDownloads.length,iaCompleteCount);
+}
+let iaReleaseExport;iaCtx.api=()=>new Promise(resolve=>iaReleaseExport=resolve);const iaPendingExport=iaAll.onclick();await iaAll.onclick();iaCtx.sessionGeneration++;iaReleaseExport(iaSnapshot);await iaPendingExport;assert.equal(iaDownloads.length,iaCompleteCount);
 iaCtx.api=iaOriginal;
-console.log('PASS integrated audit bounded filtered export, CSV rows, error/duplicate/cap protection and stale session');
+console.log('PASS integrated audit single-snapshot filtered export, CSV rows, error/duplicate/cap protection and stale session');
 iaAllowed=false;await assert.rejects(iaHandlers.adminIntegratedRefresh(),/Administrator required/);
 console.log('PASS integrated audit sources, actor and date filters, cursor, CSV safety, stale guards and role access');
 
