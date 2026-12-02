@@ -4617,10 +4617,10 @@ commit;
  function draftContext(){
    const j=selectedCloudJob(),owner=account?.user?.id,generation=sessionGeneration;
    if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error('Verified candidate account required.');
-   const cv=el('smartResume').value,message=el('smartDraft').value;
+   const cv=el('smartResume').value,message=el('smartDraft').value,jobSnapshot=JSON.stringify(j);
    const same=()=>{
      if(generation!==sessionGeneration||account?.user?.id!==owner||currentUser?.id!==owner||!canApplyAsCandidate())return false;
-     try{return selectedCloudJob().cloudId===j.cloudId&&el('smartResume').value===cv&&el('smartDraft').value===message;}catch{return false;}
+     try{return JSON.stringify(selectedCloudJob())===jobSnapshot&&el('smartResume').value===cv&&el('smartDraft').value===message;}catch{return false;}
    };
    return {j,owner,cv,message,same};
  }
@@ -4667,8 +4667,8 @@ commit;
    const j=selectedCloudJob(),owner=account?.user?.id,generation=sessionGeneration;
    if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error(tr('Verified candidate account required.','ត្រូវការគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់។','需要已验证的求职者账户。'));
    if(!j.company_id||!j.companies?.name)throw Error(tr('Employer identity is unavailable.','មិនមានព័ត៌មានអត្តសញ្ញាណនិយោជក។','无法获取雇主身份。'));
-   const message=el('smartDraft').value.trim();
-   if(message.length>10000)throw Error(tr('Application message exceeds 10,000 characters.','សារដាក់ពាក្យលើសពី ១០,០០០ តួអក្សរ។','申请留言超过 10,000 个字符。'));
+   const message=el('smartDraft').value.trim(),jobSnapshot=JSON.stringify(j);
+   if(Array.from(message).length>10000)throw Error(tr('Application message exceeds 10,000 characters.','សារដាក់ពាក្យលើសពី ១០,០០០ តួអក្សរ។','申请留言超过 10,000 个字符。'));
    const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate();
    if(!confirm(tr('Submit your saved private PDF CV and application message to '+j.company+'? A separate copy will be shared.','ដាក់ពាក្យដោយប្រើ PDF ឯកជន និងសាររបស់អ្នកទៅ '+j.company+'? ច្បាប់ចម្លងដាច់ដោយឡែកនឹងត្រូវបានចែករំលែក។','向 '+j.company+' 提交您保存的私人 PDF 简历和申请留言？将共享独立副本。')))return;
    const existing=await api('/rest/v1/applications?select=id&job_id=eq.'+encodeURIComponent(j.cloudId)+'&applicant_id=eq.'+encodeURIComponent(owner)+'&limit=1');
@@ -4676,7 +4676,7 @@ commit;
    if(!Array.isArray(existing)||existing.length)throw Error(tr('Application already exists or could not be checked.','ពាក្យសុំមានរួចហើយ ឬមិនអាចផ្ទៀងផ្ទាត់បាន។','申请已存在或无法核实。'));
    const sameTarget=()=>{
      if(!same())return false;
-     try{return selectedCloudJob().cloudId===j.cloudId&&el('smartDraft').value.trim()===message;}catch{return false;}
+     try{return JSON.stringify(selectedCloudJob())===jobSnapshot&&el('smartDraft').value.trim()===message;}catch{return false;}
    };
    await verifyApplicationVacancy(j);
    if(!sameTarget())return;
