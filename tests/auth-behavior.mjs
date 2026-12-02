@@ -1775,3 +1775,24 @@ revCompanies=[revCompanyRow,revCompanyRow];await assert.rejects(revHandlers.admi
 revRole=false;await assert.rejects(revHandlers.adminRevocationRefresh(),/Administrator required/);await assert.rejects(revHandlers.adminRevocationHistory(),/Administrator required/);
 revRole=true;let finishRev;revCtx.api=()=>new Promise(resolve=>finishRev=resolve);const pendingRev=revHandlers.adminRevocationHistory();revCtx.sessionGeneration++;finishRev([revEventRow]);await pendingRev;assert.equal(revNodes.adminRevocationEvents.children.length,0);
 console.log('PASS administrator revocation UI consent, reason, self-review block, audit validation and stale account protection');
+
+const resubmitStart=source.indexOf(" handle('employerVacanciesRefresh',async()=>{"),resubmitEnd=source.indexOf(" handle('adminVacancyRefresh',async()=>{",resubmitStart);
+assert.ok(resubmitStart>=0&&resubmitEnd>resubmitStart);
+const resubmitOwner=sharedId(960),resubmitId=sharedId(961),resubmitOutput=stageNode('div'),resubmitCalls=[];
+let resubmitHandler,resubmitConsent=false,resubmitRole=true;
+const closedFixture={id:resubmitId,created_by:resubmitOwner,status:'closed',title:'Fixture vacancy',location:'Phnom Penh',updated_at:'2026-12-02T00:00:00Z',expires_at:null,companies:{name:'Fixture company',owner_id:resubmitOwner,verification_status:'verified'}};
+let resubmitRows=[closedFixture];
+const resubmitCtx={account:{user:{id:resubmitOwner}},currentUser:{id:resubmitOwner},sessionGeneration:1,canPostAsEmployer:()=>resubmitRole,el:()=>resubmitOutput,tr:x=>x,document:{createElement:stageNode},handle:(id,fn)=>{resubmitHandler=fn;},confirm:()=>resubmitConsent,api:async(path,method,body)=>{resubmitCalls.push({path,method,body});return method==='POST'?resubmitId:resubmitRows;}};
+runInNewContext(source.slice(resubmitStart,resubmitEnd),resubmitCtx);
+await resubmitHandler();
+let resubmitButton=resubmitOutput.children[0].children.find(n=>n.tag==='button');
+assert.equal(resubmitButton.disabled,false);
+await resubmitButton.onclick();assert.equal(resubmitCalls.length,1);
+resubmitConsent=true;await resubmitButton.onclick();
+assert.equal(resubmitCalls.at(-1).path,'/rest/v1/rpc/resubmit_closed_vacancy');assert.equal(resubmitCalls.at(-1).body.p_job_id,resubmitId);assert.equal(resubmitCalls.at(-1).body.p_expected_updated_at,closedFixture.updated_at);
+assert.equal(closedFixture.status,'pending');assert.equal(resubmitButton.disabled,true);
+for(const fixture of [{...closedFixture,status:'closed',companies:{...closedFixture.companies,verification_status:'unverified'}},{...closedFixture,status:'closed',expires_at:'2020-01-01T00:00:00Z'}]){
+ resubmitRows=[fixture];await resubmitHandler();resubmitButton=resubmitOutput.children[0].children.find(n=>n.tag==='button');assert.equal(resubmitButton.disabled,true);
+}
+resubmitRole=false;await assert.rejects(resubmitHandler(),/Employer required/);
+console.log('PASS closed vacancy resubmission confirmation, verified employer company, expiry and revision scoping');
