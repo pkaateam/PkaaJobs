@@ -3203,7 +3203,12 @@ function reviewApplication(index, status) {
   if (!app || !applicationStatuses.includes(status)) return;
   const next = myApplications.map((item, i) => i === index ? {...item, status} : item);
   if(!currentUser?.id||app.applicantId!==currentUser.id)return;
-  localStorage.setItem(applicationStorageKey(currentUser.id), JSON.stringify(next));
+  try {
+    localStorage.setItem(applicationStorageKey(currentUser.id), JSON.stringify(next));
+  } catch {
+    toast('Unable to update application status on this device.');
+    return;
+  }
   myApplications = next;
   notify('Application for ' + app.jobTitle + ' moved to ' + status + '.');
 }
