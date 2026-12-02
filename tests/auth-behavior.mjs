@@ -492,6 +492,20 @@ assert.equal(cloudCvCalls.some(call=>call.path.startsWith('/storage/')||call.pat
 assert.equal(cloudCvMessages.length,0);
 liveVacancy=approvedVacancy;
 cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvReadCount++;return goodCv;};
+for(const changed of ['vacancy','message']){
+ cloudCvCalls=[];cloudCvMessages=[];
+ cloudCvContext.readPrivateCandidateCv=async()=>{
+   if(changed==='vacancy')cloudCvContext.selectedCloudJob=()=>({...cloudCvJob,cloudId:'different-job'});
+   else cloudCvContext.el=()=>({value:'Changed cover letter'});
+   return goodCv;
+ };
+ await cloudCvHandler();
+ assert.equal(cloudCvCalls.some(call=>call.path.startsWith('/storage/')||call.path.includes('/rpc/')),false);
+ assert.equal(cloudCvMessages.length,0);
+ cloudCvContext.selectedCloudJob=()=>cloudCvJob;
+ cloudCvContext.el=()=>({value:'Test cover letter'});
+}
+cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvReadCount++;return goodCv;};
 cloudCvRpcFailure=true;cloudCvCommitted=false;cloudCvMessages=[];
 await assert.rejects(cloudCvHandler(),/Submission not confirmed/);assert.equal(cloudCvMessages.length,0);
 cloudCvCommitted=true;await cloudCvHandler();assert.match(cloudCvMessages.at(-1),/Application submitted/);
