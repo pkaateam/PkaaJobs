@@ -6,6 +6,10 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+concurrency:
+  group: auth-verification-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -17,5 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node tests/auth-static.mjs
-      - run: node tests/auth-behavior.mjs
+      - name: Static authentication checks
+        run: node tests/auth-static.mjs
+      - name: Authentication behavior checks
+        run: node tests/auth-behavior.mjs
