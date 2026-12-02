@@ -2428,8 +2428,8 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>Number.isSafeInteger(id)&&id>0))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-let resetCompanyWorkspace=null;
-function clearAccountApplications(){applyFormRevision++;resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminVerificationRecords')?.replaceChildren();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
+let resetCompanyWorkspace=null,resetSharedVacancies=null;
+function clearAccountApplications(){applyFormRevision++;resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminVerificationRecords')?.replaceChildren();$('sharedVacancyCards')?.replaceChildren();resetSharedVacancies?.();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
   if(!currentUser?.id){toast('Sign in to view your applications.');return;}
@@ -4065,7 +4065,7 @@ renderJobs();
 Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 <label for="cloudImportMode">Import destination</label><select id="cloudImportMode"><option value="local">This browser</option><option value="cloud">Supabase review queue (reviewer)</option></select><button class="btn btn-primary" id="smartImport">Import and check duplicates</button>
 <button class="btn btn-outline" id="smartScan">Scan current list</button>
-<p role="status" id="smartNotice"></p><div id="smartReview"></div>
+<p role="status" id="smartNotice"></p><div id="smartReview"></div><section aria-label="Shared vacancies"><h4 data-profile-en="Shared vacancies" data-profile-km="ការងារដែលបានចែករំលែក" data-profile-zh="共享职位">Shared vacancies</h4><div id="sharedVacancyCards" aria-live="polite"></div></section>
 </section>
 <section id="smartCV" hidden><label for="smartJob">Choose a vacancy</label><select id="smartJob"></select>
 <button id="cloudLoad" class="btn btn-outline">Restore my shared-vacancy draft</button><details><summary>Private résumé PDF</summary><p>Stored privately in your account. A separate PDF copy is shared only when you confirm cloud application submission.</p><input aria-label="Private résumé PDF" type="file" id="cloudPdf" accept="application/pdf"><button class="btn btn-outline" id="cloudUpload">Save or replace my PDF</button><button class="btn btn-outline" id="cloudGetPdf">Download my PDF</button></details><label for="smartResume">CV text or skills</label><textarea rows="5" id="smartResume" placeholder="Paste your experience and skills"></textarea>
@@ -4401,15 +4401,40 @@ commit;
    };
  }
  function requireUser(){if(!account)throw Error('Sign in to Supabase first.');}
+ function trustedSharedLogo(row){
+   const company=row.companies;
+   if(!row.verified||!company?.owner_id||company.id!==row.company_id||typeof company.logo_url!=='string')return '';
+   const prefix=project+'/storage/v1/object/public/company-logos/'+encodeURIComponent(company.owner_id)+'/'+encodeURIComponent(company.id)+'/';
+   return company.logo_url.startsWith(prefix)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$/i.test(company.logo_url.slice(prefix.length))?company.logo_url:'';
+ }
+ function renderSharedVacancyCards(){
+   const out=el('sharedVacancyCards');out.replaceChildren();
+   for(const row of sharedJobs.slice(0,100)){
+     const card=document.createElement('article');card.className='job-card';
+     const tile=document.createElement('div');tile.className='company-logo';
+     const initials=document.createElement('span');initials.textContent=Array.from(String(row.company||'').trim()).slice(0,2).join('').toUpperCase();tile.append(initials);
+     const url=trustedSharedLogo(row);
+     if(url){const img=document.createElement('img');img.loading='lazy';img.referrerPolicy='no-referrer';img.alt=row.company;img.onerror=()=>img.remove();img.src=url;tile.append(img);}
+     const detail=document.createElement('div'),title=document.createElement('h3'),company=document.createElement('p');
+     title.textContent=row.title;company.textContent=[row.company,row.location,row.employment_type].filter(Boolean).join(' · ');detail.append(title,company);
+     if(row.verified){const badge=document.createElement('span');badge.className='tag';badge.textContent=tr('Verified employer','និយោជកបានផ្ទៀងផ្ទាត់','已认证雇主');detail.append(badge);}
+     const select=document.createElement('button');select.type='button';select.className='btn btn-outline';select.textContent=tr('Open application assistant','បើកជំនួយការដាក់ពាក្យ','打开申请助手');
+     select.onclick=()=>{const i=catalog.findIndex(j=>j.cloudId===row.id);if(i<0||!card.isConnected)return;el('smartJob').value=String(i);el('smartDraftBox').hidden=true;el('smartMatch').textContent='';document.querySelector('[data-tool="smartCV"]')?.click();};
+     card.append(tile,detail,select);out.append(card);
+   }
+   if(!sharedJobs.length)out.textContent=tr('No shared vacancies.','មិនមានការងារចែករំលែក។','暂无共享职位。');
+   else if(sharedJobs.length>100){const notice=document.createElement('p');notice.textContent=tr('Showing first 100 shared vacancies. All loaded vacancies are available in the application assistant.','បង្ហាញការងារចែករំលែក ១០០ ដំបូង។ ការងារទាំងអស់ដែលបានផ្ទុកមានក្នុងជំនួយការដាក់ពាក្យ។','显示前 100 个共享职位，申请助手中可查看所有已加载职位。');out.append(notice);}
+ }
+ resetSharedVacancies=()=>{sharedJobs=[];loadCatalog();};
  async function refreshShared(){
    const rows=[];let batch;
    do{
-     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,companies(name)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+encodeURIComponent(new Date().toISOString())+')&order=id&limit=250&offset='+rows.length);
+     batch=await api('/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,expires_at,status,companies(id,owner_id,name,logo_url,verification_status)&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.'+encodeURIComponent(new Date().toISOString())+')&order=id&limit=250&offset='+rows.length);
      if(!Array.isArray(batch))throw Error('Invalid vacancy response.');
      rows.push(...batch);
    }while(batch.length===250);
-   sharedJobs=rows.map(j=>({...j,approved:true,company:j.companies?.name||'Verified vacancy',location:j.location||''}));
-   loadCatalog();scan();
+   sharedJobs=rows.map(j=>({...j,approved:true,company:j.companies?.name||'Vacancy',location:j.location||'',verified:j.companies?.id===j.company_id&&j.companies?.verification_status==='verified'}));
+   loadCatalog();scan();renderSharedVacancyCards();
    el('cloudPending').replaceChildren();
  }
  function selectedCloudJob(){
