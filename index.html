@@ -4644,6 +4644,16 @@ commit;
      status(tr('Application cancelled because the vacancy or message changed. Review unlinked CV attachments. Reference: ','បានបោះបង់ការដាក់ពាក្យ ព្រោះការងារ ឬសារបានផ្លាស់ប្តូរ។ សូមពិនិត្យឯកសារមិនបានភ្ជាប់។ លេខយោង៖ ','职位或留言已变更，申请已取消。请检查未关联的简历附件。参考编号：')+id);
      return;
    }
+   try{await verifyApplicationVacancy(j);}
+   catch(error){
+     if(!same())return;
+     throw Error(tr('Vacancy could not be revalidated after CV upload. No application submission was attempted. Review unlinked CV attachments. Reference: ','មិនអាចផ្ទៀងផ្ទាត់ការងារឡើងវិញក្រោយផ្ទុក CV។ មិនបានដាក់ពាក្យទេ។ សូមពិនិត្យឯកសារមិនបានភ្ជាប់។ លេខយោង៖ ','上传简历后无法重新核实职位，未尝试提交申请。请检查未关联附件。参考编号：')+id);
+   }
+   if(!same())return;
+   if(!sameTarget()){
+     status(tr('Application cancelled because the vacancy or message changed. Review unlinked CV attachments. Reference: ','បានបោះបង់ការដាក់ពាក្យ ព្រោះការងារ ឬសារបានផ្លាស់ប្តូរ។ សូមពិនិត្យឯកសារមិនបានភ្ជាប់។ លេខយោង៖ ','职位或留言已变更，申请已取消。请检查未关联的简历附件。参考编号：')+id);
+     return;
+   }
    try{
      const result=await api('/rest/v1/rpc/submit_application_with_cv','POST',{p_job_id:j.cloudId,p_application_id:id,p_cover_letter:message});
      if(!same())return;
