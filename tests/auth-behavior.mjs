@@ -569,3 +569,27 @@ let finishLogoDecode;logoContext.createImageBitmap=()=>new Promise(resolve=>{fin
 const pendingLogo=logoHandler();logoContext.companyLogoRevision++;finishLogoDecode({width:1024,height:256,close(){}});await pendingLogo;
 assert.equal(logoRequests.length,2);
 console.log('PASS company logo validation, resizing, public consent, trusted preview and stale selection isolation');
+
+const verificationTestStart=source.indexOf('function resetVerificationPanel()');
+const verificationTestEnd=source.indexOf("handle('companyRefresh'",verificationTestStart);
+assert.ok(verificationTestStart>=0&&verificationTestEnd>verificationTestStart);
+const verifyOwner='owner',verifyCompany='company',verifyRequest='request';
+const verifyPdf=new Blob(['%PDF-1.7 fixture'],{type:'application/pdf'});
+const verifyFields={companySelect:{value:verifyCompany},companyVerificationFile:{files:[verifyPdf],value:'fixture'},companyVerificationResults:{textContent:'',children:[],replaceChildren(){this.children=[];},append(x){this.children.push(x);}}};
+const verifyHandlers={};let verifyCalls=[],verifyPending=false,verifyConsent=true,verifyInterrupted=false;
+const verifyContext={el:id=>verifyFields[id],account:{user:{id:verifyOwner}},currentUser:{id:verifyOwner},sessionGeneration:1,companyLogoRevision:0,canPostAsEmployer:()=>true,companyWorkspaceRows:[{id:verifyCompany,owner_id:verifyOwner}],confirm:()=>verifyConsent,tr:x=>x,locale:'en',document:{createElement:()=>({textContent:''})},crypto:{randomUUID:()=>verifyRequest},handle:(id,fn)=>{verifyHandlers[id]=fn;},api:async(path,method,data)=>{verifyCalls.push({path,method,data});if(path.includes('status=eq.pending'))return verifyPending?[{id:'existing'}]:[];if(method==='POST'&&path==='/rest/v1/employer_verifications'){if(verifyInterrupted)throw Error('response lost');return [{id:verifyRequest,company_id:verifyCompany,employer_id:verifyOwner}];}if(path.includes('id=eq.request'))return [{id:verifyRequest,company_id:verifyCompany,employer_id:verifyOwner,status:'pending'}];return {};}};
+runInNewContext(source.slice(verificationTestStart,verificationTestEnd),verifyContext);
+const submitVerification=verifyHandlers.companyVerificationSubmit;
+verifyConsent=false;await submitVerification();assert.equal(verifyCalls.length,0);
+verifyConsent=true;verifyPending=true;await assert.rejects(submitVerification(),/pending request/);assert.equal(verifyCalls.length,1);
+verifyPending=false;verifyCalls=[];await submitVerification();
+assert.equal(verifyCalls.length,3);
+assert.equal(verifyCalls[1].path,'/storage/v1/object/employer-verification/owner/company/request.pdf');
+assert.equal(verifyCalls[2].data.document_path,'owner/company/request.pdf');
+assert.ok(!Object.hasOwn(verifyCalls[2].data,'status')&&!Object.hasOwn(verifyCalls[2].data,'reviewed_by'));
+assert.match(verifyFields.companyVerificationResults.textContent,/request submitted/);
+verifyInterrupted=true;verifyCalls=[];await submitVerification();
+assert.equal(verifyCalls.length,4);assert.match(verifyFields.companyVerificationResults.textContent,/request submitted/);
+verifyContext.currentUser={id:'other'};await assert.rejects(submitVerification(),/saved company/);assert.equal(verifyCalls.length,4);
+verifyContext.currentUser={id:verifyOwner};verifyFields.companyVerificationFile.files=[new Blob(['invalid'],{type:'application/pdf'})];await assert.rejects(submitVerification(),/valid PDF/);
+console.log('PASS employer verification consent, duplicate guard, document validation, owner scope and interrupted submission recovery');
