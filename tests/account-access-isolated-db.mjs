@@ -948,8 +948,8 @@ select 'PASS four vacancy transaction rollbacks and four post-failure retries in
 alter table public.account_role_events alter column id set default gen_random_uuid();
 alter table public.account_role_events add column target_user_id uuid,add column actor_id uuid,add column role text,add column action text,add column reason text;
 alter table public.applications add column applicant_id uuid;
-insert into auth.users(id) values('10000000-0000-4000-8000-000000000004'),('10000000-0000-4000-8000-000000000005');
-insert into public.user_roles(user_id,role) values('10000000-0000-4000-8000-000000000005','candidate');
+insert into auth.users(id) values('10000000-0000-4000-8000-000000000004'),('10000000-0000-4000-8000-000000000006');
+insert into public.user_roles(user_id,role) values('10000000-0000-4000-8000-000000000006','candidate');
 -- ROLE_BODY_INSERT
 revoke all on function private.change_ordinary_account_role(uuid,text,boolean,boolean,text) from public;
 grant execute on function private.change_ordinary_account_role(uuid,text,boolean,boolean,text) to authenticated;
@@ -960,7 +960,7 @@ declare
  candidate constant uuid:='10000000-0000-4000-8000-000000000002';
  moderator constant uuid:='10000000-0000-4000-8000-000000000003';
  employer constant uuid:='10000000-0000-4000-8000-000000000004';
- target constant uuid:='10000000-0000-4000-8000-000000000005';
+ target constant uuid:='10000000-0000-4000-8000-000000000006';
 begin
  perform set_config('fixture.actor',candidate::text,true);
  begin perform private.change_ordinary_account_role(target,'employer',false,true,'fixture');raise exception 'Candidate role mutation accepted';exception when insufficient_privilege then null;end;
@@ -979,11 +979,11 @@ begin
 end $role_accept$;
 reset role;
 -- Target owns a seeded company, so employer revocation must fail.
-insert into public.companies(id,owner_id) values('97000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000005');
-insert into public.applications(id,applicant_id) values('97000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000005');
+insert into public.companies(id,owner_id) values('97000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000006');
+insert into public.applications(id,applicant_id) values('97000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000006');
 set local role authenticated;
 do $role_dependencies$
-declare target constant uuid:='10000000-0000-4000-8000-000000000005';
+declare target constant uuid:='10000000-0000-4000-8000-000000000006';
 begin
  perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
  begin perform private.change_ordinary_account_role(target,'employer',true,false,'fixture');raise exception 'Employer dependency ignored';exception when invalid_parameter_value then if sqlerrm<>'Employer has company records; lifecycle review required' then raise;end if;end;
@@ -997,27 +997,27 @@ set local role authenticated;
 do $role_atomic$
 begin
  perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
- begin perform private.change_ordinary_account_role('10000000-0000-4000-8000-000000000005','employer',true,false,'fixture');raise exception 'Role audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
+ begin perform private.change_ordinary_account_role('10000000-0000-4000-8000-000000000006','employer',true,false,'fixture');raise exception 'Role audit failure ignored';exception when raise_exception then if sqlerrm<>'synthetic audit failure' then raise;end if;end;
 end $role_atomic$;
 reset role;
 do $role_rollback$
 begin
- if (select count(*) from public.user_roles where user_id='10000000-0000-4000-8000-000000000005')<>2 then raise exception 'Role partially revoked';end if;
- if (select count(*) from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005')<>1 then raise exception 'Partial role audit persisted';end if;
+ if (select count(*) from public.user_roles where user_id='10000000-0000-4000-8000-000000000006')<>2 then raise exception 'Role partially revoked';end if;
+ if (select count(*) from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000006')<>1 then raise exception 'Partial role audit persisted';end if;
 end $role_rollback$;
 drop trigger synthetic_role_audit_failure on public.account_role_events;
 set local role authenticated;
 do $role_revoke$
 begin
  perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
- if private.change_ordinary_account_role('10000000-0000-4000-8000-000000000005','employer',true,false,' fixture revoke ') is null then raise exception 'Role revocation failed';end if;
+ if private.change_ordinary_account_role('10000000-0000-4000-8000-000000000006','employer',true,false,' fixture revoke ') is null then raise exception 'Role revocation failed';end if;
 end $role_revoke$;
 reset role;
 do $role_final$
 begin
- if (select count(*) from public.user_roles where user_id='10000000-0000-4000-8000-000000000005')<>1 or not exists(select 1 from public.user_roles where user_id='10000000-0000-4000-8000-000000000005' and role='candidate') then raise exception 'Final roles inconsistent';end if;
- if (select count(*) from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005')<>2 then raise exception 'Role audit count inconsistent';end if;
- if not exists(select 1 from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005' and actor_id='10000000-0000-4000-8000-000000000001' and role='employer' and action='granted' and reason='fixture grant') or not exists(select 1 from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000005' and actor_id='10000000-0000-4000-8000-000000000001' and role='employer' and action='revoked' and reason='fixture revoke') then raise exception 'Role audit contents inconsistent';end if;
+ if (select count(*) from public.user_roles where user_id='10000000-0000-4000-8000-000000000006')<>1 or not exists(select 1 from public.user_roles where user_id='10000000-0000-4000-8000-000000000006' and role='candidate') then raise exception 'Final roles inconsistent';end if;
+ if (select count(*) from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000006')<>2 then raise exception 'Role audit count inconsistent';end if;
+ if not exists(select 1 from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000006' and actor_id='10000000-0000-4000-8000-000000000001' and role='employer' and action='granted' and reason='fixture grant') or not exists(select 1 from public.account_role_events where target_user_id='10000000-0000-4000-8000-000000000006' and actor_id='10000000-0000-4000-8000-000000000001' and role='employer' and action='revoked' and reason='fixture revoke') then raise exception 'Role audit contents inconsistent';end if;
 end $role_final$;
 select 'PASS ordinary role grant/revoke, dependency protection, unauthorized denial and atomic rollback (synthetic fixture)' as result;
 
