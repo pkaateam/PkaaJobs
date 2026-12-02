@@ -4495,15 +4495,15 @@ commit;
    if(!rows.length)throw Error('No saved draft for this vacancy.');el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;status('Private draft restored.');});
  handle('cloudSubmit',async()=>{
    const j=selectedCloudJob(),owner=account?.user?.id,generation=sessionGeneration;
-   if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error('Verified candidate account required.');
-   if(!j.company_id||!j.companies?.name)throw Error('Employer identity is unavailable.');
+   if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error(tr('Verified candidate account required.','ត្រូវការគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់។','需要已验证的求职者账户。'));
+   if(!j.company_id||!j.companies?.name)throw Error(tr('Employer identity is unavailable.','មិនមានព័ត៌មានអត្តសញ្ញាណនិយោជក។','无法获取雇主身份。'));
    const message=el('smartDraft').value.trim();
-   if(message.length>10000)throw Error('Application message exceeds 10,000 characters.');
+   if(message.length>10000)throw Error(tr('Application message exceeds 10,000 characters.','សារដាក់ពាក្យលើសពី ១០,០០០ តួអក្សរ។','申请留言超过 10,000 个字符。'));
    const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate();
-   if(!confirm('Submit your saved private PDF CV and application message to '+j.company+'? A separate copy will be shared.'))return;
+   if(!confirm(tr('Submit your saved private PDF CV and application message to '+j.company+'? A separate copy will be shared.','ដាក់ពាក្យដោយប្រើ PDF ឯកជន និងសាររបស់អ្នកទៅ '+j.company+'? ច្បាប់ចម្លងដាច់ដោយឡែកនឹងត្រូវបានចែករំលែក។','向 '+j.company+' 提交您保存的私人 PDF 简历和申请留言？将共享独立副本。')))return;
    const existing=await api('/rest/v1/applications?select=id&job_id=eq.'+encodeURIComponent(j.cloudId)+'&applicant_id=eq.'+encodeURIComponent(owner)+'&limit=1');
    if(!same())return;
-   if(!Array.isArray(existing)||existing.length)throw Error('Application already exists or could not be checked.');
+   if(!Array.isArray(existing)||existing.length)throw Error(tr('Application already exists or could not be checked.','ពាក្យសុំមានរួចហើយ ឬមិនអាចផ្ទៀងផ្ទាត់បាន។','申请已存在或无法核实。'));
    const blob=await readPrivateCandidateCv();
    if(!same())return;
    const id=crypto.randomUUID(),path=owner+'/'+id+'/cv.pdf';
@@ -4517,21 +4517,25 @@ commit;
      if(!same())return;
      const rows=await api('/rest/v1/applications?select=id&applicant_id=eq.'+encodeURIComponent(owner)+'&id=eq.'+encodeURIComponent(id)).catch(()=>null);
      if(!same())return;
-     if(!Array.isArray(rows)||!rows.some(row=>row.id===id))throw Error('Submission not confirmed. Check application history before retrying. Reference: '+id);
+     if(!Array.isArray(rows)||!rows.some(row=>row.id===id))throw Error(tr('Submission not confirmed. Check application history before retrying. Reference: ','មិនទាន់បញ្ជាក់ការដាក់ពាក្យ។ សូមពិនិត្យប្រវត្តិពាក្យសុំមុនពេលសាកល្បងម្ដងទៀត។ លេខយោង៖ ','尚未确认提交。重试前请检查申请记录。参考编号：')+id);
    }
-   status('Application submitted to '+j.company+'. Reference: '+id);
+   status(tr('Application submitted to '+j.company+'. Reference: ','បានដាក់ពាក្យទៅ '+j.company+'។ លេខយោង៖ ','已向 '+j.company+' 提交申请。参考编号：')+id);
  });
  const hiringStages=['submitted','reviewing','shortlisted','interview','hired','rejected'];
+ function applicationStageLabel(value){
+   const labels={submitted:['Submitted','បានដាក់ពាក្យ','已提交'],reviewing:['Reviewing','កំពុងពិនិត្យ','审核中'],shortlisted:['Shortlisted','ជាប់បញ្ជីសម្រាំង','已入围'],interview:['Interview','សម្ភាសន៍','面试'],hired:['Hired','បានជ្រើសរើស','已录用'],rejected:['Rejected','មិនបានជ្រើសរើស','未录用'],withdrawn:['Withdrawn','បានដកពាក្យ','已撤回'],draft:['Draft','សេចក្ដីព្រាង','草稿']};
+   return Object.hasOwn(labels,value)?tr(...labels[value]):tr('Unknown','មិនស្គាល់','未知');
+ }
  function displayApplication(row,userId,generation){
    const same=()=>generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId;
    const card=document.createElement('article');
    const heading=document.createElement('strong');
    heading.textContent=[row.jobs?.title||'Vacancy',row.jobs?.companies?.name].filter(Boolean).join(' · ');
    const summary=document.createElement('p');
-   function showStatus(){summary.textContent='Status: '+row.status+' · Applied '+new Date(row.applied_at).toLocaleDateString();}
+   function showStatus(){summary.textContent=tr('Status: ','ស្ថានភាព៖ ','状态：')+applicationStageLabel(row.status)+' · '+tr('Applied ','បានដាក់ពាក្យ ','申请日期 ')+new Date(row.applied_at).toLocaleDateString(locale);}
    showStatus();
    const detail=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('p');
-   label.textContent='View application';content.textContent=row.cover_letter||'';
+   label.textContent=tr('View application','មើលពាក្យសុំ','查看申请');content.textContent=row.cover_letter||'';
    detail.append(label,content);card.append(heading,summary,detail);
    for(const doc of Array.isArray(row.application_documents)?row.application_documents:[]){
      const expected=row.applicant_id+'/'+row.id+'/cv.pdf';
@@ -4547,7 +4551,7 @@ commit;
          if(!same()||!card.isConnected)return;
          if(!(blob instanceof Blob)||blob.size<5||blob.size>10485760||await blob.slice(0,5).text()!=='%PDF-')throw Error('Invalid PDF attachment.');
          if(same()&&card.isConnected)downloadFile(blob,'PkaaJobs-submitted-CV.pdf');
-       }catch(error){if(same()&&card.isConnected)status('Unable to download this attachment. Refresh history and retry.');}
+       }catch(error){if(same()&&card.isConnected)status(tr('Unable to download this attachment. Refresh history and retry.','មិនអាចទាញយកឯកសារនេះបានទេ។ សូមធ្វើបច្ចុប្បន្នភាពប្រវត្តិ និងសាកល្បងម្ដងទៀត។','无法下载附件，请刷新记录并重试。'));}
        finally{download.disabled=false;}
      };
      card.append(download);
@@ -4555,8 +4559,8 @@ commit;
    if(row.jobs?.companies?.owner_id!==userId||!hiringStages.includes(row.status))return card;
    const stage=document.createElement('select'),save=document.createElement('button');
    stage.setAttribute('aria-label','Hiring stage for '+heading.textContent);
-   for(const value of hiringStages)stage.add(new Option(value,value));
-   stage.value=row.status;save.type='button';save.className='btn btn-outline';save.textContent='Save stage';
+   for(const value of hiringStages)stage.add(new Option(applicationStageLabel(value),value));
+   stage.value=row.status;save.type='button';save.className='btn btn-outline';save.textContent=tr('Save stage','រក្សាទុកដំណាក់កាល','保存招聘阶段');
    save.onclick=async()=>{
      if(!same()||save.disabled||!card.isConnected)return;
      save.disabled=stage.disabled=true;
@@ -4566,8 +4570,8 @@ commit;
        const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:stage.value},'return=representation');
        if(!same()||!card.isConnected)return;
        if(!Array.isArray(changed)||changed.length!==1||changed[0].id!==row.id)throw Error('The application changed or access expired. Refresh the tracker.');
-       row.status=changed[0].status;showStatus();status('Hiring stage saved.');
-     }catch(error){if(same()&&card.isConnected){stage.value=row.status;status(error.message);}}
+       row.status=changed[0].status;showStatus();status(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
+     }catch(error){if(same()&&card.isConnected){stage.value=row.status;status(tr('Could not update hiring stage. Refresh and retry.','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។','无法更新招聘阶段，请刷新并重试。'));}}
      finally{save.disabled=stage.disabled=false;}
    };
    card.append(stage,save);return card;
@@ -4600,7 +4604,7 @@ commit;
    if(generation!==sessionGeneration||account?.user?.id!==owner||currentUser?.id!==owner)return;
    if(!Array.isArray(rows))throw Error('Invalid application history response.');
    el('cloudRecords').replaceChildren(...rows.map(row=>displayApplication(row,owner,generation)));
-   if(!rows.length)el('cloudRecords').textContent='No applications yet.';
+   if(!rows.length)el('cloudRecords').textContent=tr('No applications yet.','មិនទាន់មានពាក្យសុំការងារ។','暂无申请记录。');
  });
  handle('cloudUpload',async()=>{
    if(candidateCvBusy){status(candidateCvError(Error('Another CV operation is in progress.')));return;}
