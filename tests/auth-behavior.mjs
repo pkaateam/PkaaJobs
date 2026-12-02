@@ -1825,3 +1825,17 @@ for(const bad of [{...sharedFixture(1),companies:{...sharedFixture(1).companies,
 assert.match(sharedRequests[0],/companies!inner/);
 assert.match(sharedRequests[0],/companies.verification_status=eq.verified/);
 console.log('PASS public catalog and application validation reject unverified, mismatched or absent company records');
+
+const cacheNow=Date.parse('2026-12-02T12:00:00Z');
+sharedLoadCtx.sharedJobs=[sharedFixture(1),{...sharedFixture(2),expires_at:'2026-12-02T11:59:59Z'}];
+sharedLoadCtx.serverSearchRows=[{...sharedFixture(3),expires_at:'invalid'},sharedFixture(4)];
+const beforeCacheRender=sharedRenders;
+assert.equal(sharedLoadCtx.pruneExpiredVacancyCache(cacheNow),true);
+assert.deepEqual(Array.from(sharedLoadCtx.sharedJobs,j=>j.id),[sharedId(1)]);
+assert.deepEqual(Array.from(sharedLoadCtx.serverSearchRows,j=>j.id),[sharedId(4)]);
+assert.equal(sharedRenders,beforeCacheRender+3);
+assert.equal(sharedLoadCtx.pruneExpiredVacancyCache(cacheNow),false);
+assert.equal(sharedRenders,beforeCacheRender+3);
+sharedLoadCtx.sharedJobs=[{...sharedFixture(5),expires_at:'2000-01-01T00:00:00Z'}];
+sharedSearchEvents.focus();assert.equal(sharedLoadCtx.sharedJobs.length,0);
+console.log('PASS cached vacancy expiration across browse and search, focus refresh and idempotence');
