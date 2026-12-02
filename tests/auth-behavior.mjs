@@ -449,7 +449,7 @@ const draftStart=source.indexOf(' function draftContext()'),draftEnd=source.inde
 assert.ok(draftStart>=0&&draftEnd>draftStart);
 const draftFields={smartResume:{value:'Original CV'},smartDraft:{value:'Original message'},smartDraftBox:{hidden:true}};
 let draftJob={cloudId:'job-1'},draftHandlers={},draftCalls=[],draftStatuses=[],draftMutation=()=>{},draftRows=[{cv:'Restored CV',message:'Restored message'}];
-const draftCtx={selectedCloudJob:()=>draftJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>draftFields[id],handle:(id,fn)=>{draftHandlers[id]=fn;},status:m=>draftStatuses.push(m),api:async(...args)=>{draftCalls.push(args);draftMutation();return draftRows;}};
+const draftCtx={tr:english=>english,selectedCloudJob:()=>draftJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>draftFields[id],handle:(id,fn)=>{draftHandlers[id]=fn;},status:m=>draftStatuses.push(m),api:async(...args)=>{draftCalls.push(args);draftMutation();return draftRows;}};
 runInNewContext(source.slice(draftStart,draftEnd),draftCtx);
 await draftHandlers.cloudLoad();
 assert.equal(draftFields.smartResume.value,'Restored CV');
@@ -469,6 +469,22 @@ draftFields.smartResume.value='Original CV';draftFields.smartDraft.value='Origin
 draftStatuses=[];draftMutation=()=>{draftCtx.sessionGeneration++;};await draftHandlers.cloudSave();assert.equal(draftStatuses.length,0);
 draftMutation=()=>{};await draftHandlers.cloudSave();assert.equal(draftStatuses.at(-1),'Private draft saved.');
 assert.equal(draftCalls.at(-1)[2].owner_id,'owner');
+for(const character of ['A','ក','中','😀']){
+ draftFields.smartResume.value=character.repeat(50000);
+ draftFields.smartDraft.value=character.repeat(10000);
+ const before=draftCalls.length;
+ await draftHandlers.cloudSave();
+ assert.equal(draftCalls.length,before+1);
+ draftFields.smartResume.value+=character;
+ await assert.rejects(draftHandlers.cloudSave(),/Draft exceeds the limit/);
+ assert.equal(draftCalls.length,before+1);
+ draftFields.smartResume.value=character;
+ draftFields.smartDraft.value+=character;
+ await assert.rejects(draftHandlers.cloudSave(),/Draft exceeds the limit/);
+ assert.equal(draftCalls.length,before+1);
+}
+draftFields.smartResume.value='   ';draftFields.smartDraft.value='Message';
+await assert.rejects(draftHandlers.cloudSave(),/Enter CV text/);
 draftCtx.canApplyAsCandidate=()=>false;await assert.rejects(draftHandlers.cloudLoad(),/Verified candidate/);
 console.log('PASS private draft ownership, stale session, vacancy and input safeguards');
 
