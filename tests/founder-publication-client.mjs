@@ -33,4 +33,16 @@ await client.history({planId,eventId:uncertain.eventId});assert.equal(client.pen
 mode='unsafe';await assert.rejects(()=>client.decide({...input,expectedPreviousEventId:uncertain.eventId}));assert.ok(client.pending(planId));
 mode='normal';await client.history({planId,eventId:client.pending(planId).eventId});assert.equal(client.pending(planId),null);
 mode='pending';const task=client.history({planId});await new Promise(r=>setImmediate(r));session={...initial,generation:2};client.sync();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).signal.aborted,true);assert.equal(client.pending(planId),null);await assert.rejects(()=>client.decide(input));
+// Failed refresh invalidates the previously verified decision head.
+mode='normal';await client.history({planId});
+const oldHead=head.eventId;
+const before=calls.length;
+await assert.rejects(()=>client.history({planId,cursor:{event_id:oldHead,created_at:ts,extra:true}}));
+assert.equal(calls.length,before);
+mode='missing';await assert.rejects(()=>client.history({planId,eventId:oldHead}));
+mode='normal';const afterFailure=calls.length;
+await assert.rejects(()=>client.decide({...input,decision:'withdraw',expectedPreviousEventId:oldHead}));
+assert.equal(calls.length,afterFailure);
+await client.history({planId});assert.equal((await client.decide({...input,decision:'withdraw',expectedPreviousEventId:oldHead})).selectedForQuotation,false);
+console.log('PASS publication refresh failure invalidates old head and malformed cursor rejected locally');
 console.log('PASS founder publication client consent, fresh head, exact recovery, withdrawal, payment isolation and session cleanup');
