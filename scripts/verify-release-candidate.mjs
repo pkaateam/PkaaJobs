@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 const repo='pkaateam/PkaaJobs',branch='develop/build-006-authentication';
 const specs=[
  ['auth-verification.yml','Authentication verification',{
- 'auth-static':['Static authentication checks','Authentication behavior checks','Business client and router integration checks','Restricted preview deployment package checks'],
+ 'auth-static':["Static authentication checks","Authentication behavior checks","Offline browser smoke checks","Account access orchestration prototype checks","Account access release barrier","Administrator and Storage HTTP harness self-tests","Sponsorship reporting foundation checks","Employer service catalog checks","Payment reconciliation checks","Financial review audit checks","Integrated business review checks","Financial review persistence checks","Employer service persistence checks","Founder price storage checks","Service review directory checks","Financial audit directory checks","Business directory HTTP checks","Business admin client checks","Business admin controller checks","Business admin view checks","Telegram bot proposal fixture checks","Telegram Mini App synthetic identity checks","Telegram public vacancy reader synthetic HTTP checks","Business client and router integration checks","Telegram Mini App offline preview checks","Local multilingual search intent checks","Verified employer transaction checks","Integrated employer service checks","Restricted preview deployment package checks","Employer service HTTP checks","Exact release candidate evidence self-test"],
  'account-access-isolated-db':['Synthetic PostgreSQL account access acceptance','Concurrent administrator database acceptance'],
  'foundation-schema-isolated-db':['Compile recovered Foundation schema in disposable PostgreSQL','Private business administration proposal checks']}],
- ['exact-layout-acceptance.yml','Exact layout acceptance',{layout:['Exact guest CSS viewport and accessibility checks']}],
+ ['exact-layout-acceptance.yml','Exact layout acceptance',{layout:['Exact guest CSS viewport and accessibility checks','Offline Telegram Mini App Chromium acceptance']}],
  ['local-acceptance-runtime.yml','Isolated Supabase runtime smoke',{runtime:['Start fresh loopback-only stack','Compile Foundation review candidate against real local provider','Verify real local schema fingerprints','Verify RLS inventory and create disposable acceptance marker','Run real synthetic account and browser acceptance','Exercise disposable database backup and restore','Stop disposable stack']}]
 ];
 const positive=n=>Number.isSafeInteger(n)&&n>0;
@@ -43,6 +43,9 @@ async function verify(sha,get){
     if(matches.length!==1||!passed(matches[0]))throw Error('Required step not successful: '+step);
    }
   }
+  // A rerun may start while evidence is being collected. Recheck the selected run.
+  const refreshed=await get('/actions/runs/'+run.id);
+  if(refreshed?.id!==run.id||refreshed.run_attempt!==run.run_attempt||refreshed.head_sha!==sha||refreshed.head_branch!==branch||refreshed.event!=='push'||!passed(refreshed))throw Error('Run changed during verification: '+file);
   evidence.push({workflow:name,runId:run.id,attempt:run.run_attempt,jobs:[...names].sort()});
  }
  await head();
@@ -59,12 +62,16 @@ async function selfTest(){
    if(mode==='cancelled')return {total_count:2,workflow_runs:[{...run,conclusion:'cancelled'},{...run,id:100,run_number:1}]};
    return {total_count:mode==='truncated'?2:1,workflow_runs:[run]};
   }
+  if(/^\/actions\/runs\/\d+$/.test(path)){
+   const id=Number(path.split('/').at(-1));
+   return {...ok,id,run_attempt:mode==='rerun'?2:1,head_sha:sha,head_branch:branch,event:'push'};
+  }
   const i=Number(path.match(/runs\/(\d+)\//)[1])-1;
-  const jobs=Object.entries(specs[i][2]).map(([name,steps])=>({...ok,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,conclusion:mode==='skipped'&&j===0?'skipped':'success'}))}));
+  const jobs=Object.entries(specs[i][2]).map(([name,steps])=>({...ok,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,conclusion:(mode==='skipped'&&j===0)||(mode==='mini-app-skipped'&&name==='Offline Telegram Mini App Chromium acceptance')||(mode==='telegram-skipped'&&name==='Telegram bot proposal fixture checks')?'skipped':'success'}))}));
   return {total_count:jobs.length,jobs};
  };
  const result=await verify(sha,get);assert.equal(result.workflows.length,3);assert.equal(result.productionApproved,false);
- for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved']){mode=failure;heads=0;await assert.rejects(()=>verify(sha,get));}
+ for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved','rerun','mini-app-skipped','telegram-skipped']){mode=failure;heads=0;await assert.rejects(()=>verify(sha,get));}
  await assert.rejects(()=>verify('main',get));
  console.log('PASS exact revision, latest run, job and step verification, attempt identity and branch movement rejection');
 }
