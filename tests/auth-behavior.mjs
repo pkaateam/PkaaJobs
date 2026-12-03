@@ -2667,6 +2667,39 @@ conversationRow.status='withdrawn';assert.equal(await threadRefresh.onclick(),tr
 conversationRows=[{...conversationMessage,sender_id:sharedId(7806)}];assert.equal(await threadRefresh.onclick(),false);assert.equal(threadRecords.children.length,0);assert.match(threadNotice.textContent,/unavailable/);
 conversationCurrent=false;const priorConversationCalls=conversationCalls.length;assert.equal(await threadRefresh.onclick(),false);assert.equal(conversationCalls.length,priorConversationCalls);
 thread.open=false;threadInput.value='Private unsent text';thread.ontoggle();assert.equal(threadInput.value,'');assert.equal(threadRecords.children.length,0);
+
+ // Closing and reopening during a request must never render stale messages or leave the thread stuck.
+ conversationCurrent=true;conversationRow.status='submitted';conversationRows=[conversationMessage];
+ const originalConversationApi=conversationCtx.api;
+ let releaseOldThread,firstThreadRead=true;
+ conversationCtx.api=async(path,method,body,prefer)=>{
+   if(firstThreadRead&&path.includes('/application_messages?')&&!method){firstThreadRead=false;return new Promise(resolve=>releaseOldThread=resolve);}
+   return originalConversationApi(path,method,body,prefer);
+ };
+ thread.open=true;const staleThreadLoad=threadRefresh.onclick();
+ assert.equal(typeof releaseOldThread,'function');
+ thread.open=false;thread.ontoggle();assert.equal(threadRecords.children.length,0);
+ thread.open=true;thread.ontoggle();
+ releaseOldThread([{...conversationMessage,body:'Stale private message'}]);
+ await staleThreadLoad;
+ assert.equal(threadRecords.children.length,1);
+ assert.equal(threadRecords.children[0].children[1].textContent,conversationMessage.body);
+ assert.equal(threadSend.disabled,false);assert.equal(threadRefresh.disabled,false);
+ conversationCtx.api=originalConversationApi;
+ let releaseSend;const beforeSendApi=conversationCtx.api;
+ conversationCtx.api=async(path,method,body,prefer)=>{
+   if(method==='POST'&&path.includes('/application_messages?'))return new Promise(resolve=>releaseSend=resolve);
+   return beforeSendApi(path,method,body,prefer);
+ };
+ threadInput.value='Unconfirmed send';const pendingThreadSend=threadSend.onclick();
+ assert.equal(typeof releaseSend,'function');assert.equal(pauseButton.disabled,true);
+ thread.open=false;thread.ontoggle();thread.open=true;thread.ontoggle();
+ releaseSend([{...conversationMessage,sender_id:conversationCandidate,body:'Unconfirmed send'}]);
+ await pendingThreadSend;
+ assert.equal(threadInput.value,'');assert.equal(threadRecords.children[0].children[1].textContent,conversationMessage.body);
+ assert.equal(threadSend.disabled,false);
+ conversationCtx.api=beforeSendApi;
+ console.log('PASS conversation close/reopen request race and mutually exclusive send/pause controls');
 console.log('PASS disabled-by-default conversation gate, participant isolation, private send confirmation and read-only terminal conversations');
 
 const moderationStart=source.indexOf(' let adminMessageReportRevision=0;'),moderationEnd=source.indexOf(" el('adminMessageModeration').hidden=",moderationStart);
