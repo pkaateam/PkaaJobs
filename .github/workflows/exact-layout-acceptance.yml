@@ -3,9 +3,11 @@ on:
   push:
     branches:
       - develop/build-006-authentication
+      - develop/integration
   pull_request:
     branches:
       - main
+      - develop/integration
   workflow_dispatch:
 permissions:
   contents: read
