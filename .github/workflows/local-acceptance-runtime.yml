@@ -6,13 +6,18 @@ on:
       - develop/build-006-authentication
     paths:
       - '.github/workflows/local-acceptance-runtime.yml'
+      - 'tests/local-*.mjs'
+      - 'tests/acceptance-origin.mjs'
+      - 'tests/admin-http-acceptance.mjs'
+      - 'tests/storage-http-acceptance.mjs'
+      - 'tests/foundation-schema-reference.mjs'
 permissions:
   contents: read
 jobs:
   runtime:
     if: github.ref == 'refs/heads/develop/build-006-authentication'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -122,6 +127,18 @@ jobs:
           assert.ok(db.password,'Local database password missing');
           console.log('PASS local connection origins and credential role types (values withheld)');
           JS
+      - name: Run real synthetic account acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          (cd "$RUNNER_TEMP/pkaa-runtime" && supabase status -o json) > "$status_file" 2>/dev/null
+          node --check tests/local-native-auth.mjs
+          node --check tests/local-native-runner.mjs
+          node tests/local-native-runner.mjs --run-disposable-ci "$status_file"
       - name: Stop disposable stack
         if: always()
         shell: bash
@@ -138,4 +155,4 @@ jobs:
       - name: Scope summary
         if: always()
         run: |
-          echo 'Disposable local runtime and schema compilation only: no test identities, hosted secrets or production connections.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Disposable local runtime, schema and synthetic Auth/REST/Storage acceptance attempted; see individual step results. No hosted secrets or production connections. Browser acceptance is separate.' >> "$GITHUB_STEP_SUMMARY"
