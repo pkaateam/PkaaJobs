@@ -18,3 +18,6 @@ Added disabled-by-default live-session verified batch storage with serialized pr
 
 ## Review decision adapter and schema correction
 Corrected malformed digest-column DDL from e4352b6. Added disabled verified-session review decision adapter: row locking, one decision, exact replay receipt, source permission and expiry recheck for retain-for-draft; conflicts cannot be retained as drafts. No publication or public job write. Directory, HTTP route, UI, database-backed adapter acceptance and exact CI remain open.
+
+## Import review directory proposal
+Disabled verified-session directory with bounded keyset pages, outcome/date/pending filters, available review actions and aggregate import outcome counts. Counts cover all private import rows in the selected date range, not unique jobs or nationwide market coverage; statistics and live pages can differ under concurrent writes. No URL/digest/actor fields returned. HTTP and UI integration, source management, standardized location/category reporting and real database acceptance remain outstanding. No production change.
