@@ -7098,7 +7098,7 @@ commit;
      if(filter)params.set('status','eq.'+filter);
      const cursor=cursors.at(-1);
      if(cursor){if(!uuid(cursor.id)||!stamp(cursor.created_at))throw Error('Invalid report cursor');params.set('or','(created_at.lt.'+cursor.created_at+',and(created_at.eq.'+cursor.created_at+',id.gt.'+cursor.id+'))');}
-     notice.textContent='Loading reports…';
+     notice.textContent=tr("Loading reports…","កំពុងផ្ទុករបាយការណ៍…","正在加载举报…");
      const rows=await api('/rest/v1/application_message_reports?'+params.toString());
      if(!same())return false;
      const after=(p,r)=>vacancyAfter({id:p.id,published_at:p.created_at},{id:r.id,published_at:r.created_at},true);
@@ -7106,48 +7106,48 @@ commit;
      for(const r of rows.slice(0,25)){
        const card=document.createElement('article'),heading=document.createElement('strong'),reason=document.createElement('p'),evidence=document.createElement('p'),review=document.createElement('button');
        heading.textContent=r.category+' · '+r.status;reason.textContent=r.reason;evidence.style.whiteSpace='pre-wrap';
-       review.type='button';review.textContent='View reported message';review.className='btn btn-outline';
+       review.type='button';review.textContent=tr("View reported message","មើលសារដែលបានរាយការណ៍","查看被举报消息");review.className='btn btn-outline';
        let evidenceConfirmed=false;
        review.onclick=async()=>{if(!same()||!card.isConnected||review.disabled)return;review.disabled=true;evidenceConfirmed=false;evidence.textContent='';
          try{const result=await api('/rest/v1/rpc/application_message_report_evidence','POST',{p_report_id:r.id});if(!same()||!card.isConnected)return;
            if(!result||result.report_id!==r.id||result.message_id!==r.message_id||!uuid(result.sender_id)||result.sender_id===r.reporter_id||typeof result.body!=='string'||!result.body.trim()||result.body.length>2000||!stamp(result.created_at))throw Error('Invalid evidence');
            evidence.textContent=result.body;evidenceConfirmed=true;
-         }catch{if(same()&&card.isConnected)evidence.textContent='Evidence unavailable. Refresh and retry.';}
+         }catch{if(same()&&card.isConnected)evidence.textContent=tr("Evidence unavailable. Refresh and retry.","មិនអាចមើលភស្តុតាងបាន។ សូមធ្វើបច្ចុប្បន្នភាព ហើយព្យាយាមម្តងទៀត។","证据不可用。请刷新后重试。");}
          finally{review.disabled=false;}
        };
        card.append(heading,reason,review,evidence);
        if(r.status==='pending'){
          const decision=document.createElement('select'),why=document.createElement('textarea'),save=document.createElement('button');
-         decision.setAttribute('aria-label','Report decision');decision.add(new Option('Resolve','resolved'));decision.add(new Option('Dismiss','dismissed'));
-         why.maxLength=1000;why.setAttribute('aria-label','Moderation reason');save.type='button';save.textContent='Record decision';save.className='btn btn-outline';
+         decision.setAttribute('aria-label',tr("Report decision","សេចក្តីសម្រេចលើរបាយការណ៍","举报处理决定"));decision.add(new Option(tr("Resolve","ដោះស្រាយ","处理"),'resolved'));decision.add(new Option(tr("Dismiss","ច្រានចោល","驳回"),'dismissed'));
+         why.maxLength=1000;why.setAttribute('aria-label',tr("Moderation reason","មូលហេតុនៃការសម្រេច","审核理由"));save.type='button';save.textContent=tr("Record decision","កត់ត្រាសេចក្តីសម្រេច","记录决定");save.className='btn btn-outline';
          save.onclick=async()=>{if(!same()||!card.isConnected||save.disabled)return;
            const target=decision.value,note=why.value.trim();
-           if(!evidenceConfirmed||!['resolved','dismissed'].includes(target)||!note||note.length>1000){notice.textContent='Review the evidence and enter a decision reason first.';return;}
-           if(!confirm('Record this final moderation decision?')||!same())return;
+           if(!evidenceConfirmed||!['resolved','dismissed'].includes(target)||!note||note.length>1000){notice.textContent=tr("Review the evidence and enter a decision reason first.","សូមពិនិត្យភស្តុតាង និងបញ្ចូលមូលហេតុជាមុន។","请先查看证据并填写处理理由。");return;}
+           if(!confirm(tr("Record this final moderation decision?","កត់ត្រាសេចក្តីសម្រេចចុងក្រោយនេះមែនទេ?","确认记录此最终审核决定？"))||!same())return;
            save.disabled=true;
            try{const result=await api('/rest/v1/rpc/resolve_application_message_report','POST',{p_report_id:r.id,p_decision:target,p_reason:note});if(!same()||!card.isConnected)return;
              if(result!==r.id)throw Error('Decision not confirmed');await loadAdminMessageReports(filter,[null],enabled);
-           }catch{if(same()&&card.isConnected)notice.textContent='Decision not confirmed. Refresh the report queue before retrying.';}
+           }catch{if(same()&&card.isConnected)notice.textContent=tr("Decision not confirmed. Refresh the report queue before retrying.","មិនទាន់បញ្ជាក់សេចក្តីសម្រេចទេ។ សូមធ្វើបច្ចុប្បន្នភាពបញ្ជីមុនព្យាយាមម្តងទៀត។","决定尚未确认。请刷新举报列表后重试。");}
          };
          card.append(decision,why,save);
        }else{
-         const history=document.createElement('button'),historyOut=document.createElement('p');history.type='button';history.className='btn btn-outline';history.textContent='View decision history';
+         const history=document.createElement('button'),historyOut=document.createElement('p');history.type='button';history.className='btn btn-outline';history.textContent=tr("View decision history","មើលប្រវត្តិសេចក្តីសម្រេច","查看处理历史");
          history.onclick=async()=>{if(!same()||!card.isConnected||history.disabled)return;history.disabled=true;historyOut.textContent='';
            try{const q=new URLSearchParams({report_id:'eq.'+r.id,select:'report_id,reviewer_id,decision,reason,created_at',limit:'2'});const events=await api('/rest/v1/application_message_report_events?'+q.toString());if(!same()||!card.isConnected)return;
              const e=Array.isArray(events)&&events.length===1?events[0]:null;
              if(!e||e.report_id!==r.id||e.decision!==r.status||!(e.reviewer_id===null||uuid(e.reviewer_id))||typeof e.reason!=='string'||!e.reason.trim()||e.reason.length>1000||!stamp(e.created_at))throw Error('Invalid decision history');
              historyOut.textContent=e.decision+' · '+e.created_at+' · '+e.reason;
-           }catch{if(same()&&card.isConnected)historyOut.textContent='Decision history unavailable.';}finally{history.disabled=false;}
+           }catch{if(same()&&card.isConnected)historyOut.textContent=tr("Decision history unavailable.","មិនអាចមើលប្រវត្តិសេចក្តីសម្រេចបាន។","处理历史不可用。");}finally{history.disabled=false;}
          };card.append(history,historyOut);
        }
        out.append(card);
      }
      const nav=document.createElement('div');
      function pageButton(label,next){const button=document.createElement('button');button.type='button';button.textContent=label;button.onclick=()=>{if(same()&&button.isConnected)return loadAdminMessageReports(filter,next,enabled);};nav.append(button);}
-     if(cursors.length>1)pageButton('Previous page',cursors.slice(0,-1));
-     if(rows.length>25)pageButton('Next page',[...cursors,rows[24]]);
-     out.append(nav);notice.textContent=rows.length?'Page '+cursors.length:'No matching reports.';return true;
-   }catch{if(same()){out.replaceChildren();notice.textContent='Reports unavailable. Refresh to retry.';}return false;}
+     if(cursors.length>1)pageButton(tr("Previous page","ទំព័រមុន","上一页"),cursors.slice(0,-1));
+     if(rows.length>25)pageButton(tr("Next page","ទំព័របន្ទាប់","下一页"),[...cursors,rows[24]]);
+     out.append(nav);notice.textContent=rows.length?tr("Page ","ទំព័រ ","页码 ")+cursors.length:tr("No matching reports.","មិនមានរបាយការណ៍ដែលត្រូវគ្នាទេ។","没有匹配的举报。");return true;
+   }catch{if(same()){out.replaceChildren();notice.textContent=tr("Reports unavailable. Refresh to retry.","មិនអាចផ្ទុករបាយការណ៍បាន។ សូមធ្វើបច្ចុប្បន្នភាពដើម្បីព្យាយាមម្តងទៀត។","举报不可用。请刷新后重试。");}return false;}
  }
  el('adminMessageModeration').hidden=!applicationMessagingReleased;
  handle('adminMessageReportRefresh',()=>loadAdminMessageReports(el('adminMessageReportFilter').value));
