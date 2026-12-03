@@ -3,6 +3,7 @@
 // No checkout, payment status mutation, or entitlement activation route exists.
 import {createAdministratorRequestAuthorizer} from './administrator-request-authorizer.mjs';
 import {createBusinessDirectoryHandler} from './business-directory-http.mjs';
+import {createServiceCancellationDirectory} from './service-cancellation-directory.mjs';
 import {createServiceReviewDirectory} from './service-review-directory.mjs';
 import {createFinancialAuditDirectory} from './financial-audit-directory.mjs';
 import {createFinancialReviewHandler} from './financial-review-http.mjs';
@@ -16,7 +17,8 @@ const routes=new Map([
  ['/business-review/decisions','decisions'],
  ['/business-review/history','history'],
  ['/business-admin/financial-audit','history'],
- ['/business-admin/service-requests','services']
+ ['/business-admin/service-requests','services'],
+ ['/business-admin/service-cancellations','cancellations']
 ]);
 export function createBusinessAdministrationRouter({enabled=false,features={},origin,connect,verifyCredential,loadReviewScope,loadEvidence,now=Date.now}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features))throw Error('Trusted business configuration required');
@@ -25,10 +27,11 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
- if(active('services')||active('history')){
-  const directory=createBusinessDirectoryHandler({...base,authorizeRequest:createAdministratorRequestAuthorizer(base),listServiceRequests:createServiceReviewDirectory(base),listFinancialAudit:createFinancialAuditDirectory(base)});
+ if(active('services')||active('history')||active('cancellations')){
+  const directory=createBusinessDirectoryHandler({...base,authorizeRequest:createAdministratorRequestAuthorizer(base),listServiceRequests:createServiceReviewDirectory(base),listFinancialAudit:createFinancialAuditDirectory(base),listServiceCancellations:createServiceCancellationDirectory(base)});
   if(active('services'))handlers.set('services',directory);
   if(active('history'))handlers.set('history',directory);
+  if(active('cancellations'))handlers.set('cancellations',directory);
  }
  return async request=>{
   const path=new URL(request.url).pathname;
