@@ -19,8 +19,8 @@ begin
  insert into private.vacancy_import_sources(source_id,origin,permission_reference,permission_through,recorded_by) values('fixture','https://jobs.example','synthetic-only','2026-12-31',a);
  if (select import_allowed from private.vacancy_import_sources where source_id='fixture') is distinct from false then raise exception 'Source enabled by default'; end if;
  insert into private.vacancy_import_batches(batch_id,actor_id,review_date,expected_rows) values(b,a,'2026-12-03',2);
- insert into private.vacancy_import_review_rows(batch_id,row_index,source_id,external_id,content_digest,title,company,location,closing_date,outcome,reason)
- values(b,0,'fixture','1',repeat('a',64),'工程师','Synthetic company','Phnom Penh','2026-12-10','pending-review','new');
+ insert into private.vacancy_import_review_rows(batch_id,row_index,source_id,external_id,content_digest,source_url_digest,title,company,location,closing_date,outcome,reason)
+ values(b,0,'fixture','1',repeat('a',64),repeat('b',64),'工程师','Synthetic company','Phnom Penh','2026-12-10','pending-review','new');
  insert into private.vacancy_import_review_rows(batch_id,row_index,outcome,reason) values(b,1,'rejected','expired');
  begin
   insert into private.vacancy_import_review_rows(batch_id,row_index,outcome,reason) values(b,0,'rejected','expired');

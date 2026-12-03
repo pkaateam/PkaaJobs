@@ -33,3 +33,5 @@ console.log('PASS local multilingual search intent and ambiguous filter fixtures
 await import('./vacancy-import-plan.mjs');
 
 await import('./vacancy-import-review-http.mjs');
+
+await import('./vacancy-import-store.mjs');
