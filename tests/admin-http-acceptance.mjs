@@ -1,6 +1,7 @@
 // Explicit opt-in, read-only administrator HTTP acceptance.
 // No real accounts, individual records, privileged API keys or data mutations.
 import assert from 'node:assert/strict';
+import {acceptanceOrigin,assertPublishableKey,acceptanceURL,originSelfTest} from './acceptance-origin.mjs';
 import {randomUUID} from 'node:crypto';
 const roles=['admin','candidate','employer'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -184,17 +185,16 @@ async function selfTest(){
  sensitiveUnexpectedRows=true;await assert.rejects(runSensitiveAdmission(sensitiveMock,tokens),/zero-row probe returned records/);
  console.log('PASS mock administrator acceptance and negative-path detection; no network');
 }
-if(process.argv.includes('--self-test'))await selfTest();
+if(process.argv.includes('--self-test')){originSelfTest();await selfTest();}
 else{
  assert.equal(process.env.PK_ADMIN_TEST_OPT_IN,'dedicated-test-accounts-only','Explicit synthetic test opt-in required');
- const origin=new URL(process.env.PK_TEST_SUPABASE_URL||'');
- assert.ok(origin.protocol==='https:'&&/^[a-z0-9]+\.supabase\.co$/.test(origin.hostname)&&origin.href===origin.origin+'/','Use project origin only');
- const key=process.env.PK_TEST_PUBLISHABLE_KEY||'';
- assert.ok(key.startsWith('sb_publishable_')||(()=>{try{return JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role==='anon';}catch{return false;}})(),'Publishable key required');
+ const origin=acceptanceOrigin(process.env);
+const key=process.env.PK_TEST_PUBLISHABLE_KEY||'';
+ assertPublishableKey(key);
  const tokens=Object.fromEntries(roles.map(r=>[r,process.env['PK_ADMIN_TEST_'+r.toUpperCase()+'_TOKEN']||'']));
  const ids=Object.fromEntries(roles.map(r=>[r,process.env['PK_ADMIN_TEST_'+r.toUpperCase()+'_ID']||'']));
  assert.ok(roles.every(r=>tokens[r]&&uuid.test(ids[r]))&&new Set(Object.values(tokens)).size===3,'Three designated synthetic identities required');
- const request=(path,token,method='GET',body)=>fetch(origin.origin+path,{method,headers:{apikey:key,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
+ const request=(path,token,method='GET',body)=>fetch(acceptanceURL(origin,path),{method,headers:{apikey:key,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
  await run(request,tokens,ids);
  await runAudit(request,tokens,randomUUID());
  await runRoleDirectory(request,tokens,ids);
