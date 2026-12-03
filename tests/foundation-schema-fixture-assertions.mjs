@@ -670,8 +670,21 @@ begin
  if exists(select 1 from public.application_messages where application_id=app) then raise exception 'Unexpected administrator chat access';end if;
  perform set_config('fixture.actor',candidate::text,true);
  if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Candidate cannot see employer reply';end if;
+ for i in 1..9 loop
+   insert into public.application_messages(application_id,body) values(app,'Quota fixture '||i);
+ end loop;
+ begin
+   insert into public.application_messages(application_id,body) values(app,'Over limit');
+   raise exception 'Sender exceeded minute quota';
+ exception when raise_exception then
+   if sqlerrm<>'Message rate limit reached' then raise;end if;
+ end;
+ perform set_config('fixture.actor',employer::text,true);
+ insert into public.application_messages(application_id,body) values(app,'Independent employer quota');
+ perform set_config('fixture.actor',candidate::text,true);
+ if (select count(*) from public.application_messages where application_id=app)<>12 then raise exception 'Quota message count mismatch';end if;
  update public.applications set status='withdrawn' where id=app;
- if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Terminal thread history lost';end if;
+ if (select count(*) from public.application_messages where application_id=app)<>12 then raise exception 'Terminal thread history lost';end if;
  begin insert into public.application_messages(application_id,body) values(app,'After withdrawal');raise exception 'Withdrawn candidate send accepted';exception when insufficient_privilege then null;end;
  perform set_config('fixture.actor',employer::text,true);
  begin insert into public.application_messages(application_id,body) values(app,'After withdrawal');raise exception 'Withdrawn employer send accepted';exception when insufficient_privilege then null;end;
@@ -684,6 +697,15 @@ begin
  begin perform count(*) from public.application_messages;raise exception 'Anonymous message read accepted';exception when insufficient_privilege then null;end;
 end $anonymous_messaging$;
 reset role;
+do $messaging_quota$
+declare candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+begin
+ if not exists(select 1 from private.application_message_quota where sender_id=candidate and minute_count=10 and day_count=10) then raise exception 'Candidate quota mismatch or failed inserts consumed quota';end if;
+ if not exists(select 1 from private.application_message_quota where sender_id=employer and minute_count=2 and day_count=2) then raise exception 'Employer quota mismatch';end if;
+ if (select count(*) from private.application_message_quota)<>2 then raise exception 'Unauthorized quota records';end if;
+ if has_table_privilege('authenticated','private.application_message_quota','SELECT') or has_table_privilege('authenticated','private.application_message_quota','UPDATE') or has_function_privilege('authenticated','private.enforce_application_message_quota()','EXECUTE') then raise exception 'Quota implementation exposed';end if;
+end $messaging_quota$;
 rollback;
 select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility, expiration/renewal and recruitment notification and participant messaging review checks' as result;
 `);
