@@ -32,9 +32,9 @@ function database(env){
    assert.ok(verified);
    for(const id of [company,job,owner,candidate,application,request])assert.match(id,uuid);
    const q=x=>"'"+x+"'::uuid";
-   assert.ok(Array.isArray(additionalApplications)&&additionalApplications.length<=2);
+   assert.ok(Array.isArray(additionalApplications)&&additionalApplications.length<=3);
    const extraCleanup=additionalApplications.map(({id,applicant})=>{
-    assert.match(id,uuid);assert.match(applicant,uuid);assert.notEqual(id,application);assert.notEqual(applicant,candidate);
+    assert.match(id,uuid);assert.match(applicant,uuid);assert.notEqual(id,application);
     return "IF EXISTS (SELECT 1 FROM public.applications WHERE id="+q(id)+" AND (applicant_id<>"+q(applicant)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected outcome fixture'; END IF; DELETE FROM public.applications WHERE id="+q(id)+" AND applicant_id="+q(applicant)+" AND job_id="+q(job)+"; IF EXISTS (SELECT 1 FROM public.applications WHERE id="+q(id)+") THEN RAISE EXCEPTION 'Outcome cleanup incomplete'; END IF; ";
    }).join('');
    sql(extraCleanup+"IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND (owner_id<>"+q(owner)+" OR name<>'Synthetic release employer')) OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND (created_by<>"+q(owner)+" OR company_id IS DISTINCT FROM "+q(company)+")) OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+" AND (applicant_id<>"+q(candidate)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected business fixture'; END IF; "+
@@ -108,6 +108,7 @@ async function verifyRecruitment(env,fixtures,db){
  for(const f of [admin,candidate,employer,other])assert.match(f.id,uuid);
  const company=randomUUID(),job=randomUUID(),application=randomUUID(),request=randomUUID(),name='Synthetic release employer';
  const verificationPath=employer.id+'/'+company+'/'+request+'.pdf',cvPath=candidate.id+'/'+application+'/cv.pdf';
+ const duplicateApplication=randomUUID(),duplicateCvPath=candidate.id+'/'+duplicateApplication+'/cv.pdf';
  const outcomes=[{actor:fixtures['storage-owner'],status:'hired',id:randomUUID()},{actor:other,status:'rejected',id:randomUUID()}].map(o=>({...o,path:o.actor.id+'/'+o.id+'/cv.pdf'}));
  for(const o of outcomes)assert.match(o.actor.id,uuid);
  const stream='BT /F1 12 Tf 20 50 Td (Synthetic release test) Tj ET';
@@ -218,12 +219,17 @@ async function verifyRecruitment(env,fixtures,db){
   await rpc(candidate,'submit_application_with_cv_verified',{p_job_id:job,p_application_id:application,p_cover_letter:'Synthetic letter',p_company_id:company,p_company_name:name},application);
   assert.equal((await row(candidate,appPath)).status,'submitted');await file(employer,'application-documents',cvPath);
   await expectSubmissionError(candidate,{...submission,p_cover_letter:'Duplicate synthetic submission'},409,'23505');
+  // Retry with a fresh application UUID and independent uploaded CV: a uniqueness check on the ID alone is insufficient.
+  await upload(candidate,'application-documents',duplicateCvPath);
+  await expectSubmissionError(candidate,{...submission,p_application_id:duplicateApplication,p_cover_letter:'Duplicate fresh-ID synthetic submission'},409,'23505');
+  await denied(await call(candidate,'/rest/v1/applications?id=eq.'+duplicateApplication));
+  assert.ok([400,401,403,404].includes((await call(employer,'/storage/v1/object/authenticated/application-documents/'+duplicateCvPath)).status),'Unlinked duplicate CV exposed to employer');
   const unchanged=await row(candidate,appPath);
   assert.equal(unchanged.status,'submitted');assert.equal(unchanged.cover_letter,'Synthetic letter');
   const ownApplications=await call(candidate,'/rest/v1/applications?job_id=eq.'+job+'&applicant_id=eq.'+candidate.id+'&select=id');
   assert.equal(ownApplications.status,200);assert.deepEqual(await ownApplications.json(),[{id:application}]);
   await file(employer,'application-documents',cvPath);
-  console.log('PASS real missing CV, stale company identity and duplicate application replay denial without original application mutation');
+  console.log('PASS real missing CV, stale company identity and same-ID and fresh-ID duplicate application denial, unlinked CV privacy and original application preservation');
   await denied(await call(other,appPath));
   assert.ok([400,401,403,404].includes((await call(other,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status),'Unrelated CV exposed');
   stage='status';
@@ -396,12 +402,12 @@ async function verifyRecruitment(env,fixtures,db){
   // Only the disposable service role may remove protected fixture objects.
   // Exact random paths and guarded DB row cleanup precede synthetic Auth deletion.
   let clean=true;
-  for(const [bucket,path] of [['employer-verification',verificationPath],['application-documents',cvPath],...outcomes.map(o=>['application-documents',o.path])]){
+  for(const [bucket,path] of [['employer-verification',verificationPath],['application-documents',cvPath],['application-documents',duplicateCvPath],...outcomes.map(o=>['application-documents',o.path])]){
    try{const key=env.PK_LOCAL_SERVICE_ROLE_KEY;const r=await call({token:key},'/storage/v1/object/'+bucket,'DELETE',{prefixes:[path]}, {},key);if(!r.ok)clean=false;
     const after=await call({token:key},'/storage/v1/object/authenticated/'+bucket+'/'+path,'GET',undefined,{},key);
     if(after.status!==404){if(after.status===400){const data=await after.json();if(String(data?.statusCode)!=='404'&&data?.code!=='NoSuchKey'&&data?.error!=='not_found')clean=false;}else clean=false;}}catch{clean=false;}
   }
-  await db.cleanupBusiness({company,job,owner:employer.id,candidate:candidate.id,application,request,additionalApplications:outcomes.map(o=>({id:o.id,applicant:o.actor.id}))});
+  await db.cleanupBusiness({company,job,owner:employer.id,candidate:candidate.id,application,request,additionalApplications:[{id:duplicateApplication,applicant:candidate.id},...outcomes.map(o=>({id:o.id,applicant:o.actor.id}))]});
   if(!clean)throw Error('Business fixture object cleanup unconfirmed');
   console.log('PASS guarded recruitment fixture cleanup and independent PDF absence verification');
  }
