@@ -30,6 +30,8 @@ window.addEventListener('load',()=>{
    check(byId('adminMenuEntry').hidden&&getComputedStyle(byId('adminMenuEntry')).display==='none','Guest administrator menu hidden');
    check(openAdministratorCenter()===false&&!byId('pkaiTools').open,'Guest direct administrator navigation denied');
    check(byId('candidateCvPreviewPanel').hidden&&!byId('candidateCvFrame').hasAttribute('src'),'Private CV preview initially closed');
+   check(!canApplyAsCandidate()&&!canPostAsEmployer()&&!canManageRecruitment(),'Guest has no authenticated workflow capability');
+   for(const id of ['adminAccountSuspend','adminAccountRestore','adminReconciliationLookup'])check(byId(id).matches(':disabled'),id+' disabled for guest');
    for(const lang of ['km','zh-Hans','en']){
      setLocale(lang);
      check(JSON.parse(localStorage.getItem('pkaajobs_locale'))===lang,'Locale switch '+lang);
