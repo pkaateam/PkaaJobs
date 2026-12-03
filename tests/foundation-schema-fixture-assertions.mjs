@@ -1,0 +1,50 @@
+// Assertions run after the actual recovered schema candidate has compiled.
+process.stdout.write(String.raw`
+\set ON_ERROR_STOP on
+begin;
+do $counts$ begin
+ if (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and c.relrowsecurity)<>25 then raise exception 'Table/RLS mismatch';end if;
+ if (select count(*) from pg_policies where schemaname='public' or (schemaname='storage' and tablename='objects'))<>77 then raise exception 'Policy mismatch';end if;
+ if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private') and p.prokind='f')<>51 then raise exception 'Function mismatch';end if;
+ if (select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname in ('auth','public'))<>22 then raise exception 'Trigger mismatch';end if;
+ if (select count(*) from storage.buckets)<>4 or (select public from storage.buckets where id='candidate-cvs') then raise exception 'Bucket mismatch';end if;
+end $counts$;
+insert into auth.users(id,raw_user_meta_data) values
+ ('10000000-0000-4000-8000-000000000001','{"full_name":"Synthetic Admin"}'),
+ ('10000000-0000-4000-8000-000000000002','{"full_name":"Synthetic Candidate","role":"admin"}'),
+ ('10000000-0000-4000-8000-000000000003','{"full_name":"Synthetic Employer"}');
+do $signup$ begin
+ if (select count(*) from public.profiles)<>3 or (select count(*) from public.user_roles where role='candidate')<>3 or (select count(*) from public.notification_preferences)<>3 then raise exception 'Signup trigger mismatch or metadata role escalation';end if;
+end $signup$;
+update public.user_roles set role='admin' where user_id='10000000-0000-4000-8000-000000000001';
+update public.user_roles set role='employer' where user_id='10000000-0000-4000-8000-000000000003';
+set local role authenticated;
+do $admin$ declare r jsonb;begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ r:=public.admin_control_overview();
+ if (r->>'accounts_with_roles')::int<>3 or (r->>'administrators')::int<>1 or (r->>'candidates')::int<>1 or (r->>'employers')::int<>1 then raise exception 'Admin overview mismatch';end if;
+ if (public.admin_vacancy_health()->>'total')::int<>0 or (public.admin_security_incident_summary()->>'total')::int<>0 or (public.admin_audit_integrity_health()->>'live_events')::int<>0 or (public.admin_audit_activity_summary()#>>'{total,last_30d}')::int<>0 then raise exception 'Admin summary mismatch';end if;
+ if (select count(*) from public.user_roles)<>3 then raise exception 'Admin directory mismatch';end if;
+end $admin$;
+do $ordinary$ declare actor uuid;begin
+ foreach actor in array array['10000000-0000-4000-8000-000000000002'::uuid,'10000000-0000-4000-8000-000000000003'::uuid] loop
+ perform set_config('fixture.actor',actor::text,true);
+ if (select count(*) from public.user_roles)<>1 then raise exception 'Cross-account role disclosure';end if;
+ begin perform public.admin_control_overview();raise exception 'Overview bypass';exception when insufficient_privilege then null;end;
+ begin perform public.admin_vacancy_health();raise exception 'Vacancy bypass';exception when insufficient_privilege then null;end;
+ begin perform public.admin_security_incident_summary();raise exception 'Incident bypass';exception when insufficient_privilege then null;end;
+ begin perform public.admin_audit_integrity_health();raise exception 'Audit integrity bypass';exception when insufficient_privilege then null;end;
+ begin perform public.admin_audit_activity_summary();raise exception 'Audit activity bypass';exception when insufficient_privilege then null;end;
+ begin insert into public.user_roles(user_id,role) values(actor,'admin');raise exception 'Role escalation bypass';exception when insufficient_privilege then null;end;
+ end loop;
+end $ordinary$;
+reset role;
+set local role anon;
+do $anon$ begin
+ perform set_config('fixture.actor','',true);
+ begin perform public.admin_control_overview();raise exception 'Anonymous overview bypass';exception when insufficient_privilege then null;end;
+end $anon$;
+reset role;
+rollback;
+select 'PASS recovered schema compiled; synthetic signup, role isolation and administrator summary checks' as result;
+`);
