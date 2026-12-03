@@ -61,6 +61,21 @@ jobs:
       - name: Payment reconciliation checks
         if: ${{ !cancelled() }}
         run: node tests/payment-reconciliation.mjs
+      - name: Application messaging review presentation checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-view.mjs
+      - name: Application thread retrieval review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-thread-http.mjs
+      - name: Application message submission review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-message-submit-http.mjs
+      - name: Verified communication transaction review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-message-transaction.mjs
+      - name: Application messaging client review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-client.mjs
       - name: Financial review audit checks
         if: ${{ !cancelled() }}
         run: node tests/financial-review-audit.mjs
@@ -124,6 +139,10 @@ jobs:
         run: node tests/founder-subscription-review-store.mjs
       - name: Service entitlement readiness checks
         run: node tests/service-entitlement-review.mjs
+      - name: Founder entitlement transaction checks
+        run: node tests/founder-entitlement-review-store.mjs
+      - name: Founder entitlement audit directory checks
+        run: node tests/founder-entitlement-review-directory.mjs
       - name: Founder subscription review directory checks
         run: node tests/founder-subscription-review-directory.mjs
       - name: Founder subscription review API checks
@@ -313,6 +332,14 @@ jobs:
           set -euo pipefail
           docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/business-administration.sql
           docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/business-administration-db.sql
+      - name: Private vacancy import review schema checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/vacancy-import-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/vacancy-import-review-db.sql
       - name: Private privacy review proposal checks
         shell: bash
         env:

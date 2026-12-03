@@ -196,3 +196,62 @@ revoke all on function private.application_message_report_evidence(uuid),private
 grant execute on function private.application_message_report_evidence(uuid),private.resolve_application_message_report(uuid,text,text),public.application_message_report_evidence(uuid),public.resolve_application_message_report(uuid,text,text) to authenticated;
 -- Resolution records a review decision only; it does not suspend an account,
 -- erase a message, remove blocks, or expose other messages.
+
+-- Server-only idempotency proposal. No public RPC or client grant.
+-- The trusted transaction adapter must first verify the live session, lock
+-- relevant identity/application/company records and set the verified JWT context.
+-- Existing direct-insert review grants are unchanged; production release must
+-- decide whether to revoke that path before requiring idempotency for all sends.
+create table private.application_message_requests (
+ sender_id uuid not null references auth.users(id) on delete cascade,
+ request_id uuid not null,
+ message_id uuid not null unique references public.application_messages(id) on delete cascade,
+ primary key(sender_id,request_id)
+);
+alter table private.application_message_requests enable row level security;
+revoke all on private.application_message_requests from public,anon,authenticated,service_role;
+
+create function private.record_application_message(p_application_id uuid,p_request_id uuid,p_body text)
+returns jsonb language plpgsql security invoker set search_path = ''
+as $function$
+declare
+ actor uuid:=auth.uid();
+ stored public.application_messages%rowtype;
+ result_status text;
+begin
+ if actor is null or p_application_id is null or p_request_id is null
+    or p_body is null or char_length(p_body) not between 1 and 2000
+    or p_body !~ '[^[:space:]]' then
+   raise exception 'Invalid message request' using errcode='22023';
+ end if;
+ -- One lock per sender/request; the unique constraint remains the final guard.
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(actor::text||':'||p_request_id::text,0));
+ if not private.can_access_application_message(p_application_id,true) then
+   return jsonb_build_object('status','denied');
+ end if;
+ select m.* into stored from private.application_message_requests r
+ join public.application_messages m on m.id=r.message_id
+ where r.sender_id=actor and r.request_id=p_request_id;
+ if found then
+   if stored.sender_id is distinct from actor or stored.application_id is distinct from p_application_id
+      or stored.body is distinct from p_body then
+     return jsonb_build_object('status','conflict');
+   end if;
+   result_status:='replayed';
+ else
+   -- The existing quota trigger independently checks the participant and quota.
+   insert into public.application_messages(application_id,body)
+   values(p_application_id,p_body) returning * into stored;
+   insert into private.application_message_requests(sender_id,request_id,message_id)
+   values(actor,p_request_id,stored.id);
+   result_status:='recorded';
+ end if;
+ return jsonb_build_object('status',result_status,'requestId',p_request_id,
+   'message',jsonb_build_object('id',stored.id,'application_id',stored.application_id,
+   'sender_id',stored.sender_id,'body',stored.body,
+   'created_at',pg_catalog.to_char(stored.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')));
+end;
+$function$;
+revoke all on function private.record_application_message(uuid,uuid,text) from public,anon,authenticated,service_role;
+-- No execution grant until a dedicated least-privilege server role is reviewed.
+-- Concurrent block/status changes and replay after deletion remain release gates.

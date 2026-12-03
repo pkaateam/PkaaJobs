@@ -637,6 +637,47 @@ begin
 end $republished_visibility$;
 reset role;
 ${applicationMessagingReview}
+
+-- Server-only proposal tests. Nested rollback preserves existing messaging fixtures.
+do $message_request_review$
+declare
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+ company constant uuid:='50000000-0000-4000-8000-000000000001';
+ j constant uuid:='81000000-0000-4000-8000-000000000003';
+ app constant uuid:='86000000-0000-4000-8000-000000000001';
+ req constant uuid:='87000000-0000-4000-8000-000000000001';
+ next_req constant uuid:='87000000-0000-4000-8000-000000000002';
+ first_result jsonb; replay_result jsonb;
+begin
+ if has_function_privilege('authenticated','private.record_application_message(uuid,uuid,text)','EXECUTE')
+ or has_function_privilege('anon','private.record_application_message(uuid,uuid,text)','EXECUTE')
+ or has_function_privilege('service_role','private.record_application_message(uuid,uuid,text)','EXECUTE')
+ or has_table_privilege('authenticated','private.application_message_requests','SELECT') then
+   raise exception 'Private request persistence exposed';
+ end if;
+ begin
+   perform set_config('fixture.actor',candidate::text,true);
+   insert into storage.objects(bucket_id,name) values('application-documents',candidate::text||'/'||app::text||'/cv.pdf');
+   if public.submit_application_with_cv_verified(j,app,'Messaging fixture',company,'Synthetic audit company') is distinct from app then raise exception 'Request fixture submission failed';end if;
+   first_result:=private.record_application_message(app,req,'Synthetic idempotent message');
+   replay_result:=private.record_application_message(app,req,'Synthetic idempotent message');
+   if first_result->>'status' is distinct from 'recorded' or replay_result->>'status' is distinct from 'replayed'
+      or first_result->'message' is distinct from replay_result->'message' then raise exception 'Message replay mismatch';end if;
+   if private.record_application_message(app,req,'Changed payload')->>'status' is distinct from 'conflict' then raise exception 'Changed request accepted';end if;
+   if (select count(*) from public.application_messages where application_id=app)<>1
+      or (select count(*) from private.application_message_requests where sender_id=candidate)<>1
+      or not exists(select 1 from private.application_message_quota where sender_id=candidate and minute_count=1 and day_count=1) then raise exception 'Replay changed storage or quota';end if;
+   perform set_config('fixture.actor',employer::text,true);
+   insert into public.application_message_blocks(application_id) values(app);
+   perform set_config('fixture.actor',candidate::text,true);
+   if private.record_application_message(app,next_req,'Blocked send')->>'status' is distinct from 'denied' then raise exception 'Blocked request accepted';end if;
+   if (select count(*) from public.application_messages where application_id=app)<>1 then raise exception 'Blocked request mutated thread';end if;
+   raise exception using errcode='PZ001',message='Rollback isolated request fixture';
+ exception when sqlstate 'PZ001' then null;
+ end;
+ if exists(select 1 from public.applications where id=app) or exists(select 1 from private.application_message_requests where request_id=req) then raise exception 'Request fixture rollback incomplete';end if;
+end $message_request_review$;
 set local role authenticated;
 do $application_messaging$
 declare
@@ -726,6 +767,21 @@ begin
  perform set_config('fixture.actor',candidate::text,true);
  delete from public.application_message_blocks where application_id=app;
  if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Owner unblock failed';end if;
+ -- Two independent blocks: neither party may remove the other's pause.
+ insert into public.application_message_blocks(application_id) values(app);
+ perform set_config('fixture.actor',employer::text,true);
+ insert into public.application_message_blocks(application_id) values(app);
+ delete from public.application_message_blocks where application_id=app;
+ if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Independent block removal failed';end if;
+ begin insert into public.application_messages(application_id,body) values(app,'Other participant still blocks');raise exception 'Second block removal bypassed first block';exception when insufficient_privilege then null;end;
+ insert into public.application_message_blocks(application_id) values(app);
+ perform set_config('fixture.actor',candidate::text,true);
+ delete from public.application_message_blocks where application_id=app;
+ begin insert into public.application_messages(application_id,body) values(app,'Employer still blocks');raise exception 'Candidate unblock bypassed employer block';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',employer::text,true);
+ delete from public.application_message_blocks where application_id=app;
+ perform set_config('fixture.actor',candidate::text,true);
+ if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Blocking altered message history';end if;
  for i in 1..9 loop
    insert into public.application_messages(application_id,body) values(app,'Quota fixture '||i);
  end loop;
@@ -751,6 +807,10 @@ do $anonymous_messaging$
 begin
  perform set_config('fixture.actor','',true);
  begin perform count(*) from public.application_messages;raise exception 'Anonymous message read accepted';exception when insufficient_privilege then null;end;
+ begin perform count(*) from public.application_message_blocks;raise exception 'Anonymous block read accepted';exception when insufficient_privilege then null;end;
+ begin perform count(*) from public.application_message_reports;raise exception 'Anonymous report read accepted';exception when insufficient_privilege then null;end;
+ begin perform count(*) from public.application_message_report_events;raise exception 'Anonymous moderation audit read accepted';exception when insufficient_privilege then null;end;
+ begin perform public.application_message_report_evidence('ffffffff-ffff-4fff-8fff-ffffffffffff');raise exception 'Anonymous report evidence RPC accepted';exception when insufficient_privilege then null;end;
 end $anonymous_messaging$;
 reset role;
 do $messaging_quota$

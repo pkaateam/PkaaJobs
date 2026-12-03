@@ -3,6 +3,7 @@
 // No checkout, payment status mutation, or entitlement activation route exists.
 import {createAdministratorRequestAuthorizer} from './administrator-request-authorizer.mjs';
 import {createBusinessDirectoryHandler} from './business-directory-http.mjs';
+import {createFounderEntitlementReviewHandler} from './founder-entitlement-review-http.mjs';
 import {createFounderSubscriptionReviewHandler} from './founder-subscription-review-http.mjs';
 import {createFounderPublicationHandler} from './founder-publication-http.mjs';
 import {createFounderPricingHandler} from './founder-pricing-http.mjs';
@@ -11,10 +12,13 @@ import {createServiceReviewDirectory} from './service-review-directory.mjs';
 import {createFinancialAuditDirectory} from './financial-audit-directory.mjs';
 import {createFinancialReviewHandler} from './financial-review-http.mjs';
 import {createIntegratedBusinessReview} from './integrated-business-review.mjs';
-import {createIntegratedSponsorshipReport} from './integrated-sponsorship-report.mjs';
+import {createIntegratedSponsorshipReport,createIntegratedSponsorshipPeriods} from './integrated-sponsorship-report.mjs';
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 const routes=new Map([
  ['/business/sponsorship-report','sponsorship'],
+ ['/business/sponsorship-report/day','sponsorshipPeriods'],
+ ['/business/sponsorship-report/month','sponsorshipPeriods'],
+ ['/business/sponsorship-report/year','sponsorshipPeriods'],
  ['/business-review','overview'],
  ['/business-review/export','overview'],
  ['/business-review/decisions','decisions'],
@@ -26,6 +30,8 @@ const routes=new Map([
  ['/business-admin/price-record','priceRecord'],
  ['/business-admin/price-publication-history','publicationHistory'],
  ['/business-admin/price-publication-decision','publicationDecision'],
+ ['/business-admin/entitlement-review-inspect','entitlementReviewInspect'],
+ ['/business-admin/entitlement-review-decision','entitlementReviewDecision'],
  ['/business-admin/subscription-review-history','subscriptionReviewHistory'],
  ['/business-admin/subscription-review-decision','subscriptionReviewDecision']
 ]);
@@ -34,8 +40,14 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  const handlers=new Map(),base={enabled:true,origin,connect,verifyCredential,now};
  const active=feature=>enabled===true&&Object.hasOwn(features,feature)&&features[feature]===true;
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
+ if(active('sponsorshipPeriods'))handlers.set('sponsorshipPeriods',createIntegratedSponsorshipPeriods(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
+ if(active('entitlementReviewInspect')||active('entitlementReviewDecision')){
+  const entitlement=createFounderEntitlementReviewHandler({...base,founderId,allowInspect:active('entitlementReviewInspect'),allowDecision:active('entitlementReviewDecision'),authorizeRequest:createAdministratorRequestAuthorizer(base)});
+  if(active('entitlementReviewInspect'))handlers.set('entitlementReviewInspect',entitlement);
+  if(active('entitlementReviewDecision'))handlers.set('entitlementReviewDecision',entitlement);
+ }
  if(active('subscriptionReviewHistory')||active('subscriptionReviewDecision')){
   const subscription=createFounderSubscriptionReviewHandler({...base,founderId,allowRead:active('subscriptionReviewHistory'),allowDecision:active('subscriptionReviewDecision'),authorizeRequest:createAdministratorRequestAuthorizer(base)});
   if(active('subscriptionReviewHistory'))handlers.set('subscriptionReviewHistory',subscription);

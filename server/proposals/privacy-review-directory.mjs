@@ -7,7 +7,7 @@ const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}
 const after=(a,b)=>b.created_at<a.created_at||b.created_at===a.created_at&&(b.owner_id<a.owner_id||b.owner_id===a.owner_id&&b.request_id<a.request_id);
 export function createPrivacyReviewDirectory({enabled=false,connect,verifyCredential,now=Date.now}={}){
  if([connect,verifyCredential,now].some(fn=>typeof fn!=='function'))throw Error('Trusted directory dependencies required');
- const run=createVerifiedTransaction({verifyCredential,now});
+ const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  return async function list(credential,actorId,filter={}){
   if(enabled!==true)throw Error('Privacy directory unavailable');
   if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['state','type','ownerId','cursor','limit'].includes(k)))throw Error('Invalid privacy directory filter');

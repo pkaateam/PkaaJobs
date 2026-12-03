@@ -108,5 +108,41 @@ create unique index business_subscription_review_chain_idx on private.business_s
 create index business_subscription_review_page_idx on private.business_subscription_review_events(request_id,created_at desc,event_id desc);
 alter table private.business_subscription_review_events enable row level security;
 revoke all on private.business_subscription_review_events from public,anon,authenticated,service_role;
+-- Entitlement readiness audit only. No grant, payment or promotion state.
+-- Target identifiers are historical evidence; trusted adapter must verify current
+-- company ownership and target eligibility in the same transaction as insertion.
+-- Do not add deletion restrictions or new privileges to public jobs/advertisements.
+alter table private.business_price_publication_events add constraint business_price_publication_review_identity unique(plan_id,revision,event_id);
+create table private.business_entitlement_review_events (
+ event_id uuid primary key,
+ request_id uuid not null,
+ company_id uuid not null,
+ plan_id text not null check (plan_id in ('featured-single','featured-weekly','sponsorship-monthly')),
+ price_revision text not null,
+ target_kind text not null check (target_kind in ('job','advertisement')),
+ target_id uuid not null,
+ publication_event_id uuid,
+ subscription_review_event_id uuid,
+ previous_event_id uuid,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ decision text not null check (decision in ('eligible_for_further_review','defer','reject')),
+ reason text not null check (char_length(btrim(reason)) between 10 and 500 and reason !~ '[[:cntrl:]]'),
+ evidence_fingerprint text not null check (evidence_fingerprint ~ '^[a-f0-9]{64}$'),
+ created_at timestamptz not null default now(),
+ foreign key(request_id,company_id,plan_id,price_revision) references private.business_service_requests(id,company_id,plan_id,price_revision) on delete restrict,
+ foreign key(plan_id,price_revision,publication_event_id) references private.business_price_publication_events(plan_id,revision,event_id) on delete restrict,
+ foreign key(request_id,subscription_review_event_id) references private.business_subscription_review_events(request_id,event_id) on delete restrict,
+ unique(request_id,target_kind,target_id,event_id),
+ foreign key(request_id,target_kind,target_id,previous_event_id) references private.business_entitlement_review_events(request_id,target_kind,target_id,event_id) on delete restrict,
+ check(previous_event_id is distinct from event_id),
+ check((plan_id in ('featured-single','featured-weekly') and target_kind='job') or (plan_id='sponsorship-monthly' and target_kind='advertisement')),
+ check(plan_id<>'featured-single' or subscription_review_event_id is null),
+ check(decision<>'eligible_for_further_review' or (publication_event_id is not null and (plan_id='featured-single' or subscription_review_event_id is not null)))
+);
+create unique index business_entitlement_review_root_idx on private.business_entitlement_review_events(request_id,target_kind,target_id) where previous_event_id is null;
+create unique index business_entitlement_review_chain_idx on private.business_entitlement_review_events(request_id,target_kind,target_id,previous_event_id) where previous_event_id is not null;
+create index business_entitlement_review_page_idx on private.business_entitlement_review_events(request_id,target_kind,target_id,created_at desc,event_id desc);
+alter table private.business_entitlement_review_events enable row level security;
+revoke all on private.business_entitlement_review_events from public,anon,authenticated,service_role;
 -- No default prices, subscription activation, or changes to sponsor_payments.
 commit;

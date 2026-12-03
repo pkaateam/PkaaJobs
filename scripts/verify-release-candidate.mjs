@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 const repo='pkaateam/PkaaJobs',branch='develop/build-006-authentication';
 const specs=[
  ['auth-verification.yml','Authentication verification',{
- 'auth-static':["Static authentication checks","Authentication behavior checks","Offline browser smoke checks","Account access orchestration prototype checks","Account access release barrier","Administrator and Storage HTTP harness self-tests","Sponsorship reporting foundation checks","Employer service catalog checks","Payment reconciliation checks","Financial review audit checks","Integrated business review checks","Financial review persistence checks","Employer service persistence checks","Founder price storage checks","Service review directory checks","Financial audit directory checks","Business directory HTTP checks","Business admin client checks","Business admin controller checks","Business admin view checks","Telegram bot proposal fixture checks","Telegram Mini App synthetic identity checks","Telegram public vacancy reader synthetic HTTP checks","Business client and router integration checks","Telegram Mini App offline preview checks","Local multilingual search intent checks","Verified employer transaction checks","Integrated employer service checks","Restricted preview deployment package checks","Employer service HTTP checks","Exact release candidate evidence self-test"],
+ 'auth-static':["Static authentication checks","Authentication behavior checks","Offline browser smoke checks","Account access orchestration prototype checks","Account access release barrier","Administrator and Storage HTTP harness self-tests","Sponsorship reporting foundation checks","Employer service catalog checks","Payment reconciliation checks","Financial review audit checks","Integrated business review checks","Financial review persistence checks","Employer service persistence checks","Founder price storage checks","Service review directory checks","Financial audit directory checks","Business directory HTTP checks","Business admin client checks","Business admin controller checks","Business admin view checks","Telegram bot proposal fixture checks","Telegram Mini App synthetic identity checks","Telegram public vacancy reader synthetic HTTP checks","Business client and router integration checks","Telegram Mini App offline preview checks","Local multilingual search intent checks","Verified employer transaction checks","Integrated employer service checks","Restricted preview deployment package checks","Employer service HTTP checks","Exact release candidate evidence self-test","Protected employer catalog API checks","Employer subscription readiness checks","Founder subscription review decision checks","Service entitlement readiness checks","Founder entitlement transaction checks","Founder entitlement audit directory checks","Founder subscription review directory checks","Founder subscription review API checks","Founder subscription review client checks","Founder subscription dashboard checks","Employer subscription readiness HTTP checks","Hosted preview asset verification self-test","Employer service client checks","Employer service view checks","Employer service history checks","Employer service history HTTP checks","Owner-scoped profile export proposal checks","Hosted boundary monitoring self-test","Employer service cancellation checks","Privacy request intake proposal checks","Offline account erasure dependency inventory","Employer service cancellation HTTP checks","Owner-scoped privacy request status checks","Privacy administrator review transaction checks","Administrator cancellation directory checks","Privacy administrator directory checks","Privacy administrator HTTP checks","Private price revision directory checks","Privacy administrator dashboard checks","Founder pricing API checks","Founder pricing client checks","Founder pricing dashboard checks","Founder publication decision checks","Founder publication directory checks","User privacy client checks","Founder publication API checks","User privacy center interface checks","Founder publication client checks","Founder publication dashboard checks","User privacy persistence checks","Integrated privacy routing checks","Composed privacy workflow checks"],
  'account-access-isolated-db':['Synthetic PostgreSQL account access acceptance','Concurrent administrator database acceptance'],
- 'foundation-schema-isolated-db':['Compile recovered Foundation schema in disposable PostgreSQL','Private business administration proposal checks']}],
+ 'foundation-schema-isolated-db':['Compile recovered Foundation schema in disposable PostgreSQL','Private business administration proposal checks','Private privacy review proposal checks']}],
  ['exact-layout-acceptance.yml','Exact layout acceptance',{layout:['Exact guest CSS viewport and accessibility checks','Offline Telegram Mini App Chromium acceptance']}],
- ['local-acceptance-runtime.yml','Isolated Supabase runtime smoke',{runtime:['Start fresh loopback-only stack','Compile Foundation review candidate against real local provider','Verify real local schema fingerprints','Verify RLS inventory and create disposable acceptance marker','Run real synthetic account and browser acceptance','Exercise disposable database backup and restore','Stop disposable stack']}]
+ ['local-acceptance-runtime.yml','Isolated Supabase runtime smoke',{runtime:['Start fresh loopback-only stack','Compile Foundation review candidate against real local provider','Verify real local schema fingerprints','Verify RLS inventory and create disposable acceptance marker','Resolve local runtime credentials without exposing them','Run real synthetic account and browser acceptance','Exercise disposable database backup and restore','Stop disposable stack']}]
 ];
 const positive=n=>Number.isSafeInteger(n)&&n>0;
 const passed=x=>x?.status==='completed'&&x.conclusion==='success';
@@ -48,17 +48,34 @@ async function verify(sha,get){
   if(refreshed?.id!==run.id||refreshed.run_attempt!==run.run_attempt||refreshed.head_sha!==sha||refreshed.head_branch!==branch||refreshed.event!=='push'||!passed(refreshed))throw Error('Run changed during verification: '+file);
   evidence.push({workflow:name,runId:run.id,attempt:run.run_attempt,jobs:[...names].sort()});
  }
+ // Re-query all workflow selections after the slow job checks, including earlier
+ // workflows whose runs may have been superseded while later jobs were inspected.
+ for (const [i,[file,name]] of specs.entries()) {
+  const query=new URLSearchParams({head_sha:sha,branch,event:'push',per_page:'100'});
+  const runs=complete(await get('/actions/workflows/'+file+'/runs?'+query),'workflow_runs');
+  const ids=new Set();
+  for(const r of runs){
+   if(!positive(r.id)||ids.has(r.id)||!positive(r.run_number)||!positive(r.run_attempt)||r.head_sha!==sha||r.head_branch!==branch||r.event!=='push'||r.name!==name||r.path!=='.github/workflows/'+file)throw Error('Unexpected final run identity: '+file);
+   ids.add(r.id);
+  }
+  runs.sort((a,b)=>b.run_number-a.run_number);
+  const latest=runs[0],selected=evidence[i];
+  if(!passed(latest)||runs[1]?.run_number===latest.run_number||latest.id!==selected.runId||latest.run_attempt!==selected.attempt)throw Error('Workflow selection changed during verification: '+file);
+ }
  await head();
  return {revision:sha,branch,technicalCI:'passed',productionApproved:false,workflows:evidence,limitations:'Hosted security, privacy, finance, MDM, production recovery and founder approval remain separate gates.'};
 }
 async function selfTest(){
  const sha='a'.repeat(40),ok={status:'completed',conclusion:'success'};
- let mode='success',heads=0;
+ let mode='success',heads=0;const selections=new Map();
  const get=async path=>{
   if(path.startsWith('/git/ref/'))return {ref:'refs/heads/'+branch,object:{sha:mode==='moved'&&++heads>1?'b'.repeat(40):sha}};
   if(path.includes('/workflows/')){
    const i=specs.findIndex(s=>path.includes('/'+s[0]+'/')),[file,name]=specs[i];
    const run={...ok,id:i+1,run_number:2,run_attempt:1,head_sha:mode==='wrong-sha'?'b'.repeat(40):sha,head_branch:branch,event:'push',name,path:'.github/workflows/'+file};
+   const count=(selections.get(file)||0)+1;selections.set(file,count);
+   if(i===0&&count>1&&mode==='late-rerun')return {total_count:1,workflow_runs:[{...run,run_attempt:2}]};
+   if(i===0&&count>1&&mode==='late-new-run')return {total_count:2,workflow_runs:[{...run,id:99,run_number:3},run]};
    if(mode==='cancelled')return {total_count:2,workflow_runs:[{...run,conclusion:'cancelled'},{...run,id:100,run_number:1}]};
    return {total_count:mode==='truncated'?2:1,workflow_runs:[run]};
   }
@@ -67,11 +84,11 @@ async function selfTest(){
    return {...ok,id,run_attempt:mode==='rerun'?2:1,head_sha:sha,head_branch:branch,event:'push'};
   }
   const i=Number(path.match(/runs\/(\d+)\//)[1])-1;
-  const jobs=Object.entries(specs[i][2]).map(([name,steps])=>({...ok,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,conclusion:(mode==='skipped'&&j===0)||(mode==='mini-app-skipped'&&name==='Offline Telegram Mini App Chromium acceptance')||(mode==='telegram-skipped'&&name==='Telegram bot proposal fixture checks')?'skipped':'success'}))}));
+  const jobs=Object.entries(specs[i][2]).map(([name,steps])=>({...ok,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,conclusion:(mode==='skipped'&&j===0)||(mode==='mini-app-skipped'&&name==='Offline Telegram Mini App Chromium acceptance')||(mode==='telegram-skipped'&&name==='Telegram bot proposal fixture checks')||(mode==='privacy-skipped'&&name==='Composed privacy workflow checks')||(mode==='quota-skipped'&&name==='Private privacy review proposal checks')||(mode==='founder-skipped'&&name==='Founder publication dashboard checks')||(mode==='entitlement-audit-skipped'&&name==='Founder entitlement audit directory checks')||(mode==='credentials-skipped'&&name==='Resolve local runtime credentials without exposing them')?'skipped':'success'}))}));
   return {total_count:jobs.length,jobs};
  };
  const result=await verify(sha,get);assert.equal(result.workflows.length,3);assert.equal(result.productionApproved,false);
- for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved','rerun','mini-app-skipped','telegram-skipped']){mode=failure;heads=0;await assert.rejects(()=>verify(sha,get));}
+ for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved','rerun','mini-app-skipped','telegram-skipped','privacy-skipped','quota-skipped','founder-skipped','entitlement-audit-skipped','credentials-skipped','late-rerun','late-new-run']){mode=failure;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get));}
  await assert.rejects(()=>verify('main',get));
  console.log('PASS exact revision, latest run, job and step verification, attempt identity and branch movement rejection');
 }

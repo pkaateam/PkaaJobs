@@ -6,7 +6,12 @@ const paths = Object.freeze([
   '/.git/config',
   '/.github/workflows/auth-verification.yml',
   '/docs/final-release-acceptance.md',
-  '/scripts/package-preview.mjs'
+  '/scripts/package-preview.mjs',
+  '/.env',
+  '/.env.local',
+  '/database/reference/foundation-current-environment.json',
+  '/server/proposals/supabase-credential-verifier.mjs',
+  '/tests/local-fixture-provisioning.mjs'
 ]);
 function validateOrigin(value) {
   const url = new URL(value);
@@ -18,6 +23,7 @@ function validateOrigin(value) {
 export async function checkHostBoundaries(origin, fetcher = fetch) {
   const base = validateOrigin(origin);
   async function probe(path) {
+    const started = performance.now();
     const response = await fetcher(base + path, {
       method: 'GET', redirect: 'error', credentials: 'omit',
       cache: 'no-store', signal: AbortSignal.timeout(15000)
@@ -27,13 +33,23 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
         throw new Error('Unexpected response origin or redirect');
       return {
         status: response.status,
+        responseHeaderMs: Math.max(0,Math.round(performance.now()-started)),
         html: /^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') || ''),
         headers: {
           nosniff: response.headers.get('x-content-type-options')?.toLowerCase() === 'nosniff',
           hsts: /(?:^|;)\s*max-age\s*=\s*[1-9]\d*/i.test(response.headers.get('strict-transport-security') || ''),
           framePolicyPresent: Boolean(response.headers.get('x-frame-options') ||
             /(?:^|;)\s*frame-ancestors\s+/i.test(response.headers.get('content-security-policy') || '')),
-          referrerPolicyPresent: Boolean(response.headers.get('referrer-policy'))
+          referrerPolicyPresent: Boolean(response.headers.get('referrer-policy')),
+          denyFraming: response.headers.get('x-frame-options')?.trim().toLowerCase() === 'deny',
+          noReferrer: response.headers.get('referrer-policy')?.trim().toLowerCase() === 'no-referrer',
+          noStore: /(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get('cache-control') || ''),
+          noIndex: /(?:^|,)\s*noindex\s*(?:,|$)/i.test(response.headers.get('x-robots-tag') || ''),
+          restrictedPermissions: ['camera','microphone','geolocation','payment','usb'].every(feature => {
+            const directives = (response.headers.get('permissions-policy') || '').split(',').map(x=>x.trim());
+            const matches = directives.filter(x=>x.split('=')[0].trim()===feature);
+            return matches.length===1 && matches[0].replace(/\s/g,'')===feature+'=()';
+          })
         }
       };
     } finally {
@@ -42,15 +58,33 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
   }
   const root = await probe('/');
   if (root.status !== 200 || !root.html) throw new Error('Public homepage check failed');
+  // Verify both public HTML entry points. This is the documented preview baseline,
+  // not a claim of CSP, HSTS, hosted authentication or production certification.
+  const entry = await probe('/index.html');
+  if (entry.status !== 200 || !entry.html) throw new Error('Public index check failed');
+  const required = ['nosniff','denyFraming','noReferrer','noStore','noIndex','restrictedPermissions'];
+  const previewHeaderBaselinePassed = [root,entry].every(x=>required.every(key=>x.headers[key]===true));
   const internal = [];
   for (const path of paths) {
-    const result = await probe(path);
-    internal.push({path, status: result.status, denied: [403,404,410].includes(result.status)});
+    try {
+      const result = await probe(path);
+      internal.push({path, status: result.status, responseHeaderMs:result.responseHeaderMs, denied: [403,404,410].includes(result.status)});
+    } catch (error) {
+      // Never print raw network errors, response content or credentials.
+      // A transport failure is unknown, not evidence that the route is protected.
+      internal.push({path,status:null,responseHeaderMs:null,denied:false,
+        failure: error?.name==='TimeoutError'||error?.name==='AbortError'?'timeout-or-abort':'probe-failed'});
+    }
   }
+  const failedProbes=internal.filter(x=>x.status===null).length;
+  const unexpectedStatuses=internal.filter(x=>x.status!==null&&!x.denied).length;
   return {origin:base, homepageReachable:true, headerObservations:root.headers,
+    availability:{homepageResponseHeaderMs:root.responseHeaderMs,indexResponseHeaderMs:entry.responseHeaderMs,
+      attemptedProbes:internal.length+2,failedProbes,unexpectedStatuses,complete:failedProbes===0},
     internal, boundaryPassed:internal.every(x=>x.denied),
+    indexHeaderObservations:entry.headers, previewHeaderBaselinePassed,
     productionApproved:false,
-    limitation:'Fixed-path checks only. A 200 SPA fallback requires manual review; header presence does not establish policy correctness.'};
+    limitation:'Fixed-path checks only. A 200 SPA fallback requires manual review; response-header timings are one-shot observations, not uptime, end-to-end latency or an SLA; the preview header baseline is not full hosted security certification.'};
 }
 async function selfTest() {
   const assert = (await import('node:assert/strict')).default;
@@ -59,15 +93,49 @@ async function selfTest() {
     assert.equal(options.redirect,'error');
     assert.equal(options.credentials,'omit');
     responses.push(url);
-    return url.endsWith('/') ? new Response(null,{status:200,headers:{
-      'content-type':'text/html; charset=utf-8','x-content-type-options':'nosniff'
+    return (url.endsWith('/') || url.endsWith('/index.html')) ? new Response(null,{status:200,headers:{
+      'content-type':'text/html; charset=utf-8','x-content-type-options':'nosniff',
+      'x-frame-options':'DENY','referrer-policy':'no-referrer','cache-control':'no-store',
+      'x-robots-tag':'noindex','permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
     }}) : new Response(null,{status:404});
   };
   const report = await checkHostBoundaries('https://preview.example',fake);
   assert.equal(report.boundaryPassed,true);
   assert.equal(report.productionApproved,false);
   assert.equal(report.headerObservations.nosniff,true);
-  assert.equal(responses.length,paths.length+1);
+  assert.equal(responses.length,paths.length+2);
+  assert.equal(report.previewHeaderBaselinePassed,true);
+  assert.equal(report.availability.complete,true);
+  assert.equal(report.availability.attemptedProbes,paths.length+2);
+  assert.equal(report.availability.failedProbes,0);
+  assert.ok(Number.isFinite(report.availability.homepageResponseHeaderMs));
+  const degraded=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
+    if(url.endsWith('/.git/config'))throw new DOMException('private diagnostic','TimeoutError');
+    if(url.endsWith('/.env'))return new Response(null,{status:503});
+    return fake(url,opts);
+  });
+  assert.equal(degraded.boundaryPassed,false);
+  assert.equal(degraded.availability.complete,false);
+  assert.equal(degraded.availability.failedProbes,1);
+  assert.equal(degraded.availability.unexpectedStatuses,1);
+  assert.equal(degraded.internal.length,paths.length);
+  assert.equal(degraded.internal.find(x=>x.path==='/.git/config').failure,'timeout-or-abort');
+  assert.equal(degraded.internal.find(x=>x.path==='/.env').denied,false);
+  assert.ok(!JSON.stringify(degraded).includes('private diagnostic'));
+  for (const [key,value] of Object.entries({'x-content-type-options':'invalid','x-frame-options':'SAMEORIGIN','referrer-policy':'unsafe-url','cache-control':'public, max-age=3600','x-robots-tag':'index','permissions-policy':'camera=*, microphone=(), geolocation=(), payment=(), usb=()'})) {
+    for (const path of ['/','/index.html']) {
+      const result=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
+        const res=await fake(url,opts);
+        if(new URL(url).pathname!==path)return res;
+        const headers=new Headers(res.headers);headers.set(key,value);
+        return new Response(null,{status:res.status,headers});
+      });
+      assert.equal(result.previewHeaderBaselinePassed,false,key+' '+path);
+      assert.equal(result.boundaryPassed,true);
+    }
+  }
+  await assert.rejects(()=>checkHostBoundaries('https://preview.example',async(url,opts)=>
+    url.endsWith('/index.html')?new Response(null,{status:404}):fake(url,opts)));
   assert.equal((await checkHostBoundaries('https://preview.example',async(url,opts)=>
     url.endsWith('/.git/config')?new Response(null,{status:200}):fake(url,opts))).boundaryPassed,false);
   for (const origin of ['http://preview.example','https://u:p@preview.example','https://preview.example/private','https://preview.example/?q=1'])
@@ -82,7 +150,7 @@ else if (process.argv[2] === '--check' && process.argv.length === 4) {
   try {
     const result=await checkHostBoundaries(process.argv[3]);
     console.log(JSON.stringify(result,null,2));
-    if (!result.boundaryPassed) process.exitCode=1;
+    if (!result.boundaryPassed || !result.previewHeaderBaselinePassed) process.exitCode=1;
   } catch {
     console.error('Hosted boundary check failed; inspect the authorized hosting configuration.');
     process.exitCode=1;

@@ -28,3 +28,26 @@ assert.doesNotMatch(init,/\b(?:innerHTML|fetch|localStorage|sessionStorage)\b/);
 assert.match(init,/feedback\.textContent/);
 assert.match(init,/not a connected AI model/);
 console.log('PASS local multilingual search intent and ambiguous filter fixtures; no external AI calls');
+
+// Run isolated vacancy import checks in existing regression CI.
+await import('./vacancy-import-plan.mjs');
+
+await import('./vacancy-import-review-http.mjs');
+
+await import('./vacancy-import-store.mjs');
+
+await import('./vacancy-import-decision-store.mjs');
+
+await import('./vacancy-import-directory.mjs');
+
+await import('./vacancy-import-admin-http.mjs');
+
+await import('./vacancy-import-admin-view.mjs');
+
+await import('./vacancy-source-store.mjs');
+
+await import('./vacancy-feed-reader.mjs');
+
+await import('./vacancy-sync.mjs');
+
+await import('./vacancy-sync-receipt.mjs');

@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {createApplicationThreadHandler as make} from '../server/proposals/application-thread-http.mjs';
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const origin='https://review.example.invalid',applicationId=id(3),ownerId=id(1),participantId=id(2),sessionId=id(9);
+const session={verified:true,anonymous:false,ownerId,sessionId,role:'candidate'};
+const created_at='2026-12-03T00:00:00.123456Z';
+const row=n=>({id:id(n),application_id:applicationId,sender_id:participantId,body:'Synthetic message '+n,created_at,private_note:'not returned'});
+const page={ownerId,applicationId,participantId,messages:[row(7),row(6),row(5)]};
+const input={applicationId,before:null,limit:2};
+let reads=0;
+const config={enabled:true,origin,verifySession:async()=>session,admit:async()=>true,readPage:async args=>{reads++;assert.equal(args.ownerId,ownerId);assert.equal(args.sessionId,sessionId);assert.equal(args.limit,3);return page;}};
+const request=(body=input,extra={})=>new Request(origin+'/communication/application-thread',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(body),...extra});
+const invoke=(over={},body=input)=>make({...config,...over})(request(body));
+let response=await invoke();assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);
+let data=await response.json();assert.deepEqual(data.messages.map(m=>m.id),[id(6),id(7)]);assert.equal(data.hasEarlier,true);assert.deepEqual(data.nextCursor,{id:id(6),created_at});assert.equal('private_note' in data.messages[0],false);
+response=await invoke({readPage:async args=>{assert.deepEqual(args.before,data.nextCursor);return {...page,messages:[row(5)]};}},{...input,before:data.nextCursor});assert.equal(response.status,200);assert.equal((await response.json()).hasEarlier,false);
+assert.equal((await invoke({enabled:false})).status,503);
+assert.equal((await invoke({verifySession:async()=>({...session,role:'admin'})})).status,403);
+assert.equal((await invoke({verifySession:async()=>({...session,anonymous:true})})).status,403);
+assert.equal((await invoke({admit:async()=>false})).status,429);
+assert.equal((await invoke({}, {...input,ownerId})).status,400);
+assert.equal((await invoke({}, {...input,limit:51})).status,400);
+assert.equal((await invoke({}, {...input,before:{id:id(8),created_at:'bad'}})).status,400);
+assert.equal((await make(config)(request(input,{headers:{origin:'https://other.example.invalid'}}))).status,403);
+assert.equal((await make(config)(request(input,{headers:{origin,'content-type':'application/json'}}))).status,401);
+assert.equal((await invoke({readPage:async()=>null})).status,404);
+assert.equal((await invoke({readPage:async()=>({...page,ownerId:id(8)})})).status,404);
+for(const messages of [[row(6),row(7)],[row(7),row(7)],[{...row(7),sender_id:id(8)}],[{...row(7),application_id:id(8)}],[{...row(7),body:' '}],[{...row(7),body:'a'.repeat(2001)}],Array(4).fill(row(7))]){
+ assert.equal((await invoke({readPage:async()=>({...page,messages})})).status,503);
+}
+let count=0;response=await invoke({verifySession:async()=>++count<3?session:{...session,sessionId:id(8)}});assert.equal(response.status,403);
+assert.equal(reads,2);
+console.log('PASS inactive thread handler, cursor boundaries, privacy-safe response, role and session checks');

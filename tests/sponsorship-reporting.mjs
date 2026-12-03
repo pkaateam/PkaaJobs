@@ -130,3 +130,38 @@ assert.throws(()=>summarizeSponsorshipPeriods([...dated,dated[0]],{complete:true
 for(const createdAt of [undefined,'2026-02-30T00:00:00.000Z','2026-12-31T24:00:00.000Z','2026-12-31T23:59:59+07:00','2026-12-31'])assert.throws(()=>summarizeSponsorshipPeriods([{...dated[0],createdAt}],{complete:true}));
 assert.ok(!JSON.stringify(yearly).includes(dated[0].id));
 console.log('PASS UTC period reporting, exact decimals, year boundaries, currency separation and invalid record rejection');
+
+import {createIntegratedSponsorshipPeriods} from '../server/proposals/integrated-sponsorship-report.mjs';
+import {createBusinessAdministrationRouter} from '../server/proposals/business-administration-router.mjs';
+let periodConnections=0,periodQueries=[],periodMode='ok';
+const periodConfig={...integrationConfig,connect:async()=>{periodConnections++;return {query:async(sql)=>{
+ periodQueries.push(sql);
+ if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+ if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
+ if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
+ if(sql.startsWith('select id, amount::text')){
+  assert.match(sql,/created_at at time zone 'UTC'/);
+  return {rows:dated.map(({createdAt,...row})=>({...row,created_at:periodMode==='invalid'?'bad':createdAt,payer_id:'PRIVATE-PAYER'}))};
+ }
+ throw Error('Unexpected SQL');
+ },release:async()=>{}};}};
+scenario='success';
+const periodRequest=(kind='month',urlOrigin=origin)=>new Request(urlOrigin+'/business/sponsorship-report/'+kind,{method:'POST',headers:{origin,authorization:'Bearer '+token}});
+assert.equal((await createIntegratedSponsorshipPeriods(periodConfig)(periodRequest())).status,503);
+assert.equal((await createBusinessAdministrationRouter({...periodConfig,enabled:true,features:{}})(periodRequest())).status,503);
+const periodRouter=createBusinessAdministrationRouter({...periodConfig,enabled:true,features:{sponsorshipPeriods:true}});
+assert.equal((await periodRouter(periodRequest('month','https://foreign.invalid'))).status,403);
+assert.equal((await periodRouter(periodRequest('week'))).status,404);
+assert.equal((await periodRouter(integratedRequest())).status,503);
+assert.equal(periodConnections,0);
+for(const granularity of ['day','month','year']){
+ const response=await periodRouter(periodRequest(granularity));assert.equal(response.status,200);
+ const body=await response.json();assert.deepEqual(body.report,summarizeSponsorshipPeriods(dated,{complete:true,granularity}));
+ assert.ok(!JSON.stringify(body).includes('PRIVATE-PAYER'));
+}
+assert.equal(periodConnections,6);assert.ok(!periodQueries.some(sql=>/^(insert|update|delete) /i.test(sql)));
+periodMode='invalid';assert.equal((await periodRouter(periodRequest())).status,503);assert.equal(periodQueries.at(-1),'rollback');
+console.log('PASS integrated sponsorship period routes, independent release gate, exact UTC totals and private field minimization');

@@ -43,16 +43,22 @@ try{
   assert.ok((await request(bucket+'/'+path,a,'POST',first,binary)).ok,'Owner upload failed');
   await verifyBytes(a,first);
   denied(await request(download+path,b),'Unrelated account read must fail');
+  denied(await request(download+path,null),'Anonymous authenticated-route read must fail');
   denied(await request('/storage/v1/object/public/candidate-cvs/'+path,null),'Public read must fail');
   denied(await request(bucket+'/'+foreignPath,b,'POST',second,binary),'Unrelated account upload must fail');
   denied(await request(bucket+'/'+path,b,'POST',second,{'Content-Type':'application/pdf','x-upsert':'true'}),'Unrelated account overwrite must fail');
   await verifyBytes(a,first);
   assert.ok((await request(bucket+'/'+path,a,'POST',second,{'Content-Type':'application/pdf','x-upsert':'true'})).ok,'Owner replacement failed');
   await verifyBytes(a,second);
+  // Repeat denials after an authorized replacement/download to catch stale access or cache leakage.
+  denied(await request(download+path,b),'Unrelated account replacement read must fail');
+  denied(await request(download+path,null),'Anonymous replacement read must fail');
+  denied(await request('/storage/v1/object/public/candidate-cvs/'+path,null),'Public replacement read must fail');
   const foreignDelete=await request(bucket,b,'DELETE',JSON.stringify({prefixes:[path]}),{'Content-Type':'application/json'});
   // Some RLS-filtered DELETE requests return success with an empty result.
   assert.ok(foreignDelete.ok||[400,401,403,404].includes(foreignDelete.status),'Unexpected foreign delete response');
   await verifyBytes(a,second);
+  denied(await request(download+path,b),'Unrelated read after delete attempt must fail');
   console.log('PASS authenticated synthetic PDF upload, download, replacement and cross-account denial');
 }catch(error){failure=error;}
 finally{
@@ -72,18 +78,20 @@ async function selfTest(){
   const objects=new Map(),calls=[];
   const missing=()=>new Response(JSON.stringify({statusCode:'404',error:'not_found'}),{status:400});
   const response=(status=200)=>new Response(null,{status});
-  let forceForeignRead=false,preflightDenied=false;
+  let forceForeignRead=false,preflightDenied=false,forceReplacementRead=false;
+  let replacements=0;
   async function mockRequest(url,token,method='GET',body,headers={}){
     calls.push({url,token,method});
     const name=url.split('/candidate-cvs/')[1];
     if(method==='GET'){
       if(token===a&&preflightDenied)return response(403);
-      if(token!==a&&!forceForeignRead)return response(403);
+      if(token!==a&&!forceForeignRead&&!(forceReplacementRead&&replacements>0))return response(403);
       return objects.has(name)?new Response(objects.get(name),{headers:{'Content-Type':'application/pdf'}}):missing();
     }
     if(method==='POST'){
       if(token!==a)return response(403);
       if(objects.has(name)&&headers['x-upsert']!=='true')return response(409);
+      if(objects.has(name))replacements++;
       objects.set(name,Buffer.from(body));return response();
     }
     if(method==='DELETE'){
@@ -98,7 +106,10 @@ async function selfTest(){
   forceForeignRead=true;
   await assert.rejects(runAcceptance(mockRequest,owner,a,b),/Unrelated account read must fail/);
   assert.equal(objects.size,0,'Failed security test must clean fixtures');
-  forceForeignRead=false;preflightDenied=true;
+  forceForeignRead=false;forceReplacementRead=true;replacements=0;
+  await assert.rejects(runAcceptance(mockRequest,owner,a,b),/Unrelated account replacement read must fail/);
+  assert.equal(objects.size,0,'Replacement exposure failure must clean fixtures');
+  forceReplacementRead=false;preflightDenied=true;
   const before=calls.length;
   await assert.rejects(runAcceptance(mockRequest,owner,a,b),/Random test object must not exist/);
   assert.ok(calls.slice(before).every(c=>c.method==='GET'),'Denied preflight must not write or delete');
@@ -113,7 +124,7 @@ assert.ok(key&&a&&b&&a!==b,'Publishable key and two dedicated test access tokens
 assertPublishableKey(key);
 async function request(path,token,method='GET',body,extra={}){
   const headers={apikey:key,...extra};if(token)headers.Authorization='Bearer '+token;
-  return fetch(acceptanceURL(origin,path),{method,headers,body,redirect:'error',signal:AbortSignal.timeout(20000)});
+  return fetch(acceptanceURL(origin,path),{method,headers,body,redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
 }
 async function fixtureUser(token,expected){
   const res=await request('/auth/v1/user',token);

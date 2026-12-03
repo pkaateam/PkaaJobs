@@ -6,7 +6,7 @@ case "${GITHUB_REF:-}" in
   refs/heads/develop/build-006-authentication|refs/heads/develop/integration|refs/heads/develop/consolidation-validation) ;;
   *) echo "Unapproved disposable recovery branch"; exit 1 ;;
 esac
-[[ "${PK_LOCAL_DB_MARKER:-}" =~ ^[a-f0-9-]{36}$ ]]
+[[ "${PK_LOCAL_DB_MARKER:-}" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
 container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
 [[ "$container" =~ ^[a-f0-9]{12}$ ]]
 umask 077
@@ -48,10 +48,14 @@ if printf '%s  %s\n' "$expected" "$work/tampered.dump" | sha256sum -c --status; 
   echo 'Corrupted backup unexpectedly passed checksum'; exit 1
 fi
 rm -f "$work/tampered.dump"
+# Fail before the destructive synthetic step if the trusted dump is invalid.
+sha256sum -c "$work/checksum" >/dev/null
 sql <<'SQL'
 DO $guard$ BEGIN
  IF (SELECT count(*) FROM pkaa_recovery_fixture.records)<>2
- OR EXISTS (SELECT 1 FROM pkaa_recovery_fixture.records WHERE (id,body) NOT IN ((1,'Synthetic vacancy'),(2,'Synthetic application'))) THEN
+ OR EXISTS (SELECT 1 FROM pkaa_recovery_fixture.records WHERE (id,body) NOT IN ((1,'Synthetic vacancy'),(2,'Synthetic application')))
+ OR (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>2
+ OR EXISTS (SELECT 1 FROM pkaa_recovery_fixture.applications WHERE (id,vacancy_id,status) NOT IN ((1,1,'submitted'),(2,2,'withdrawn'))) THEN
  RAISE EXCEPTION 'Unexpected fixture data'; END IF;
 END $guard$;
 DROP SCHEMA pkaa_recovery_fixture CASCADE;
@@ -74,8 +78,7 @@ DO $verify$ BEGIN
  OR has_schema_privilege('service_role','pkaa_recovery_fixture','USAGE')
  OR has_schema_privilege('anon','pkaa_recovery_fixture','USAGE')
  OR has_schema_privilege('authenticated','pkaa_recovery_fixture','USAGE')
- OR has_table_privilege('anon','pkaa_recovery_fixture.records','SELECT')
- OR has_table_privilege('authenticated','pkaa_recovery_fixture.records','SELECT')
+ OR EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) AS r(role_name) WHERE has_schema_privilege(r.role_name,'pkaa_recovery_fixture','CREATE') OR has_table_privilege(r.role_name,'pkaa_recovery_fixture.records','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_table_privilege(r.role_name,'pkaa_recovery_fixture.applications','TRUNCATE,REFERENCES,TRIGGER'))
  OR EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated','service_role']) AS r(role_name) WHERE has_table_privilege(r.role_name,'pkaa_recovery_fixture.applications','SELECT,INSERT,UPDATE,DELETE') OR has_sequence_privilege(r.role_name,pg_get_serial_sequence('pkaa_recovery_fixture.records','id'),'USAGE,SELECT,UPDATE')) THEN
  RAISE EXCEPTION 'Recovery data or access-control mismatch'; END IF;
 END $verify$;
@@ -97,7 +100,37 @@ BEGIN
  END;
 END $behavior$;
 ROLLBACK;
+-- Exercise the restored restrictive policy independently of the schema/table ACL.
+-- Temporary grants and a permissive positive control are rolled back together.
+BEGIN;
+GRANT USAGE ON SCHEMA pkaa_recovery_fixture TO authenticated;
+GRANT SELECT, INSERT ON pkaa_recovery_fixture.applications TO authenticated;
+CREATE POLICY recovery_positive_control ON pkaa_recovery_fixture.applications AS PERMISSIVE FOR ALL TO authenticated USING (true) WITH CHECK (true);
+SET LOCAL ROLE authenticated;
+DO $rls$
+BEGIN
+ IF (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>0 THEN
+  RAISE EXCEPTION 'Restored restrictive policy exposed rows';
+ END IF;
+ BEGIN
+  INSERT INTO pkaa_recovery_fixture.applications VALUES (3,1,'submitted');
+  RAISE EXCEPTION 'Restored restrictive policy permitted insert';
+ EXCEPTION WHEN insufficient_privilege THEN
+  IF SQLERRM NOT LIKE '%row-level security%' THEN RAISE; END IF;
+ END;
+END $rls$;
+RESET ROLE;
+ROLLBACK;
+DO $cleanup_guard$
+BEGIN
+ IF has_schema_privilege('authenticated','pkaa_recovery_fixture','USAGE')
+ OR has_table_privilege('authenticated','pkaa_recovery_fixture.applications','SELECT,INSERT')
+ OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='pkaa_recovery_fixture' AND policyname='recovery_positive_control')
+ OR (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>2 THEN
+  RAISE EXCEPTION 'Recovery behavior test rollback incomplete';
+ END IF;
+END $cleanup_guard$;
 DROP SCHEMA pkaa_recovery_fixture CASCADE;
 DO $verify$ BEGIN IF to_regnamespace('pkaa_recovery_fixture') IS NOT NULL THEN RAISE EXCEPTION 'Recovery cleanup incomplete'; END IF; END $verify$;
 SQL
-echo 'PASS synthetic database dump, corruption detection, restore, related data, RLS policy, identity sequence, constraints, access isolation and cleanup'
+echo 'PASS synthetic database dump, corruption detection, restore, related data, RLS policy, identity sequence, constraints, effective RLS denial, access isolation and cleanup'

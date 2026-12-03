@@ -3,11 +3,22 @@ import {readFileSync,writeFileSync,mkdirSync,lstatSync,readdirSync,realpathSync,
 import {resolve,join,dirname,basename,relative,isAbsolute,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {gzipSync,brotliCompressSync,constants as zlibConstants} from 'node:zlib';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const publicFiles=Object.freeze(['index.html','manifest.webmanifest','apple-touch-icon.png','pkaajobs-app-icon.svg','pkaajobs-maskable-icon.svg']);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+// Report deterministic build-side size estimates, not hosted transfer or timing.
+// These provisional budgets are regression signals, not a production SLA.
+const budgets=Object.freeze({htmlRawBytes:2*1024*1024,htmlGzipBytes:512*1024,totalRawBytes:4*1024*1024});
+export function measurePreviewAssets(assets){
+ const files=[...assets].map(([name,bytes])=>({name,rawBytes:bytes.length,gzipBytes:gzipSync(bytes,{level:6}).length,brotliBytes:brotliCompressSync(bytes,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:4}}).length}));
+ const totals=Object.fromEntries(['rawBytes','gzipBytes','brotliBytes'].map(key=>[key,files.reduce((n,f)=>n+f[key],0)]));
+ const html=files.find(f=>f.name==='index.html');assert.ok(html,'Missing HTML performance baseline');
+ const exceeded=Object.entries({htmlRawBytes:html.rawBytes,htmlGzipBytes:html.gzipBytes,totalRawBytes:totals.rawBytes}).filter(([key,value])=>value>budgets[key]).map(([key])=>key);
+ return {files,totals,budgets,exceeded,withinProposedBudgets:exceeded.length===0,scope:'offline-compression-estimates-not-hosted-transfer'};
+}
 // Manifest must come from a separately trusted build record; hashes alone do not
 // authenticate a manifest supplied by the same untrusted hosting location.
 export function verifyPreview(directory,manifest){
@@ -44,6 +55,7 @@ export function packagePreview(source,destination){
  const manifest=JSON.parse(assets.get('manifest.webmanifest'));
  assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');
  assert.deepEqual(manifest.icons.map(x=>x.src).sort(),['./pkaajobs-app-icon.svg','./pkaajobs-maskable-icon.svg']);
+ const performance=measurePreviewAssets(assets);
  const entries=[...assets].map(([name,bytes])=>({name,bytes:bytes.length,sha256:digest(bytes)}));
  // Non-recursive mkdir rejects existing destinations; no stale files or overwrites.
  mkdirSync(destination,{mode:0o700});
@@ -51,13 +63,22 @@ export function packagePreview(source,destination){
   for(const [name,bytes] of assets)writeFileSync(join(destination,name),bytes,{flag:'wx'});
   verifyPreview(destination,{scope:'development-preview-only',files:entries});
  }catch(error){rmSync(destination,{recursive:true,force:true});throw error;}
- return {scope:'development-preview-only',files:entries};
+ return {scope:'development-preview-only',files:entries,performance};
 }
 if(process.argv[2]==='--self-test'){
  const temp=mkdtempSync(join(tmpdir(),'pkaa-preview-'));
  try{
   const target=join(temp,'public');const result=packagePreview(root,target);
-  assert.equal(result.files.length,5);assert.throws(()=>packagePreview(root,target));
+  assert.equal(result.files.length,5);
+  assert.equal(result.performance.files.length,5);
+  assert.equal(result.performance.totals.rawBytes,result.files.reduce((n,f)=>n+f.bytes,0));
+  assert.ok(result.performance.files.every(f=>f.gzipBytes>0&&f.brotliBytes>0));
+  assert.equal(result.performance.scope,'offline-compression-estimates-not-hosted-transfer');
+  const oversized=measurePreviewAssets(new Map([['index.html',Buffer.alloc(budgets.htmlRawBytes+1,65)]]));
+  assert.equal(oversized.withinProposedBudgets,false);assert.ok(oversized.exceeded.includes('htmlRawBytes'));
+  assert.equal(measurePreviewAssets(new Map([['index.html',Buffer.from('test')]])).withinProposedBudgets,true);
+  console.log('Preview asset performance observations '+JSON.stringify(result.performance));
+  assert.throws(()=>packagePreview(root,target));
   assert.throws(()=>packagePreview(root,join(root,'unexpected-preview')));
   const synthetic=join(temp,'source');mkdirSync(synthetic);
   for(const name of publicFiles)writeFileSync(join(synthetic,name),readFileSync(join(root,name)));

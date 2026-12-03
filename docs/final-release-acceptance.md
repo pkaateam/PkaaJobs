@@ -157,3 +157,15 @@ Verified historical revision [5682cd4](https://github.com/pkaateam/PkaaJobs/comm
 | UI-10 | Integration acceptance in progress. Final release candidate not frozen; hosted security, production configuration, approved privacy/terms/retention, rollback and founder release decision remain outstanding. |
 
 No public beta or deployment is authorized by this checkpoint. No activation of business administration, Telegram, payment or protected account access controls. No claim of formal MDM or accessibility certification. Single official V1.0 launch remains conditional on all mandatory gates.
+
+
+## Three-account recruitment and communication checkpoint — 3 December 2026
+
+Historical exact revision [1a626e1](https://github.com/pkaateam/PkaaJobs/commit/1a626e1768492c9f86e1922f97e7a1bd69ee3a71) passed [authentication regression 47142878855](https://github.com/pkaateam/PkaaJobs/actions/runs/47142878855), [isolated runtime 47142858149](https://github.com/pkaateam/PkaaJobs/actions/runs/47142858149) and [exact layout 47142878891](https://github.com/pkaateam/PkaaJobs/actions/runs/47142878891). Run logs confirm six authenticated role/viewport scenarios, company rejection and resubmission, identity protection, private CV submission and duplicate denial, participant messaging, block/unblock and scoped report moderation, withdrawal read-only messaging, opt-in notification delivery within the isolated database and opted-out suppression, hiring/rejection history and analytics, vacancy closure/renewal and audit, guarded cleanup, and disposable database backup/restore including RLS denial. These supersede the earlier messaging failure as historical evidence only.
+
+- FRA-01: populated isolated HTTP/Storage recruitment and review-only communication passed; complete populated browser journeys, hosted migrations and delivery configuration remain open. No email or push delivery is certified.
+- FRA-02: local role isolation, token tampering denial, refresh token revocation, message privacy, notification ownership and scoped moderation passed. Hosted security and approved privacy, retention and incident procedures remain open.
+- FRA-03: six local authenticated browser scenarios and exact layout passed for this SHA; comprehensive accessibility, representative load and language review remain open.
+- FRA-05: all three workflows passed for this historical SHA, not the moving branch head. Freeze a final release candidate and rerun mandatory checks against exactly that revision before founder approval. Do not authorize production deployment, protected control activation or hosted SQL based on this checkpoint.
+
+Production unchanged; no additional infrastructure spend. No final release certification.

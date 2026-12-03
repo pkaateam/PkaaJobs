@@ -1,0 +1,41 @@
+// Inactive manual synchronization composition. No scheduler or publication.
+import {createVerifiedTransaction,isTransactionConnectionPoisoned} from './verified-admin-transaction.mjs';
+import {createVacancyFeedReader} from './vacancy-feed-reader.mjs';
+import {createVacancyImportStore} from './vacancy-import-store.mjs';
+const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v);
+const outcomes=['pending-review','duplicate','conflict-review','possible-duplicate-review','rejected'];
+export function createVacancySync({enabled=false,readFeed,saveBatch}={}){
+ if([readFeed,saveBatch].some(f=>typeof f!=='function'))throw Error('Trusted synchronization dependencies required');
+ return async (credential,actorId,input)=>{
+  if(enabled!==true)throw Error('Synchronization unavailable');
+  if(!id(actorId)||!id(input?.batchId)||!source(input?.sourceId)||input.confirmation!==true||Object.keys(input).sort().join(',')!=='batchId,confirmation,sourceId')throw Error('Invalid synchronization request');
+  const {batchId,sourceId}=input;
+  const feed=await readFeed(credential,actorId,sourceId);
+  if(feed?.sourceId!==sourceId||feed.evidence?.sourceId!==sourceId||feed.persisted!==false||feed.publicationEnabled!==false||!Array.isArray(feed.rows)||feed.rows.length>200||feed.rows.some(r=>r!==null&&r?.sourceId!==sourceId))throw Error('Unconfirmed feed');
+  if(feed.rows.length===0)return {batchId,sourceId,status:'empty',persisted:false,publicationEnabled:false,counts:{}};
+  // Never accept precomputed feed-local decisions as historical dedupe results.
+  const saved=await saveBatch(credential,actorId,{batchId,rows:feed.rows,feedEvidence:feed.evidence});
+  if(saved?.batchId!==batchId||saved.persisted!==true||saved.publicationEnabled!==false||!Array.isArray(saved.results)||saved.results.length!==feed.rows.length||saved.results.some((r,i)=>r?.index!==i||!outcomes.includes(r.status)))throw Error('Unconfirmed synchronization');
+  const counts=Object.fromEntries(outcomes.map(k=>[k,0]));for(const r of saved.results)counts[r.status]++;
+  return {batchId,sourceId,status:'recorded',persisted:true,publicationEnabled:false,counts};
+ };
+}
+export function createIntegratedVacancySync({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport}={}){
+ const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
+ const readFeed=async (credential,actorId,sourceId)=>{
+  const loadAuthorizedSource=async requested=>{
+   if(requested!==sourceId)throw Error('Source scope mismatch');
+   const client=await connect();let committed=false;
+   try{
+    const result=await run(client,credential,actorId,async db=>{
+     const match=await db.query('select s.source_id,s.origin,s.permission_reference,s.permission_through::text,s.import_allowed,f.feed_url,f.retrieval_allowed from private.vacancy_import_sources s join private.vacancy_import_feed_configs f using(source_id) where s.source_id=$1',[requested]);
+     const r=match?.rows?.[0];if(match?.rows?.length!==1||r.source_id!==requested)throw Error('Source unavailable');
+     return {sourceId:r.source_id,origin:r.origin,permissionReference:r.permission_reference,permissionThrough:r.permission_through,importAllowed:r.import_allowed,feedUrl:r.feed_url,retrievalAllowed:r.retrieval_allowed};
+    });committed=true;return result;
+   }finally{await client.release(!committed||isTransactionConnectionPoisoned(client));}
+  };
+  return createVacancyFeedReader({enabled,loadAuthorizedSource,verifyPermission,now,resolveHost,transport})(sourceId);
+ };
+ return createVacancySync({enabled,readFeed,saveBatch:createVacancyImportStore({enabled,connect,verifyCredential,now})});
+}

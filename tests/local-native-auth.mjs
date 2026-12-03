@@ -19,7 +19,18 @@ export function nativeAuthClient(env){
   }
   const user=async(...args)=>{const r=await request(...args);return r.error?r:{data:{user:r.data.user??r.data}};};
   const auth={
-   async signInWithPassword(body){assert.equal(key,publicKey);const r=await request('/auth/v1/token?grant_type=password','POST',body);if(r.error)return r;session=r.data;return {data:{session}};},
+   async signInWithPassword(body){
+    assert.equal(key,publicKey);
+    // One negative credential check per disposable candidate; never exercise hosted Auth.
+    if(/^pkaajobs-admin-test-candidate-[0-9a-f-]{36}@example\.invalid$/.test(body?.email||'')){
+     assert.ok(typeof body.password==='string'&&body.password.length>32);
+     const invalid=await request('/auth/v1/token?grant_type=password','POST',{email:body.email,password:body.password+'Wrong1!'});
+     assert.ok([400,401].includes(invalid.error?.status),'Invalid synthetic password admitted or unexpected provider failure');
+     assert.equal(session,null,'Invalid credentials must not establish a session');
+     console.log('PASS real local Auth invalid candidate password rejected before valid sign-in');
+    }
+    const r=await request('/auth/v1/token?grant_type=password','POST',body);if(r.error)return r;session=r.data;return {data:{session}};
+   },
    async getUser(token){assert.equal(key,publicKey);return user('/auth/v1/user','GET',undefined,token);},
    async signOut(){
     assert.equal(key,publicKey);assert.ok(session?.access_token&&session?.refresh_token);

@@ -324,3 +324,25 @@ console.log('PASS structured metadata takes precedence over legacy description')
  for(const token of ["currentUser?.id===owner","hasVerifiedRole('candidate')","hasVerifiedRole('employer')","if(userPrivacyReleased===true)","import('./client/proposals/user-privacy-view.mjs')","getSession:userPrivacySession","ensureSession","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","userPrivacyView?.reset()"])assert.ok(gate.includes(token));
  console.log('PASS inactive shared user privacy center, candidate/employer guard and lifecycle wiring');
 }
+
+
+// Fail fast on the administrator audit DOM contract, before the costly runtime suite.
+{
+ const markup=source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'');
+ const tags=[...markup.matchAll(/<(?:input|select|button|div)\b[^>]*>/gi)].map(m=>m[0]);
+ for(const [id,tag,type,label] of [
+  ['adminAuditAction','select',null,true],
+  ['adminAuditJob','input','search',true],
+  ['adminAuditFrom','input','date',true],
+  ['adminAuditTo','input','date',true],
+  ['adminAuditRefresh','button','button',false],
+  ['adminAuditRecords','div',null,false]
+ ]){
+  const matches=tags.filter(value=>value.includes('id="'+id+'"'));
+  assert.equal(matches.length,1,'Unique administrator audit element required: '+id);
+  assert.ok(matches[0].startsWith('<'+tag+' '),'Incorrect administrator audit element type: '+id);
+  if(type)assert.ok(matches[0].includes('type="'+type+'"'),'Incorrect administrator audit input type: '+id);
+  if(label)assert.match(markup,new RegExp('<label\\s+for="'+id+'"[^>]*>[^<]+</label>'),'Missing administrator audit label: '+id);
+ }
+ console.log('PASS administrator audit DOM contract');
+}

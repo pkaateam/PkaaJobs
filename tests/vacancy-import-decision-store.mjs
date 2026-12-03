@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {allowedImportDecision,createVacancyImportDecisionStore} from '../server/proposals/vacancy-import-decision-store.mjs';
+const a='94000000-0000-4000-8000-000000000001',b='94000000-0000-4000-8000-000000000002',s='94000000-0000-4000-8000-000000000003',e='94000000-0000-4000-8000-000000000004';
+for(const outcome of ['duplicate','conflict-review','possible-duplicate-review','rejected'])assert.equal(allowedImportDecision(outcome,'retain-for-draft'),false);
+assert.equal(allowedImportDecision('pending-review','publish'),false);
+let prior=[],sourceAllowed=true,sql=[],releases=[];
+const client={release:async x=>releases.push(x),query:async(q,p)=>{
+ sql.push(q);
+ if(q==='begin'||q==='commit'||q==='rollback')return {command:q.toUpperCase()};
+ if(q.includes('from auth.users'))return {rows:[{id:a}]};
+ if(q.includes('from auth.sessions'))return {rows:[{id:s}]};
+ if(q.includes('private.is_admin()'))return {rows:[{actor:a,active:true,administrator:true}]};
+ if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+ if(q.includes('from private.vacancy_import_review_rows'))return {rows:[{outcome:'pending-review',source_id:'fixture',closing_date:'2026-12-31'}]};
+ if(q.includes('from private.vacancy_import_review_events'))return {rows:prior};
+ if(q.includes('from private.vacancy_import_sources'))return {rows:[{import_allowed:sourceAllowed,permission_through:'2026-12-31'}]};
+ if(q.startsWith('insert into private.vacancy_import_review_events')){prior=[{event_id:e,reviewer_id:a,decision:p[4]}];return {rows:prior};}
+ throw Error('unexpected SQL');
+}};
+const now=()=>Date.parse('2026-12-03T00:00:00Z');
+const deps={connect:async()=>client,verifyCredential:async()=>({sub:a,session_id:s,role:'authenticated',is_anonymous:false,exp:now()/1000+3600}),now};
+const input={batchId:b,rowIndex:0,eventId:e,expectedOutcome:'pending-review',decision:'retain-for-draft',confirmation:true};
+await assert.rejects(createVacancyImportDecisionStore(deps)('token',a,input));
+const review=createVacancyImportDecisionStore({...deps,enabled:true});
+sourceAllowed=false;await assert.rejects(review('token',a,input));assert.equal(sql.at(-1),'rollback');
+sourceAllowed=true;const receipt=await review('token',a,input);assert.equal(receipt.outcome,'created');assert.equal(receipt.publicationEnabled,false);
+assert.equal((await review('token',a,input)).outcome,'existing');
+await assert.rejects(review('token',a,{...input,decision:'reject'}));
+assert.equal(sql.filter(q=>q.startsWith('insert into private.vacancy_import_review_events')).length,1);
+assert.ok(sql.every(q=>!q.includes('public.jobs')));
+console.log('PASS review decision policy, revocation, replay and conflict fixtures; no publication');

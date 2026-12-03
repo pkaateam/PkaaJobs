@@ -30,7 +30,9 @@ export function fixtureHtml(html,{key,identity,report}){
  html=once(html,'<head>','<head>'+csp+'<script>fetch('+literal(report)+',{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage:"boot"})}).catch(()=>{});</script>');
  const script=`<script>window.addEventListener("load",async()=>{const fixture=${literal(identity)},report=${literal(report)};
  const el=id=>document.getElementById(id),check=(ok,label)=>{if(!ok)throw Error(label);};
- const allowedAssertions=["identity","role","candidate capability","employer capability","admin visibility","employer visibility","protected operations disabled","document language","localized admin entry","role survives locale","touch target","candidate profile label","candidate CV control layout","private preview isolation attributes","employer company field label","employer company control sizing","employer action sizing","private verification file type","admin navigation","admin navigation target","admin control sizing","protected admin controls remain disabled","result announcement","navigation timing available","restored role","logout completion","logout state","private CV hidden","guest initial","login completion","password clearing and session persistence","unexpected browser exception","workspace role visibility","administrator access denial","administrator entry opens","administrator heading focus","administrator dialog closes","candidate profile loaded","candidate profile opens","candidate identity fields locked","candidate profile closes","candidate applications opens","candidate applications closes"];
+ const allowedAssertions=["identity","role","candidate capability","employer capability","admin visibility","employer visibility","protected operations disabled","document language","localized admin entry","role survives locale","touch target","candidate profile label","candidate CV control layout","private preview isolation attributes","employer company field label","employer company control sizing","employer action sizing","private verification file type","admin navigation","admin navigation target","admin control sizing","protected admin controls remain disabled","result announcement","navigation timing available","restored role","logout completion","logout state","private CV hidden","guest initial","login completion","password clearing and session persistence","unexpected browser exception","workspace role visibility","administrator access denial","cross-role recruitment entry denied","administrator entry opens","administrator heading focus","administrator dialog closes","administrator filter validation","administrator filtered queues loaded","administrator verification filter rejected","administrator vacancy filter rejected","administrator audit filter rejected","administrator verification queue empty","administrator vacancy queue empty","administrator audit queue empty","administrator filter cleared stale records","administrator filter locale English","administrator filter handler available","administrator overview loaded","administrator audit date controls","administrator audit date range rejected","administrator audit date range loaded","candidate profile loaded","candidate profile opens","candidate identity fields locked","candidate profile closes","candidate applications opens","candidate applications closes","logout private workspaces hidden","logout private records cleared","logout private dialogs closed","logout guest access denied","candidate profile saved","candidate profile reopened","candidate account metrics loaded","candidate notification inbox loaded","candidate notification preferences persisted","candidate profile persisted after reload","candidate CV invalid file rejected","candidate CV uploaded","candidate CV preview opened","candidate CV preview closed","candidate CV deletion cancelled","candidate CV deleted","candidate CV absent after deletion","sample application opened","sample application saved CV selected","sample application saved locally","sample application attachment retained","sample application restored","sample application withdrawal cancelled","sample application withdrawn","sample application attachment removed","employer owned company baseline","employer company list loaded","employer vacancy list loaded","employer recruitment reports loaded","employer empty metrics accurate","employer recruitment reports restored","employer posting requires owned company","employer company validation","employer verification requires saved company"];
+ const profileFields={profName:"Synthetic browser candidate "+report.slice(-8),profLocation:"Phnom Penh",prof_skills:"Synthetic browser skills "+report.slice(-8)};
+ const profileFieldsMatch=()=>Object.entries(profileFields).every(([id,value])=>el(id).value===value);
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  async function until(test,label){for(let i=0;i<160;i++){if(test())return;await pause(150);}throw Error(label);}
  async function notify(stage){await fetch(report,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage}),signal:AbortSignal.timeout(5000)});}
@@ -85,22 +87,220 @@ export function fixtureHtml(html,{key,identity,report}){
  check(nav&&Number.isFinite(nav.domContentLoadedEventEnd)&&nav.domContentLoadedEventEnd>=0,"navigation timing available");
  }
 
- async function verifyWorkspaceNavigation(){
-  for(const [id,role] of [["candidateDashboard","candidate"],["employerDashboard","employer"],["companyWorkspace","employer"],["employerVacancies","employer"],["adminControlCenter","admin"],["adminVerificationWorkspace","admin"],["adminVacancyWorkspace","admin"]]){
-   check(el(id).hidden===(fixture.role!==role),"workspace role visibility");
+ function verifyRecruitmentEntryBoundaries(activeRole){
+  const sample=jobs.find(job=>Number.isSafeInteger(job.id)&&!isExpired(job));
+  check(Boolean(sample),"cross-role recruitment entry denied");
+  if(activeRole!=="candidate"){
+   openApply(sample.id);
+   check(!el("applyModal").classList.contains("open"),"cross-role recruitment entry denied");
   }
+  if(activeRole!=="employer"){
+   handlePostJobNav();
+   check(!el("postModal").classList.contains("open"),"cross-role recruitment entry denied");
+  }
+ }
+ function verifyWorkspaceVisibility(activeRole){
+  for(const [id,role] of [["candidateDashboard","candidate"],["employerDashboard","employer"],["companyWorkspace","employer"],["employerVacancies","employer"],["adminControlCenter","admin"],["adminVerificationWorkspace","admin"],["adminVacancyWorkspace","admin"]]){
+   check(el(id).hidden===(activeRole!==role),"workspace role visibility");
+  }
+ }
+ function syntheticCv(){
+  const nl=String.fromCharCode(10),objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R] /Count 1 >>","<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>"];
+  let pdf="%PDF-1.4"+nl+"% Synthetic acceptance only "+report.slice(-8)+nl;
+  const offsets=[];
+  for(const [i,body] of objects.entries()){offsets.push(pdf.length);pdf+=(i+1)+" 0 obj"+nl+body+nl+"endobj"+nl;}
+  const xref=pdf.length;
+  pdf+="xref"+nl+"0 4"+nl+"0000000000 65535 f "+nl+offsets.map(offset=>String(offset).padStart(10,"0")+" 00000 n "+nl).join("")+"trailer"+nl+"<< /Size 4 /Root 1 0 R >>"+nl+"startxref"+nl+xref+nl+"%%EOF"+nl;
+  return pdf;
+ }
+ function selectCv(bytes){
+  const transfer=new DataTransfer();
+  transfer.items.add(new File([bytes],"synthetic-acceptance.pdf",{type:"application/pdf"}));
+  el("candidateCvFile").files=transfer.files;
+ }
+ async function verifyCvUpload(){
+  selectCv("not a PDF");el("candidateCvUpload").click();
+  await until(()=>!el("candidateCvUpload").disabled&&el("candidateCvStatus").textContent==="Invalid PDF signature.","candidate CV invalid file rejected");
+  selectCv(syntheticCv());el("candidateCvUpload").click();
+  await until(()=>!el("candidateCvUpload").disabled&&el("candidateCvStatus").textContent==="CV saved."&&el("candidateCvFile").files.length===0,"candidate CV uploaded");
+ }
+ async function verifyCvPreview(){
+  el("candidateCvPreview").click();
+  await until(()=>!el("candidateCvPreview").disabled&&!el("candidateCvPreviewPanel").hidden&&el("candidateCvFrame").getAttribute("src")?.startsWith("blob:"),"candidate CV preview opened");
+  el("candidateCvClosePreview").click();
+  check(el("candidateCvPreviewPanel").hidden&&!el("candidateCvFrame").hasAttribute("src"),"candidate CV preview closed");
+ }
+ async function verifyCvDeletion(){
+  // A bounded confirmation stub exists only in the disposable browser fixture.
+  const original=window.confirm;
+  let prompts=0;
+  try{
+   window.confirm=message=>{check(message==="Delete your private CV?","candidate CV deletion cancelled");prompts++;return false;};
+   el("candidateCvDelete").click();
+   await until(()=>!el("candidateCvDelete").disabled,"candidate CV deletion cancelled");
+   check(prompts===1,"candidate CV deletion cancelled");
+   await verifyCvPreview();
+   window.confirm=message=>{check(message==="Delete your private CV?","candidate CV deleted");prompts++;return true;};
+   el("candidateCvDelete").click();
+   await until(()=>!el("candidateCvDelete").disabled&&el("candidateCvStatus").textContent==="CV deleted.","candidate CV deleted");
+   check(prompts===2,"candidate CV deleted");
+  }finally{window.confirm=original;}
+  el("candidateCvPreview").click();
+  await until(()=>!el("candidateCvPreview").disabled&&el("candidateCvStatus").textContent==="CV operation failed. Sign in again or retry.","candidate CV absent after deletion");
+  check(el("candidateCvPreviewPanel").hidden&&!el("candidateCvFrame").hasAttribute("src"),"candidate CV absent after deletion");
+ }
+ async function verifySampleApplication(){
+  const sample=jobs.find(job=>Number.isSafeInteger(job.id)&&!isExpired(job));
+  check(sample&&myApplications.length===0,"sample application opened");
+  openApply(sample.id);
+  check(el("applyModal").classList.contains("open")&&el("candidateEmail").readOnly&&el("candidateEmail").value===fixture.email&&el("candidateName").value===profileFields.profName,"sample application opened");
+  el("candidatePhone").value="000000000";el("candidateMessage").value="Synthetic browser acceptance only";
+  el("applySavedCv").click();
+  await until(()=>!el("applySavedCv").disabled&&el("candidateCV").files.length===1,"sample application saved CV selected");
+  check(await el("candidateCV").files[0].text()===syntheticCv()&&el("applySavedCvStatus").textContent.includes("not sent to the employer"),"sample application saved CV selected");
+  el("applyForm").requestSubmit();
+  await until(()=>!el("applyModal").classList.contains("open")&&myApplications.length===1,"sample application saved locally");
+  const record=myApplications[0],stored=JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]");
+  check(record.applicantId===fixture.id&&record.jobId===sample.id&&record.candidateEmail===fixture.email&&stored.length===1&&stored[0].reference===record.reference&&el("toast").textContent.includes("not sent to the employer"),"sample application saved locally");
+  const docs=await documentStore("get",record.reference);
+  check(docs?.length===1&&await docs[0].text()===syntheticCv(),"sample application attachment retained");
+  sessionStorage.setItem("pkaaSampleAcceptanceReference",record.reference);
+ }
+ async function verifySampleWithdrawal(){
+  const reference=sessionStorage.getItem("pkaaSampleAcceptanceReference");
+  check(reference&&myApplications.length===1&&myApplications[0].reference===reference&&myApplications[0].applicantId===fixture.id,"sample application restored");
+  openApplicationsModal();check(el("applicationsList").textContent.includes(reference),"sample application restored");
+  const docs=await documentStore("get",reference);
+  check(docs?.length===1&&await docs[0].text()===syntheticCv(),"sample application attachment retained");
+  const button=()=>el("applicationsList").querySelector("button[onclick^='withdrawApplication']");
+  const original=window.confirm;let prompts=0;
+  try{
+   window.confirm=()=>{prompts++;return false;};
+   check(button(),"sample application withdrawal cancelled");button().click();
+   check(prompts===1&&myApplications.length===1&&el("applicationsList").textContent.includes(reference),"sample application withdrawal cancelled");
+   window.confirm=()=>{prompts++;return true;};button().click();
+   await until(()=>myApplications.length===0&&!el("applicationsList").textContent.includes(reference),"sample application withdrawn");
+   check(prompts===2&&JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]").length===0,"sample application withdrawn");
+  }finally{window.confirm=original;}
+  check(await documentStore("get",reference)===undefined,"sample application attachment removed");
+  closeModal("applicationsModal");sessionStorage.removeItem("pkaaSampleAcceptanceReference");
+ }
+ async function verifyEmployerWorkspace(restored=false){
+  await until(()=>currentUser?.companiesLoaded===true,"employer owned company baseline");
+  check(Array.isArray(currentUser.ownedCompanies)&&currentUser.ownedCompanies.length===0,"employer owned company baseline");
+  // Newly provisioned employer; business fixtures are created later by the REST suite.
+  el("companyName").value="unsaved synthetic marker";
+  el("companyRefresh").click();
+  await until(()=>!el("companyRefresh").disabled&&el("companyName").value===""&&el("companySelect").options.length===1&&el("companySelect").value==="","employer company list loaded");
+  check(el("companyLogoPreview").hidden&&!el("companyLogoPreview").hasAttribute("src"),"employer company list loaded");
+  handlePostJobNav();
+  check(!el("postModal").classList.contains("open")&&el("toast").textContent==="Create or load an owned company profile before posting.","employer posting requires owned company");
+  el("companyName").value="";
+  el("companySave").click();
+  await until(()=>!el("companySave").disabled&&el("cloudStatus").textContent==="Invalid company profile.","employer company validation");
+  el("companyName").value="Synthetic invalid website";
+  el("companyWebsite").value="http://example.invalid";
+  el("companySave").click();
+  await until(()=>!el("companySave").disabled&&el("cloudStatus").textContent==="Enter a valid HTTPS website.","employer company validation");
+  el("companyName").value="";el("companyWebsite").value="";
+  for(const id of ["companyVerificationRefresh","companyVerificationSubmit"]){
+   el("cloudStatus").textContent="";
+   el(id).click();
+   await until(()=>!el(id).disabled&&el("cloudStatus").textContent==="Select a saved company first.","employer verification requires saved company");
+  }
+  check(el("companySelect").options.length===1&&el("companySelect").value===""&&currentUser.ownedCompanies.length===0,"employer company validation");
+  el("employerVacanciesRefresh").click();
+  await until(()=>!el("employerVacanciesRefresh").disabled&&el("employerVacanciesRecords").textContent==="No vacancies yet.","employer vacancy list loaded");
+  el("recruitmentWorkspaceRefresh").click();
+  await until(()=>!el("recruitmentWorkspaceRefresh").disabled&&el("recruitmentWorkspaceStatus").textContent==="All reports refreshed.",restored?"employer recruitment reports restored":"employer recruitment reports loaded");
+  const counts=[...el("employerDashboardMetrics").querySelectorAll("article > strong")].slice(0,13);
+  check(counts.length===13&&counts.every(node=>node.textContent==="0"),"employer empty metrics accurate");
+  check(el("recruitmentActivityMetrics").childElementCount>0&&el("recruitmentConversionMetrics").childElementCount>0,"employer recruitment reports loaded");
+ }
+ async function verifyAdminReadWorkspaces(){
+  const queries=[
+   ["adminVerificationCompany","adminVerificationRefresh","adminVerificationRecords","not-a-uuid","Enter a valid company ID.",crypto.randomUUID(),"No pending requests on this page."],
+   ["adminVacancySearch","adminVacancyRefresh","adminVacancyRecords","*","Enter a valid vacancy title (up to 80 characters).","Synthetic absent "+report.slice(-8),"No pending vacancies on this page."],
+   ["adminAuditJob","adminAuditRefresh","adminAuditRecords","not-a-uuid","Invalid audit filters.",crypto.randomUUID(),"No audit events on this page."]
+  ];
+  const validationLabels=["administrator verification filter rejected","administrator vacancy filter rejected","administrator audit filter rejected"];
+  const emptyLabels=["administrator verification queue empty","administrator vacancy queue empty","administrator audit queue empty"];
+  check(document.documentElement.lang==="en","administrator filter locale English");
+  for(const [index,[field,button,records,invalid,error,valid,empty]] of queries.entries()){
+   check(typeof el(button).onclick==="function"&&!el(button).disabled,"administrator filter handler available");
+   // Seed a harmless marker so rejection must demonstrably clear old results.
+   el(records).textContent="Disposable stale result";
+   el(field).value=invalid;el("cloudStatus").textContent="";
+   check(el(field).value===invalid,validationLabels[index]);
+   // Await the actual async click handler instead of polling a shared status while it is running.
+   await el(button).onclick();
+   check(!el(button).disabled&&el("cloudStatus").textContent===error,validationLabels[index]);
+   check(el(records).childElementCount===0&&el(records).textContent==="","administrator filter cleared stale records");
+   el(field).value=valid;el("cloudStatus").textContent="";
+   el(button).click();
+   await until(()=>!el(button).disabled&&el(records).textContent===empty,emptyLabels[index]);
+   el(field).value="";
+  }
+  for(const id of ["adminAuditFrom","adminAuditTo"]){
+   check(document.querySelectorAll("#"+id).length===1&&el(id).type==="date"&&document.querySelector('label[for="'+id+'"]')!==null,"administrator audit date controls");
+  }
+  el("adminAuditFrom").value="2026-12-02";el("adminAuditTo").value="2026-12-01";
+  el("adminAuditRecords").textContent="Disposable stale date result";el("cloudStatus").textContent="";
+  await el("adminAuditRefresh").onclick();
+  check(!el("adminAuditRefresh").disabled&&el("cloudStatus").textContent==="Invalid audit filters."&&el("adminAuditRecords").textContent==="","administrator audit date range rejected");
+  el("adminAuditJob").value=crypto.randomUUID();el("adminAuditFrom").value="2026-12-01";el("adminAuditTo").value="2026-12-02";
+  el("cloudStatus").textContent="";el("adminAuditRefresh").click();
+  await until(()=>!el("adminAuditRefresh").disabled&&el("adminAuditRecords").textContent==="No audit events on this page.","administrator audit date range loaded");
+  for(const id of ["adminAuditJob","adminAuditFrom","adminAuditTo"])el(id).value="";
+  el("adminOverviewRefresh").click();
+  await until(()=>!el("adminOverviewRefresh").disabled&&el("adminOverviewStatus").textContent.startsWith("Snapshot: "),"administrator overview loaded");
+  check(el("adminOverviewMetrics").querySelectorAll("p").length===17,"administrator overview loaded");
+ }
+ async function verifyCandidateAccountDashboard(){
+  el("candidateDashboardRefresh").click();
+  await until(()=>!el("candidateDashboardRefresh").disabled&&el("candidateDashboardMetrics").querySelectorAll("article > strong").length===9,"candidate account metrics loaded");
+  check([...el("candidateDashboardMetrics").querySelectorAll("article > strong")].every(node=>node.textContent==="0"),"candidate account metrics loaded");
+  el("candidateNotificationRefresh").click();
+  await until(()=>!el("candidateNotificationRefresh").disabled&&el("candidateNotificationStatus").textContent==="No notifications.","candidate notification inbox loaded");
+  const panel=el("candidateNotificationPreferences"),field=el("candidateNotifyInApp"),status=el("candidateNotificationPreferenceStatus");
+  const load=async()=>{
+   el("candidateNotificationPrefsLoad").click();
+   await until(()=>!el("candidateNotificationPrefsLoad").disabled&&!panel.disabled&&status.textContent==="Saved account preferences loaded.","candidate notification preferences persisted");
+  };
+  const save=async()=>{
+   el("candidateNotificationPrefsSave").click();
+   await until(()=>!el("candidateNotificationPrefsSave").disabled&&!panel.disabled&&status.textContent==="Account preferences saved. Delivery availability is unchanged.","candidate notification preferences persisted");
+  };
+  await load();
+  const original=field.checked,channels=[el("candidateNotifyEmail").checked,el("candidateNotifyPush").checked];
+  field.checked=!original;await save();await load();
+  check(field.checked===!original&&el("candidateNotifyEmail").checked===channels[0]&&el("candidateNotifyPush").checked===channels[1],"candidate notification preferences persisted");
+  field.checked=original;await save();await load();
+  check(field.checked===original,"candidate notification preferences persisted");
+ }
+ async function verifyWorkspaceNavigation(){
+  verifyWorkspaceVisibility(fixture.role);verifyRecruitmentEntryBoundaries(fixture.role);
+  if(fixture.role==="employer")await verifyEmployerWorkspace();
   if(fixture.role==="admin"){
    check(openAdministratorCenter()===true&&el("pkaiTools").open,"administrator entry opens");
    check(document.activeElement===el("adminCenterHeading"),"administrator heading focus");
+   await verifyAdminReadWorkspaces();
    el("pkaiTools").close();check(!el("pkaiTools").open,"administrator dialog closes");
   }else{
    check(openAdministratorCenter()===false&&!el("pkaiTools").open,"administrator access denial");
   }
   if(fixture.role==="candidate"){
+   await verifyCandidateAccountDashboard();
    await until(()=>currentUser?.profileLoaded===true,"candidate profile loaded");
    openProfileModal();check(el("profileModal").classList.contains("open"),"candidate profile opens");
    check(el("profEmail").readOnly&&el("profRole").disabled&&el("profEmail").value===fixture.email,"candidate identity fields locked");
+   for(const [id,value] of Object.entries(profileFields))el(id).value=value;
+   el("profileForm").requestSubmit();
+   await until(()=>!el("profileModal").classList.contains("open")&&currentUser?.name===profileFields.profName&&currentUser?.location===profileFields.profLocation&&currentUser?.skills===profileFields.prof_skills,"candidate profile saved");
+   openProfileModal();check(el("profileModal").classList.contains("open")&&profileFieldsMatch(),"candidate profile reopened");
+   await verifyCvUpload();await verifyCvPreview();
    closeModal("profileModal");check(!el("profileModal").classList.contains("open")&&el("candidateCvPreviewPanel").hidden,"candidate profile closes");
+   await verifySampleApplication();
    openApplicationsModal();check(el("applicationsModal").classList.contains("open"),"candidate applications opens");
    closeModal("applicationsModal");check(!el("applicationsModal").classList.contains("open"),"candidate applications closes");
   }
@@ -109,12 +309,45 @@ export function fixtureHtml(html,{key,identity,report}){
  try{
  await notify("loaded");setLocale("en");
  if(sessionStorage.getItem("pkaaBrowserStage")==="restore"){
- stage="restore";await notify(stage);await until(()=>currentUser?.rolesVerified===true,"restored role");verify();
- stage="logout";await notify(stage);el("cloudLogout").click();await until(()=>!currentUser&&!el("cloudLogout").disabled,"logout completion");
+ stage="restore";await notify(stage);await until(()=>currentUser?.rolesVerified===true,"restored role");verify();verifyWorkspaceVisibility(fixture.role);verifyRecruitmentEntryBoundaries(fixture.role);
+ if(fixture.role==="employer")await verifyEmployerWorkspace(true);
+ if(fixture.role==="candidate"){
+   await until(()=>currentUser?.profileLoaded===true,"candidate profile loaded");
+   openProfileModal();check(el("profileModal").classList.contains("open")&&profileFieldsMatch()&&el("profEmail").value===fixture.email,"candidate profile persisted after reload");
+   await verifyCvPreview();await verifyCvDeletion();
+   closeModal("profileModal");
+   await verifySampleWithdrawal();
+ }
+ stage="logout";await notify(stage);
+ // Plant disposable DOM markers to exercise account cleanup independently of fixture row counts.
+ const privateRecords=["applicationsList",...({
+  admin:["adminAuditRecords","adminVerificationRecords","adminVacancyRecords","adminOverviewMetrics","adminRoleRecords","adminIntegratedRecords","adminMessageReportRecords"],
+  candidate:["candidateDashboardMetrics","candidateNotificationRecords","candidateNotificationStatus","candidateNotificationPreferenceStatus"],
+  employer:["employerVacanciesRecords","employerDashboardMetrics","recruitmentActivityMetrics","recruitmentConversionMetrics","companyVerificationResults"]
+ })[fixture.role]];
+ if(fixture.role==="candidate"){
+  el("candidateNotificationPreferences").disabled=false;
+  for(const id of ["candidateNotifyEmail","candidateNotifyPush","candidateNotifyInApp"])el(id).checked=true;
+ }
+ if(fixture.role==="admin"){
+  for(const id of ["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"])el(id).value="synthetic logout marker";
+ }
+ if(fixture.role==="employer")el("companyName").value="synthetic logout marker";
+ for(const id of privateRecords){const marker=document.createElement("span");marker.dataset.acceptancePrivate="true";el(id).append(marker);}
+ el("cloudLogout").click();await until(()=>!currentUser&&!el("cloudLogout").disabled,"logout completion");
  check(!sessionStorage.getItem("pkaaAuthSession")&&el("cloudAccount").hidden&&el("adminMenuEntry").hidden&&!canApplyAsCandidate()&&!canPostAsEmployer(),"logout state");check(el("candidateCvPreviewPanel").hidden,"private CV hidden");
+ check(["candidateDashboard","employerDashboard","companyWorkspace","employerVacancies","adminControlCenter","adminVerificationWorkspace","adminVacancyWorkspace"].every(id=>el(id).hidden),"logout private workspaces hidden");
+ check(privateRecords.every(id=>!el(id).querySelector("[data-acceptance-private]")),"logout private records cleared");
+ if(fixture.role==="candidate")check(el("candidateNotificationPreferences").disabled&&["candidateNotifyEmail","candidateNotifyPush","candidateNotifyInApp"].every(id=>!el(id).checked),"logout private records cleared");
+ if(fixture.role==="admin")check(["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"].every(id=>el(id).value===""),"logout private records cleared");
+ if(fixture.role==="employer")check(el("companyName").value===""&&el("companySelect").value===""&&!el("companyLogoPreview").hasAttribute("src"),"logout private records cleared");
+ check(["profileModal","applicationsModal","applyModal","postModal"].every(id=>!el(id).classList.contains("open")),"logout private dialogs closed");
+ openProfileModal();openApplicationsModal();
+ check(!el("profileModal").classList.contains("open")&&!el("applicationsModal").classList.contains("open")&&openAdministratorCenter()===false,"logout guest access denied");
+ verifyRecruitmentEntryBoundaries(null);
  sessionStorage.removeItem("pkaaBrowserStage");await finish(true,"complete");return;
  }
- check(!currentUser,"guest initial");stage="login";await notify(stage);el("cloudEmail").value=fixture.email;el("cloudPassword").value=fixture.password;el("cloudLogin").click();
+ check(!currentUser,"guest initial");verifyWorkspaceVisibility(null);verifyRecruitmentEntryBoundaries(null);check(openAdministratorCenter()===false,"administrator access denial");stage="login";await notify(stage);el("cloudEmail").value=fixture.email;el("cloudPassword").value=fixture.password;el("cloudLogin").click();
  await until(()=>!el("cloudLogin").disabled&&currentUser?.rolesVerified===true,"login completion");verify();verifyLocaleAndAccessibility();await verifyWorkspaceNavigation();
  check(el("cloudPassword").value===""&&sessionStorage.getItem("pkaaAuthSession"),"password clearing and session persistence");
  sessionStorage.setItem("pkaaBrowserStage","restore");location.reload();
@@ -138,7 +371,7 @@ export async function runAuthenticatedBrowser({env,identity,viewport}){
  const server=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if(req.method==='GET'&&req.url==='/'){lastStage='page-served';console.log('Browser fixture page served '+identity.role+' '+viewport);res.setHeader('Content-Type','text/html; charset=utf-8');res.end(page);return;}
-  if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else {const safeAssertions=["identity","role","candidate capability","employer capability","admin visibility","employer visibility","protected operations disabled","document language","localized admin entry","role survives locale","touch target","candidate profile label","candidate CV control layout","private preview isolation attributes","employer company field label","employer company control sizing","employer action sizing","private verification file type","admin navigation","admin navigation target","admin control sizing","protected admin controls remain disabled","result announcement","navigation timing available","restored role","logout completion","logout state","private CV hidden","guest initial","login completion","password clearing and session persistence","unexpected browser exception","workspace role visibility","administrator access denial","administrator entry opens","administrator heading focus","administrator dialog closes","candidate profile loaded","candidate profile opens","candidate identity fields locked","candidate profile closes","candidate applications opens","candidate applications closes"];console.error('Browser assertion: '+(safeAssertions.includes(r.assertion)?r.assertion:'unclassified'));rejectResult(Error('Browser acceptance failed at '+lastStage));}}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
+  if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else {const safeAssertions=["identity","role","candidate capability","employer capability","admin visibility","employer visibility","protected operations disabled","document language","localized admin entry","role survives locale","touch target","candidate profile label","candidate CV control layout","private preview isolation attributes","employer company field label","employer company control sizing","employer action sizing","private verification file type","admin navigation","admin navigation target","admin control sizing","protected admin controls remain disabled","result announcement","navigation timing available","restored role","logout completion","logout state","private CV hidden","guest initial","login completion","password clearing and session persistence","unexpected browser exception","workspace role visibility","administrator access denial","cross-role recruitment entry denied","administrator entry opens","administrator heading focus","administrator dialog closes","administrator filter validation","administrator filtered queues loaded","administrator verification filter rejected","administrator vacancy filter rejected","administrator audit filter rejected","administrator verification queue empty","administrator vacancy queue empty","administrator audit queue empty","administrator filter cleared stale records","administrator filter locale English","administrator filter handler available","administrator overview loaded","administrator audit date controls","administrator audit date range rejected","administrator audit date range loaded","candidate profile loaded","candidate profile opens","candidate identity fields locked","candidate profile closes","candidate applications opens","candidate applications closes","logout private workspaces hidden","logout private records cleared","logout private dialogs closed","logout guest access denied","candidate profile saved","candidate profile reopened","candidate account metrics loaded","candidate notification inbox loaded","candidate notification preferences persisted","candidate profile persisted after reload","candidate CV invalid file rejected","candidate CV uploaded","candidate CV preview opened","candidate CV preview closed","candidate CV deletion cancelled","candidate CV deleted","candidate CV absent after deletion","sample application opened","sample application saved CV selected","sample application saved locally","sample application attachment retained","sample application restored","sample application withdrawal cancelled","sample application withdrawn","sample application attachment removed","employer owned company baseline","employer company list loaded","employer vacancy list loaded","employer recruitment reports loaded","employer empty metrics accurate","employer recruitment reports restored","employer posting requires owned company","employer company validation","employer verification requires saved company"];console.error('Browser assertion: '+(safeAssertions.includes(r.assertion)?r.assertion:'unclassified'));rejectResult(Error('Browser acceptance failed at '+lastStage));}}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
   res.statusCode=404;res.end();
  });
  let chrome,timer,chromeClosed;
