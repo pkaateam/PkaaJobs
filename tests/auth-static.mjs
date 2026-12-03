@@ -136,9 +136,7 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(source.includes('<meta name="robots" content="noindex">'),'Keep launch barrier until official acceptance');
  const expectedIcon={src:'./pkaajobs-app-icon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'};
  const expectedMask={src:'./pkaajobs-maskable-icon.svg',sizes:'any',type:'image/svg+xml',purpose:'maskable'};
- assert.deepEqual(manifest.icons[0],expectedIcon);
- assert.ok(manifest.icons.length===1||manifest.icons.length===2);
- if(manifest.icons.length===2)assert.deepEqual(manifest.icons[1],expectedMask);
+ assert.deepEqual(manifest.icons,[expectedIcon,expectedMask]);
  const icon=readFileSync(new URL('../pkaajobs-app-icon.svg',import.meta.url),'utf8');
  const original=source.match(/<link rel="icon" href="(data:image\/png;base64,[A-Za-z0-9+/=]+)">/)[1];
  assert.ok(icon.includes('href="'+original+'"'),'App icon must preserve current brand artwork');
