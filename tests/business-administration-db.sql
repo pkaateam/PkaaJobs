@@ -3,7 +3,7 @@ begin;
 do $$
 declare t text; r text; p text;
 begin
- foreach t in array array['business_service_prices','business_service_requests','business_financial_review_events'] loop
+ foreach t in array array['business_service_prices','business_service_requests','business_financial_review_events','business_service_cancellations'] loop
   if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relname=t and c.relrowsecurity) then raise exception 'RLS missing: %',t; end if;
   foreach r in array array['anon','authenticated','service_role'] loop
    foreach p in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
@@ -126,4 +126,28 @@ begin
  raise notice 'PASS real PostgreSQL service and audit cursor ordering, microsecond precision, exact quote join and unchanged payment';
 end $directory_pages$;
 
+-- Verify durable cancellation audit and unchanged payment on disposable data.
+do $cancel_fixture$
+declare
+ actor uuid := '93000000-0000-4000-8000-000000000001';
+ company uuid := '93000000-0000-4000-8000-000000000002';
+ request_id_fixture uuid := '93000000-0000-4000-8000-000000000003';
+ event_id_fixture uuid := '93000000-0000-4000-8000-000000000004';
+ payment uuid := '93000000-0000-4000-8000-000000000005';
+begin
+ insert into auth.users(id,raw_user_meta_data) values(actor,'{}');
+ insert into public.companies(id,owner_id,name) values(company,actor,'Synthetic cancellation fixture');
+ insert into public.sponsor_payments(id,company_id,payer_id,amount,currency,status) values(payment,company,actor,12.50,'USD','pending');
+ insert into private.business_service_requests(id,company_id,requested_by,plan_id) values(request_id_fixture,company,actor,'free-employer');
+ update private.business_service_requests set status='cancelled' where id=request_id_fixture and status='quote_review';
+ insert into private.business_service_cancellations(request_id,event_id,actor_id,reason) values(request_id_fixture,event_id_fixture,actor,'Synthetic cancellation reason');
+ begin
+  insert into private.business_service_cancellations(request_id,event_id,actor_id,reason) values(request_id_fixture,gen_random_uuid(),actor,'Synthetic duplicate cancellation');
+  raise exception 'Duplicate cancellation audit accepted';
+ exception when unique_violation then null; end;
+ if (select status from private.business_service_requests where id=request_id_fixture) is distinct from 'cancelled' then raise exception 'Cancellation status missing'; end if;
+ if (select status from public.sponsor_payments where id=payment) is distinct from 'pending' then raise exception 'Cancellation mutated payment'; end if;
+ if (select count(*) from private.business_service_cancellations where request_id=request_id_fixture and event_id=event_id_fixture)<>1 then raise exception 'Audit event missing'; end if;
+ raise notice 'PASS private cancellation audit, unique event per request, and unchanged payment';
+end $cancel_fixture$;
 rollback;
