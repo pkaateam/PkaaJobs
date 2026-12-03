@@ -171,6 +171,9 @@ jobs:
       - name: Privacy administrator HTTP checks
         if: ${{ !cancelled() }}
         run: node tests/privacy-admin-http.mjs
+      - name: Private price revision directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-price-directory.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
