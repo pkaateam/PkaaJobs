@@ -63,3 +63,27 @@ routed=await sponsorOnly(req('/business/sponsorship-report'));assert.equal(route
 assert.equal((await sponsorOnly(req('/business-review'))).status,503);
 assert.equal((await sponsorOnly(req('/business-review/payment/approve'))).status,404);
 console.log('PASS unified business administration router, independent release gates, exact routes and read-only integration');
+
+
+import {createBusinessDashboardClient} from '../client/proposals/business-dashboard-client.mjs';
+let currentSession={actorId:actor,verified:true,role:'admin',accessToken:token},browserCalls=[],browserMode='ok',resolveBrowser;
+const clientConfig={getSession:async()=>currentSession,fetchImpl:async(path,options)=>{
+ browserCalls.push({path,options});
+ if(browserMode==='delay')await new Promise(resolve=>{resolveBrowser=resolve;});
+ if(browserMode==='denied')return new Response('{}',{status:403,headers:{'content-type':'application/json'}});
+ return new Response(JSON.stringify({status:'ok',page:browserMode==='bad'?{...page,paymentActionsEnabled:true}:page,review:{paymentActionsEnabled:false},report:{recordCount:0,currencies:[]}}),{headers:{'content-type':'application/json'}});
+}};
+await assert.rejects(()=>createBusinessDashboardClient(clientConfig).load('history'));assert.equal(browserCalls.length,0);
+const dashboard=createBusinessDashboardClient({...clientConfig,enabled:true});
+assert.deepEqual(await dashboard.load('history',{limit:10}),page);
+assert.equal(browserCalls[0].path,audit);assert.equal(browserCalls[0].options.redirect,'error');assert.equal(browserCalls[0].options.cache,'no-store');assert.equal(browserCalls[0].options.headers.Authorization,'Bearer '+token);
+assert.deepEqual(await dashboard.load('overview'),{paymentActionsEnabled:false});
+await assert.rejects(()=>dashboard.load('decisions',{}));await assert.rejects(()=>dashboard.load('https://foreign.invalid'));
+currentSession={...currentSession,role:'employer'};await assert.rejects(()=>dashboard.load('services'));
+currentSession={...currentSession,role:'admin'};
+for(const failure of ['denied','bad']){browserMode=failure;await assert.rejects(()=>dashboard.load('history'));}
+browserMode='delay';let pendingRequest=dashboard.load('history');await Promise.resolve();await Promise.resolve();
+dashboard.reset();assert.equal(browserCalls.at(-1).options.signal.aborted,true);resolveBrowser();await assert.rejects(()=>pendingRequest);
+browserMode='delay';pendingRequest=dashboard.load('history');await Promise.resolve();await Promise.resolve();
+currentSession={...currentSession,accessToken:'changed.fixture.token'};resolveBrowser();await assert.rejects(()=>pendingRequest);
+console.log('PASS dashboard transport default gate, fixed read-only routes, session invalidation, abort and denied responses');
