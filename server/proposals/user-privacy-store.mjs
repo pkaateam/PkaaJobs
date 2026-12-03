@@ -3,7 +3,14 @@
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const types=new Set(['account-erasure-review','data-access-review','data-correction-review']);
 const states={pending_review:'pending_review',under_review:'under_review',closed_without_action:'closed'};
-export function createUserPrivacyStore({enabled=false,connect,verifyCredential,now=Date.now,admit}={}){
+// Called only inside the verified owner transaction. Quota consumption and intake commit together.
+export async function consumePrivacyIntakeQuota(db,{ownerId,sessionId,operation}={}){
+ if(!id(ownerId)||!id(sessionId)||operation!=='privacy-submit')throw Error('Invalid quota scope');
+ const r=await db.query('select private.consume_privacy_intake_quota($1::uuid) as allowed',[ownerId]);
+ if(r?.rows?.length!==1||typeof r.rows[0].allowed!=='boolean')throw Error('Quota unconfirmed');
+ return r.rows[0].allowed;
+}
+export function createUserPrivacyStore({enabled=false,connect,verifyCredential,now=Date.now,admit=consumePrivacyIntakeQuota}={}){
  if([connect,verifyCredential,now,admit].some(f=>typeof f!=='function'))throw Error('Trusted privacy storage dependencies required');
  async function run(input,work){
   if(enabled!==true||!id(input?.ownerId)||!id(input.sessionId)||!id(input.requestId)||typeof input.credential!=='string'||!input.credential||input.credential.length>16384)throw Error('Privacy storage unavailable');
