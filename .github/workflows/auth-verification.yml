@@ -148,6 +148,9 @@ jobs:
       - name: Privacy request intake proposal checks
         if: ${{ !cancelled() }}
         run: node tests/privacy-request-http.mjs
+      - name: Offline account erasure dependency inventory
+        if: ${{ !cancelled() }}
+        run: node tests/erasure-dependency-inventory.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
