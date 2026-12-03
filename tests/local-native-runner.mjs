@@ -292,10 +292,13 @@ async function verifyRecruitment(env,fixtures,db){
    await denied(await call(candidate,record));
    await denied(await call(actor,record,'PATCH',{status:'withdrawn'}));
    assert.equal((await row(actor,record)).status,status);
-   const history=await call(actor,'/rest/v1/application_status_history?application_id=eq.'+id+'&select=old_status,new_status,changed_by');
-   assert.equal(history.status,200);const events=await history.json();
-   assert.deepEqual(events.map(e=>e.new_status).sort(),['submitted','reviewing','shortlisted','interview',status].sort());
-   assert.equal(events.filter(e=>e.old_status==='interview'&&e.new_status===status&&e.changed_by===employer.id).length,1);
+   const outcomeHistory='/rest/v1/application_status_history?application_id=eq.'+id+'&select=old_status,new_status,changed_by';
+   for(const reader of [actor,employer,admin]){
+    const history=await call(reader,outcomeHistory);assert.equal(history.status,200);const events=await history.json();
+    assert.deepEqual(events.map(e=>e.new_status).sort(),['submitted','reviewing','shortlisted','interview',status].sort());
+    for(const [from,to] of [['submitted','reviewing'],['reviewing','shortlisted'],['shortlisted','interview'],['interview',status]])assert.equal(events.filter(e=>e.old_status===from&&e.new_status===to&&e.changed_by===employer.id).length,1,'Outcome history actor or transition mismatch');
+   }
+   await denied(await call(candidate,outcomeHistory));await denied(await call(null,outcomeHistory));
    await file(employer,'application-documents',path);
   }
   const [outcomeDashboard,outcomeActivity,outcomeConversion]=await readAnalytics();
