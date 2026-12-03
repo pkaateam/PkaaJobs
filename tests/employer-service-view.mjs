@@ -51,3 +51,25 @@ historyMode='recorded';await h('Recover').fire('click');assert.equal(h('Recover'
 h('Filter').value='quote_review';h('Filter').fire('change');await h('Load').fire('click');assert.equal(historyCalls.at(-1).body.status,'quote_review');assert.equal(h('Next').disabled,true);
 historyMode='pending';const pendingHistory=h('Load').fire('click');await new Promise(r=>setImmediate(r));view.destroy();pending();await pendingHistory;assert.equal(historyCalls.at(-1).signal.aborted,true);assert.equal(h('Records').children.length,0);assert.equal(h('Load').events.size,0);
 console.log('PASS quotation history view, exact uncertain-request recovery, status filter and destruction cleanup');
+
+
+// Cancellation controls require a recorded pending request and explicit consent.
+for(const suffix of ['Controls','Request','Reason','Confirm','Submit','Status'])nodes.set('employerCancellation'+suffix,new Element());
+const cc=suffix=>nodes.get('employerCancellation'+suffix);
+session={...initial,generation:5};let cancellationCalls=[],recordStatus='quote_review';
+const recordedId=id(40);
+view=mountEmployerServiceView({...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);cancellationCalls.push({url,body});
+ if(url.endsWith('/service-history'))return new Response(JSON.stringify({status:'ok',records:[{requestId:recordedId,companyId:company,planId:'free-employer',priceRevision:null,amount:null,currency:null,status:recordStatus,createdAt:'2026-12-03T11:00:00.000001Z'}],nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+ recordStatus='cancelled';
+ return new Response(JSON.stringify({status:'cancelled',companyId:body.companyId,requestId:body.requestId,eventId:body.eventId,createdAt:'2026-12-03T11:00:00.000001Z',paymentChanged:false,entitlementGranted:false}),{status:200,headers:{'content-type':'application/json'}});
+}});
+assert.equal(cc('Submit').disabled,true);
+el('Company').value=company;el('Company').fire('change');await h('Load').fire('click');
+cc('Request').value=recordedId;cc('Request').fire('change');assert.equal(cc('Submit').disabled,true);
+cc('Reason').value='No longer required';cc('Reason').fire('input');assert.equal(cc('Submit').disabled,true);
+cc('Confirm').checked=true;cc('Confirm').fire('change');assert.equal(cc('Submit').disabled,false);
+await cc('Submit').fire('click');assert.equal(cancellationCalls.filter(c=>c.url.endsWith('/service-cancellations')).length,1);
+assert.equal(cancellationCalls.at(-1).body.requestId,recordedId);assert.equal(cc('Submit').disabled,true);assert.equal(cc('Reason').value,'');assert.match(cc('Status').children[0].textContent,/Request cancelled/);
+view.destroy();assert.equal(cc('Submit').events.size,0);assert.equal(cc('Status').children.length,0);
+console.log('PASS cancellation interface explicit confirmation, exact history refresh and cleanup');
