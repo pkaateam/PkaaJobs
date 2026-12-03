@@ -95,8 +95,8 @@ for each row execute function private.notify_application_submission();
 -- drop function private.notify_application_submission();
 
 -- Vacancy notices follow the existing atomic audit event, not a direct job update.
--- Only authenticated administrator decisions or employer-owned reopen events qualify.
--- No scheduled expiration notices, review notes, personal data, emails or push.
+-- Authorized administrator decisions, employer-owned reopen events and existing worker expiration events qualify.
+-- No new scheduler, advance reminders, review notes, personal data, emails or push.
 create function private.notify_vacancy_review_event()
 returns trigger
 language plpgsql
@@ -112,6 +112,17 @@ declare
 begin
  if tg_op <> 'INSERT' or tg_table_schema <> 'public' or tg_table_name <> 'job_review_events' then
    raise exception 'Unexpected vacancy notification context';
+ end if;
+ if new.action='expired' then
+   -- Existing privileged expiration worker emits a null-actor audit only when a due vacancy changes state.
+   if actor is not null or new.reviewer_id is not null then return new; end if;
+   insert into public.notifications(user_id,title,message,type)
+   select j.created_by,'Vacancy expired',pg_catalog.left(j.title,180)||': your vacancy has expired. Review renewal options in your employer dashboard.','vacancy_expiry'
+   from public.jobs j join public.companies c on c.id=j.company_id and c.owner_id=j.created_by
+   where j.id=new.job_id and j.status='expired' and j.expires_at<=statement_timestamp()
+   and exists(select 1 from public.user_roles r where r.user_id=j.created_by and r.role='employer')
+   and exists(select 1 from public.notification_preferences p where p.user_id=j.created_by and p.in_app_enabled);
+   return new;
  end if;
  if actor is null or new.reviewer_id is distinct from actor then return new; end if;
  if new.action in ('approved','rejected') then
