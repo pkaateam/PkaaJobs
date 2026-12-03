@@ -1202,6 +1202,32 @@ assert.equal(inboxOut.children[0].textContent,'Owner A notice');
 assert.match(inboxData.get('pkaajobs_inbox'),/LEGACY PRIVATE/);
 assert.match(source,/\$\('inboxItems'\)\?\.replaceChildren\(\);closeModal\('qualityInbox'\)/);
 console.log('PASS account-scoped local notifications, unverified denial, legacy isolation and session cleanup anchor');
+const privacyInboxA='pkaajobs_inbox:v1:'+inboxOwnerA,privacyInboxB='pkaajobs_inbox:v1:'+inboxOwnerB;
+const privacyPrefsA='pkaajobs_career_preferences:v1:'+inboxOwnerA,privacyPrefsB='pkaajobs_career_preferences:v1:'+inboxOwnerB;
+inboxData.set(privacyPrefsA,'{"location":"Phnom Penh"}');inboxData.set(privacyPrefsB,'{"location":"Siem Reap"}');
+const preservedPrivacyKeys=['pkaajobs_applications:'+inboxOwnerA,'pkaajobs_saved_jobs:'+inboxOwnerA,'pkaajobs_inbox','unrelated'];
+for(const key of preservedPrivacyKeys)if(!inboxData.has(key))inboxData.set(key,'preserve');
+const privacyStatus={textContent:''},privacyRemoved=[],privacyClosed=[];
+inboxCtx.$=id=>id==='devicePrivacyStatus'?privacyStatus:inboxOut;
+inboxCtx.localStorage.getItem=key=>inboxData.get(key)??null;
+inboxCtx.localStorage.removeItem=key=>{privacyRemoved.push(key);inboxData.delete(key)};
+inboxCtx.closeModal=id=>privacyClosed.push(id);
+inboxCtx.confirm=()=>true;
+inboxCtx.currentUser=null;assert.equal(inboxCtx.manageDevicePrivacy('review'),false);assert.equal(inboxCtx.manageDevicePrivacy('notifications'),false);
+inboxCtx.currentUser={id:inboxOwnerA,rolesVerified:true};
+assert.equal(inboxCtx.manageDevicePrivacy('review'),true);assert.match(privacyStatus.textContent,/Device notifications: saved/);assert.match(privacyStatus.textContent,/Career preferences: saved/);
+assert.equal(inboxCtx.manageDevicePrivacy('all'),false);
+inboxCtx.confirm=()=>false;assert.equal(inboxCtx.manageDevicePrivacy('notifications'),false);
+inboxCtx.confirm=()=>{inboxCtx.currentUser={id:inboxOwnerB,rolesVerified:true};return true};
+assert.equal(inboxCtx.manageDevicePrivacy('notifications'),false);assert.equal(privacyRemoved.length,0);
+inboxCtx.currentUser={id:inboxOwnerA,rolesVerified:true};inboxCtx.confirm=()=>true;
+assert.equal(inboxCtx.manageDevicePrivacy('notifications'),true);assert.deepEqual(privacyRemoved,[privacyInboxA]);assert.deepEqual(privacyClosed,['qualityInbox']);
+assert.equal(inboxCtx.manageDevicePrivacy('preferences'),true);assert.deepEqual(privacyRemoved,[privacyInboxA,privacyPrefsA]);
+assert.ok(inboxData.has(privacyInboxB)&&inboxData.has(privacyPrefsB)&&preservedPrivacyKeys.every(key=>inboxData.has(key)));
+assert.equal(inboxCtx.manageDevicePrivacy('review'),true);assert.match(privacyStatus.textContent,/Device notifications: not saved/);
+inboxCtx.localStorage.removeItem=()=>{throw Error('storage blocked')};assert.equal(inboxCtx.manageDevicePrivacy('notifications'),false);assert.match(privacyStatus.textContent,/Unable to confirm/);
+console.log('PASS scoped device privacy controls, confirmation, account changes and preservation of unrelated data');
+
 
 
 
