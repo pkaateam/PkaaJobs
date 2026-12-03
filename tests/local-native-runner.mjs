@@ -291,7 +291,14 @@ async function verifyRecruitment(env,fixtures,db){
   for(let attempt=0;attempt<20;attempt++){
    const response=await call(candidate,thread);
    if(response.status===200){assert.deepEqual(await response.json(),[]);ready=true;break;}
-   assert.equal(response.status,404,'Unexpected messaging schema readiness response');
+   const error=await response.json().catch(()=>null);
+   // Retry only the known missing-table schema-cache response; authorization and other failures must fail immediately.
+   if(response.status!==404||error?.code!=='PGRST205'){
+    const code=typeof error?.code==='string'&&/^(?:PGRST\d{3}|[0-9A-Z]{5})$/.test(error.code)?error.code:'unclassified';
+    console.error('Messaging readiness unexpected response: HTTP '+response.status+' code='+code);
+    throw Error('Unexpected messaging schema readiness response');
+   }
+   if(attempt===0)console.log('Messaging schema cache pending; bounded readiness retry');
    await new Promise(resolve=>setTimeout(resolve,500));
   }
   assert.ok(ready,'Messaging review schema not available in local API');
@@ -301,6 +308,7 @@ async function verifyRecruitment(env,fixtures,db){
   stage='messaging-employer-reply';
   const reply=await row(employer,messagePath,'POST',{application_id:application,body:'Synthetic employer reply'});
   assert.equal(reply.sender_id,employer.id);
+  stage='messaging-participant-read';
   for(const actor of [candidate,employer]){
    const response=await call(actor,thread);assert.equal(response.status,200);
    const rows=await response.json();assert.deepEqual(rows.map(x=>x.id).sort(),[sent.id,reply.id].sort());
@@ -315,6 +323,7 @@ async function verifyRecruitment(env,fixtures,db){
   // Require a returned row set: a default 204 is not proof of a denied deletion.
   await denied(await call(employer,blockPath,'DELETE',undefined,{Prefer:'return=representation'}));
   assert.equal((await row(candidate,blockPath)).blocker_id,candidate.id);
+  stage='messaging-unblock';
   const unblock=await call(candidate,blockPath,'DELETE',undefined,{Prefer:'return=representation'});
   assert.equal(unblock.status,200);assert.equal((await unblock.json()).length,1);
   stage='messaging-report';
