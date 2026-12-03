@@ -43,3 +43,28 @@ assert.deepEqual((await response.json()).report,result);
 for(const invalid of [{...snapshot,complete:false},{...snapshot,actorId:'foreign'},{...snapshot,rows:[row(1,'1'),row(1,'2')]}]){snapshot=invalid;response=await handler(request());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});}
 failRead=true;response=await handler(request());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});
 console.log('PASS disabled report release gate, strict origin, verified admission, rate limit, actor-bound snapshot, sanitized failure and no-cache reporting');
+
+
+import {createSponsorshipSnapshotReader} from '../server/proposals/sponsorship-snapshot-reader.mjs';
+const now=Date.parse('2026-12-03T12:00:00Z');
+let commands=[],released=[],connectCount=0,checks=0,mode='ok';
+const adapterConfig={connect:async()=>{connectCount++;return {query:async(sql)=>{
+ commands.push(sql);
+ if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
+ if(sql==='commit')return {command:mode==='commit'?'ROLLBACK':'COMMIT'};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='late'&&checks===2)}]};}
+ if(sql.startsWith('select id, amount::text')){if(mode==='read')throw Error('private failure');return {rows:mode==='overflow'?Array(10001).fill(rows[0]):mode==='invalid'?[row(1,0.1)]:rows.map(r=>({...r,payer_id:'PRIVATE'}))};}
+ throw Error('Unexpected query');
+ },release:async destroy=>released.push(destroy)};},verifyCredential:async supplied=>{assert.equal(supplied,token);return {sub:actor,session_id:rows[0].id,role:'authenticated',is_anonymous:false,exp:now/1000+60};},now:()=>now};
+await assert.rejects(()=>createSponsorshipSnapshotReader(adapterConfig)(token,actor));assert.equal(connectCount,0);
+const reader=createSponsorshipSnapshotReader({...adapterConfig,enabled:true});
+const read=await reader(token,actor);assert.deepEqual(read,{actorId:actor,complete:true,rows});assert.deepEqual(released,[false]);assert.equal(commands.at(-1),'commit');
+assert.ok(!commands.some(sql=>/^(insert|update|delete) /i.test(sql)));
+for(const scenario of ['denied','late','overflow','invalid','read','commit']){
+ mode=scenario;commands=[];released=[];checks=0;
+ await assert.rejects(()=>reader(token,actor));
+ assert.deepEqual(released,[true]);assert.equal(commands.at(-1),'rollback');
+ if(scenario==='denied')assert.ok(!commands.some(sql=>sql.startsWith('select id, amount::text')));
+}
+console.log('PASS verified sponsorship snapshot, bounded reads, exact decimals, role recheck, rollback and connection quarantine');
