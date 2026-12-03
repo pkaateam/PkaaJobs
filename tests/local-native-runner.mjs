@@ -116,6 +116,21 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(employer,'/rest/v1/rpc/review_pending_vacancy','POST',moderation));
   await rpc(admin,'review_pending_vacancy',moderation,job);
   assert.equal((await row(null,jobPath)).status,'approved');
+  stage='candidate-bookmarks';
+  const savedPath='/rest/v1/saved_jobs?user_id=eq.'+candidate.id+'&job_id=eq.'+job;
+  const saved=await row(candidate,'/rest/v1/saved_jobs','POST',{user_id:candidate.id,job_id:job});
+  assert.equal(saved.user_id,candidate.id);assert.equal(saved.job_id,job);
+  assert.equal((await row(candidate,savedPath)).id,saved.id);
+  await denied(await call(other,savedPath));await denied(await call(employer,savedPath));await denied(await call(null,savedPath));
+  const duplicate=await call(candidate,'/rest/v1/saved_jobs','POST',{user_id:candidate.id,job_id:job});
+  assert.equal(duplicate.status,409,'Duplicate bookmark not rejected');
+  await denied(await call(other,'/rest/v1/saved_jobs','POST',{user_id:candidate.id,job_id:job}));
+  await denied(await call(other,savedPath,'DELETE',undefined,{Prefer:'return=representation'}));
+  assert.equal((await row(candidate,savedPath)).id,saved.id);
+  const unsave=await call(candidate,savedPath,'DELETE',undefined,{Prefer:'return=representation'});
+  assert.equal(unsave.status,200);const removed=await unsave.json();assert.equal(removed.length,1);assert.equal(removed[0].id,saved.id);
+  const absent=await call(candidate,savedPath);assert.equal(absent.status,200);assert.deepEqual(await absent.json(),[]);
+  console.log('PASS real candidate bookmark save/read, duplicate denial, cross-account privacy and unsave');
   stage='application';await upload(candidate,'application-documents',cvPath);
   assert.ok([400,401,403,404].includes((await call(employer,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status),'Unlinked CV exposed');
   await rpc(candidate,'submit_application_with_cv_verified',{p_job_id:job,p_application_id:application,p_cover_letter:'Synthetic letter',p_company_id:company,p_company_name:name},application);
@@ -126,6 +141,17 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal((await row(candidate,appPath,'PATCH',{status:'withdrawn'})).status,'withdrawn');
   await denied(await call(employer,appPath,'PATCH',{status:'hired'}));
   assert.equal((await row(candidate,appPath)).status,'withdrawn');
+  stage='application-history';
+  const historyPath='/rest/v1/application_status_history?application_id=eq.'+application+'&select=application_id,changed_by,old_status,new_status';
+  for(const actor of [candidate,employer,admin]){
+   const response=await call(actor,historyPath);assert.equal(response.status,200);const history=await response.json();
+   assert.ok(Array.isArray(history)&&history.every(h=>h.application_id===application));
+   assert.ok(history.some(h=>h.old_status==='submitted'&&h.new_status==='reviewing'&&h.changed_by===employer.id),'Employer transition history missing');
+   assert.ok(history.some(h=>h.old_status==='reviewing'&&h.new_status==='withdrawn'&&h.changed_by===candidate.id),'Candidate transition history missing');
+  }
+  await denied(await call(other,historyPath));await denied(await call(null,historyPath));
+  await denied(await call(candidate,'/rest/v1/application_status_history','POST',{application_id:application,changed_by:candidate.id,old_status:'withdrawn',new_status:'hired'}));
+  console.log('PASS real participant application status history, unrelated denial and forged history rejection');
   stage='bounded-read-load';
   // 100 real reads against the populated synthetic journey, five concurrent workers.
   // No hosted traffic, mutations, or production-scale performance claim.
