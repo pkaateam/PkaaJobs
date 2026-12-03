@@ -194,8 +194,8 @@ async function verifyRecruitment(env,fixtures,db){
    assert.equal(error.code,'P0001','Unexpected owner approval validation error');
    assert.equal(error.message,'Job owners cannot approve or close jobs');
   }else await denied(selfApproval);
-  const unchanged=await row(employer,jobPath);
-  assert.equal(unchanged.status,'draft');assert.equal(unchanged.published_at,null);
+  const unchangedDraft=await row(employer,jobPath);
+  assert.equal(unchangedDraft.status,'draft');assert.equal(unchangedDraft.published_at,null);
   await denied(await call(null,jobPath));
   stage='vacancy-draft-submit';
   const vacancy=await row(employer,jobPath,'PATCH',{status:'pending'});
