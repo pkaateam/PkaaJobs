@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>PkaaJobs | Telegram Mini App Preview</title>
+<style>
+:root{color-scheme:light;--primary:#342f80;--line:#dddbea;--muted:#5b6072}
+*{box-sizing:border-box}body{margin:0;background:#f6f5fb;color:#22243b;font:16px/1.55 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px 16px max(24px,env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:24px;margin:0;color:var(--primary)}h2{font-size:18px;margin:0 0 8px}
+label{display:block;font-weight:650;margin-top:12px}
+input,select,button{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:9px;padding:9px;color:#22243b;background:#fff;max-width:100%}
+input,form select,form button{width:100%}button{cursor:pointer;background:var(--primary);color:white;font-weight:650;margin-top:12px}
+:focus-visible{outline:3px solid #5143c7;outline-offset:3px}
+.notice,form,article{background:white;border:1px solid var(--line);border-radius:12px;padding:14px;margin-block:12px}
+.notice{border-left:4px solid #8a6500}.notice p,article p{margin:4px 0;color:var(--muted)}
+article{overflow-wrap:anywhere}article h3{font-size:17px;margin:0;color:var(--primary)}
+#resultsStatus{font-size:14px;color:var(--muted)}footer{font-size:13px;color:var(--muted);margin-top:20px}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+<script type="module" src="./telegram-mini-app-preview.mjs"></script>
+</head>
+<body><main>
+<header><h1>PkaaJobs</h1><div><label for="language" id="languageLabel">Language</label><select id="language"><option value="km" lang="km">ខ្មែរ</option><option value="en" selected>English</option><option value="zh-Hans" lang="zh-Hans">简体中文</option></select></div></header>
+<section class="notice" aria-labelledby="previewHeading"><h2 id="previewHeading">Offline preview</h2><p id="previewNotice">Example vacancies only. No live jobs, Telegram connection or account access.</p></section>
+<form id="searchForm" role="search"><h2 id="searchHeading">Find jobs</h2><label for="query" id="queryLabel">Job title or keyword</label><input id="query" type="search" maxlength="80" autocomplete="off"><label for="location" id="locationLabel">Location</label><select id="location"><option value="" id="allLocations">All locations</option><option>Phnom Penh</option><option>Siem Reap</option><option>Battambang</option></select><button id="searchButton" type="submit">Search jobs</button></form>
+<section aria-labelledby="resultsHeading"><h2 id="resultsHeading">Example vacancies</h2><p id="resultsStatus" role="status" aria-live="polite"></p><div id="results"></div></section>
+<footer id="footerNote">Account linking, applications and alerts are disabled in this preview. Never enter passwords or CV information here.</footer>
+<noscript>JavaScript is required to view the offline preview.</noscript>
+</main></body></html>
