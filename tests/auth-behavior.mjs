@@ -2482,7 +2482,7 @@ engagementConsent=true;engagementNode('pkaiClearLegacyQuick').click();assert.dee
 engagementNode('pkaiEngagement').close();assert.equal(engagementNode('pkaiQuickName').value,'');assert.equal(engagementNode('pkaiQuickContact').value,'');assert.equal(engagementNode('pkaiQuickIntro').value,'');
 console.log('PASS validated employer contact links, nonpersistent quick drafts, stale clipboard guards and explicit cleanup');
 
-const publishedQuickStart=source.indexOf(' getPublishedQuickOptions=()=>{'),publishedQuickEnd=source.indexOf(" document.querySelector('a[href=",publishedQuickStart);
+const publishedQuickStart=source.indexOf(' getPublishedQuickOptions=()=>{'),publishedQuickEnd=source.indexOf(' let adminMessageReportRevision=0;',publishedQuickStart);
 assert.ok(publishedQuickStart>=0&&publishedQuickEnd>publishedQuickStart);
 const quickCloudId=sharedId(7001),quickOtherId=sharedId(7002);
 const quickCloudJob={cloudId:quickCloudId,title:'Published engineer',company:'Verified company',location:'Phnom Penh',approved:true,status:'approved',expires_at:null};
@@ -2575,3 +2575,23 @@ conversationRows=[{...conversationMessage,sender_id:sharedId(7806)}];assert.equa
 conversationCurrent=false;const priorConversationCalls=conversationCalls.length;assert.equal(await threadRefresh.onclick(),false);assert.equal(conversationCalls.length,priorConversationCalls);
 thread.open=false;threadInput.value='Private unsent text';thread.ontoggle();assert.equal(threadInput.value,'');assert.equal(threadRecords.children.length,0);
 console.log('PASS disabled-by-default conversation gate, participant isolation, private send confirmation and read-only terminal conversations');
+
+const moderationStart=source.indexOf(' let adminMessageReportRevision=0;'),moderationEnd=source.indexOf(" el('adminMessageModeration').hidden=",moderationStart);
+assert.ok(moderationStart>=0&&moderationEnd>moderationStart);
+const moderationOwner=sharedId(7901),moderationReport={id:sharedId(7902),message_id:sharedId(7903),reporter_id:sharedId(7904),category:'spam',reason:'Synthetic report',status:'pending',created_at:'2026-12-02T08:00:00Z'};
+let moderationAllowed=true,moderationRows=[moderationReport],moderationCalls=[],moderationEvidence={report_id:moderationReport.id,message_id:moderationReport.message_id,sender_id:sharedId(7905),body:'<b>Evidence fixture</b>',created_at:'2026-12-02T07:00:00Z'};
+const moderationNodes={adminMessageReportRecords:stageNode('div'),adminMessageReportStatus:stageNode('p')};
+const moderationCtx={URLSearchParams,Option:function(text,value){this.text=text;this.value=value;},applicationMessagingReleased:false,account:{user:{id:moderationOwner}},currentUser:{id:moderationOwner},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&moderationAllowed,el:id=>moderationNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},confirm:()=>true,vacancyPublicationKey:sharedLoadCtx.vacancyPublicationKey,vacancyAfter:sharedLoadCtx.vacancyAfter,api:async(path,method,body)=>{moderationCalls.push({path,method,body});if(path.includes('/rpc/application_message_report_evidence'))return moderationEvidence;if(path.includes('/rpc/resolve_application_message_report')){moderationRows=[];return moderationReport.id;}return moderationRows;}};
+runInNewContext(source.slice(moderationStart,moderationEnd),moderationCtx);
+assert.equal(await moderationCtx.loadAdminMessageReports('pending'),false);assert.equal(moderationCalls.length,0);
+moderationAllowed=false;assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),false);assert.equal(moderationCalls.length,0);moderationAllowed=true;
+assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),true);
+const modCard=moderationNodes.adminMessageReportRecords.children[0],[,,evidenceButton,evidenceText,decisionSelect,decisionReason,decisionSave]=modCard.children;
+decisionSelect.value='resolved';decisionReason.value='Reviewed evidence';await decisionSave.onclick();assert.equal(moderationCalls.length,1);
+await evidenceButton.onclick();assert.equal(evidenceText.textContent,moderationEvidence.body);await decisionSave.onclick();
+assert.equal(moderationCalls.filter(c=>c.path.includes('/rpc/resolve_application_message_report')).length,1);assert.equal(moderationNodes.adminMessageReportStatus.textContent,'No matching reports.');
+moderationRows=[{...moderationReport,status:'resolved'}];assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),false);
+moderationRows=[moderationReport,moderationReport];assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),false);
+let finishModeration;moderationCtx.api=()=>new Promise(resolve=>finishModeration=resolve);
+const pendingModeration=moderationCtx.loadAdminMessageReports('pending',[null],true);moderationCtx.sessionGeneration++;finishModeration([moderationReport]);assert.equal(await pendingModeration,false);assert.equal(moderationNodes.adminMessageReportRecords.children.length,0);
+console.log('PASS gated administrator messaging queue, evidence requirement, moderation decision and stale session guards');
