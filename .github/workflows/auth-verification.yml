@@ -70,6 +70,9 @@ jobs:
       - name: Founder price storage checks
         if: ${{ !cancelled() }}
         run: node tests/founder-price-store.mjs
+      - name: Service review directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/service-review-directory.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
