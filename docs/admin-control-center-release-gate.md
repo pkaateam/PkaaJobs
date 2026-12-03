@@ -111,3 +111,15 @@ Verified code revision: [b924b9e](https://github.com/pkaateam/PkaaJobs/commit/b9
 - [x] Offline guest workflow and protected administrator control assertions: [a78b51e](https://github.com/pkaateam/PkaaJobs/commit/a78b51e998f326fc729e641613800ea3c2e22b3f), [CI 47073543021](https://github.com/pkaateam/PkaaJobs/actions/runs/47073543021) passed.
 
 These are regression and offline acceptance results only. The next milestone is a representative isolated local Supabase stack and actual authenticated Auth, REST, Storage and browser outcomes. No hosted provider acceptance, production migration or launch authorization is inferred. Keep suspension/restoration and reconciliation disabled. Avoid further marginal test-only commits unless they close a concrete release blocker.
+
+
+### Real isolated provider acceptance checkpoint — 3 December 2026
+
+- [x] Exact runtime revision [4dab3be](https://github.com/pkaateam/PkaaJobs/commit/4dab3be31cb856181cb8e28f0c161550b7f664eb), [CI 47080351676](https://github.com/pkaateam/PkaaJobs/actions/runs/47080351676): disposable Supabase startup, Foundation compilation, 16 function fingerprints, 26 RLS relations, local isolation marker, credential role checks, real synthetic account acceptance and final stack teardown all passed.
+- [x] Five distinct synthetic Auth accounts, designated database roles, actual password sign-in, identity checks, administrator REST aggregate and filtered audit responses, unauthorized role denials, synthetic role-directory visibility, and sensitive relation admission probes; private CV upload/download/replacement, cross-account denial and fixture cleanup. Sensitive zero-row admission probes are not populated RLS proof.
+- [x] Browser runner wired to CI at [043a5f2](https://github.com/pkaateam/PkaaJobs/commit/043a5f2d2e7bcf3f02ec625422d1befb5909f873); exact authentication regression [47081927008](https://github.com/pkaateam/PkaaJobs/actions/runs/47081927008) passed.
+- [ ] Exact integrated browser run [47081927002](https://github.com/pkaateam/PkaaJobs/actions/runs/47081927002) was in progress at this checkpoint. Require all six actual browser scenarios (admin, candidate, employer; desktop and mobile), reload/refresh and logout, and final teardown to pass. Test-only CAPTCHA substitution must never be deployed and does not certify hosted CAPTCHA.
+- [ ] Real populated representative audit and account data authorization, complete authenticated browser workflow coverage beyond login/reload/logout, production security/privacy/accessibility/localization/performance review and MDM reconciliation remain outstanding as specified above.
+- [ ] Final exact release-candidate CI and documented release decision. Do not infer readiness from earlier passing revisions. Account suspension/restoration and reconciliation remain disabled; no hosted database write, production merge, deployment or paid infrastructure authorized by this checkpoint.
+
+**Disposition:** Core isolated Auth/REST/Storage milestone verified. Authenticated browser and final release acceptance are not yet complete. Interface expansion remains deferred pending the authenticated integration gate.
