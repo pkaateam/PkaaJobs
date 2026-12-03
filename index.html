@@ -1134,6 +1134,7 @@ footer>.container{position:relative;z-index:1}
 .smart-recommendation-card small{color:var(--muted)}
 </style>
 <style id="pkaajobs-accessibility">
+.device-privacy-actions{display:grid;gap:8px;margin-block:12px}.device-privacy-actions button{min-height:44px;white-space:normal;text-align:left;justify-content:flex-start}#devicePrivacyStatus{overflow-wrap:anywhere}
 /* UI-09: keyboard bypass, visible focus, reduced motion and language reflow. */
 .pkaa-skip-link{position:fixed;inset-block-start:8px;inset-inline-start:8px;z-index:1000;max-width:calc(100% - 16px);min-height:44px;padding:10px 14px;border:2px solid white;border-radius:8px;background:#342f80;color:#fff;font-weight:700;overflow-wrap:anywhere;transform:translateY(calc(-100% - 16px))}
 .pkaa-skip-link:focus{transform:none;outline:3px solid #5143c7;outline-offset:2px}
@@ -1718,6 +1719,15 @@ footer>.container{position:relative;z-index:1}
 <p data-profile-en="Some drafts, preferences and imported vacancies may be stored in this browser. Cloud accounts use Supabase for authentication and connected account data, including profiles, applications and private documents." data-profile-km="សេចក្ដីព្រាង ចំណូលចិត្ត និងការងារដែលបាននាំចូលមួយចំនួនអាចត្រូវបានរក្សាទុកក្នុងកម្មវិធីរុករកនេះ។ គណនីអនឡាញប្រើ Supabase សម្រាប់ការផ្ទៀងផ្ទាត់ និងទិន្នន័យគណនី រួមទាំងប្រវត្តិរូប ពាក្យសុំការងារ និងឯកសារឯកជន។" data-profile-zh="部分草稿、偏好和导入职位可能保存在此浏览器中。云端账户使用 Supabase 进行身份验证并存储关联账户数据，包括个人资料、求职申请和私密文件。">Some drafts, preferences and imported vacancies may be stored in this browser. Cloud accounts use Supabase for authentication and connected account data, including profiles, applications and private documents.</p>
 <p data-profile-en="Submitting a cloud application with a CV shares a separate copy with authorized recruitment participants. Signing out or clearing browser storage does not erase cloud records." data-profile-km="ការដាក់ពាក្យតាមអនឡាញជាមួយ CV ចែករំលែកច្បាប់ចម្លងដាច់ដោយឡែកជាមួយអ្នកចូលរួមជ្រើសរើសដែលមានសិទ្ធិ។ ការចាកចេញពីគណនី ឬសម្អាតទិន្នន័យកម្មវិធីរុករក មិនលុបទិន្នន័យអនឡាញទេ។" data-profile-zh="提交附有简历的云端申请时，单独的简历副本会提供给获得授权的招聘参与者。退出登录或清除浏览器存储不会删除云端记录。">Submitting a cloud application with a CV shares a separate copy with authorized recruitment participants. Signing out or clearing browser storage does not erase cloud records.</p>
 <p data-profile-en="Use synthetic information and documents for development testing. Official privacy terms, retention periods and the verified privacy contact are not yet published." data-profile-km="សូមប្រើព័ត៌មាន និងឯកសារសាកល្បងសម្រាប់ការអភិវឌ្ឍ។ លក្ខខណ្ឌឯកជនភាពផ្លូវការ រយៈពេលរក្សាទុកទិន្នន័យ និងព័ត៌មានទំនាក់ទំនងឯកជនភាពដែលបានផ្ទៀងផ្ទាត់ មិនទាន់បានផ្សព្វផ្សាយនៅឡើយទេ។" data-profile-zh="开发测试请使用模拟信息和文件。正式隐私条款、数据保留期限和经核实的隐私联系方式尚未公布。">Use synthetic information and documents for development testing. Official privacy terms, retention periods and the verified privacy contact are not yet published.</p>
+
+<hr>
+<h3 data-profile-en="My device privacy controls" data-profile-km="ការគ្រប់គ្រងឯកជនភាពលើឧបករណ៍របស់ខ្ញុំ" data-profile-zh="我的设备隐私控制">My device privacy controls</h3>
+<p data-profile-en="Sign in to review or remove your saved device notifications and career preferences. This does not delete cloud records, applications, documents, bookmarks or other accounts’ data. Current search filters are unchanged." data-profile-km="ចូលគណនីដើម្បីពិនិត្យ ឬលុបការជូនដំណឹង និងចំណូលចិត្តការងារដែលបានរក្សាទុកលើឧបករណ៍។ វាមិនលុបទិន្នន័យអនឡាញ ពាក្យសុំ ឯកសារ ការងារដែលបានរក្សាទុក ឬទិន្នន័យគណនីផ្សេងទេ។ តម្រងបច្ចុប្បន្នមិនផ្លាស់ប្តូរ។" data-profile-zh="登录后可查看或删除本设备保存的通知和职业偏好。这不会删除云端记录、申请、文件、收藏或其他账户的数据，当前搜索条件不变。">Sign in to review or remove your saved device notifications and career preferences. This does not delete cloud records, applications, documents, bookmarks or other accounts’ data. Current search filters are unchanged.</p>
+<div class="device-privacy-actions">
+<button type="button" class="btn btn-outline" onclick="manageDevicePrivacy('review')" data-profile-en="Review saved device data" data-profile-km="ពិនិត្យទិន្នន័យលើឧបករណ៍" data-profile-zh="查看设备保存的数据">Review saved device data</button>
+<button type="button" class="btn btn-outline" onclick="manageDevicePrivacy('notifications')" data-profile-en="Delete my device notifications" data-profile-km="លុបការជូនដំណឹងលើឧបករណ៍របស់ខ្ញុំ" data-profile-zh="删除我的设备通知">Delete my device notifications</button>
+<button type="button" class="btn btn-outline" onclick="manageDevicePrivacy('preferences')" data-profile-en="Delete my saved device preferences" data-profile-km="លុបចំណូលចិត្តលើឧបករណ៍របស់ខ្ញុំ" data-profile-zh="删除我的设备偏好">Delete my saved device preferences</button>
+</div><p id="devicePrivacyStatus" role="status" aria-live="polite"></p>
 </section>
 </div></div>
 
@@ -2734,7 +2744,7 @@ function leaveAccount() {
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>(Number.isSafeInteger(id)&&id>0)||(typeof id==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
 let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null,getPublishedQuickOptions=null,openPublishedQuickApply=null;
-function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-business-reset'));applyFormRevision++;$('inboxItems')?.replaceChildren();closeModal('qualityInbox');if($('toast')){$('toast').textContent='';$('toast').classList.remove('show');}$('adminMessageReportRecords')?.replaceChildren();$('adminMessageReportStatus')?.replaceChildren();if($('adminMessageModeration'))$('adminMessageModeration').open=false;if($('adminMessageReportFilter'))$('adminMessageReportFilter').value='pending';
+function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-business-reset'));applyFormRevision++;$('inboxItems')?.replaceChildren();closeModal('qualityInbox');if($('devicePrivacyStatus'))$('devicePrivacyStatus').textContent='';if($('toast')){$('toast').textContent='';$('toast').classList.remove('show');}$('adminMessageReportRecords')?.replaceChildren();$('adminMessageReportStatus')?.replaceChildren();if($('adminMessageModeration'))$('adminMessageModeration').open=false;if($('adminMessageReportFilter'))$('adminMessageReportFilter').value='pending';
   for(const id of ['adminAccountAccessTarget','adminAccountAccessReason','adminReconciliationRequest'])if($(id))$(id).value='';$('adminReconciliationRecords')?.replaceChildren();
   if($('adminMenuEntry'))$('adminMenuEntry').hidden=true;
   for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode','pkaiQuickName','pkaiQuickContact','pkaiQuickIntro'])if($(id))$(id).value='';
@@ -3166,6 +3176,28 @@ function showInbox() {
  }
  if(!items.length){const empty=document.createElement('p');empty.textContent=tr('No device notifications yet.','មិនទាន់មានការជូនដំណឹងលើឧបករណ៍ទេ។','暂无本设备通知。');out.append(empty);}
  openModal('qualityInbox');
+}
+
+// Device-only privacy actions: exact current-account keys, no cloud or broad storage deletion.
+function manageDevicePrivacy(action){
+ const status=$('devicePrivacyStatus'),inbox=localInboxKey();
+ if(!inbox){status.textContent=tr('Sign in with a verified account first.','សូមចូលដោយគណនីដែលបានផ្ទៀងផ្ទាត់ជាមុន។','请先登录已验证的账户。');return false;}
+ const owner=currentUser.id,prefs='pkaajobs_career_preferences:v1:'+owner;
+ if(!['review','notifications','preferences'].includes(action))return false;
+ try{
+  if(action==='review'){
+   const present=key=>localStorage.getItem(key)!==null?tr('saved','បានរក្សាទុក','已保存'):tr('not saved','មិនបានរក្សាទុក','未保存');
+   status.textContent=tr('Device notifications','ការជូនដំណឹងលើឧបករណ៍','设备通知')+': '+present(inbox)+' · '+tr('Career preferences','ចំណូលចិត្តការងារ','职业偏好')+': '+present(prefs);return true;
+  }
+  const key=action==='notifications'?inbox:prefs;
+  const question=action==='notifications'?tr('Delete your saved notifications on this device only?','លុបការជូនដំណឹងរបស់អ្នកលើឧបករណ៍នេះប៉ុណ្ណោះ?','仅删除本设备上保存的通知？'):tr('Delete your saved career preferences on this device only?','លុបចំណូលចិត្តការងាររបស់អ្នកលើឧបករណ៍នេះប៉ុណ្ណោះ?','仅删除本设备上保存的职业偏好？');
+  if(!confirm(question))return false;
+  if(localInboxKey()!==inbox||currentUser?.id!==owner)return false;
+  localStorage.removeItem(key);
+  if(localStorage.getItem(key)!==null)throw Error('Removal not confirmed');
+  if(action==='notifications'){$('inboxItems')?.replaceChildren();closeModal('qualityInbox');}
+  status.textContent=tr('Selected saved data removed from this device. Cloud records are unchanged.','បានលុបទិន្នន័យដែលបានជ្រើសពីឧបករណ៍នេះ។ ទិន្នន័យអនឡាញមិនផ្លាស់ប្តូរ។','所选保存数据已从本设备删除，云端记录不变。');return true;
+ }catch{status.textContent=tr('Unable to confirm device storage operation. Check browser storage settings.','មិនអាចបញ្ជាក់ប្រតិបត្តិការផ្ទុកលើឧបករណ៍បានទេ។ សូមពិនិត្យការកំណត់កម្មវិធីរុករក។','无法确认设备存储操作，请检查浏览器存储设置。');return false;}
 }
 
 function documentStore(method, reference, files) {
