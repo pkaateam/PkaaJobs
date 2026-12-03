@@ -41,3 +41,5 @@ await import('./vacancy-import-decision-store.mjs');
 await import('./vacancy-import-directory.mjs');
 
 await import('./vacancy-import-admin-http.mjs');
+
+await import('./vacancy-import-admin-view.mjs');

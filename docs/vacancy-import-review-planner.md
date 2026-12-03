@@ -24,3 +24,6 @@ Disabled verified-session directory with bounded keyset pages, outcome/date/pend
 
 ## Import administration API and browser client
 Added disabled-by-default composed history, batch intake and review decision routes plus a same-origin session-generation-guarded client. The routes use existing administrator authorization and rate limiting and independently verified transaction adapters. No publication route; bounded request/response and minimized receipts. Synthetic HTTP/client checks enter regression CI. DOM dashboard, source management, live route mounting, provider/database acceptance, and standardized market coverage remain open.
+
+## Administrator import dashboard proposal
+Explicitly mounted disabled-by-default DOM view with import-only counts, outcome/date/pending filters, cursor navigation, text-only vacancy rendering, locally derived permitted actions, explicit confirmation, Khmer/English/Simplified Chinese labels and session-generation clearing. Synthetic DOM fixture tests enter regression CI; native-language review, real browser accessibility/responsive acceptance, source management, batch intake UI, live mounting and standardized market coverage remain open. No public publication or hosted change.
