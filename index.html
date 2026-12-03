@@ -2469,12 +2469,12 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>(Number.isSafeInteger(id)&&id>0)||(typeof id==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null;
+let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null,getPublishedQuickOptions=null,openPublishedQuickApply=null;
 function clearAccountApplications(){applyFormRevision++;
   for(const id of ['adminAccountAccessTarget','adminAccountAccessReason','adminReconciliationRequest'])if($(id))$(id).value='';$('adminReconciliationRecords')?.replaceChildren();
   if($('adminMenuEntry'))$('adminMenuEntry').hidden=true;
   for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode','pkaiQuickName','pkaiQuickContact','pkaiQuickIntro'])if($(id))$(id).value='';
-  $('pkaiQuickOutput')?.replaceChildren();$('pkaiContactOutput')?.replaceChildren();$('pkaiQuickPrivacyStatus')?.replaceChildren();
+  $('pkaiQuickOutput')?.replaceChildren();$('pkaiContactOutput')?.replaceChildren();$('pkaiQuickPrivacyStatus')?.replaceChildren();$('pkaiPublishedQuickStatus')?.replaceChildren();if($('pkaiPublishedQuickJob'))$('pkaiPublishedQuickJob').value='';
   $('smartRecommendResults')?.replaceChildren();$('smartCareerResults')?.replaceChildren();if($('smartCareerAlerts'))$('smartCareerAlerts').checked=false;
   for(const id of ['smartCareerStatus','smartRecommendStatus','smartMatch','smartTranslation','applySavedCvStatus','applyJobTitleHeader','cloudStatus'])if($(id))$(id).textContent='';
   if($('smartDraftBox'))$('smartDraftBox').hidden=true;
@@ -6775,9 +6775,9 @@ commit;
    if(!Array.isArray(rows)||rows.length>50||new Set(rows.map(r=>r?.id)).size!==rows.length||rows.some(r=>!r||!uuid.test(r.id)||typeof r.title!=='string'||!r.title.trim()||!Number.isFinite(Date.parse(r.published_at))))throw Error('Invalid recent vacancy response');
    return rows;
  }
- async function openCareerMatch(job,button){
-   const owner=account?.user?.id,generation=sessionGeneration,status=el('smartCareerStatus');
-   const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate()&&button.isConnected;
+ async function openCareerMatch(job,button,status=el('smartCareerStatus'),active=()=>true){
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate()&&button.isConnected&&active();
    if(!same()||button.disabled)return false;
    if(el('smartDraft').value.trim()){status.textContent=tr('Keep or clear your existing application draft before opening another vacancy.','សូមរក្សាទុក ឬសម្អាតសេចក្ដីព្រាងមុនពេលបើកការងារផ្សេង។','打开其他职位前请保留或清空现有申请草稿。');return false;}
    const cv=el('smartResume').value,revision=(openCareerMatch.revision||0)+1;
@@ -6925,6 +6925,23 @@ commit;
  const buttons=[...el('smartOptions').querySelectorAll('button')];
  function choose(id){for(const b of buttons){const selected=b.dataset.tool===id;b.setAttribute('aria-pressed',String(selected));el(b.dataset.tool).hidden=!selected;}}
  buttons.forEach(b=>b.onclick=()=>choose(b.dataset.tool));
+ getPublishedQuickOptions=()=>{
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+   const counts=new Map();
+   for(const j of catalog)if(j?.cloudId)counts.set(j.cloudId,(counts.get(j.cloudId)||0)+1);
+   const eligible=catalog.filter(j=>j?.cloudId&&uuid.test(j.cloudId)&&counts.get(j.cloudId)===1&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at)&&typeof j.title==='string'&&j.title.trim());
+   return {items:eligible.slice(0,1000).map(j=>({id:j.cloudId,title:j.title,company:j.company||'',location:j.location||''})),truncated:eligible.length>1000};
+ };
+ openPublishedQuickApply=async(id,button,status,active)=>{
+   if(!canApplyAsCandidate()){status.textContent=tr('Sign in with a verified candidate account to apply.','សូមចូលដោយគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់ដើម្បីដាក់ពាក្យ។','请使用已验证的求职者账户登录后申请。');return false;}
+   if(!getPublishedQuickOptions().items.some(j=>j.id===id)||!active()){status.textContent=tr('Select a current published vacancy.','សូមជ្រើសរើសការងារដែលបានផ្សាយ។','请选择当前已发布职位。');return false;}
+   const ok=await openCareerMatch({id},button,status,active);
+   if(!ok||!active())return false;
+   const engagement=el('pkaiEngagement'),dialog=el('pkaiTools');
+   if(engagement.open)engagement.close();
+   choose('smartCV');if(!dialog.open)dialog.showModal();el('smartJob').focus();
+   return true;
+ };
  document.querySelector('a[href="#pkaiTools"]').onclick=e=>{
    e.preventDefault();choose('smartFeed');el('pkaiTools').showModal();
    try{loadCatalog();scan();}catch(err){el('smartNotice').textContent=err.message;}
@@ -6993,7 +7010,7 @@ commit;
       <button class="pj-alert-close" type="button" onclick="this.closest('dialog').close()" aria-label="Close">×</button>
     </div>
 <div class="pkai-grid pkai-eng-grid"><article class="pkai-card"><h3>Contact an employer</h3><p>Preview contact options in sample vacancies, when provided.</p><label>Choose vacancy</label><select id="pkaiContactJob"></select><button class="btn btn-primary" id="pkaiShowContact">Show contact options</button><div id="pkaiContactOutput" aria-live="polite"></div><p class="pkai-muted">Phone and Telegram details depend on what employers publish.</p></article>
-<article class="pkai-card pkai-quick"><h3>Mobile Quick Apply — draft preview</h3><p>Prepare a short application for a sample vacancy. This preview does not submit applications. For published vacancies, use the secure application workflow.</p><label>Choose vacancy</label><select id="pkaiQuickJob"></select><label>Your name</label><input id="pkaiQuickName" maxlength="120" autocomplete="name" placeholder="Full name"/><label>Phone / Telegram</label><input id="pkaiQuickContact" maxlength="120" autocomplete="tel" placeholder="Contact number or Telegram"/><label>Short introduction / skills</label><textarea id="pkaiQuickIntro" maxlength="2000" rows="3" placeholder="Briefly introduce yourself and your experience..."></textarea><button class="btn btn-primary" id="pkaiQuickSubmit">Prepare application</button><div id="pkaiQuickOutput" aria-live="polite"></div><button type="button" class="btn btn-outline" id="pkaiClearLegacyQuick">Clear previously saved quick drafts on this device</button><p class="pkai-muted" id="pkaiQuickPrivacyStatus" role="status"></p></article>
+<article class="pkai-card pkai-quick"><h3>Mobile Quick Apply</h3><p>Open a published vacancy in the secure application assistant. Sign in as a verified candidate, review your message and submit with your saved PDF CV.</p><label for="pkaiPublishedQuickJob">Published vacancy</label><select id="pkaiPublishedQuickJob"><option value="">Choose a published vacancy</option></select><button type="button" class="btn btn-primary" id="pkaiOpenPublishedQuick">Open secure application</button><p id="pkaiPublishedQuickStatus" role="status"></p><hr><h4>Sample vacancy draft preview</h4><p>Practice preparing a draft without submission.</p><label>Choose vacancy</label><select id="pkaiQuickJob"></select><label>Your name</label><input id="pkaiQuickName" maxlength="120" autocomplete="name" placeholder="Full name"/><label>Phone / Telegram</label><input id="pkaiQuickContact" maxlength="120" autocomplete="tel" placeholder="Contact number or Telegram"/><label>Short introduction / skills</label><textarea id="pkaiQuickIntro" maxlength="2000" rows="3" placeholder="Briefly introduce yourself and your experience..."></textarea><button class="btn btn-primary" id="pkaiQuickSubmit">Prepare application</button><div id="pkaiQuickOutput" aria-live="polite"></div><button type="button" class="btn btn-outline" id="pkaiClearLegacyQuick">Clear previously saved quick drafts on this device</button><p class="pkai-muted" id="pkaiQuickPrivacyStatus" role="status"></p></article>
 </div></dialog><style>.pj-alert-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
 .pj-alert-head h2{margin:0;color:#102b46}
 .pj-alert-sub{margin:4px 0 0;color:#657586;font-size:13px}
@@ -7085,9 +7102,25 @@ document.querySelectorAll('.candidate-shortcuts [aria-haspopup="dialog"]').forEa
         if(!Array.from(locations.options).some(o=>o.value===location))locations.add(new Option(location,location));
       }
       renderAlerts();
-    }else fill();
+    }else {fill();fillPublishedQuick();}
     panel.showModal();
   });
+});
+function fillPublishedQuick(){
+  const select=$('pkaiPublishedQuickJob'),status=$('pkaiPublishedQuickStatus');
+  if(!select||!status)return;
+  const result=getPublishedQuickOptions?.()||{items:[],truncated:false};
+  select.replaceChildren(new Option('Choose a published vacancy',''),...result.items.map(j=>new Option([j.title,j.company,j.location].filter(Boolean).join(' — '),j.id)));
+  status.textContent=result.items.length?(result.truncated?'Showing first 1,000 loaded vacancies. Use vacancy search for others.':''):'No published vacancies loaded. Refresh the published vacancy list first.';
+}
+$('pkaiOpenPublishedQuick')?.addEventListener('click',async()=>{
+  const button=$('pkaiOpenPublishedQuick'),select=$('pkaiPublishedQuickJob'),status=$('pkaiPublishedQuickStatus'),panel=$('pkaiEngagement');
+  if(button.disabled||!panel.open)return;
+  const id=select.value,revision=applyFormRevision;
+  if(!id||!openPublishedQuickApply){status.textContent='Choose a published vacancy first.';return;}
+  status.textContent='Checking vacancy…';
+  const active=()=>panel.open&&select.value===id&&revision===applyFormRevision;
+  try{await openPublishedQuickApply(id,button,status,active);}catch{if(active())status.textContent='Unable to open the application. Refresh and retry.';}
 });
 function safeEngagementPhone(value){
   if(typeof value!=='string'||! /^\+?[\d\s()-]{7,30}$/.test(value.trim()))return '';
