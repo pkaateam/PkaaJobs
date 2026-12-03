@@ -1,0 +1,33 @@
+// Dependency-free Auth transport for disposable CI only.
+import assert from 'node:assert/strict';
+import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
+export function nativeAuthClient(env){
+ const origin=acceptanceOrigin(env);
+ assert.equal(origin.origin,'http://127.0.0.1:54321');
+ assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
+ const publicKey=env.PK_TEST_PUBLISHABLE_KEY,secret=env.PK_LOCAL_SERVICE_ROLE_KEY;
+ assertPublishableKey(publicKey);
+ assert.equal(JSON.parse(Buffer.from(secret.split('.')[1],'base64url')).role,'service_role');
+ return (url,key)=>{
+  assert.equal(url,origin.origin);
+  assert.ok(key===publicKey||key===secret);
+  let session=null;
+  async function request(path,method='GET',body,token=key){
+   const res=await fetch(acceptanceURL(origin,path),{method,headers:{apikey:key,Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
+   if(!res.ok)return {error:{status:res.status}};
+   return {data:res.status===204?{}:await res.json()};
+  }
+  const user=async(...args)=>{const r=await request(...args);return r.error?r:{data:{user:r.data.user??r.data}};};
+  const auth={
+   async signInWithPassword(body){assert.equal(key,publicKey);const r=await request('/auth/v1/token?grant_type=password','POST',body);if(r.error)return r;session=r.data;return {data:{session}};},
+   async getUser(token){assert.equal(key,publicKey);return user('/auth/v1/user','GET',undefined,token);},
+   async signOut(){assert.equal(key,publicKey);assert.ok(session);try{return await request('/auth/v1/logout?scope=global','POST',undefined,session.access_token);}finally{session=null;}}
+  };
+  if(key===secret)auth.admin={
+   createUser:body=>user('/auth/v1/admin/users','POST',body),
+   getUserById:id=>user('/auth/v1/admin/users/'+id),
+   deleteUser:id=>request('/auth/v1/admin/users/'+id,'DELETE')
+  };
+  return {auth};
+ };
+}
