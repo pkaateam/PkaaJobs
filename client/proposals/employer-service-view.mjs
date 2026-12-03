@@ -1,5 +1,5 @@
 // Employer quote view, explicitly gated and never auto-mounted.
-// getCatalog supplies a trusted current selection; no prices inferred from UI.
+// Remote catalog is the default; injected getCatalog remains available for isolated fixtures.
 import {createEmployerServiceClient} from './employer-service-client.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const planIds=['free-employer','featured-single','featured-weekly','sponsorship-monthly'];
@@ -13,12 +13,14 @@ const messages={
  error:['Request unavailable. Refresh verified company and service information.','មិនអាចស្នើបាន។ សូមផ្ទុកព័ត៌មានក្រុមហ៊ុន និងសេវាឡើងវិញ។','无法提交申请。请刷新已验证公司与服务信息。']
 };
 export function mountEmployerServiceView({enabled=false,origin,document,getSession,ensureSession,getCatalog,getLocale=()=> 'en',fetchImpl,newId}={}){
- if(typeof document?.getElementById!=='function'||typeof getCatalog!=='function')throw Error('Trusted employer view dependencies required');
+ if(typeof document?.getElementById!=='function'||(getCatalog!==undefined&&typeof getCatalog!=='function'))throw Error('Trusted employer view dependencies required');
  const el=id=>document.getElementById('employerCommercial'+id);
  const group=el('Controls'),company=el('Company'),plan=el('Plan'),button=el('Request'),out=el('Status');
  if([group,company,plan,button,out].some(v=>!v))throw Error('Employer service controls missing');
  const client=createEmployerServiceClient({enabled,origin,getSession:()=>destroyed?null:getSession(),ensureSession,fetchImpl,newId});
  let identity=null,busy=false,destroyed=false,error=false,displayedQuote=null;
+ const remoteCatalog=getCatalog===undefined,refreshButton=el('Refresh');
+ let catalogScope=null,catalogPage=null,catalogBusy=false,catalogError=false;
  const historyGroup=document.getElementById('employerHistoryControls'),historyFilter=document.getElementById('employerHistoryFilter'),historyLoad=document.getElementById('employerHistoryLoad'),historyNext=document.getElementById('employerHistoryNext'),historyRecover=document.getElementById('employerHistoryRecover'),historyOut=document.getElementById('employerHistoryRecords');
  const hasHistory=[historyGroup,historyFilter,historyLoad,historyNext,historyRecover,historyOut].every(Boolean);
  let historyScope=null,historyPage=null,historyError=false,historyBusy=false,historyLookup=false;
@@ -32,7 +34,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   return !destroyed&&enabled===true&&uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedEmployer===true?s:null;
  }
  function available(){
-  const list=getCatalog();
+  const list=remoteCatalog?(catalogScope===identity+':'+company.value?catalogPage?.plans:[]):getCatalog();
   if(!Array.isArray(list)||list.length>4)return [];
   return list.filter(p=>planIds.includes(p?.id)&&p.checkoutEnabled===false&&p.automaticActivation===false&&((p.id==='free-employer'&&p.status==='baseline'&&p.price?.revision===null&&p.price.amount==='0.00'&&p.price.currency==='USD')||(p.id!=='free-employer'&&p.status==='quote_review'&&typeof p.price?.revision==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(p.price.revision)&&typeof p.price.amount==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(p.price.amount)&&/[1-9]/.test(p.price.amount)&&['USD','KHR'].includes(p.price.currency))));
  }
@@ -46,7 +48,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   cancelRequest.value=rows.some(row=>row.requestId===old)?old:'';
   if(!cancelRequest.value)clearCancellationInput();
   const row=rows.find(row=>row.requestId===cancelRequest.value),state=row?client.cancellationStatus(company.value,row.requestId):null;
-  const locked=!historyScope||busy||historyBusy;
+  const locked=!historyScope||busy||historyBusy||catalogBusy;
   cancelGroup.disabled=!historyScope||!rows.length;cancelRequest.disabled=locked||!rows.length;
   const canCancel=!locked&&row?.status==='quote_review'&&!state;
   cancelReason.disabled=!canCancel;cancelConfirm.disabled=!canCancel;
@@ -57,7 +59,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   }
  }
  async function submitCancellation(){
-  if(!hasCancel||cancelSubmit.disabled||busy||historyBusy)return;
+  if(!hasCancel||cancelSubmit.disabled||busy||historyBusy||catalogBusy)return;
   const scope=historyScope,requestId=cancelRequest.value,companyId=company.value;
   const data={companyId,requestId,reason:cancelReason.value,confirmed:cancelConfirm.checked===true};
   historyBusy=true;cancelError=false;render();
@@ -85,7 +87,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(!hasHistory)return;
   const scope=s&&company.value?identity+':'+company.value+':'+historyFilter.value:null;
   if(scope!==historyScope){historyScope=scope;historyPage=null;historyError=false;historyBusy=false;historyLookup=false;}
-  const locked=!scope||busy||historyBusy;
+  const locked=!scope||busy||historyBusy||catalogBusy;
   historyGroup.disabled=!scope;historyFilter.disabled=locked;historyLoad.disabled=locked;historyNext.disabled=locked||!historyPage?.nextCursor||historyLookup;
   historyRecover.disabled=locked||(!recoverableCancellation()&&attempt?.state!=='unconfirmed');
   historyOut.replaceChildren();
@@ -102,7 +104,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   }
  }
  async function loadHistory(kind){
-  if(!hasHistory||!historyScope||busy||historyBusy)return;
+  if(!hasHistory||!historyScope||busy||historyBusy||catalogBusy)return;
   const scope=historyScope,companyId=company.value;
   const attempt=client.status(companyId,plan.value);
   const cancellationId=kind==='recover'?recoverableCancellation():null;
@@ -131,23 +133,26 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   const companies=s&&Array.isArray(s.companies)?s.companies.filter(c=>uuid(c?.id)&&c.owner_id===s.owner&&c.verification_status==='verified').slice(0,100):[];
   company.replaceChildren(option('',tr(['Choose company','ជ្រើសក្រុមហ៊ុន','选择公司'])),...companies.map(c=>option(c.id,typeof c.name==='string'?c.name.slice(0,120):c.id)));
   company.value=sameIdentity&&companies.some(c=>c.id===selectedCompany)?selectedCompany:'';
+  const nextCatalogScope=s&&company.value?identity+':'+company.value:null;
+  if(nextCatalogScope!==catalogScope){catalogScope=nextCatalogScope;catalogPage=null;catalogBusy=false;catalogError=false;}
   let catalog=[];try{if(s)catalog=available();}catch{}
   for(const item of plan.options)item.disabled=!catalog.some(p=>p.id===item.value);
   const selected=catalog.find(p=>p.id===plan.value);
   displayedQuote=s&&company.value&&selected?JSON.stringify([identity,company.value,selected.id,selected.price.revision,selected.price.amount,selected.price.currency]):null;
   const attempt=s&&company.value&&selected?client.status(company.value,selected.id):null;
-  group.disabled=!s;company.disabled=!s||busy||historyBusy;plan.disabled=!s||busy||historyBusy;button.disabled=!s||busy||historyBusy||!company.value||!selected||Boolean(attempt);
+  group.disabled=!s;company.disabled=!s||busy||historyBusy||catalogBusy;plan.disabled=!s||busy||historyBusy||catalogBusy;button.disabled=!s||busy||historyBusy||catalogBusy||!company.value||!selected||Boolean(attempt);
+  if(refreshButton)refreshButton.disabled=!remoteCatalog||!catalogScope||busy||historyBusy||catalogBusy;
   renderHistory(s,attempt);
   renderCancellation();
   out.replaceChildren();
   if(!s)return;
   const state=busy?'loading':attempt?.state==='recorded'?'recorded':attempt?.state==='unconfirmed'?'unconfirmed':attempt?.state==='cancelled'?'cancelled':error?'error':!selected?'unavailable':'choose';
-  const notice=document.createElement('p');notice.textContent=tr(messages[state]);out.append(notice);
+  const notice=document.createElement('p');notice.textContent=tr(catalogBusy?['Loading approved prices…','កំពុងផ្ទុកតម្លៃដែលបានអនុម័ត…','正在加载已批准价格…']:catalogError?['Catalog unavailable. Refresh approved prices.','មិនអាចបង្ហាញបញ្ជីសេវា។ សូមផ្ទុកតម្លៃឡើងវិញ។','服务目录暂不可用。请刷新已批准价格。']:messages[state]);out.append(notice);
   if(selected){const price=document.createElement('p');price.textContent=selected.price.amount+' '+selected.price.currency;out.append(price);}
   if(attempt){const ref=document.createElement('p');ref.textContent=tr(['Request ID: ','លេខសម្គាល់សំណើ៖ ','申请 ID：'])+attempt.requestId;out.append(ref);}
  }
  async function submit(){
-  if(button.disabled||busy||historyBusy)return;
+  if(button.disabled||busy||historyBusy||catalogBusy)return;
   const s=current(),original=identity;let selected;
   try{selected=available().find(p=>p.id===plan.value);}catch{}
   if(!s||!selected||!company.value)return;
@@ -158,10 +163,20 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   try{await client.submit(data);}catch{if(identity===original)error=true;}
   finally{if(identity===original){busy=false;render();}}
  }
+ async function refreshCatalog(){
+  if(!remoteCatalog||!catalogScope||catalogBusy||busy||historyBusy)return;
+  const scope=catalogScope,companyId=company.value;
+  catalogPage=null;catalogBusy=true;catalogError=false;render();
+  try{const result=await client.catalog({companyId});if(catalogScope===scope)catalogPage=result;}
+  catch{if(catalogScope===scope)catalogError=true;}
+  finally{if(catalogScope===scope){catalogBusy=false;render();}}
+ }
  const change=()=>{error=false;render();};
- company.addEventListener('change',change);plan.addEventListener('change',change);button.addEventListener('click',submit);
+ const companyChange=()=>{change();return refreshCatalog();};
+ if(refreshButton)refreshButton.addEventListener('click',refreshCatalog);
+ company.addEventListener('change',companyChange);plan.addEventListener('change',change);button.addEventListener('click',submit);
  if(hasHistory){historyFilter.addEventListener('change',change);historyLoad.addEventListener('click',loadHistoryFirst);historyNext.addEventListener('click',loadHistoryNext);historyRecover.addEventListener('click',recoverHistory);}
  if(hasCancel){cancelRequest.addEventListener('change',cancelChange);cancelReason.addEventListener('input',cancelInput);cancelConfirm.addEventListener('change',cancelInput);cancelSubmit.addEventListener('click',submitCancellation);}
  render();
- return Object.freeze({sync:render,destroy:()=>{destroyed=true;if(hasCancel){cancelRequest.removeEventListener('change',cancelChange);cancelReason.removeEventListener('input',cancelInput);cancelConfirm.removeEventListener('change',cancelInput);cancelSubmit.removeEventListener('click',submitCancellation);}if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',change);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
+ return Object.freeze({sync:render,refreshCatalog,destroy:()=>{destroyed=true;if(refreshButton)refreshButton.removeEventListener('click',refreshCatalog);if(hasCancel){cancelRequest.removeEventListener('change',cancelChange);cancelReason.removeEventListener('input',cancelInput);cancelConfirm.removeEventListener('change',cancelInput);cancelSubmit.removeEventListener('click',submitCancellation);}if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',companyChange);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
 }
