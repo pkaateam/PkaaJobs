@@ -23,6 +23,7 @@ function validateOrigin(value) {
 export async function checkHostBoundaries(origin, fetcher = fetch) {
   const base = validateOrigin(origin);
   async function probe(path) {
+    const started = performance.now();
     const response = await fetcher(base + path, {
       method: 'GET', redirect: 'error', credentials: 'omit',
       cache: 'no-store', signal: AbortSignal.timeout(15000)
@@ -32,6 +33,7 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
         throw new Error('Unexpected response origin or redirect');
       return {
         status: response.status,
+        responseHeaderMs: Math.max(0,Math.round(performance.now()-started)),
         html: /^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') || ''),
         headers: {
           nosniff: response.headers.get('x-content-type-options')?.toLowerCase() === 'nosniff',
@@ -64,14 +66,25 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
   const previewHeaderBaselinePassed = [root,entry].every(x=>required.every(key=>x.headers[key]===true));
   const internal = [];
   for (const path of paths) {
-    const result = await probe(path);
-    internal.push({path, status: result.status, denied: [403,404,410].includes(result.status)});
+    try {
+      const result = await probe(path);
+      internal.push({path, status: result.status, responseHeaderMs:result.responseHeaderMs, denied: [403,404,410].includes(result.status)});
+    } catch (error) {
+      // Never print raw network errors, response content or credentials.
+      // A transport failure is unknown, not evidence that the route is protected.
+      internal.push({path,status:null,responseHeaderMs:null,denied:false,
+        failure: error?.name==='TimeoutError'||error?.name==='AbortError'?'timeout-or-abort':'probe-failed'});
+    }
   }
+  const failedProbes=internal.filter(x=>x.status===null).length;
+  const unexpectedStatuses=internal.filter(x=>x.status!==null&&!x.denied).length;
   return {origin:base, homepageReachable:true, headerObservations:root.headers,
+    availability:{homepageResponseHeaderMs:root.responseHeaderMs,indexResponseHeaderMs:entry.responseHeaderMs,
+      attemptedProbes:internal.length+2,failedProbes,unexpectedStatuses,complete:failedProbes===0},
     internal, boundaryPassed:internal.every(x=>x.denied),
     indexHeaderObservations:entry.headers, previewHeaderBaselinePassed,
     productionApproved:false,
-    limitation:'Fixed-path checks only. A 200 SPA fallback requires manual review; the preview header baseline is not full hosted security certification.'};
+    limitation:'Fixed-path checks only. A 200 SPA fallback requires manual review; response-header timings are one-shot observations, not uptime, end-to-end latency or an SLA; the preview header baseline is not full hosted security certification.'};
 }
 async function selfTest() {
   const assert = (await import('node:assert/strict')).default;
@@ -92,6 +105,23 @@ async function selfTest() {
   assert.equal(report.headerObservations.nosniff,true);
   assert.equal(responses.length,paths.length+2);
   assert.equal(report.previewHeaderBaselinePassed,true);
+  assert.equal(report.availability.complete,true);
+  assert.equal(report.availability.attemptedProbes,paths.length+2);
+  assert.equal(report.availability.failedProbes,0);
+  assert.ok(Number.isFinite(report.availability.homepageResponseHeaderMs));
+  const degraded=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
+    if(url.endsWith('/.git/config'))throw new DOMException('private diagnostic','TimeoutError');
+    if(url.endsWith('/.env'))return new Response(null,{status:503});
+    return fake(url,opts);
+  });
+  assert.equal(degraded.boundaryPassed,false);
+  assert.equal(degraded.availability.complete,false);
+  assert.equal(degraded.availability.failedProbes,1);
+  assert.equal(degraded.availability.unexpectedStatuses,1);
+  assert.equal(degraded.internal.length,paths.length);
+  assert.equal(degraded.internal.find(x=>x.path==='/.git/config').failure,'timeout-or-abort');
+  assert.equal(degraded.internal.find(x=>x.path==='/.env').denied,false);
+  assert.ok(!JSON.stringify(degraded).includes('private diagnostic'));
   for (const [key,value] of Object.entries({'x-content-type-options':'invalid','x-frame-options':'SAMEORIGIN','referrer-policy':'unsafe-url','cache-control':'public, max-age=3600','x-robots-tag':'index','permissions-policy':'camera=*, microphone=(), geolocation=(), payment=(), usb=()'})) {
     for (const path of ['/','/index.html']) {
       const result=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
