@@ -106,6 +106,9 @@ jobs:
       - name: Local multilingual search intent checks
         if: ${{ !cancelled() }}
         run: node tests/local-search-intent.mjs
+      - name: Verified employer transaction checks
+        if: ${{ !cancelled() }}
+        run: node tests/verified-employer-transaction.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
