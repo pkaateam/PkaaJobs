@@ -509,6 +509,52 @@ begin
  get diagnostics affected=row_count;if affected<>1 then raise exception 'Owner bookmark deletion denied';end if;
 end $candidate_account$;
 reset role;
+-- Dedicated company fixtures keep earlier application and audit checks intact.
+select set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+insert into public.companies(id,owner_id,name) values
+ ('84000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003','Synthetic moderation company');
+insert into public.employer_verifications(id,company_id,employer_id,document_path) values
+ ('84000000-0000-4000-8000-000000000002','84000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000003/84000000-0000-4000-8000-000000000001/84000000-0000-4000-8000-000000000002.pdf');
+insert into storage.objects(bucket_id,name,metadata) values
+ ('employer-verification','10000000-0000-4000-8000-000000000003/84000000-0000-4000-8000-000000000001/84000000-0000-4000-8000-000000000002.pdf','{"mimetype":"application/pdf"}');
+insert into public.jobs(id,company_id,created_by,title,description,status,expires_at)
+select ('85000000-0000-4000-8000-00000000000'||g)::uuid,
+ '84000000-0000-4000-8000-000000000001'::uuid,'10000000-0000-4000-8000-000000000003'::uuid,
+ 'Synthetic moderation vacancy','Disposable acceptance fixture','pending',now()+interval '7 days'
+from generate_series(1,2) g;
+set local role authenticated;
+do $moderation_lifecycle$
+declare
+ admin_actor constant uuid:='10000000-0000-4000-8000-000000000001';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+ company constant uuid:='84000000-0000-4000-8000-000000000001';
+ request constant uuid:='84000000-0000-4000-8000-000000000002';
+ approve_job constant uuid:='85000000-0000-4000-8000-000000000001';
+ reject_job constant uuid:='85000000-0000-4000-8000-000000000002';
+ revision timestamptz; affected bigint;
+begin
+ perform set_config('fixture.actor',employer::text,true);
+ begin perform public.review_employer_verification(request,'approved',null);raise exception 'Employer self-review accepted';exception when insufficient_privilege then null;end;
+ select updated_at into revision from public.jobs where id=approve_job;
+ if revision is null then raise exception 'Employer cannot see own pending vacancy';end if;
+ begin perform public.review_pending_vacancy(approve_job,revision,'approved',null);raise exception 'Employer vacancy self-review accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',admin_actor::text,true);
+ begin perform public.review_pending_vacancy(approve_job,revision,'approved',null);raise exception 'Unverified company vacancy approved';exception when raise_exception then if sqlerrm<>'Verified company required' then raise;end if;end;
+ if public.review_employer_verification(request,'approved','Synthetic verification') is distinct from request then raise exception 'Company approval ID mismatch';end if;
+ if not exists(select 1 from public.companies where id=company and verification_status='verified') or not exists(select 1 from public.employer_verifications where id=request and status='approved' and reviewed_by=admin_actor) then raise exception 'Atomic company approval missing';end if;
+ begin perform public.review_pending_vacancy(approve_job,revision-interval '1 day','approved',null);raise exception 'Stale vacancy review accepted';exception when raise_exception then if sqlerrm<>'Pending vacancy changed or unavailable' then raise;end if;end;
+ if public.review_pending_vacancy(approve_job,revision,'approved','Synthetic approval') is distinct from approve_job then raise exception 'Vacancy approval ID mismatch';end if;
+ select updated_at into revision from public.jobs where id=reject_job;
+ begin perform public.review_pending_vacancy(reject_job,revision,'rejected','');raise exception 'Empty rejection reason accepted';exception when raise_exception then if sqlerrm<>'Rejection reason required' then raise;end if;end;
+ if public.review_pending_vacancy(reject_job,revision,'rejected','Synthetic rejection') is distinct from reject_job then raise exception 'Vacancy rejection ID mismatch';end if;
+ if not exists(select 1 from public.jobs where id=approve_job and status='approved' and published_at is not null) or not exists(select 1 from public.jobs where id=reject_job and status='rejected') then raise exception 'Vacancy review status mismatch';end if;
+ if public.revoke_company_verification(company,'Synthetic moderation company','Synthetic revocation') is distinct from company then raise exception 'Revocation ID mismatch';end if;
+ if not exists(select 1 from public.companies where id=company and verification_status='unverified') or not exists(select 1 from public.jobs where id=approve_job and status='closed') or not exists(select 1 from public.company_verification_events where company_id=company and closed_vacancies=1 and reviewer_id=admin_actor) then raise exception 'Atomic revocation mismatch';end if;
+ if (select count(*) from public.job_review_events where job_id in (approve_job,reject_job))<>3 then raise exception 'Moderation history mismatch';end if;
+ if (select count(*) from public.admin_integrated_audit(p_source=>'company_review',p_subject=>company))<>1 or (select count(*) from public.admin_integrated_audit(p_source=>'company_revocation',p_subject=>company))<>1 then raise exception 'Company moderation audit missing';end if;
+ if exists(select 1 from public.admin_audit_evidence_page(p_source=>'company_review',p_event=>request,p_state=>'missing')) then raise exception 'Company review evidence missing';end if;
+end $moderation_lifecycle$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes and candidate account checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts and moderation lifecycle checks' as result;
 `);
