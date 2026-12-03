@@ -46,6 +46,16 @@ function database(env){
    const q=x=>"'"+x+"'::uuid";
    sql("UPDATE public.jobs SET expires_at=now()-interval '1 day' WHERE id="+q(job)+" AND company_id="+q(company)+" AND created_by="+q(owner)+" AND title='Synthetic release vacancy' AND status='approved'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic vacancy unavailable for expiry'; END IF;");
   },
+  async installRecruitmentNotificationReview(){
+   assert.ok(verified);
+   const review=readFileSync(new URL('../database/review/recruitment-status-notifications.sql',import.meta.url),'utf8');
+   assert.ok(review.includes('REVIEW ONLY')&&review.includes('create trigger applications_candidate_status_notification'));
+   const check="IF to_regprocedure('private.notify_candidate_recruitment_status()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected existing recruitment notification function'; END IF;";
+   const post="IF has_function_privilege('authenticated','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('anon','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('service_role','private.notify_candidate_recruitment_status()','EXECUTE') THEN RAISE EXCEPTION 'Notification review callable by API role'; END IF;";
+   try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+review+'\nDO $fixture$ BEGIN '+post+' END $fixture$; COMMIT;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:15000});}
+   catch{throw Error('Disposable recruitment notification review install failed');}
+   console.log('PASS review-only recruitment notification trigger installed in marker-verified disposable stack with API execute denied');
+  },
   async assignRole({id,email,role}){
    assert.ok(verified);assert.match(id,uuid);assert.match(email,emails);
    assert.equal(role,email.includes('admin-test-admin-')?'admin':email.includes('admin-test-employer-')?'employer':'candidate');
@@ -182,6 +192,15 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal(unsave.status,200);const removed=await unsave.json();assert.equal(removed.length,1);assert.equal(removed[0].id,saved.id);
   const absent=await call(candidate,savedPath);assert.equal(absent.status,200);assert.deepEqual(await absent.json(),[]);
   console.log('PASS real candidate bookmark save/read, duplicate denial, cross-account privacy and unsave');
+  stage='recruitment-notification-preferences';
+  await db.installRecruitmentNotificationReview();
+  const noticeQuery='/rest/v1/notifications?type=eq.recruitment_status&select=id,user_id,message,read_at';
+  const notices=async actor=>{const response=await call(actor,noticeQuery+'&user_id=eq.'+actor.id);assert.equal(response.status,200);const data=await response.json();assert.ok(Array.isArray(data)&&data.every(n=>n.user_id===actor.id&&n.read_at===null));return data;};
+  for(const [actor,enabled] of [[candidate,true],[fixtures['storage-owner'],true],[other,false]]){
+   const prefs=await row(actor,'/rest/v1/notification_preferences?user_id=eq.'+actor.id,'PATCH',{in_app_enabled:enabled,email_enabled:false,push_enabled:false});
+   assert.equal(prefs.in_app_enabled,enabled);
+   assert.deepEqual(await notices(actor),[]);
+  }
   stage='application';
   const submission={p_job_id:job,p_application_id:application,p_cover_letter:'Synthetic letter',p_company_id:company,p_company_name:name};
   const submitPath='/rest/v1/rpc/submit_application_with_cv_verified';
@@ -221,6 +240,11 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal((await row(candidate,appPath,'PATCH',{status:'withdrawn'})).status,'withdrawn');
   await denied(await call(employer,appPath,'PATCH',{status:'hired'}));
   assert.equal((await row(candidate,appPath)).status,'withdrawn');
+  stage='recruitment-notifications';
+  const candidateNotices=await notices(candidate);
+  assert.equal(candidateNotices.length,3);
+  for(const label of ['Under review','Shortlisted','Interview'])assert.equal(candidateNotices.filter(n=>n.message.includes(': '+label+'.')).length,1);
+  for(const n of candidateNotices)for(const actor of [employer,other,null])await denied(await call(actor,'/rest/v1/notifications?id=eq.'+n.id));
   stage='application-history';
   const historyPath='/rest/v1/application_status_history?application_id=eq.'+application+'&select=application_id,changed_by,old_status,new_status';
   for(const actor of [candidate,employer,admin]){
@@ -301,6 +325,13 @@ async function verifyRecruitment(env,fixtures,db){
    await denied(await call(candidate,outcomeHistory));await denied(await call(null,outcomeHistory));
    await file(employer,'application-documents',path);
   }
+  const hiredNotices=await notices(fixtures['storage-owner']);
+  assert.equal(hiredNotices.length,4);
+  for(const label of ['Under review','Shortlisted','Interview','Hired'])assert.equal(hiredNotices.filter(n=>n.message.includes(': '+label+'.')).length,1);
+  assert.deepEqual(await notices(other),[],'Opted-out candidate received a recruitment notice');
+  for(const n of hiredNotices)for(const actor of [candidate,employer,other,null])await denied(await call(actor,'/rest/v1/notifications?id=eq.'+n.id));
+  assert.equal((await notices(candidate)).length,3,'Other applicants changed candidate inbox');
+  console.log('PASS review-only real recruitment notifications, exact status labels, recipient isolation and opted-out rejection suppression');
   const [outcomeDashboard,outcomeActivity,outcomeConversion]=await readAnalytics();
   delta(outcomeDashboard,dashboardAfter,'applications',2);
   for(const status of ['hired','rejected']){
