@@ -4,14 +4,6 @@ on:
   push:
     branches:
       - develop/build-006-authentication
-    paths:
-      - '.github/workflows/local-acceptance-runtime.yml'
-      - 'tests/local-*.mjs'
-      - 'tests/acceptance-origin.mjs'
-      - 'tests/admin-http-acceptance.mjs'
-      - 'tests/storage-http-acceptance.mjs'
-      - 'tests/foundation-schema-reference.mjs'
-      - 'index.html'
 permissions:
   contents: read
 jobs:
