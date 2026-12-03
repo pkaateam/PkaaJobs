@@ -141,7 +141,22 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
   }catch{throw Error(sent?'Cancellation outcome unconfirmed; check original request history':'Cancellation unavailable');}
   finally{if(operation===controller)operation=null;}
  }
+ // Read-only subscription readiness, scoped to the verified employer and company.
+ async function subscriptionReadiness({companyId,requestId}={}){
+  if(!sync()||!uuid(companyId)||!uuid(requestId)||operation)throw Error('Subscription review unavailable');
+  const original=identity,controller=new AbortController();operation=controller;
+  const guard=()=>{const s=getSession();if(!sync()||identity!==original||operation!==controller||controller.signal.aborted||!Array.isArray(s.companies)||!s.companies.some(c=>c?.id===companyId&&c.owner_id===s.owner&&c.verification_status==='verified'))throw Error('Employer session changed');return s;};
+  try{
+   guard();await ensureSession();const token=guard().accessToken;
+   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Employer credential unavailable');
+   const response=await fetchImpl(origin+'/business/employer/subscription-readiness',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({companyId,requestId}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+   guard();if(response.status!==200)throw Error('Review unavailable');
+   const data=await readJson(response,guard);guard();const r=data?.review,p=r?.quotedPrice;
+   if(data?.status!=='ok'||r?.companyId!==companyId||r.requestId!==requestId||!['featured-weekly','sponsorship-monthly'].includes(r.planId)||!revision(p?.revision)||!price(p?.amount)||!/[1-9]/.test(p.amount)||!['USD','KHR'].includes(p.currency)||!['manual_review_required','cancelled','service_unavailable','price_changed'].includes(r.readiness)||r.eligibleForManualReview!==(r.readiness==='manual_review_required')||['subscriptionCreated','entitlementGranted','paymentCollected','autoRenewalEnabled','activationEnabled'].some(k=>r[k]!==false)||r.startsAt!==null||r.expiresAt!==null)throw Error('Invalid subscription review');
+   return Object.freeze({companyId,requestId,planId:r.planId,quotedPrice:Object.freeze({revision:p.revision,amount:p.amount,currency:p.currency}),readiness:r.readiness,eligibleForManualReview:r.eligibleForManualReview,subscriptionCreated:false,entitlementGranted:false,paymentCollected:false,autoRenewalEnabled:false,activationEnabled:false,startsAt:null,expiresAt:null});
+  }catch{throw Error('Subscription review unavailable');}finally{if(operation===controller)operation=null;}
+ }
  function cancellationStatus(companyId,requestId){if(!sync())return null;const value=cancellations.get(requestId);return value?.companyId===companyId?{eventId:value.eventId,state:value.state}:null;}
  function status(companyId,planId){if(!sync())return null;const value=attempts.get(companyId+':'+planId);return value?{requestId:value.requestId,state:value.state}:null;}
- return Object.freeze({catalog,submit,history,cancel,cancellationStatus,status,sync});
+ return Object.freeze({catalog,submit,history,cancel,subscriptionReadiness,cancellationStatus,status,sync});
 }
