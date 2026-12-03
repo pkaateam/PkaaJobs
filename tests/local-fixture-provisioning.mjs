@@ -67,6 +67,13 @@ async function selfTest(){
  badRole=false;
  await assert.rejects(withLocalFixtures({env,adapter,work:async()=>{throw Error('test failure');}}),/acceptance failed/);assert.equal(users.size,0);
  failCreate=true;await assert.rejects(withLocalFixtures({env,adapter,work}),/cleanup unconfirmed/);failCreate=false;
+ let provisioned=0;
+ const partial={...adapter,createUser:async args=>{if(++provisioned===3)throw Error('uncertain third creation');return adapter.createUser(args);}};
+ await assert.rejects(withLocalFixtures({env,adapter:partial,work}),/cleanup unconfirmed/);
+ assert.equal(provisioned,3);assert.equal(users.size,0);assert.equal(tokens.size,0);
+ const wrongIdentity={...adapter,getUser:async token=>({...await adapter.getUser(token),is_anonymous:true})};
+ await assert.rejects(withLocalFixtures({env,adapter:wrongIdentity,work}),/acceptance failed/);
+ assert.equal(users.size,0);assert.equal(tokens.size,0);
  badDelete=true;await assert.rejects(withLocalFixtures({env,adapter,work}),/cleanup unconfirmed/);assert.equal(tokens.size,0);
  console.log('PASS local fixture lifecycle, hosted refusal, role checks, failure cleanup and uncertain creation handling (mock only)');
 }
