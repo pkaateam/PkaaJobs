@@ -57,3 +57,5 @@ await import('./vacancy-freshness-report.mjs');
 await import('./vacancy-location-coverage.mjs');
 
 await import('./vacancy-classification.mjs');
+
+await import('./vacancy-trend-report.mjs');

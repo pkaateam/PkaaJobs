@@ -57,3 +57,6 @@ Existing candidate recommendation cards and comparison results now display bound
 
 ## Integrated career preparation assistant
 Added a bounded vacancy-specific local checklist for truthful CV examples, skills-to-review learning, situation/task/action/result interview practice and application requirements checks. Existing comparison UI displays a collapsible multilingual preparation panel using textContent and clears it with comparison state. No CV upload, external model, auto-submission, verified competence assessment or autonomous agent. Synthetic behavior assertions added; native-language review, browser lifecycle, recommendation quality and exact CI remain required.
+
+## Historical import analytics
+Added disabled verified administrator trend report with up to 366 calendar days, single-query historical private candidate counts, zero-record dates, occupation and province classification, unknown buckets and explicit unavailable metrics. Current review decisions can change retrospective results; zero is not zero labour demand. No salary/industry/employment/skill-demand fields in the private schema and no forecasting model. Concurrent career fixture repair preserved. No production change. Exact CI and database-backed trend query acceptance remain required.
