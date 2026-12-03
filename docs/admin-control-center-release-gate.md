@@ -123,3 +123,13 @@ These are regression and offline acceptance results only. The next milestone is 
 - [ ] Final exact release-candidate CI and documented release decision. Do not infer readiness from earlier passing revisions. Account suspension/restoration and reconciliation remain disabled; no hosted database write, production merge, deployment or paid infrastructure authorized by this checkpoint.
 
 **Disposition:** Core isolated Auth/REST/Storage milestone verified. Authenticated browser and final release acceptance are not yet complete. Interface expansion remains deferred pending the authenticated integration gate.
+
+
+### Authenticated browser acceptance checkpoint — 3 December 2026
+
+- [x] Earlier integrated run [47081927002](https://github.com/pkaateam/PkaaJobs/actions/runs/47081927002) failed at browser acceptance (no result before timeout); final stack teardown passed. Do not treat that run as green.
+- [x] Corrected browser routing and stage diagnostics at [d96dc29](https://github.com/pkaateam/PkaaJobs/commit/d96dc29f3c502b123fcf9709f447ae3d25726e5f). Exact authentication regression [47082612692](https://github.com/pkaateam/PkaaJobs/actions/runs/47082612692) passed.
+- [x] Exact corrected runtime run [47082612478](https://github.com/pkaateam/PkaaJobs/actions/runs/47082612478): real synthetic account and browser acceptance step completed successfully, including three roles at desktop and mobile sizes, login, verified identity and role UI, session restoration after reload, logout and private UI reset, plus real synthetic REST and private Storage acceptance.
+- [ ] Final teardown and overall corrected runtime workflow conclusion were still in progress when this evidence was recorded; recheck before closing this gate. Earlier teardown succeeded.
+- [ ] Full browser coverage of populated business workflows, actual hosted CAPTCHA/recovery/security controls, representative populated RLS behavior, privacy/retention, accessibility/localization/performance and exact release-candidate CI remain separate mandatory release gates. Test-only CAPTCHA substitution and viewport checks do not certify production CAPTCHA or physical device support.
+- No production merge, hosted writes, interface expansion or account suspension/restoration activation. This evidence advances the authenticated integration milestone, not final V1.0 release approval.
