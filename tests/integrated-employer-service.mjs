@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createIntegratedEmployerService} from '../server/proposals/integrated-employer-service.mjs';
+import {createIntegratedEmployerService,createIntegratedEmployerCatalog} from '../server/proposals/integrated-employer-service.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),company=id(3),requestId=id(4),token='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z');
 let mode='normal',connections=0,calls=[],releases=[],checks=0;
@@ -38,3 +38,32 @@ mode='normal';reset();await assert.rejects(()=>store(token,actor,{...paid,expect
 assert.throws(()=>createIntegratedEmployerService({...config,approvedRevisions:[{planId:'free-employer',revision:'x'}]}));
 assert.throws(()=>createIntegratedEmployerService({...config,approvedRevisions:[selection[0],selection[0]]}));
 console.log('PASS integrated employer quote storage, explicit price selection, stale quote rejection and transaction security (synthetic database)');
+
+
+// Catalog reads are gated and use the same immutable selected price configuration.
+const before=connections;
+await assert.rejects(()=>createIntegratedEmployerCatalog(config)(token,actor,company));
+assert.equal(connections,before);
+reset();
+const baselineCatalog=await createIntegratedEmployerCatalog({...config,enabled:true})(token,actor,company);
+assert.equal(baselineCatalog.companyId,company);
+assert.equal(baselineCatalog.paymentActionsEnabled,false);
+assert.equal(baselineCatalog.plans.length,4);
+assert.deepEqual(baselineCatalog.plans[0].price,{amount:'0.00',currency:'USD',revision:null});
+assert.ok(baselineCatalog.plans.slice(1).every(p=>p.status==='unavailable'&&p.price===null));
+assert.ok(!calls.some(c=>c.sql.startsWith('select plan_id,revision')||c.sql.startsWith('insert into')));
+const selected=[{planId:'featured-weekly',revision:'approved-v1'}];
+const readCatalog=createIntegratedEmployerCatalog({...config,enabled:true,commercialEnabled:true,approvedRevisions:selected});
+selected[0].revision='tampered';
+reset();
+const currentCatalog=await readCatalog(token,actor,company);
+assert.deepEqual(currentCatalog.plans[2].price,{amount:'12.50',currency:'USD',revision:'approved-v1'});
+assert.ok(currentCatalog.plans.every(p=>p.checkoutEnabled===false&&p.automaticActivation===false));
+assert.deepEqual(calls.find(c=>c.sql.startsWith('select plan_id,revision')).params,['featured-weekly','approved-v1']);
+assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
+assert.equal(calls.at(-1).sql,'commit');
+for(const scenario of ['revoked','foreign','missingPrice','lateRevocation']){
+ mode=scenario;reset();await assert.rejects(()=>readCatalog(token,actor,company));assert.equal(calls.at(-1).sql,'rollback');assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
+}
+mode='normal';
+console.log('PASS integrated read-only employer catalog, approved revision selection, no unpublished pricing, ownership and revocation checks');
