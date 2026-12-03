@@ -12,12 +12,12 @@ export function reviewServiceEntitlement({company,quote,target,publication=null,
  if(kind==='job'&&!['draft','pending','approved','rejected','closed','expired'].includes(target.status)||kind==='advertisement'&&!['pending','approved','active','paused','rejected','ended'].includes(target.status))throw Error('Unknown target status');
  const start=kind==='advertisement'?target.startsAt:null,end=target.expiresAt;
  if(start!==null&&!date(start)||end!==null&&!date(end)||start!==null&&end!==null&&Date.parse(start)>=Date.parse(end))throw Error('Invalid target validity window');
- if(publication!==null&&(!id(publication.eventId)||publication.planId!==quote.planId||!revision(publication.revision)||!['publish','withdraw'].includes(publication.decision)))throw Error('Invalid price publication evidence');
+ if(publication!==null&&(!id(publication.eventId)||publication.planId!==quote.planId||!revision(publication.revision)||!amount(publication.amount)||!['USD','KHR'].includes(publication.currency)||!['publish','withdraw'].includes(publication.decision)))throw Error('Invalid price publication evidence');
  if(subscriptionReview!==null&&(!recurring||!id(subscriptionReview.eventId)||subscriptionReview.requestId!==quote.requestId||subscriptionReview.companyId!==company.id||subscriptionReview.planId!==quote.planId||subscriptionReview.priceRevision!==quote.priceRevision||!['eligible_for_review','defer','reject'].includes(subscriptionReview.decision)))throw Error('Invalid subscription review evidence');
  const blockers=[];
  if(!company.verified||quote.requestedBy!==company.ownerId)blockers.push('company_not_eligible');
  if(quote.status==='cancelled')blockers.push('quotation_cancelled');
- if(publication?.decision!=='publish'||publication.revision!==quote.priceRevision)blockers.push('price_not_current');
+ if(publication?.decision!=='publish'||publication.revision!==quote.priceRevision||publication.amount!==quote.amount||publication.currency!==quote.currency)blockers.push('price_not_current');
  if(target.status!=='approved')blockers.push('target_not_approved');
  if(kind==='job'&&target.isSponsored||kind==='advertisement'&&target.status==='active')blockers.push('existing_promotion_requires_review');
  if(end!==null&&Date.parse(end)<=now)blockers.push('target_expired');
