@@ -4,7 +4,7 @@ const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0'),now=Date.parse
 const company={id:id(1),ownerId:id(2),verified:true};
 const quote={requestId:id(3),companyId:company.id,requestedBy:company.ownerId,planId:'featured-weekly',priceRevision:'v1',amount:'12.50',currency:'USD',status:'quote_review'};
 const target={id:id(4),companyId:company.id,kind:'job',status:'approved',isSponsored:false,expiresAt:'2026-12-10T12:00:00Z'};
-const publication={eventId:id(5),planId:quote.planId,revision:quote.priceRevision,decision:'publish'};
+const publication={eventId:id(5),planId:quote.planId,revision:quote.priceRevision,amount:quote.amount,currency:quote.currency,decision:'publish'};
 const subscriptionReview={eventId:id(6),requestId:quote.requestId,companyId:company.id,planId:quote.planId,priceRevision:quote.priceRevision,decision:'eligible_for_review'};
 const input={company,quote,target,publication,subscriptionReview,now};
 let result=reviewServiceEntitlement(input);assert.equal(result.reviewStatus,'financial_and_policy_review_required');assert.equal(result.eligibleForFurtherReview,true);assert.deepEqual(result.blockers,[]);
@@ -17,6 +17,8 @@ for(const [changes,blocker] of [
  [{publication:null},'price_not_current'],
  [{publication:{...publication,decision:'withdraw'}},'price_not_current'],
  [{publication:{...publication,revision:'v2'}},'price_not_current'],
+ [{publication:{...publication,amount:'13.50'}},'price_not_current'],
+ [{publication:{...publication,currency:'KHR'}},'price_not_current'],
  [{target:{...target,status:'pending'}},'target_not_approved'],
  [{target:{...target,expiresAt:'2026-12-03T12:00:00Z'}},'target_expired'],
  [{target:{...target,isSponsored:true}},'existing_promotion_requires_review'],
@@ -30,4 +32,5 @@ const sponsor={...input,quote:{...quote,planId:'sponsorship-monthly'},publicatio
 assert.equal(reviewServiceEntitlement(sponsor).eligibleForFurtherReview,true);
 assert.ok(reviewServiceEntitlement({...sponsor,target:{...sponsor.target,status:'active'}}).blockers.includes('existing_promotion_requires_review'));
 assert.throws(()=>reviewServiceEntitlement({...sponsor,target:{...sponsor.target,startsAt:'2027-01-01T00:00:00Z'}}));
+for(const evidence of [{...publication,amount:undefined},{...publication,currency:undefined},{...publication,amount:'0.00'},{...publication,currency:'EUR'}])assert.throws(()=>reviewServiceEntitlement({...input,publication:evidence}),/Invalid price publication evidence/);
 console.log('PASS entitlement review target ownership, quotation validity, publication, subscription evidence and zero activation');
