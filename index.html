@@ -6975,6 +6975,20 @@ commit;
    items.sort((a,b)=>b.coverage.percent-a.coverage.percent||b.coverage.matched.length-a.coverage.matched.length||a.job.cloudId.localeCompare(b.job.cloudId));
    return {items:items.slice(0,10),scanned:bounded.length,truncated:preferred.length>bounded.length,invalid:false};
  }
+ // Summarize only explicit closed USD ranges among the displayed recommendations.
+ function recommendationSalarySummary(items){
+   if(!Array.isArray(items)||items.length>10)return null;
+   const amount=v=>typeof v==='number'?v:typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)?Number(v):NaN;
+   const ranges=[];
+   for(const entry of items){
+     const job=entry?.job;if(!job||job.currency!=='USD'||job.salary_min==null||job.salary_max==null)continue;
+     const lo=amount(job.salary_min),hi=amount(job.salary_max);
+     if(!Number.isFinite(lo)||!Number.isFinite(hi)||lo<0||hi<lo)continue;
+     ranges.push({lo,hi});
+   }
+   if(!ranges.length)return {count:0,total:items.length,min:null,max:null};
+   return {count:ranges.length,total:items.length,min:Math.min(...ranges.map(r=>r.lo)),max:Math.max(...ranges.map(r=>r.hi))};
+ }
  function clearDraft(){el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';}
  el('smartResume').oninput=()=>{clearDraft();el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';};el('smartJob').onchange=clearDraft;
  function savedRecommendationSkills(user,owner,allowed){
@@ -7148,6 +7162,15 @@ commit;
    if(ranked.invalid){status.textContent=tr('Enter CV text or skills (up to 10,000 characters).','បញ្ចូលអត្ថបទ CV ឬជំនាញ (រហូតដល់ ១០០០០ តួអក្សរ)។','请输入简历文本或技能（最多10000字符）。');return;}
    status.textContent=tr('Loaded published vacancies checked','ការងារដែលបានផ្សាយ និងពិនិត្យ','已检查载入的发布职位')+': '+ranked.scanned+'. '+tr('Top text matches within selected preferences only; not hiring probability.','ផ្គូផ្គងតាមអត្ថបទប៉ុណ្ណោះ មិនមែនប្រូបាបនៃការជ្រើសរើសទេ។','仅按文本匹配，不代表录用概率。')+(ranked.truncated?' '+tr('Limited to first 1,000 loaded vacancies.','កំណត់ត្រឹម ១០០០ ការងារដំបូង។','仅限前1000个已载入职位。'):'');
    if(!ranked.items.length){status.textContent+=' '+tr('No recorded skill matches found.','រកមិនឃើញជំនាញដែលត្រូវគ្នា។','未找到记录技能匹配。');return;}
+   const salarySummary=recommendationSalarySummary(ranked.items);
+   if(salarySummary?.count){
+     const format=new Intl.NumberFormat(locale==='km'?'km-KH':locale==='zh-Hans'?'zh-CN':'en-US',{style:'currency',currency:'USD',maximumFractionDigits:2});
+     const info=document.createElement('p');
+     info.textContent=tr('Disclosed complete USD ranges in these recommendations','ចន្លោះប្រាក់ខែ USD ដែលបានបង្ហាញពេញលេញក្នុងការណែនាំទាំងនេះ','这些推荐职位中披露的完整美元薪资范围')+': '+salarySummary.count+'/'+salarySummary.total+' · '+format.format(salarySummary.min)+' – '+format.format(salarySummary.max)+'. '+tr('Listed amounts only; pay periods may differ. Not a market salary estimate.','តួលេខដែលបានរាយប៉ុណ្ណោះ។ រយៈពេលបើកប្រាក់អាចខុសគ្នា។ មិនមែនជាការប៉ាន់ស្មានប្រាក់ខែទីផ្សារទេ។','仅为已列出的金额，计薪周期可能不同，不代表市场薪资估计。');
+     out.append(info);
+   }else{
+     const info=document.createElement('p');info.textContent=tr('No complete USD salary ranges in these recommendations.','ការណែនាំទាំងនេះមិនមានចន្លោះប្រាក់ខែ USD ពេញលេញទេ។','这些推荐职位未披露完整美元薪资范围。');out.append(info);
+   }
    for(const {job,coverage} of ranked.items){
      const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
      button.textContent=job.title+' — '+job.company+' · '+coverage.matched.length+'/'+coverage.total+' ('+coverage.percent+'%)';
