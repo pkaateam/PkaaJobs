@@ -1125,6 +1125,14 @@ footer>.container{position:relative;z-index:1}
 }
 @media(max-width:360px){#adminControlCenter>nav{grid-template-columns:minmax(0,1fr)}}
 </style>
+<style id="pkaajobs-smart-interface">
+/* UI-08: explain text matches without implying verified competence or hiring odds. */
+#smartRecommendResults{display:grid;gap:10px;margin-block:12px}
+#smartRecommendResults .smart-recommendation-card{border:1px solid var(--line);background:#f7f6fc;padding:12px;border-radius:12px;min-width:0;overflow-wrap:anywhere}
+.smart-recommendation-card button{width:100%;min-height:44px;white-space:normal;text-align:left;justify-content:flex-start}
+.smart-recommendation-card p{margin:8px 0;font-size:14px}
+.smart-recommendation-card small{color:var(--muted)}
+</style>
 </head>
 <body>
 
@@ -7241,7 +7249,7 @@ commit;
    const preferred=unique.filter(j=>(!preferences.location||normalize(j.location).includes(preferences.location))&&(!preferences.type||normalize(j.employment_type)===normalize(preferences.type))&&(!preferences.mode||normalize(j.work_mode)===normalize(preferences.mode)));
    const bounded=preferred.slice(0,1000),items=[];
    for(const job of bounded){const coverage=explicitSkillCoverage(cv,job.skills);if(coverage?.matched.length)items.push({job,coverage});}
-   items.sort((a,b)=>b.coverage.percent-a.coverage.percent||b.coverage.matched.length-a.coverage.matched.length||a.job.cloudId.localeCompare(b.job.cloudId));
+   items.sort((a,b)=>b.coverage.matched.length*a.coverage.total-a.coverage.matched.length*b.coverage.total||b.coverage.matched.length-a.coverage.matched.length||a.job.cloudId.localeCompare(b.job.cloudId));
    return {items:items.slice(0,10),scanned:bounded.length,truncated:preferred.length>bounded.length,invalid:false};
  }
  // Summarize only explicit closed USD ranges among the displayed recommendations.
@@ -7472,7 +7480,15 @@ commit;
        if(matches.length!==1){out.replaceChildren();status.textContent=tr('Vacancy changed. Refresh and search again.','ការងារបានផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព ហើយស្វែងរកម្ដងទៀត។','职位已变更，请刷新后重新搜索。');return;}
        el('smartJob').value=String(matches[0]);clearDraft();el('smartCompare').focus();
      };
-     out.append(button);
+     const card=document.createElement('article');card.className='smart-recommendation-card';
+     const evidence=careerReviewSteps(coverage);
+     const found=document.createElement('p');
+     found.textContent=tr('Skill mentions found','ជំនាញដែលរកឃើញក្នុងអត្ថបទ','找到的技能提及')+': '+(evidence?.evidence.join(', ')||'—');
+     const missing=document.createElement('p');
+     missing.textContent=tr('Skills to review (not found in your text)','ជំនាញត្រូវពិនិត្យ (មិនឃើញក្នុងអត្ថបទ)','待核查技能（文本中未找到）')+': '+(evidence?.review.join(', ')||'—')+(evidence?.remaining?' +'+evidence.remaining:'');
+     const caution=document.createElement('small');
+     caution.textContent=tr('Text evidence only. Review the full vacancy requirements.','ភស្តុតាងតាមអត្ថបទប៉ុណ្ណោះ។ សូមពិនិត្យលក្ខខណ្ឌការងារទាំងមូល។','仅为文本证据，请查看完整职位要求。');
+     card.append(button,found,missing,caution);out.append(card);
    }
  };
  el('smartDownload').onclick=()=>{
