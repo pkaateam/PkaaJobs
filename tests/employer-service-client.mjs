@@ -24,3 +24,33 @@ mode='priceMismatch';await assert.rejects(()=>client.submit(paid));assert.equal(
 for(const failure of ['network','unsafe']){session={...initial,generation:session.generation+1};mode=failure;await assert.rejects(()=>client.submit(free));assert.equal(client.status(company,free.planId).state,'unconfirmed');}
 session={...initial,generation:session.generation+1};mode='pending';const task=client.submit(free);await new Promise(r=>setImmediate(r));await assert.rejects(()=>client.submit(paid));session={...initial,generation:session.generation+1};client.sync();pending();await assert.rejects(()=>task);assert.equal(client.status(company,free.planId),null);assert.equal(calls.at(-1).options.signal.aborted,true);
 console.log('PASS employer quotation client ownership, duplicate and uncertain writes, exact quote response and session isolation');
+
+
+// Reconcile a positively matched original request; absence never proves failure.
+let historyMode='missing',historyCalls=[],originalId;
+session=initial;
+const reconciler=createEmployerServiceClient({...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);historyCalls.push({url,body});
+ if(url.endsWith('/service-requests')){originalId=body.requestId;throw Error('Unconfirmed write');}
+ const row={requestId:originalId,companyId:company,planId:'featured-weekly',priceRevision:'v1',status:'quote_review',createdAt:'2026-12-03T11:00:00.000001Z',amount:'12.50',currency:'USD',privateNote:'not projected'};
+ if(historyMode==='mismatch')row.amount='13.50';
+ if(historyMode==='foreign')row.companyId=id(9);
+ if(historyMode==='cancelled')row.status='cancelled';
+ if(historyMode==='wrongId')row.requestId=id(9);
+ return new Response(JSON.stringify({status:'ok',records:historyMode==='missing'?[]:[row],nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+}});
+mode='normal';
+await assert.rejects(()=>reconciler.submit(paid));
+assert.equal(reconciler.status(company,paid.planId).state,'unconfirmed');
+const lookup={companyId:company,requestId:originalId,limit:1};
+assert.deepEqual((await reconciler.history(lookup)).records,[]);
+assert.equal(reconciler.status(company,paid.planId).state,'unconfirmed');
+historyMode='mismatch';await reconciler.history(lookup);assert.equal(reconciler.status(company,paid.planId).state,'unconfirmed');
+for(const failure of ['foreign','wrongId']){historyMode=failure;await assert.rejects(()=>reconciler.history(lookup));assert.equal(reconciler.status(company,paid.planId).state,'unconfirmed');}
+historyMode='normal';const recovered=await reconciler.history(lookup);
+assert.equal(recovered.records[0].requestId,originalId);assert.ok(!Object.hasOwn(recovered.records[0],'privateNote'));
+assert.equal(reconciler.status(company,paid.planId).state,'recorded');
+historyMode='cancelled';await reconciler.history(lookup);assert.equal(reconciler.status(company,paid.planId).state,'cancelled');
+await assert.rejects(()=>reconciler.submit(paid));assert.equal(historyCalls.filter(c=>c.url.endsWith('/service-requests')).length,1);
+session={...initial,generation:2};reconciler.sync();assert.equal(reconciler.status(company,paid.planId),null);
+console.log('PASS exact quotation reconciliation, missing and mismatched results remain uncertain, cancelled status and privacy projection');
