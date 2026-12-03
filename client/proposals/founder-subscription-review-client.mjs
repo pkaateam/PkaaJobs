@@ -5,7 +5,7 @@ const rev=v=>typeof v==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(v);
 const amount=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v)&&/[1-9]/.test(v);
 const reason=v=>typeof v==='string'&&v.trim().length>=10&&v.trim().length<=500&&!/[\x00-\x1f\x7f]/.test(v);
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
-const cursorValid=v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&id(v.event_id)&&stamp(v.created_at);
+const cursorValid=v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'event_id')&&Object.hasOwn(v,'created_at')&&id(v.event_id)&&stamp(v.created_at);
 const flags=Object.freeze({subscriptionCreated:false,paymentCollected:false,entitlementGranted:false,autoRenewalEnabled:false,activationEnabled:false});
 const inactive=v=>v&&Object.keys(flags).every(k=>v[k]===false);
 const key=(companyId,requestId)=>companyId+':'+requestId;
@@ -37,6 +37,8 @@ export function createFounderSubscriptionReviewClient({enabled=false,origin,foun
  async function history({companyId,requestId,eventId=null,cursor=null,limit=25}={}){
   if(!id(companyId)||!id(requestId)||eventId!==null&&!id(eventId)||cursor!==null&&!cursorValid(cursor)||eventId!==null&&cursor!==null||!Number.isInteger(limit)||limit<1||limit>50)throw Error('Invalid review filter');
   const scope=key(companyId,requestId);
+  if(!sync()||operation)throw Error('Subscription review unavailable');
+  snapshots.delete(scope); // invalidate even if session refresh fails before transport
   return perform('/business-admin/subscription-review-history',{companyId,requestId,eventId,cursor,limit},200,data=>{
    const page=data?.page,q=page?.quote;
    if(data?.status!=='ok'||!inactive(page)||q?.companyId!==companyId||q.requestId!==requestId||!plans.has(q.planId)||!rev(q.priceRevision)||!amount(q.amount)||!['USD','KHR'].includes(q.currency)||!['quote_review','cancelled'].includes(q.status)||!Array.isArray(page.records)||page.records.length>limit||eventId!==null&&(page.records.length>1||page.nextCursor!==null))throw Error('Invalid review page');
