@@ -202,6 +202,9 @@ jobs:
       - name: User privacy center interface checks
         if: ${{ !cancelled() }}
         run: node tests/user-privacy-view.mjs
+      - name: Founder publication client checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-client.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
