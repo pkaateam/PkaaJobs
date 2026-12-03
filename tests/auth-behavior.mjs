@@ -763,6 +763,17 @@ const liveExpiryStart=source.indexOf(' function vacancyPublicationKey('),liveExp
 assert.ok(liveExpiryStart>=0&&liveExpiryEnd>liveExpiryStart);
 runInNewContext(source.slice(liveExpiryStart,liveExpiryEnd)+'\n'+source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),cloudCvContext);
 cloudCvConsent=false;await cloudCvHandler();assert.equal(cloudCvCalls.length,0);assert.equal(cloudCvReadCount,0);
+
+for(const unfinished of ['[Add truthful, relevant experience and skills]','[Your name]','[សូមបន្ថែមបទពិសោធន៍ និងជំនាញពិតដែលពាក់ព័ន្ធ]','[ឈ្មោះរបស់អ្នក]','[请填写真实且相关的工作经历和技能]','[您的姓名]','［YOUR  NAME］']){
+ let consentCalls=0;
+ cloudCvContext.el=()=>({value:'My application '+unfinished});
+ cloudCvContext.confirm=()=>{consentCalls++;return true;};
+ await assert.rejects(cloudCvHandler(),/Replace the application message placeholders/);
+ assert.equal(consentCalls,0);assert.equal(cloudCvCalls.length,0);assert.equal(cloudCvReadCount,0);
+}
+cloudCvContext.el=()=>({value:'Test cover letter'});cloudCvContext.confirm=()=>cloudCvConsent;
+console.log('PASS unfinished multilingual application templates blocked before confirmation and CV sharing');
+
 cloudCvConsent=true;cloudCvDuplicate=true;await assert.rejects(cloudCvHandler(),/already exists/);assert.equal(cloudCvReadCount,0);
 cloudCvDuplicate=false;
 const approvedVacancy=liveVacancy;
