@@ -162,3 +162,17 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.equal(scopes.get('/manifest.webmanifest').get('content-type'),'application/manifest+json');
  console.log('PASS static deployment header contract and pre-release indexing barrier; hosted verification required');
 }
+
+
+// Keep development privacy disclosures aligned with the hybrid data architecture.
+{
+ const start=source.indexOf('<section aria-labelledby="supportDataTitle">'),end=source.indexOf('</section>',start);
+ assert.ok(start>=0&&end>start);
+ const notice=source.slice(start,end);
+ for(const line of ['Cloud accounts use Supabase','Submitting a cloud application with a CV','does not erase cloud records','Official privacy terms, retention periods and the verified privacy contact are not yet published.'])assert.ok(notice.includes(line));
+ assert.ok(!source.includes('Your data stays in this browser.'));
+ const elements=[...notice.matchAll(/<(?:h3|p)\b[^>]*data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(elements.length,4);
+ for(const [,en,km,zh] of elements){assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));}
+ console.log('PASS multilingual hybrid-data development notice and cloud deletion disclosure');
+}
