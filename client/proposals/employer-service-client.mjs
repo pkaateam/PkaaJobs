@@ -6,12 +6,13 @@ const plans=new Set(['free-employer','featured-single','featured-weekly','sponso
 const revision=v=>typeof v==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(v);
 const price=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v);
 const active=s=>uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedEmployer===true;
-async function readJson(response,guard){
+const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
+async function readJson(response,guard,maximum=8192){
  if(!response.body||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw Error('Quote response unavailable');
  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
  let size=0,text='';
  try{
-  while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>8192)throw Error('Quote response too large');text+=decoder.decode(value,{stream:true});}
+  while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>maximum)throw Error('Quote response too large');text+=decoder.decode(value,{stream:true});}
   return JSON.parse(text+decoder.decode());
  }catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
 }
@@ -40,12 +41,12 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
    await ensureSession();const s=guard(),token=s.accessToken;
    if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Employer credential unavailable');
    if(attempts.size>=100)throw Error('Review existing requests before continuing');
-   attempts.set(key,{requestId,state:'unconfirmed'});sent=true;
+   attempts.set(key,{requestId,state:'unconfirmed',expectedRevision,expectedAmount,expectedCurrency});sent=true;
    const response=await fetchImpl(origin+'/business/employer/service-requests',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({companyId,requestId,planId,expectedRevision}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
    guard();if(response.status!==201)throw Error('Quote not confirmed');
    const data=await readJson(response,guard);guard();
    if(data?.status!=='recorded'||data.requestId!==requestId||data.companyId!==companyId||data.planId!==planId||data.reviewStatus!=='quote_review'||data.paymentCollected!==false||data.entitlementGranted!==false||data.price?.revision!==expectedRevision||data.price?.amount!==expectedAmount||data.price?.currency!==expectedCurrency)throw Error('Quote not confirmed');
-   attempts.set(key,{requestId,state:'recorded'});
+   attempts.set(key,{requestId,state:'recorded',expectedRevision,expectedAmount,expectedCurrency});
    return Object.freeze({requestId,companyId,planId,price:Object.freeze({amount:expectedAmount,currency:expectedCurrency,revision:expectedRevision}),reviewStatus:'quote_review',paymentCollected:false,entitlementGranted:false});
   }catch{
    // Unknown server outcome: no automatic retries. Never reveal raw errors.
@@ -53,6 +54,36 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
    throw Error('Quote unavailable');
   }finally{if(operation===controller)operation=null;}
  }
- function status(companyId,planId){if(!sync())return null;const value=attempts.get(companyId+':'+planId);return value?{...value}:null;}
- return Object.freeze({submit,status,sync});
+ async function history({companyId,requestId=null,status=null,cursor=null,limit=25}={}){
+  if(!sync()||!uuid(companyId)||requestId!==null&&!uuid(requestId)||status!==null&&!['quote_review','cancelled'].includes(status)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!uuid(cursor?.id)||!stamp(cursor?.created_at))||requestId!==null&&cursor!==null)throw Error('Invalid history request');
+  if(operation)throw Error('Employer request already in progress');
+  const original=identity,controller=new AbortController();operation=controller;
+  const guard=()=>{const s=getSession();if(!sync()||identity!==original||operation!==controller||controller.signal.aborted||!Array.isArray(s.companies)||!s.companies.some(c=>c?.id===companyId&&c.owner_id===s.owner&&c.verification_status==='verified'))throw Error('Employer session changed');return s;};
+  try{
+   guard();await ensureSession();const s=guard(),token=s.accessToken;
+   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Employer credential unavailable');
+   const response=await fetchImpl(origin+'/business/employer/service-history',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({companyId,requestId,status,cursor,limit}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+   guard();if(response.status!==200)throw Error('History unavailable');
+   const data=await readJson(response,guard,65536);guard();
+   if(data?.status!=='ok'||data.paymentActionsEnabled!==false||!Array.isArray(data.records)||data.records.length>limit||requestId!==null&&(data.records.length>1||data.nextCursor!==null))throw Error('Invalid history page');
+   const seen=new Set();let previous=cursor;
+   const records=data.records.map(r=>{
+    if(!uuid(r?.requestId)||seen.has(r.requestId)||r.companyId!==companyId||!plans.has(r.planId)||!['quote_review','cancelled'].includes(r.status)||!stamp(r.createdAt)||status!==null&&r.status!==status||requestId!==null&&r.requestId!==requestId||previous&&(r.createdAt>previous.created_at||r.createdAt===previous.created_at&&r.requestId>=previous.id))throw Error('Invalid history row');
+    if(r.planId==='free-employer'?r.priceRevision!==null||r.amount!==null||r.currency!==null:!revision(r.priceRevision)||!price(r.amount)||!/[1-9]/.test(r.amount)||!['USD','KHR'].includes(r.currency))throw Error('Invalid historical price');
+    seen.add(r.requestId);previous={id:r.requestId,created_at:r.createdAt};
+    return Object.freeze({requestId:r.requestId,companyId:r.companyId,planId:r.planId,priceRevision:r.priceRevision,status:r.status,createdAt:r.createdAt,amount:r.amount,currency:r.currency});
+   });
+   if(data.nextCursor!==null&&(records.length!==limit||data.nextCursor?.id!==previous?.id||data.nextCursor?.created_at!==previous?.created_at))throw Error('Invalid history cursor');
+   // Only a positively matched exact ID and original price resolves uncertainty.
+   if(requestId!==null&&records.length===1){
+    const row=records[0],key=companyId+':'+row.planId,attempt=attempts.get(key);
+    if(attempt?.requestId===row.requestId&&attempt.expectedRevision===row.priceRevision&&attempt.expectedAmount===(row.planId==='free-employer'?'0.00':row.amount)&&attempt.expectedCurrency===(row.planId==='free-employer'?'USD':row.currency)){
+     attempts.set(key,{...attempt,state:row.status==='cancelled'?'cancelled':'recorded'});
+    }
+   }
+   return Object.freeze({records:Object.freeze(records),nextCursor:data.nextCursor===null?null:Object.freeze({...previous}),paymentActionsEnabled:false});
+  }catch{throw Error('Quotation history unavailable');}finally{if(operation===controller)operation=null;}
+ }
+ function status(companyId,planId){if(!sync())return null;const value=attempts.get(companyId+':'+planId);return value?{requestId:value.requestId,state:value.state}:null;}
+ return Object.freeze({submit,history,status,sync});
 }
