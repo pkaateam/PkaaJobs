@@ -47,3 +47,49 @@ after update of status on public.applications
 for each row execute function private.notify_candidate_recruitment_status();
 -- Rollback after review (if needed): drop trigger applications_candidate_status_notification on public.applications;
 -- drop function private.notify_candidate_recruitment_status();
+
+-- Submission notices are emitted only after the validated CV association is inserted.
+-- The containing transaction rolls both notices back if application submission fails.
+-- No CV contents, cover letter, applicant name or contact information are included.
+create function private.notify_application_submission()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+ actor uuid := auth.uid();
+ recipient uuid;
+ vacancy_title text;
+begin
+ if tg_op <> 'INSERT' or tg_table_schema <> 'public' or tg_table_name <> 'application_documents' then
+   raise exception 'Unexpected application submission notification context';
+ end if;
+ if actor is null or new.owner_id is distinct from actor then return new; end if;
+ select c.owner_id,j.title into recipient,vacancy_title
+ from public.applications a
+ join public.jobs j on j.id=a.job_id and j.company_id=a.company_id
+ join public.companies c on c.id=j.company_id and c.owner_id=j.created_by
+ where a.id=new.application_id and a.applicant_id=actor and a.status='submitted'
+ and new.storage_path=actor::text||'/'||a.id::text||'/cv.pdf'
+ and new.content_type='application/pdf'
+ and j.status='approved' and (j.expires_at is null or j.expires_at>now())
+ and c.verification_status='verified' and c.owner_id<>actor
+ and exists(select 1 from public.user_roles r where r.user_id=actor and r.role='candidate')
+ and exists(select 1 from public.user_roles r where r.user_id=c.owner_id and r.role='employer');
+ if not found then return new; end if;
+ insert into public.notifications(user_id,title,message,type)
+ select actor,'Application submitted',pg_catalog.left(vacancy_title,180)||': your application was submitted.','recruitment_submission'
+ where exists(select 1 from public.notification_preferences p where p.user_id=actor and p.in_app_enabled);
+ insert into public.notifications(user_id,title,message,type)
+ select recipient,'New application received',pg_catalog.left(vacancy_title,180)||': review the application in your employer dashboard.','recruitment_submission'
+ where exists(select 1 from public.notification_preferences p where p.user_id=recipient and p.in_app_enabled);
+ return new;
+end;
+$function$;
+revoke all on function private.notify_application_submission() from public, anon, authenticated, service_role;
+create trigger application_documents_submission_notification
+after insert on public.application_documents
+for each row execute function private.notify_application_submission();
+-- Rollback: drop trigger application_documents_submission_notification on public.application_documents;
+-- drop function private.notify_application_submission();
