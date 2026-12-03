@@ -124,3 +124,18 @@ Founder directs development toward the single official PkaaJobs V1.0 release wit
 - FRA-03: [layout run 47088447084](https://github.com/pkaateam/PkaaJobs/actions/runs/47088447084) reached focus assertions at all three widths after vacancy header reflow correction. All three failed focus-indicator assertions; do not claim layout acceptance. Focus fixture diagnostics were improved in 5a672904ea8b3722fb87fad28f21f8129cc017ba; retest required.
 - FRA-04: master requirements mapped; formal MDM compliance, incomplete features, and release scope verification remain open.
 - FRA-05: isolated runtime now runs on every development-branch push (da072d990252733f6293ad226fcdfbb14ab589a9), alongside authentication and exact-layout workflows. All three must pass for the same final source revision; hosted acceptance and deployment/rollback evidence are additionally required. No production change or merge has occurred.
+
+
+## Business administration and exact-CI checkpoint — 3 December 2026
+
+Exact development revision [95a7347](https://github.com/pkaateam/PkaaJobs/commit/95a73478ffdcd5ac4d6bdc2c6fd2794eeceb7c8d) passed [authentication/security regression 47113086033](https://github.com/pkaateam/PkaaJobs/actions/runs/47113086033), [isolated runtime 47113085958](https://github.com/pkaateam/PkaaJobs/actions/runs/47113085958) and [exact layout acceptance 47113085903](https://github.com/pkaateam/PkaaJobs/actions/runs/47113085903). All three refer to the same source revision. Authentication job evidence includes successful business admin client/controller/view, client-router integration, financial review/persistence, service directory and audit checks; the private business administration proposal check also passed in disposable PostgreSQL. The composed dashboard test drives bootstrap, DOM fixture, real client and router with simulated database query responses. This is not a live financial dashboard or bank reconciliation acceptance.
+
+| Remaining release dependency | Disposition |
+| --- | --- |
+| FRA-01 Business and revenue | Verify trusted hosted route configuration, complete authorized financial evidence source, approved pricing, real admin directory/overview/CSV and denial cases, and browser lifecycle. Production checkout, settlement and activation remain unapproved. |
+| FRA-02 Security/privacy | Verify hosted controls, MFA, CAPTCHA, recovery, retention, privacy/terms and request procedures. Do not interpret isolated Auth/Storage success as hosted certification. |
+| FRA-03 UI and accessibility | Prior layout failure is superseded for this exact revision; real local role/viewport smoke passed. Independent translation, keyboard/assistive technology, device and representative performance review remain open. |
+| FRA-04 Master governance | Formal approved MDM baseline and milestone completion/exception decisions remain open. |
+| FRA-05 Release candidate | All three CI workflows passed for the evidence SHA; final candidate not frozen. Recheck exact final SHA, deployment configuration, backup/rollback and approval before promotion. |
+
+The existing index.html business bootstrap is wired to account/locale lifecycle but `businessAdministrationReleased=false` is intentional. Do not enable until hosted server credentials, least-privilege database connectivity, verified evidence and authenticated browser acceptance are established. No hosted migrations or production activation performed. No additional infrastructure spend approved. No public beta required; single official V1.0 remains conditional on release gates.
