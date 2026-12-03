@@ -6989,6 +6989,10 @@ commit;
    if(!ranges.length)return {count:0,total:items.length,min:null,max:null};
    return {count:ranges.length,total:items.length,min:Math.min(...ranges.map(r=>r.lo)),max:Math.max(...ranges.map(r=>r.hi))};
  }
+ function careerReviewSteps(coverage){
+   if(!coverage||!Array.isArray(coverage.matched)||!Array.isArray(coverage.missing)||!Number.isSafeInteger(coverage.total)||coverage.total<1||coverage.matched.length+coverage.missing.length!==coverage.total)return null;
+   return {evidence:coverage.matched.slice(0,5),review:coverage.missing.slice(0,5),remaining:Math.max(0,coverage.missing.length-5)};
+ }
  function clearDraft(){el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';}
  el('smartResume').oninput=()=>{clearDraft();el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';};el('smartJob').onchange=clearDraft;
  function savedRecommendationSkills(user,owner,allowed){
@@ -7012,6 +7016,14 @@ commit;
      const skills=new Set(terms(cv)),target=terms([j.title,j.requirements,j.skills,j.description].filter(Boolean).join(' '));
      const matched=target.filter(w=>skills.has(w)),missing=target.filter(w=>!skills.has(w));
      el('smartMatch').textContent=tr('No usable recorded skill list; no percentage calculated. Shared terms','មិនមានបញ្ជីជំនាញដែលអាចប្រើបាន។ មិនគណនាភាគរយទេ។ ពាក្យរួម','无可用技能列表，不计算百分比。共同词语')+': '+(matched.slice(0,12).join(', ')||'—')+'. '+tr('Vacancy terms to review','ពាក្យការងារដែលត្រូវពិនិត្យ','待核对职位词语')+': '+(missing.slice(0,10).join(', ')||'—')+'.';
+   }
+   const steps=careerReviewSteps(coverage);
+   if(steps){
+     const advice=[];
+     if(steps.evidence.length)advice.push(tr('Prepare truthful work examples for','ត្រៀមឧទាហរណ៍ការងារពិតសម្រាប់','为以下技能准备真实工作实例')+': '+steps.evidence.join(', ')+'.');
+     if(steps.review.length)advice.push(tr('Review whether you have these skills; add evidence only if accurate, or plan learning','ពិនិត្យថាតើអ្នកមានជំនាញទាំងនេះឬទេ បន្ថែមភស្តុតាងត្រឹមត្រូវ ឬរៀបចំផែនការសិក្សា','核对是否具备以下技能；仅在属实时补充证据，或制定学习计划')+': '+steps.review.join(', ')+(steps.remaining?' (+'+steps.remaining+')':'')+'.');
+     advice.push(tr('Check the complete job requirements before applying.','ពិនិត្យលក្ខខណ្ឌការងារទាំងអស់មុនដាក់ពាក្យ។','申请前核对完整职位要求。'));
+     el('smartMatch').textContent+=' '+tr('Career preparation','ការត្រៀមអាជីព','职业准备')+': '+advice.join(' ');
    }
    el('smartDraft').value='Dear '+j.company+' hiring team,\n\nI am applying for the '+j.title+' position in '+j.location+'.\n\n'+cv+'\n\nI would welcome the opportunity to discuss my application.\n\nKind regards,\n[Your name]';
    el('smartDraftBox').hidden=false;
