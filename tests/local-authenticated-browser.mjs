@@ -34,6 +34,19 @@ export function fixtureHtml(html,{key,identity,report}){
  async function notify(stage){await fetch(report,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage}),signal:AbortSignal.timeout(5000)});}
  async function finish(ok,stage){await fetch(report,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ok,stage}),signal:AbortSignal.timeout(5000)});}
  function verify(){check(currentUser?.id===fixture.id,"identity");check(currentUser?.rolesVerified===true&&currentUser.verifiedRoles.length===1&&hasVerifiedRole(fixture.role),"role");check(canApplyAsCandidate()===(fixture.role==="candidate"),"candidate capability");check(canPostAsEmployer()===(fixture.role==="employer"),"employer capability");check(el("adminMenuEntry").hidden===(fixture.role!=="admin"),"admin visibility");check(el("employerDashboard").hidden===(fixture.role!=="employer"),"employer visibility");check(el("adminAccountSuspend").matches(":disabled")&&el("adminAccountRestore").matches(":disabled"),"protected operations disabled");}
+ function verifyLocaleAndAccessibility(){
+ for(const [lang,key] of [["km","profileKm"],["zh-Hans","profileZh"],["en","profileEn"]]){
+  setLocale(lang);check(document.documentElement.lang===lang,"document language");
+  const entry=el("adminMenuEntry");check(entry.dataset[key]&&entry.textContent===entry.dataset[key],"localized admin entry");
+  check(currentUser?.rolesVerified===true&&hasVerifiedRole(fixture.role),"role survives locale");
+ }
+ for(const id of ["heroSearchKeyword","heroSearchLocation"]){
+  const node=el(id);check(node.getBoundingClientRect().height>=44,"touch target");
+ }
+ check(el("jobList").getAttribute("aria-live")==="polite","result announcement");
+ const nav=performance.getEntriesByType("navigation")[0];
+ check(nav&&Number.isFinite(nav.domContentLoadedEventEnd)&&nav.domContentLoadedEventEnd>=0,"navigation timing available");
+ }
  let stage="initial";
  try{
  await notify("loaded");setLocale("en");
@@ -44,7 +57,7 @@ export function fixtureHtml(html,{key,identity,report}){
  sessionStorage.removeItem("pkaaBrowserStage");await finish(true,"complete");return;
  }
  check(!currentUser,"guest initial");stage="login";await notify(stage);el("cloudEmail").value=fixture.email;el("cloudPassword").value=fixture.password;el("cloudLogin").click();
- await until(()=>!el("cloudLogin").disabled&&currentUser?.rolesVerified===true,"login completion");verify();
+ await until(()=>!el("cloudLogin").disabled&&currentUser?.rolesVerified===true,"login completion");verify();verifyLocaleAndAccessibility();
  check(el("cloudPassword").value===""&&sessionStorage.getItem("pkaaAuthSession"),"password clearing and session persistence");
  sessionStorage.setItem("pkaaBrowserStage","restore");location.reload();
  }catch{await finish(false,stage);}
