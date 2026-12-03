@@ -555,6 +555,63 @@ begin
  if exists(select 1 from public.admin_audit_evidence_page(p_source=>'company_review',p_event=>request,p_state=>'missing')) then raise exception 'Company review evidence missing';end if;
 end $moderation_lifecycle$;
 reset role;
+-- The public feed must hide expired, rejected, closed and pending vacancies,
+-- including approved vacancies belonging to an unverified company.
+set local role anon;
+do $public_feed$
+begin
+ perform set_config('fixture.actor','',true);
+ if not exists(select 1 from public.jobs where id='81000000-0000-4000-8000-000000000001') then raise exception 'Approved current vacancy hidden';end if;
+ if exists(select 1 from public.jobs where id in ('81000000-0000-4000-8000-000000000003','85000000-0000-4000-8000-000000000001','85000000-0000-4000-8000-000000000002','50000000-0000-4000-8000-000000000002')) then raise exception 'Nonpublic vacancy disclosed';end if;
+end $public_feed$;
+reset role;
+select set_config('fixture.actor','',true);
+do $expiration_worker$
+declare n integer;
+begin
+ n:=private.expire_due_vacancies();
+ if n<>1 then raise exception 'Unexpected expiration count: %',n;end if;
+ if private.expire_due_vacancies()<>0 then raise exception 'Expiration worker not idempotent';end if;
+ if not exists(select 1 from public.jobs where id='81000000-0000-4000-8000-000000000003' and status='expired') then raise exception 'Expired state missing';end if;
+ if (select count(*) from public.job_review_events where job_id='81000000-0000-4000-8000-000000000003' and action='expired' and reviewer_id is null)<>1 then raise exception 'Expiration audit missing or duplicated';end if;
+end $expiration_worker$;
+set local role authenticated;
+do $renewal$
+declare j constant uuid:='81000000-0000-4000-8000-000000000003'; revision timestamptz;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000003',true);
+ select updated_at into revision from public.jobs where id=j;
+ if revision is null then raise exception 'Owner cannot see expired vacancy';end if;
+ begin perform public.renew_expired_vacancy(j,revision,now()-interval '1 day');raise exception 'Past renewal date accepted';exception when raise_exception then if sqlerrm<>'New closing date must be within the next 366 days' then raise;end if;end;
+ begin perform public.renew_expired_vacancy(j,revision-interval '1 day',now()+interval '7 days');raise exception 'Stale renewal accepted';exception when raise_exception then if sqlerrm<>'Expired vacancy changed or unavailable' then raise;end if;end;
+ if public.renew_expired_vacancy(j,revision,now()+interval '7 days') is distinct from j then raise exception 'Renewal ID mismatch';end if;
+ if not exists(select 1 from public.jobs where id=j and status='pending' and expires_at>now()) then raise exception 'Renewal did not return vacancy to pending';end if;
+end $renewal$;
+reset role;
+set local role anon;
+do $pending_visibility$
+begin
+ perform set_config('fixture.actor','',true);
+ if exists(select 1 from public.jobs where id='81000000-0000-4000-8000-000000000003') then raise exception 'Renewed vacancy published before review';end if;
+end $pending_visibility$;
+reset role;
+set local role authenticated;
+do $renewed_review$
+declare j constant uuid:='81000000-0000-4000-8000-000000000003'; revision timestamptz;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ select updated_at into revision from public.jobs where id=j;
+ if public.review_pending_vacancy(j,revision,'approved','Synthetic renewed review') is distinct from j then raise exception 'Renewed approval failed';end if;
+ if (select count(*) from public.job_review_events where job_id=j and action in ('expired','reopened','approved'))<>3 then raise exception 'Renewal lifecycle audit mismatch';end if;
+end $renewed_review$;
+reset role;
+set local role anon;
+do $republished_visibility$
+begin
+ perform set_config('fixture.actor','',true);
+ if not exists(select 1 from public.jobs where id='81000000-0000-4000-8000-000000000003' and status='approved') then raise exception 'Renewed approved vacancy hidden';end if;
+end $republished_visibility$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts and moderation lifecycle checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility and expiration/renewal checks' as result;
 `);
