@@ -85,10 +85,13 @@ export function fixtureHtml(html,{key,identity,report}){
  check(nav&&Number.isFinite(nav.domContentLoadedEventEnd)&&nav.domContentLoadedEventEnd>=0,"navigation timing available");
  }
 
- async function verifyWorkspaceNavigation(){
+ function verifyWorkspaceVisibility(activeRole){
   for(const [id,role] of [["candidateDashboard","candidate"],["employerDashboard","employer"],["companyWorkspace","employer"],["employerVacancies","employer"],["adminControlCenter","admin"],["adminVerificationWorkspace","admin"],["adminVacancyWorkspace","admin"]]){
-   check(el(id).hidden===(fixture.role!==role),"workspace role visibility");
+   check(el(id).hidden===(activeRole!==role),"workspace role visibility");
   }
+ }
+ async function verifyWorkspaceNavigation(){
+  verifyWorkspaceVisibility(fixture.role);
   if(fixture.role==="admin"){
    check(openAdministratorCenter()===true&&el("pkaiTools").open,"administrator entry opens");
    check(document.activeElement===el("adminCenterHeading"),"administrator heading focus");
@@ -109,7 +112,7 @@ export function fixtureHtml(html,{key,identity,report}){
  try{
  await notify("loaded");setLocale("en");
  if(sessionStorage.getItem("pkaaBrowserStage")==="restore"){
- stage="restore";await notify(stage);await until(()=>currentUser?.rolesVerified===true,"restored role");verify();
+ stage="restore";await notify(stage);await until(()=>currentUser?.rolesVerified===true,"restored role");verify();verifyWorkspaceVisibility(fixture.role);
  stage="logout";await notify(stage);
  // Plant disposable DOM markers to exercise account cleanup independently of fixture row counts.
  const privateRecords=["applicationsList",fixture.role==="admin"?"adminAuditRecords":fixture.role==="candidate"?"candidateDashboardMetrics":"employerVacanciesRecords"];
@@ -123,7 +126,7 @@ export function fixtureHtml(html,{key,identity,report}){
  check(!el("profileModal").classList.contains("open")&&!el("applicationsModal").classList.contains("open")&&openAdministratorCenter()===false,"logout guest access denied");
  sessionStorage.removeItem("pkaaBrowserStage");await finish(true,"complete");return;
  }
- check(!currentUser,"guest initial");stage="login";await notify(stage);el("cloudEmail").value=fixture.email;el("cloudPassword").value=fixture.password;el("cloudLogin").click();
+ check(!currentUser,"guest initial");verifyWorkspaceVisibility(null);check(openAdministratorCenter()===false,"administrator access denial");stage="login";await notify(stage);el("cloudEmail").value=fixture.email;el("cloudPassword").value=fixture.password;el("cloudLogin").click();
  await until(()=>!el("cloudLogin").disabled&&currentUser?.rolesVerified===true,"login completion");verify();verifyLocaleAndAccessibility();await verifyWorkspaceNavigation();
  check(el("cloudPassword").value===""&&sessionStorage.getItem("pkaaAuthSession"),"password clearing and session persistence");
  sessionStorage.setItem("pkaaBrowserStage","restore");location.reload();
