@@ -79,15 +79,16 @@ console.log('PASS cancellation interface explicit confirmation, exact history re
 for(const suffix of ['Controls','Request','Reason','Confirm','Submit','Status'])nodes.set('employerCancellation'+suffix,new Element());
 const c=suffix=>nodes.get('employerCancellation'+suffix);
 const requestId=id(20),eventId=id(21),createdAt='2026-12-03T11:00:00.000001Z';
-let cancelCalls=[],serverCancelled=false,cancelMode='lost';
+let cancelCalls=[],serverCancelled=false,cancelMode='lost',readFails=false;
 const cancellationConfig={...config,enabled:true,newId:()=>eventId,fetchImpl:async(url,options)=>{
  const body=JSON.parse(options.body);cancelCalls.push({url,body});
  if(url.endsWith('/service-cancellations')){
-  if(cancelMode!=='not-recorded')serverCancelled=true;
-  if(cancelMode==='lost'||cancelMode==='not-recorded')throw Error('Response lost');
+  if(cancelMode!=='not-recorded'&&cancelMode!=='delayed')serverCancelled=true;
+  if(cancelMode==='lost'||cancelMode==='not-recorded'||cancelMode==='delayed')throw Error('Response lost');
   return new Response(JSON.stringify({status:'cancelled',companyId:company,requestId,eventId,createdAt,paymentChanged:false,entitlementGranted:false}),{status:200,headers:{'content-type':'application/json'}});
  }
  assert.ok(url.endsWith('/service-history'));
+ if(readFails)throw Error('History temporarily unavailable');
  const row={requestId,companyId:company,planId:'free-employer',priceRevision:null,amount:null,currency:null,status:serverCancelled?'cancelled':'quote_review',createdAt};
  return new Response(JSON.stringify({status:'ok',records:[row],nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
 }};
@@ -112,3 +113,24 @@ for(const outcome of ['lost','not-recorded','success']){
  view.destroy();assert.equal(c('Submit').events.size,0);
 }
 console.log('PASS employer cancellation confirmation, exact read-only recovery and duplicate-write prevention');
+
+
+// A later positive read can reconcile a delayed cancellation without retrying its write.
+session={...initial,generation:session.generation+1};locale='en';cancelCalls=[];serverCancelled=false;cancelMode='delayed';readFails=false;
+view=mountEmployerServiceView(cancellationConfig);
+el('Company').value=company;el('Company').fire('change');await h('Load').fire('click');
+c('Request').value=requestId;c('Request').fire('change');
+c('Reason').value='Changed recruitment requirements';c('Reason').fire('input');
+c('Confirm').checked=true;c('Confirm').fire('change');
+await c('Submit').fire('click');
+assert.equal(h('Recover').disabled,false);assert.match(c('Status').children[0].textContent,/Cancellation unconfirmed/);
+readFails=true;await h('Recover').fire('click');assert.equal(h('Recover').disabled,false);
+assert.equal(c('Request').value,requestId);assert.equal(c('Submit').disabled,true);
+assert.match(c('Status').children[0].textContent,/Cancellation unconfirmed/);
+readFails=false;serverCancelled=true;await h('Recover').fire('click');
+assert.deepEqual(cancelCalls.at(-1).body,{companyId:company,requestId,status:null,cursor:null,limit:1});
+assert.equal(h('Recover').disabled,true);assert.equal(c('Submit').disabled,true);
+assert.match(c('Status').children[0].textContent,/Request cancelled/);
+assert.equal(cancelCalls.filter(x=>x.url.endsWith('/service-cancellations')).length,1);
+view.destroy();
+console.log('PASS delayed cancellation reconciliation after read failure without repeating write');
