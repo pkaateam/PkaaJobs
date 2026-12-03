@@ -346,3 +346,17 @@ console.log('PASS structured metadata takes precedence over legacy description')
  }
  console.log('PASS administrator audit DOM contract');
 }
+
+
+// Account workspace direct DOM references must resolve before runtime acceptance.
+// Restrict to literal, unguarded el(...) property accesses in these account namespaces;
+// dynamically generated IDs and optional lookups are outside this static contract.
+{
+ const markup=source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'');
+ const counts=new Map();
+ for(const match of markup.matchAll(/\bid\s*=\s*["']([A-Za-z][\w:-]*)["']/g))counts.set(match[1],(counts.get(match[1])||0)+1);
+ const refs=new Set([...source.matchAll(/\bel\(['"]((?:admin|candidate|company|employer|recruitment)[A-Za-z0-9]+)['"]\)(?:\.|\[)/g)].map(match=>match[1]));
+ assert.ok(refs.size>=50,'Account workspace direct DOM reference inventory unexpectedly small');
+ for(const id of refs)assert.equal(counts.get(id),1,'Missing or duplicate account workspace control: '+id);
+ console.log('PASS Account workspace direct DOM references: '+refs.size);
+}
