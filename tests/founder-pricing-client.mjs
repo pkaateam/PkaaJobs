@@ -27,3 +27,32 @@ for(const failure of ['network','unsafe']){
 }
 session={...initial,generation:10};mode='pending';const task=client.record({...price,confirmed:true});await new Promise(r=>setImmediate(r));session={...initial,generation:11};client.sync();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).signal.aborted,true);assert.equal(client.status(price.planId,price.revision),null);
 console.log('PASS founder pricing client explicit confirmation, exact revision recovery, private projection and session isolation');
+
+
+// Publication decisions require a current verified head and explicit consent.
+session={...initial,generation:20};let pubMode='normal',pubCalls=[],pubHead=null,pubEvent=null;
+const pubId=id(70);
+const publisher=createFounderPricingClient({...config,enabled:true,newId:()=>pubId,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);pubCalls.push({url,body,signal:options.signal});
+ if(url.endsWith('/price-publication-decision')){
+  pubEvent={planId:body.planId,revision:body.revision,amount:body.expectedAmount,currency:body.expectedCurrency,eventId:body.eventId,previousEventId:body.expectedPreviousEventId,decision:body.decision,createdAt:ts};
+  pubHead={...pubEvent,selectedForQuotation:true};
+  throw Error('Response lost');
+ }
+ if(pubMode==='pending')await new Promise(resolve=>pending=resolve);
+ const records=pubEvent&&pubMode!=='missing'?[{...pubEvent,amount:pubMode==='mismatch'?'13.50':pubEvent.amount}]:[];
+ const current=pubMode==='mismatch'?{...pubHead,amount:'13.50'}:pubHead;
+ return new Response(JSON.stringify({status:'ok',page:{current,records,nextCursor:null,paymentActionsEnabled:false,publicLaunchEnabled:false}}),{status:200,headers:{'content-type':'application/json'}});
+}});
+const decision={planId:price.planId,revision:price.revision,expectedAmount:price.amount,expectedCurrency:price.currency,expectedPreviousEventId:null,decision:'publish',confirmed:true};
+await assert.rejects(()=>publisher.publicationDecision(decision));assert.equal(pubCalls.length,0);
+await publisher.publicationHistory({planId:price.planId});
+await assert.rejects(()=>publisher.publicationDecision({...decision,confirmed:false}));assert.equal(pubCalls.length,1);
+await assert.rejects(()=>publisher.publicationDecision(decision));assert.equal(publisher.publicationStatus(price.planId).state,'unconfirmed');
+await assert.rejects(()=>publisher.publicationDecision(decision));assert.equal(pubCalls.length,2);
+pubMode='mismatch';await publisher.publicationHistory({planId:price.planId,eventId:pubId,limit:1});assert.equal(publisher.publicationStatus(price.planId).state,'unconfirmed');
+pubMode='normal';const publication=await publisher.publicationHistory({planId:price.planId,eventId:pubId,limit:1});assert.equal(publication.current.eventId,pubId);assert.equal(publisher.publicationStatus(price.planId).state,'recorded');assert.equal(publication.publicLaunchEnabled,false);
+assert.equal(pubCalls.filter(c=>c.url.endsWith('/price-publication-decision')).length,1);
+pubMode='pending';const publicationTask=publisher.publicationHistory({planId:price.planId});await new Promise(r=>setImmediate(r));session={...initial,generation:21};publisher.sync();pending();await assert.rejects(()=>publicationTask);
+assert.equal(pubCalls.at(-1).signal.aborted,true);assert.equal(publisher.publicationStatus(price.planId),null);
+console.log('PASS founder publication client consent, exact event recovery and account isolation');
