@@ -910,6 +910,46 @@ footer>.container{position:relative;z-index:1}
   html{scroll-behavior:auto!important}
   .workspace-tools *, .navlinks *, .hero-searchbox *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* UI-01 shared component tokens: keep existing brand and layout behavior. */
+:root{
+  --pkaa-ui-surface:#fff;
+  --pkaa-ui-border:var(--line);
+  --pkaa-ui-radius-control:7px;
+  --pkaa-ui-radius-panel:15px;
+  --pkaa-ui-focus-width:3px;
+  --pkaa-ui-focus-offset:2px;
+  --pkaa-ui-muted:var(--muted);
+}
+.workspace-action,.candidate-shortcuts a,.nav-language-control{
+  border-radius:var(--pkaa-ui-radius-control);
+}
+.nav-language-control{
+  background:var(--pkaa-ui-surface);
+  border-color:var(--pkaa-ui-border);
+}
+.modalbox{border-radius:var(--pkaa-ui-radius-panel)}
+/* Explicit keyboard focus on shared field controls, without changing validation. */
+.field :is(input:not([type=hidden]),select,textarea):focus-visible,
+.nav-language-control:focus-within{
+  outline:var(--pkaa-ui-focus-width) solid var(--pkaa-ui-focus);
+  outline-offset:var(--pkaa-ui-focus-offset);
+}
+@media (prefers-reduced-motion:reduce){
+  .modalbox,.modalbox :is(button,input,select,textarea,a){
+    animation-duration:.01ms!important;
+    transition-duration:.01ms!important;
+    scroll-behavior:auto!important;
+  }
+}
+@media (forced-colors:active){
+  .field :is(input:not([type=hidden]),select,textarea):focus-visible,
+  .nav-language-control:focus-within,
+  .workspace-tools :is(button,a):focus-visible{
+    outline:3px solid Highlight;
+    outline-offset:2px;
+  }
+}
 </style>
 <style id="pkaajobs-public-interface">
 /* UI-02: public surface refinement, no changes to authorization or data flows. */
