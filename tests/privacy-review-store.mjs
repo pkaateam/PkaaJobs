@@ -9,6 +9,8 @@ const config={enabled:true,now:()=>clock,verifyCredential:async t=>{assert.equal
  if(sql==='commit')return {command:'COMMIT'};
  if(sql==='rollback'){state=snapshot.state;events=snapshot.events;return {command:'ROLLBACK'};}
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users')){assert.deepEqual(p,[actor]);return {rows:[{id:actor}]};}
+ if(sql.startsWith('select id from auth.sessions')){assert.deepEqual(p,[id(9),actor]);return {rows:mode==='revoked'?[]:[{id:id(9)}]};}
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='late-denial'&&++checks>=3)}]};
  if(sql.startsWith('select owner_id'))return {rows:mode==='missing'?[]:[{owner_id:p[0],request_id:p[1],state}]};
  if(sql.startsWith('select event_id'))return {rows:events.filter(e=>e.event_id===p[0])};
@@ -19,7 +21,7 @@ const config={enabled:true,now:()=>clock,verifyCredential:async t=>{assert.equal
 const run=createPrivacyReviewStore(config);
 await assert.rejects(()=>createPrivacyReviewStore({...config,enabled:false})(token,actor,input));assert.equal(connections,0);
 await assert.rejects(()=>run(token,actor,{...input,ownerId:actor}));await assert.rejects(()=>run(token,actor,{...input,nextState:'deleted'}));assert.equal(connections,0);
-for(const failure of ['denied','missing','audit-failure','late-denial']){
+for(const failure of ['denied','revoked','missing','audit-failure','late-denial']){
  mode=failure;await assert.rejects(()=>run(token,actor,input));assert.equal(state,'pending_review');assert.equal(events.length,0);assert.equal(releases.at(-1),true);
 }
 mode='normal';const result=await run(token,actor,input);assert.deepEqual(result,{eventId,requestId,reviewState:'under_review',accountDeleted:false,outcome:'created'});assert.equal(events.length,1);assert.equal(state,'under_review');assert.equal(releases.at(-1),false);
