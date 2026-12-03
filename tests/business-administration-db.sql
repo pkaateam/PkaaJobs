@@ -73,4 +73,57 @@ begin
  raise notice 'PASS populated synthetic business review constraints, price revisions, no activation, duplicate acknowledgement rejection and unchanged payment status';
 end $populated_business$;
 
+-- Exact keyset ordering and price joins on the actual PostgreSQL fixture.
+do $directory_pages$
+declare
+ actor uuid := '92000000-0000-4000-8000-000000000001';
+ employer uuid := '92000000-0000-4000-8000-000000000002';
+ company uuid := '92000000-0000-4000-8000-000000000003';
+ payment uuid := '92000000-0000-4000-8000-000000000004';
+ a uuid := '92000000-0000-4000-8000-000000000005';
+ b uuid := '92000000-0000-4000-8000-000000000006';
+ c uuid := '92000000-0000-4000-8000-000000000007';
+ ts timestamptz := '2026-12-03 12:00:00.000001+00';
+ result_ids uuid[];
+ first_amount text;
+begin
+ insert into auth.users(id,raw_user_meta_data) values(actor,'{}'),(employer,'{}');
+ insert into public.companies(id,owner_id,name) values(company,employer,'Synthetic directory fixture');
+ insert into public.sponsor_payments(id,company_id,payer_id,amount,currency,status) values(payment,company,employer,12.50,'USD','pending');
+ insert into private.business_service_prices(plan_id,revision,currency,amount,approved_by) values('featured-weekly','paging-v1','USD',12.50,actor);
+ insert into private.business_service_requests(id,company_id,requested_by,plan_id,price_revision,created_at)
+ values(a,company,employer,'free-employer',null,ts),(b,company,employer,'featured-weekly','paging-v1',ts),(c,company,employer,'featured-weekly','paging-v1',ts+interval '1 microsecond');
+ select array_agg(q.id order by q.created_at desc,q.id desc) into result_ids from (
+  select r.id,r.created_at from private.business_service_requests r
+  where r.company_id=company and r.status='quote_review' order by r.created_at desc,r.id desc limit 2
+ ) q;
+ if result_ids is distinct from array[c,b] then raise exception 'Service directory first page mismatch'; end if;
+ select array_agg(q.id order by q.created_at desc,q.id desc) into result_ids from (
+  select r.id,r.created_at from private.business_service_requests r
+  where r.company_id=company and r.status='quote_review' and (r.created_at,r.id)<(ts,b)
+  order by r.created_at desc,r.id desc limit 2
+ ) q;
+ if result_ids is distinct from array[a] then raise exception 'Service directory tied cursor mismatch'; end if;
+ select p.amount::text into first_amount from private.business_service_requests r
+ left join private.business_service_prices p on p.plan_id=r.plan_id and p.revision=r.price_revision where r.id=b;
+ if first_amount is distinct from '12.50' then raise exception 'Exact recorded price not retained'; end if;
+ if exists(select 1 from private.business_service_requests r left join private.business_service_prices p on p.plan_id=r.plan_id and p.revision=r.price_revision where r.id=a and (p.amount is not null or p.currency is not null)) then raise exception 'Free request has a price'; end if;
+ insert into private.business_financial_review_events(request_id,payment_id,actor_id,decision,reason,disposition,snapshot_fingerprint,evidence_digest,created_at)
+ select v.id,payment,actor,'investigate','Synthetic paging review','missing_statement',repeat('c',64),repeat('d',64),v.created_at
+ from (values(a,ts),(b,ts),(c,ts+interval '1 microsecond')) v(id,created_at);
+ select array_agg(q.request_id order by q.created_at desc,q.request_id desc) into result_ids from (
+  select e.request_id,e.created_at from private.business_financial_review_events e where e.payment_id=payment and e.decision='investigate'
+  order by e.created_at desc,e.request_id desc limit 2
+ ) q;
+ if result_ids is distinct from array[c,b] then raise exception 'Financial history first page mismatch'; end if;
+ select array_agg(q.request_id order by q.created_at desc,q.request_id desc) into result_ids from (
+  select e.request_id,e.created_at from private.business_financial_review_events e
+  where e.payment_id=payment and e.decision='investigate' and (e.created_at,e.request_id)<(ts,b)
+  order by e.created_at desc,e.request_id desc limit 2
+ ) q;
+ if result_ids is distinct from array[a] then raise exception 'Financial history tied cursor mismatch'; end if;
+ if (select status from public.sponsor_payments where id=payment) is distinct from 'pending' then raise exception 'Review changed payment status'; end if;
+ raise notice 'PASS real PostgreSQL service and audit cursor ordering, microsecond precision, exact quote join and unchanged payment';
+end $directory_pages$;
+
 rollback;
