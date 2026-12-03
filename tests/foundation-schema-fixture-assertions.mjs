@@ -558,6 +558,7 @@ declare
  revision timestamptz; affected bigint;
 begin
  perform set_config('fixture.actor',employer::text,true);
+ update public.notification_preferences set in_app_enabled=true where user_id=employer;
  begin perform public.review_employer_verification(request,'approved',null);raise exception 'Employer self-review accepted';exception when insufficient_privilege then null;end;
  select updated_at into revision from public.jobs where id=approve_job;
  if revision is null then raise exception 'Employer cannot see own pending vacancy';end if;
@@ -578,6 +579,26 @@ begin
  if (select count(*) from public.admin_integrated_audit(p_source=>'company_review',p_subject=>company))<>1 or (select count(*) from public.admin_integrated_audit(p_source=>'company_revocation',p_subject=>company))<>1 then raise exception 'Company moderation audit missing';end if;
  if exists(select 1 from public.admin_audit_evidence_page(p_source=>'company_review',p_event=>request,p_state=>'missing')) then raise exception 'Company review evidence missing';end if;
 end $moderation_lifecycle$;
+reset role;
+-- Review-only vacancy notifications must be driven by the successful audit decisions.
+do $vacancy_notice_privileges$
+begin
+ if has_function_privilege('authenticated','private.notify_vacancy_review_event()','EXECUTE') or has_function_privilege('anon','private.notify_vacancy_review_event()','EXECUTE') or has_function_privilege('service_role','private.notify_vacancy_review_event()','EXECUTE') then raise exception 'Vacancy notification trigger callable by API role';end if;
+end $vacancy_notice_privileges$;
+set local role authenticated;
+do $vacancy_notice_decisions$
+declare employer constant uuid:='10000000-0000-4000-8000-000000000003';
+begin
+ perform set_config('fixture.actor',employer::text,true);
+ if (select count(*) from public.notifications where type='vacancy_review')<>2 then raise exception 'Expected exactly two successful vacancy decision notices';end if;
+ if (select count(*) from public.notifications where type='vacancy_review' and title='Vacancy approved' and user_id=employer and read_at is null)<>1
+ or (select count(*) from public.notifications where type='vacancy_review' and title='Vacancy rejected' and user_id=employer and read_at is null)<>1 then raise exception 'Vacancy decision notice mismatch';end if;
+ if exists(select 1 from public.notifications where type='vacancy_review' and (message like '%Synthetic rejection%' or message like '%Synthetic approval%')) then raise exception 'Private moderation notes exposed in notification';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ if exists(select 1 from public.notifications where type='vacancy_review') then raise exception 'Vacancy notice exposed to candidate';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ update public.notification_preferences set in_app_enabled=false where user_id=employer;
+end $vacancy_notice_decisions$;
 reset role;
 -- The public feed must hide expired, rejected, closed and pending vacancies,
 -- including approved vacancies belonging to an unverified company.
@@ -628,6 +649,15 @@ begin
  if public.review_pending_vacancy(j,revision,'approved','Synthetic renewed review') is distinct from j then raise exception 'Renewed approval failed';end if;
  if (select count(*) from public.job_review_events where job_id=j and action in ('expired','reopened','approved'))<>3 then raise exception 'Renewal lifecycle audit mismatch';end if;
 end $renewed_review$;
+reset role;
+set local role authenticated;
+do $vacancy_notice_optout$
+declare employer constant uuid:='10000000-0000-4000-8000-000000000003';
+begin
+ perform set_config('fixture.actor',employer::text,true);
+ if (select count(*) from public.notifications where type='vacancy_review')<>2 then raise exception 'Opted-out employer received a renewal or approval notice';end if;
+ update public.notification_preferences set in_app_enabled=true where user_id=employer;
+end $vacancy_notice_optout$;
 reset role;
 set local role anon;
 do $republished_visibility$
