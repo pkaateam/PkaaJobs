@@ -2222,6 +2222,7 @@ function initStorage() {
 
 // Update UI According to Auth State
 function updateAuthUI() {
+  window.dispatchEvent(new Event('pkaa-business-auth-change'));
   if($('employerDashboard')){$('employerDashboard').hidden=!canPostAsEmployer();if($('employerDashboard').hidden){$('recruitmentWorkspaceStatus')?.replaceChildren();$('employerDashboardMetrics')?.replaceChildren();$('recruitmentActivityMetrics')?.replaceChildren();$('recruitmentConversionMetrics')?.replaceChildren();}}
   if($('candidateDashboard')){const visible=canApplyAsCandidate();$('candidateDashboard').hidden=!visible;if(!visible){$('candidateDashboardMetrics')?.replaceChildren();$('candidateNotificationRecords')?.replaceChildren();$('candidateNotificationStatus')?.replaceChildren();if($('candidateNotificationPreferences'))$('candidateNotificationPreferences').disabled=true;for(const id of ['candidateNotifyEmail','candidateNotifyPush','candidateNotifyInApp'])if($(id))$(id).checked=false;$('candidateNotificationPreferenceStatus')?.replaceChildren();}}
   if($('companyWorkspace'))$('companyWorkspace').hidden=!canPostAsEmployer();
@@ -2703,7 +2704,7 @@ function leaveAccount() {
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>(Number.isSafeInteger(id)&&id>0)||(typeof id==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
 let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null,getPublishedQuickOptions=null,openPublishedQuickApply=null;
-function clearAccountApplications(){applyFormRevision++;$('adminMessageReportRecords')?.replaceChildren();$('adminMessageReportStatus')?.replaceChildren();if($('adminMessageModeration'))$('adminMessageModeration').open=false;if($('adminMessageReportFilter'))$('adminMessageReportFilter').value='pending';
+function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-business-reset'));applyFormRevision++;$('adminMessageReportRecords')?.replaceChildren();$('adminMessageReportStatus')?.replaceChildren();if($('adminMessageModeration'))$('adminMessageModeration').open=false;if($('adminMessageReportFilter'))$('adminMessageReportFilter').value='pending';
   for(const id of ['adminAccountAccessTarget','adminAccountAccessReason','adminReconciliationRequest'])if($(id))$(id).value='';$('adminReconciliationRecords')?.replaceChildren();
   if($('adminMenuEntry'))$('adminMenuEntry').hidden=true;
   for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode','pkaiQuickName','pkaiQuickContact','pkaiQuickIntro'])if($(id))$(id).value='';
@@ -4470,6 +4471,19 @@ commit;
  let catalog=[];
  let account=null, project='', clientKey='', sharedJobs=[],serverSearchRows=[];
  let refreshPending=null, sessionGeneration=0;
+ // Hosted business endpoints remain unreleased pending database and browser acceptance.
+ const businessAdministrationReleased=false;
+ let businessAdminView=null;
+ function businessAdminSession(){const owner=account?.user?.id;return {owner,generation:sessionGeneration,verifiedAdmin:Boolean(owner&&currentUser?.id===owner&&hasVerifiedRole('admin')),accessToken:account?.access_token};}
+ if(businessAdministrationReleased===true){
+   void import('./client/proposals/business-admin-bootstrap.mjs').then(({startBusinessAdmin})=>{
+     businessAdminView=startBusinessAdmin({enabled:businessAdministrationReleased,origin:window.location.origin,document,getSession:businessAdminSession,ensureSession,getLocale:()=>locale,saveFile:(name,content)=>downloadFile(new Blob([content],{type:'text/csv;charset=utf-8'}),name)});
+     businessAdminView.sync();
+   }).catch(()=>{businessAdminView?.destroy();businessAdminView=null;});
+   window.addEventListener('pkaa-business-auth-change',()=>businessAdminView?.sync());
+   window.addEventListener('pkaa-auth-locale',()=>businessAdminView?.sync());
+   window.addEventListener('pkaa-business-reset',()=>businessAdminView?.reset());
+ }
  const sessionKey='pkaaAuthSession';
  function persistSession(){try{if(account)sessionStorage.setItem(sessionKey,JSON.stringify({refresh_token:account.refresh_token}));else sessionStorage.removeItem(sessionKey);}catch{}}
  let roleSyncRevision=0;
