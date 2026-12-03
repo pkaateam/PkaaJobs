@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {createBusinessDirectoryHandler} from '../server/proposals/business-directory-http.mjs';
+const origin='https://fixture.example.invalid',token='synthetic.fixture.token';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const actor=id(1),company=id(2),payment=id(3);
+const service='/business-admin/service-requests',audit='/business-admin/financial-audit';
+const page={records:[],nextCursor:null,paymentActionsEnabled:false};
+let calls=[],admission={actorId:actor,allowed:true},failAuth=false,failList=false,result=page;
+const config={origin,authorizeRequest:async t=>{assert.equal(t,token);calls.push('authorize');if(failAuth)throw Error('private');return admission;},listServiceRequests:async(t,a,f)=>{assert.equal(t,token);assert.equal(a,actor);calls.push(['service',f]);if(failList)throw Error('private');return result;},listFinancialAudit:async(t,a,f)=>{assert.equal(t,token);assert.equal(a,actor);calls.push(['audit',f]);if(failList)throw Error('private');return result;}};
+const req=(path=service,body,method='POST',headers={})=>new Request(origin+path,{method,headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},body:body===undefined?undefined:typeof body==='string'?body:JSON.stringify(body)});
+const disabled=createBusinessDirectoryHandler(config);assert.equal((await disabled(req())).status,503);
+const handler=createBusinessDirectoryHandler({...config,enabled:true});
+for(const [r,status] of [[req(service,undefined,'GET'),405],[req(service,undefined,'POST',{origin:'https://foreign.invalid'}),403],[req(service,undefined,'POST',{authorization:'Bearer invalid'}),401],[req(service+'?actor=forged'),400],[req('/unknown'),404]])assert.equal((await handler(r)).status,status);
+assert.deepEqual(calls,[]);
+for(const bad of [{actorId:actor},{companyId:'invalid'},{status:'approved'},{limit:51},{cursor:{id:id(8),created_at:'bad'}},[],null,'{broken',JSON.stringify({limit:1,pad:'a'.repeat(4096)})]){calls=[];assert.equal((await handler(req(service,bad))).status,400);assert.deepEqual(calls,['authorize']);}
+assert.equal((await handler(req(service,{},'POST',{'content-type':'text/plain'}))).status,400);
+calls=[];const cursor={id:id(8),created_at:'2026-12-03T11:00:00.000001Z'};
+const filter={companyId:company,status:'quote_review',limit:10,cursor};
+let response=await handler(req(service,filter));assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual(await response.json(),{status:'ok',page});assert.deepEqual(calls,['authorize',['service',filter]]);
+calls=[];const af={paymentId:payment,decision:'investigate',limit:5,cursor:{request_id:id(9),created_at:cursor.created_at}};
+response=await handler(req(audit,af));assert.equal(response.status,200);assert.deepEqual(calls,['authorize',['audit',af]]);
+assert.equal((await handler(req(audit,{cursor}))).status,400);
+calls=[];admission={actorId:actor,allowed:false};assert.equal((await handler(req())).status,429);assert.deepEqual(calls,['authorize']);
+admission={actorId:actor,allowed:true};failAuth=true;assert.equal((await handler(req())).status,403);failAuth=false;failList=true;response=await handler(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});failList=false;
+result={...page,paymentActionsEnabled:true};assert.equal((await handler(req())).status,503);
+result={...page,records:[{},{}]};assert.equal((await handler(req(service,{limit:1}))).status,503);
+console.log('PASS business directory HTTP release gate, exact origin, bounded filter body, authorization, rate limiting and route isolation');
