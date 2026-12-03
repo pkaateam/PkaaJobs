@@ -6,6 +6,7 @@ const amount=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/
 const validPrice=v=>plans.has(v?.planId)&&revision(v.revision)&&amount(v.amount)&&['USD','KHR'].includes(v.currency);
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
 const validCursor=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'revision')&&Object.hasOwn(v,'approved_at')&&revision(v.revision)&&stamp(v.approved_at);
+const validPublicationCursor=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'event_id')&&Object.hasOwn(v,'created_at')&&uuid(v.event_id)&&stamp(v.created_at);
 const samePrice=(a,b)=>['planId','revision','amount','currency'].every(k=>a[k]===b[k]);
 const priceKey=v=>v.planId+':'+v.revision;
 async function read(response,guard){
@@ -67,7 +68,7 @@ export function createFounderPricingClient({enabled=false,origin,founderId,getSe
 
  // Read a verified current decision and immutable event history.
  async function publicationHistory({planId,eventId=null,cursor=null,limit=25}={}){
-  if(!plans.has(planId)||eventId!==null&&!uuid(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!uuid(cursor?.event_id)||!stamp(cursor?.created_at))||eventId!==null&&cursor!==null)throw Error('Invalid publication filter');
+  if(!plans.has(planId)||eventId!==null&&!uuid(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&!validPublicationCursor(cursor)||eventId!==null&&cursor!==null)throw Error('Invalid publication filter');
   return perform('/business-admin/price-publication-history',{planId,eventId,cursor,limit},200,data=>{
    const page=data?.page;
    if(data?.status!=='ok'||page?.paymentActionsEnabled!==false||page.publicLaunchEnabled!==false||!Array.isArray(page.records)||page.records.length>limit||eventId!==null&&(page.records.length>1||page.nextCursor!==null))throw Error('Invalid publication page');
@@ -83,7 +84,7 @@ export function createFounderPricingClient({enabled=false,origin,founderId,getSe
     if(seen.has(r.eventId)||eventId!==null&&r.eventId!==eventId||previous&&(r.createdAt>previous.created_at||r.createdAt===previous.created_at&&r.eventId>=previous.event_id))throw Error('Invalid publication history');
     seen.add(r.eventId);previous={event_id:r.eventId,created_at:r.createdAt};return r;
    });
-   if(page.nextCursor!==null&&(records.length!==limit||page.nextCursor?.event_id!==previous?.event_id||page.nextCursor?.created_at!==previous?.created_at))throw Error('Invalid publication cursor');
+   if(page.nextCursor!==null&&(!validPublicationCursor(page.nextCursor)||records.length!==limit||page.nextCursor.event_id!==previous?.event_id||page.nextCursor.created_at!==previous?.created_at))throw Error('Invalid publication cursor');
    if(current){
     const match=records.find(r=>r.eventId===current.eventId);
     if(match&&Object.keys(current).some(k=>current[k]!==match[k])||eventId===current.eventId&&!match||eventId===null&&cursor===null&&!records.length)throw Error('Inconsistent publication evidence');
@@ -95,7 +96,7 @@ export function createFounderPricingClient({enabled=false,origin,founderId,getSe
    }
    publicationHeads.set(planId,current);
    return Object.freeze({current:current?Object.freeze({...current,selectedForQuotation:current.decision==='publish'}):null,records:Object.freeze(records),nextCursor:page.nextCursor===null?null:Object.freeze({...previous}),paymentActionsEnabled:false,publicLaunchEnabled:false});
-  });
+  },()=>publicationHeads.delete(planId)); // invalidate old head before refresh transport
  }
  async function publicationDecision({planId,revision,expectedAmount,expectedCurrency,expectedPreviousEventId,decision,confirmed=false}={}){
   if(!sync()||confirmed!==true||!validPrice({planId,revision,amount:expectedAmount,currency:expectedCurrency})||!['publish','withdraw'].includes(decision)||!publicationHeads.has(planId)||publicationAttempts.get(planId)?.state==='unconfirmed')throw Error('Review current publication before confirming');
