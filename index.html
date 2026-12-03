@@ -1708,7 +1708,7 @@ footer>.container{position:relative;z-index:1}
 </div></div>
 <div class="modal" id="qualityInbox"><div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="inboxTitle">
   <div class="modalhead"><h2 id="inboxTitle">Notifications</h2><button class="close" aria-label="Close" onclick="closeModal('qualityInbox')">×</button></div>
-  <div id="inboxItems"></div>
+  <p data-profile-en="Notifications here are stored on this device for your account, not delivered by email or push. Anyone with browser storage access may inspect saved records." data-profile-km="ការជូនដំណឹងនៅទីនេះរក្សាទុកលើឧបករណ៍នេះសម្រាប់គណនីរបស់អ្នក មិនមែនតាមអ៊ីមែល ឬសារ push ទេ។ អ្នកដែលអាចចូលទៅទិន្នន័យកម្មវិធីរុករកអាចមើលកំណត់ត្រាបាន។" data-profile-zh="此处通知按账户保存在本设备上，不会通过邮件或推送发送。能够访问浏览器存储的人可能查看记录。">Notifications here are stored on this device for your account, not delivered by email or push. Anyone with browser storage access may inspect saved records.</p><div id="inboxItems"></div>
 </div></div>
 <div class="modal" id="supportModal"><div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="supportTitle">
   <div class="modalhead"><h2 id="supportTitle">PkaaJobs help</h2><button class="close" aria-label="Close" onclick="closeModal('supportModal')">×</button></div>
@@ -2734,7 +2734,7 @@ function leaveAccount() {
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>(Number.isSafeInteger(id)&&id>0)||(typeof id==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
 let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null,getPublishedQuickOptions=null,openPublishedQuickApply=null;
-function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-business-reset'));applyFormRevision++;$('adminMessageReportRecords')?.replaceChildren();$('adminMessageReportStatus')?.replaceChildren();if($('adminMessageModeration'))$('adminMessageModeration').open=false;if($('adminMessageReportFilter'))$('adminMessageReportFilter').value='pending';
+function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-business-reset'));applyFormRevision++;$('inboxItems')?.replaceChildren();closeModal('qualityInbox');if($('toast')){$('toast').textContent='';$('toast').classList.remove('show');}$('adminMessageReportRecords')?.replaceChildren();$('adminMessageReportStatus')?.replaceChildren();if($('adminMessageModeration'))$('adminMessageModeration').open=false;if($('adminMessageReportFilter'))$('adminMessageReportFilter').value='pending';
   for(const id of ['adminAccountAccessTarget','adminAccountAccessReason','adminReconciliationRequest'])if($(id))$(id).value='';$('adminReconciliationRecords')?.replaceChildren();
   if($('adminMenuEntry'))$('adminMenuEntry').hidden=true;
   for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode','pkaiQuickName','pkaiQuickContact','pkaiQuickIntro'])if($(id))$(id).value='';
@@ -3138,18 +3138,34 @@ function saveCatalog(next) {
   return true;
 }
 
-function notify(message) {
-  const items = readLocal('pkaajobs_inbox', []);
-  try { localStorage.setItem('pkaajobs_inbox', JSON.stringify([{message, date:new Date().toISOString()}, ...items].slice(0,100))); }
-  catch { /* The underlying operation has already been saved. */ }
-  toast(message);
+// Account-specific browser notices. Legacy unowned notices cannot be attributed safely.
+function localInboxKey(){
+ const owner=currentUser?.id;
+ return currentUser?.rolesVerified===true&&typeof owner==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(owner)?'pkaajobs_inbox:v1:'+owner:null;
 }
-
+function localInboxRows(key){
+ if(!key)return [];
+ const rows=readLocal(key,[]);
+ return Array.isArray(rows)?rows.filter(item=>item&&typeof item.message==='string'&&item.message.length<=500&&typeof item.date==='string'&&Number.isFinite(Date.parse(item.date))).slice(0,100):[];
+}
+function notify(message) {
+ const key=localInboxKey();
+ if(key&&typeof message==='string'&&message.length<=500){
+  try{localStorage.setItem(key,JSON.stringify([{message,date:new Date().toISOString()},...localInboxRows(key)].slice(0,100)));}catch{/* Underlying operation already saved. */}
+ }
+ toast(message);
+}
 function showInbox() {
-  const items = readLocal('pkaajobs_inbox', []);
-  $('inboxItems').innerHTML = items.map(item => '<p class="quality-row">' + esc(item.message) + '<br><small>' +
-    esc(new Date(item.date).toLocaleString()) + '</small></p>').join('') || '<p>No notifications yet.</p>';
-  openModal('qualityInbox');
+ const key=localInboxKey(),out=$('inboxItems');
+ out.replaceChildren();
+ if(!key){toast(tr('Sign in to view your device notifications.','សូមចូលគណនីដើម្បីមើលការជូនដំណឹងលើឧបករណ៍។','请登录后查看本设备通知。'));return;}
+ const items=localInboxRows(key);
+ for(const item of items){
+  const row=document.createElement('p'),date=document.createElement('small');row.className='quality-row';
+  row.textContent=item.message;date.textContent=new Date(item.date).toLocaleString();row.append(document.createElement('br'),date);out.append(row);
+ }
+ if(!items.length){const empty=document.createElement('p');empty.textContent=tr('No device notifications yet.','មិនទាន់មានការជូនដំណឹងលើឧបករណ៍ទេ។','暂无本设备通知。');out.append(empty);}
+ openModal('qualityInbox');
 }
 
 function documentStore(method, reference, files) {
