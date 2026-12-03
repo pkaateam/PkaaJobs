@@ -11,13 +11,14 @@ on:
       - 'tests/admin-http-acceptance.mjs'
       - 'tests/storage-http-acceptance.mjs'
       - 'tests/foundation-schema-reference.mjs'
+      - 'index.html'
 permissions:
   contents: read
 jobs:
   runtime:
     if: github.ref == 'refs/heads/develop/build-006-authentication'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -127,7 +128,9 @@ jobs:
           assert.ok(db.password,'Local database password missing');
           console.log('PASS local connection origins and credential role types (values withheld)');
           JS
-      - name: Run real synthetic account acceptance
+      - name: Run real synthetic account and browser acceptance
+        env:
+          PK_LOCAL_BROWSER_OPT_IN: real-disposable-browser-only
         shell: bash
         run: |
           set -euo pipefail
@@ -138,6 +141,9 @@ jobs:
           (cd "$RUNNER_TEMP/pkaa-runtime" && supabase status -o json) > "$status_file" 2>/dev/null
           node --check tests/local-native-auth.mjs
           node --check tests/local-native-runner.mjs
+          node --check tests/local-authenticated-browser.mjs
+          command -v google-chrome >/dev/null
+          node tests/local-fixture-provisioning.mjs --self-test
           node tests/local-native-runner.mjs --run-disposable-ci "$status_file"
       - name: Stop disposable stack
         if: always()
@@ -155,4 +161,4 @@ jobs:
       - name: Scope summary
         if: always()
         run: |
-          echo 'Disposable local runtime, schema and synthetic Auth/REST/Storage acceptance attempted; see individual step results. No hosted secrets or production connections. Browser acceptance is separate.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Disposable local runtime, schema and synthetic Auth/REST/Storage acceptance attempted; see individual step results. No hosted secrets or production connections. Six authenticated browser scenarios are included; inspect their acceptance step result.' >> "$GITHUB_STEP_SUMMARY"
