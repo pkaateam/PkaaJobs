@@ -54,14 +54,14 @@ async function selfTest(){
  const relations=[...gate.slice(0,gate.indexOf('-- Mandatory next steps')).matchAll(/'(public|storage)\.([a-z_]+)'/g)].map(m=>({name:m[1]+'.'+m[2],rls:true}));
  let fault='';
  const c={query:async q=>{
-  if(q.includes('pg_get_functiondef'))return {rows:fault==='fingerprint'?fingerprints.slice(1):fingerprints};
-  if(q.includes('pg_class'))return {rows:fault==='rls'?relations.slice(1):relations};
-  if(q.includes('storage.buckets'))return {rows:[{public:fault==='bucket'}]};
+  if(q.includes('pg_get_functiondef'))return {rows:fault==='fingerprint'?fingerprints.slice(1):fault==='changed-definition'?fingerprints.map((r,i)=>i===0?{...r,fingerprint:'00000000000000000000000000000000'}:r):fingerprints};
+  if(q.includes('pg_class'))return {rows:fault==='rls'?relations.slice(1):fault==='disabled-rls'?relations.map((r,i)=>i===0?{...r,rls:false}:r):relations};
+  if(q.includes('storage.buckets'))return {rows:fault==='missing-bucket'?[]:[{public:fault==='bucket'}]};
   if(q.includes('to_regclass'))return {rows:[{inactive:fault!=='proposal'}]};
   throw Error('Unexpected catalog query');
  }};
  assert.deepEqual(await verifyLocalSchema(c),{fingerprints:16,rlsRelations:26,privateCVBucket:true});
- for(const [f,pattern] of [['fingerprint',/fingerprint mismatch/],['rls',/RLS mismatch/],['bucket',/Private candidate/],['proposal',/Inactive account/]]){fault=f;await assert.rejects(verifyLocalSchema(c),pattern);}
+ for(const [f,pattern] of [['fingerprint',/fingerprint mismatch/],['changed-definition',/fingerprint mismatch/],['rls',/RLS mismatch/],['disabled-rls',/RLS mismatch/],['bucket',/Private candidate/],['missing-bucket',/Private candidate/],['proposal',/Inactive account/]]){fault=f;await assert.rejects(verifyLocalSchema(c),pattern);}
  console.log('PASS local schema preflight catalog checks and failure detection (mock only)');
 }
 if(process.argv.includes('--self-test'))await selfTest();
