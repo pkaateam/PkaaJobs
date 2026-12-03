@@ -100,6 +100,9 @@ jobs:
       - name: Business client and router integration checks
         if: ${{ !cancelled() }}
         run: node tests/business-client-router-integration.mjs
+      - name: Telegram Mini App offline preview checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-mini-app-preview.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
