@@ -88,6 +88,9 @@ jobs:
       - name: Business admin view checks
         if: ${{ !cancelled() }}
         run: node tests/business-admin-view.mjs
+      - name: Telegram bot proposal fixture checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-bot.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
