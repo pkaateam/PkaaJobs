@@ -142,6 +142,9 @@ jobs:
       - name: Hosted boundary monitoring self-test
         if: ${{ !cancelled() }}
         run: node scripts/check-host-boundaries.mjs --self-test
+      - name: Employer service cancellation checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-cancellation.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
