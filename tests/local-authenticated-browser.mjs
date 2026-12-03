@@ -300,12 +300,27 @@ export function fixtureHtml(html,{key,identity,report}){
  }
  stage="logout";await notify(stage);
  // Plant disposable DOM markers to exercise account cleanup independently of fixture row counts.
- const privateRecords=["applicationsList",fixture.role==="admin"?"adminAuditRecords":fixture.role==="candidate"?"candidateDashboardMetrics":"employerVacanciesRecords"];
+ const privateRecords=["applicationsList",...({
+  admin:["adminAuditRecords","adminVerificationRecords","adminVacancyRecords","adminOverviewMetrics","adminRoleRecords","adminIntegratedRecords","adminMessageReportRecords"],
+  candidate:["candidateDashboardMetrics","candidateNotificationRecords","candidateNotificationStatus","candidateNotificationPreferenceStatus"],
+  employer:["employerVacanciesRecords","employerDashboardMetrics","recruitmentActivityMetrics","recruitmentConversionMetrics","companyVerificationResults"]
+ })[fixture.role]];
+ if(fixture.role==="candidate"){
+  el("candidateNotificationPreferences").disabled=false;
+  for(const id of ["candidateNotifyEmail","candidateNotifyPush","candidateNotifyInApp"])el(id).checked=true;
+ }
+ if(fixture.role==="admin"){
+  for(const id of ["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"])el(id).value="synthetic logout marker";
+ }
+ if(fixture.role==="employer")el("companyName").value="synthetic logout marker";
  for(const id of privateRecords){const marker=document.createElement("span");marker.dataset.acceptancePrivate="true";el(id).append(marker);}
  el("cloudLogout").click();await until(()=>!currentUser&&!el("cloudLogout").disabled,"logout completion");
  check(!sessionStorage.getItem("pkaaAuthSession")&&el("cloudAccount").hidden&&el("adminMenuEntry").hidden&&!canApplyAsCandidate()&&!canPostAsEmployer(),"logout state");check(el("candidateCvPreviewPanel").hidden,"private CV hidden");
  check(["candidateDashboard","employerDashboard","companyWorkspace","employerVacancies","adminControlCenter","adminVerificationWorkspace","adminVacancyWorkspace"].every(id=>el(id).hidden),"logout private workspaces hidden");
  check(privateRecords.every(id=>!el(id).querySelector("[data-acceptance-private]")),"logout private records cleared");
+ if(fixture.role==="candidate")check(el("candidateNotificationPreferences").disabled&&["candidateNotifyEmail","candidateNotifyPush","candidateNotifyInApp"].every(id=>!el(id).checked),"logout private records cleared");
+ if(fixture.role==="admin")check(["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"].every(id=>el(id).value===""),"logout private records cleared");
+ if(fixture.role==="employer")check(el("companyName").value===""&&el("companySelect").value===""&&!el("companyLogoPreview").hasAttribute("src"),"logout private records cleared");
  check(["profileModal","applicationsModal","applyModal","postModal"].every(id=>!el(id).classList.contains("open")),"logout private dialogs closed");
  openProfileModal();openApplicationsModal();
  check(!el("profileModal").classList.contains("open")&&!el("applicationsModal").classList.contains("open")&&openAdministratorCenter()===false,"logout guest access denied");
