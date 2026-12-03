@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createIntegratedEmployerService,createIntegratedEmployerCatalog} from '../server/proposals/integrated-employer-service.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),company=id(3),requestId=id(4),token='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z');
-let mode='normal',connections=0,calls=[],releases=[],checks=0;
+let mode='normal',connections=0,calls=[],releases=[],checks=0,publication=null;
 const config={now:()=>clock,verifyCredential:async supplied=>{assert.equal(supplied,token);return {sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{connections++;return {query:async(sql,params)=>{
  calls.push({sql,params});
  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
@@ -13,6 +13,8 @@ const config={now:()=>clock,verifyCredential:async supplied=>{assert.equal(suppl
  if(sql.startsWith('select id from public.companies'))return {rows:mode==='foreign'?[]:[{id:company}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,employer:true,session:true,company:!(mode==='lateRevocation'&&checks===2)}]};}
  if(sql.startsWith('select c.id'))return {rows:[{id:company,owner_id:actor,verification_status:'verified'}]};
+ if(sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
+ if(sql.startsWith('select h.plan_id'))return {rows:publication&&params[0]==='featured-weekly'?[publication]:[]};
  if(sql.startsWith('select plan_id,revision'))return {rows:mode==='missingPrice'?[]:[{plan_id:params[0],revision:params[1],amount:'12.50',currency:'USD'}]};
  if(sql.startsWith('select amount::text'))return {rows:[{amount:mode==='changedPrice'?'13.50':'12.50',currency:'USD'}]};
  if(sql.startsWith('insert into private.business_service_requests')){if(mode==='duplicate')throw Error('duplicate');return {rows:[{id:params[0],company_id:params[1],requested_by:params[2],plan_id:params[3],price_revision:params[4],status:'quote_review'}]};}
@@ -67,3 +69,27 @@ for(const scenario of ['revoked','foreign','missingPrice','lateRevocation']){
 }
 mode='normal';
 console.log('PASS integrated read-only employer catalog, approved revision selection, no unpublished pricing, ownership and revocation checks');
+
+
+// Publication-backed catalogs and writes use the same current decision under
+// the same plan locks; withdrawn and unselected revisions are unavailable.
+const publicationOptions={...config,enabled:true,commercialEnabled:true,usePublicationDecisions:true};
+const publishedCatalog=createIntegratedEmployerCatalog(publicationOptions);
+const publishedStore=createIntegratedEmployerService(publicationOptions);
+assert.throws(()=>createIntegratedEmployerCatalog({...publicationOptions,approvedRevisions:[{planId:'featured-weekly',revision:'approved-v1'}]}));
+publication={plan_id:'featured-weekly',revision:'approved-v1',decision:'publish',amount:'12.50',currency:'USD'};
+reset();let page=await publishedCatalog(token,actor,company);
+assert.equal(page.plans[2].status,'quote_review');assert.equal(page.plans[2].price.revision,'approved-v1');
+assert.deepEqual(calls.filter(c=>c.sql.startsWith('select pg_advisory_xact_lock')).map(c=>c.params[0]),['pkaajobs:business-price:featured-single','pkaajobs:business-price:featured-weekly','pkaajobs:business-price:sponsorship-monthly']);
+reset();result=await publishedStore(token,actor,paid);assert.equal(result.price.revision,'approved-v1');assert.equal(result.paymentCollected,false);
+for(const decision of ['withdraw','invalid']){
+ publication={...publication,decision};reset();
+ if(decision==='withdraw'){page=await publishedCatalog(token,actor,company);assert.equal(page.plans[2].status,'unavailable');assert.equal(page.plans[2].price,null);}
+ else await assert.rejects(()=>publishedCatalog(token,actor,company));
+ reset();await assert.rejects(()=>publishedStore(token,actor,paid));assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
+}
+publication=null;reset();page=await publishedCatalog(token,actor,company);assert.equal(page.plans[2].price,null);
+publication={plan_id:'featured-weekly',revision:'approved-v2',decision:'publish',amount:'12.50',currency:'USD'};
+reset();await assert.rejects(()=>publishedStore(token,actor,paid));assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
+reset();page=await createIntegratedEmployerCatalog({...publicationOptions,commercialEnabled:false})(token,actor,company);assert.equal(page.plans[2].price,null);assert.ok(!calls.some(c=>c.sql.startsWith('select h.plan_id')));
+console.log('PASS publication-backed employer catalog and quotes, withdrawal, stale revision rejection and disabled commercial gate');
