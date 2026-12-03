@@ -56,7 +56,7 @@ function database(env){
    const messaging=readFileSync(new URL('../database/review/application-messaging.sql',import.meta.url),'utf8');
    assert.ok(messaging.includes('REVIEW ONLY')&&messaging.includes('alter table public.application_messages enable row level security'));
    const check="IF to_regclass('public.application_messages') IS NOT NULL OR to_regprocedure('private.notify_candidate_recruitment_status()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected existing recruitment notification function'; END IF;";
-   const post="IF has_function_privilege('authenticated','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('anon','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('service_role','private.notify_candidate_recruitment_status()','EXECUTE') THEN RAISE EXCEPTION 'Notification review callable by API role'; END IF;";
+   const post="IF has_function_privilege('authenticated','private.notify_application_submission()','EXECUTE') OR has_function_privilege('anon','private.notify_application_submission()','EXECUTE') OR has_function_privilege('service_role','private.notify_application_submission()','EXECUTE') THEN RAISE EXCEPTION 'Submission notification callable by API role'; END IF; IF has_function_privilege('authenticated','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('anon','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('service_role','private.notify_candidate_recruitment_status()','EXECUTE') THEN RAISE EXCEPTION 'Notification review callable by API role'; END IF;";
    try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+review+'\n'+messaging+'\nDO $fixture$ BEGIN '+post+' END $fixture$; NOTIFY pgrst, \'reload schema\'; COMMIT;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:15000});}
    catch{throw Error('Disposable recruitment notification review install failed');}
    console.log('PASS review-only recruitment notification trigger installed in marker-verified disposable stack with API execute denied');
@@ -259,6 +259,15 @@ async function verifyRecruitment(env,fixtures,db){
    assert.equal(prefs.in_app_enabled,enabled);
    assert.deepEqual(await notices(actor),[]);
   }
+  stage='submission-notification-baseline';
+  const submissionNotices=async actor=>{
+   const response=await call(actor,'/rest/v1/notifications?type=eq.recruitment_submission&select=id,user_id,title,message,read_at');
+   assert.equal(response.status,200);const data=await response.json();
+   assert.ok(Array.isArray(data)&&data.every(n=>n.user_id===actor.id&&n.read_at===null));
+   return data;
+  };
+  assert.equal((await row(employer,'/rest/v1/notification_preferences?user_id=eq.'+employer.id,'PATCH',{in_app_enabled:true,email_enabled:false,push_enabled:false})).in_app_enabled,true);
+  for(const actor of [candidate,employer,other])assert.deepEqual(await submissionNotices(actor),[]);
   stage='application';
   const submission={p_job_id:job,p_application_id:application,p_cover_letter:'Synthetic letter',p_company_id:company,p_company_name:name};
   const submitPath='/rest/v1/rpc/submit_application_with_cv_verified';
@@ -281,6 +290,16 @@ async function verifyRecruitment(env,fixtures,db){
   await expectSubmissionError(candidate,{...submission,p_application_id:duplicateApplication,p_cover_letter:'Duplicate fresh-ID synthetic submission'},409,'23505');
   await denied(await call(candidate,'/rest/v1/applications?id=eq.'+duplicateApplication));
   assert.ok([400,401,403,404].includes((await call(employer,'/storage/v1/object/authenticated/application-documents/'+duplicateCvPath)).status),'Unlinked duplicate CV exposed to employer');
+  stage='submission-notifications';
+  const applicantReceipt=await submissionNotices(candidate),employerReceipt=await submissionNotices(employer);
+  assert.equal(applicantReceipt.length,1);assert.equal(applicantReceipt[0].title,'Application submitted');
+  assert.equal(employerReceipt.length,1);assert.equal(employerReceipt[0].title,'New application received');
+  assert.deepEqual(await submissionNotices(other),[]);
+  for(const [notice,readers] of [[applicantReceipt[0],[employer,other,null]],[employerReceipt[0],[candidate,other,null]]]){
+   assert.ok(!notice.message.includes('Synthetic letter')&&!notice.message.includes(cvPath));
+   for(const reader of readers)await denied(await call(reader,'/rest/v1/notifications?id=eq.'+notice.id));
+  }
+  console.log('PASS application submission notices, recipient privacy and failed duplicate transaction suppression');
   const unchanged=await row(candidate,appPath);
   assert.equal(unchanged.status,'submitted');assert.equal(unchanged.cover_letter,'Synthetic letter');
   const ownApplications=await call(candidate,'/rest/v1/applications?job_id=eq.'+job+'&applicant_id=eq.'+candidate.id+'&select=id');
@@ -476,6 +495,11 @@ async function verifyRecruitment(env,fixtures,db){
    assert.deepEqual(await readCandidateDashboard(candidate),unrelatedBefore,'Unrelated candidate outcome counts changed');
    await file(employer,'application-documents',path);
   }
+  const submissionAlerts=await submissionNotices(employer);
+  assert.equal(submissionAlerts.length,3,'Employer application notification count mismatch');
+  assert.equal((await submissionNotices(fixtures['storage-owner'])).length,1);
+  assert.deepEqual(await submissionNotices(other),[],'Opted-out candidate received submission confirmation');
+  assert.equal((await submissionNotices(candidate)).length,1);
   const hiredNotices=await notices(fixtures['storage-owner']);
   assert.equal(hiredNotices.length,4);
   for(const label of ['Under review','Shortlisted','Interview','Hired'])assert.equal(hiredNotices.filter(n=>n.message.includes(': '+label+'.')).length,1);
