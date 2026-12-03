@@ -2783,3 +2783,28 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.ok(gate>0&&rpc>gate&&rpc-gate<300);
  console.log('PASS unreleased shared vacancy import fails closed before remote request');
 }
+
+
+// Advertising draft acceptance: no network or payment side effects.
+{
+ const begin=source.indexOf('// Advert Form Submit'),end=source.indexOf('// Modal Overlay Click Handler',begin);
+ assert.ok(begin>=0&&end>begin);
+ const values={adCompany:'Fixture company',adEmail:'fixture@example.invalid',adType:'Homepage banner',adPackage:'Single placement',adPayment:'KHQR',adMessage:'Synthetic enquiry'};
+ const nodes=Object.fromEntries(Object.entries(values).map(([id,value])=>[id,{value,tagName:['adType','adPackage','adPayment'].includes(id)?'SELECT':'INPUT',options:[{value}],validity:{valid:true}}]));
+ const handlers={};let stored=null,confirmClear=true,resets=0,submissions=0,failWrite=false;
+ nodes.advertForm={addEventListener:(event,fn)=>handlers[event]=fn,reset:()=>resets++};
+ nodes.adClearDrafts={addEventListener:(event,fn)=>handlers[event]=fn};
+ nodes.adEnquiryStatus={textContent:''};
+ const ctx={$:id=>nodes[id],checkSubmission:()=>true,recordSubmission:()=>submissions++,confirm:()=>confirmClear,localStorage:{getItem:()=>stored,setItem:(key,value)=>{assert.equal(key,'pkaajobs_enquiries');if(failWrite)throw Error('quota');stored=value;},removeItem:key=>{assert.equal(key,'pkaajobs_enquiries');stored=null;}}};
+ runInNewContext(source.slice(begin,end),ctx);
+ const submit=()=>handlers.submit({preventDefault(){},currentTarget:nodes.advertForm});
+ submit();assert.equal(JSON.parse(stored).length,1);assert.equal(JSON.parse(stored)[0].adPayment,'KHQR');assert.equal(resets,1);assert.equal(submissions,1);assert.match(nodes.adEnquiryStatus.textContent,/Nothing was sent and no payment was collected/);
+ const good=stored;nodes.adPayment.value='Forged';submit();assert.equal(stored,good);nodes.adPayment.value='KHQR';
+ nodes.adCompany.value=' ';submit();assert.equal(stored,good);nodes.adCompany.value=values.adCompany;
+ stored='bad JSON';submit();assert.equal(stored,'bad JSON');
+ stored=JSON.stringify(Array.from({length:50},()=>values));const full=stored;submit();assert.equal(stored,full);
+ stored=good;failWrite=true;submit();assert.equal(stored,good);assert.equal(resets,1);failWrite=false;
+ confirmClear=false;handlers.click();assert.equal(stored,good);
+ confirmClear=true;handlers.click();assert.equal(stored,null);
+ console.log('PASS bounded local advertising draft storage, explicit no-send status, malformed storage, quota and confirmed deletion');
+}
