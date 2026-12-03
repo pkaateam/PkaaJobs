@@ -115,6 +115,8 @@ jobs:
       - name: Integrated employer service checks
         if: ${{ !cancelled() }}
         run: node tests/integrated-employer-service.mjs
+      - name: Employer subscription readiness checks
+        run: node tests/employer-subscription-review.mjs
       - name: Restricted preview deployment package checks
         if: ${{ !cancelled() }}
         run: node scripts/package-preview.mjs --self-test
