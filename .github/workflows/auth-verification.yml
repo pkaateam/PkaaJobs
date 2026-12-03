@@ -44,6 +44,7 @@ jobs:
           node tests/local-supabase-auth-adapter.test.mjs
           node tests/local-database-role-adapter.test.mjs
           node tests/local-acceptance-runner.mjs --self-test
+          node tests/local-schema-preflight.mjs --self-test
       - name: Verification summary
         if: ${{ always() }}
         run: |
