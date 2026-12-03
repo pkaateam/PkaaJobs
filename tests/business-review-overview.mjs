@@ -20,3 +20,21 @@ for(const privateValue of ['PRIVATE','FORMULA',id(1),id(2)]){assert.ok(!file.con
 for(const bad of [{...args,complete:false},{...args,actor:{...actor,active:false}},{...args,actor:{...actor,role:'employer'}},{...args,records:[records[0],records[0]]}]){assert.throws(()=>overview(bad));assert.throws(()=>csv(bad));}
 assert.equal(csv({...args,records:[],statements:[]}).recordCount,0);
 console.log('PASS integrated business review, currency-separated totals, reconciliation counts, administrator gate and privacy-minimized CSV export');
+
+import {createBusinessReviewHandler} from '../server/proposals/business-review-http.mjs';
+const origin='https://fixture.example.invalid',token='synthetic.fixture.token';
+let admission={actorId:actor.id,allowed:true},snapshot=args,authCalls=0,readCalls=0,authFail=false,readFail=false;
+const config={origin,authorizeRequest:async credential=>{assert.equal(credential,token);authCalls++;if(authFail)throw Error('private auth');return admission;},readSnapshot:async(credential,actorId)=>{assert.equal(credential,token);assert.equal(actorId,actor.id);readCalls++;if(readFail)throw Error('private database');return snapshot;}};
+const req=(path='/business-review',method='POST',headers={},body)=>new Request(origin+path,{method,headers:{origin,authorization:'Bearer '+token,...headers},body});
+const disabled=createBusinessReviewHandler(config);assert.equal((await disabled(req())).status,503);
+const handler=createBusinessReviewHandler({...config,enabled:true});
+for(const [request,status] of [[req('/business-review','GET'),405],[req('/business-review','POST',{origin:'https://foreign.invalid'}),403],[req('/business-review','POST',{authorization:'Bearer invalid'}),401],[req('/business-review?actor=forged'),400],[req('/business-review','POST',{},'{}'),400],[req('/unknown'),404]])assert.equal((await handler(request)).status,status);
+assert.equal(authCalls,0);assert.equal(readCalls,0);
+authFail=true;assert.equal((await handler(req())).status,403);authFail=false;
+admission={actorId:actor.id,allowed:false};assert.equal((await handler(req())).status,429);assert.equal(readCalls,0);
+admission={actorId:actor.id,allowed:true};
+let response=await handler(req());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual((await response.json()).review,result);
+response=await handler(req('/business-review/export'));assert.equal(response.status,200);assert.equal(response.headers.get('content-disposition'),'attachment; filename="pkaajobs-business-review.csv"');assert.equal(await response.text(),file.content);
+for(const bad of [{...args,complete:false},{...args,actor:{...actor,id:id(9)}},{...args,actor:{...actor,active:false}}]){snapshot=bad;response=await handler(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});}
+snapshot=args;readFail=true;response=await handler(req('/business-review/export'));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});
+console.log('PASS business review HTTP release gate, authorization, rate limit, snapshot identity and private CSV download');
