@@ -183,3 +183,18 @@ console.log('PASS structured metadata takes precedence over legacy description')
  for(const [,en,km,zh] of elements){assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));}
  console.log('PASS multilingual hybrid-data development notice and cloud deletion disclosure');
 }
+
+
+// Business preview is deliberately non-operational and inside the verified admin workspace.
+{
+ const start=source.indexOf('<section id="adminBusinessPreview"'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),next=source.indexOf('<section id="adminVacancyWorkspace"');
+ assert.ok(admin>=0&&start>admin&&end>start&&next>end);
+ const preview=source.slice(start,end);
+ assert.ok(source.includes('href="#adminBusinessHeading"'));
+ for(const label of ['Free employer','Single placement','Weekly featured jobs','Monthly sponsorship','Live totals are unavailable','not proof of bank settlement'])assert.ok(preview.includes(label));
+ assert.ok(!/<(?:button|input|form|select|textarea)\b/i.test(preview),'No commercial actions in preview');
+ for(const [,en,km,zh] of preview.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g))assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ assert.equal((preview.match(/<dt\b/g)||[]).length,4);
+ console.log('PASS administrator business preview, multilingual service catalog, no invented totals or payment controls');
+}
