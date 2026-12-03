@@ -30,7 +30,7 @@ export function fixtureHtml(html,{key,identity,report}){
  html=once(html,'<head>','<head>'+csp+'<script>fetch('+literal(report)+',{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage:"boot"})}).catch(()=>{});</script>');
  const script=`<script>window.addEventListener("load",async()=>{const fixture=${literal(identity)},report=${literal(report)};
  const el=id=>document.getElementById(id),check=(ok,label)=>{if(!ok)throw Error(label);};
- const allowedAssertions=["identity","role","candidate capability","employer capability","admin visibility","employer visibility","protected operations disabled","document language","localized admin entry","role survives locale","touch target","candidate profile label","candidate CV control layout","private preview isolation attributes","employer company field label","employer company control sizing","employer action sizing","private verification file type","admin navigation","admin navigation target","admin control sizing","protected admin controls remain disabled","result announcement","navigation timing available","restored role","logout completion","logout state","private CV hidden","guest initial","login completion","password clearing and session persistence","unexpected browser exception"];
+ const allowedAssertions=["identity","role","candidate capability","employer capability","admin visibility","employer visibility","protected operations disabled","document language","localized admin entry","role survives locale","touch target","candidate profile label","candidate CV control layout","private preview isolation attributes","employer company field label","employer company control sizing","employer action sizing","private verification file type","admin navigation","admin navigation target","admin control sizing","protected admin controls remain disabled","result announcement","navigation timing available","restored role","logout completion","logout state","private CV hidden","guest initial","login completion","password clearing and session persistence","unexpected browser exception","workspace role visibility","administrator access denial","administrator entry opens","administrator heading focus","administrator dialog closes","candidate profile loaded","candidate profile opens","candidate identity fields locked","candidate profile closes","candidate applications opens","candidate applications closes"];
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  async function until(test,label){for(let i=0;i<160;i++){if(test())return;await pause(150);}throw Error(label);}
  async function notify(stage){await fetch(report,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage}),signal:AbortSignal.timeout(5000)});}
@@ -84,6 +84,27 @@ export function fixtureHtml(html,{key,identity,report}){
  const nav=performance.getEntriesByType("navigation")[0];
  check(nav&&Number.isFinite(nav.domContentLoadedEventEnd)&&nav.domContentLoadedEventEnd>=0,"navigation timing available");
  }
+
+ async function verifyWorkspaceNavigation(){
+  for(const [id,role] of [["candidateDashboard","candidate"],["employerDashboard","employer"],["companyWorkspace","employer"],["employerVacancies","employer"],["adminControlCenter","admin"],["adminVerificationWorkspace","admin"],["adminVacancyWorkspace","admin"]]){
+   check(el(id).hidden===(fixture.role!==role),"workspace role visibility");
+  }
+  if(fixture.role==="admin"){
+   check(openAdministratorCenter()===true&&el("pkaiTools").open,"administrator entry opens");
+   check(document.activeElement===el("adminCenterHeading"),"administrator heading focus");
+   el("pkaiTools").close();check(!el("pkaiTools").open,"administrator dialog closes");
+  }else{
+   check(openAdministratorCenter()===false&&!el("pkaiTools").open,"administrator access denial");
+  }
+  if(fixture.role==="candidate"){
+   await until(()=>currentUser?.profileLoaded===true,"candidate profile loaded");
+   openProfileModal();check(el("profileModal").classList.contains("open"),"candidate profile opens");
+   check(el("profEmail").readOnly&&el("profRole").disabled&&el("profEmail").value===fixture.email,"candidate identity fields locked");
+   closeModal("profileModal");check(!el("profileModal").classList.contains("open")&&el("candidateCvPreviewPanel").hidden,"candidate profile closes");
+   openApplicationsModal();check(el("applicationsModal").classList.contains("open"),"candidate applications opens");
+   closeModal("applicationsModal");check(!el("applicationsModal").classList.contains("open"),"candidate applications closes");
+  }
+ }
  let stage="initial";
  try{
  await notify("loaded");setLocale("en");
@@ -94,7 +115,7 @@ export function fixtureHtml(html,{key,identity,report}){
  sessionStorage.removeItem("pkaaBrowserStage");await finish(true,"complete");return;
  }
  check(!currentUser,"guest initial");stage="login";await notify(stage);el("cloudEmail").value=fixture.email;el("cloudPassword").value=fixture.password;el("cloudLogin").click();
- await until(()=>!el("cloudLogin").disabled&&currentUser?.rolesVerified===true,"login completion");verify();verifyLocaleAndAccessibility();
+ await until(()=>!el("cloudLogin").disabled&&currentUser?.rolesVerified===true,"login completion");verify();verifyLocaleAndAccessibility();await verifyWorkspaceNavigation();
  check(el("cloudPassword").value===""&&sessionStorage.getItem("pkaaAuthSession"),"password clearing and session persistence");
  sessionStorage.setItem("pkaaBrowserStage","restore");location.reload();
  }catch(error){await finish(false,stage,allowedAssertions.includes(error?.message)?error.message:"unexpected browser exception");}
@@ -117,7 +138,7 @@ export async function runAuthenticatedBrowser({env,identity,viewport}){
  const server=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if(req.method==='GET'&&req.url==='/'){lastStage='page-served';console.log('Browser fixture page served '+identity.role+' '+viewport);res.setHeader('Content-Type','text/html; charset=utf-8');res.end(page);return;}
-  if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else {const safeAssertions=["identity","role","candidate capability","employer capability","admin visibility","employer visibility","protected operations disabled","document language","localized admin entry","role survives locale","touch target","candidate profile label","candidate CV control layout","private preview isolation attributes","employer company field label","employer company control sizing","employer action sizing","private verification file type","admin navigation","admin navigation target","admin control sizing","protected admin controls remain disabled","result announcement","navigation timing available","restored role","logout completion","logout state","private CV hidden","guest initial","login completion","password clearing and session persistence","unexpected browser exception"];console.error('Browser assertion: '+(safeAssertions.includes(r.assertion)?r.assertion:'unclassified'));rejectResult(Error('Browser acceptance failed at '+lastStage));}}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
+  if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else {const safeAssertions=["identity","role","candidate capability","employer capability","admin visibility","employer visibility","protected operations disabled","document language","localized admin entry","role survives locale","touch target","candidate profile label","candidate CV control layout","private preview isolation attributes","employer company field label","employer company control sizing","employer action sizing","private verification file type","admin navigation","admin navigation target","admin control sizing","protected admin controls remain disabled","result announcement","navigation timing available","restored role","logout completion","logout state","private CV hidden","guest initial","login completion","password clearing and session persistence","unexpected browser exception","workspace role visibility","administrator access denial","administrator entry opens","administrator heading focus","administrator dialog closes","candidate profile loaded","candidate profile opens","candidate identity fields locked","candidate profile closes","candidate applications opens","candidate applications closes"];console.error('Browser assertion: '+(safeAssertions.includes(r.assertion)?r.assertion:'unclassified'));rejectResult(Error('Browser acceptance failed at '+lastStage));}}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
   res.statusCode=404;res.end();
  });
  let chrome,timer,chromeClosed;
