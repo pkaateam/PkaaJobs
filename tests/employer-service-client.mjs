@@ -54,3 +54,33 @@ historyMode='cancelled';await reconciler.history(lookup);assert.equal(reconciler
 await assert.rejects(()=>reconciler.submit(paid));assert.equal(historyCalls.filter(c=>c.url.endsWith('/service-requests')).length,1);
 session={...initial,generation:2};reconciler.sync();assert.equal(reconciler.status(company,paid.planId),null);
 console.log('PASS exact quotation reconciliation, missing and mismatched results remain uncertain, cancelled status and privacy projection');
+
+
+// Cancellation requires verified history and explicit confirmation.
+session={...initial,generation:20};let cancelMode='success',cancelCalls=[],rowState='quote_review',cancelId=id(90);
+const cancelClient=createEmployerServiceClient({...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);cancelCalls.push({url,body,signal:options.signal});
+ if(url.endsWith('/service-history'))return new Response(JSON.stringify({status:'ok',records:[{requestId:cancelId,companyId:company,planId:'free-employer',priceRevision:null,amount:null,currency:null,status:rowState,createdAt:'2026-12-03T11:00:00.000001Z'}],nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+ if(cancelMode==='network')throw Error('Unconfirmed response');
+ if(cancelMode==='pending')await new Promise(resolve=>pending=resolve);
+ return new Response(JSON.stringify({status:'cancelled',companyId:body.companyId,requestId:body.requestId,eventId:body.eventId,createdAt:'2026-12-03T11:00:00.000001Z',paymentChanged:cancelMode==='unsafe',entitlementGranted:false}),{status:200,headers:{'content-type':'application/json'}});
+}});
+const cancellation={companyId:company,requestId:cancelId,reason:'No longer required',confirmed:true};
+await assert.rejects(()=>cancelClient.cancel(cancellation));assert.equal(cancelCalls.length,0);
+await cancelClient.history({companyId:company,requestId:cancelId});
+await assert.rejects(()=>cancelClient.cancel({...cancellation,confirmed:false}));assert.equal(cancelCalls.length,1);
+const cancelled=await cancelClient.cancel(cancellation);assert.equal(cancelled.status,'cancelled');assert.equal(cancelled.paymentChanged,false);assert.equal(cancelClient.cancellationStatus(company,cancelId).state,'cancelled');
+await assert.rejects(()=>cancelClient.cancel(cancellation));assert.equal(cancelCalls.length,2);
+for(const failure of ['network','unsafe']){
+ session={...initial,generation:session.generation+1};rowState='quote_review';cancelMode=failure;
+ await cancelClient.history({companyId:company,requestId:cancelId});
+ await assert.rejects(()=>cancelClient.cancel(cancellation));assert.equal(cancelClient.cancellationStatus(company,cancelId).state,'unconfirmed');
+ await assert.rejects(()=>cancelClient.cancel(cancellation));
+ await cancelClient.history({companyId:company,requestId:cancelId});assert.equal(cancelClient.cancellationStatus(company,cancelId).state,'unconfirmed');
+ rowState='cancelled';await cancelClient.history({companyId:company,requestId:cancelId});assert.equal(cancelClient.cancellationStatus(company,cancelId).state,'cancelled');
+}
+session={...initial,generation:30};rowState='quote_review';cancelMode='pending';
+await cancelClient.history({companyId:company,requestId:cancelId});const cancelTask=cancelClient.cancel(cancellation);
+await new Promise(r=>setImmediate(r));session={...initial,generation:31};cancelClient.sync();pending();await assert.rejects(()=>cancelTask);
+assert.equal(cancelCalls.at(-1).signal.aborted,true);assert.equal(cancelClient.cancellationStatus(company,cancelId),null);
+console.log('PASS confirmed cancellation client, original history evidence, uncertain outcomes and identity cleanup');
