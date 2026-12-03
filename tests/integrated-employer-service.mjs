@@ -14,7 +14,7 @@ const config={now:()=>clock,verifyCredential:async supplied=>{assert.equal(suppl
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,employer:true,session:true,company:!(mode==='lateRevocation'&&checks===2)}]};}
  if(sql.startsWith('select c.id'))return {rows:[{id:company,owner_id:actor,verification_status:'verified'}]};
  if(sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
- if(sql.startsWith('select r.id,r.company_id,r.requested_by'))return {rows:mode==='missingQuote'?[]:[{id:requestId,company_id:company,requested_by:mode==='foreignQuote'?id(99):actor,plan_id:'featured-weekly',price_revision:'approved-v1',status:mode==='cancelledQuote'?'cancelled':'quote_review',amount:'12.50',currency:'USD'}]};
+ if(sql.startsWith('select r.id,r.company_id,r.requested_by'))return {rows:mode==='missingQuote'?[]:[{id:mode==='wrongRequest'?id(98):requestId,company_id:mode==='wrongCompany'?id(97):company,requested_by:mode==='foreignQuote'?id(99):actor,plan_id:'featured-weekly',price_revision:'approved-v1',status:mode==='cancelledQuote'?'cancelled':'quote_review',amount:'12.50',currency:'USD'}]};
  if(sql.startsWith('select h.plan_id'))return {rows:publication&&params[0]==='featured-weekly'?[publication]:[]};
  if(sql.startsWith('select plan_id,revision'))return {rows:mode==='missingPrice'?[]:[{plan_id:params[0],revision:params[1],amount:'12.50',currency:'USD'}]};
  if(sql.startsWith('select amount::text'))return {rows:[{amount:mode==='changedPrice'?'13.50':'12.50',currency:'USD'}]};
@@ -102,8 +102,10 @@ reset();let readiness=await subscriptionReview(token,actor,reviewInput);
 assert.equal(readiness.readiness,'manual_review_required');assert.equal(readiness.subscriptionCreated,false);assert.equal(readiness.paymentCollected,false);assert.equal(readiness.autoRenewalEnabled,false);assert.equal(calls.at(-1).sql,'commit');assert.ok(!calls.some(c=>/^(insert|update|delete) /i.test(c.sql)));
 mode='cancelledQuote';reset();assert.equal((await subscriptionReview(token,actor,reviewInput)).readiness,'cancelled');mode='normal';
 publication={...publication,revision:'approved-v2'};reset();assert.equal((await subscriptionReview(token,actor,reviewInput)).readiness,'price_changed');
-publication={...publication,decision:'withdraw'};reset();assert.equal((await subscriptionReview(token,actor,reviewInput)).readiness,'service_unavailable');
-for(const scenario of ['missingQuote','foreignQuote','revoked','foreign','lateRevocation']){
+publication={...publication,revision:'approved-v1',amount:'13.50'};reset();assert.equal((await subscriptionReview(token,actor,reviewInput)).readiness,'price_changed');
+publication={...publication,amount:'12.50',currency:'KHR'};reset();assert.equal((await subscriptionReview(token,actor,reviewInput)).readiness,'price_changed');
+publication={...publication,currency:'USD',decision:'withdraw'};reset();assert.equal((await subscriptionReview(token,actor,reviewInput)).readiness,'service_unavailable');
+for(const scenario of ['missingQuote','foreignQuote','wrongRequest','wrongCompany','revoked','foreign','lateRevocation']){
  mode=scenario;reset();await assert.rejects(()=>subscriptionReview(token,actor,reviewInput));assert.equal(calls.at(-1).sql,'rollback');assert.deepEqual(releases,[true]);
 }
 mode='normal';const previousConnections=connections;await assert.rejects(()=>subscriptionReview(token,actor,{...reviewInput,amount:'0.01'}));assert.equal(connections,previousConnections);
