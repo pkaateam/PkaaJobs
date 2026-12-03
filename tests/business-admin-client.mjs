@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {createBusinessAdminClient} from '../client/proposals/business-admin-client.mjs';
+const owner='00000000-0000-0000-0000-000000000001',origin='https://fixture.example.invalid';
+const initial={owner,generation:1,verifiedAdmin:true,accessToken:'synthetic.fixture.token'};
+const page={records:[],nextCursor:null,paymentActionsEnabled:false};
+let session={...initial},calls=[],refresh=0,changeDuringRefresh=false,changeDuringFetch=false,mode='normal';
+const config={origin,getSession:()=>session,ensureSession:async()=>{refresh++;if(changeDuringRefresh)session={...session,generation:2};},fetchImpl:async(url,options)=>{
+ calls.push({url,options});if(changeDuringFetch)session={...session,verifiedAdmin:false};
+ if(mode==='error')return new Response('private error',{status:403});
+ if(mode==='oversize')return new Response('x'.repeat(262145),{headers:{'content-type':'application/json'}});
+ if(mode==='wrongMime')return new Response('{}',{headers:{'content-type':'text/html'}});
+ if(url.endsWith('/export'))return new Response('section,currency,metric,count,recorded_amount\r\n',{headers:{'content-type':'text/csv','content-disposition':mode==='badFilename'?'attachment; filename="other.csv"':'attachment; filename="pkaajobs-business-review.csv"'}});
+ return new Response(JSON.stringify(url.endsWith('/business-review')?{status:'ok',review:{paymentActionsEnabled:false}}:{status:'ok',page:mode==='badPage'?{...page,paymentActionsEnabled:true}:page}),{headers:{'content-type':'application/json'}});
+}};
+const disabled=createBusinessAdminClient(config);await assert.rejects(()=>disabled('services'));assert.equal(refresh,0);
+const request=createBusinessAdminClient({...config,enabled:true});
+assert.deepEqual(await request('services',{limit:10}),page);assert.equal(calls[0].url,origin+'/business-admin/service-requests');assert.equal(calls[0].options.headers.Authorization,'Bearer '+initial.accessToken);assert.equal(calls[0].options.credentials,'omit');assert.equal(calls[0].options.redirect,'error');assert.equal(calls[0].options.cache,'no-store');
+assert.deepEqual(await request('audit'),page);assert.equal(calls.at(-1).options.body,undefined);
+assert.deepEqual(await request('overview'),{paymentActionsEnabled:false});
+assert.equal((await request('export')).filename,'pkaajobs-business-review.csv');
+for(const bad of ['error','oversize','wrongMime','badPage']){mode=bad;await assert.rejects(()=>request('services'));}
+mode='badFilename';await assert.rejects(()=>request('export'));mode='normal';
+const before=calls.length;
+for(const [kind,filter] of [['unknown',undefined],['overview',{}],['services',[]],['services',{pad:'x'.repeat(4096)}]])await assert.rejects(()=>request(kind,filter));
+assert.equal(calls.length,before);
+session={...initial,verifiedAdmin:false};await assert.rejects(()=>request('services'));session={...initial};
+changeDuringRefresh=true;await assert.rejects(()=>request('services'));assert.equal(calls.length,before);changeDuringRefresh=false;session={...initial};
+changeDuringFetch=true;await assert.rejects(()=>request('services'));changeDuringFetch=false;session={...initial};
+const controller=new AbortController();controller.abort();await assert.rejects(()=>request('audit',undefined,controller.signal));
+console.log('PASS business admin client, fixed routes, session generation guard, bounded responses and private CSV format');
