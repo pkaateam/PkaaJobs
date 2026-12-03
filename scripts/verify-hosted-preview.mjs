@@ -10,17 +10,17 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
  if(manifest?.scope!=='development-preview-only'||!Array.isArray(manifest.files)||manifest.files.length!==Object.keys(types).length)throw Error('Invalid trusted manifest');
  const names=new Set();
  for(const entry of manifest.files){
-  if(!entry||!Object.hasOwn(types,entry.name)||names.has(entry.name)||!Number.isSafeInteger(entry.bytes)||entry.bytes<1||entry.bytes>max||typeof entry.sha256!=='string'||! /^[a-f0-9]{64}$/.test(entry.sha256))throw Error('Invalid manifest entry');
+  if(!entry||!Object.hasOwn(types,entry.name)||Object.hasOwn(entry,'route')||names.has(entry.name)||!Number.isSafeInteger(entry.bytes)||entry.bytes<1||entry.bytes>max||typeof entry.sha256!=='string'||! /^[a-f0-9]{64}$/.test(entry.sha256))throw Error('Invalid manifest entry');
   names.add(entry.name);
  }
  const verified=[];
  // The root route must serve the exact same trusted HTML as /index.html.
  const rootEntry=manifest.files.find(x=>x.name==='index.html');
  let rootVerified=false;
- for(const entry of [...manifest.files,{...rootEntry,route:'/'}]){
-  const url=new URL(entry.route||'/'+entry.name,base);
+ for(const {entry,route} of [...manifest.files.map(entry=>({entry,route:'/'+entry.name})),{entry:rootEntry,route:'/'}]){
+  const url=new URL(route,base);
   const response=await fetchImpl(url.href,{method:'GET',redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
-  const target=entry.route||entry.name;
+  const target=route;
   const mime=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
   if(response.status!==200||response.redirected||!response.body||response.url&&response.url!==url.href||!types[entry.name].includes(mime)){
    await response.body?.cancel();
@@ -31,7 +31,7 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>entry.bytes){await reader.cancel();throw Error('Asset size exceeded: '+entry.name);}hash.update(value);}
   }catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
   if(bytes!==entry.bytes||hash.digest('hex')!==entry.sha256)throw Error('Asset integrity mismatch: '+target);
-  if(entry.route==='/')rootVerified=true;else verified.push({name:entry.name,bytes,mime});
+  if(route==='/')rootVerified=true;else verified.push({name:entry.name,bytes,mime});
  }
  return {origin:base.origin,scope:manifest.scope,verified,rootVerified,productionApproved:false,limitations:'Exact public asset bytes only; no private paths, authentication, security-header policy, hosting rollback or production approval verified.'};
 }
@@ -49,7 +49,7 @@ async function selfTest(){
  for(const failure of ['tampered','oversize','missing','mime','root-stale','root-missing','root-mime']){mode=failure;await assert.rejects(()=>verifyHostedPreview(origin,manifest,mock));}
  mode='normal';const before=calls;
  for(const bad of ['http://preview.example.invalid','https://user@preview.example.invalid','https://preview.example.invalid/private','https://preview.example.invalid/?x=1'])await assert.rejects(()=>verifyHostedPreview(bad,manifest,mock));
- await assert.rejects(()=>verifyHostedPreview(origin,{...manifest,files:manifest.files.map((x,i)=>i===0?{...x,name:'../private.sql'}:x)},mock));assert.equal(calls,before);
+ await assert.rejects(()=>verifyHostedPreview(origin,{...manifest,files:manifest.files.map((x,i)=>i===0?{...x,name:'../private.sql'}:x)},mock));await assert.rejects(()=>verifyHostedPreview(origin,{...manifest,files:manifest.files.map((x,i)=>i===0?{...x,route:'https://other.example.invalid/'}:x)},mock));assert.equal(calls,before);
  let cancelled=false;
  await assert.rejects(()=>verifyHostedPreview(origin,manifest,async()=>new Response(new ReadableStream({pull(){},cancel(){cancelled=true;}}),{status:403})));assert.equal(cancelled,true);
  console.log('PASS hosted preview verifier: trusted asset hashes, MIME, bounded reads, HTTPS origin, no redirects or credentials, and invalid path rejection');
