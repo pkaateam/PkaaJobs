@@ -40,7 +40,51 @@ create policy application_messages_participant_read on public.application_messag
 for select to authenticated using (private.can_access_application_message(application_id,false));
 create policy application_messages_participant_send on public.application_messages
 for insert to authenticated with check (sender_id=(select auth.uid()) and private.can_access_application_message(application_id,true));
+-- One private quota row per sender. Atomic upserts serialize concurrent sends.
+-- Fixed UTC minute/day windows; limits are across all conversations.
+create table private.application_message_quota (
+ sender_id uuid primary key references auth.users(id) on delete cascade,
+ minute_bucket bigint not null,
+ day_bucket bigint not null,
+ minute_count integer not null check (minute_count between 1 and 10),
+ day_count integer not null check (day_count between 1 and 100)
+);
+alter table private.application_message_quota enable row level security;
+revoke all on private.application_message_quota from public,anon,authenticated,service_role;
+create function private.enforce_application_message_quota()
+returns trigger language plpgsql security definer set search_path = ''
+as $function$
+declare
+ actor uuid:=auth.uid();
+ epoch_seconds bigint:=floor(extract(epoch from statement_timestamp()))::bigint;
+ minute_slot bigint:=epoch_seconds/60;
+ day_slot bigint:=epoch_seconds/86400;
+begin
+ if tg_op<>'INSERT' or tg_table_schema<>'public' or tg_table_name<>'application_messages' then
+   raise exception 'Unexpected message quota context';
+ end if;
+ if actor is null or new.sender_id is distinct from actor or not private.can_access_application_message(new.application_id,true) then
+   raise exception 'Message sender or application access denied' using errcode='42501';
+ end if;
+ insert into private.application_message_quota as q(sender_id,minute_bucket,day_bucket,minute_count,day_count)
+ values(actor,minute_slot,day_slot,1,1)
+ on conflict(sender_id) do update set
+   minute_bucket=excluded.minute_bucket,
+   day_bucket=excluded.day_bucket,
+   minute_count=case when q.minute_bucket=excluded.minute_bucket then q.minute_count+1 else 1 end,
+   day_count=case when q.day_bucket=excluded.day_bucket then q.day_count+1 else 1 end
+ where q.minute_bucket<=excluded.minute_bucket and q.day_bucket<=excluded.day_bucket
+   and (q.minute_bucket<excluded.minute_bucket or q.minute_count<10)
+   and (q.day_bucket<excluded.day_bucket or q.day_count<100);
+ if not found then raise exception 'Message rate limit reached' using errcode='P0001';end if;
+ return new;
+end;
+$function$;
+revoke all on function private.enforce_application_message_quota() from public,anon,authenticated,service_role;
+create trigger application_messages_enforce_quota before insert on public.application_messages
+for each row execute function private.enforce_application_message_quota();
+-- Failed inserts roll back the associated quota update.
 -- No update/delete policies or privileges. Terminal applications are read-only.
 -- Company revocation or loss of required role removes access. No admin bypass.
--- Release gates: rate limits, abuse/reporting, retention/deletion policy,
+-- Release gates: concurrency acceptance, abuse/reporting, retention/deletion policy,
 -- provider API acceptance, and concurrent status/ownership review.
