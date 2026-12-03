@@ -14,7 +14,7 @@ function once(text,needle,replacement){
  return text.replace(needle,()=>replacement);
 }
 const literal=value=>JSON.stringify(value).replaceAll('<','\\u003c');
-export function fixtureHtml(html,{key,identity,report}){
+export function fixtureHtml(html,{key,identity,report,viewport}){
  assertPublishableKey(key);
  assert.match(identity.email,/^pkaajobs-admin-test-(admin|candidate|employer)-[0-9a-f-]{36}@example\.invalid$/);
  assert.ok(['admin','candidate','employer'].includes(identity.role)&&identity.email.startsWith('pkaajobs-admin-test-'+identity.role+'-'));
@@ -27,6 +27,7 @@ export function fixtureHtml(html,{key,identity,report}){
  html=once(html,'document.head.append(captchaScript);',"captchaToken='disposable-browser-fixture-only';");
  const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; frame-src about: blob:; connect-src \'self\' http://127.0.0.1:54321; font-src data:; base-uri \'none\'; form-action \'none\'">';
  html=once(html,'<head>','<head>'+csp+'<script>fetch('+literal(report)+',{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage:"boot"})}).catch(()=>{});</script>');
+ const [expectedWidth,expectedHeight]=viewport.split(',').map(Number);
  const script=`<script>window.addEventListener("load",async()=>{const fixture=${literal(identity)},report=${literal(report)};
  const el=id=>document.getElementById(id),check=(ok,label)=>{if(!ok)throw Error(label);};
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -37,12 +38,19 @@ export function fixtureHtml(html,{key,identity,report}){
  function verifyLocaleAndAccessibility(){
  for(const [lang,key] of [["km","profileKm"],["zh-Hans","profileZh"],["en","profileEn"]]){
   setLocale(lang);check(document.documentElement.lang===lang,"document language");
+  check(window.innerWidth===${expectedWidth}&&window.innerHeight===${expectedHeight},"exact CSS viewport");
+  check(document.documentElement.scrollWidth<=window.innerWidth+1,"page horizontal overflow");
   const entry=el("adminMenuEntry");check(entry.dataset[key]&&entry.textContent===entry.dataset[key],"localized admin entry");
   check(currentUser?.rolesVerified===true&&hasVerifiedRole(fixture.role),"role survives locale");
  }
  for(const id of ["heroSearchKeyword","heroSearchLocation"]){
   const node=el(id);check(node.getBoundingClientRect().height>=44,"touch target");
+  check(node.labels?.length>0&&[...node.labels].some(label=>label.textContent.trim()),"search accessible label");
+  check(node.tabIndex>=0&&!node.disabled,"search keyboard eligibility");
+  node.focus({preventScroll:true});check(document.activeElement===node,"search focus");
+  check(getComputedStyle(node).outlineStyle!=="none"&&parseFloat(getComputedStyle(node).outlineWidth)>=2,"visible focus outline");
  }
+ check(matchMedia("(prefers-reduced-motion: reduce)").matches,"reduced motion setting");
  check(el("jobList").getAttribute("aria-live")==="polite","result announcement");
  const nav=performance.getEntriesByType("navigation")[0];
  check(nav&&Number.isFinite(nav.domContentLoadedEventEnd)&&nav.domContentLoadedEventEnd>=0,"navigation timing available");
@@ -65,12 +73,38 @@ export function fixtureHtml(html,{key,identity,report}){
  assert.match(html,/<\/body>\s*<\/html>\s*$/i);
  return html.replace(/<\/body>\s*<\/html>\s*$/i,m=>script+m);
 }
+// Force actual CSS viewport dimensions; Chrome's window-size flag alone can be clamped.
+async function openEmulatedPage(dir,url,viewport){
+ const [width,height]=viewport.split(',').map(Number);
+ let endpoint;
+ for(let n=0;n<100;n++){
+  try{const lines=readFileSync(join(dir,'DevToolsActivePort'),'utf8').trim().split('\n');const port=Number(lines[0]);assert.ok(Number.isInteger(port)&&port>0&&port<65536);endpoint='http://127.0.0.1:'+port;break;}catch{await new Promise(r=>setTimeout(r,100));}
+ }
+ assert.ok(endpoint,'Local DevTools port unavailable');
+ const response=await fetch(endpoint+'/json/list',{redirect:'error',signal:AbortSignal.timeout(5000)});
+ assert.equal(response.status,200);const pages=await response.json();
+ const page=pages.find(p=>p.type==='page'&&p.url==='about:blank');assert.ok(page,'Local blank page unavailable');
+ const wsURL=new URL(page.webSocketDebuggerUrl);
+ assert.equal(wsURL.protocol,'ws:');assert.equal(wsURL.hostname,'127.0.0.1');assert.equal(wsURL.port,new URL(endpoint).port);assert.match(wsURL.pathname,/^\/devtools\/page\/[A-Za-z0-9-]+$/);
+ const ws=new WebSocket(wsURL.href);
+ const pending=new Map();let next=0;
+ ws.addEventListener('message',event=>{try{const data=JSON.parse(event.data);const resolve=pending.get(data.id);if(resolve){pending.delete(data.id);resolve(data);}}catch{}});
+ try{
+  await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Local DevTools connection timeout')),5000);ws.addEventListener('open',()=>{clearTimeout(timer);resolve();},{once:true});ws.addEventListener('error',()=>{clearTimeout(timer);reject(Error('Local DevTools connection failed'));},{once:true});});
+  const command=async(method,params)=>{const id=++next;const result=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(Error('Local DevTools command timeout'));},5000);pending.set(id,value=>{clearTimeout(timer);resolve(value);});ws.send(JSON.stringify({id,method,params}));});assert.ok(!result.error,'Local DevTools command failed');return result.result;};
+  await command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<=390,screenWidth:width,screenHeight:height});
+  await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await command('Page.enable',{});
+  const nav=await command('Page.navigate',{url});assert.ok(!nav.errorText,'Local fixture navigation failed');
+  return ws;
+ }catch{ws.close();throw Error('Local browser emulation failed');}
+}
 export async function runAuthenticatedBrowser({env,identity,viewport}){
  assert.equal(acceptanceOrigin(env).origin,'http://127.0.0.1:54321');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
- assert.ok(['1440,900','390,844'].includes(viewport));
- const route='/result/'+randomUUID(),page=fixtureHtml(source(),{key:env.PK_TEST_PUBLISHABLE_KEY,identity,report:route});
+ assert.ok(['1440,900','390,844','320,844'].includes(viewport));
+ const route='/result/'+randomUUID(),page=fixtureHtml(source(),{key:env.PK_TEST_PUBLISHABLE_KEY,identity,report:route,viewport});
  const dir=mkdtempSync(join(tmpdir(),'pkaa-auth-browser-'));
  let resolveResult,rejectResult,lastStage='not-requested';
  const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});
@@ -80,14 +114,15 @@ export async function runAuthenticatedBrowser({env,identity,viewport}){
   if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else rejectResult(Error('Browser acceptance failed at '+lastStage));}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
   res.statusCode=404;res.end();
  });
- let chrome,timer;
+ let chrome,timer,devtools;
  try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
- chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size='+viewport,'http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+ chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+dir,'--window-size='+viewport,'about:blank'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
  chrome.once('error',()=>rejectResult(Error('Browser unavailable')));
  chrome.once('exit',()=>rejectResult(Error('Browser exited before acceptance')));
  timer=setTimeout(()=>rejectResult(Error('Browser acceptance timed out')),90000);
+ devtools=await openEmulatedPage(dir,'http://127.0.0.1:'+server.address().port+'/',viewport);
  try{await result;}catch{console.error('FAIL real browser '+identity.role+' '+viewport+' last safe stage '+lastStage);throw Error('Browser acceptance did not complete');}
  console.log('PASS real browser '+identity.role+' '+viewport+' login, reload and logout');
- }finally{clearTimeout(timer);if(chrome&&!chrome.killed)chrome.kill('SIGKILL');server.closeAllConnections();await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true});}
+ }finally{clearTimeout(timer);if(devtools)devtools.close();if(chrome&&!chrome.killed)chrome.kill('SIGKILL');server.closeAllConnections();await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true});}
 }
