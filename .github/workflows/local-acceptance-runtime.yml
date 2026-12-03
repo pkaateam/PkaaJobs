@@ -1,0 +1,55 @@
+name: Isolated Supabase runtime smoke
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - develop/build-006-authentication
+    paths:
+      - '.github/workflows/local-acceptance-runtime.yml'
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.ref == 'refs/heads/develop/build-006-authentication'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+      - name: Start fresh loopback-only stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          mkdir -p "$RUNNER_TEMP/pkaa-runtime"
+          cd "$RUNNER_TEMP/pkaa-runtime"
+          supabase --version
+          supabase init --help >/dev/null
+          supabase start --help >/dev/null
+          supabase stop --help >/dev/null
+          supabase init > /dev/null
+          docker network create -o 'com.docker.network.bridge.host_binding_ipv4=127.0.0.1' pkaa-runtime
+          if ! supabase start --network-id pkaa-runtime > "$RUNNER_TEMP/pkaa-start.log" 2>&1; then
+            echo 'Local stack startup failed; raw logs withheld to avoid credential disclosure.'
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
+          echo 'Local Auth health endpoint reachable.'
+      - name: Stop disposable stack
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -d "$RUNNER_TEMP/pkaa-runtime/supabase"; then
+            cd "$RUNNER_TEMP/pkaa-runtime"
+            supabase stop --no-backup >/dev/null 2>&1
+          fi
+          if docker network inspect pkaa-runtime >/dev/null 2>&1; then
+            docker network rm pkaa-runtime >/dev/null
+          fi
+          rm -f "$RUNNER_TEMP/pkaa-start.log"
+      - name: Scope summary
+        if: always()
+        run: |
+          echo 'Runtime smoke only: no application schema, test identities, hosted secrets or production connections.' >> "$GITHUB_STEP_SUMMARY"
