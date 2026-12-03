@@ -53,8 +53,12 @@ export function createFounderSubscriptionReviewClient({enabled=false,origin,foun
    if(current){const match=records.find(r=>r.eventId===current.eventId);if(match&&Object.keys(current).some(k=>current[k]!==match[k])||eventId===current.eventId&&!match||eventId===null&&cursor===null&&!records.length)throw Error('Inconsistent review snapshot');}
    const attempt=attempts.get(scope),match=records[0];
    if(eventId!==null&&attempt?.eventId===eventId&&records.length===1&&match.decision===attempt.decision&&match.reason===attempt.reason&&match.previousEventId===attempt.expectedPreviousEventId&&match.planId===attempt.planId&&match.priceRevision===attempt.priceRevision&&quote.amount===attempt.expectedAmount&&quote.currency===attempt.expectedCurrency)attempts.set(scope,{...attempt,state:'recorded'});
-   if(snapshots.size>=100&&!snapshots.has(scope))snapshots.delete(snapshots.keys().next().value);
-   snapshots.set(scope,{quote,current});return Object.freeze({quote,current,records:Object.freeze(records),nextCursor:page.nextCursor===null?null:Object.freeze({...previous}),...flags});
+   // Exact-event recovery proves an outcome, not authorization for a new decision.
+   if(eventId===null){
+    if(snapshots.size>=100&&!snapshots.has(scope))snapshots.delete(snapshots.keys().next().value);
+    snapshots.set(scope,{quote,current});
+   }
+   return Object.freeze({quote,current,records:Object.freeze(records),nextCursor:page.nextCursor===null?null:Object.freeze({...previous}),...flags});
   },()=>snapshots.delete(scope));
  }
  async function decide({companyId,requestId,planId,priceRevision,expectedAmount,expectedCurrency,expectedStatus,expectedPreviousEventId,decision,reason:why,confirmed=false}={}){
