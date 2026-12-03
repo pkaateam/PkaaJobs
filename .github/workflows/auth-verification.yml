@@ -52,6 +52,9 @@ jobs:
       - name: Employer service catalog checks
         if: ${{ !cancelled() }}
         run: node tests/employer-service-catalog.mjs
+      - name: Payment reconciliation checks
+        if: ${{ !cancelled() }}
+        run: node tests/payment-reconciliation.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
