@@ -2,6 +2,9 @@
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
 begin;
+do $guard$ begin
+ if current_database()<>'pkaa_foundation_fixture' or current_user<>'postgres' then raise exception 'Refusing nondisposable acceptance database';end if;
+end $guard$;
 do $counts$ begin
  if (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and c.relrowsecurity)<>25 then raise exception 'Table/RLS mismatch';end if;
  if (select count(*) from pg_policies where schemaname='public' or (schemaname='storage' and tablename='objects'))<>77 then raise exception 'Policy mismatch';end if;
@@ -82,6 +85,48 @@ begin
  begin perform public.admin_change_ordinary_account_role('10000000-0000-4000-8000-000000000003','candidate',false,true,'Unauthorized grant');raise exception 'Candidate role bypass';exception when insufficient_privilege then null;end;
 end $lifecycle$;
 reset role;
+-- Populate historical audit rows directly as the disposable fixture owner.
+-- This tests recovered schema policies, triggers and RPCs, not hosted Auth.
+insert into public.account_role_events(target_user_id,actor_id,role,action,reason,created_at)
+select '10000000-0000-4000-8000-000000000002'::uuid,
+ '10000000-0000-4000-8000-000000000001'::uuid,'employer',
+ case when g%2=0 then 'granted' else 'revoked' end,
+ 'Synthetic export boundary', '2025-01-01T00:00:00Z'::timestamptz
+from generate_series(1,498) g;
+set local role authenticated;
+do $audit_boundary$
+declare
+ payload jsonb; cursor_time timestamptz; cursor_source text; cursor_id uuid;
+ seen uuid[]:=array[]::uuid[]; page_count integer; item record;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ payload:=public.admin_integrated_audit_export(p_source=>'account_role');
+ if payload->>'status' is distinct from 'complete' or jsonb_array_length(payload->'rows') is distinct from 500 then raise exception '500 row export boundary failed';end if;
+ loop
+  page_count:=0;
+  for item in select * from public.admin_integrated_audit(p_source=>'account_role',p_before_time=>cursor_time,p_before_source=>cursor_source,p_before_id=>cursor_id) loop
+   page_count:=page_count+1;
+   exit when page_count=26;
+   if item.event_id=any(seen) then raise exception 'Duplicate audit page event';end if;
+   seen:=array_append(seen,item.event_id);
+   cursor_time:=item.event_at;cursor_source:=item.source;cursor_id:=item.event_id;
+  end loop;
+  exit when page_count<26;
+  if cardinality(seen)>500 then raise exception 'Audit pagination overflow';end if;
+ end loop;
+ if cardinality(seen)<>500 then raise exception 'Audit pagination omitted rows';end if;
+ if (public.admin_audit_integrity_health()->>'missing_evidence')::int is distinct from 0 then raise exception 'Bulk evidence capture failed';end if;
+end $audit_boundary$;
+reset role;
+insert into public.account_role_events(target_user_id,actor_id,role,action,reason)
+values ('10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','employer','granted','Synthetic overflow');
+set local role authenticated;
+do $overflow$ declare payload jsonb;begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ payload:=public.admin_integrated_audit_export(p_source=>'account_role');
+ if payload->>'status' is distinct from 'record_limit' or payload->'rows' is distinct from '[]'::jsonb then raise exception '501 row export must fail without partial data';end if;
+end $overflow$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit and incident lifecycle checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, keyset pagination and incident lifecycle checks' as result;
 `);
