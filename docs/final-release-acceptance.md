@@ -46,3 +46,29 @@ Previous known passing authenticated runtime: https://github.com/pkaateam/PkaaJo
 
 ## Founder approval checkpoint — 3 December 2026
 Founder responded “approved” to the final release acceptance development update. Recorded as approval to continue the five acceptance workstreams and their verification without routine confirmations; not a waiver of unresolved technical, privacy, security or governance gates, nor authorization to deploy an unverified release. Final release-candidate SHA and deployment decision remain unrecorded. Exact source revision 0138e1a67df2b94e117c53a051e4289ef79ecd6d regression passed (47083624616); extended isolated runtime 47083624703 is in progress. Documentation revision b9c945c8c0cb3d7cdcf27308048321e09201353d regression passed (47083754923). Production remains unchanged.
+
+
+## Verified populated recruitment checkpoint — 3 December 2026
+- Exact source revision [d59d27b](https://github.com/pkaateam/PkaaJobs/commit/d59d27b7c29105a415f94d511df34aeb071a11c2): authentication regression [47084304657](https://github.com/pkaateam/PkaaJobs/actions/runs/47084304657) and integrated runtime [47084304625](https://github.com/pkaateam/PkaaJobs/actions/runs/47084304625) both succeeded, including final stack cleanup. Job logs confirm six real browser role/viewport scenarios, populated profile ownership and anonymous denial, real company verification PDF, vacancy approval, CV application and withdrawal, and guarded recruitment fixture cleanup.
+- FRA-01: core populated local recruitment HTTP/Storage journey passed. Complete browser business journey, additional external integrations and production acceptance remain open. No actual hosted data or production writes.
+- FRA-04: [master-milestone-traceability.md](master-milestone-traceability.md) enumerates all 101 roadmap milestones at [a4636c6](https://github.com/pkaateam/PkaaJobs/commit/a4636c654dba1902f16af13abb097f76ced8c5d6), with explicit scoped evidence and unresolved requirements. Roadmap reconciliation inventory complete; formal approved MDM baseline and full milestone acceptance not established.
+
+## FRA-02 Operational privacy and security review requirements (internal working controls)
+This is an internal control proposal, not a published privacy notice or legal certification. Confirm applicable Cambodian and cross-border obligations with qualified review before launch. Do not collect additional personal information solely for testing.
+
+| Data category | Purpose / access boundary | Release verification and unresolved decisions |
+| --- | --- | --- |
+| Auth identity and account sessions | Authentication and verified role enforcement; user and restricted provider operations | Verify real hosted recovery, CAPTCHA, session expiry/revocation and administrator MFA. Leaked-password warning remains. |
+| Candidate profiles and saved jobs | User's career preferences and account management; owner-scoped access | Local profile save/read and foreign-account denial passed. Verify export/correction and full erasure workflow. |
+| CVs and application documents | Application submission and authorized employer review; private buckets, scoped access | Local byte transfer and cross-account denial passed. Confirm linked document retention, access revocation, deletion after withdrawal/closure and backups. |
+| Company verification PDFs | Company review; restricted employer/admin access | Local upload/review and unauthorized denial passed. Define retention after decision and appeal. |
+| Company logos and published vacancies | Public recruitment content with documented consent | Verify consent withdrawal, version removal, public cache expiry, content moderation and source rights. |
+| Recruitment messages and notifications | Authorized participant communications and user preferences | Validate deployed delivery, opt-outs, retention and exports without leaking unrelated users. |
+| Audit, incident and financial records | Accountability, security and financial operations | Minimize identifiers and restrict access. Approve retention, applicable legal holds and deletion/anonymization controls before enabling retention jobs. |
+
+Proposed operational request procedure: authenticate requester through an approved channel; log a minimized request identifier and scope; inspect record dependencies and permitted retention; obtain owner verification; prepare a dry-run manifest of exact rows, objects, derived records and backup implications; review authorization; apply only approved changes; independently verify absence or documented retained exception; respond securely and log completion without copying CV content. Database references show restrictive owner/creator foreign keys on companies/jobs and other records: deleting an Auth user alone is not an erasure workflow. Never delete production accounts or documents as part of development testing.
+
+Release blockers: verified public privacy notice and terms, documented retention schedule with justified durations and legal holds, verified contact/request process, approved subprocessors and cross-border disclosure, recovery/erasure drill, consent and policy acceptance evidence, actual hosted security controls. No retention periods, legal bases, compliance status, or provider capabilities are presumed approved by standing development authorization.
+
+## FRA-03 and FRA-05 verification boundaries
+Prior authenticated locale/touch-target/live-region smoke and all six real browser scenarios passed. Measure representative page transfer, rendering and API latency under a defined dataset and device/network profile before declaring performance acceptance; verify keyboard, focus, contrast, assistive technology and native-language review. Do not remove indexes or combine RLS policies based on advisor counts alone. Exact release candidate still not frozen; d59d27b is verified technical evidence, not final production candidate.
