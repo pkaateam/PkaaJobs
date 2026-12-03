@@ -930,6 +930,23 @@ assert.match(stageRequests.at(-1)[0],/applicant_id=eq.candidate/);
 assert.match(stageRequests.at(-1)[0],/status=eq.submitted/);
 assert.equal(stageRequests.at(-1)[2].status,'withdrawn');
 console.log('PASS candidate withdrawal consent, ownership, active status and exact response validation');
+for(const stage of ['shortlisted','interview']){
+ const candidate={...candidateRow(),status:stage};
+ const panel=stageCtx.candidateInterviewPreparation(candidate,'candidate',true);
+ assert.equal(panel.children[0].textContent,'Interview preparation');
+ assert.match(panel.children[1].textContent,/not a confirmed interview appointment/);
+ assert.equal(panel.children[2].children.length,3);
+ assert.equal(stageCtx.candidateInterviewPreparation(candidate,'other',true),null);
+ assert.equal(stageCtx.candidateInterviewPreparation(candidate,'candidate',false),null);
+}
+for(const stage of ['draft','submitted','reviewing','hired','rejected','withdrawn'])assert.equal(stageCtx.candidateInterviewPreparation({...candidateRow(),status:stage},'candidate',true),null);
+const interviewRow={...candidateRow(),status:'interview'},interviewCard=stageCtx.displayApplication(interviewRow,'candidate',1);
+const interviewPrep=interviewCard.children.find(n=>n.children[0]?.textContent==='Interview preparation');
+assert.ok(interviewPrep);
+stageResponse=[{id:'app-1',applicant_id:'candidate',status:'withdrawn'}];
+await withdrawalButton(interviewCard).onclick();
+assert.equal(interviewPrep.hidden,true);assert.equal(interviewPrep.children.length,0);
+console.log('PASS candidate-only interview preparation guidance and withdrawal cleanup');
 const historyCard=stageCtx.displayApplication(candidateRow(),'candidate',1);
 const historyPanel=historyCard.children.find(x=>typeof x.ontoggle==='function');
 const historyOutput=historyPanel.children[1];
