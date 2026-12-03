@@ -205,6 +205,9 @@ jobs:
       - name: Founder publication client checks
         if: ${{ !cancelled() }}
         run: node tests/founder-publication-client.mjs
+      - name: Founder publication dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-view.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
