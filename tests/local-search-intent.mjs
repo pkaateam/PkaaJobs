@@ -51,3 +51,9 @@ await import('./vacancy-feed-reader.mjs');
 await import('./vacancy-sync.mjs');
 
 await import('./vacancy-sync-receipt.mjs');
+
+await import('./vacancy-freshness-report.mjs');
+
+await import('./vacancy-location-coverage.mjs');
+
+await import('./vacancy-classification.mjs');

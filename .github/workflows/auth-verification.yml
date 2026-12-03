@@ -76,6 +76,12 @@ jobs:
       - name: Application messaging client review checks
         if: ${{ !cancelled() }}
         run: node tests/application-messaging-client.mjs
+      - name: Application messaging dashboard controller checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-controller.mjs
+      - name: Application messaging workspace review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-workspace.mjs
       - name: Financial review audit checks
         if: ${{ !cancelled() }}
         run: node tests/financial-review-audit.mjs

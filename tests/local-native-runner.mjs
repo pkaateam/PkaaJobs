@@ -178,12 +178,28 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(employer,companyPath,'PATCH',{name:name+' unauthorized verified change'}));
   assert.equal((await row(employer,companyPath)).name,name);
   console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
-  stage='vacancy-draft';
+  stage='vacancy-draft-create';
   const draft=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString()});
+  stage='vacancy-draft-response';
   assert.equal(draft.status,'draft');assert.equal(draft.published_at,null);
-  for(const actor of [null,candidate,other])await denied(await call(actor,jobPath));
-  await denied(await call(employer,jobPath,'PATCH',{status:'approved'}));
+  stage='vacancy-draft-anonymous-denial';await denied(await call(null,jobPath));
+  stage='vacancy-draft-candidate-denial';await denied(await call(candidate,jobPath));
+  stage='vacancy-draft-unrelated-denial';await denied(await call(other,jobPath));
+  stage='vacancy-draft-self-approval-denial';
+  // The existing guard_review_fields trigger can reject forbidden owner transitions
+  // with PostgreSQL P0001 (HTTP 400) before the RLS WITH CHECK rejects them.
+  const selfApproval=await call(employer,jobPath,'PATCH',{status:'approved'});
+  if(selfApproval.status===400){
+   const error=await selfApproval.json();
+   assert.equal(error.code,'P0001','Unexpected owner approval validation error');
+   assert.equal(error.message,'Job owners cannot approve or close jobs');
+  }else await denied(selfApproval);
+  const unchangedDraft=await row(employer,jobPath);
+  assert.equal(unchangedDraft.status,'draft');assert.equal(unchangedDraft.published_at,null);
+  await denied(await call(null,jobPath));
+  stage='vacancy-draft-submit';
   const vacancy=await row(employer,jobPath,'PATCH',{status:'pending'});
+  stage='vacancy-draft-submit-response';
   assert.equal(vacancy.status,'pending');assert.equal(vacancy.published_at,null);
   stage='vacancy-rejection';
   const reviewVacancyPath='/rest/v1/rpc/review_pending_vacancy';
