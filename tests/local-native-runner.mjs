@@ -330,26 +330,34 @@ async function verifyRecruitment(env,fixtures,db){
   // 100 real reads against the populated synthetic journey, five concurrent workers.
   // No hosted traffic, mutations, or production-scale performance claim.
   const scenarios=[
-   {name:'public-vacancy',actor:null,path:jobPath,expected:r=>r.length===1&&r[0].status==='approved'},
-   {name:'candidate-application',actor:candidate,path:appPath,expected:r=>r.length===1&&r[0].status==='withdrawn'},
-   {name:'employer-application',actor:employer,path:appPath,expected:r=>r.length===1&&r[0].status==='withdrawn'},
-   {name:'foreign-application-denied',actor:other,path:appPath,expected:r=>r.length===0}
+   {name:'public-vacancy',actor:null,path:jobPath+'&select=id,status',expected:r=>r.length===1&&r[0].id===job&&r[0].status==='approved'},
+   {name:'candidate-application',actor:candidate,path:appPath+'&select=id,status',expected:r=>r.length===1&&r[0].id===application&&r[0].status==='withdrawn'},
+   {name:'employer-application',actor:employer,path:appPath+'&select=id,status',expected:r=>r.length===1&&r[0].id===application&&r[0].status==='withdrawn'},
+   {name:'foreign-application-denied',actor:other,path:appPath+'&select=id,status',expected:r=>r.length===0}
   ];
   const samples=Object.fromEntries(scenarios.map(x=>[x.name,[]]));
-  let cursor=0;
-  const worker=async()=>{for(;;){const i=cursor++;if(i>=100)return;
+  const payloadSamples=Object.fromEntries(scenarios.map(x=>[x.name,[]]));
+  let cursor=0,failed=false;
+  const worker=async()=>{try{for(;;){if(failed)return;const i=cursor++;if(i>=100)return;
    const scenario=scenarios[i%scenarios.length],start=performance.now();
    const response=await call(scenario.actor,scenario.path);
-   assert.equal(response.status,200,'Bounded load HTTP response');
-   const data=await response.json();
+   if(response.status!==200){await response.body?.cancel();throw Error('Bounded load HTTP response');}
+   const raw=await response.text(),payloadBytes=Buffer.byteLength(raw,'utf8');
+   assert.ok(payloadBytes<=1024,'Projected synthetic response exceeded proposed 1 KiB budget');
+   const data=JSON.parse(raw);
    assert.ok(Array.isArray(data)&&scenario.expected(data),'Bounded load authorization or data mismatch');
+   assert.ok(data.every(row=>Object.keys(row).sort().join(',')==='id,status'),'Unexpected projected response fields');
    samples[scenario.name].push(performance.now()-start);
-  }};
-  await Promise.all(Array.from({length:5},worker));
+   payloadSamples[scenario.name].push(payloadBytes);
+  }}catch(error){failed=true;throw error;}};
+  // Drain all in-flight requests before the guarded fixture cleanup can start.
+  const settled=await Promise.allSettled(Array.from({length:5},worker));
+  assert.ok(settled.every(result=>result.status==='fulfilled'),'Bounded concurrent read verification failed');
   for(const [name,times] of Object.entries(samples)){
    assert.equal(times.length,25);times.sort((a,b)=>a-b);
    const p95=times[Math.ceil(times.length*.95)-1],max=times.at(-1);
-   console.log('Local read benchmark '+name+' n=25 p95_ms='+Math.round(p95)+' max_ms='+Math.round(max));
+   assert.equal(payloadSamples[name].length,25);
+   console.log('Local read benchmark '+name+' n=25 p95_ms='+Math.round(p95)+' max_ms='+Math.round(max)+' decoded_payload_max_bytes='+Math.max(...payloadSamples[name]));
    assert.ok(p95<=2000&&max<=5000,'Proposed local smoke latency budget exceeded');
   }
   console.log('PASS bounded concurrent local read benchmark: 100 requests, five workers, no data or role mismatches');
