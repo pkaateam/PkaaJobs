@@ -33,4 +33,35 @@ alter table private.privacy_review_events enable row level security;
 revoke all on private.privacy_review_requests,private.privacy_review_events from public,anon,authenticated,service_role;
 -- No free-text personal data, session tokens, automated deletion or retention jobs.
 -- Future review transactions must atomically change state and append a corresponding event.
+
+-- Provisional isolated-test quota: three NEW requests per owner per UTC hour.
+-- One rolling bucket per owner, no request body, token or network identifier.
+create table private.privacy_intake_quota (
+ owner_id uuid primary key references auth.users(id) on delete restrict,
+ window_start timestamptz not null,
+ request_count integer not null check (request_count between 1 and 3)
+);
+alter table private.privacy_intake_quota enable row level security;
+revoke all on private.privacy_intake_quota from public,anon,authenticated,service_role;
+create function private.consume_privacy_intake_quota(p_owner uuid)
+returns boolean language plpgsql security invoker set search_path='' as $quota$
+declare
+ bucket timestamptz:=pg_catalog.date_trunc('hour',pg_catalog.clock_timestamp(),'UTC');
+ accepted boolean;
+begin
+ if p_owner is null or auth.uid() is distinct from p_owner then
+  raise exception 'Owner authorization required' using errcode='42501';
+ end if;
+ insert into private.privacy_intake_quota as existing(owner_id,window_start,request_count)
+ values(p_owner,bucket,1)
+ on conflict(owner_id) do update set
+ window_start=excluded.window_start,
+ request_count=case when existing.window_start<excluded.window_start then 1 else existing.request_count+1 end
+ where existing.window_start<excluded.window_start
+ or (existing.window_start=excluded.window_start and existing.request_count<3)
+ returning true into accepted;
+ return coalesce(accepted,false);
+end $quota$;
+revoke all on function private.consume_privacy_intake_quota(uuid) from public,anon,authenticated,service_role;
+-- No public wrapper; dedicated trusted server grants remain subject to review.
 commit;
