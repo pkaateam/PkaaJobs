@@ -74,7 +74,12 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   }catch{if(historyScope===scope)cancelError=true;}
   finally{if(historyScope===scope){historyBusy=false;clearCancellationInput();render();}}
  }
- const cancelChange=()=>{clearCancellationInput();cancelError=false;renderCancellation();};
+ const cancelChange=()=>{clearCancellationInput();cancelError=false;render();};
+ function recoverableCancellation(){
+  if(!hasCancel||!historyScope||historyError)return null;
+  const row=historyPage?.records.find(r=>r.requestId===cancelRequest.value);
+  return row&&client.cancellationStatus(company.value,row.requestId)?.state==='unconfirmed'?row.requestId:null;
+ }
  const cancelInput=()=>renderCancellation();
  function renderHistory(s,attempt){
   if(!hasHistory)return;
@@ -82,7 +87,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(scope!==historyScope){historyScope=scope;historyPage=null;historyError=false;historyBusy=false;historyLookup=false;}
   const locked=!scope||busy||historyBusy;
   historyGroup.disabled=!scope;historyFilter.disabled=locked;historyLoad.disabled=locked;historyNext.disabled=locked||!historyPage?.nextCursor||historyLookup;
-  historyRecover.disabled=locked||attempt?.state!=='unconfirmed';
+  historyRecover.disabled=locked||(!recoverableCancellation()&&attempt?.state!=='unconfirmed');
   historyOut.replaceChildren();
   if(!scope)return;
   const notice=document.createElement('p');
@@ -100,12 +105,20 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(!hasHistory||!historyScope||busy||historyBusy)return;
   const scope=historyScope,companyId=company.value;
   const attempt=client.status(companyId,plan.value);
-  if(kind==='recover'&&attempt?.state!=='unconfirmed')return;
+  const cancellationId=kind==='recover'?recoverableCancellation():null;
+  if(kind==='recover'&&!cancellationId&&attempt?.state!=='unconfirmed')return;
   if(kind==='next'&&(!historyPage?.nextCursor||historyLookup))return;
-  const filter={companyId,...(kind==='recover'?{requestId:attempt.requestId,limit:1}:{status:historyFilter.value||null,limit:25,...(kind==='next'?{cursor:historyPage.nextCursor}:{})})};
+  const filter={companyId,...(kind==='recover'?{requestId:cancellationId||attempt.requestId,limit:1}:{status:historyFilter.value||null,limit:25,...(kind==='next'?{cursor:historyPage.nextCursor}:{})})};
   historyBusy=true;historyError=false;render();
-  try{const page=await client.history(filter);if(historyScope===scope){historyPage=page;historyLookup=kind==='recover';}}
-  catch{if(historyScope===scope)historyError=true;}
+  try{
+   const page=await client.history(filter);
+   if(historyScope===scope){
+    if(cancellationId){
+     if(page.records.length){historyPage=page;historyLookup=true;cancelRequest.value=cancellationId;}
+     cancelError=client.cancellationStatus(companyId,cancellationId)?.state!=='cancelled';
+    }else{historyPage=page;historyLookup=kind==='recover';}
+   }
+  }catch{if(historyScope===scope){if(cancellationId)cancelError=true;else historyError=true;}}
   finally{if(historyScope===scope){historyBusy=false;render();}}
  }
  const loadHistoryFirst=()=>loadHistory('first'),loadHistoryNext=()=>loadHistory('next'),recoverHistory=()=>loadHistory('recover');
