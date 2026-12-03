@@ -4,13 +4,14 @@ on:
   push:
     branches:
       - develop/build-006-authentication
+      - develop/integration
     paths:
       - '.github/workflows/local-acceptance-preflight.yml'
 permissions:
   contents: read
 jobs:
   runtime-preflight:
-    if: github.ref == 'refs/heads/develop/build-006-authentication'
+    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/integration'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
