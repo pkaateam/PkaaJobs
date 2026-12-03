@@ -6953,8 +6953,9 @@ commit;
    const preferences=recommendationPreferences(rawPreferences);
    if(!preferences)return {items:[],scanned:0,truncated:false,invalid:true,invalidPreferences:true};
    if(typeof cv!=='string'||!cv.trim()||cv.length>10000||!Array.isArray(rows)||!Number.isFinite(now))return {items:[],scanned:0,truncated:false,invalid:true};
-   const eligible=rows.filter(j=>typeof j?.cloudId==='string'&&j.cloudId.trim()&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at,now));
-   const counts=new Map();for(const j of eligible)counts.set(j.cloudId,(counts.get(j.cloudId)||0)+1);
+   // Conflicting copies must not become recommendations even if only one copy appears published.
+   const counts=new Map();for(const j of rows){if(typeof j?.cloudId==='string'&&j.cloudId.trim())counts.set(j.cloudId,(counts.get(j.cloudId)||0)+1);}
+   const eligible=rows.filter(j=>typeof j?.cloudId==='string'&&j.cloudId.trim()&&j.cloudId===j.cloudId.trim()&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at,now));
    const unique=eligible.filter(j=>counts.get(j.cloudId)===1);
    const normalize=value=>typeof value==='string'?value.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase():'';
    const preferred=unique.filter(j=>(!preferences.location||normalize(j.location).includes(preferences.location))&&(!preferences.type||normalize(j.employment_type)===normalize(preferences.type))&&(!preferences.mode||normalize(j.work_mode)===normalize(preferences.mode)));
@@ -7142,7 +7143,8 @@ commit;
      const snapshot=JSON.stringify(job);
      button.onclick=()=>{
        if(!button.isConnected||el('smartResume').value.trim()!==cv||JSON.stringify(currentRecommendationPreferences())!==JSON.stringify(preferences))return;
-       const matches=catalog.map((j,i)=>j.cloudId===job.cloudId&&JSON.stringify(j)===snapshot&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at)?i:-1).filter(i=>i>=0);
+       const copies=catalog.filter(j=>j?.cloudId===job.cloudId);
+       const matches=copies.length===1?catalog.map((j,i)=>j?.cloudId===job.cloudId&&JSON.stringify(j)===snapshot&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at)?i:-1).filter(i=>i>=0):[];
        if(matches.length!==1){out.replaceChildren();status.textContent=tr('Vacancy changed. Refresh and search again.','ការងារបានផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព ហើយស្វែងរកម្ដងទៀត។','职位已变更，请刷新后重新搜索。');return;}
        el('smartJob').value=String(matches[0]);clearDraft();el('smartCompare').focus();
      };
