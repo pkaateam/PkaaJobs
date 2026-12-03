@@ -101,3 +101,13 @@ Verified code revision: [b924b9e](https://github.com/pkaateam/PkaaJobs/commit/b9
 - [x] Exact revision [e36274d](https://github.com/pkaateam/PkaaJobs/commit/e36274d3564d3c8100f1e5a24976928b769214bc), push [47012459507](https://github.com/pkaateam/PkaaJobs/actions/runs/47012459507), all three jobs completed successfully: auth-static, account-access-isolated-db, foundation-schema-isolated-db.
 - [x] Recovered Foundation schema compiled in disposable PostgreSQL 17. Synthetic account-access and concurrent administrator acceptance passed in disposable PostgreSQL 16. Static, behavior, offline browser, release barrier and HTTP harness self-tests passed.
 - [ ] Real local Supabase Auth/REST/Storage and authenticated browser acceptance are not established by these results. Hosted controls and provider-dependent account suspension remain unresolved; keep protected functionality disabled. Do not promote production on this evidence alone.
+
+### Consolidated regression checkpoint — 3 December 2026
+
+- [x] Local schema drift, disabled RLS and missing private CV bucket regression tests: [315298e](https://github.com/pkaateam/PkaaJobs/commit/315298e7757f2c633b709622e3711c1f6185b8a7), [CI 47072731970](https://github.com/pkaateam/PkaaJobs/actions/runs/47072731970) passed.
+- [x] API URL confinement regressions: [52d96b2](https://github.com/pkaateam/PkaaJobs/commit/52d96b2a1a933b718680e57e1269d36ae1045fb0), [CI 47073111524](https://github.com/pkaateam/PkaaJobs/actions/runs/47073111524) passed.
+- [x] Partial synthetic identity provisioning and anonymous identity rejection: [da62a7b](https://github.com/pkaateam/PkaaJobs/commit/da62a7be714895aa485fe233f8f0c9b325cb30ec), [CI 47073198781](https://github.com/pkaateam/PkaaJobs/actions/runs/47073198781) passed.
+- [x] Runner token cleanup on storage failure and invalid session rejection: [0ef3af5](https://github.com/pkaateam/PkaaJobs/commit/0ef3af564725219979262f590f6aebda01ca293d), [CI 47073413691](https://github.com/pkaateam/PkaaJobs/actions/runs/47073413691) passed.
+- [x] Offline guest workflow and protected administrator control assertions: [a78b51e](https://github.com/pkaateam/PkaaJobs/commit/a78b51e998f326fc729e641613800ea3c2e22b3f), [CI 47073543021](https://github.com/pkaateam/PkaaJobs/actions/runs/47073543021) passed.
+
+These are regression and offline acceptance results only. The next milestone is a representative isolated local Supabase stack and actual authenticated Auth, REST, Storage and browser outcomes. No hosted provider acceptance, production migration or launch authorization is inferred. Keep suspension/restoration and reconciliation disabled. Avoid further marginal test-only commits unless they close a concrete release blocker.
