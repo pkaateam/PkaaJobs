@@ -15,3 +15,6 @@ Added isolated schema for disabled-by-default source permissions, actor-bound ba
 
 ## Transaction adapter proposal
 Added disabled-by-default live-session verified batch storage with serialized proposal writers, source permission lock, bounded complete history and transactional review rows. URL equality uses SHA-256 digests rather than retained URLs; hashes are not anonymization and remain private. Repeated batch IDs fail closed, not idempotent success. This only covers private import history, not existing public jobs, full marketplace dedupe or live endpoint integration. Mocked rollback tests and SQL schema fixtures require exact CI; no hosted migration or publication.
+
+## Review decision adapter and schema correction
+Corrected malformed digest-column DDL from e4352b6. Added disabled verified-session review decision adapter: row locking, one decision, exact replay receipt, source permission and expiry recheck for retain-for-draft; conflicts cannot be retained as drafts. No publication or public job write. Directory, HTTP route, UI, database-backed adapter acceptance and exact CI remain open.

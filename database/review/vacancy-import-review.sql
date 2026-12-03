@@ -23,7 +23,8 @@ create table private.vacancy_import_review_rows (
  external_id text check(char_length(external_id) between 1 and 200),
  -- Source URL and raw imported payload deliberately omitted; only bounded
  -- public vacancy fields and a caller-computed content digest retained.
- source_url_digest text check(source_url_digest ~ '^[0-9a-f]{64}(content_digest ~ '^[0-9a-f]{64}$'),
+ source_url_digest text check(source_url_digest ~ '^[0-9a-f]{64}$'),
+ content_digest text check(content_digest ~ '^[0-9a-f]{64}$'),
  title text check(char_length(title) between 1 and 200),
  company text check(char_length(company) between 1 and 200),
  location text check(char_length(location) between 1 and 200),
@@ -36,44 +37,6 @@ create table private.vacancy_import_review_rows (
  and source_id is null and external_id is null and content_digest is null and source_url_digest is null and title is null and company is null and location is null and closing_date is null)
  or
  (source_id is not null and external_id is not null and content_digest is not null and source_url_digest is not null and title is not null and company is not null and location is not null and closing_date is not null and
- ((outcome='pending-review' and reason='new') or (outcome='duplicate' and reason='exact-source-replay') or (outcome='conflict-review' and reason='source-identity-conflict') or (outcome='possible-duplicate-review' and reason in ('shared-source-url','similar-vacancy'))))
- )
-);
-create index vacancy_import_review_identity_idx on private.vacancy_import_review_rows(source_id,external_id,content_digest);
--- A review decision never publishes a vacancy or changes the original outcome.
-create table private.vacancy_import_review_events (
- event_id uuid primary key,
- batch_id uuid not null,
- row_index integer not null,
- reviewer_id uuid not null references auth.users(id) on delete restrict,
- decision text not null check(decision in ('retain-for-draft','reject','confirm-duplicate')),
- created_at timestamptz not null default now(),
- foreign key(batch_id,row_index) references private.vacancy_import_review_rows(batch_id,row_index) on delete restrict,
- unique(batch_id,row_index)
-);
-alter table private.vacancy_import_sources enable row level security;
-alter table private.vacancy_import_batches enable row level security;
-alter table private.vacancy_import_review_rows enable row level security;
-alter table private.vacancy_import_review_events enable row level security;
-revoke all on private.vacancy_import_sources,private.vacancy_import_batches,private.vacancy_import_review_rows,private.vacancy_import_review_events from public,anon,authenticated,service_role;
--- No public wrapper, grants, source retrieval, or public.jobs write.
--- Future verified transaction adapter must serialize dedupe checks, bind
--- row count to batch, recheck source permission and enforce decision eligibility.
-commit;
-),
- content_digest text check(content_digest ~ '^[0-9a-f]{64}$'),
- title text check(char_length(title) between 1 and 200),
- company text check(char_length(company) between 1 and 200),
- location text check(char_length(location) between 1 and 200),
- closing_date date,
- outcome text not null check(outcome in ('pending-review','duplicate','conflict-review','possible-duplicate-review','rejected')),
- reason text not null,
- primary key(batch_id,row_index),
- check(
- (outcome='rejected' and reason in ('invalid-row','source-not-authorized','invalid-source-url','missing-or-invalid-fields','invalid-closing-date','expired')
- and source_id is null and external_id is null and content_digest is null and title is null and company is null and location is null and closing_date is null)
- or
- (source_id is not null and external_id is not null and content_digest is not null and title is not null and company is not null and location is not null and closing_date is not null and
  ((outcome='pending-review' and reason='new') or (outcome='duplicate' and reason='exact-source-replay') or (outcome='conflict-review' and reason='source-identity-conflict') or (outcome='possible-duplicate-review' and reason in ('shared-source-url','similar-vacancy'))))
  )
 );

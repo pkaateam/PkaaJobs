@@ -35,3 +35,5 @@ await import('./vacancy-import-plan.mjs');
 await import('./vacancy-import-review-http.mjs');
 
 await import('./vacancy-import-store.mjs');
+
+await import('./vacancy-import-decision-store.mjs');
