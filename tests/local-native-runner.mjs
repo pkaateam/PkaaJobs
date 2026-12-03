@@ -28,16 +28,18 @@ function database(env){
  let verified=false;
  return {
   async assertIsolated(url){assert.equal(url,origin.origin);sql('');verified=true;return true;},
-  async cleanupBusiness({company,job,owner,candidate,application,request,additionalApplications=[]}){
+  async cleanupBusiness({company,job,owner,candidate,application,request,rejectedRequest,additionalApplications=[]}){
    assert.ok(verified);
-   for(const id of [company,job,owner,candidate,application,request])assert.match(id,uuid);
+   for(const id of [company,job,owner,candidate,application,request,rejectedRequest])assert.match(id,uuid);
    const q=x=>"'"+x+"'::uuid";
    assert.ok(Array.isArray(additionalApplications)&&additionalApplications.length<=3);
    const extraCleanup=additionalApplications.map(({id,applicant})=>{
     assert.match(id,uuid);assert.match(applicant,uuid);assert.notEqual(id,application);
     return "IF EXISTS (SELECT 1 FROM public.applications WHERE id="+q(id)+" AND (applicant_id<>"+q(applicant)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected outcome fixture'; END IF; DELETE FROM public.applications WHERE id="+q(id)+" AND applicant_id="+q(applicant)+" AND job_id="+q(job)+"; IF EXISTS (SELECT 1 FROM public.applications WHERE id="+q(id)+") THEN RAISE EXCEPTION 'Outcome cleanup incomplete'; END IF; ";
    }).join('');
-   sql(extraCleanup+"IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND (owner_id<>"+q(owner)+" OR name<>'Synthetic release employer')) OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND (created_by<>"+q(owner)+" OR company_id IS DISTINCT FROM "+q(company)+")) OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+" AND (applicant_id<>"+q(candidate)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected business fixture'; END IF; "+
+   assert.notEqual(request,rejectedRequest);
+   const rejectedCleanup="IF EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(rejectedRequest)+" AND (employer_id<>"+q(owner)+" OR company_id<>"+q(company)+")) THEN RAISE EXCEPTION 'Unexpected rejected verification fixture'; END IF; DELETE FROM public.employer_verifications WHERE id="+q(rejectedRequest)+" AND employer_id="+q(owner)+" AND company_id="+q(company)+"; IF EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(rejectedRequest)+") THEN RAISE EXCEPTION 'Rejected verification cleanup incomplete'; END IF; ";
+   sql(extraCleanup+rejectedCleanup+"IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND (owner_id<>"+q(owner)+" OR name<>'Synthetic release employer')) OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND (created_by<>"+q(owner)+" OR company_id IS DISTINCT FROM "+q(company)+")) OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+" AND (applicant_id<>"+q(candidate)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected business fixture'; END IF; "+
    "DELETE FROM public.applications WHERE id="+q(application)+" AND applicant_id="+q(candidate)+" AND job_id="+q(job)+"; DELETE FROM public.jobs WHERE id="+q(job)+" AND created_by="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.employer_verifications WHERE id="+q(request)+" AND employer_id="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.companies WHERE id="+q(company)+" AND owner_id="+q(owner)+" AND name='Synthetic release employer'; "+
    "IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+") OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+") OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+") OR EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(request)+") THEN RAISE EXCEPTION 'Business fixture cleanup incomplete'; END IF;");
   },
@@ -110,6 +112,7 @@ async function verifyRecruitment(env,fixtures,db){
  for(const f of [admin,candidate,employer,other])assert.match(f.id,uuid);
  const company=randomUUID(),job=randomUUID(),application=randomUUID(),request=randomUUID(),name='Synthetic release employer';
  const verificationPath=employer.id+'/'+company+'/'+request+'.pdf',cvPath=candidate.id+'/'+application+'/cv.pdf';
+ const rejectedRequest=randomUUID(),rejectedVerificationPath=employer.id+'/'+company+'/'+rejectedRequest+'.pdf';
  const duplicateApplication=randomUUID(),duplicateCvPath=candidate.id+'/'+duplicateApplication+'/cv.pdf';
  const outcomes=[{actor:fixtures['storage-owner'],status:'hired',id:randomUUID()},{actor:other,status:'rejected',id:randomUUID()}].map(o=>({...o,path:o.actor.id+'/'+o.id+'/cv.pdf'}));
  for(const o of outcomes)assert.match(o.actor.id,uuid);
@@ -139,6 +142,24 @@ async function verifyRecruitment(env,fixtures,db){
   stage='company';
   assert.equal((await row(employer,'/rest/v1/companies','POST',{id:company,owner_id:employer.id,name})).id,company);
   await denied(await call(other,companyPath));
+  stage='verification-rejection';
+  const rejectedPath='/rest/v1/employer_verifications?id=eq.'+rejectedRequest;
+  const reviewPath='/rest/v1/rpc/review_employer_verification';
+  await upload(employer,'employer-verification',rejectedVerificationPath);
+  assert.equal((await row(employer,'/rest/v1/employer_verifications','POST',{id:rejectedRequest,company_id:company,employer_id:employer.id,document_path:rejectedVerificationPath})).status,'pending');
+  for(const actor of [candidate,other,null])await denied(await call(actor,rejectedPath));
+  await denied(await call(employer,companyPath,'PATCH',{name:name+' unauthorized change'}));
+  assert.equal((await row(employer,companyPath)).name,name);
+  const rejection={p_request_id:rejectedRequest,p_decision:'rejected',p_notes:'Synthetic incomplete registration'};
+  const blank=await call(admin,reviewPath,'POST',{...rejection,p_notes:' '});assert.equal(blank.status,400,'Blank rejection reason admitted');
+  assert.equal((await row(admin,rejectedPath)).status,'pending');
+  await denied(await call(employer,reviewPath,'POST',rejection));
+  await rpc(admin,'review_employer_verification',rejection,rejectedRequest);
+  const rejected=await row(employer,rejectedPath);assert.equal(rejected.status,'rejected');assert.equal(rejected.reviewed_by,admin.id);assert.equal(rejected.notes,rejection.p_notes);
+  assert.equal((await row(employer,companyPath)).verification_status,'rejected');
+  const replay=await call(admin,reviewPath,'POST',{...rejection,p_decision:'approved'});assert.equal(replay.status,400,'Completed verification reopened unexpectedly');
+  assert.equal((await row(admin,rejectedPath)).status,'rejected');
+  console.log('PASS real company verification rejection, required reason, protected identity, recipient privacy and review replay denial');
   stage='verification';await upload(employer,'employer-verification',verificationPath);await file(employer,'employer-verification',verificationPath);await file(admin,'employer-verification',verificationPath);
   assert.ok([400,401,403,404].includes((await call(candidate,'/storage/v1/object/authenticated/employer-verification/'+verificationPath)).status),'Verification document exposed');
   assert.equal((await row(employer,'/rest/v1/employer_verifications','POST',{id:request,company_id:company,employer_id:employer.id,document_path:verificationPath})).id,request);
@@ -146,6 +167,10 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(employer,'/rest/v1/rpc/review_employer_verification','POST',review));
   await rpc(admin,'review_employer_verification',review,request);
   assert.equal((await row(employer,companyPath)).verification_status,'verified');
+  assert.equal((await row(employer,rejectedPath)).status,'rejected');
+  await denied(await call(employer,companyPath,'PATCH',{name:name+' unauthorized verified change'}));
+  assert.equal((await row(employer,companyPath)).name,name);
+  console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
   stage='vacancy';const vacancy=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'pending',expires_at:new Date(Date.now()+7*86400000).toISOString()});
   await denied(await call(null,jobPath));
   const moderation={p_job_id:job,p_expected_updated_at:vacancy.updated_at,p_decision:'approved',p_notes:'Synthetic approval'};
@@ -453,12 +478,12 @@ async function verifyRecruitment(env,fixtures,db){
   // Only the disposable service role may remove protected fixture objects.
   // Exact random paths and guarded DB row cleanup precede synthetic Auth deletion.
   let clean=true;
-  for(const [bucket,path] of [['employer-verification',verificationPath],['application-documents',cvPath],['application-documents',duplicateCvPath],...outcomes.map(o=>['application-documents',o.path])]){
+  for(const [bucket,path] of [['employer-verification',verificationPath],['employer-verification',rejectedVerificationPath],['application-documents',cvPath],['application-documents',duplicateCvPath],...outcomes.map(o=>['application-documents',o.path])]){
    try{const key=env.PK_LOCAL_SERVICE_ROLE_KEY;const r=await call({token:key},'/storage/v1/object/'+bucket,'DELETE',{prefixes:[path]}, {},key);if(!r.ok)clean=false;
     const after=await call({token:key},'/storage/v1/object/authenticated/'+bucket+'/'+path,'GET',undefined,{},key);
     if(after.status!==404){if(after.status===400){const data=await after.json();if(String(data?.statusCode)!=='404'&&data?.code!=='NoSuchKey'&&data?.error!=='not_found')clean=false;}else clean=false;}}catch{clean=false;}
   }
-  await db.cleanupBusiness({company,job,owner:employer.id,candidate:candidate.id,application,request,additionalApplications:[{id:duplicateApplication,applicant:candidate.id},...outcomes.map(o=>({id:o.id,applicant:o.actor.id}))]});
+  await db.cleanupBusiness({company,job,owner:employer.id,candidate:candidate.id,application,request,rejectedRequest,additionalApplications:[{id:duplicateApplication,applicant:candidate.id},...outcomes.map(o=>({id:o.id,applicant:o.actor.id}))]});
   if(!clean)throw Error('Business fixture object cleanup unconfirmed');
   console.log('PASS guarded recruitment fixture cleanup and independent PDF absence verification');
  }
