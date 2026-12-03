@@ -78,6 +78,12 @@ async function selfTest(){
  let attempts=0;
  await assert.rejects(runFixtureHarnesses({env,fixtures,execute:async()=>{attempts++;throw Error('synthetic failure');}}),/synthetic failure/);
  assert.equal(attempts,1,'Storage must not run after failed administrator acceptance');
+ const failedEnvs=[];
+ await assert.rejects(runFixtureHarnesses({env,fixtures,execute:async(name,e)=>{failedEnvs.push(e);if(name==='storage-http-acceptance.mjs')throw Error('storage failure');}}),/storage failure/);
+ assert.equal(failedEnvs.length,2);
+ assert.ok(failedEnvs.every(e=>!Object.keys(e).some(k=>k.endsWith('_TOKEN'))),'Tokens must be cleared even after storage failure');
+ await assert.rejects(runFixtureHarnesses({env,fixtures:{...fixtures,employer:{...fixtures.employer,token:fixtures.admin.token}},execute}),/Distinct sessions/);
+ await assert.rejects(runFixtureHarnesses({env,fixtures:{...fixtures,candidate:{...fixtures.candidate,token:''}},execute}),/Five synthetic identities/);
  console.log('PASS integrated runner environment isolation, distinct identities, fail-fast and cleanup (mock only)');
 }
 if(process.argv.includes('--self-test'))await selfTest();
