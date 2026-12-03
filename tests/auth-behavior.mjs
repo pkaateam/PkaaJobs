@@ -1869,6 +1869,19 @@ assert.equal(coverageCtx.explicitSkillCoverage('AutoCAD',Array.from({length:101}
 assert.equal(coverageCtx.explicitSkillCoverage('Excel','ETABS').percent,0);
 console.log('PASS explicit skill coverage, deduplication, multilingual phrases, technical skill boundaries and unavailable scores');
 
+const aliasCoverage=coverageCtx.explicitSkillCoverage('MS Excel; CSI ETABS; 项目管理; C++','Excel, Microsoft Excel, ETABS, Project management, C, C#');
+assert.equal(aliasCoverage.total,5);
+assert.equal(aliasCoverage.percent,60);
+assert.deepEqual(Array.from(aliasCoverage.matched),['excel','etabs','project management']);
+assert.deepEqual(Array.from(aliasCoverage.missing),['c','c#']);
+assert.equal(aliasCoverage.aliasMatches.length,3);
+assert.equal(coverageCtx.explicitSkillCoverage('JavaScript','Java').percent,0);
+assert.equal(coverageCtx.explicitSkillCoverage('Autodesk Robot','Revit').percent,0);
+assert.equal(coverageCtx.explicitSkillCoverage('客户服务','Customer service').percent,100);
+assert.equal(coverageCtx.explicitSkillCoverage('Unknown skill','Unknown skill').percent,100);
+console.log('PASS curated skill aliases, cross-language mentions, equivalent requirement deduplication and unrelated skill exclusion');
+
+
 const rankingStart=source.indexOf(' function explicitSkillCoverage('),rankingEnd=source.indexOf(' function clearDraft()',rankingStart);
 const rankingCtx={currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry};runInNewContext(source.slice(rankingStart,rankingEnd),rankingCtx);
 const published=(id,skills,extra={})=>({cloudId:id,skills,approved:true,status:'approved',expires_at:null,...extra});

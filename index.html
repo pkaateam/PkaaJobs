@@ -7400,21 +7400,47 @@ commit;
    const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim();
    const phrases=[...new Set(rawSkills.split(/[,;，；、\n\r]+/u).map(normalize).filter(Boolean))];
    if(!phrases.length||phrases.length>100||phrases.some(p=>p.length>150||!/[\p{L}\p{N}]/u.test(p)))return null;
+   // Small explicit equivalence catalog. Never infer skills, proficiency,
+   // qualifications or years of experience from a mention. Keep unknown terms.
+   const groups=[
+     ['autocad','autodesk autocad'],
+     ['excel','microsoft excel','ms excel'],
+     ['word','microsoft word','ms word'],
+     ['powerpoint','microsoft powerpoint','ms powerpoint'],
+     ['etabs','csi etabs'],
+     ['revit','autodesk revit'],
+     ['javascript','java script'],
+     ['project management','ការគ្រប់គ្រងគម្រោង','项目管理'],
+     ['customer service','សេវាអតិថិជន','客户服务'],
+     ['data entry','បញ្ចូលទិន្នន័យ','数据录入'],
+     ['bookkeeping','记账'],
+     ['quality control','质量控制'],
+     ['inventory management','库存管理']
+   ];
+   const aliases=new Map();for(const group of groups)for(const term of group)aliases.set(term,group);
    const resume=normalize(cv);
-   const matched=[],missing=[];
-   for(const phrase of phrases){
+   function mentions(phrase){
      const unspaced=/[\p{Script=Khmer}\p{Script=Han}]/u.test(phrase)&&!/[\p{Script=Latin}]/u.test(phrase);
-     let found=false,offset=0;
+     let offset=0;
      while(offset<=resume.length){
        const index=resume.indexOf(phrase,offset);if(index<0)break;
        const before=Array.from(resume.slice(Math.max(0,index-2),index)).at(-1)||'';
        const after=Array.from(resume.slice(index+phrase.length,index+phrase.length+2))[0]||'';
-       if(unspaced||(!/[\p{L}\p{M}\p{N}+#]/u.test(before)&&!/[\p{L}\p{M}\p{N}+#]/u.test(after))){found=true;break;}
+       if(unspaced||(!/[\p{L}\p{M}\p{N}+#]/u.test(before)&&!/[\p{L}\p{M}\p{N}+#]/u.test(after)))return true;
        offset=index+phrase.length;
      }
-     (found?matched:missing).push(phrase);
+     return false;
    }
-   return {matched,missing,total:phrases.length,percent:Math.round(matched.length*100/phrases.length)};
+   const matched=[],missing=[],seen=new Set(),aliasMatches=[];
+   for(const phrase of phrases){
+     const group=aliases.get(phrase)||[phrase],key=group[0];
+     if(seen.has(key))continue;seen.add(key);
+     const found=mentions(phrase)?phrase:group.find(mentions);
+     (found?matched:missing).push(phrase);
+     if(found&&found!==phrase)aliasMatches.push({required:phrase,mentioned:found});
+   }
+   const total=matched.length+missing.length;
+   return {matched,missing,total,percent:Math.round(matched.length*100/total),aliasMatches};
  }
  function recommendationPreferences(raw={}){
    if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
