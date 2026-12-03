@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 const recruitmentNotificationReview=readFileSync(new URL('../database/review/recruitment-status-notifications.sql',import.meta.url),'utf8');
+const applicationMessagingReview=readFileSync(new URL('../database/review/application-messaging.sql',import.meta.url),'utf8');
 // Assertions run after the actual recovered schema candidate has compiled.
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
@@ -635,6 +636,54 @@ begin
  if not exists(select 1 from public.jobs where id='81000000-0000-4000-8000-000000000003' and status='approved') then raise exception 'Renewed approved vacancy hidden';end if;
 end $republished_visibility$;
 reset role;
+${applicationMessagingReview}
+set local role authenticated;
+do $application_messaging$
+declare
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+ company constant uuid:='50000000-0000-4000-8000-000000000001';
+ other_user constant uuid:='10000000-0000-4000-8000-000000000004';
+ admin_actor constant uuid:='10000000-0000-4000-8000-000000000001';
+ j constant uuid:='81000000-0000-4000-8000-000000000003';
+ app constant uuid:='86000000-0000-4000-8000-000000000001';
+ terminal_app constant uuid:='82000000-0000-4000-8000-000000000001';
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ insert into storage.objects(bucket_id,name) values('application-documents',candidate::text||'/'||app::text||'/cv.pdf');
+ if public.submit_application_with_cv_verified(j,app,'Messaging fixture',company,'Synthetic audit company') is distinct from app then raise exception 'Messaging fixture submission failed';end if;
+ insert into public.application_messages(application_id,body) values(app,'Synthetic candidate message');
+ if (select count(*) from public.application_messages where application_id=app and sender_id=candidate)<>1 then raise exception 'Candidate message sender mismatch';end if;
+ begin insert into public.application_messages(application_id,sender_id,body) values(app,employer,'Spoofed sender');raise exception 'Sender impersonation allowed';exception when insufficient_privilege then null;end;
+ begin insert into public.application_messages(application_id,body) values(app,'   ');raise exception 'Blank message accepted';exception when check_violation then null;end;
+ begin insert into public.application_messages(application_id,body) values(app,repeat('x',2001));raise exception 'Oversized message accepted';exception when check_violation then null;end;
+ begin insert into public.application_messages(application_id,body) values(terminal_app,'Terminal message');raise exception 'Terminal message accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',employer::text,true);
+ if (select count(*) from public.application_messages where application_id=app)<>1 then raise exception 'Employer cannot see candidate message';end if;
+ insert into public.application_messages(application_id,body) values(app,'Synthetic employer reply');
+ begin update public.application_messages set body='Changed' where application_id=app;raise exception 'Message edit accepted';exception when insufficient_privilege then null;end;
+ begin delete from public.application_messages where application_id=app;raise exception 'Message delete accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',other_user::text,true);
+ if exists(select 1 from public.application_messages where application_id=app) then raise exception 'Unrelated account sees messages';end if;
+ begin insert into public.application_messages(application_id,body) values(app,'Unauthorized message');raise exception 'Unrelated send accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',admin_actor::text,true);
+ if exists(select 1 from public.application_messages where application_id=app) then raise exception 'Unexpected administrator chat access';end if;
+ perform set_config('fixture.actor',candidate::text,true);
+ if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Candidate cannot see employer reply';end if;
+ update public.applications set status='withdrawn' where id=app;
+ if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Terminal thread history lost';end if;
+ begin insert into public.application_messages(application_id,body) values(app,'After withdrawal');raise exception 'Withdrawn candidate send accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',employer::text,true);
+ begin insert into public.application_messages(application_id,body) values(app,'After withdrawal');raise exception 'Withdrawn employer send accepted';exception when insufficient_privilege then null;end;
+end $application_messaging$;
+reset role;
+set local role anon;
+do $anonymous_messaging$
+begin
+ perform set_config('fixture.actor','',true);
+ begin perform count(*) from public.application_messages;raise exception 'Anonymous message read accepted';exception when insufficient_privilege then null;end;
+end $anonymous_messaging$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility, expiration/renewal and recruitment notification review checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility, expiration/renewal and recruitment notification and participant messaging review checks' as result;
 `);
