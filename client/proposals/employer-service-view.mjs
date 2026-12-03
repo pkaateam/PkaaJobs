@@ -62,9 +62,14 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  async function loadSubscription(){
   if(!hasSubscription||subLoad.disabled||busy||historyBusy||catalogBusy)return;
   const scope=historyScope,selection=subScope,requestId=subRequest.value,companyId=company.value;
-  if(!selection)return;
+  const originalRow=historyPage?.records.find(r=>r.requestId===requestId);
+  if(!selection||!originalRow)return;
   subResult=null;subError=false;historyBusy=true;render();
-  try{const result=await client.subscriptionReadiness({companyId,requestId});if(historyScope===scope&&subScope===selection)subResult=result;}
+  try{const result=await client.subscriptionReadiness({companyId,requestId});if(historyScope===scope&&subScope===selection){
+    // Reject any response inconsistent with the exact historical quote selected.
+    if(result.companyId!==companyId||result.requestId!==requestId||result.planId!==originalRow.planId||result.quotedPrice.revision!==originalRow.priceRevision||result.quotedPrice.amount!==originalRow.amount||result.quotedPrice.currency!==originalRow.currency||originalRow.status==='cancelled'&&result.readiness!=='cancelled')throw Error('Subscription quotation changed; refresh history');
+    subResult=result;
+   }}
   catch{if(historyScope===scope&&subScope===selection)subError=true;}
   finally{if(historyScope===scope){historyBusy=false;render();}}
  }
@@ -170,7 +175,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   for(const item of plan.options)item.disabled=!catalog.some(p=>p.id===item.value);
   const selected=catalog.find(p=>p.id===plan.value);
   displayedQuote=s&&company.value&&selected?JSON.stringify([identity,company.value,selected.id,selected.price.revision,selected.price.amount,selected.price.currency]):null;
-  const attempt=s&&company.value&&selected?client.status(company.value,selected.id):null;
+  const attempt=s&&company.value&&planIds.includes(plan.value)?client.status(company.value,plan.value):null;
   group.disabled=!s;company.disabled=!s||busy||historyBusy||catalogBusy;plan.disabled=!s||busy||historyBusy||catalogBusy;button.disabled=!s||busy||historyBusy||catalogBusy||!company.value||!selected||Boolean(attempt);
   if(refreshButton)refreshButton.disabled=!remoteCatalog||!catalogScope||busy||historyBusy||catalogBusy;
   renderHistory(s,attempt);
