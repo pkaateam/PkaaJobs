@@ -105,6 +105,12 @@ async function verifyRecruitment(env,fixtures,db){
  try{
   for(const path of analyticsPaths)for(const actor of [null,candidate,other,admin])await denied(await call(actor,path,'POST',{}));
   const [dashboardBefore,activityBefore,conversionBefore]=await readAnalytics();
+  stage='candidate-dashboard-baseline';
+  const candidateDashboardPath='/rest/v1/rpc/my_candidate_dashboard';
+  const readCandidateDashboard=async actor=>{const response=await call(actor,candidateDashboardPath,'POST',{});assert.equal(response.status,200);const data=await response.json();assert.ok(data&&typeof data==='object'&&!Array.isArray(data));const keys=['draft','submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'];for(const key of ['applications',...keys])assert.ok(Number.isSafeInteger(data[key])&&data[key]>=0);assert.equal(keys.reduce((sum,key)=>sum+data[key],0),data.applications);return data;};
+  for(const actor of [null,employer,admin])await denied(await call(actor,candidateDashboardPath,'POST',{}));
+  const candidateBefore=await readCandidateDashboard(candidate),otherBefore=await readCandidateDashboard(other);
+
   stage='company';
   assert.equal((await row(employer,'/rest/v1/companies','POST',{id:company,owner_id:employer.id,name})).id,company);
   await denied(await call(other,companyPath));
@@ -185,6 +191,12 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(other,historyPath));await denied(await call(null,historyPath));
   await denied(await call(candidate,'/rest/v1/application_status_history','POST',{application_id:application,changed_by:candidate.id,old_status:'withdrawn',new_status:'hired'}));
   console.log('PASS real participant application status history, unrelated denial and forged history rejection');
+  stage='candidate-dashboard';
+  const candidateAfter=await readCandidateDashboard(candidate),otherAfter=await readCandidateDashboard(other);
+  for(const key of ['applications','withdrawn'])assert.equal(candidateAfter[key]-candidateBefore[key],1,'Candidate dashboard delta: '+key);
+  for(const key of ['draft','submitted','reviewing','shortlisted','interview','hired','rejected'])assert.equal(candidateAfter[key],candidateBefore[key],'Unexpected candidate dashboard delta: '+key);
+  assert.deepEqual(otherAfter,otherBefore,'Unrelated candidate dashboard changed');
+  console.log('PASS real candidate dashboard counts, withdrawal tracking and cross-account isolation');
   stage='employer-analytics';
   const [dashboardAfter,activityAfter,conversionAfter]=await readAnalytics();
   const delta=(after,before,key,expected)=>{assert.ok(Number.isSafeInteger(after[key])&&Number.isSafeInteger(before[key]));assert.equal(after[key]-before[key],expected,'Analytics delta mismatch: '+key);};
