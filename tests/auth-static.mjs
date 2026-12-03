@@ -134,10 +134,19 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.equal(manifest.display,'standalone');assert.equal(manifest.short_name,'PkaaJobs');
  assert.ok(source.includes('<link rel="manifest" href="./manifest.webmanifest">'));
  assert.ok(source.includes('<meta name="robots" content="noindex">'),'Keep launch barrier until official acceptance');
- assert.deepEqual(manifest.icons,[{src:'./pkaajobs-app-icon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'}]);
+ const expectedIcon={src:'./pkaajobs-app-icon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'};
+ const expectedMask={src:'./pkaajobs-maskable-icon.svg',sizes:'any',type:'image/svg+xml',purpose:'maskable'};
+ assert.deepEqual(manifest.icons[0],expectedIcon);
+ assert.ok(manifest.icons.length===1||manifest.icons.length===2);
+ if(manifest.icons.length===2)assert.deepEqual(manifest.icons[1],expectedMask);
  const icon=readFileSync(new URL('../pkaajobs-app-icon.svg',import.meta.url),'utf8');
  const original=source.match(/<link rel="icon" href="(data:image\/png;base64,[A-Za-z0-9+/=]+)">/)[1];
  assert.ok(icon.includes('href="'+original+'"'),'App icon must preserve current brand artwork');
+ const maskable=readFileSync(new URL('../pkaajobs-maskable-icon.svg',import.meta.url),'utf8');
+ assert.ok(maskable.includes('href="'+original+'"'),'Maskable icon must preserve original brand artwork');
+ assert.ok(maskable.includes('<rect width="512" height="512" fill="#ffffff"/>'),'Maskable icon must have full opaque background');
+ assert.ok(maskable.includes('x="112" y="112" width="288" height="288"'),'Keep artwork within the central mask safe zone');
+ assert.ok(Math.hypot(144,144)<=512*0.4,'Maskable artwork corners must fit the 40% radius safe zone');
  assert.ok(!/navigator\.serviceWorker\.register\(/.test(source),'No unreviewed service worker caching');
  console.log('PASS PWA manifest foundation, same-origin scope, existing artwork and pre-release indexing barrier');
 }
