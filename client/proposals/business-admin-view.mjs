@@ -16,13 +16,13 @@ const columns={
  services:['requestId','companyId','planId','priceRevision','status','createdAt','amount','currency'],
  audit:['requestId','paymentId','decision','disposition','createdAt']
 };
-const validSession=s=>typeof s?.owner==='string'&&/^[0-9a-f-]{36}$/.test(s.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
+const validSession=s=>typeof s?.owner==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 export function mountBusinessAdminView({enabled=false,document,request,getSession,getLocale=()=> 'en',saveFile}={}){
  if(typeof document?.getElementById!=='function'||typeof getSession!=='function'||typeof request!=='function'||typeof saveFile!=='function')throw Error('Trusted business view dependencies required');
  const el=id=>document.getElementById(id);
  const required=[...groups,...fields,...Object.values(controls).flat().filter(Boolean)];
  if(required.some(id=>!el(id)))throw Error('Business review controls missing');
- let destroyed=false;const listeners=[],states=new Map();
+ let destroyed=false,identity=null;const listeners=[],states=new Map();
  const allowed=()=>!destroyed&&enabled===true&&validSession(getSession());
  const tr=values=>values[getLocale()==='km'?1:getLocale()==='zh-Hans'?2:0];
  const node=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
@@ -68,8 +68,11 @@ export function mountBusinessAdminView({enabled=false,document,request,getSessio
  bind('adminBusinessReportLoad',()=>controller.load('overview'));
  bind('adminBusinessReportExport',()=>controller.load('export'));
  function sync(){
+  const session=getSession();
+  const nextIdentity=allowed()?session.owner+':'+session.generation:null;
+  if(nextIdentity!==identity||!nextIdentity){controller.reset();for(const field of fields)el(field).value='';}
+  identity=nextIdentity;
   const active=allowed()&&controller.sync();
-  if(!active){controller.reset();for(const field of fields)el(field).value='';}
   for(const group of groups)el(group).disabled=!active;
   for(const field of fields)el(field).disabled=!active;
   for(const [kind,state] of states)render(kind,state);
