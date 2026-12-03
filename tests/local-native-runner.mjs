@@ -41,6 +41,11 @@ function database(env){
    "DELETE FROM public.applications WHERE id="+q(application)+" AND applicant_id="+q(candidate)+" AND job_id="+q(job)+"; DELETE FROM public.jobs WHERE id="+q(job)+" AND created_by="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.employer_verifications WHERE id="+q(request)+" AND employer_id="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.companies WHERE id="+q(company)+" AND owner_id="+q(owner)+" AND name='Synthetic release employer'; "+
    "IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+") OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+") OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+") OR EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(request)+") THEN RAISE EXCEPTION 'Business fixture cleanup incomplete'; END IF;");
   },
+  async expireVacancy({job,company,owner}){
+   assert.ok(verified);for(const id of [job,company,owner])assert.match(id,uuid);
+   const q=x=>"'"+x+"'::uuid";
+   sql("UPDATE public.jobs SET expires_at=now()-interval '1 day' WHERE id="+q(job)+" AND company_id="+q(company)+" AND created_by="+q(owner)+" AND title='Synthetic release vacancy' AND status='approved'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic vacancy unavailable for expiry'; END IF;");
+  },
   async assignRole({id,email,role}){
    assert.ok(verified);assert.match(id,uuid);assert.match(email,emails);
    assert.equal(role,email.includes('admin-test-admin-')?'admin':email.includes('admin-test-employer-')?'employer':'candidate');
@@ -301,6 +306,45 @@ async function verifyRecruitment(env,fixtures,db){
    delta(outcomeConversion,conversionAfter,status,1);
   }
   console.log('PASS real hiring and rejection outcomes, participant history, candidate terminal withdrawal denial and employer analytics');
+  stage='vacancy-lifecycle';
+  const reopenPath='/rest/v1/rpc/resubmit_closed_vacancy',renewPath='/rest/v1/rpc/renew_expired_vacancy';
+  const active=await row(employer,jobPath);
+  const resubmit={p_job_id:job,p_expected_updated_at:active.updated_at};
+  const renewal={...resubmit,p_new_expires_at:new Date(Date.now()+14*86400000).toISOString()};
+  const refused=async response=>assert.ok([400,401,403,404,409].includes(response.status),'Vacancy lifecycle action unexpectedly accepted');
+  await refused(await call(employer,reopenPath,'POST',resubmit));
+  await refused(await call(employer,renewPath,'POST',renewal));
+  assert.equal((await row(null,jobPath)).status,'approved');
+  const closed=await row(admin,jobPath,'PATCH',{status:'closed'});
+  assert.equal(closed.status,'closed');await denied(await call(null,jobPath));
+  assert.equal((await row(candidate,jobPath)).status,'closed','Applicant historical vacancy access lost');
+  const closedRequest={p_job_id:job,p_expected_updated_at:closed.updated_at};
+  await refused(await call(candidate,reopenPath,'POST',closedRequest));
+  await refused(await call(employer,reopenPath,'POST',{...closedRequest,p_expected_updated_at:'2000-01-01T00:00:00Z'}));
+  await rpc(employer,'resubmit_closed_vacancy',closedRequest,job);
+  let pending=await row(employer,jobPath);assert.equal(pending.status,'pending');await denied(await call(null,jobPath));
+  await refused(await call(employer,'/rest/v1/rpc/review_pending_vacancy','POST',{...moderation,p_expected_updated_at:pending.updated_at}));
+  await rpc(admin,'review_pending_vacancy',{...moderation,p_expected_updated_at:pending.updated_at},job);
+  assert.equal((await row(null,jobPath)).status,'approved');
+  // Move only the exact disposable fixture's closing date into the past.
+  await db.expireVacancy({job,company,owner:employer.id});
+  await denied(await call(null,jobPath));
+  const expired=await row(employer,jobPath);
+  assert.ok(Date.parse(expired.expires_at)<Date.now());
+  const renew={p_job_id:job,p_expected_updated_at:expired.updated_at,p_new_expires_at:renewal.p_new_expires_at};
+  await refused(await call(candidate,renewPath,'POST',renew));
+  await refused(await call(employer,renewPath,'POST',{...renew,p_new_expires_at:'2000-01-01T00:00:00Z'}));
+  await refused(await call(employer,renewPath,'POST',{...renew,p_expected_updated_at:'2000-01-01T00:00:00Z'}));
+  await rpc(employer,'renew_expired_vacancy',renew,job);
+  pending=await row(employer,jobPath);assert.equal(pending.status,'pending');assert.equal(Date.parse(pending.expires_at),Date.parse(renew.p_new_expires_at));
+  await denied(await call(null,jobPath));
+  await rpc(admin,'review_pending_vacancy',{...moderation,p_expected_updated_at:pending.updated_at},job);
+  assert.equal((await row(null,jobPath)).status,'approved');
+  const events=await call(admin,'/rest/v1/job_review_events?job_id=eq.'+job+'&select=action,reviewer_id');
+  assert.equal(events.status,200);const reviews=await events.json();
+  assert.equal(reviews.filter(e=>e.action==='reopened'&&e.reviewer_id===employer.id).length,2);
+  assert.equal(reviews.filter(e=>e.action==='approved'&&e.reviewer_id===admin.id).length,3);
+  console.log('PASS local vacancy closure, expiry, renewal, fresh moderation, public visibility and audit history');
   console.log('PASS real populated company verification, vacancy approval, CV application, review, shortlist, interview and withdrawal');
  }catch{console.error('FAIL recruitment acceptance stage '+stage);throw Error('Real recruitment acceptance failed');}
  finally{
