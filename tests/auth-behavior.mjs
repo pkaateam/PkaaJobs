@@ -1768,6 +1768,17 @@ assert.equal(rankingCtx.rankPublishedSkills('Excel',[],NaN).invalid,true);
 assert.equal(rankingCtx.rankPublishedSkills('Excel',[],careerExpiryClock,null).invalidPreferences,true);
 assert.equal(rankingCtx.rankPublishedSkills('Excel',[],careerExpiryClock,[]).invalidPreferences,true);
 console.log('PASS strict recommendation expiry, exact closing boundary and malformed input handling');
+const conflictingRecommendations=rankingCtx.rankPublishedSkills('Excel',[
+ published('conflict','Excel'),published('conflict','Excel',{status:'rejected',approved:false}),
+ published('expired-copy','Excel'),published('expired-copy','Excel',{expires_at:'2020-01-01T00:00:00Z'}),
+ published(' safe ','Excel'),published('clean','Excel'),null
+],careerExpiryClock);
+assert.deepEqual(Array.from(conflictingRecommendations.items,x=>x.job.cloudId),['clean']);
+assert.equal(conflictingRecommendations.scanned,1);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',[
+ published('one','Excel'),published('one','Excel',{approved:false})
+],careerExpiryClock).items.length,0);
+console.log('PASS recommendation conflict exclusion across publication states and malformed identities');
 
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
 assert.ok(profileSkillStart>=0&&profileSkillEnd>profileSkillStart);
