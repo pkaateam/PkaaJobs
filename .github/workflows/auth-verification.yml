@@ -139,6 +139,9 @@ jobs:
       - name: Owner-scoped profile export proposal checks
         if: ${{ !cancelled() }}
         run: node tests/profile-export-http.mjs
+      - name: Hosted boundary monitoring self-test
+        if: ${{ !cancelled() }}
+        run: node scripts/check-host-boundaries.mjs --self-test
       - name: Verification summary
         if: ${{ always() }}
         run: |
