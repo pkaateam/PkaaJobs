@@ -72,3 +72,36 @@ Release blockers: verified public privacy notice and terms, documented retention
 
 ## FRA-03 and FRA-05 verification boundaries
 Prior authenticated locale/touch-target/live-region smoke and all six real browser scenarios passed. Measure representative page transfer, rendering and API latency under a defined dataset and device/network profile before declaring performance acceptance; verify keyboard, focus, contrast, assistive technology and native-language review. Do not remove indexes or combine RLS policies based on advisor counts alone. Exact release candidate still not frozen; d59d27b is verified technical evidence, not final production candidate.
+
+
+## Additional master standard reconciliation — 3 December 2026
+Recovered library sources: PK-JOBS-MASTER-001 v1.2 (PkaaJobs-Master-Standard-V1.2.md, Founder Review Draft, 30 November 2026) and PK-FWK-001 (PkaaTeam-Professional-Framework-AI-Native-System-V1.0.md, proposed 1 December 2026). These are additional controlled references; neither is represented as the separately approved PK-MDM baseline. The 101-milestone register remains authoritative for roadmap inventory only.
+
+| Master standard part | Acceptance evidence / gap |
+| --- | --- |
+| 1 Document governance | Scoped CI, change history, approval and traceability recorded; approved document baseline and change control review open. |
+| 2 Identity | One V1.0 release, founder-controlled Cambodia-first direction; complete sector coverage and brand review open. |
+| 3 Founder operations | Role and administrator REST tested locally; all twenty administrative capabilities, MFA, recovery, sensitive-action controls and emergency procedure not certified. |
+| 4 Version history | Preserve historical functionality; V8/V9/V9.2/V9.5 preservation comparison remains incomplete. |
+| 5 Accounts | Real local role/identity/profile checks and recruitment journey passed; hosted recovery and cross-device acceptance open. |
+| 6 Product modules | Core company/vacancy/CV/application journey passed locally; alerts, messaging, broader browser workflows and reporting remain open. |
+| 7 Industry/geography | Catalog and representative Cambodia-wide data quality verification open. |
+| 8 Business model | Pricing and commercial scope require documented readiness; no claim of financial acceptance. |
+| 9 Payment | Actual payment/billing security, reconciliation and financial reporting not certified. |
+| 10 Promotion | Advertisement and promotion workflow acceptance open. |
+| 11 Technical architecture | Real isolated schema, API and private Storage checks passed; production configuration and all external integrations open. |
+| 12 Cybersecurity/privacy | Ownership denials and audit checks passed for tested flows; hosted Auth controls, retention/erasure and privacy compliance open. |
+| 13 Localization | Khmer, English, Simplified Chinese smoke passed; independent bundle fallback, font/PDF, Traditional Chinese where required and native-language review open. |
+| 14 UX/accessibility | Desktop/mobile smoke and basic accessibility passed; 320px reflow, keyboard, contrast, assistive technology and full UI review open. |
+| 15 Integrations | PkaaCV contract recorded; external delivery, payment and shared services not certified. |
+| 16 Maintenance | Operational privacy procedure proposed; production backup/restore and monitoring drill open. |
+| 17 QA | Real and synthetic scoped regression evidence; financial, complete localization, device and production tests open. |
+| 18 Implementation | Continue feature-by-feature evidence under one public release; no silent omission. |
+| 19 Baseline | Repository verified as single-file HTML and Supabase Foundation, not Next.js; exact production hosting state open. |
+| 20 Acceptance | Final FRA-01–05 gates remain open where evidence incomplete. |
+| 21 Permanent rules | No unsupported release claims, paid infrastructure, hosted changes or unauthorized destructive actions; retain verified functionality. |
+
+### Additional runtime verification
+- [6a1a422](https://github.com/pkaateam/PkaaJobs/commit/6a1a4223aa8aaa79885eafefbe2f7e0784932348): bounded 100-request real local read benchmark, five concurrent workers, four populated role/data scenarios, 25 samples each; proposed p95 <= 2000 ms and maximum <= 5000 ms per scenario. This is a synthetic smoke threshold, not a production SLA or representative dataset/load certification.
+- [37e4095](https://github.com/pkaateam/PkaaJobs/commit/37e409539567012ff984fa1d3fdae455593355d8): independent privileged loopback-only readback confirms absence of the two exact synthetic protected PDF objects after cleanup; explicit object-not-found required. This does not establish production erasure, backup expiry or approved retention.
+- Both changes require exact new CI; no new passing result presumed. Documentation and development authorization are not final release approval.
