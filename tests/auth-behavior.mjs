@@ -709,7 +709,7 @@ console.log('PASS private draft ownership, stale session, vacancy and input safe
 const cloudCvSubmitStart=source.indexOf("handle('cloudSubmit',async()=>{");
 const cloudCvSubmitEnd=source.indexOf('const hiringStages=',cloudCvSubmitStart);
 assert.ok(cloudCvSubmitStart>=0&&cloudCvSubmitEnd>cloudCvSubmitStart);
-const cloudCvJob={cloudId:'job-1',company_id:'company-1',company:'QA Company',companies:{name:'QA Company'}};
+const cloudCvJob={cloudId:'job-1',company_id:'company-1',created_by:'employer-1',company:'QA Company',companies:{name:'QA Company'}};
 let cloudCvHandler,cloudCvCalls=[],cloudCvMessages=[],cloudCvConsent=true,cloudCvDuplicate=false,cloudCvReadCount=0,cloudCvRpcFailure=false,cloudCvCommitted=false;
 let liveVacancy={id:'job-1',status:'approved',expires_at:null,company_id:'company-1',created_by:'employer-1',companies:{id:'company-1',name:'QA Company',owner_id:'employer-1',verification_status:'verified'}};
 let vacancyChecks=0;
@@ -732,12 +732,14 @@ const cloudCvContext={
 };
 const liveCheckStart=source.indexOf('async function verifyApplicationVacancy('),liveCheckEnd=source.indexOf('function credentials(',liveCheckStart);
 assert.ok(liveCheckStart>=0&&liveCheckEnd>liveCheckStart);
-runInNewContext(source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),cloudCvContext);
+const liveExpiryStart=source.indexOf(' function vacancyPublicationKey('),liveExpiryEnd=source.indexOf(' function vacancyAfter(',liveExpiryStart);
+assert.ok(liveExpiryStart>=0&&liveExpiryEnd>liveExpiryStart);
+runInNewContext(source.slice(liveExpiryStart,liveExpiryEnd)+'\n'+source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),cloudCvContext);
 cloudCvConsent=false;await cloudCvHandler();assert.equal(cloudCvCalls.length,0);assert.equal(cloudCvReadCount,0);
 cloudCvConsent=true;cloudCvDuplicate=true;await assert.rejects(cloudCvHandler(),/already exists/);assert.equal(cloudCvReadCount,0);
 cloudCvDuplicate=false;
 const approvedVacancy=liveVacancy;
-for(const fixture of [null,{...approvedVacancy,status:'pending'},{...approvedVacancy,expires_at:'2000-01-01T00:00:00Z'},{...approvedVacancy,company_id:'changed'},{...approvedVacancy,companies:{id:'company-1',name:'Changed'}},{...approvedVacancy,companies:{...approvedVacancy.companies,verification_status:'rejected'}},{...approvedVacancy,created_by:'other'},{...approvedVacancy,expires_at:'invalid'}]){
+for(const fixture of [null,{...approvedVacancy,status:'pending'},{...approvedVacancy,expires_at:'2000-01-01T00:00:00Z'},{...approvedVacancy,company_id:'changed'},{...approvedVacancy,companies:{id:'company-1',name:'Changed'}},{...approvedVacancy,companies:{...approvedVacancy.companies,verification_status:'rejected'}},{...approvedVacancy,created_by:'other'},{...approvedVacancy,created_by:'other',companies:{...approvedVacancy.companies,owner_id:'other'}},{...approvedVacancy,expires_at:'2099-02-29T04:00:00Z'},{...approvedVacancy,expires_at:''},{...approvedVacancy,expires_at:undefined},{...approvedVacancy,expires_at:'invalid'}]){
  liveVacancy=fixture;cloudCvCalls=[];await assert.rejects(cloudCvHandler(),/Vacancy unavailable/);assert.equal(cloudCvReadCount,0);assert.equal(cloudCvCalls.length,2);
 }
 liveVacancy=approvedVacancy;cloudCvCalls=[];vacancyChecks=0;await cloudCvHandler();assert.equal(vacancyChecks,3);
@@ -1794,7 +1796,7 @@ const cloudCareerStart=source.indexOf(' let careerCloudLock=null;'),cloudCareerE
 assert.ok(cloudCareerStart>=0&&cloudCareerEnd>cloudCareerStart);
 const careerNodes={smartCareerStatus:{textContent:''},smartCareerResults:stageNode('div'),smartCareerAlerts:{checked:true},smartPreferLocation:{value:'Phnom Penh'},smartPreferType:{value:'Full-time'},smartPreferMode:{value:'Hybrid'},smartRecommendResults:stageNode('div'),smartRecommendStatus:{textContent:''},smartCloudPrefSave:{},smartCloudPrefRestore:{},smartCloudPrefDelete:{},smartCareerRefresh:{}};
 const careerRequests=[],careerOwner=sharedId(900),careerRecord={user_id:careerOwner,location:'phnom penh',employment_type:'Full-time',work_mode:'Hybrid',alerts_enabled:true};
-const careerCtx={account:{user:{id:careerOwner}},currentUser:{id:careerOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>careerNodes[id],tr:x=>x,document:{createElement:stageNode},recommendationPreferences:rankingCtx.recommendationPreferences,currentRecommendationPreferences:()=>({location:careerNodes.smartPreferLocation.value,type:careerNodes.smartPreferType.value,mode:careerNodes.smartPreferMode.value}),api:async(...args)=>{careerRequests.push(args);return [careerRecord];}};
+const careerCtx={currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry,account:{user:{id:careerOwner}},currentUser:{id:careerOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>careerNodes[id],tr:x=>x,document:{createElement:stageNode},recommendationPreferences:rankingCtx.recommendationPreferences,currentRecommendationPreferences:()=>({location:careerNodes.smartPreferLocation.value,type:careerNodes.smartPreferType.value,mode:careerNodes.smartPreferMode.value}),api:async(...args)=>{careerRequests.push(args);return [careerRecord];}};
 runInNewContext(source.slice(cloudCareerStart,cloudCareerEnd),careerCtx);
 assert.equal(await careerCtx.manageCloudCareer('save'),true);
 assert.equal(careerRequests[0][2].user_id,careerOwner);assert.equal(careerRequests[0][2].alerts_enabled,true);
@@ -1813,7 +1815,7 @@ const openOwner=sharedId(900),openJob={cloudId:sharedId(1),status:'approved',app
 const careerOpenStart=source.indexOf(' async function openCareerMatch('),careerOpenEnd=source.indexOf(' async function manageCloudCareer(',careerOpenStart);
 assert.ok(careerOpenStart>=0&&careerOpenEnd>careerOpenStart);
 let verifies=0,clears=0;
-const openCtx={account:{user:{id:openOwner}},currentUser:{id:openOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>careerOpenNodes[id],tr:x=>x,catalog:[{cloudId:sharedId(2)},openJob],verifyApplicationVacancy:async()=>{verifies++;},refreshShared:async()=>{},clearDraft:()=>{clears++;}};
+const openCtx={currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry,account:{user:{id:openOwner}},currentUser:{id:openOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>careerOpenNodes[id],tr:x=>x,catalog:[{cloudId:sharedId(2)},openJob],verifyApplicationVacancy:async()=>{verifies++;},refreshShared:async()=>{},clearDraft:()=>{clears++;}};
 runInNewContext(source.slice(careerOpenStart,careerOpenEnd),openCtx);
 const feedButton={isConnected:true,disabled:false},feedJob={id:openJob.cloudId};
 assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),true);assert.equal(careerOpenNodes.smartJob.value,'1');assert.equal(verifies,1);assert.equal(clears,1);
