@@ -141,3 +141,24 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(!/navigator\.serviceWorker\.register\(/.test(source),'No unreviewed service worker caching');
  console.log('PASS PWA manifest foundation, same-origin scope, existing artwork and pre-release indexing barrier');
 }
+
+
+// Static host deployment security contract. Hosted response verification remains mandatory.
+{
+ const raw=readFileSync(new URL('../_headers',import.meta.url),'utf8');
+ const scopes=new Map();let scope;
+ for(const line of raw.split(/\r?\n/)){
+  if(!line.trim()||line.trim().startsWith('#'))continue;
+  if(!/^\s/.test(line)){scope=line.trim();assert.ok(!scopes.has(scope));scopes.set(scope,new Map());continue;}
+  assert.ok(scope);const i=line.indexOf(':');assert.ok(i>0);const name=line.slice(0,i).trim().toLowerCase(),value=line.slice(i+1).trim();assert.ok(!scopes.get(scope).has(name));scopes.get(scope).set(name,value);
+ }
+ const baseline=scopes.get('/*');
+ assert.equal(baseline.get('x-content-type-options'),'nosniff');
+ assert.equal(baseline.get('x-frame-options'),'DENY');
+ assert.equal(baseline.get('referrer-policy'),'no-referrer');
+ assert.equal(baseline.get('x-robots-tag'),'noindex');
+ for(const feature of ['camera','microphone','geolocation','payment','usb'])assert.ok(baseline.get('permissions-policy').includes(feature+'=()'));
+ for(const route of ['/','/index.html'])assert.equal(scopes.get(route).get('cache-control'),'no-store');
+ assert.equal(scopes.get('/manifest.webmanifest').get('content-type'),'application/manifest+json');
+ console.log('PASS static deployment header contract and pre-release indexing barrier; hosted verification required');
+}
