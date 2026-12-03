@@ -64,6 +64,9 @@ jobs:
       - name: Financial review persistence checks
         if: ${{ !cancelled() }}
         run: node tests/financial-review-store.mjs
+      - name: Employer service persistence checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-store.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
