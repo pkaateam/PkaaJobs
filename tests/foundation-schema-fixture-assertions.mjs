@@ -238,7 +238,41 @@ begin
  perform set_config('fixture.actor','10000000-0000-4000-8000-000000000003',true);
  begin perform public.admin_audit_activity_summary();raise exception 'Activity summary disclosed to employer';exception when insufficient_privilege then null;end;
 end $activity_windows$;
+select set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+select set_config('fixture.incident_baseline',public.admin_security_incident_summary()::text,true);
+reset role;
+-- Historical and future timestamps are synthetic dashboard fixtures only.
+insert into public.security_incidents(id,category,severity,title,status,created_by,created_at)
+select ('60000000-0000-4000-8000-00000000000'||s.n)::uuid,'authorization',s.severity,'Synthetic incident metric',s.status,
+ '10000000-0000-4000-8000-000000000001'::uuid,
+ (current_setting('fixture.incident_baseline')::jsonb->>'as_of')::timestamptz+s.age
+from (values (1,'critical','open',interval '-1 hour'),(2,'high','investigating',interval '-2 days'),(3,'critical','resolved',interval '-1 hour'),(4,'low','open',interval '2 days'),(5,'high','resolved',interval '-2 days')) s(n,severity,status,age);
+set local role authenticated;
+do $incident_metrics$
+declare baseline jsonb:=current_setting('fixture.incident_baseline')::jsonb;
+ current_summary jsonb; metric text; delta integer; observed integer;
+ incident uuid:='60000000-0000-4000-8000-000000000001';
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ current_summary:=public.admin_security_incident_summary();
+ for metric,delta in select * from (values ('total',5),('open',2),('investigating',1),('resolved',2),('active_critical',1),('active_high',1),('created_24h',2)) m(label,expected) loop
+  observed:=(current_summary->>metric)::int-(baseline->>metric)::int;
+  if observed is distinct from delta then raise exception 'Incident metric mismatch: %',metric;end if;
+ end loop;
+ if (current_summary->>'as_of')::timestamptz < (baseline->>'as_of')::timestamptz then raise exception 'Incident snapshot moved backwards';end if;
+ perform public.admin_manage_security_incident(incident,'open','investigating',null,null,null,'Synthetic investigation');
+ perform public.admin_manage_security_incident(incident,'investigating','resolved',null,null,null,'Synthetic resolution');
+ current_summary:=public.admin_security_incident_summary();
+ for metric,delta in select * from (values ('total',5),('open',1),('investigating',1),('resolved',3),('active_critical',0),('active_high',1),('created_24h',2)) m(label,expected) loop
+  observed:=(current_summary->>metric)::int-(baseline->>metric)::int;
+  if observed is distinct from delta then raise exception 'Post-resolution incident metric mismatch: %',metric;end if;
+ end loop;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ begin perform public.admin_security_incident_summary();raise exception 'Candidate incident summary disclosure';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000003',true);
+ begin perform public.admin_security_incident_summary();raise exception 'Employer incident summary disclosure';exception when insufficient_privilege then null;end;
+end $incident_metrics$;
 reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows and incident lifecycle checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle and dashboard metric checks' as result;
 `);
