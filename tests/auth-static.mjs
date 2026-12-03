@@ -248,3 +248,23 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(!/<form\b/.test(panel));
  console.log('PASS employer commercial preview, locale labels and closed quotation release controls');
 }
+
+
+// Privacy workspace remains a disabled preview inside the verified admin center.
+{
+ const start=source.indexOf('<section id="adminPrivacyPreview"'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),next=source.indexOf('<section id="adminVacancyWorkspace"');
+ assert.ok(admin>=0&&start>admin&&end>start&&next>end);
+ const panel=source.slice(start,end);
+ assert.ok(source.includes('href="#adminPrivacyHeading"'));
+ assert.ok(panel.includes('id="adminPrivacyDashboardRoot"'));
+ assert.ok(panel.includes('No account deletion is enabled.'));
+ assert.ok(!/<(?:form|button|input|select|textarea)\b/.test(panel));
+ for(const [,en,km,zh] of panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g))assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ assert.ok(source.includes('const privacyAdministrationReleased=false;'));
+ const gateStart=source.indexOf('if(privacyAdministrationReleased===true){'),gateEnd=source.indexOf(" const sessionKey=",gateStart);
+ assert.ok(gateStart>=0&&gateEnd>gateStart);
+ const gate=source.slice(gateStart,gateEnd);
+ for(const token of ["import('./client/proposals/privacy-admin-view.mjs')","getSession:businessAdminSession","origin:window.location.origin","ensureSession","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","privacyAdminView?.reset()"])assert.ok(gate.includes(token));
+ console.log('PASS privacy administrator preview, locale labels and disabled session-bound bootstrap');
+}
