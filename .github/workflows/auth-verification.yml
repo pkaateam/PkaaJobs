@@ -121,6 +121,8 @@ jobs:
         run: node tests/founder-subscription-review-store.mjs
       - name: Service entitlement readiness checks
         run: node tests/service-entitlement-review.mjs
+      - name: Founder entitlement transaction checks
+        run: node tests/founder-entitlement-review-store.mjs
       - name: Founder subscription review directory checks
         run: node tests/founder-subscription-review-directory.mjs
       - name: Founder subscription review API checks
