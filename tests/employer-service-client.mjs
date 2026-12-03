@@ -124,3 +124,22 @@ await assert.rejects(()=>reader.submit(free));
 session={...initial,generation:41};reader.sync();pending();await assert.rejects(()=>catalogTask);
 assert.equal(catalogCalls.at(-1).options.signal.aborted,true);
 console.log('PASS protected employer catalog client, response integrity, unpublished price protection and session isolation');
+
+session={...initial,generation:50};const ts='2026-12-03T11:00:00.000001Z';let historyFailure=false,cursorMode='none',boundaryCalls=0;
+const boundaryClient=createEmployerServiceClient({...config,enabled:true,fetchImpl:async(url)=>{
+ boundaryCalls++;
+ if(historyFailure)throw Error('Synthetic history unavailable');
+ if(!url.endsWith('/service-history'))throw Error('Unexpected mutation');
+ const row={requestId:cancelId,companyId:company,planId:'free-employer',priceRevision:null,amount:null,currency:null,status:'quote_review',createdAt:ts};
+ const nextCursor=cursorMode==='none'?null:{id:cancelId,created_at:ts,...(cursorMode==='extra'?{extra:true}:{})};
+ return new Response(JSON.stringify({status:'ok',records:[row],nextCursor,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+}});
+await assert.rejects(()=>boundaryClient.history({companyId:company,cursor:{id:cancelId,created_at:ts,extra:true}}));assert.equal(boundaryCalls,0);
+cursorMode='extra';await assert.rejects(()=>boundaryClient.history({companyId:company,limit:1}));
+cursorMode='valid';assert.deepEqual((await boundaryClient.history({companyId:company,limit:1})).nextCursor,{id:cancelId,created_at:ts});
+cursorMode='none';await boundaryClient.history({companyId:company,requestId:cancelId});
+historyFailure=true;await assert.rejects(()=>boundaryClient.history({companyId:company,requestId:cancelId}));
+const beforeStale=boundaryCalls;
+await assert.rejects(()=>boundaryClient.cancel(cancellation));assert.equal(boundaryCalls,beforeStale);
+console.log('PASS employer history strict pagination and failed exact refresh prevents stale cancellation');
+

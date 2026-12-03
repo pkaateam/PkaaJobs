@@ -7,6 +7,7 @@ const revision=v=>typeof v==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(v);
 const price=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v);
 const active=s=>uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedEmployer===true;
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
+const validHistoryCursor=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'id')&&Object.hasOwn(v,'created_at')&&uuid(v.id)&&stamp(v.created_at);
 async function readJson(response,guard,maximum=8192){
  if(!response.body||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw Error('Quote response unavailable');
  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -79,13 +80,15 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
   }finally{if(operation===controller)operation=null;}
  }
  async function history({companyId,requestId=null,status=null,cursor=null,limit=25}={}){
-  if(!sync()||!uuid(companyId)||requestId!==null&&!uuid(requestId)||status!==null&&!['quote_review','cancelled'].includes(status)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!uuid(cursor?.id)||!stamp(cursor?.created_at))||requestId!==null&&cursor!==null)throw Error('Invalid history request');
+  if(!sync()||!uuid(companyId)||requestId!==null&&!uuid(requestId)||status!==null&&!['quote_review','cancelled'].includes(status)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&!validHistoryCursor(cursor)||requestId!==null&&cursor!==null)throw Error('Invalid history request');
   if(operation)throw Error('Employer request already in progress');
   const original=identity,controller=new AbortController();operation=controller;
   const guard=()=>{const s=getSession();if(!sync()||identity!==original||operation!==controller||controller.signal.aborted||!Array.isArray(s.companies)||!s.companies.some(c=>c?.id===companyId&&c.owner_id===s.owner&&c.verification_status==='verified'))throw Error('Employer session changed');return s;};
   try{
    guard();await ensureSession();const s=guard(),token=s.accessToken;
    if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Employer credential unavailable');
+   // Invalidate previous cancellation evidence for this exact lookup before transport.
+   if(requestId!==null&&historyRows.get(requestId)?.companyId===companyId)historyRows.delete(requestId);
    const response=await fetchImpl(origin+'/business/employer/service-history',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({companyId,requestId,status,cursor,limit}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
    guard();if(response.status!==200)throw Error('History unavailable');
    const data=await readJson(response,guard,65536);guard();
@@ -97,7 +100,7 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
     seen.add(r.requestId);previous={id:r.requestId,created_at:r.createdAt};
     return Object.freeze({requestId:r.requestId,companyId:r.companyId,planId:r.planId,priceRevision:r.priceRevision,status:r.status,createdAt:r.createdAt,amount:r.amount,currency:r.currency});
    });
-   if(data.nextCursor!==null&&(records.length!==limit||data.nextCursor?.id!==previous?.id||data.nextCursor?.created_at!==previous?.created_at))throw Error('Invalid history cursor');
+   if(data.nextCursor!==null&&(!validHistoryCursor(data.nextCursor)||records.length!==limit||data.nextCursor.id!==previous?.id||data.nextCursor.created_at!==previous?.created_at))throw Error('Invalid history cursor');
    for(const row of records){if(historyRows.size>=100&&!historyRows.has(row.requestId))historyRows.delete(historyRows.keys().next().value);historyRows.set(row.requestId,row);}
    if(requestId!==null&&records.length===1&&records[0].status==='cancelled'){
     const prior=cancellations.get(requestId);

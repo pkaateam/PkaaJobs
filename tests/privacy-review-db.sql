@@ -3,7 +3,7 @@ begin;
 do $$
 declare t text; r text; p text;
 begin
- foreach t in array array['privacy_review_requests','privacy_review_events'] loop
+ foreach t in array array['privacy_review_requests','privacy_review_events','privacy_intake_quota'] loop
   if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relname=t and c.relrowsecurity) then raise exception 'RLS missing: %',t; end if;
   foreach r in array array['anon','authenticated','service_role'] loop
    foreach p in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
@@ -52,6 +52,31 @@ begin
   insert into private.privacy_review_events(event_id,owner_id,request_id,reviewer_id,prior_state,next_state,reason_code) values(evt2,a,req2,reviewer,'under_review','closed_without_action','review_started');
   raise exception 'Invalid transition accepted';
  exception when check_violation then null; end;
+
+ -- Isolated fixture auth.uid reads fixture.actor. No hosted identity is used.
+ perform set_config('fixture.actor',a::text,true);
+ for attempt in 1..3 loop
+  if not private.consume_privacy_intake_quota(a) then raise exception 'Quota rejected allowed request'; end if;
+ end loop;
+ if private.consume_privacy_intake_quota(a) then raise exception 'Quota exceeded'; end if;
+ if (select request_count from private.privacy_intake_quota where owner_id=a)<>3 then raise exception 'Unexpected quota count'; end if;
+ begin
+  perform private.consume_privacy_intake_quota(b);
+  raise exception 'Foreign owner quota accepted';
+ exception when insufficient_privilege then null; end;
+ perform set_config('fixture.actor',b::text,true);
+ if not private.consume_privacy_intake_quota(b) then raise exception 'Owner quota not independent'; end if;
+ perform set_config('fixture.actor',a::text,true);
+ update private.privacy_intake_quota set window_start=window_start-interval '1 hour' where owner_id=a;
+ if not private.consume_privacy_intake_quota(a) then raise exception 'Quota rollover rejected'; end if;
+ if (select request_count from private.privacy_intake_quota where owner_id=a)<>1 then raise exception 'Quota rollover failed'; end if;
+ begin
+  perform private.consume_privacy_intake_quota(a);
+  raise exception 'Synthetic rollback' using errcode='P0002';
+ exception when sqlstate 'P0002' then null; end;
+ if (select request_count from private.privacy_intake_quota where owner_id=a)<>1 then raise exception 'Quota rollback failed'; end if;
+ if has_function_privilege('anon','private.consume_privacy_intake_quota(uuid)','EXECUTE') or has_function_privilege('authenticated','private.consume_privacy_intake_quota(uuid)','EXECUTE') or has_function_privilege('service_role','private.consume_privacy_intake_quota(uuid)','EXECUTE') then raise exception 'Unexpected quota function grant'; end if;
+ raise notice 'PASS private quota owner isolation, cap, rollover, rollback and no client grants';
  raise notice 'PASS private privacy schema, owner-bound identity, constrained states/events, no direct client permissions';
 end $$;
 rollback;
