@@ -166,6 +166,47 @@ begin
  begin perform public.admin_audit_evidence_page(p_state=>'invalid');raise exception 'Invalid evidence filter accepted';exception when invalid_parameter_value then null;end;
 end $integrity$;
 reset role;
+-- Historical four-source fixtures, isolated from the preceding boundary dates.
+-- No managed Auth or hosted data is used.
+select set_config('fixture.actor','',true);
+insert into public.companies(id,owner_id,name) values
+ ('50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003','Synthetic audit company');
+insert into public.jobs(id,company_id,created_by,title,description) values
+ ('50000000-0000-4000-8000-000000000002','50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003','Synthetic vacancy','Synthetic audit fixture');
+insert into public.job_review_events(id,job_id,reviewer_id,action,created_at) values
+ ('50000000-0000-4000-8000-000000000003','50000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','approved','2024-01-01T00:00:00Z');
+insert into public.employer_verifications(id,company_id,employer_id,status,reviewed_by,reviewed_at) values
+ ('50000000-0000-4000-8000-000000000004','50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003','approved','10000000-0000-4000-8000-000000000001','2024-01-01T00:00:00Z'),
+ ('50000000-0000-4000-8000-000000000005','50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003','pending',null,null);
+insert into public.company_verification_events(id,company_id,reviewer_id,action,reason,closed_vacancies,created_at) values
+ ('50000000-0000-4000-8000-000000000006','50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','revoked','Synthetic revocation',0,'2024-01-01T00:00:00Z');
+insert into public.account_role_events(id,target_user_id,actor_id,role,action,reason,created_at) values
+ ('50000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','employer','granted','Synthetic role event','2024-01-01T00:00:00Z');
+set local role authenticated;
+do $cross_source$
+declare lo timestamptz:='2024-01-01T00:00:00Z';hi timestamptz:='2024-01-02T00:00:00Z';payload jsonb; row_ids uuid[]; cursor_row record; n integer; src text; expected uuid;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ select array_agg(event_id order by event_at desc,source collate "C" desc,event_id desc) into row_ids from public.admin_integrated_audit(p_from=>lo,p_to=>hi);
+ if row_ids is distinct from array['50000000-0000-4000-8000-000000000003','50000000-0000-4000-8000-000000000006','50000000-0000-4000-8000-000000000004','50000000-0000-4000-8000-000000000007']::uuid[] then raise exception 'Four-source ordering mismatch';end if;
+ select * into cursor_row from public.admin_integrated_audit(p_from=>lo,p_to=>hi) where event_id=row_ids[2];
+ if (select count(*) from public.admin_integrated_audit(p_from=>lo,p_to=>hi,p_before_time=>cursor_row.event_at,p_before_source=>cursor_row.source,p_before_id=>cursor_row.event_id))<>2 then raise exception 'Cross-source cursor mismatch';end if;
+ payload:=public.admin_integrated_audit_export(p_from=>lo,p_to=>hi);
+ if payload->>'status' is distinct from 'complete' or jsonb_array_length(payload->'rows') is distinct from 4 then raise exception 'Four-source export mismatch';end if;
+ select array_agg((r.value->>'event_id')::uuid order by r.ordinality) into row_ids from jsonb_array_elements(payload->'rows') with ordinality r(value,ordinality);
+ if row_ids is distinct from array['50000000-0000-4000-8000-000000000003','50000000-0000-4000-8000-000000000006','50000000-0000-4000-8000-000000000004','50000000-0000-4000-8000-000000000007']::uuid[] then raise exception 'Export order mismatch';end if;
+ if (select count(*) from public.admin_integrated_audit(p_from=>lo,p_to=>hi,p_action=>'approved'))<>2 then raise exception 'Action filter mismatch';end if;
+ if (select count(*) from public.admin_integrated_audit(p_from=>lo,p_to=>hi,p_subject=>'50000000-0000-4000-8000-000000000001'))<>2 then raise exception 'Subject filter mismatch';end if;
+ if (select count(*) from public.admin_integrated_audit(p_from=>lo,p_to=>hi,p_actor=>'10000000-0000-4000-8000-000000000001'))<>4 then raise exception 'Actor filter mismatch';end if;
+ for src,expected in select * from (values ('vacancy','50000000-0000-4000-8000-000000000003'::uuid),('company_review','50000000-0000-4000-8000-000000000004'::uuid),('company_revocation','50000000-0000-4000-8000-000000000006'::uuid),('account_role','50000000-0000-4000-8000-000000000007'::uuid)) s(source,id) loop
+  select count(*) into n from public.admin_integrated_audit(p_source=>src,p_from=>lo,p_to=>hi) where event_id=expected;
+  if n<>1 then raise exception 'Source filter mismatch';end if;
+  select count(*) into n from public.admin_audit_evidence_page(p_source=>src,p_event=>expected,p_state=>'matched');
+  if n<>1 then raise exception 'Source evidence capture mismatch';end if;
+ end loop;
+ if exists(select 1 from public.admin_audit_evidence_page(p_source=>'company_review',p_event=>'50000000-0000-4000-8000-000000000005')) then raise exception 'Pending company review incorrectly captured';end if;
+end $cross_source$;
+reset role;
 rollback;
 select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification and incident lifecycle checks' as result;
 `);
