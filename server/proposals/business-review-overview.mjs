@@ -13,10 +13,14 @@ export function buildBusinessReview({actor,records,statements,complete=false,con
  const reconciliation=reviewPaymentReconciliation(records,statements,{complete});
  const counts=Object.create(null);
  for(const row of reconciliation.records)counts[row.disposition]=(counts[row.disposition]||0)+1;
+ const matchedRecords=counts.recorded_paid_match||0;
+ const recordsWithDiscrepancies=reconciliation.records.length-matchedRecords;
+ const reviewWorkload={matchedRecords,recordsWithDiscrepancies,unmatchedStatementRows:reconciliation.unmatchedStatementRows,hasDiscrepancies:recordsWithDiscrepancies>0||reconciliation.unmatchedStatementRows>0};
  return {
   scope:'Review only; recorded status is not recognized revenue or settlement certification.',
   financial,
   reconciliation:{recordCount:reconciliation.records.length,dispositions:{...counts},unmatchedStatementRows:reconciliation.unmatchedStatementRows,snapshotFingerprint:fingerprintReconciliationSnapshot(reconciliation),manualReviewRequired:true},
+  reviewWorkload,
   services:buildEmployerServiceCatalog(configuration),
   paymentActionsEnabled:false
  };
@@ -30,6 +34,7 @@ export function exportBusinessReviewCsv(input){
   for(const [status,entry] of Object.entries(statuses))lines.push(['recorded_payment_status',currency,status,String(entry.count),entry.recordedAmount]);
  for(const [metric,count] of Object.entries(overview.reconciliation.dispositions).sort(([a],[b])=>a.localeCompare(b)))lines.push(['reconciliation_review','',metric,String(count),'']);
  lines.push(['reconciliation_review','','unmatched_statement_rows',String(overview.reconciliation.unmatchedStatementRows),'']);
+ for(const metric of ['matchedRecords','recordsWithDiscrepancies'])lines.push(['review_workload','',metric,String(overview.reviewWorkload[metric]),'']);
  lines.push(['scope','','review_only_not_settlement_or_recognized_revenue','','']);
  return {filename:'pkaajobs-business-review.csv',contentType:'text/csv; charset=utf-8',content:lines.map(row=>row.join(',')).join('\r\n')+'\r\n',recordCount:overview.financial.recordCount};
 }
