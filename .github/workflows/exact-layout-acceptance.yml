@@ -1,0 +1,34 @@
+name: Exact layout acceptance
+on:
+  push:
+    branches:
+      - develop/build-006-authentication
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: exact-layout-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact guest CSS viewport and accessibility checks
+        run: |
+          node --check tests/exact-layout-acceptance.mjs
+          node tests/exact-layout-acceptance.mjs
+      - name: Scope summary
+        if: ${{ always() }}
+        run: |
+          echo '## Exact guest layout acceptance' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Revision: ${{ github.sha }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Offline guest iframe layout; not authenticated mobile-device or full accessibility certification.' >> "$GITHUB_STEP_SUMMARY"
