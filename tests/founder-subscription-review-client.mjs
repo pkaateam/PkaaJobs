@@ -32,3 +32,16 @@ mode='normal';page=await client.history({...filter,eventId,limit:1});assert.equa
 assert.equal(calls.filter(c=>c.url.endsWith('/subscription-review-decision')).length,1);
 mode='pending';const task=client.history(filter);await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:2,verifiedAdmin:false};client.sync();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).signal.aborted,true);assert.equal(client.status(companyId,requestId),null);
 console.log('PASS founder subscription review client quote checks, consent, exact recovery and session isolation');
+
+session={...initial,generation:3};let refreshFailed=false,refreshCalls=0;
+const refreshClient=createFounderSubscriptionReviewClient({...config,enabled:true,ensureSession:async()=>{if(refreshFailed)throw Error('Refresh unavailable');},fetchImpl:async()=>{
+ refreshCalls++;
+ return new Response(JSON.stringify({status:'ok',page:{quote,current:null,records:[],nextCursor:null,...flags}}),{status:200,headers:{'content-type':'application/json'}});
+}});
+await refreshClient.history(filter);
+const inheritedCursor=Object.assign(Object.create({event_id:eventId,created_at:ts}),{extra:1,other:2});
+await assert.rejects(()=>refreshClient.history({...filter,cursor:inheritedCursor}));assert.equal(refreshCalls,1);
+refreshFailed=true;await assert.rejects(()=>refreshClient.history(filter));
+refreshFailed=false;await assert.rejects(()=>refreshClient.decide(decision));assert.equal(refreshCalls,1);
+await refreshClient.history(filter);assert.equal(refreshCalls,2);
+console.log('PASS failed credential refresh invalidates subscription snapshot');
