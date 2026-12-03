@@ -121,6 +121,9 @@ jobs:
       - name: Exact release candidate evidence self-test
         if: ${{ !cancelled() }}
         run: node scripts/verify-release-candidate.mjs --self-test
+      - name: Hosted preview asset verification self-test
+        if: ${{ !cancelled() }}
+        run: node scripts/verify-hosted-preview.mjs --self-test
       - name: Verification summary
         if: ${{ always() }}
         run: |
