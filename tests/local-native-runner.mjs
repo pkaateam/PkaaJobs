@@ -28,11 +28,16 @@ function database(env){
  let verified=false;
  return {
   async assertIsolated(url){assert.equal(url,origin.origin);sql('');verified=true;return true;},
-  async cleanupBusiness({company,job,owner,candidate,application,request}){
+  async cleanupBusiness({company,job,owner,candidate,application,request,additionalApplications=[]}){
    assert.ok(verified);
    for(const id of [company,job,owner,candidate,application,request])assert.match(id,uuid);
    const q=x=>"'"+x+"'::uuid";
-   sql("IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND (owner_id<>"+q(owner)+" OR name<>'Synthetic release employer')) OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND (created_by<>"+q(owner)+" OR company_id IS DISTINCT FROM "+q(company)+")) OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+" AND (applicant_id<>"+q(candidate)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected business fixture'; END IF; "+
+   assert.ok(Array.isArray(additionalApplications)&&additionalApplications.length<=2);
+   const extraCleanup=additionalApplications.map(({id,applicant})=>{
+    assert.match(id,uuid);assert.match(applicant,uuid);assert.notEqual(id,application);assert.notEqual(applicant,candidate);
+    return "IF EXISTS (SELECT 1 FROM public.applications WHERE id="+q(id)+" AND (applicant_id<>"+q(applicant)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected outcome fixture'; END IF; DELETE FROM public.applications WHERE id="+q(id)+" AND applicant_id="+q(applicant)+" AND job_id="+q(job)+"; IF EXISTS (SELECT 1 FROM public.applications WHERE id="+q(id)+") THEN RAISE EXCEPTION 'Outcome cleanup incomplete'; END IF; ";
+   }).join('');
+   sql(extraCleanup+"IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND (owner_id<>"+q(owner)+" OR name<>'Synthetic release employer')) OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND (created_by<>"+q(owner)+" OR company_id IS DISTINCT FROM "+q(company)+")) OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+" AND (applicant_id<>"+q(candidate)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected business fixture'; END IF; "+
    "DELETE FROM public.applications WHERE id="+q(application)+" AND applicant_id="+q(candidate)+" AND job_id="+q(job)+"; DELETE FROM public.jobs WHERE id="+q(job)+" AND created_by="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.employer_verifications WHERE id="+q(request)+" AND employer_id="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.companies WHERE id="+q(company)+" AND owner_id="+q(owner)+" AND name='Synthetic release employer'; "+
    "IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+") OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+") OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+") OR EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(request)+") THEN RAISE EXCEPTION 'Business fixture cleanup incomplete'; END IF;");
   },
@@ -88,6 +93,8 @@ async function verifyRecruitment(env,fixtures,db){
  for(const f of [admin,candidate,employer,other])assert.match(f.id,uuid);
  const company=randomUUID(),job=randomUUID(),application=randomUUID(),request=randomUUID(),name='Synthetic release employer';
  const verificationPath=employer.id+'/'+company+'/'+request+'.pdf',cvPath=candidate.id+'/'+application+'/cv.pdf';
+ const outcomes=[{actor:fixtures['storage-owner'],status:'hired',id:randomUUID()},{actor:other,status:'rejected',id:randomUUID()}].map(o=>({...o,path:o.actor.id+'/'+o.id+'/cv.pdf'}));
+ for(const o of outcomes)assert.match(o.actor.id,uuid);
  const stream='BT /F1 12 Tf 20 50 Td (Synthetic release test) Tj ET';
  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream'];
  let pdf='%PDF-1.4\n';const offsets=[0];for(const [i,o] of objects.entries()){offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n';}const xref=pdf.length;pdf+='xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
@@ -268,18 +275,44 @@ async function verifyRecruitment(env,fixtures,db){
    assert.ok(p95<=2000&&max<=5000,'Proposed local smoke latency budget exceeded');
   }
   console.log('PASS bounded concurrent local read benchmark: 100 requests, five workers, no data or role mismatches');
+  stage='hiring-outcomes';
+  for(const outcome of outcomes){
+   const {actor,status,id,path}=outcome,record='/rest/v1/applications?id=eq.'+id;
+   await upload(actor,'application-documents',path);
+   await rpc(actor,'submit_application_with_cv_verified',{...submission,p_application_id:id},id);
+   for(const step of ['reviewing','shortlisted','interview',status]){
+    assert.equal((await row(employer,record,'PATCH',{status:step})).status,step);
+    assert.equal((await row(actor,record)).status,step);
+   }
+   await denied(await call(candidate,record));
+   await denied(await call(actor,record,'PATCH',{status:'withdrawn'}));
+   assert.equal((await row(actor,record)).status,status);
+   const history=await call(actor,'/rest/v1/application_status_history?application_id=eq.'+id+'&select=old_status,new_status,changed_by');
+   assert.equal(history.status,200);const events=await history.json();
+   assert.deepEqual(events.map(e=>e.new_status).sort(),['submitted','reviewing','shortlisted','interview',status].sort());
+   assert.equal(events.filter(e=>e.old_status==='interview'&&e.new_status===status&&e.changed_by===employer.id).length,1);
+   await file(employer,'application-documents',path);
+  }
+  const [outcomeDashboard,outcomeActivity,outcomeConversion]=await readAnalytics();
+  delta(outcomeDashboard,dashboardAfter,'applications',2);
+  for(const status of ['hired','rejected']){
+   delta(outcomeDashboard,dashboardAfter,status,1);
+   delta(outcomeActivity,activityAfter,status,1);
+   delta(outcomeConversion,conversionAfter,status,1);
+  }
+  console.log('PASS real hiring and rejection outcomes, participant history, candidate terminal withdrawal denial and employer analytics');
   console.log('PASS real populated company verification, vacancy approval, CV application, review, shortlist, interview and withdrawal');
  }catch{console.error('FAIL recruitment acceptance stage '+stage);throw Error('Real recruitment acceptance failed');}
  finally{
   // Only the disposable service role may remove protected fixture objects.
   // Exact random paths and guarded DB row cleanup precede synthetic Auth deletion.
   let clean=true;
-  for(const [bucket,path] of [['employer-verification',verificationPath],['application-documents',cvPath]]){
+  for(const [bucket,path] of [['employer-verification',verificationPath],['application-documents',cvPath],...outcomes.map(o=>['application-documents',o.path])]){
    try{const key=env.PK_LOCAL_SERVICE_ROLE_KEY;const r=await call({token:key},'/storage/v1/object/'+bucket,'DELETE',{prefixes:[path]}, {},key);if(!r.ok)clean=false;
     const after=await call({token:key},'/storage/v1/object/authenticated/'+bucket+'/'+path,'GET',undefined,{},key);
     if(after.status!==404){if(after.status===400){const data=await after.json();if(String(data?.statusCode)!=='404'&&data?.code!=='NoSuchKey'&&data?.error!=='not_found')clean=false;}else clean=false;}}catch{clean=false;}
   }
-  await db.cleanupBusiness({company,job,owner:employer.id,candidate:candidate.id,application,request});
+  await db.cleanupBusiness({company,job,owner:employer.id,candidate:candidate.id,application,request,additionalApplications:outcomes.map(o=>({id:o.id,applicant:o.actor.id}))});
   if(!clean)throw Error('Business fixture object cleanup unconfirmed');
   console.log('PASS guarded recruitment fixture cleanup and independent PDF absence verification');
  }
