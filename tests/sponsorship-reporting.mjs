@@ -68,3 +68,40 @@ for(const scenario of ['denied','late','overflow','invalid','read','commit']){
  if(scenario==='denied')assert.ok(!commands.some(sql=>sql.startsWith('select id, amount::text')));
 }
 console.log('PASS verified sponsorship snapshot, bounded reads, exact decimals, role recheck, rollback and connection quarantine');
+
+
+import {createIntegratedSponsorshipReport} from '../server/proposals/integrated-sponsorship-report.mjs';
+let flow=[],disposals=[],connections=0,scenario='success';
+const integrationConfig={origin,now:()=>now,verifyCredential:async supplied=>{
+ assert.equal(supplied,token);if(scenario==='invalidToken')throw Error('Invalid credential');
+ return {sub:actor,session_id:rows[0].id,role:'authenticated',is_anonymous:false,exp:now/1000+60};
+},connect:async()=>{const connection=++connections;return {query:async(sql)=>{
+ flow.push({connection,sql});
+ if(sql==='begin'||sql==='commit'||sql==='rollback')return {command:sql.toUpperCase()};
+ if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
+ if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:scenario!=='nonAdmin'&&!(scenario==='revoked'&&connection===2)}]};
+ if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:scenario!=='limited'}]};
+ if(sql.startsWith('select id, amount::text'))return {rows:rows.map(r=>({...r,payer_id:'PRIVATE-PAYER'}))};
+ throw Error('Unexpected query');
+ },release:async destroy=>disposals.push({connection,destroy})};}};
+const integratedRequest=(path='/business/sponsorship-report',headers={})=>new Request(origin+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,...headers}});
+const integratedDisabled=createIntegratedSponsorshipReport(integrationConfig);
+assert.equal((await integratedDisabled(integratedRequest())).status,503);assert.equal(connections,0);
+const integrated=createIntegratedSponsorshipReport({...integrationConfig,enabled:true});
+assert.equal((await integrated(integratedRequest('/unknown'))).status,404);
+assert.equal((await integrated(integratedRequest(undefined,{origin:'https://foreign.invalid'}))).status,403);
+assert.equal(connections,0);
+let integratedResponse=await integrated(integratedRequest());
+assert.equal(integratedResponse.status,200);assert.deepEqual((await integratedResponse.json()).report,result);
+assert.equal(connections,2);assert.deepEqual(disposals,[{connection:1,destroy:false},{connection:2,destroy:false}]);
+assert.ok(flow.findIndex(x=>x.sql.startsWith('select private.consume_account_access_rate_limit'))<flow.findIndex(x=>x.sql.startsWith('select id, amount::text')));
+for(const [failure,status,expectedConnections] of [['invalidToken',403,0],['nonAdmin',403,1],['limited',429,1],['revoked',503,2]]){
+ scenario=failure;flow=[];disposals=[];connections=0;
+ integratedResponse=await integrated(integratedRequest());
+ assert.equal(integratedResponse.status,status);assert.equal(connections,expectedConnections);
+ assert.ok(!flow.some(x=>x.sql.startsWith('select id, amount::text')));
+ assert.ok(!(await integratedResponse.text()).includes('PRIVATE'));
+}
+console.log('PASS integrated sponsorship reporting, verified admission, rate limiting, role revocation and default release gate');
