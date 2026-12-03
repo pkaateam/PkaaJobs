@@ -1,7 +1,7 @@
 // Browser-side review client, not enabled or imported by the hosted interface.
 // Capture identity/generation before any async work. The caller must supply
 // the current verified admin session and re-check it when rendering results.
-const routes=Object.freeze({services:'/business-admin/service-requests',audit:'/business-admin/financial-audit',overview:'/business-review',export:'/business-review/export'});
+const routes=Object.freeze({services:'/business-admin/service-requests',audit:'/business-admin/financial-audit',cancellations:'/business-admin/service-cancellations',overview:'/business-review',export:'/business-review/export'});
 const isId=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const active=s=>isId(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 async function readBounded(response,maximum,guard){
@@ -30,7 +30,7 @@ export function createBusinessAdminClient({enabled=false,origin,getSession,ensur
    if(signal?.aborted||!active(current)||current.owner!==owner||current.generation!==generation)throw Error('Administrator session changed');
    return current;
   };
-  const directory=kind==='services'||kind==='audit';
+  const directory=kind==='services'||kind==='audit'||kind==='cancellations';
   if(!directory&&filter!==undefined)throw Error('Unexpected business filter');
   let body;
   if(directory&&filter!==undefined){
