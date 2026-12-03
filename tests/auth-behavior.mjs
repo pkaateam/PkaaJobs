@@ -1180,6 +1180,29 @@ const backdropPending=previewContext.candidateCvAction('preview');
 backdropHandler({target:backdrop});previewOpen=true;finishPreview(goodCv);await backdropPending;
 assert.equal(previewCreated,2);assert.equal(previewFields.candidateCvPreviewPanel.hidden,true);
 console.log('PASS private CV backdrop dismissal revokes preview and rejects pending stale reads');
+const inboxStart=source.indexOf('function localInboxKey(){'),inboxEnd=source.indexOf('function documentStore(',inboxStart);
+assert.ok(inboxStart>=0&&inboxEnd>inboxStart);
+const inboxOwnerA='00000000-0000-4000-8000-000000000071',inboxOwnerB='00000000-0000-4000-8000-000000000072';
+const inboxData=new Map([['pkaajobs_inbox',JSON.stringify([{message:'LEGACY PRIVATE',date:'2026-12-03T00:00:00Z'}])]]);
+function inboxNode(){return {textContent:'',children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[];this.textContent=''}}}
+const inboxOut=inboxNode(),inboxOpened=[],inboxToasts=[];
+const inboxCtx={currentUser:null,readLocal:(key,fallback)=>JSON.parse(inboxData.get(key)||JSON.stringify(fallback)),localStorage:{setItem:(key,value)=>inboxData.set(key,value)},document:{createElement:inboxNode},$:()=>inboxOut,tr:x=>x,toast:x=>inboxToasts.push(x),openModal:id=>inboxOpened.push(id)};
+runInNewContext(source.slice(inboxStart,inboxEnd),inboxCtx);
+inboxCtx.notify('guest message');inboxCtx.showInbox();
+assert.equal(inboxData.size,1);assert.equal(inboxOpened.length,0);
+inboxCtx.currentUser={id:inboxOwnerA,rolesVerified:true};inboxCtx.notify('Owner A notice');inboxCtx.showInbox();
+assert.equal(inboxOut.children[0].textContent,'Owner A notice');
+inboxCtx.currentUser={id:inboxOwnerB,rolesVerified:true};inboxCtx.showInbox();
+assert.match(inboxOut.children[0].textContent,/No device notifications/);
+inboxCtx.notify('<b>Owner B notice</b>');inboxCtx.showInbox();
+assert.equal(inboxOut.children[0].textContent,'<b>Owner B notice</b>');
+inboxCtx.currentUser={id:inboxOwnerA,rolesVerified:false};inboxCtx.showInbox();assert.equal(inboxOut.children.length,0);
+inboxCtx.currentUser={id:inboxOwnerA,rolesVerified:true};inboxCtx.showInbox();
+assert.equal(inboxOut.children[0].textContent,'Owner A notice');
+assert.match(inboxData.get('pkaajobs_inbox'),/LEGACY PRIVATE/);
+assert.match(source,/\$\('inboxItems'\)\?\.replaceChildren\(\);closeModal\('qualityInbox'\)/);
+console.log('PASS account-scoped local notifications, unverified denial, legacy isolation and session cleanup anchor');
+
 
 
 const orphanAuditStart=source.indexOf('async function reviewUnlinkedCvAttachments(){');
