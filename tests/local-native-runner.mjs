@@ -126,6 +126,33 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal((await row(candidate,appPath,'PATCH',{status:'withdrawn'})).status,'withdrawn');
   await denied(await call(employer,appPath,'PATCH',{status:'hired'}));
   assert.equal((await row(candidate,appPath)).status,'withdrawn');
+  stage='bounded-read-load';
+  // 100 real reads against the populated synthetic journey, five concurrent workers.
+  // No hosted traffic, mutations, or production-scale performance claim.
+  const scenarios=[
+   {name:'public-vacancy',actor:null,path:jobPath,expected:r=>r.length===1&&r[0].status==='approved'},
+   {name:'candidate-application',actor:candidate,path:appPath,expected:r=>r.length===1&&r[0].status==='withdrawn'},
+   {name:'employer-application',actor:employer,path:appPath,expected:r=>r.length===1&&r[0].status==='withdrawn'},
+   {name:'foreign-application-denied',actor:other,path:appPath,expected:r=>r.length===0}
+  ];
+  const samples=Object.fromEntries(scenarios.map(x=>[x.name,[]]));
+  let cursor=0;
+  const worker=async()=>{for(;;){const i=cursor++;if(i>=100)return;
+   const scenario=scenarios[i%scenarios.length],start=performance.now();
+   const response=await call(scenario.actor,scenario.path);
+   assert.equal(response.status,200,'Bounded load HTTP response');
+   const data=await response.json();
+   assert.ok(Array.isArray(data)&&scenario.expected(data),'Bounded load authorization or data mismatch');
+   samples[scenario.name].push(performance.now()-start);
+  }};
+  await Promise.all(Array.from({length:5},worker));
+  for(const [name,times] of Object.entries(samples)){
+   assert.equal(times.length,25);times.sort((a,b)=>a-b);
+   const p95=times[Math.ceil(times.length*.95)-1],max=times.at(-1);
+   console.log('Local read benchmark '+name+' n=25 p95_ms='+Math.round(p95)+' max_ms='+Math.round(max));
+   assert.ok(p95<=2000&&max<=5000,'Proposed local smoke latency budget exceeded');
+  }
+  console.log('PASS bounded concurrent local read benchmark: 100 requests, five workers, no data or role mismatches');
   console.log('PASS real populated company verification, vacancy approval, CV application and withdrawal');
  }catch{console.error('FAIL recruitment acceptance stage '+stage);throw Error('Real recruitment acceptance failed');}
  finally{
