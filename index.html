@@ -2473,7 +2473,8 @@ let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,t
 function clearAccountApplications(){applyFormRevision++;
   for(const id of ['adminAccountAccessTarget','adminAccountAccessReason','adminReconciliationRequest'])if($(id))$(id).value='';$('adminReconciliationRecords')?.replaceChildren();
   if($('adminMenuEntry'))$('adminMenuEntry').hidden=true;
-  for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode'])if($(id))$(id).value='';
+  for(const id of ['smartResume','smartDraft','smartText','candidateCvFile','smartPreferLocation','smartPreferType','smartPreferMode','pkaiQuickName','pkaiQuickContact','pkaiQuickIntro'])if($(id))$(id).value='';
+  $('pkaiQuickOutput')?.replaceChildren();$('pkaiContactOutput')?.replaceChildren();$('pkaiQuickPrivacyStatus')?.replaceChildren();
   $('smartRecommendResults')?.replaceChildren();$('smartCareerResults')?.replaceChildren();if($('smartCareerAlerts'))$('smartCareerAlerts').checked=false;
   for(const id of ['smartCareerStatus','smartRecommendStatus','smartMatch','smartTranslation','applySavedCvStatus','applyJobTitleHeader','cloudStatus'])if($(id))$(id).textContent='';
   if($('smartDraftBox'))$('smartDraftBox').hidden=true;
@@ -6991,8 +6992,8 @@ commit;
       </div>
       <button class="pj-alert-close" type="button" onclick="this.closest('dialog').close()" aria-label="Close">×</button>
     </div>
-<div class="pkai-grid pkai-eng-grid"><article class="pkai-card"><h3>Contact an employer</h3><p>Find employer contact options in vacancy listings, when provided.</p><label>Choose vacancy</label><select id="pkaiContactJob"></select><button class="btn btn-primary" id="pkaiShowContact">Show contact options</button><div id="pkaiContactOutput" aria-live="polite"></div><p class="pkai-muted">Phone and Telegram details depend on what employers publish.</p></article>
-<article class="pkai-card pkai-quick"><h3>Mobile Quick Apply</h3><p>Apply with a short profile—no formatted CV required. Review before submitting.</p><label>Choose vacancy</label><select id="pkaiQuickJob"></select><label>Your name</label><input id="pkaiQuickName" autocomplete="name" placeholder="Full name"/><label>Phone / Telegram</label><input id="pkaiQuickContact" autocomplete="tel" placeholder="Contact number or Telegram"/><label>Short introduction / skills</label><textarea id="pkaiQuickIntro" rows="3" placeholder="Briefly introduce yourself and your experience..."></textarea><button class="btn btn-primary" id="pkaiQuickSubmit">Prepare application</button><div id="pkaiQuickOutput" aria-live="polite"></div></article>
+<div class="pkai-grid pkai-eng-grid"><article class="pkai-card"><h3>Contact an employer</h3><p>Preview contact options in sample vacancies, when provided.</p><label>Choose vacancy</label><select id="pkaiContactJob"></select><button class="btn btn-primary" id="pkaiShowContact">Show contact options</button><div id="pkaiContactOutput" aria-live="polite"></div><p class="pkai-muted">Phone and Telegram details depend on what employers publish.</p></article>
+<article class="pkai-card pkai-quick"><h3>Mobile Quick Apply — draft preview</h3><p>Prepare a short application for a sample vacancy. This preview does not submit applications. For published vacancies, use the secure application workflow.</p><label>Choose vacancy</label><select id="pkaiQuickJob"></select><label>Your name</label><input id="pkaiQuickName" maxlength="120" autocomplete="name" placeholder="Full name"/><label>Phone / Telegram</label><input id="pkaiQuickContact" maxlength="120" autocomplete="tel" placeholder="Contact number or Telegram"/><label>Short introduction / skills</label><textarea id="pkaiQuickIntro" maxlength="2000" rows="3" placeholder="Briefly introduce yourself and your experience..."></textarea><button class="btn btn-primary" id="pkaiQuickSubmit">Prepare application</button><div id="pkaiQuickOutput" aria-live="polite"></div><button type="button" class="btn btn-outline" id="pkaiClearLegacyQuick">Clear previously saved quick drafts on this device</button><p class="pkai-muted" id="pkaiQuickPrivacyStatus" role="status"></p></article>
 </div></dialog><style>.pj-alert-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
 .pj-alert-head h2{margin:0;color:#102b46}
 .pj-alert-sub{margin:4px 0 0;color:#657586;font-size:13px}
@@ -7088,8 +7089,64 @@ document.querySelectorAll('.candidate-shortcuts [aria-haspopup="dialog"]').forEa
     panel.showModal();
   });
 });
-$('pkaiShowContact')?.addEventListener('click',()=>{let j=active().find(x=>Number(x.id)===Number($('pkaiContactJob').value));if(!j){$('pkaiContactOutput').innerHTML='<div class="pkai-result">Select a vacancy.</div>';return}let phone=j.phone||j.contactPhone||j.employerPhone||'',tg=j.telegram||j.telegramUsername||j.contactTelegram||'',contact=j.contact||j.contactInfo||'',tel=phone||(/\+?[\d\s()-]{7,}/.test(contact)?contact.match(/\+?[\d\s()-]{7,}/)?.[0]:'');let links=(tel?`<a class="pkai-action" href="tel:${esc(tel.replace(/[^\d+]/g,''))}">Call ${esc(tel)}</a>`:'')+(tg?`<a class="pkai-action" href="https://t.me/${esc(tg.replace(/^@/,''))}" target="_blank" rel="noopener">Telegram ${esc(tg)}</a>`:'');$('pkaiContactOutput').innerHTML=`<div class="pkai-result"><b>${esc(title(j))}</b><p>${esc(j.company||'Employer')}</p>${links||'<p>Phone or Telegram contact was not found in the vacancy fields. Please use the listing’s available application/contact instructions.</p>'}</div>`});
-$('pkaiQuickSubmit')?.addEventListener('click',()=>{let j=active().find(x=>Number(x.id)===Number($('pkaiQuickJob').value)),name=$('pkaiQuickName').value.trim(),contact=$('pkaiQuickContact').value.trim(),intro=$('pkaiQuickIntro').value.trim();if(!j||!name||!contact){$('pkaiQuickOutput').innerHTML='<div class="pkai-result">Choose a vacancy and provide your name and contact information.</div>';return}let draft={id:Date.now(),jobId:Number(j.id),job:title(j),company:j.company||'',name,contact,intro,date:new Date().toISOString(),status:'Draft — not submitted'};let all=[];try{all=JSON.parse(localStorage.getItem(quickStore)||'[]')}catch(e){}all.push(draft);localStorage.setItem(quickStore,JSON.stringify(all));$('pkaiQuickOutput').innerHTML=`<div class="pkai-result"><b>Application draft prepared</b><p>Position: ${esc(title(j))} — ${esc(j.company||'')}</p><p>Name: ${esc(name)}</p><p>Contact: ${esc(contact)}</p><p>${esc(intro)}</p><p class="pkai-muted">Saved on this device as a draft. This prototype does not transmit or submit your application to the employer.</p><button class="btn btn-outline" id="pkaiCopyQuick">Copy application</button></div>`;$('pkaiCopyQuick').onclick=()=>navigator.clipboard?.writeText(`Application for ${title(j)}\nName: ${name}\nContact: ${contact}\nIntroduction: ${intro}`)});
+function safeEngagementPhone(value){
+  if(typeof value!=='string'||! /^\+?[\d\s()-]{7,30}$/.test(value.trim()))return '';
+  const phone=value.trim().replace(/[\s()-]/g,'');
+  return /^\+?\d{7,15}$/.test(phone)?phone:'';
+}
+function safeEngagementTelegram(value){
+  if(typeof value!=='string')return '';
+  const username=value.trim().replace(/^@/,'');
+  return /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(username)?username:'';
+}
+function engagementJob(value){
+  if(typeof value!=='string'||! /^[1-9]\d*$/.test(value))return null;
+  const id=Number(value);if(!Number.isSafeInteger(id))return null;
+  const found=active().filter(j=>Number(j.id)===id);return found.length===1?found[0]:null;
+}
+function quickDraftInput(name,contact,intro){
+  if([name,contact,intro].some(v=>typeof v!=='string'))return null;
+  name=name.trim();contact=contact.trim();intro=intro.trim();
+  if(!name||!contact||name.length>120||contact.length>120||intro.length>2000||/[\r\n]/.test(name+contact))return null;
+  return {name,contact,intro};
+}
+$('pkaiShowContact')?.addEventListener('click',()=>{
+  const j=engagementJob($('pkaiContactJob').value),out=$('pkaiContactOutput');
+  if(!j){out.textContent='Select an available sample vacancy.';return;}
+  const phone=[j.phone,j.contactPhone,j.employerPhone].map(safeEngagementPhone).find(Boolean)||'';
+  const tg=[j.telegram,j.telegramUsername,j.contactTelegram].map(safeEngagementTelegram).find(Boolean)||'';
+  out.replaceChildren();
+  const heading=document.createElement('p');heading.textContent=title(j)+' — '+(j.company||'Employer');out.append(heading);
+  const appendLink=(href,label,external=false)=>{const a=document.createElement('a');a.className='pkai-action';a.href=href;a.textContent=label;if(external){a.target='_blank';a.rel='noopener noreferrer';}out.append(a);};
+  if(phone)appendLink('tel:'+phone,'Call '+phone);
+  if(tg)appendLink('https://t.me/'+tg,'Telegram @'+tg,true);
+  if(!phone&&!tg){const notice=document.createElement('p');notice.textContent='No valid phone or Telegram contact is recorded. Follow the listing instructions.';out.append(notice);}
+});
+$('pkaiQuickSubmit')?.addEventListener('click',()=>{
+  const j=engagementJob($('pkaiQuickJob').value),out=$('pkaiQuickOutput');
+  const input=quickDraftInput($('pkaiQuickName').value,$('pkaiQuickContact').value,$('pkaiQuickIntro').value);
+  if(!j||!input){out.textContent='Choose an available sample vacancy and provide valid name and contact information.';return;}
+  const fields=()=>quickDraftInput($('pkaiQuickName').value,$('pkaiQuickContact').value,$('pkaiQuickIntro').value);
+  const vacancyId=$('pkaiQuickJob').value,revision=applyFormRevision;
+  const snapshot=JSON.stringify(input),message=['Application for '+title(j)+' — '+(j.company||''),'Name: '+input.name,'Contact: '+input.contact,'Introduction: '+input.intro].join('\n');
+  out.replaceChildren();const preview=document.createElement('p');preview.style.whiteSpace='pre-wrap';preview.textContent=message;
+  const notice=document.createElement('p');notice.className='pkai-muted';notice.textContent='Draft preview only. Not submitted or saved. Copy it if you want to keep it.';
+  const copy=document.createElement('button');copy.type='button';copy.className='btn btn-outline';copy.textContent='Copy application';copy.id='pkaiCopyQuick';
+  const status=document.createElement('p');status.setAttribute('role','status');
+  copy.onclick=async()=>{
+    if(!copy.isConnected||revision!==applyFormRevision||$('pkaiQuickJob').value!==vacancyId||engagementJob(vacancyId)!==j||JSON.stringify(fields())!==snapshot){status.textContent='Draft changed. Prepare it again.';return;}
+    try{await navigator.clipboard.writeText(message);if(copy.isConnected&&revision===applyFormRevision)status.textContent='Application copied.';}catch{if(copy.isConnected&&revision===applyFormRevision)status.textContent='Unable to copy. Select and copy the preview manually.';}
+  };
+  out.append(preview,notice,copy,status);
+});
+for(const id of ['pkaiQuickJob','pkaiQuickName','pkaiQuickContact','pkaiQuickIntro'])$(id)?.addEventListener('input',()=>$('pkaiQuickOutput').replaceChildren());
+$('pkaiContactJob')?.addEventListener('change',()=>$('pkaiContactOutput').replaceChildren());
+$('pkaiEngagement')?.addEventListener('close',()=>{for(const id of ['pkaiQuickName','pkaiQuickContact','pkaiQuickIntro'])$(id).value='';$('pkaiQuickOutput').replaceChildren();$('pkaiContactOutput').replaceChildren();$('pkaiQuickPrivacyStatus').textContent='';});
+$('pkaiClearLegacyQuick')?.addEventListener('click',()=>{
+  if(!confirm('Remove all previously saved Quick Apply drafts from this browser?'))return;
+  const status=$('pkaiQuickPrivacyStatus');
+  try{localStorage.removeItem(quickStore);status.textContent='Previously saved quick drafts removed from this browser.';}catch{status.textContent='Unable to remove saved drafts. Clear this site’s browser storage manually.';}
+});
 fill();document.addEventListener('DOMContentLoaded',fill);})();
 </script>
 
