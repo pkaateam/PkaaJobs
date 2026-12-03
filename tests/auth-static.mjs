@@ -230,3 +230,21 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(source.includes("function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-business-reset'));"));
  console.log('PASS closed business UI bootstrap release gate and auth lifecycle wiring');
 }
+
+
+// Employer commercial preview is scoped to the verified employer dashboard.
+{
+ const start=source.indexOf('<section id="employerCommercialPreview"'),end=source.indexOf('</section>',start);
+ const owner=source.indexOf('<details id="employerDashboard" hidden>'),ownerEnd=source.indexOf('</details>',owner);
+ assert.ok(owner>=0&&start>owner&&end>start&&end<ownerEnd);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('<fieldset id="employerCommercialControls" disabled>'));
+ const controls=[...panel.matchAll(/<(?:select|button)\b[^>]*>/g)];
+ assert.equal(controls.length,3);
+ for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
+ for(const plan of ['free-employer','featured-single','featured-weekly','sponsorship-monthly'])assert.ok(panel.includes('value="'+plan+'"'));
+ for(const [,en,km,zh] of panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g))assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ assert.ok(panel.includes('Not connected. Quotation requests, payments and service activation are unavailable.'));
+ assert.ok(!/<form\b/.test(panel));
+ console.log('PASS employer commercial preview, locale labels and closed quotation release controls');
+}
