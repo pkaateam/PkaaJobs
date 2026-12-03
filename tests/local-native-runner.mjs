@@ -160,11 +160,13 @@ async function verifyRecruitment(env,fixtures,db){
   // Exact random paths and guarded DB row cleanup precede synthetic Auth deletion.
   let clean=true;
   for(const [bucket,path] of [['employer-verification',verificationPath],['application-documents',cvPath]]){
-   try{const key=env.PK_LOCAL_SERVICE_ROLE_KEY;const r=await call({token:key},'/storage/v1/object/'+bucket,'DELETE',{prefixes:[path]}, {},key);if(!r.ok)clean=false;}catch{clean=false;}
+   try{const key=env.PK_LOCAL_SERVICE_ROLE_KEY;const r=await call({token:key},'/storage/v1/object/'+bucket,'DELETE',{prefixes:[path]}, {},key);if(!r.ok)clean=false;
+    const after=await call({token:key},'/storage/v1/object/authenticated/'+bucket+'/'+path,'GET',undefined,{},key);
+    if(after.status!==404){if(after.status===400){const data=await after.json();if(String(data?.statusCode)!=='404'&&data?.code!=='NoSuchKey'&&data?.error!=='not_found')clean=false;}else clean=false;}}catch{clean=false;}
   }
   await db.cleanupBusiness({company,job,owner:employer.id,candidate:candidate.id,application,request});
   if(!clean)throw Error('Business fixture object cleanup unconfirmed');
-  console.log('PASS guarded recruitment fixture cleanup');
+  console.log('PASS guarded recruitment fixture cleanup and independent PDF absence verification');
  }
 }
 async function main(){
