@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import {createIntegratedEmployerService} from '../server/proposals/integrated-employer-service.mjs';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const actor=id(1),session=id(2),company=id(3),requestId=id(4),token='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z');
+let mode='normal',connections=0,calls=[],releases=[],checks=0;
+const config={now:()=>clock,verifyCredential:async supplied=>{assert.equal(supplied,token);return {sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{connections++;return {query:async(sql,params)=>{
+ calls.push({sql,params});
+ if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions'))return {rows:mode==='revoked'?[]:[{id:session}]};
+ if(sql.startsWith('select user_id'))return {rows:[{user_id:actor}]};
+ if(sql.startsWith('select id from public.companies'))return {rows:mode==='foreign'?[]:[{id:company}]};
+ if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,employer:true,session:true,company:!(mode==='lateRevocation'&&checks===2)}]};}
+ if(sql.startsWith('select c.id'))return {rows:[{id:company,owner_id:actor,verification_status:'verified'}]};
+ if(sql.startsWith('select plan_id,revision'))return {rows:mode==='missingPrice'?[]:[{plan_id:params[0],revision:params[1],amount:'12.50',currency:'USD'}]};
+ if(sql.startsWith('select amount::text'))return {rows:[{amount:mode==='changedPrice'?'13.50':'12.50',currency:'USD'}]};
+ if(sql.startsWith('insert into private.business_service_requests')){if(mode==='duplicate')throw Error('duplicate');return {rows:[{id:params[0],company_id:params[1],requested_by:params[2],plan_id:params[3],price_revision:params[4],status:'quote_review'}]};}
+ throw Error('Unexpected query');
+ },release:async destroy=>releases.push(destroy)};}};
+const paid={companyId:company,requestId,planId:'featured-weekly',expectedRevision:'approved-v1'};
+const free={...paid,planId:'free-employer',expectedRevision:null};
+const selection=[{planId:'featured-weekly',revision:'approved-v1'}];
+const reset=()=>{calls=[];releases=[];checks=0;};
+await assert.rejects(()=>createIntegratedEmployerService(config)(token,actor,free));assert.equal(connections,0);
+const baseline=createIntegratedEmployerService({...config,enabled:true});
+let result=await baseline(token,actor,free);assert.equal(result.price.amount,'0.00');assert.equal(result.status,'quote_review');assert.equal(result.paymentCollected,false);assert.ok(!calls.some(c=>c.sql.startsWith('select plan_id,revision')));
+await assert.rejects(()=>baseline(token,actor,paid));
+const store=createIntegratedEmployerService({...config,enabled:true,commercialEnabled:true,approvedRevisions:selection});
+selection[0].revision='untrusted-change';
+reset();result=await store(token,actor,paid);assert.deepEqual(result.price,{amount:'12.50',currency:'USD',revision:'approved-v1'});assert.equal(result.entitlementGranted,false);assert.equal(calls.at(-1).sql,'commit');assert.deepEqual(releases,[false]);
+assert.deepEqual(calls.find(c=>c.sql.startsWith('select plan_id,revision')).params,['featured-weekly','approved-v1']);
+for(const scenario of ['revoked','foreign','missingPrice','changedPrice','duplicate','lateRevocation']){
+ mode=scenario;reset();await assert.rejects(()=>store(token,actor,paid));assert.equal(calls.at(-1).sql,'rollback');assert.deepEqual(releases,[true]);
+ if(!['duplicate','lateRevocation'].includes(scenario))assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
+}
+mode='normal';reset();await assert.rejects(()=>store(token,actor,{...paid,expectedRevision:'unselected'}));assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
+assert.throws(()=>createIntegratedEmployerService({...config,approvedRevisions:[{planId:'free-employer',revision:'x'}]}));
+assert.throws(()=>createIntegratedEmployerService({...config,approvedRevisions:[selection[0],selection[0]]}));
+console.log('PASS integrated employer quote storage, explicit price selection, stale quote rejection and transaction security (synthetic database)');
