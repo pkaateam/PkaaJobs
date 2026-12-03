@@ -127,9 +127,7 @@ create table private.business_entitlement_review_events (
  actor_id uuid not null references auth.users(id) on delete restrict,
  decision text not null check (decision in ('eligible_for_further_review','defer','reject')),
  reason text not null check (char_length(btrim(reason)) between 10 and 500 and reason !~ '[[:cntrl:]]'),
- evidence_fingerprint text not null check (evidence_fingerprint ~ '^[a-f0-9]{64}
-commit;
-),
+ evidence_fingerprint text not null check (evidence_fingerprint ~ '^[a-f0-9]{64}$'),
  created_at timestamptz not null default now(),
  foreign key(request_id,company_id,plan_id,price_revision) references private.business_service_requests(id,company_id,plan_id,price_revision) on delete restrict,
  foreign key(plan_id,price_revision,publication_event_id) references private.business_price_publication_events(plan_id,revision,event_id) on delete restrict,
