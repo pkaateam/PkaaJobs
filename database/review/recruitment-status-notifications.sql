@@ -93,3 +93,53 @@ after insert on public.application_documents
 for each row execute function private.notify_application_submission();
 -- Rollback: drop trigger application_documents_submission_notification on public.application_documents;
 -- drop function private.notify_application_submission();
+
+-- Vacancy notices follow the existing atomic audit event, not a direct job update.
+-- Only authenticated administrator decisions or employer-owned reopen events qualify.
+-- No scheduled expiration notices, review notes, personal data, emails or push.
+create function private.notify_vacancy_review_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+ actor uuid := auth.uid();
+ recipient uuid;
+ vacancy_title text;
+ notice_title text;
+ notice_body text;
+begin
+ if tg_op <> 'INSERT' or tg_table_schema <> 'public' or tg_table_name <> 'job_review_events' then
+   raise exception 'Unexpected vacancy notification context';
+ end if;
+ if actor is null or new.reviewer_id is distinct from actor then return new; end if;
+ if new.action in ('approved','rejected') then
+   if not coalesce(private.is_admin(),false) then return new; end if;
+ elsif new.action='reopened' then
+   if not exists(select 1 from public.user_roles r where r.user_id=actor and r.role='employer') then return new; end if;
+ else
+   return new;
+ end if;
+ select j.created_by,j.title into recipient,vacancy_title
+ from public.jobs j
+ join public.companies c on c.id=j.company_id and c.owner_id=j.created_by
+ where j.id=new.job_id
+ and ((new.action in ('approved','rejected') and j.status=new.action and j.created_by<>actor)
+      or (new.action='reopened' and j.status='pending' and j.created_by=actor and c.verification_status='verified'))
+ and exists(select 1 from public.user_roles r where r.user_id=j.created_by and r.role='employer');
+ if not found then return new; end if;
+ notice_title := case new.action when 'approved' then 'Vacancy approved' when 'rejected' then 'Vacancy rejected' else 'Vacancy resubmitted' end;
+ notice_body := case new.action when 'approved' then 'Your vacancy was approved.' when 'rejected' then 'Review the decision in your employer dashboard.' else 'Your vacancy is pending fresh administrator review.' end;
+ insert into public.notifications(user_id,title,message,type)
+ select recipient,notice_title,pg_catalog.left(vacancy_title,180)||': '||notice_body,'vacancy_review'
+ where exists(select 1 from public.notification_preferences p where p.user_id=recipient and p.in_app_enabled);
+ return new;
+end;
+$function$;
+revoke all on function private.notify_vacancy_review_event() from public, anon, authenticated, service_role;
+create trigger job_review_events_employer_notification
+after insert on public.job_review_events
+for each row execute function private.notify_vacancy_review_event();
+-- Rollback: drop trigger job_review_events_employer_notification on public.job_review_events;
+-- drop function private.notify_vacancy_review_event();
