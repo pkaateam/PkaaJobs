@@ -232,3 +232,11 @@ jobs:
           set -euo pipefail
           docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/business-administration.sql
           docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/business-administration-db.sql
+      - name: Private privacy review proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/privacy-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/privacy-review-db.sql
