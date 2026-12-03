@@ -5,7 +5,7 @@ const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0'),founder=id(1),
 const read='/business-admin/subscription-review-history',write='/business-admin/subscription-review-decision';
 const input={requestId,companyId},decision={...input,eventId:id(5),planId:'featured-weekly',priceRevision:'v1',expectedAmount:'12.50',expectedCurrency:'USD',expectedStatus:'quote_review',expectedPreviousEventId:null,decision:'defer',reason:'Synthetic review decision',confirmed:true};
 let admission={actorId:founder,allowed:true},calls=[],connections=0;
-const config={origin,founderId,now,authorizeRequest:async()=>admission,verifyCredential:async()=>({sub:founder,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+60}),connect:async()=>{connections++;return {query:async(sql,p=[])=>{
+const config={origin,founderId:founder,now,authorizeRequest:async()=>admission,verifyCredential:async()=>({sub:founder,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+60}),connect:async()=>{connections++;return {query:async(sql,p=[])=>{
  calls.push(sql);
  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
  if(sql.startsWith('select set_config')||sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
