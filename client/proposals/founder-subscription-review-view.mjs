@@ -31,7 +31,7 @@ export function mountFounderSubscriptionReviewView({enabled=false,origin,founder
   const active=client.sync(),s=active?getSession():null,next=s?s.owner+':'+s.generation:null;
   if(next!==identity||!next){identity=next;busy=false;page=null;scope=null;state='idle';resetConsent();n.Company.value='';n.Request.value='';n.Decision.value='defer';n.Reason.value='';}
   const v=selection(),valid=uuid(v.companyId)&&uuid(v.requestId),attempt=active&&valid?client.status(v.companyId,v.requestId):null,uncertain=attempt?.state==='unconfirmed';
-  const ready=active&&!busy&&Boolean(payload())&&!uncertain;
+  const ready=active&&!busy&&state==='ready'&&Boolean(payload())&&!uncertain;
   n.Controls.disabled=!active;
   for(const k of ['Company','Request','Decision','Reason'])n[k].disabled=!active||busy;
   n.Load.disabled=!active||busy||!valid;n.Confirm.disabled=!ready;n.Submit.disabled=!ready||n.Confirm.checked!==true||consent!==fingerprint();
@@ -58,7 +58,7 @@ export function mountFounderSubscriptionReviewView({enabled=false,origin,founder
     const attempt=kind==='recover'?client.status(v.companyId,v.requestId):null;
     if(kind==='recover'&&attempt?.state!=='unconfirmed')throw Error('No original event');
     const result=await client.history({...v,...(kind==='next'?{cursor}:kind==='recover'?{eventId:attempt.eventId,limit:1}:{})});
-    if(identity===original){scope=k;page=result;state=kind==='recover'&&client.status(v.companyId,v.requestId)?.state==='recorded'?'recorded':'ready';}
+    if(identity===original&&key(selection())===k){scope=k;page=result;state=kind==='recover'&&client.status(v.companyId,v.requestId)?.state==='recorded'?'recorded':'ready';if(state==='recorded')n.Reason.value='';}
    }
   }catch{if(identity===original){state='error';page=null;}}
   finally{if(identity===original){busy=false;render();}}
