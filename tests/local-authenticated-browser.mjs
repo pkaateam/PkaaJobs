@@ -71,8 +71,11 @@ export async function runAuthenticatedBrowser({env,identity,viewport}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
  assert.ok(['1440,900','390,844'].includes(viewport));
- const route='/result/'+randomUUID(),page=fixtureHtml(source(),{key:env.PK_TEST_PUBLISHABLE_KEY,identity,report:route});
- const dir=mkdtempSync(join(tmpdir(),'pkaa-auth-browser-'));
+ console.log('Browser fixture preparing '+identity.role+' '+viewport);
+ const route='/result/'+randomUUID();
+ let page,dir;
+ try{page=fixtureHtml(source(),{key:env.PK_TEST_PUBLISHABLE_KEY,identity,report:route});}catch{console.error('FAIL browser fixture transformation '+identity.role+' '+viewport);throw Error('Browser fixture transformation failed');}
+ try{dir=mkdtempSync(join(tmpdir(),'pkaa-auth-browser-'));}catch{console.error('FAIL browser profile creation '+identity.role+' '+viewport);throw Error('Browser profile creation failed');}
  let resolveResult,rejectResult,lastStage='not-requested';
  const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});
  const server=createServer((req,res)=>{
@@ -84,28 +87,35 @@ export async function runAuthenticatedBrowser({env,identity,viewport}){
  let chrome,timer,chromeClosed;
  try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
- chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size='+viewport,'http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+ chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size='+viewport,'http://127.0.0.1:'+server.address().port+'/'],{detached:true,stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
  chromeClosed=new Promise(resolve=>chrome.once('close',resolve));
  chrome.once('error',()=>rejectResult(Error('Browser unavailable')));
  chrome.once('exit',()=>rejectResult(Error('Browser exited before acceptance')));
  timer=setTimeout(()=>rejectResult(Error('Browser acceptance timed out')),90000);
  try{await result;}catch{console.error('FAIL real browser '+identity.role+' '+viewport+' last safe stage '+lastStage);throw Error('Browser acceptance did not complete');}
- console.log('PASS real browser '+identity.role+' '+viewport+' login, reload and logout');
- }finally{
+ }catch{console.error('FAIL browser setup or execution '+identity.role+' '+viewport+' stage='+lastStage);throw Error('Browser setup or execution failed');}
+ finally{
  clearTimeout(timer);
  // A successful browser report may arrive before Chrome has released its profile.
  // Wait for the child process to close before removing the disposable directory.
  let cleanupTimer,closed=true;
  try{
   if(chrome){
-   if(chrome.exitCode===null&&chrome.signalCode===null&&!chrome.killed)chrome.kill('SIGKILL');
+   // Chrome creates helper processes; terminate the isolated process group, not just its leader.
+   if(Number.isSafeInteger(chrome.pid)&&chrome.pid>1){
+    try{process.kill(-chrome.pid,'SIGKILL');}catch(e){if(e?.code!=='ESRCH')throw Error('Browser process group termination failed');}
+   }
    closed=await Promise.race([chromeClosed.then(()=>true),new Promise(resolve=>{cleanupTimer=setTimeout(()=>resolve(false),10000);})]);
   }
  }finally{
   clearTimeout(cleanupTimer);server.closeAllConnections();
   await new Promise(resolve=>server.close(resolve));
-  if(closed)rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+  if(closed){
+   try{rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:150});}
+   catch{console.error('FAIL browser profile removal '+identity.role+' '+viewport);throw Error('Browser profile removal unconfirmed');}
+  }
  }
  if(!closed){console.error('FAIL browser process teardown '+identity.role+' '+viewport);throw Error('Browser process teardown unconfirmed');}
  }
+ console.log('PASS real browser '+identity.role+' '+viewport+' login, reload, logout and profile cleanup');
 }
