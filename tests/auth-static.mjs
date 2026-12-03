@@ -360,3 +360,16 @@ console.log('PASS structured metadata takes precedence over legacy description')
  for(const id of refs)assert.equal(counts.get(id),1,'Missing or duplicate account workspace control: '+id);
  console.log('PASS Account workspace direct DOM references: '+refs.size);
 }
+
+
+// Catch missing or duplicate static DOM targets used by role workspaces and registered handlers.
+{
+ const markup=source.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'');
+ const counts=new Map();
+ for(const [,id] of markup.matchAll(/\bid="([^"]+)"/g))counts.set(id,(counts.get(id)||0)+1);
+ const roleIds=new Set([...source.matchAll(/\b(?:el|\$)\(['"]((?:admin|company|employer|candidate)[A-Za-z0-9]+)['"]\)/g)].map(m=>m[1]));
+ const handlerIds=new Set([...source.matchAll(/\bhandle\(['"]([^'"]+)['"],/g)].map(m=>m[1]));
+ assert.ok(roleIds.size>=89&&handlerIds.size>=52,'Unexpected static workspace coverage reduction');
+ for(const id of new Set([...roleIds,...handlerIds]))assert.equal(counts.get(id),1,'Missing or duplicate workspace DOM target: '+id);
+ console.log('PASS unique role workspace and registered handler DOM targets ('+roleIds.size+' role controls, '+handlerIds.size+' handlers)');
+}
