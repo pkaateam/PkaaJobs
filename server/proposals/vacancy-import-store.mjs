@@ -32,7 +32,7 @@ export function createVacancyImportStore({enabled=false,connect,verifyCredential
     const plan=planVacancyImport({rows,sources,existing,asOf});
     // Repeated batch IDs fail closed rather than overwriting or claiming
     // idempotent success. Client reconciliation remains a separate contract.
-    const batch=await db.query('insert into private.vacancy_import_batches(batch_id,actor_id,review_date,expected_rows) values($1::uuid,$2::uuid,$3::date,$4) returning batch_id',[batchId,actorId,asOf,rows.length]);
+    const batch=await db.query('insert into private.vacancy_import_batches(batch_id,actor_id,review_date,expected_rows,feed_source_id) values($1::uuid,$2::uuid,$3::date,$4,$5) returning batch_id',[batchId,actorId,asOf,rows.length,feedEvidence?.sourceId??null]);
     if(batch?.rows?.length!==1||batch.rows[0].batch_id!==batchId)throw Error('Batch unconfirmed');
     for(const item of plan){
      const r=item.record;

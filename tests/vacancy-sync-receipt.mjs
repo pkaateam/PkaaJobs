@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {createVacancySyncReceipt} from '../server/proposals/vacancy-sync-receipt.mjs';
+const actor='94000000-0000-4000-8000-000000000001',batchId='94000000-0000-4000-8000-000000000002',session='94000000-0000-4000-8000-000000000003',sourceId='fixture';
+const input={batchId,sourceId},now=()=>Date.parse('2026-12-04T00:00:00Z');
+let batches=[],records=[],calls=[],releases=[];
+const client={release:async v=>releases.push(v),query:async(q,p)=>{
+ calls.push(q);
+ if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};
+ if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+ if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+ if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+ if(q.includes('from private.vacancy_import_batches'))return {rows:batches};
+ if(q.includes('from private.vacancy_import_review_rows'))return {rows:records};
+ throw Error('Unexpected SQL');
+}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancySyncReceipt(deps)('token',actor,input));
+const receipt=createVacancySyncReceipt({...deps,enabled:true});
+const missing=await receipt('token',actor,input);assert.equal(missing.status,'not-observed');assert.equal(missing.retryAuthorized,false);
+batches=[{batch_id:batchId,actor_id:actor,feed_source_id:sourceId,expected_rows:2}];
+records=[{row_index:0,outcome:'pending-review',source_id:sourceId},{row_index:1,outcome:'rejected',source_id:null}];
+const confirmed=await receipt('token',actor,input);assert.equal(confirmed.persisted,true);assert.equal(confirmed.counts.rejected,1);assert.equal(confirmed.retryAuthorized,false);
+records.pop();await assert.rejects(receipt('token',actor,input));assert.equal(calls.at(-1),'rollback');
+batches[0].actor_id=session;await assert.rejects(receipt('token',actor,input));
+assert.ok(calls.every(q=>!/^(insert|update|delete)/i.test(q)));assert.ok(calls.includes('lock table private.vacancy_import_batches in share mode'));
+console.log('PASS synchronization receipt: exact actor/source binding, complete rows and no retry authorization');

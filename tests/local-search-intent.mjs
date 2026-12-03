@@ -49,3 +49,5 @@ await import('./vacancy-source-store.mjs');
 await import('./vacancy-feed-reader.mjs');
 
 await import('./vacancy-sync.mjs');
+
+await import('./vacancy-sync-receipt.mjs');

@@ -14,6 +14,7 @@ create table private.vacancy_import_batches (
  actor_id uuid not null references auth.users(id) on delete restrict,
  review_date date not null,
  expected_rows integer not null check(expected_rows between 1 and 200),
+ feed_source_id text references private.vacancy_import_sources(source_id) on delete restrict,
  created_at timestamptz not null default now()
 );
 create table private.vacancy_import_review_rows (
