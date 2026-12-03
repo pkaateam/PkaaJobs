@@ -116,6 +116,34 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(employer,'/rest/v1/rpc/review_pending_vacancy','POST',moderation));
   await rpc(admin,'review_pending_vacancy',moderation,job);
   assert.equal((await row(null,jobPath)).status,'approved');
+  stage='commercial-records';
+  // Disposable records only: no gateway, charge, real payment or external advertisement.
+  const ad=randomUUID(),payment=randomUUID(),adPath='/rest/v1/advertisements?id=eq.'+ad,paymentPath='/rest/v1/sponsor_payments?id=eq.'+payment;
+  const service={token:env.PK_LOCAL_SERVICE_ROLE_KEY};assert.ok(service.token&&service.token!==env.PK_TEST_PUBLISHABLE_KEY);
+  try{
+   const payload={id:ad,company_id:company,title:'Synthetic release advertisement',description:'Isolated commercial record',status:'pending'};
+   await denied(await call(candidate,'/rest/v1/advertisements','POST',payload));
+   await denied(await call(employer,'/rest/v1/advertisements','POST',{...payload,status:'active'}));
+   assert.equal((await row(employer,'/rest/v1/advertisements','POST',payload)).status,'pending');
+   await denied(await call(other,adPath));await denied(await call(null,adPath));
+   await denied(await call(employer,adPath,'PATCH',{status:'active'}));
+   assert.equal((await row(admin,adPath)).status,'pending');
+   assert.equal((await row(admin,adPath,'PATCH',{status:'approved'})).status,'approved');
+   const record={id:payment,payer_id:employer.id,company_id:company,job_id:job,advertisement_id:ad,amount:10,currency:'USD',status:'pending'};
+   await denied(await call(other,'/rest/v1/sponsor_payments','POST',record));
+   await denied(await call(employer,'/rest/v1/sponsor_payments','POST',{...record,status:'paid'}));
+   const negative=await call(employer,'/rest/v1/sponsor_payments','POST',{...record,amount:-1});assert.equal(negative.status,400,'Negative amount admitted or unexpected constraint response');
+   const pending=await row(employer,'/rest/v1/sponsor_payments','POST',record);assert.equal(pending.status,'pending');assert.equal(Number(pending.amount),10);
+   for(const actor of [candidate,other,null])await denied(await call(actor,paymentPath));
+   await denied(await call(employer,paymentPath,'PATCH',{status:'paid'}));
+   assert.equal((await row(admin,paymentPath)).status,'pending');assert.equal((await row(employer,paymentPath)).paid_at,null);
+   console.log('PASS synthetic commercial request, advertisement review, payment-record privacy, negative amount and self-settlement denial');
+  }finally{
+   for(const [path,filter] of [[paymentPath,'&payer_id=eq.'+employer.id],[adPath,'&company_id=eq.'+company]]){
+    const removed=await call(service,path+filter,'DELETE',undefined,{Prefer:'return=representation'},service.token);assert.ok(removed.ok,'Commercial fixture cleanup failed');
+    const absent=await call(service,path,'GET',undefined,{},service.token);assert.equal(absent.status,200);assert.deepEqual(await absent.json(),[],'Commercial fixture cleanup unconfirmed');
+   }
+  }
   stage='candidate-bookmarks';
   const savedPath='/rest/v1/saved_jobs?user_id=eq.'+candidate.id+'&job_id=eq.'+job;
   const saved=await row(candidate,'/rest/v1/saved_jobs','POST',{user_id:candidate.id,job_id:job});
