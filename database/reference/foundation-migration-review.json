@@ -1,0 +1,463 @@
+{
+  "capturedOn": "2026-12-03",
+  "status": "lexical-triage-only; no statement approved for replay",
+  "limitations": "Broad lexical patterns include function bodies and comments; absent flags do not establish safety. No statement text or user records exported.",
+  "counts": {
+    "managed-auth-reference": 6,
+    "storage-reference": 15,
+    "credential-related-text": 1,
+    "data-or-function-mutation": 32,
+    "schema-change": 29,
+    "external-reference": 1,
+    "scheduler": 1,
+    "extension": 1
+  },
+  "migrations": [
+    {
+      "version": "20261128234722",
+      "name": "pkaajobs_initial_backend",
+      "review_flags": [
+        "managed-auth-reference",
+        "storage-reference",
+        "credential-related-text",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261129002059",
+      "name": "consolidate_auth_signup_trigger",
+      "review_flags": [
+        "managed-auth-reference",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261201074858",
+      "name": "correct_employer_application_status_check",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202002146",
+      "name": "fix_application_document_participant_read",
+      "review_flags": [
+        "storage-reference",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202003326",
+      "name": "build_007_profile_professional_fields",
+      "review_flags": [
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202003651",
+      "name": "build_007_extended_profile_fields",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202004148",
+      "name": "build_008_private_candidate_cv_storage",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202004608",
+      "name": "build_008_atomic_cv_application_submission",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202005440",
+      "name": "build_008_protect_linked_application_documents",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202005549",
+      "name": "build_008_readonly_orphan_cv_audit",
+      "review_flags": [
+        "storage-reference"
+      ]
+    },
+    {
+      "version": "20261202020644",
+      "name": "build_009_enforce_employer_company_writes",
+      "review_flags": [
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202020714",
+      "name": "build_009_fix_review_guard_table_dispatch",
+      "review_flags": []
+    },
+    {
+      "version": "20261202021318",
+      "name": "build_009_secure_employer_verification_submission",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202021341",
+      "name": "build_009_fix_verification_storage_path_scope",
+      "review_flags": [
+        "storage-reference",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202021751",
+      "name": "build_009_atomic_admin_verification_review",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202022204",
+      "name": "build_009_employer_dashboard_statistics",
+      "review_flags": []
+    },
+    {
+      "version": "20261202022422",
+      "name": "build_009_company_logo_owner_role_and_path",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202022451",
+      "name": "build_009_validate_company_logo_reference",
+      "review_flags": [
+        "external-reference",
+        "storage-reference",
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202023114",
+      "name": "build_010_employer_vacancy_insert_guard",
+      "review_flags": [
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202023409",
+      "name": "build_010_owner_vacancy_edit_guard",
+      "review_flags": [
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202023709",
+      "name": "build_010_atomic_vacancy_review",
+      "review_flags": [
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202030255",
+      "name": "build_009_job_publication_timestamp",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202031244",
+      "name": "build_009_structured_vacancy_metadata",
+      "review_flags": [
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202034256",
+      "name": "build_009_harden_candidate_application_insert",
+      "review_flags": [
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202034600",
+      "name": "build_009_harden_application_status_roles",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202035010",
+      "name": "build_009_enforce_application_cv_link",
+      "review_flags": [
+        "storage-reference",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202035043",
+      "name": "build_009_fix_cv_link_policy_recursion",
+      "review_flags": [
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202035125",
+      "name": "build_009_validate_cv_object_trigger",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202035846",
+      "name": "build_009_verify_submission_employer_identity",
+      "review_flags": []
+    },
+    {
+      "version": "20261202041101",
+      "name": "build_009_private_candidate_drafts",
+      "review_flags": [
+        "managed-auth-reference",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202042639",
+      "name": "build_009_restrict_candidate_withdrawal_stages",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202044146",
+      "name": "build_009_candidate_dashboard_statistics",
+      "review_flags": []
+    },
+    {
+      "version": "20261202053956",
+      "name": "build_009_employer_recruitment_activity",
+      "review_flags": []
+    },
+    {
+      "version": "20261202054304",
+      "name": "build_009_recruitment_daily_activity",
+      "review_flags": []
+    },
+    {
+      "version": "20261202054704",
+      "name": "build_009_record_initial_application_submission",
+      "review_flags": [
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202054832",
+      "name": "build_009_recruitment_cohort_conversion",
+      "review_flags": []
+    },
+    {
+      "version": "20261202055125",
+      "name": "build_009_recruitment_time_to_stage",
+      "review_flags": []
+    },
+    {
+      "version": "20261202055418",
+      "name": "build_009_integrated_recruitment_performance",
+      "review_flags": []
+    },
+    {
+      "version": "20261202060756",
+      "name": "build_009_saved_jobs_owner_sync",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202063719",
+      "name": "build_009_published_vacancy_order_index",
+      "review_flags": []
+    },
+    {
+      "version": "20261202065328",
+      "name": "build_009_cloud_career_preferences_recent_matches",
+      "review_flags": [
+        "managed-auth-reference",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202073603",
+      "name": "build_009_guard_vacancy_review_revision",
+      "review_flags": [
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202073855",
+      "name": "build_009_atomic_vacancy_review_audit",
+      "review_flags": [
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202074144",
+      "name": "build_009_atomic_employer_verification",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202074427",
+      "name": "build_009_verified_company_identity_lock",
+      "review_flags": [
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202074711",
+      "name": "build_009_audited_company_verification_revocation",
+      "review_flags": [
+        "managed-auth-reference",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202075135",
+      "name": "build_009_reverification_and_closed_vacancy_resubmission",
+      "review_flags": [
+        "storage-reference",
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202075527",
+      "name": "build_009_expired_vacancy_renewal",
+      "review_flags": [
+        "data-or-function-mutation"
+      ]
+    },
+    {
+      "version": "20261202075949",
+      "name": "build_009_current_public_vacancy_visibility",
+      "review_flags": [
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202080441",
+      "name": "build_009_audited_vacancy_expiration_and_feed_eligibility",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202080531",
+      "name": "build_009_allow_trusted_due_expiration_transition",
+      "review_flags": []
+    },
+    {
+      "version": "20261202080549",
+      "name": "build_009_schedule_audited_expiration",
+      "review_flags": [
+        "scheduler",
+        "extension"
+      ]
+    },
+    {
+      "version": "20261202081656",
+      "name": "build_009_admin_vacancy_health_snapshot",
+      "review_flags": []
+    },
+    {
+      "version": "20261202083841",
+      "name": "build_009_admin_control_overview",
+      "review_flags": []
+    },
+    {
+      "version": "20261202084704",
+      "name": "build_009_audited_ordinary_account_roles",
+      "review_flags": [
+        "managed-auth-reference",
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202085140",
+      "name": "build_009_integrated_administrator_audit",
+      "review_flags": []
+    },
+    {
+      "version": "20261202085705",
+      "name": "build_009_consistent_integrated_audit_export",
+      "review_flags": []
+    },
+    {
+      "version": "20261202090113",
+      "name": "build_009_minimal_audit_evidence_register",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202090434",
+      "name": "build_009_audit_evidence_record_browser",
+      "review_flags": []
+    },
+    {
+      "version": "20261202090712",
+      "name": "build_009_retained_audit_activity_summary",
+      "review_flags": []
+    },
+    {
+      "version": "20261202091129",
+      "name": "build_009_security_incident_register",
+      "review_flags": [
+        "data-or-function-mutation",
+        "schema-change"
+      ]
+    },
+    {
+      "version": "20261202091802",
+      "name": "build_009_security_incident_summary",
+      "review_flags": []
+    },
+    {
+      "version": "20261202092103",
+      "name": "build_009_idempotent_security_incident_creation",
+      "review_flags": [
+        "data-or-function-mutation"
+      ]
+    }
+  ]
+}
