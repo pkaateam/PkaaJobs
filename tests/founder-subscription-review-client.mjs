@@ -45,3 +45,35 @@ refreshFailed=true;await assert.rejects(()=>refreshClient.history(filter));
 refreshFailed=false;await assert.rejects(()=>refreshClient.decide(decision));assert.equal(refreshCalls,1);
 await refreshClient.history(filter);assert.equal(refreshCalls,2);
 console.log('PASS failed credential refresh invalidates subscription snapshot');
+
+
+ // Regression: the recovered event is evidence, not consent for a new review.
+ const {mountFounderSubscriptionReviewView}=await import('../client/proposals/founder-subscription-review-view.mjs');
+ class ReviewElement {
+  constructor(){this.value='';this.checked=false;this.disabled=true;this.children=[];this.events=new Map();this.textContent='';}
+  replaceChildren(...nodes){this.children=nodes;}
+  append(...nodes){this.children.push(...nodes);}
+  addEventListener(event,fn){this.events.set(event,fn);}
+  removeEventListener(event,fn){if(this.events.get(event)===fn)this.events.delete(event);}
+  fire(event){if(!this.disabled)return this.events.get(event)?.();}
+ }
+ const controls=new Map(['Controls','Company','Request','Load','Decision','Reason','Confirm','Submit','Recover','Next','Status','Quote','Current','Records'].map(k=>[k,new ReviewElement()]));
+ const el=k=>controls.get(k);
+ session={...initial,generation:4};mode='normal';current=null;records=[];calls=[];
+ const view=mountFounderSubscriptionReviewView({...config,enabled:true,document:{getElementById:k=>controls.get(k.replace('founderSubscription','')),createElement:()=>new ReviewElement()}});
+ el('Company').value=companyId;el('Company').fire('input');el('Request').value=requestId;el('Request').fire('input');
+ await el('Load').fire('click');
+ el('Reason').value='Synthetic review decision';el('Reason').fire('input');
+ el('Confirm').checked=true;el('Confirm').fire('change');assert.equal(el('Submit').disabled,false);
+ mode='lost';await el('Submit').fire('click');assert.equal(el('Recover').disabled,false);assert.equal(el('Submit').disabled,true);
+ mode='normal';await el('Recover').fire('click');
+ assert.match(el('Status').children[0].textContent,/reload before another decision/);
+ assert.equal(el('Reason').value,'');
+ el('Reason').value='A new review decision';el('Reason').fire('input');
+ assert.equal(el('Confirm').disabled,true);assert.equal(el('Submit').disabled,true);
+ assert.equal(calls.filter(c=>c.url.endsWith('/subscription-review-decision')).length,1);
+ await el('Load').fire('click');
+ assert.equal(el('Confirm').disabled,false);
+ el('Confirm').checked=true;el('Confirm').fire('change');assert.equal(el('Submit').disabled,false);
+ view.destroy();assert.equal(el('Submit').disabled,true);
+ console.log('PASS recovered founder review requires a fresh quotation load and new consent');
