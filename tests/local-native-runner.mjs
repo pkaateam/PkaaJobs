@@ -195,7 +195,14 @@ async function verifyRecruitment(env,fixtures,db){
   console.log('PASS real missing CV, stale company identity and duplicate application replay denial without original application mutation');
   await denied(await call(other,appPath));
   assert.ok([400,401,403,404].includes((await call(other,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status),'Unrelated CV exposed');
-  stage='status';assert.equal((await row(employer,appPath,'PATCH',{status:'reviewing'})).status,'reviewing');
+  stage='status';
+  await denied(await call(other,appPath,'PATCH',{status:'shortlisted'}));
+  await denied(await call(candidate,appPath,'PATCH',{status:'hired'}));
+  assert.equal((await row(candidate,appPath)).status,'submitted');
+  for(const status of ['reviewing','shortlisted','interview']){
+   assert.equal((await row(employer,appPath,'PATCH',{status})).status,status);
+   assert.equal((await row(candidate,appPath)).status,status);
+  }
   assert.equal((await row(candidate,appPath,'PATCH',{status:'withdrawn'})).status,'withdrawn');
   await denied(await call(employer,appPath,'PATCH',{status:'hired'}));
   assert.equal((await row(candidate,appPath)).status,'withdrawn');
@@ -205,7 +212,8 @@ async function verifyRecruitment(env,fixtures,db){
    const response=await call(actor,historyPath);assert.equal(response.status,200);const history=await response.json();
    assert.ok(Array.isArray(history)&&history.every(h=>h.application_id===application));
    assert.ok(history.some(h=>h.old_status==='submitted'&&h.new_status==='reviewing'&&h.changed_by===employer.id),'Employer transition history missing');
-   assert.ok(history.some(h=>h.old_status==='reviewing'&&h.new_status==='withdrawn'&&h.changed_by===candidate.id),'Candidate transition history missing');
+   for(const [from,to] of [['reviewing','shortlisted'],['shortlisted','interview']])assert.ok(history.some(h=>h.old_status===from&&h.new_status===to&&h.changed_by===employer.id),'Employer hiring-stage history missing');
+   assert.ok(history.some(h=>h.old_status==='interview'&&h.new_status==='withdrawn'&&h.changed_by===candidate.id),'Candidate transition history missing');
   }
   await denied(await call(other,historyPath));await denied(await call(null,historyPath));
   await denied(await call(candidate,'/rest/v1/application_status_history','POST',{application_id:application,changed_by:candidate.id,old_status:'withdrawn',new_status:'hired'}));
@@ -223,11 +231,11 @@ async function verifyRecruitment(env,fixtures,db){
   for(const key of ['pending_vacancies','draft_vacancies','submitted','reviewing','shortlisted','interview','hired','rejected'])delta(dashboardAfter,dashboardBefore,key,0);
   assert.equal(activityAfter.days,30);assert.equal(activityAfter.daily.length,31);
   assert.equal(activityAfter.daily.reduce((sum,d)=>sum+d.events,0),activityAfter.events);
-  for(const key of ['submitted','reviewing','withdrawn'])delta(activityAfter,activityBefore,key,1);
-  delta(activityAfter,activityBefore,'events',3);
+  for(const key of ['submitted','reviewing','shortlisted','interview','withdrawn'])delta(activityAfter,activityBefore,key,1);
+  delta(activityAfter,activityBefore,'events',5);
   assert.equal(conversionAfter.days,30);
-  for(const key of ['cohort','reviewing','withdrawn'])delta(conversionAfter,conversionBefore,key,1);
-  for(const key of ['shortlisted','interview','hired','rejected'])delta(conversionAfter,conversionBefore,key,0);
+  for(const key of ['cohort','reviewing','shortlisted','interview','withdrawn'])delta(conversionAfter,conversionBefore,key,1);
+  for(const key of ['hired','rejected'])delta(conversionAfter,conversionBefore,key,0);
   console.log('PASS real employer dashboard, activity, conversion analytics and non-employer access denial');
   stage='bounded-read-load';
   // 100 real reads against the populated synthetic journey, five concurrent workers.
