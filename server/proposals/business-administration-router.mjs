@@ -3,6 +3,7 @@
 // No checkout, payment status mutation, or entitlement activation route exists.
 import {createAdministratorRequestAuthorizer} from './administrator-request-authorizer.mjs';
 import {createBusinessDirectoryHandler} from './business-directory-http.mjs';
+import {createFounderEntitlementReviewHandler} from './founder-entitlement-review-http.mjs';
 import {createFounderSubscriptionReviewHandler} from './founder-subscription-review-http.mjs';
 import {createFounderPublicationHandler} from './founder-publication-http.mjs';
 import {createFounderPricingHandler} from './founder-pricing-http.mjs';
@@ -29,6 +30,8 @@ const routes=new Map([
  ['/business-admin/price-record','priceRecord'],
  ['/business-admin/price-publication-history','publicationHistory'],
  ['/business-admin/price-publication-decision','publicationDecision'],
+ ['/business-admin/entitlement-review-inspect','entitlementReviewInspect'],
+ ['/business-admin/entitlement-review-decision','entitlementReviewDecision'],
  ['/business-admin/subscription-review-history','subscriptionReviewHistory'],
  ['/business-admin/subscription-review-decision','subscriptionReviewDecision']
 ]);
@@ -40,6 +43,11 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  if(active('sponsorshipPeriods'))handlers.set('sponsorshipPeriods',createIntegratedSponsorshipPeriods(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
+ if(active('entitlementReviewInspect')||active('entitlementReviewDecision')){
+  const entitlement=createFounderEntitlementReviewHandler({...base,founderId,allowInspect:active('entitlementReviewInspect'),allowDecision:active('entitlementReviewDecision'),authorizeRequest:createAdministratorRequestAuthorizer(base)});
+  if(active('entitlementReviewInspect'))handlers.set('entitlementReviewInspect',entitlement);
+  if(active('entitlementReviewDecision'))handlers.set('entitlementReviewDecision',entitlement);
+ }
  if(active('subscriptionReviewHistory')||active('subscriptionReviewDecision')){
   const subscription=createFounderSubscriptionReviewHandler({...base,founderId,allowRead:active('subscriptionReviewHistory'),allowDecision:active('subscriptionReviewDecision'),authorizeRequest:createAdministratorRequestAuthorizer(base)});
   if(active('subscriptionReviewHistory'))handlers.set('subscriptionReviewHistory',subscription);
