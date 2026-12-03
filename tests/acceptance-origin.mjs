@@ -19,6 +19,8 @@ export function acceptanceURL(origin,path){
  assert.ok(typeof path==='string'&&/^\/(?:auth|rest|storage)\/v1\//.test(path)&&!path.includes('\\')&&!/[\r\n]/.test(path),'Only scoped acceptance API paths permitted');
  const target=new URL(path,origin);
  assert.equal(target.origin,origin.origin,'Cross-origin request refused');
+ assert.equal(target.hash,'','URL fragments refused');
+ assert.ok(!/%(?:2f|5c|00|0a|0d|25)/i.test(target.pathname),'Ambiguous encoded path refused');
  assert.ok(/^\/(?:auth|rest|storage)\/v1\//.test(target.pathname),'Path traversal refused');
  return target.href;
 }
@@ -35,6 +37,8 @@ export function originSelfTest(){
  const origin=acceptanceOrigin(local);
  assert.equal(acceptanceURL(origin,'/auth/v1/user'),origin.origin+'/auth/v1/user');
  for(const path of ['//evil.test','/auth/v1/../../outside','/auth/v1/%2e%2e/%2e%2e/outside','https://evil.test/auth/v1/user','/auth/v1/\\evil','/auth/v1/\nuser'])assert.throws(()=>acceptanceURL(origin,path));
+ for(const path of ['/auth/v1/user#fragment','/rest/v1/%2fadmin','/storage/v1/%5cadmin','/auth/v1/%00user','/auth/v1/%0auser','/auth/v1/%252e%252e/outside'])assert.throws(()=>acceptanceURL(origin,path));
+ assert.equal(acceptanceURL(origin,'/rest/v1/profiles?select=id'),origin.origin+'/rest/v1/profiles?select=id');
  assertPublishableKey('sb_publishable_fixture');
  assert.throws(()=>assertPublishableKey('sb_secret_fixture'));
  const jwt=role=>'x.'+Buffer.from(JSON.stringify({role})).toString('base64url')+'.x';
