@@ -6,7 +6,7 @@ const quote={companyId,requestId,planId:'featured-weekly',priceRevision:'v1',amo
 const flags={subscriptionCreated:false,paymentCollected:false,entitlementGranted:false,autoRenewalEnabled:false,activationEnabled:false};
 const filter={companyId,requestId},decision={...filter,planId:quote.planId,priceRevision:quote.priceRevision,expectedAmount:quote.amount,expectedCurrency:quote.currency,expectedStatus:quote.status,expectedPreviousEventId:null,decision:'defer',reason:'Synthetic review decision',confirmed:true};
 let session=initial,mode='normal',current=null,records=[],calls=[],pending;
-const config={origin,founderId,getSession:()=>session,ensureSession:async()=>{},newId:()=>eventId,fetchImpl:async(url,options)=>{
+const config={origin,founderId:founder,getSession:()=>session,ensureSession:async()=>{},newId:()=>eventId,fetchImpl:async(url,options)=>{
  const body=JSON.parse(options.body);calls.push({url,body,signal:options.signal});
  let payload,status=200;
  if(url.endsWith('/subscription-review-decision')){
