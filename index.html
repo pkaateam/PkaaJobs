@@ -4161,7 +4161,7 @@ renderJobs();
 <label for="smartFile">Import CSV or JSON</label><input type="file" accept=".csv,.json,text/csv,application/json" id="smartFile">
 <details><summary>Import format</summary><p>Required fields are title, company and location. Optional fields are source, description, requirements and skills. JSON accepts an array of vacancies. Maximum 100 vacancies per 1 MB file; browser imports are limited to 1,000. Import only vacancies you are authorized to reuse. CSV example</p><pre>title,company,location,source
 Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
-<label for="cloudImportMode">Import destination</label><select id="cloudImportMode"><option value="local">This browser</option><option value="cloud">Supabase review queue (reviewer)</option></select><button class="btn btn-primary" id="smartImport">Import and check duplicates</button>
+<label for="cloudImportMode">Import destination</label><select id="cloudImportMode"><option value="local">This browser</option><option value="cloud" disabled>Shared review queue (release verification pending)</option></select><button class="btn btn-primary" id="smartImport">Import and check duplicates</button>
 <button class="btn btn-outline" id="smartScan">Scan current list</button>
 <p role="status" id="smartNotice"></p><div id="smartReview"></div><section aria-label="Shared vacancies"><h4 data-profile-en="Shared vacancies" data-profile-km="ការងារដែលបានចែករំលែក" data-profile-zh="共享职位">Shared vacancies</h4><div id="sharedVacancyCards" aria-live="polite"></div></section>
 </section>
@@ -4270,6 +4270,9 @@ commit;
 (()=>{
  const el=id=>document.getElementById(id);
  const storageKey='pkaaJobsImportedVacanciesV1';
+ // Legacy pk_import proposal is not part of the recovered, accepted Foundation API.
+ const sharedVacancyImportReleased=false;
+ function requireSharedVacancyImport(enabled=sharedVacancyImportReleased){if(enabled!==true)throw Error('Shared vacancy import is not released. Use the browser import only.');}
  let catalog=[];
  let account=null, project='', clientKey='', sharedJobs=[],serverSearchRows=[];
  let refreshPending=null, sessionGeneration=0;
@@ -6907,6 +6910,7 @@ commit;
        if(seen.has(key))skipped.push(j);else{seen.add(key);added.push(j);}
      }
      if(el('cloudImportMode').value==='cloud'){
+       requireSharedVacancyImport();
        requireUser();
        const result=await api('/rest/v1/rpc/pk_import','POST',{batch:[...added,...skipped]});
        await refreshShared();el('smartNotice').textContent=result.added+' new vacancies queued · '+result.matched+' matched existing vacancies. Sources recorded.';return;
