@@ -24,6 +24,30 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
   if(next!==identity||!next){operation?.abort();operation=null;attempts.clear();historyRows.clear();cancellations.clear();identity=next;}
   return Boolean(next);
  }
+ async function catalog({companyId}={}){
+  if(!sync()||!uuid(companyId))throw Error('Employer catalog unavailable');
+  if(operation)throw Error('Employer request already in progress');
+  const original=identity,controller=new AbortController();operation=controller;
+  const guard=()=>{const s=getSession();if(!sync()||identity!==original||operation!==controller||controller.signal.aborted||!Array.isArray(s.companies)||!s.companies.some(c=>c?.id===companyId&&c.owner_id===s.owner&&c.verification_status==='verified'))throw Error('Employer session changed');return s;};
+  try{
+   guard();await ensureSession();const s=guard(),token=s.accessToken;
+   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Employer credential unavailable');
+   const response=await fetchImpl(origin+'/business/employer/service-catalog',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({companyId}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+   guard();if(response.status!==200)throw Error('Catalog unavailable');
+   const data=await readJson(response,guard);guard();
+   if(data?.status!=='ok'||data.companyId!==companyId||data.paymentActionsEnabled!==false||!Array.isArray(data.plans)||data.plans.length!==plans.size)throw Error('Invalid catalog');
+   const seen=new Set();
+   const result=data.plans.map(p=>{
+    if(!plans.has(p?.id)||seen.has(p.id)||p.checkoutEnabled!==false||p.automaticActivation!==false)throw Error('Invalid catalog plan');
+    seen.add(p.id);
+    if(p.id==='free-employer'){
+     if(p.kind!=='free'||p.status!=='baseline'||p.price?.amount!=='0.00'||p.price?.currency!=='USD'||p.price?.revision!==null)throw Error('Invalid baseline');
+    }else if(p.kind!=='paid'||(p.status==='unavailable'?p.price!==null:p.status!=='quote_review'||!revision(p.price?.revision)||!price(p.price?.amount)||!/[1-9]/.test(p.price.amount)||!['USD','KHR'].includes(p.price.currency)))throw Error('Invalid paid plan');
+    return Object.freeze({id:p.id,kind:p.kind,status:p.status,price:p.price===null?null:Object.freeze({amount:p.price.amount,currency:p.price.currency,revision:p.price.revision}),checkoutEnabled:false,automaticActivation:false});
+   });
+   return Object.freeze({companyId,plans:Object.freeze(result),paymentActionsEnabled:false});
+  }catch{throw Error('Employer catalog unavailable');}finally{if(operation===controller)operation=null;}
+ }
  async function submit({companyId,planId,expectedRevision,expectedAmount,expectedCurrency}={}){
   if(!sync())throw Error('Employer quotation unavailable');
   if(!uuid(companyId)||!plans.has(planId)||(planId==='free-employer'?expectedRevision!==null||expectedAmount!=='0.00'||expectedCurrency!=='USD':!revision(expectedRevision)||!price(expectedAmount)||!/[1-9]/.test(expectedAmount)||!['USD','KHR'].includes(expectedCurrency)))throw Error('Invalid selected quote');
@@ -116,5 +140,5 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
  }
  function cancellationStatus(companyId,requestId){if(!sync())return null;const value=cancellations.get(requestId);return value?.companyId===companyId?{eventId:value.eventId,state:value.state}:null;}
  function status(companyId,planId){if(!sync())return null;const value=attempts.get(companyId+':'+planId);return value?{requestId:value.requestId,state:value.state}:null;}
- return Object.freeze({submit,history,cancel,cancellationStatus,status,sync});
+ return Object.freeze({catalog,submit,history,cancel,cancellationStatus,status,sync});
 }
