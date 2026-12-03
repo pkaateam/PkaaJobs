@@ -45,5 +45,15 @@ alter table private.business_service_prices enable row level security;
 alter table private.business_service_requests enable row level security;
 alter table private.business_financial_review_events enable row level security;
 revoke all on private.business_service_prices,private.business_service_requests,private.business_financial_review_events from public,anon,authenticated,service_role;
+-- Cancellation is a review-only state transition, with one durable audit event.
+create table private.business_service_cancellations (
+ request_id uuid primary key references private.business_service_requests(id) on delete restrict,
+ event_id uuid not null unique,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ reason text not null check (char_length(btrim(reason)) between 10 and 500 and reason !~ '[[:cntrl:]]'),
+ created_at timestamptz not null default now()
+);
+alter table private.business_service_cancellations enable row level security;
+revoke all on private.business_service_cancellations from public,anon,authenticated,service_role;
 -- No default prices, subscription activation, or changes to sponsor_payments.
 commit;
