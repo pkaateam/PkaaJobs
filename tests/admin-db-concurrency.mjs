@@ -36,6 +36,8 @@ create function private.is_admin() returns boolean language sql stable security 
 create table public.companies(id uuid primary key,owner_id uuid,verification_status text);
 create table public.jobs(id uuid primary key,company_id uuid,created_by uuid,status text,updated_at timestamptz,expires_at timestamptz,title text,description text);
 create table public.job_review_events(job_id uuid,reviewer_id uuid,action text,notes text);
+create table public.applications(applicant_id uuid);
+create table public.account_role_events(id uuid primary key default gen_random_uuid(),target_user_id uuid,actor_id uuid,role text,action text,reason text);
 create table public.security_incidents(id uuid primary key,category text,severity text,title text,created_by uuid,status text default 'open');
 create table public.security_incident_events(incident_id uuid,actor_id uuid,action text,reason text);
 grant usage on schema private,auth to authenticated;
@@ -44,9 +46,11 @@ insert into auth.sessions(id,user_id,created_at) values('20000000-0000-4000-8000
 insert into public.user_roles values('10000000-0000-4000-8000-000000000001','admin');
 insert into public.companies values('50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','verified');
 insert into public.jobs values('30000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','pending','2026-01-01T00:00:00Z',now()+interval '30 days','Synthetic vacancy','Synthetic description');
-`+gate.slice(start,end)+body('review_pending_vacancy_atomic')+'\n'+body('create_security_incident_once')+String.raw`
+`+gate.slice(start,end)+body('review_pending_vacancy_atomic')+'\n'+body('create_security_incident_once')+'\n'+body('change_ordinary_account_role')+String.raw`
 revoke all on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text),private.create_security_incident_once(uuid,text,text,text,text) from public;
 grant execute on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text),private.create_security_incident_once(uuid,text,text,text,text) to authenticated;
+revoke all on function private.change_ordinary_account_role(uuid,text,boolean,boolean,text) from public;
+grant execute on function private.change_ordinary_account_role(uuid,text,boolean,boolean,text) to authenticated;
 `);
 function connection(name){
  const child=spawn('docker',['exec','-i','-e','PGAPPNAME='+name,container,...args.slice(3)],{stdio:['pipe','pipe','pipe']});
@@ -62,7 +66,7 @@ async function until(check,label){
  for(let i=0;i<100;i++){if(check())return;await delay(100);}
  throw Error(label);
 }
-async function race(firstCall,secondCall,secondSucceeds){
+async function race(firstCall,secondCall,secondSucceeds,expectedError=/Pending vacancy changed or unavailable/){
  const first=connection('pkaa_race_first'),second=connection('pkaa_race_second');
  try{
   first.send(setup+firstCall+"; select 'FIRST_HELD';");
@@ -73,7 +77,7 @@ async function race(firstCall,secondCall,secondSucceeds){
   const a=await first.done,b=await second.done;
   assert.equal(a.code,0,'First transaction failed: '+a.err);
   if(secondSucceeds){assert.equal(b.code,0,'Idempotent second transaction failed: '+b.err);}
-  else{assert.notEqual(b.code,0,'Conflicting second transaction accepted');assert.match(b.err,/Pending vacancy changed or unavailable/);}
+  else{assert.notEqual(b.code,0,'Conflicting second transaction accepted');assert.match(b.err,expectedError);}
  }finally{first.child.kill();second.child.kill();}
 }
 const decision=(action)=>"select private.review_pending_vacancy_atomic('"+job+"','2026-01-01T00:00:00Z','"+action+"','fixture')";
@@ -87,3 +91,16 @@ await race(create,create,true);
 assert.equal(sql("select count(*) from public.security_incidents where id='"+incident+"';"),'1');
 assert.equal(sql("select count(*) from public.security_incident_events where incident_id='"+incident+"';"),'1');
 console.log('PASS simultaneous identical incident requests: one incident and one audit event');
+
+const target='10000000-0000-4000-8000-000000000003';
+sql("insert into auth.users(id) values('"+target+"'); insert into public.user_roles values('"+target+"','candidate');");
+const roleChange=(role,present,grant)=>"select private.change_ordinary_account_role('"+target+"','"+role+"',"+present+","+grant+",'fixture')";
+await race(roleChange('employer',false,true),roleChange('employer',false,true),false,/Role state changed; refresh before retry/);
+assert.equal(sql("select count(*) from public.user_roles where user_id='"+target+"' and role='employer';"),'1');
+assert.equal(sql("select count(*) from public.account_role_events where target_user_id='"+target+"' and action='granted';"),'1');
+console.log('PASS simultaneous duplicate grants: one role and one audit event');
+await race(roleChange('candidate',true,false),roleChange('employer',true,false),false,/Cannot remove last ordinary role/);
+assert.equal(sql("select role from public.user_roles where user_id='"+target+"';"),'employer');
+assert.equal(sql("select count(*) from public.account_role_events where target_user_id='"+target+"' and action='revoked';"),'1');
+assert.equal(sql("select count(*) from public.account_role_events where target_user_id='"+target+"';"),'2');
+console.log('PASS simultaneous competing revocations: last ordinary role preserved');
