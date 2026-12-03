@@ -355,7 +355,8 @@ begin
 end $private_storage_matrix$;
 reset role;
 -- Exercise the actual candidate submission RPC and employer status policies.
-select set_config('fixture.actor','',true);
+-- Use the synthetic administrator identity for review-field trigger checks.
+select set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
 update public.companies set verification_status='verified' where id='50000000-0000-4000-8000-000000000001';
 insert into public.jobs(id,company_id,created_by,title,description,status,expires_at) values
  ('80000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003','Synthetic application vacancy','Disposable acceptance fixture','approved',now()+interval '7 days');
