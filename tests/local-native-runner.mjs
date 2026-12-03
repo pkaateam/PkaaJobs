@@ -171,12 +171,35 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(employer,companyPath,'PATCH',{name:name+' unauthorized verified change'}));
   assert.equal((await row(employer,companyPath)).name,name);
   console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
-  stage='vacancy';const vacancy=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'pending',expires_at:new Date(Date.now()+7*86400000).toISOString()});
-  await denied(await call(null,jobPath));
-  const moderation={p_job_id:job,p_expected_updated_at:vacancy.updated_at,p_decision:'approved',p_notes:'Synthetic approval'};
+  stage='vacancy-draft';
+  const draft=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString()});
+  assert.equal(draft.status,'draft');assert.equal(draft.published_at,null);
+  for(const actor of [null,candidate,other])await denied(await call(actor,jobPath));
+  await denied(await call(employer,jobPath,'PATCH',{status:'approved'}));
+  const vacancy=await row(employer,jobPath,'PATCH',{status:'pending'});
+  assert.equal(vacancy.status,'pending');assert.equal(vacancy.published_at,null);
+  stage='vacancy-rejection';
+  const reviewVacancyPath='/rest/v1/rpc/review_pending_vacancy';
+  const rejectionReview={p_job_id:job,p_expected_updated_at:vacancy.updated_at,p_decision:'rejected',p_notes:'Synthetic vacancy correction required'};
+  assert.equal((await call(admin,reviewVacancyPath,'POST',{...rejectionReview,p_notes:' '})).status,400);
+  await denied(await call(employer,reviewVacancyPath,'POST',rejectionReview));
+  await rpc(admin,'review_pending_vacancy',rejectionReview,job);
+  const rejectedVacancy=await row(employer,jobPath);assert.equal(rejectedVacancy.status,'rejected');assert.equal(rejectedVacancy.published_at,null);
+  for(const actor of [null,candidate,other])await denied(await call(actor,jobPath));
+  const corrected=await row(employer,jobPath,'PATCH',{status:'pending',description:'Disposable fixture only - corrected'});
+  assert.equal(corrected.status,'pending');assert.equal(corrected.published_at,null);assert.notEqual(corrected.updated_at,vacancy.updated_at);
+  assert.equal((await call(admin,reviewVacancyPath,'POST',{...rejectionReview,p_decision:'approved'})).status,400,'Stale approval admitted after employer correction');
+  assert.equal((await row(employer,jobPath)).status,'pending');await denied(await call(null,jobPath));
+  const moderation={p_job_id:job,p_expected_updated_at:corrected.updated_at,p_decision:'approved',p_notes:'Synthetic approval'};
+  stage='vacancy-approval';
   await denied(await call(employer,'/rest/v1/rpc/review_pending_vacancy','POST',moderation));
   await rpc(admin,'review_pending_vacancy',moderation,job);
-  assert.equal((await row(null,jobPath)).status,'approved');
+  const published=await row(null,jobPath);assert.equal(published.status,'approved');assert.equal(published.description,corrected.description);assert.ok(Number.isFinite(Date.parse(published.published_at)));
+  const reviewAuditPath='/rest/v1/job_review_events?job_id=eq.'+job+'&select=action,reviewer_id,notes';
+  const auditResponse=await call(admin,reviewAuditPath);assert.equal(auditResponse.status,200);const initialReviews=await auditResponse.json();
+  assert.equal(initialReviews.length,2);for(const decision of [rejectionReview,moderation])assert.equal(initialReviews.filter(e=>e.action===decision.p_decision&&e.reviewer_id===admin.id&&e.notes===decision.p_notes).length,1);
+  for(const actor of [null,candidate,employer,other])await denied(await call(actor,reviewAuditPath));
+  console.log('PASS real draft privacy, rejection reason, corrected resubmission, stale review denial, publication and restricted moderation history');
   stage='commercial-records';
   // Disposable records only: no gateway, charge, real payment or external advertisement.
   const ad=randomUUID(),payment=randomUUID(),adPath='/rest/v1/advertisements?id=eq.'+ad,paymentPath='/rest/v1/sponsor_payments?id=eq.'+payment;
@@ -479,6 +502,7 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal(events.status,200);const reviews=await events.json();
   assert.equal(reviews.filter(e=>e.action==='reopened'&&e.reviewer_id===employer.id).length,2);
   assert.equal(reviews.filter(e=>e.action==='approved'&&e.reviewer_id===admin.id).length,3);
+  assert.equal(reviews.filter(e=>e.action==='rejected'&&e.reviewer_id===admin.id).length,1);
   console.log('PASS local vacancy closure, expiry, renewal, fresh moderation, public visibility and audit history');
   console.log('PASS real populated company verification, vacancy approval, CV application, review, shortlist, interview and withdrawal');
  }catch{console.error('FAIL recruitment acceptance stage '+stage);throw Error('Real recruitment acceptance failed');}
