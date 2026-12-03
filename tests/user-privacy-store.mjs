@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createUserPrivacyStore} from '../server/proposals/user-privacy-store.mjs';
+import {createUserPrivacyStore,consumePrivacyIntakeQuota} from '../server/proposals/user-privacy-store.mjs';
 const id=n=>'92000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const owner=id(1),sessionId=id(2),requestId=id(3),other=id(4),credential='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z'),created='2026-12-03T11:00:00.000Z',updated='2026-12-03T11:30:00.000Z';
 const input={ownerId:owner,sessionId,requestId,credential,type:'data-access-review'};
@@ -29,4 +29,11 @@ rows[0].state='closed_without_action';rows[0].updated_at=updated;
 assert.equal((await store.submitReview(input)).outcome,'existing');assert.equal(rows[0].state,'closed_without_action');
 assert.deepEqual(await store.readStatus(input),{ownerId:owner,requestId,type:input.type,state:'closed',createdAt:created,updatedAt:updated});
 rows[0].owner_id=other;assert.equal(await store.readStatus(input),null);
+const quotaInput={ownerId:owner,sessionId,operation:'privacy-submit'};
+for(const allowed of [true,false]){
+ const db={query:async(sql,p)=>{assert.equal(sql,'select private.consume_privacy_intake_quota($1::uuid) as allowed');assert.deepEqual(p,[owner]);return {rows:[{allowed}]};}};
+ assert.equal(await consumePrivacyIntakeQuota(db,quotaInput),allowed);
+}
+await assert.rejects(consumePrivacyIntakeQuota({query:async()=>{throw Error('must not query');}},{...quotaInput,operation:'privacy-status'}));
+await assert.rejects(consumePrivacyIntakeQuota({query:async()=>({rows:[{allowed:'true'}]})},quotaInput));
 console.log('PASS user privacy persistence: owner and session locks, atomic admission, replay, conflict, rollback and status mapping (synthetic connection)');
