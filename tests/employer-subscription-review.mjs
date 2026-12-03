@@ -15,4 +15,13 @@ const withPlan=p=>({...catalog,plans:catalog.plans.map(x=>x.id===plan.id?p:x)});
 assert.equal(reviewEmployerSubscription({...input,catalog:withPlan({...plan,status:'unavailable',price:null})}).readiness,'service_unavailable');
 assert.equal(reviewEmployerSubscription({...input,catalog:withPlan({...plan,price:{...plan.price,revision:'v2'}})}).readiness,'price_changed');
 for(const invalid of [{verifiedEmployer:false},{actorId:id(9)},{company:{...company,approved:false}},{quote:{...quote,companyId:id(9)}},{quote:{...quote,planId:'featured-single'}},{quote:{...quote,status:'active'}},{catalog:{...catalog,paymentActionsEnabled:true}},{catalog:withPlan({...plan,checkoutEnabled:true})},{catalog:withPlan({...plan,status:'unavailable'})}])assert.throws(()=>reviewEmployerSubscription({...input,...invalid}));
+// Every expected catalog entry must be present exactly once before review.
+for(const plans of [
+ [{id:'free-employer'},{id:'free-employer'},plan,{id:'sponsorship-monthly'}],
+ [{id:'free-employer'},{id:'unknown'},plan,{id:'sponsorship-monthly'}],
+ [{id:'free-employer'},null,plan,{id:'sponsorship-monthly'}],
+ [{id:'free-employer'},{id:'featured-single'},plan,plan]
+])assert.throws(()=>reviewEmployerSubscription({...input,catalog:{...catalog,plans}}));
+assert.equal(reviewEmployerSubscription({...input,catalog:{...catalog,plans:[...catalog.plans].reverse()}}).readiness,'manual_review_required');
+console.log('PASS complete unique catalog validation before subscription readiness');
 console.log('PASS employer subscription readiness, ownership, exact price, cancellation and no activation');
