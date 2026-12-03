@@ -45,6 +45,43 @@ do $anon$ begin
  begin perform public.admin_control_overview();raise exception 'Anonymous overview bypass';exception when insufficient_privilege then null;end;
 end $anon$;
 reset role;
+-- All mutations below run only inside the disposable CI transaction.
+set local role authenticated;
+do $lifecycle$
+declare
+ target uuid:='10000000-0000-4000-8000-000000000002';
+ incident uuid:='30000000-0000-4000-8000-000000000001';
+ first_event uuid; second_event uuid; payload jsonb;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ first_event:=public.admin_change_ordinary_account_role(target,'employer',false,true,'Synthetic role grant');
+ if (select count(*) from public.user_roles where user_id=target)<>2 then raise exception 'Role grant missing';end if;
+ begin perform public.admin_change_ordinary_account_role(target,'employer',false,true,'Stale request');raise exception 'Stale grant accepted';exception when serialization_failure then null;end;
+ second_event:=public.admin_change_ordinary_account_role(target,'employer',true,false,'Synthetic role revoke');
+ if first_event=second_event or (select count(*) from public.user_roles where user_id=target)<>1 then raise exception 'Role revoke mismatch';end if;
+ begin perform public.admin_change_ordinary_account_role(target,'candidate',true,false,'Last role');raise exception 'Last role removed';exception when invalid_parameter_value then null;end;
+ if (select count(*) from public.admin_integrated_audit(p_source=>'account_role',p_subject=>target))<>2 then raise exception 'Integrated role audit missing';end if;
+ if (select count(*) from public.admin_audit_evidence_page(p_source=>'account_role',p_state=>'matched'))<>2 then raise exception 'Evidence capture mismatch';end if;
+ payload:=public.admin_integrated_audit_export(p_source=>'account_role',p_subject=>target);
+ if payload->>'status'<>'complete' or jsonb_array_length(payload->'rows')<>2 then raise exception 'Audit export mismatch';end if;
+ if (public.admin_audit_integrity_health()->>'missing_evidence')::int<>0 then raise exception 'Missing evidence';end if;
+ if public.admin_create_security_incident_once(incident,'authorization','high','Synthetic incident','Synthetic reason')<>incident then raise exception 'Incident creation mismatch';end if;
+ if public.admin_create_security_incident_once(incident,'authorization','high','Synthetic incident','Synthetic reason')<>incident then raise exception 'Incident retry mismatch';end if;
+ begin perform public.admin_create_security_incident_once(incident,'authorization','high','Different title','Synthetic reason');raise exception 'Conflicting incident retry accepted';exception when invalid_parameter_value then null;end;
+ perform public.admin_manage_security_incident(incident,'open','investigating',null,null,null,'Synthetic investigation');
+ begin perform public.admin_manage_security_incident(incident,'open','resolved',null,null,null,'Stale transition');raise exception 'Stale transition accepted';exception when serialization_failure then null;end;
+ perform public.admin_manage_security_incident(incident,'investigating','resolved',null,null,null,'Synthetic resolution');
+ perform public.admin_manage_security_incident(incident,'resolved','reopened',null,null,null,'Synthetic reopening');
+ if (select count(*) from public.security_incident_events where incident_id=incident)<>4 then raise exception 'Incident history mismatch';end if;
+ if (public.admin_security_incident_summary()->>'open')::int<>1 then raise exception 'Incident summary mismatch';end if;
+ perform set_config('fixture.actor',target::text,true);
+ begin perform public.admin_integrated_audit();raise exception 'Candidate audit bypass';exception when insufficient_privilege then null;end;
+ begin perform public.admin_integrated_audit_export();raise exception 'Candidate export bypass';exception when insufficient_privilege then null;end;
+ begin perform public.admin_audit_evidence_page();raise exception 'Candidate evidence bypass';exception when insufficient_privilege then null;end;
+ begin perform public.admin_manage_security_incident(incident,'open','resolved',null,null,null,'Unauthorized transition');raise exception 'Candidate incident bypass';exception when insufficient_privilege then null;end;
+ begin perform public.admin_change_ordinary_account_role('10000000-0000-4000-8000-000000000003','candidate',false,true,'Unauthorized grant');raise exception 'Candidate role bypass';exception when insufficient_privilege then null;end;
+end $lifecycle$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; synthetic signup, role isolation and administrator summary checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit and incident lifecycle checks' as result;
 `);
