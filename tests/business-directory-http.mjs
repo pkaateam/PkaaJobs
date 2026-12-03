@@ -28,8 +28,9 @@ console.log('PASS business directory HTTP release gate, exact origin, bounded fi
 
 
 import {createBusinessAdministrationRouter} from '../server/proposals/business-administration-router.mjs';
-const paths=['/business/sponsorship-report','/business-review','/business-review/export','/business-review/decisions','/business-review/history',audit,service];
-const fullyDisabled=createBusinessAdministrationRouter({origin,features:{sponsorship:true,overview:true,decisions:true,history:true,services:true}});
+const cancellations='/business-admin/service-cancellations';
+const paths=[cancellations,'/business/sponsorship-report','/business-review','/business-review/export','/business-review/decisions','/business-review/history',audit,service];
+const fullyDisabled=createBusinessAdministrationRouter({origin,features:{sponsorship:true,overview:true,decisions:true,history:true,services:true,cancellations:true}});
 for(const path of paths)assert.equal((await fullyDisabled(req(path))).status,503);
 assert.equal((await fullyDisabled(req('/business-review/payment/approve'))).status,404);
 const time=Date.parse('2026-12-03T12:00:00Z');
@@ -41,7 +42,7 @@ const routerConfig={origin,enabled:true,now:()=>time,verifyCredential:async cred
  if(sql.startsWith('select set_config'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
- if(sql.startsWith('select request_id')||sql.startsWith('select r.id,r.company_id')||sql.startsWith('select id, amount::text')){readQueries.push({sql,params});return {rows:[]};}
+ if(sql.startsWith('select e.event_id')||sql.startsWith('select request_id')||sql.startsWith('select r.id,r.company_id')||sql.startsWith('select id, amount::text')){readQueries.push({sql,params});return {rows:[]};}
  throw Error('Unexpected query');
  },release:async()=>{}};}};
 const historyOnly=createBusinessAdministrationRouter({...routerConfig,features:{history:true}});
@@ -87,3 +88,22 @@ dashboard.reset();assert.equal(browserCalls.at(-1).options.signal.aborted,true);
 browserMode='delay';pendingRequest=dashboard.load('history');await Promise.resolve();await Promise.resolve();
 currentSession={...currentSession,accessToken:'changed.fixture.token'};resolveBrowser();await assert.rejects(()=>pendingRequest);
 console.log('PASS dashboard transport default gate, fixed read-only routes, session invalidation, abort and denied responses');
+
+
+// The cancellation directory is a separately gated, read-only admin route.
+calls=[];result=page;admission={actorId:actor,allowed:true};
+const cancelHandler=createBusinessDirectoryHandler({...config,enabled:true,listServiceCancellations:async(t,a,f)=>{assert.equal(t,token);assert.equal(a,actor);calls.push(['cancellations',f]);return page;}});
+const cancelFilter={companyId:company,limit:2,cursor:{event_id:id(8),created_at:cursor.created_at}};
+response=await cancelHandler(req(cancellations,cancelFilter));assert.equal(response.status,200);assert.deepEqual(calls,['authorize',['cancellations',cancelFilter]]);
+for(const bad of [{requestId:id(4),cursor:cancelFilter.cursor},{cursor:{id:id(8),created_at:cursor.created_at}},{status:'cancelled'},{requestId:'invalid'},{actorId:actor}])assert.equal((await cancelHandler(req(cancellations,bad))).status,400);
+assert.equal((await serviceOnly(req(cancellations))).status,503);
+const cancellationOnly=createBusinessAdministrationRouter({...routerConfig,features:{cancellations:true}});
+const beforeCancellation=opened;
+for(const path of paths.filter(p=>p!==cancellations))assert.equal((await cancellationOnly(req(path))).status,503);
+assert.equal(opened,beforeCancellation);
+routed=await cancellationOnly(req(cancellations,{companyId:company,requestId:id(4),limit:1}));
+assert.equal(routed.status,200);assert.deepEqual(await routed.json(),{status:'ok',page});
+assert.ok(readQueries.at(-1).sql.startsWith('select e.event_id'));
+assert.deepEqual(readQueries.at(-1).params,[company,id(4),null,null,2]);
+assert.equal((await cancellationOnly(req('/business/employer/service-cancellations'))).status,404);
+console.log('PASS cancellation audit HTTP filters, exact lookup, global and feature gates, and read-only route isolation');
