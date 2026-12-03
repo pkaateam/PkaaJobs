@@ -206,9 +206,9 @@ console.log('PASS structured metadata takes precedence over legacy description')
  const admin=source.indexOf('<section id="adminControlCenter"'),next=source.indexOf('<section id="adminVacancyWorkspace"');
  assert.ok(admin>=0&&start>admin&&end>start&&next>end);
  const panel=source.slice(start,end);
- for(const id of ['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls'])assert.ok(panel.includes('<fieldset id="'+id+'" disabled>'));
+ for(const id of ['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls','adminBusinessCancellationControls'])assert.ok(panel.includes('<fieldset id="'+id+'" disabled>'));
  const controls=[...panel.matchAll(/<(?:input|select|button)\b[^>]*>/g)];
- assert.equal(controls.length,10);
+ assert.equal(controls.length,14);
  for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
  assert.ok(panel.includes('Not connected. No live records'));
  for(const value of ['quote_review','cancelled','acknowledged','investigate','request_evidence'])assert.ok(panel.includes('value="'+value+'"'));
