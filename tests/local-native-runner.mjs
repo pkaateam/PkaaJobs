@@ -40,6 +40,7 @@ function database(env){
    assert.notEqual(request,rejectedRequest);
    const rejectedCleanup="IF EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(rejectedRequest)+" AND (employer_id<>"+q(owner)+" OR company_id<>"+q(company)+")) THEN RAISE EXCEPTION 'Unexpected rejected verification fixture'; END IF; DELETE FROM public.employer_verifications WHERE id="+q(rejectedRequest)+" AND employer_id="+q(owner)+" AND company_id="+q(company)+"; IF EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(rejectedRequest)+") THEN RAISE EXCEPTION 'Rejected verification cleanup incomplete'; END IF; ";
    sql(extraCleanup+rejectedCleanup+"IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND (owner_id<>"+q(owner)+" OR name<>'Synthetic release employer')) OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND (created_by<>"+q(owner)+" OR company_id IS DISTINCT FROM "+q(company)+")) OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+" AND (applicant_id<>"+q(candidate)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected business fixture'; END IF; "+
+   "DELETE FROM public.company_verification_events WHERE company_id="+q(company)+" AND action='revoked' AND reason='Synthetic release revocation'; "+
    "DELETE FROM public.applications WHERE id="+q(application)+" AND applicant_id="+q(candidate)+" AND job_id="+q(job)+"; DELETE FROM public.jobs WHERE id="+q(job)+" AND created_by="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.employer_verifications WHERE id="+q(request)+" AND employer_id="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.companies WHERE id="+q(company)+" AND owner_id="+q(owner)+" AND name='Synthetic release employer'; "+
    "IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+") OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+") OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+") OR EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(request)+") THEN RAISE EXCEPTION 'Business fixture cleanup incomplete'; END IF;");
   },
@@ -536,6 +537,29 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal(reviews.filter(e=>e.action==='approved'&&e.reviewer_id===admin.id).length,3);
   assert.equal(reviews.filter(e=>e.action==='rejected'&&e.reviewer_id===admin.id).length,1);
   console.log('PASS local vacancy closure, expiry, renewal, fresh moderation, public visibility and audit history');
+
+  stage='company-revocation';
+  const revokePath='/rest/v1/rpc/revoke_company_verification';
+  const revocation={p_company_id:company,p_expected_name:name,p_reason:'Synthetic release revocation'};
+  for(const actor of [null,candidate,employer,other])await refused(await call(actor,revokePath,'POST',revocation));
+  await refused(await call(admin,revokePath,'POST',{...revocation,p_expected_name:name+' stale'}));
+  await refused(await call(admin,revokePath,'POST',{...revocation,p_reason:' '}));
+  assert.equal((await row(employer,companyPath)).verification_status,'verified');
+  assert.equal((await row(null,jobPath)).status,'approved');
+  await rpc(admin,'revoke_company_verification',revocation,company);
+  assert.equal((await row(employer,companyPath)).verification_status,'unverified');
+  assert.equal((await row(employer,jobPath)).status,'closed');
+  await denied(await call(null,jobPath));
+  assert.equal((await row(candidate,jobPath)).status,'closed');
+  assert.equal((await row(candidate,appPath)).status,'withdrawn');
+  await refused(await call(admin,revokePath,'POST',revocation));
+  const revocationAudit='/rest/v1/company_verification_events?company_id=eq.'+company+'&select=company_id,reviewer_id,action,reason,closed_vacancies';
+  const audit=await row(admin,revocationAudit);
+  assert.deepEqual(audit,{company_id:company,reviewer_id:admin.id,action:'revoked',reason:revocation.p_reason,closed_vacancies:1});
+  for(const actor of [null,candidate,employer,other])await denied(await call(actor,revocationAudit));
+  const closureAudit=await call(admin,'/rest/v1/job_review_events?job_id=eq.'+job+'&select=action,reviewer_id,notes');
+  assert.equal(closureAudit.status,200);assert.equal((await closureAudit.json()).filter(e=>e.action==='closed'&&e.reviewer_id===admin.id&&e.notes==='Company verification revoked: '+revocation.p_reason).length,1);
+  console.log('PASS local company revocation authorization, stale identity denial, atomic vacancy closure, historical application retention and private audit evidence');
   console.log('PASS real populated company verification, vacancy approval, CV application, review, shortlist, interview and withdrawal');
  }catch{console.error('FAIL recruitment acceptance stage '+stage);throw Error('Real recruitment acceptance failed');}
  finally{
