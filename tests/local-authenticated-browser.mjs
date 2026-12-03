@@ -26,23 +26,24 @@ export function fixtureHtml(html,{key,identity,report}){
  html=once(html,"el('cloudUrl').value='https://oqpnpmlhmkrdrncczjgp.supabase.co';el('cloudKey').value='sb_publishable_2Sn2WF5avI9QO7lKWSapzQ_CRDaxjYn';","el('cloudUrl').value='http://127.0.0.1:54321';el('cloudKey').value="+literal(key)+";");
  html=once(html,'document.head.append(captchaScript);',"captchaToken='disposable-browser-fixture-only';");
  const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; frame-src about: blob:; connect-src \'self\' http://127.0.0.1:54321; font-src data:; base-uri \'none\'; form-action \'none\'">';
- html=once(html,'<head>','<head>'+csp);
+ html=once(html,'<head>','<head>'+csp+'<script>fetch('+literal(report)+',{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage:"boot"})}).catch(()=>{});</script>');
  const script=`<script>window.addEventListener("load",async()=>{const fixture=${literal(identity)},report=${literal(report)};
  const el=id=>document.getElementById(id),check=(ok,label)=>{if(!ok)throw Error(label);};
  const pause=ms=>new Promise(r=>setTimeout(r,ms));
  async function until(test,label){for(let i=0;i<160;i++){if(test())return;await pause(150);}throw Error(label);}
- async function finish(ok,stage){await fetch(report,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ok,stage})});}
+ async function notify(stage){await fetch(report,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage}),signal:AbortSignal.timeout(5000)});}
+ async function finish(ok,stage){await fetch(report,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ok,stage}),signal:AbortSignal.timeout(5000)});}
  function verify(){check(currentUser?.id===fixture.id,"identity");check(currentUser?.rolesVerified===true&&currentUser.verifiedRoles.length===1&&hasVerifiedRole(fixture.role),"role");check(canApplyAsCandidate()===(fixture.role==="candidate"),"candidate capability");check(canPostAsEmployer()===(fixture.role==="employer"),"employer capability");check(el("adminMenuEntry").hidden===(fixture.role!=="admin"),"admin visibility");check(el("employerDashboard").hidden===(fixture.role!=="employer"),"employer visibility");check(el("adminAccountSuspend").matches(":disabled")&&el("adminAccountRestore").matches(":disabled"),"protected operations disabled");}
  let stage="initial";
  try{
- setLocale("en");
+ await notify("loaded");setLocale("en");
  if(sessionStorage.getItem("pkaaBrowserStage")==="restore"){
- stage="restore";await until(()=>currentUser?.rolesVerified===true,"restored role");verify();
- stage="logout";el("cloudLogout").click();await until(()=>!currentUser&&!el("cloudLogout").disabled,"logout completion");
+ stage="restore";await notify(stage);await until(()=>currentUser?.rolesVerified===true,"restored role");verify();
+ stage="logout";await notify(stage);el("cloudLogout").click();await until(()=>!currentUser&&!el("cloudLogout").disabled,"logout completion");
  check(!sessionStorage.getItem("pkaaAuthSession")&&el("cloudAccount").hidden&&el("adminMenuEntry").hidden&&!canApplyAsCandidate()&&!canPostAsEmployer(),"logout state");check(el("candidateCvPreviewPanel").hidden,"private CV hidden");
  sessionStorage.removeItem("pkaaBrowserStage");await finish(true,"complete");return;
  }
- check(!currentUser,"guest initial");stage="login";el("cloudEmail").value=fixture.email;el("cloudPassword").value=fixture.password;el("cloudLogin").click();
+ check(!currentUser,"guest initial");stage="login";await notify(stage);el("cloudEmail").value=fixture.email;el("cloudPassword").value=fixture.password;el("cloudLogin").click();
  await until(()=>!el("cloudLogin").disabled&&currentUser?.rolesVerified===true,"login completion");verify();
  check(el("cloudPassword").value===""&&sessionStorage.getItem("pkaaAuthSession"),"password clearing and session persistence");
  sessionStorage.setItem("pkaaBrowserStage","restore");location.reload();
@@ -58,22 +59,22 @@ export async function runAuthenticatedBrowser({env,identity,viewport}){
  assert.ok(['1440,900','390,844'].includes(viewport));
  const route='/result/'+randomUUID(),page=fixtureHtml(source(),{key:env.PK_TEST_PUBLISHABLE_KEY,identity,report:route});
  const dir=mkdtempSync(join(tmpdir(),'pkaa-auth-browser-'));
- let resolveResult,rejectResult;
+ let resolveResult,rejectResult,lastStage='not-requested';
  const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});
  const server=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
-  if(req.method==='GET'&&req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(page);return;}
-  if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);assert.ok(r.ok===true&&r.stage==='complete','Browser acceptance failed at '+(['initial','login','restore','logout'].includes(r.stage)?r.stage:'unknown'));resolveResult();}catch{rejectResult(Error('Browser acceptance failed'));}});return;}
+  if(req.method==='GET'&&req.url==='/'){lastStage='page-served';console.log('Browser fixture page served '+identity.role+' '+viewport);res.setHeader('Content-Type','text/html; charset=utf-8');res.end(page);return;}
+  if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else rejectResult(Error('Browser acceptance failed at '+lastStage));}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
   res.statusCode=404;res.end();
  });
  let chrome,timer;
  try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
- chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND','--user-data-dir='+dir,'--window-size='+viewport,'http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+ chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size='+viewport,'http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
  chrome.once('error',()=>rejectResult(Error('Browser unavailable')));
  chrome.once('exit',()=>rejectResult(Error('Browser exited before acceptance')));
  timer=setTimeout(()=>rejectResult(Error('Browser acceptance timed out')),90000);
- await result;
+ try{await result;}catch{console.error('FAIL real browser '+identity.role+' '+viewport+' last safe stage '+lastStage);throw Error('Browser acceptance did not complete');}
  console.log('PASS real browser '+identity.role+' '+viewport+' login, reload and logout');
  }finally{clearTimeout(timer);if(chrome&&!chrome.killed)chrome.kill('SIGKILL');server.closeAllConnections();await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true});}
 }
