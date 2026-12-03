@@ -1,7 +1,7 @@
 // Founder-only review evidence and decision transaction. Never grants paid rights.
 import {createHash} from 'node:crypto';
 import {createVerifiedTransaction,isTransactionConnectionPoisoned} from './verified-admin-transaction.mjs';
-import {reviewServiceEntitlement} from './service-entitlement-review.mjs';
+import {reviewServiceEntitlement,fingerprintServiceEntitlement} from './service-entitlement-review.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const plans=Object.freeze({'featured-single':'job','featured-weekly':'job','sponsorship-monthly':'advertisement'});
@@ -39,12 +39,13 @@ export function createFounderEntitlementReviewStore({enabled=false,founderId,con
     const publication=pub?{eventId:pub.event_id,planId:pub.plan_id,revision:pub.revision,decision:pub.decision,amount:pub.amount,currency:pub.currency}:null;
     const sub=q.plan_id==='featured-single'?null:optional(await db.query('select e.event_id,e.request_id,e.company_id,e.plan_id,e.price_revision,e.decision from private.business_subscription_review_events e where e.request_id=$1::uuid and not exists(select 1 from private.business_subscription_review_events n where n.request_id=e.request_id and n.previous_event_id=e.event_id)',[requestId]));
     const subscriptionReview=sub?{eventId:sub.event_id,requestId:sub.request_id,companyId:sub.company_id,planId:sub.plan_id,priceRevision:sub.price_revision,decision:sub.decision}:null;
-    const readiness=reviewServiceEntitlement({company,quote,target,publication,subscriptionReview,now:now()});
+    const evidence={company,quote,target,publication,subscriptionReview,now:now()};
+    const readiness=reviewServiceEntitlement(evidence);
     const head=optional(await db.query('select e.event_id,e.decision from private.business_entitlement_review_events e where e.request_id=$1::uuid and e.target_kind=$2 and e.target_id=$3::uuid and not exists(select 1 from private.business_entitlement_review_events n where n.request_id=e.request_id and n.target_kind=e.target_kind and n.target_id=e.target_id and n.previous_event_id=e.event_id)',[requestId,targetKind,targetId]));
     if(head&&(!id(head.event_id)||!decisions.has(head.decision)))throw Error('Review head invalid');
     const previousEventId=head?.event_id??null;
     // Bind exact normalized evidence and eligibility; clock changes alone do not change fingerprint.
-    const fingerprint=createHash('sha256').update(JSON.stringify([company,quote,target,publication,subscriptionReview,readiness.blockers,previousEventId])).digest('hex');
+    const fingerprint=createHash('sha256').update(JSON.stringify(['pkaajobs:founder-entitlement-decision:v1',fingerprintServiceEntitlement(evidence),previousEventId])).digest('hex');
     let output={quote,target,readiness,previousEventId,evidenceFingerprint:fingerprint,...inactive};
     if(write){
      if(input.expectedPreviousEventId!==previousEventId||input.expectedFingerprint!==fingerprint||input.decision==='eligible_for_further_review'&&!readiness.eligibleForFurtherReview)throw Error('Review evidence changed');
