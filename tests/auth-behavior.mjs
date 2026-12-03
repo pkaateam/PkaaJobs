@@ -2007,8 +2007,13 @@ assert.match(rankingCtx.applicationMessageTemplate({title:'Engineer'}),/^Dear hi
 assert.match(rankingCtx.applicationMessageTemplate({title:'Site\nEngineer',company:'Example\nCompany'}),/Example Company hiring team/);
 const compareStart=source.indexOf(" el('smartCompare').onclick="),compareEnd=source.indexOf(' function currentRecommendationPreferences()',compareStart);
 assert.ok(compareStart>=0&&compareEnd>compareStart);
-const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true},smartPreparationText:{textContent:''}};
-const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,clearDraft(){compareNodes.smartDraft.value='';compareNodes.smartDraftBox.hidden=true;compareNodes.smartMatch.textContent='';compareNodes.smartPreparation.hidden=true;compareNodes.smartPreparationText.textContent='';},applicationMessageTemplate:rankingCtx.applicationMessageTemplate,explicitSkillCoverage:rankingCtx.explicitSkillCoverage,careerReviewSteps:rankingCtx.careerReviewSteps,careerRequirementReview:rankingCtx.careerRequirementReview,careerRequirementSummary:rankingCtx.careerRequirementSummary,careerPreparationPlan:rankingCtx.careerPreparationPlan,careerPreparationText:rankingCtx.careerPreparationText,careerPreparationPlan:rankingCtx.careerPreparationPlan};
+const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true,open:false},smartPreparationText:{textContent:''}};
+const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry};
+// Load production comparison helpers together instead of maintaining individual fixture stubs.
+const compareHelpersStart=source.indexOf(" const stop=new Set('and the for with");
+const compareHelpersEnd=source.indexOf(" el('smartResume').oninput=",compareHelpersStart);
+assert.ok(compareHelpersStart>=0&&compareHelpersEnd>compareHelpersStart);
+runInNewContext(source.slice(compareHelpersStart,compareHelpersEnd),compareCtx);
 compareNodes.smartCompare={};
 runInNewContext(source.slice(compareStart,compareEnd),compareCtx);
 compareNodes.smartCompare.onclick();
@@ -2027,10 +2032,6 @@ compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.oncli
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
 assert.equal(compareNodes.smartPreparation.hidden,true);assert.equal(compareNodes.smartPreparationText.textContent,'');
 // Exercise the real no-recorded-skills fallback, not just the scored path.
-const compareTermsStart=source.indexOf(" const stop=new Set('and the for with");
-const compareTermsEnd=source.indexOf(' function explicitSkillCoverage(',compareTermsStart);
-assert.ok(compareTermsStart>=0&&compareTermsEnd>compareTermsStart);
-runInNewContext(source.slice(compareTermsStart,compareTermsEnd),compareCtx);
 compareCtx.catalog[0]={title:'Site Engineer',company:'Example Company',skills:null,requirements:'Concrete inspection and AutoCAD',description:'Site supervision',experience:'2 years',qualification:'Engineering degree'};
 compareNodes.smartResume.value='Concrete inspection PRIVATE CV SENTINEL';
 compareNodes.smartCompare.onclick();
