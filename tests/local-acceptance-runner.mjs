@@ -8,6 +8,7 @@ import {acceptanceOrigin,assertPublishableKey} from './acceptance-origin.mjs';
 import {withLocalFixtures} from './local-fixture-provisioning.mjs';
 import {createLocalSupabaseAuthAdapter} from './local-supabase-auth-adapter.mjs';
 import {createLocalDatabaseRoleAdapter} from './local-database-role-adapter.mjs';
+import {preflightLocalSchema} from './local-schema-preflight.mjs';
 const exec=promisify(execFile);
 const kinds=['admin','candidate','employer','storage-owner','storage-other'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,6 +50,8 @@ export async function runFixtureHarnesses({env,fixtures,execute=runChild,osEnv=p
 }
 export async function runLocalAcceptance({env,createClient,Client,execute=runChild}){
  preflight(env);
+ const schema=await preflightLocalSchema({env,Client});
+ console.log('PASS reviewed local schema preflight: '+schema.fingerprints+' fingerprints, '+schema.rlsRelations+' RLS relations');
  const database=createLocalDatabaseRoleAdapter({env,Client});
  const adapter=createLocalSupabaseAuthAdapter({env,createClient,database});
  await withLocalFixtures({env,adapter,work:fixtures=>runFixtureHarnesses({env,fixtures,execute})});
