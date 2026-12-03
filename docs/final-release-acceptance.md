@@ -139,3 +139,21 @@ Exact development revision [95a7347](https://github.com/pkaateam/PkaaJobs/commit
 | FRA-05 Release candidate | All three CI workflows passed for the evidence SHA; final candidate not frozen. Recheck exact final SHA, deployment configuration, backup/rollback and approval before promotion. |
 
 The existing index.html business bootstrap is wired to account/locale lifecycle but `businessAdministrationReleased=false` is intentional. Do not enable until hosted server credentials, least-privilege database connectivity, verified evidence and authenticated browser acceptance are established. No hosted migrations or production activation performed. No additional infrastructure spend approved. No public beta required; single official V1.0 remains conditional on release gates.
+
+
+## UI-01–UI-10 interface acceptance checkpoint — 3 December 2026
+
+The interface development branch contains the shared design system, public search and discovery controls, candidate/employer/administrator presentation, Telegram server proposals and offline preview, local search and recommendation tools, and accessibility improvements. The following dispositions describe scoped evidence, not completion or authorization to release.
+
+Verified historical revision [5682cd4](https://github.com/pkaateam/PkaaJobs/commit/5682cd465266c2e8645e9baf4af5515b116e65a1) passed [authentication 47115430583](https://github.com/pkaateam/PkaaJobs/actions/runs/47115430583), [isolated runtime 47115420892](https://github.com/pkaateam/PkaaJobs/actions/runs/47115420892) and [exact layout 47115430519](https://github.com/pkaateam/PkaaJobs/actions/runs/47115430519). Later commits require fresh exact-revision CI.
+
+| Interface scope | Acceptance disposition |
+| --- | --- |
+| UI-01 / UI-02 | Shared styling and public discovery implemented; guest layout and local search checks passed on historical revision. Actual published search quality, production data and user journeys still require review. |
+| UI-03 / UI-04 / UI-05 | Authenticated role/viewport smoke passed historically; local populated HTTP/Storage business evidence is distinct from full browser business workflows. New workspace navigation assertions in [7160197](https://github.com/pkaateam/PkaaJobs/commit/71601978eb93a8e3ba7bb484081d9aa47915265e) require fresh CI. |
+| UI-06 / UI-07 | Telegram proposals and offline preview are inactive. Synthetic tests do not establish live webhook, Mini App identity, durable replay protection, account linking, alert delivery or deployed public vacancy integration. |
+| UI-08 | Local deterministic search/matching and explanations; not connected generative AI. Representative multilingual relevance, privacy review and end-to-end result quality remain open. |
+| UI-09 | Three-locale desktop/mobile guest checks and authenticated role/viewport smoke; newer keyboard bypass assertions require exact CI. Screen-reader, contrast, actual device and native-language review remain open. |
+| UI-10 | Integration acceptance in progress. Final release candidate not frozen; hosted security, production configuration, approved privacy/terms/retention, rollback and founder release decision remain outstanding. |
+
+No public beta or deployment is authorized by this checkpoint. No activation of business administration, Telegram, payment or protected account access controls. No claim of formal MDM or accessibility certification. Single official V1.0 launch remains conditional on all mandatory gates.
