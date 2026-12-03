@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {createEmployerServiceHandler} from '../server/proposals/employer-service-http.mjs';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const actor=id(1),session=id(2),company=id(3),requestId=id(4),origin='https://fixture.example.invalid',token='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z');
+const path='/business/employer/service-requests',body={companyId:company,requestId,planId:'free-employer',expectedRevision:null};
+let mode='normal',admissions=0,connections=0,queries=[],released=[];
+const config={origin,now:()=>clock,authorizeRequest:async credential=>{assert.equal(credential,token);admissions++;if(mode==='denied')throw Error('private');return {actorId:actor,allowed:mode!=='limited'};},verifyCredential:async credential=>{assert.equal(credential,token);return {sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{connections++;return {query:async(sql,params)=>{
+ queries.push(sql);
+ if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions'))return {rows:mode==='revoked'?[]:[{id:session}]};
+ if(sql.startsWith('select user_id'))return {rows:[{user_id:actor}]};
+ if(sql.startsWith('select id from public.companies'))return {rows:mode==='foreign'?[]:[{id:company}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,employer:true,session:true,company:true}]};
+ if(sql.startsWith('select c.id'))return {rows:[{id:company,owner_id:actor,verification_status:'verified'}]};
+ if(sql.startsWith('insert into private.business_service_requests'))return {rows:[{id:params[0],company_id:params[1],requested_by:params[2],plan_id:params[3],price_revision:params[4],status:'quote_review'}]};
+ throw Error('Unexpected SQL');
+ },release:async destroy=>released.push(destroy)};}};
+const req=(payload=body,url=path,headers={},method='POST')=>new Request(origin+url,{method,headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},body:method==='POST'?JSON.stringify(payload):undefined});
+assert.equal((await createEmployerServiceHandler(config)(req())).status,503);assert.equal(admissions,0);
+const handler=createEmployerServiceHandler({...config,enabled:true});
+for(const [request,status] of [[req(body,path,{},'GET'),405],[req(body,path,{origin:'https://foreign.invalid'}),403],[req(body,path,{authorization:'Bearer invalid'}),401],[req(body,path+'?actor=forged'),400],[req(body,'/unknown'),404]])assert.equal((await handler(request)).status,status);
+assert.equal(admissions,0);
+for(const payload of [{...body,actorId:actor},{...body,amount:'0.01'},{...body,expectedRevision:'invalid'},{...body,companyId:'invalid'},{...body,planId:'unknown'},null,[],{...body,requestId:'x'.repeat(3000)}])assert.equal((await handler(req(payload))).status,400);
+assert.equal(connections,0);
+mode='denied';assert.equal((await handler(req())).status,403);mode='limited';assert.equal((await handler(req())).status,429);assert.equal(connections,0);
+mode='normal';let response=await handler(req());assert.equal(response.status,201);assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual(await response.json(),{status:'recorded',requestId,companyId:company,planId:body.planId,price:{amount:'0.00',currency:'USD',revision:null},reviewStatus:'quote_review',paymentCollected:false,entitlementGranted:false});assert.equal(queries.at(-1),'commit');assert.deepEqual(released,[false]);
+for(const failure of ['foreign','revoked']){mode=failure;queries=[];response=await handler(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});assert.ok(!queries.some(q=>q.startsWith('insert into')));assert.equal(queries.at(-1),'rollback');}
+console.log('PASS employer quote HTTP gate, admission, input validation, ownership, revocation and no payment activation');
