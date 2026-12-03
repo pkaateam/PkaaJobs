@@ -2639,3 +2639,18 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.throws(()=>ctx.parseCsv('title,company,location\n'+Array.from({length:101},()=> 'A,B,C').join('\n')));
  console.log('PASS bounded CSV/JSON vacancy import, multilingual fields, normalized deduplication and malformed batch rejection');
 }
+
+
+// The legacy shared import RPC is not accepted in the recovered Foundation.
+{
+ const begin=source.indexOf(' const sharedVacancyImportReleased='),end=source.indexOf('\n',source.indexOf(' function requireSharedVacancyImport(',begin));
+ assert.ok(begin>=0&&end>begin);
+ const ctx={};runInNewContext(source.slice(begin,end),ctx);
+ assert.throws(()=>ctx.requireSharedVacancyImport(),/not released/);
+ assert.throws(()=>ctx.requireSharedVacancyImport(false),/not released/);
+ assert.throws(()=>ctx.requireSharedVacancyImport('true'),/not released/);
+ assert.ok(source.includes('<option value="cloud" disabled>Shared review queue (release verification pending)</option>'));
+ const gate=source.indexOf('requireSharedVacancyImport();'),rpc=source.indexOf("api('/rest/v1/rpc/pk_import'",gate);
+ assert.ok(gate>0&&rpc>gate&&rpc-gate<300);
+ console.log('PASS unreleased shared vacancy import fails closed before remote request');
+}
