@@ -1781,6 +1781,20 @@ assert.equal(rankingCtx.rankPublishedSkills('a'.repeat(10001),[]).invalid,true);
 const largeRanking=rankingCtx.rankPublishedSkills('Excel',Array.from({length:1001},(_,i)=>published(String(i).padStart(4,'0'),'Excel')));
 assert.equal(largeRanking.scanned,1000);assert.equal(largeRanking.truncated,true);assert.equal(largeRanking.items.length,10);
 console.log('PASS local vacancy recommendation ranking, eligibility, duplicate exclusion and bounded results');
+const exactSkillMentions=Array.from({length:67},(_,i)=>'Skill '+(i+1));
+const exactMissingSkills=Array.from({length:33},(_,i)=>'Unlisted '+(i+1));
+const exactRanking=rankingCtx.rankPublishedSkills(exactSkillMentions.join(', '),[
+ published('lower-exact',exactSkillMentions.concat(exactMissingSkills).join(', ')),
+ published('higher-exact',exactSkillMentions.slice(0,65).concat(exactMissingSkills.slice(0,32)).join(', '))
+]);
+assert.deepEqual(Array.from(exactRanking.items,x=>x.job.cloudId),['higher-exact','lower-exact']);
+assert.deepEqual(Array.from(exactRanking.items,x=>x.coverage.percent),[67,67]);
+assert.equal(exactRanking.items[0].coverage.matched.length,65);
+assert.equal(exactRanking.items[0].coverage.total,97);
+assert.match(source,/found\.textContent=tr\('Skill mentions found'/);
+assert.match(source,/missing\.textContent=tr\('Skills to review \(not found in your text\)'/);
+console.log('PASS exact skill coverage ordering despite rounded ties and explanation rendering anchors');
+
 const careerExpiryClock=Date.parse('2028-02-29T04:00:00Z');
 const strictCareer=rankingCtx.rankPublishedSkills('Excel',[
  published('valid','Excel',{expires_at:'2028-02-29T04:00:00.000001Z'}),
