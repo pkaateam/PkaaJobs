@@ -1,6 +1,6 @@
 // Development preview packaging only. No network, credentials, deployment or release activation.
-import {readFileSync,writeFileSync,mkdirSync,lstatSync,readdirSync,realpathSync,rmSync,mkdtempSync} from 'node:fs';
-import {resolve,join,dirname} from 'node:path';
+import {readFileSync,writeFileSync,mkdirSync,lstatSync,readdirSync,realpathSync,rmSync,mkdtempSync,symlinkSync} from 'node:fs';
+import {resolve,join,dirname,basename,relative,isAbsolute,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
@@ -8,12 +8,30 @@ import assert from 'node:assert/strict';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const publicFiles=Object.freeze(['index.html','manifest.webmanifest','apple-touch-icon.png','pkaajobs-app-icon.svg','pkaajobs-maskable-icon.svg']);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+// Manifest must come from a separately trusted build record; hashes alone do not
+// authenticate a manifest supplied by the same untrusted hosting location.
+export function verifyPreview(directory,manifest){
+ const dirInfo=lstatSync(directory);
+ if(!dirInfo.isDirectory()||dirInfo.isSymbolicLink())throw Error('Invalid preview directory');
+ if(manifest?.scope!=='development-preview-only'||!Array.isArray(manifest.files)||manifest.files.length!==publicFiles.length)throw Error('Invalid preview manifest');
+ assert.deepEqual(readdirSync(directory).sort(),[...publicFiles].sort());
+ const names=new Set();
+ for(const entry of manifest.files){
+  if(!entry||!publicFiles.includes(entry.name)||names.has(entry.name)||!Number.isSafeInteger(entry.bytes)||entry.bytes<=0||entry.bytes>20*1024*1024||typeof entry.sha256!=='string'||! /^[0-9a-f]{64}$/.test(entry.sha256))throw Error('Invalid manifest entry');
+  names.add(entry.name);
+  const file=join(directory,entry.name),info=lstatSync(file);
+  if(!info.isFile()||info.isSymbolicLink()||info.size!==entry.bytes)throw Error('Preview asset mismatch: '+entry.name);
+  assert.equal(digest(readFileSync(file)),entry.sha256,'Preview checksum mismatch: '+entry.name);
+ }
+ return {scope:manifest.scope,verifiedFiles:names.size};
+}
 export function packagePreview(source,destination){
  source=realpathSync(source);
  destination=resolve(destination);
  const parent=realpathSync(dirname(destination));
- destination=join(parent,destination.split(/[\\/]/).at(-1));
- if(destination===source||destination.startsWith(source+'/'))throw Error('Package destination must be outside source checkout');
+ destination=join(parent,basename(destination));
+ const rel=relative(source,destination);
+ if(rel===''||(!isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep)))throw Error('Package destination must be outside source checkout');
  const assets=new Map(publicFiles.map(name=>{
   const file=join(source,name),info=lstatSync(file);
   if(!info.isFile()||info.isSymbolicLink()||info.size===0||info.size>20*1024*1024)throw Error('Invalid public asset: '+name);
@@ -31,8 +49,7 @@ export function packagePreview(source,destination){
  mkdirSync(destination,{mode:0o700});
  try{
   for(const [name,bytes] of assets)writeFileSync(join(destination,name),bytes,{flag:'wx'});
-  assert.deepEqual(readdirSync(destination).sort(),[...publicFiles].sort());
-  for(const entry of entries)assert.equal(digest(readFileSync(join(destination,entry.name))),entry.sha256);
+  verifyPreview(destination,{scope:'development-preview-only',files:entries});
  }catch(error){rmSync(destination,{recursive:true,force:true});throw error;}
  return {scope:'development-preview-only',files:entries};
 }
@@ -52,8 +69,29 @@ if(process.argv[2]==='--self-test'){
   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe')));
   writeFileSync(join(synthetic,'index.html'),html.replace('<meta name="robots" content="noindex">',''));
   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe-index')));
-  console.log('PASS isolated preview package, public asset allowlist, SHA-256 integrity, no overwrites and release gates');
+  assert.equal(verifyPreview(target,result).verifiedFiles,5);
+  const original=readFileSync(join(target,'index.html'));
+  writeFileSync(join(target,'index.html'),Buffer.concat([original,Buffer.from('tampered')]));
+  assert.throws(()=>verifyPreview(target,result));
+  writeFileSync(join(target,'index.html'),original);
+  writeFileSync(join(target,'unexpected.txt'),'unexpected');
+  assert.throws(()=>verifyPreview(target,result));rmSync(join(target,'unexpected.txt'));
+  rmSync(join(target,'index.html'));symlinkSync(join(root,'index.html'),join(target,'index.html'));
+  assert.throws(()=>verifyPreview(target,result));rmSync(join(target,'index.html'));writeFileSync(join(target,'index.html'),original);
+  assert.throws(()=>verifyPreview(target,{...result,files:result.files.map((x,i)=>i===0?{...x,name:'../index.html'}:x)}));
+  assert.throws(()=>verifyPreview(target,{...result,files:[result.files[0],...result.files.slice(0,4)]}));
+  // Two independently built snapshots; verify the prior package before rollback.
+  writeFileSync(join(synthetic,'index.html'),html+'\n<!-- synthetic next revision -->\n');
+  const next=join(temp,'next');const nextManifest=packagePreview(synthetic,next);
+  assert.equal(verifyPreview(next,nextManifest).verifiedFiles,5);
+  assert.throws(()=>verifyPreview(next,result));
+  assert.equal(verifyPreview(target,result).verifiedFiles,5);
+  console.log('PASS preview package allowlist, integrity, release gates, tamper and symlink rejection, and prior snapshot verification');
  }finally{rmSync(temp,{recursive:true,force:true});}
 }else if(process.argv[2]==='--output'&&process.argv.length===4){
  console.log(JSON.stringify(packagePreview(root,process.argv[3]),null,2));
-}else{throw Error('Usage: node scripts/package-preview.mjs --self-test | --output <new-directory-outside-checkout>');}
+}else if(process.argv[2]==='--verify'&&process.argv.length===5){
+ const manifestPath=process.argv[4],info=lstatSync(manifestPath);
+ if(!info.isFile()||info.isSymbolicLink()||info.size>65536)throw Error('Invalid trusted manifest file');
+ console.log(JSON.stringify(verifyPreview(process.argv[3],JSON.parse(readFileSync(manifestPath,'utf8'))),null,2));
+}else{throw Error('Usage: node scripts/package-preview.mjs --self-test | --output <new-directory-outside-checkout> | --verify <directory> <trusted-manifest>');}
