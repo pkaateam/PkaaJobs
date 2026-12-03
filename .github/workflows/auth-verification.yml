@@ -79,6 +79,9 @@ jobs:
       - name: Business directory HTTP checks
         if: ${{ !cancelled() }}
         run: node tests/business-directory-http.mjs
+      - name: Business admin client checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-admin-client.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
