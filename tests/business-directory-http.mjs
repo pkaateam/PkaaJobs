@@ -25,3 +25,41 @@ admission={actorId:actor,allowed:true};failAuth=true;assert.equal((await handler
 result={...page,paymentActionsEnabled:true};assert.equal((await handler(req())).status,503);
 result={...page,records:[{},{}]};assert.equal((await handler(req(service,{limit:1}))).status,503);
 console.log('PASS business directory HTTP release gate, exact origin, bounded filter body, authorization, rate limiting and route isolation');
+
+
+import {createBusinessAdministrationRouter} from '../server/proposals/business-administration-router.mjs';
+const paths=['/business/sponsorship-report','/business-review','/business-review/export','/business-review/decisions','/business-review/history',audit,service];
+const fullyDisabled=createBusinessAdministrationRouter({origin,features:{sponsorship:true,overview:true,decisions:true,history:true,services:true}});
+for(const path of paths)assert.equal((await fullyDisabled(req(path))).status,503);
+assert.equal((await fullyDisabled(req('/business-review/payment/approve'))).status,404);
+const time=Date.parse('2026-12-03T12:00:00Z');
+let opened=0,readQueries=[];
+const routerConfig={origin,enabled:true,now:()=>time,verifyCredential:async credential=>{assert.equal(credential,token);return {sub:actor,session_id:id(9),role:'authenticated',is_anonymous:false,exp:time/1000+60};},connect:async()=>{opened++;return {query:async(sql,params=[])=>{
+ if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+ if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
+ if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
+ if(sql.startsWith('select request_id')||sql.startsWith('select r.id,r.company_id')||sql.startsWith('select id, amount::text')){readQueries.push({sql,params});return {rows:[]};}
+ throw Error('Unexpected query');
+ },release:async()=>{}};}};
+const historyOnly=createBusinessAdministrationRouter({...routerConfig,features:{history:true}});
+for(const path of paths.filter(p=>p!==audit&&p!=='/business-review/history'))assert.equal((await historyOnly(req(path))).status,503);
+assert.equal(opened,0);
+assert.equal((await historyOnly(req(audit,{limit:2},'POST',{origin:'https://foreign.invalid'}))).status,403);
+assert.equal(opened,0);
+assert.equal((await historyOnly(req('/business-review/history?actor=forged',{limit:2}))).status,400);
+assert.equal(opened,0);
+let routed=await historyOnly(req('/business-review/history',{limit:2}));
+assert.equal(routed.status,200);assert.deepEqual(await routed.json(),{status:'ok',page});
+assert.equal(readQueries.at(-1).params.at(-1),3);
+const serviceOnly=createBusinessAdministrationRouter({...routerConfig,features:{services:true}});
+assert.equal((await serviceOnly(req(audit))).status,503);
+routed=await serviceOnly(req(service,{limit:1}));assert.equal(routed.status,200);assert.deepEqual(await routed.json(),{status:'ok',page});
+assert.ok(readQueries.at(-1).sql.startsWith('select r.id,r.company_id'));
+const sponsorOnly=createBusinessAdministrationRouter({...routerConfig,features:{sponsorship:true}});
+routed=await sponsorOnly(req('/business/sponsorship-report'));assert.equal(routed.status,200);assert.equal((await routed.json()).report.recordCount,0);
+assert.equal((await sponsorOnly(req('/business-review'))).status,503);
+assert.equal((await sponsorOnly(req('/business-review/payment/approve'))).status,404);
+console.log('PASS unified business administration router, independent release gates, exact routes and read-only integration');
