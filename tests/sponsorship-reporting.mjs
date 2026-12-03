@@ -105,3 +105,28 @@ for(const [failure,status,expectedConnections] of [['invalidToken',403,0],['nonA
  assert.ok(!(await integratedResponse.text()).includes('PRIVATE'));
 }
 console.log('PASS integrated sponsorship reporting, verified admission, rate limiting, role revocation and default release gate');
+
+import {summarizeSponsorshipPeriods} from '../server/proposals/sponsorship-reporting.mjs';
+const dated=[
+ {...row(101,'0.10'),createdAt:'2026-12-31T23:59:59.999999Z'},
+ {...row(102,'0.20'),createdAt:'2026-12-31T00:00:00.000Z'},
+ {...row(103,'4000','paid','KHR'),createdAt:'2027-01-01T00:00:00.000000Z'},
+ {...row(104,'5.00','pending'),createdAt:'2026-11-30T12:00:00.000Z'}
+];
+const daily=summarizeSponsorshipPeriods(dated,{complete:true,granularity:'day'});
+assert.deepEqual(daily.periods.map(p=>p.period),['2026-11-30','2026-12-31','2027-01-01']);
+assert.deepEqual(daily.periods[1].currencies[0].statuses.paid,{count:2,recordedAmount:'0.30'});
+assert.equal(daily.periods[2].currencies[0].currency,'KHR');
+assert.equal(daily.timeZone,'UTC');assert.equal(daily.paymentActionsEnabled,false);assert.equal(daily.dateBasis,'record_created_at');
+const monthly=summarizeSponsorshipPeriods(dated,{complete:true});
+assert.deepEqual(monthly.periods.map(p=>p.period),['2026-11','2026-12','2027-01']);
+const yearly=summarizeSponsorshipPeriods(dated,{complete:true,granularity:'year'});
+assert.deepEqual(yearly.periods.map(p=>[p.period,p.recordCount]),[['2026',3],['2027',1]]);
+assert.deepEqual(summarizeSponsorshipPeriods([...dated].reverse(),{complete:true,granularity:'year'}),yearly);
+assert.deepEqual(summarizeSponsorshipPeriods([],{complete:true}).periods,[]);
+assert.throws(()=>summarizeSponsorshipPeriods(dated));
+assert.throws(()=>summarizeSponsorshipPeriods(dated,{complete:true,granularity:'week'}));
+assert.throws(()=>summarizeSponsorshipPeriods([...dated,dated[0]],{complete:true}));
+for(const createdAt of [undefined,'2026-02-30T00:00:00.000Z','2026-12-31T24:00:00.000Z','2026-12-31T23:59:59+07:00','2026-12-31'])assert.throws(()=>summarizeSponsorshipPeriods([{...dated[0],createdAt}],{complete:true}));
+assert.ok(!JSON.stringify(yearly).includes(dated[0].id));
+console.log('PASS UTC period reporting, exact decimals, year boundaries, currency separation and invalid record rejection');

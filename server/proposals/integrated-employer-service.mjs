@@ -4,6 +4,8 @@
 import {createVerifiedEmployerTransaction} from './verified-employer-transaction.mjs';
 import {createEmployerServiceStore} from './employer-service-store.mjs';
 import {buildEmployerServiceCatalog} from './employer-service-catalog.mjs';
+import {reviewEmployerSubscription} from './employer-subscription-review.mjs';
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const plans=new Set(['featured-single','featured-weekly','sponsorship-monthly']);
 function employerPricingContext({enabled=false,connect,verifyCredential,now=Date.now,commercialEnabled=false,approvedRevisions=[],usePublicationDecisions=false}={}){
  if(!Array.isArray(approvedRevisions)||approvedRevisions.length>3)throw Error('Invalid price selection');
@@ -59,6 +61,24 @@ export function createIntegratedEmployerCatalog(options={}){
     price:plan.status==='unavailable'?null:plan.price,
     checkoutEnabled:false,automaticActivation:false
    })),paymentActionsEnabled:false};
+  });
+ };
+}
+
+// Read a recurring quote and current trusted catalog in one verified transaction.
+// This is a readiness snapshot only, not a subscription or entitlement operation.
+export function createIntegratedEmployerSubscriptionReview(options={}){
+ const {enabled,runEmployerTransaction,loadConfiguration}=employerPricingContext(options);
+ return async function review(credential,actorId,input){
+  if(enabled!==true||!uuid(actorId)||!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==2||!Object.hasOwn(input,'companyId')||!Object.hasOwn(input,'requestId')||!uuid(input.companyId)||!uuid(input.requestId))throw Error('Subscription review unavailable');
+  const {companyId,requestId}=input;
+  return runEmployerTransaction(credential,actorId,companyId,async db=>{
+   const result=await db.query("select r.id,r.company_id,r.requested_by,r.plan_id,r.price_revision,r.status,p.amount::text,p.currency from private.business_service_requests r join private.business_service_prices p on p.plan_id=r.plan_id and p.revision=r.price_revision where r.id=$1::uuid and r.company_id=$2::uuid and r.requested_by=$3::uuid and auth.uid()=$3::uuid and private.account_access_allowed() for share of r,p",[requestId,companyId,actorId]);
+   const row=result?.rows?.[0];
+   if(result?.rows?.length!==1||row.id!==requestId||row.company_id!==companyId||row.requested_by!==actorId)throw Error('Recurring quote unavailable');
+   const configuration=await loadConfiguration(db);
+   const catalog={companyId,paymentActionsEnabled:false,plans:buildEmployerServiceCatalog(configuration).map(plan=>({...plan,price:plan.status==='unavailable'?null:plan.price}))};
+   return reviewEmployerSubscription({verifiedEmployer:true,actorId,company:{id:companyId,ownerId:actorId,approved:true},quote:{requestId,companyId,planId:row.plan_id,priceRevision:row.price_revision,status:row.status,amount:row.amount,currency:row.currency},catalog});
   });
  };
 }

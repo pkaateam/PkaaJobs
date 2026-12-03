@@ -194,3 +194,32 @@ session={...initial,generation:71,verifiedEmployer:false};view.sync();pending();
 assert.equal(remoteCalls.at(-1).signal.aborted,true);assert.equal(el('Status').children.length,0);
 assert.equal(el('Request').disabled,true);view.destroy();assert.equal(el('Refresh').events.size,0);
 console.log('PASS remote catalog workspace company scope, refresh, failure, concurrency and logout');
+
+for(const suffix of ['Controls','Request','Load','Status'])nodes.set('employerSubscription'+suffix,new Element());
+const sub=suffix=>nodes.get('employerSubscription'+suffix);
+session={...initial,generation:80};locale='en';let subMode='normal',subCalls=[];
+const recurringId=id(81);
+view=mountEmployerServiceView({...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);subCalls.push({url,body,signal:options.signal});
+ if(url.endsWith('/service-history'))return new Response(JSON.stringify({status:'ok',records:[{requestId:recurringId,companyId:company,planId:'featured-weekly',priceRevision:'v1',amount:'12.50',currency:'USD',status:'quote_review',createdAt:'2026-12-03T11:00:00.000001Z'}],nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+ assert.ok(url.endsWith('/subscription-readiness'));assert.deepEqual(body,{companyId:company,requestId:recurringId});
+ if(subMode==='pending')await new Promise(resolve=>pending=resolve);
+ if(subMode==='fail')throw Error('Unavailable');
+ return new Response(JSON.stringify({status:'ok',review:{...body,planId:'featured-weekly',quotedPrice:{revision:subMode==='wrongRevision'?'v2':'v1',amount:subMode==='mismatch'?'99.00':'12.50',currency:subMode==='wrongCurrency'?'KHR':'USD'},readiness:'manual_review_required',eligibleForManualReview:true,subscriptionCreated:false,entitlementGranted:false,paymentCollected:false,autoRenewalEnabled:false,activationEnabled:false,startsAt:null,expiresAt:null}}),{status:200,headers:{'content-type':'application/json'}});
+}});
+assert.equal(sub('Load').disabled,true);el('Company').value=company;el('Company').fire('change');await h('Load').fire('click');assert.equal(sub('Load').disabled,true);
+sub('Request').value=recurringId;sub('Request').fire('change');assert.equal(sub('Load').disabled,false);
+await sub('Load').fire('click');assert.match(sub('Status').children[0].textContent,/Manual review required/);assert.match(sub('Status').children[1].textContent,/12.50 USD/);
+locale='zh';view.sync();assert.match(sub('Status').children[0].textContent,/需要人工审核/);
+locale='en';
+for(const invalid of ['mismatch','wrongRevision','wrongCurrency']){
+ subMode=invalid;await sub('Load').fire('click');
+ assert.match(sub('Status').children[0].textContent,/unavailable/);assert.equal(sub('Status').children.length,1);
+ assert.equal(sub('Load').disabled,false);
+}
+subMode='normal';await sub('Load').fire('click');assert.match(sub('Status').children[1].textContent,/12.50 USD/);
+subMode='fail';await sub('Load').fire('click');assert.match(sub('Status').children[0].textContent,/unavailable/);assert.equal(sub('Status').children.length,1);
+subMode='pending';const subTask=sub('Load').fire('click');await new Promise(r=>setImmediate(r));assert.equal(h('Load').disabled,true);
+session={...initial,generation:81,verifiedEmployer:false};view.sync();pending();await subTask;assert.equal(subCalls.at(-1).signal.aborted,true);assert.equal(sub('Status').children.length,0);assert.equal(sub('Load').disabled,true);
+view.destroy();assert.equal(sub('Load').events.size,0);
+console.log('PASS subscription readiness workspace, localization, read-only errors and logout cleanup');

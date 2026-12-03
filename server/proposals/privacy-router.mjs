@@ -1,5 +1,5 @@
 // Server-only composition; no hosted registration, no deletion or data mutation routes.
-// A trusted read quota adapter and least-privilege profile reader remain required.
+// Uses owner-bound database adapters by default; hosted session verification remains required.
 import {createPrivacyRequestHandler} from './privacy-request-http.mjs';
 import {createPrivacyStatusHandler} from './privacy-request-status-http.mjs';
 import {createProfileExportHandler} from './profile-export-http.mjs';
@@ -13,9 +13,9 @@ export function createPrivacyRouter({enabled=false,features={},origin,connect,ve
  const enabledRoutes=new Set(['intake','status','export','admin'].filter(active));
  const base={enabled:true,origin,connect,verifyCredential,now};
  if((enabledRoutes.has('intake')||enabledRoutes.has('status')||enabledRoutes.has('export'))&&typeof verifySession!=='function')throw Error('Current session verifier required');
- if((enabledRoutes.has('status')||enabledRoutes.has('export'))&&typeof admitRead!=='function')throw Error('Durable privacy read admission required');
- if(enabledRoutes.has('export')&&typeof readOwnProfile!=='function')throw Error('Trusted profile reader required');
- const store=enabledRoutes.has('intake')||enabledRoutes.has('status')?createUserPrivacyStore(base):null;
+ if(admitRead!==undefined&&typeof admitRead!=='function'||readOwnProfile!==undefined&&typeof readOwnProfile!=='function')throw Error('Invalid privacy adapter');
+ const store=enabledRoutes.has('intake')||enabledRoutes.has('status')||enabledRoutes.has('export')?createUserPrivacyStore(base):null;
+ const readAdmission=admitRead??store?.admitRead,profileReader=readOwnProfile??store?.readOwnProfile;
  const intake=enabledRoutes.has('intake')?createPrivacyRequestHandler({enabled:true,origin,verifySession,submitReview:store.submitReview}):null;
  const admin=enabledRoutes.has('admin')?createIntegratedPrivacyAdmin(base):null;
  return async request=>{
@@ -30,9 +30,9 @@ export function createPrivacyRouter({enabled=false,features={},origin,connect,ve
   const operation=feature==='status'?'privacy-status':'profile-export';
   const admit=async scope=>{
    if(!credential||credential.length>16384||scope?.operation!==operation)return false;
-   return await admitRead({credential,ownerId:scope.ownerId,sessionId:scope.sessionId,operation})===true;
+   return await readAdmission({credential,ownerId:scope.ownerId,sessionId:scope.sessionId,operation})===true;
   };
-  const handler=feature==='status'?createPrivacyStatusHandler({enabled:true,origin,verifySession,admit,readStatus:store.readStatus}):createProfileExportHandler({enabled:true,origin,verifySession,admit,readOwnProfile,now:()=>new Date(now())});
+  const handler=feature==='status'?createPrivacyStatusHandler({enabled:true,origin,verifySession,admit,readStatus:store.readStatus}):createProfileExportHandler({enabled:true,origin,verifySession,admit,readOwnProfile:profileReader,now:()=>new Date(now())});
   return handler(request);
  };
 }

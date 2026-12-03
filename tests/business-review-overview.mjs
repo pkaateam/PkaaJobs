@@ -29,6 +29,7 @@ const req=(path='/business-review',method='POST',headers={},body)=>new Request(o
 const disabled=createBusinessReviewHandler(config);assert.equal((await disabled(req())).status,503);
 const handler=createBusinessReviewHandler({...config,enabled:true});
 for(const [request,status] of [[req('/business-review','GET'),405],[req('/business-review','POST',{origin:'https://foreign.invalid'}),403],[req('/business-review','POST',{authorization:'Bearer invalid'}),401],[req('/business-review?actor=forged'),400],[req('/business-review','POST',{},'{}'),400],[req('/unknown'),404]])assert.equal((await handler(request)).status,status);
+for(const path of ['/business-review','/business-review/export'])assert.equal((await handler(new Request('https://foreign.invalid'+path,{method:'POST',headers:{origin,authorization:'Bearer '+token}}))).status,403);
 assert.equal(authCalls,0);assert.equal(readCalls,0);
 authFail=true;assert.equal((await handler(req())).status,403);authFail=false;
 admission={actorId:actor.id,allowed:false};assert.equal((await handler(req())).status,429);assert.equal(readCalls,0);

@@ -3,7 +3,7 @@ begin;
 do $$
 declare t text; r text; p text;
 begin
- foreach t in array array['business_service_prices','business_service_requests','business_financial_review_events','business_service_cancellations'] loop
+ foreach t in array array['business_service_prices','business_service_requests','business_financial_review_events','business_service_cancellations','business_subscription_review_events'] loop
   if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relname=t and c.relrowsecurity) then raise exception 'RLS missing: %',t; end if;
   foreach r in array array['anon','authenticated','service_role'] loop
    foreach p in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
@@ -150,4 +150,43 @@ begin
  if (select count(*) from private.business_service_cancellations where request_id=request_id_fixture and event_id=event_id_fixture)<>1 then raise exception 'Audit event missing'; end if;
  raise notice 'PASS private cancellation audit, unique event per request, and unchanged payment';
 end $cancel_fixture$;
+-- Private subscription review: exact quote binding and linear event history.
+do $subscription_review_fixture$
+declare
+ actor uuid := '94000000-0000-4000-8000-000000000001';
+ company uuid := '94000000-0000-4000-8000-000000000002';
+ other_company uuid := '94000000-0000-4000-8000-000000000003';
+ quote_id uuid := '94000000-0000-4000-8000-000000000004';
+ event_id_fixture uuid := '94000000-0000-4000-8000-000000000005';
+ next_id uuid := '94000000-0000-4000-8000-000000000006';
+begin
+ if exists(select 1 from private.business_subscription_review_events) then raise exception 'Review must start empty'; end if;
+ insert into auth.users(id,raw_user_meta_data) values(actor,'{}');
+ insert into public.companies(id,owner_id,name) values(company,actor,'Synthetic subscription fixture'),(other_company,actor,'Second synthetic company');
+ insert into private.business_service_prices(plan_id,revision,currency,amount,approved_by) values('featured-weekly','subscription-v1','USD',12.50,actor);
+ insert into private.business_service_requests(id,company_id,requested_by,plan_id,price_revision) values(quote_id,company,actor,'featured-weekly','subscription-v1');
+ insert into private.business_subscription_review_events(event_id,request_id,company_id,plan_id,price_revision,actor_id,decision,reason)
+ values(event_id_fixture,quote_id,company,'featured-weekly','subscription-v1',actor,'eligible_for_review','Synthetic review decision');
+ begin
+  insert into private.business_subscription_review_events(event_id,request_id,company_id,plan_id,price_revision,actor_id,previous_event_id,decision,reason)
+  values(gen_random_uuid(),quote_id,other_company,'featured-weekly','subscription-v1',actor,event_id_fixture,'defer','Synthetic review decision');
+  raise exception 'Foreign company accepted';
+ exception when foreign_key_violation then null; end;
+ begin
+  insert into private.business_subscription_review_events(event_id,request_id,company_id,plan_id,price_revision,actor_id,previous_event_id,decision,reason)
+  values(gen_random_uuid(),quote_id,company,'featured-weekly','subscription-v1',actor,event_id_fixture,'active','Synthetic review decision');
+  raise exception 'Activation decision accepted';
+ exception when check_violation then null; end;
+ insert into private.business_subscription_review_events(event_id,request_id,company_id,plan_id,price_revision,actor_id,previous_event_id,decision,reason)
+ values(next_id,quote_id,company,'featured-weekly','subscription-v1',actor,event_id_fixture,'defer','Synthetic review decision');
+ begin
+  insert into private.business_subscription_review_events(event_id,request_id,company_id,plan_id,price_revision,actor_id,previous_event_id,decision,reason)
+  values(gen_random_uuid(),quote_id,company,'featured-weekly','subscription-v1',actor,event_id_fixture,'reject','Synthetic review decision');
+  raise exception 'Forked review history accepted';
+ exception when unique_violation then null; end;
+ if (select status from private.business_service_requests where id=quote_id) is distinct from 'quote_review' then raise exception 'Review changed quote status'; end if;
+ if (select count(*) from private.business_subscription_review_events where request_id=quote_id)<>2 then raise exception 'Review event count mismatch'; end if;
+ raise notice 'PASS private subscription review exact quote binding, linear audit history and no activation';
+end $subscription_review_fixture$;
+
 rollback;

@@ -84,5 +84,29 @@ create index business_price_publication_page_idx on private.business_price_publi
 alter table private.business_price_publication_events enable row level security;
 alter table private.business_price_publication_heads enable row level security;
 revoke all on private.business_price_publication_events,private.business_price_publication_heads from public,anon,authenticated,service_role;
+-- Subscription readiness review, not an active subscription or a billing ledger.
+-- Bind the event to the exact company, recurring plan and immutable quote price.
+alter table private.business_service_requests add constraint business_service_requests_review_identity unique(id,company_id,plan_id,price_revision);
+create table private.business_subscription_review_events (
+ event_id uuid primary key,
+ request_id uuid not null,
+ company_id uuid not null,
+ plan_id text not null check (plan_id in ('featured-weekly','sponsorship-monthly')),
+ price_revision text not null,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ previous_event_id uuid,
+ decision text not null check (decision in ('eligible_for_review','defer','reject')),
+ reason text not null check (char_length(btrim(reason)) between 10 and 500 and reason !~ '[[:cntrl:]]'),
+ created_at timestamptz not null default now(),
+ foreign key(request_id,company_id,plan_id,price_revision) references private.business_service_requests(id,company_id,plan_id,price_revision) on delete restrict,
+ unique(request_id,event_id),
+ foreign key(request_id,previous_event_id) references private.business_subscription_review_events(request_id,event_id) on delete restrict,
+ check(previous_event_id is distinct from event_id)
+);
+create unique index business_subscription_review_root_idx on private.business_subscription_review_events(request_id) where previous_event_id is null;
+create unique index business_subscription_review_chain_idx on private.business_subscription_review_events(request_id,previous_event_id) where previous_event_id is not null;
+create index business_subscription_review_page_idx on private.business_subscription_review_events(request_id,created_at desc,event_id desc);
+alter table private.business_subscription_review_events enable row level security;
+revoke all on private.business_subscription_review_events from public,anon,authenticated,service_role;
 -- No default prices, subscription activation, or changes to sponsor_payments.
 commit;

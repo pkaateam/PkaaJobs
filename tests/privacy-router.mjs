@@ -12,6 +12,8 @@ const base={origin,now:()=>clock,verifySession:async t=>{assert.equal(t,credenti
  if(sql.startsWith('select owner_id,request_id'))return {rows:rows.filter(r=>r.owner_id===p[0]&&r.request_id===p[1])};
  if(sql.startsWith('select private.consume_privacy_intake_quota')){quota++;return {rows:[{allowed:true}]};}
  if(sql.startsWith('insert into private.privacy_review_requests')){const row={owner_id:p[0],request_id:p[1],request_type:p[2],state:'pending_review',created_at:time,updated_at:time};rows.push(row);return {rows:[row]};}
+ if(sql.startsWith('select private.consume_privacy_read_quota')){assert.equal(p[0],owner);calls.push({operation:p[1]});return {rows:[{allowed:mode!=='limited'}]};}
+ if(sql.startsWith('select id,full_name,phone')){assert.deepEqual(p,[owner]);return {rows:[{id:owner,...profile,private:'PRIVATE'}]};}
  if(sql.startsWith('select r.owner_id'))return {rows:rows.filter(r=>r.owner_id===p[0]&&r.request_id===p[1])};
  throw Error('Unexpected fixture SQL');
 },release:async()=>{}})};
@@ -33,3 +35,10 @@ rows[0].state='closed_without_action';assert.equal((await (await router(req('/pr
 const exp=await router(req('/privacy/profile-export'));assert.equal(exp.status,200);assert.deepEqual((await exp.json()).profile,profile);assert.equal(calls.at(-1).operation,'profile-export');
 mode='limited';assert.equal((await router(req('/privacy/profile-export'))).status,429);assert.equal((await router(req('/privacy/request-status',{requestId}))).status,429);
 console.log('PASS privacy router: closed gates, owner intake, status mapping, profile projection and read quota binding (synthetic dependencies)');
+
+const defaultRouter=createPrivacyRouter({...base,admitRead:undefined,readOwnProfile:undefined,enabled:true,features:{status:true,export:true}});
+mode='normal';
+const defaultStatus=await defaultRouter(req('/privacy/request-status',{requestId}));assert.equal(defaultStatus.status,200);assert.equal((await defaultStatus.json()).reviewState,'closed');assert.equal(calls.at(-1).operation,'privacy-status');
+const defaultExport=await defaultRouter(req('/privacy/profile-export'));assert.equal(defaultExport.status,200);assert.deepEqual((await defaultExport.json()).profile,profile);assert.equal(calls.at(-1).operation,'profile-export');
+mode='limited';assert.equal((await defaultRouter(req('/privacy/profile-export'))).status,429);assert.equal((await defaultRouter(req('/privacy/request-status',{requestId}))).status,429);
+console.log('PASS default privacy database adapters and separate read quotas (synthetic connection)');

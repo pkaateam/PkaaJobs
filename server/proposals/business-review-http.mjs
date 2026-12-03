@@ -10,8 +10,8 @@ export function createBusinessReviewHandler({enabled=false,origin,authorizeReque
  return async request=>{
   if(enabled!==true)return reply(503,{status:'unavailable'});
   if(request.method!=='POST')return reply(405,{status:'method_not_allowed'});
-  if(request.headers.get('origin')!==origin)return reply(403,{status:'denied'});
   const url=new URL(request.url);
+  if(url.origin!==origin||request.headers.get('origin')!==origin)return reply(403,{status:'denied'});
   if(url.search||request.body!==null)return reply(400,{status:'invalid_request'});
   if(!['/business-review','/business-review/export'].includes(url.pathname))return reply(404,{status:'not_found'});
   const credential=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
