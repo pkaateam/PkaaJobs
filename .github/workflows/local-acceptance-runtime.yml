@@ -69,6 +69,35 @@ jobs:
           docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-fingerprints.sql"
           rm -f "$RUNNER_TEMP/pkaa-fingerprints.sql"
           echo 'All 16 required local function fingerprints verified.'
+      - name: Verify RLS inventory and create disposable acceptance marker
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node --input-type=module <<'JS' > "$RUNNER_TEMP/pkaa-rls.sql"
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const gate=readFileSync('database/proposals/account-access-gate.sql','utf8');
+          const names=[...gate.slice(0,gate.indexOf('-- Mandatory next steps')).matchAll(/'(public|storage)\.([a-z_]+)'/g)].map(m=>m[1]+'.'+m[2]);
+          assert.equal(new Set(names).size,26);
+          for(const name of names)console.log("DO $check$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('"+name+"') AND relrowsecurity) THEN RAISE EXCEPTION 'Missing RLS: "+name+"'; END IF; END $check$;");
+          JS
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-rls.sql"
+          rm -f "$RUNNER_TEMP/pkaa-rls.sql"
+          marker="$(node -e 'console.log(require("node:crypto").randomUUID())')"
+          [[ "$marker" =~ ^[a-f0-9-]{36}$ ]]
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
+          BEGIN;
+          CREATE TABLE private.pkaajobs_local_acceptance_marker(singleton boolean PRIMARY KEY CHECK(singleton), marker uuid NOT NULL);
+          ALTER TABLE private.pkaajobs_local_acceptance_marker ENABLE ROW LEVEL SECURITY;
+          REVOKE ALL ON private.pkaajobs_local_acceptance_marker FROM PUBLIC, anon, authenticated, service_role;
+          INSERT INTO private.pkaajobs_local_acceptance_marker VALUES(true,'$marker');
+          COMMIT;
+          SQL
+          echo "::add-mask::$marker"
+          echo "PK_LOCAL_DB_MARKER=$marker" >> "$GITHUB_ENV"
+          echo 'All 26 RLS relations verified; disposable marker created.'
       - name: Stop disposable stack
         if: always()
         shell: bash
