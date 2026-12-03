@@ -3,6 +3,7 @@
 // No checkout, payment status mutation, or entitlement activation route exists.
 import {createAdministratorRequestAuthorizer} from './administrator-request-authorizer.mjs';
 import {createBusinessDirectoryHandler} from './business-directory-http.mjs';
+import {createFounderPricingHandler} from './founder-pricing-http.mjs';
 import {createServiceCancellationDirectory} from './service-cancellation-directory.mjs';
 import {createServiceReviewDirectory} from './service-review-directory.mjs';
 import {createFinancialAuditDirectory} from './financial-audit-directory.mjs';
@@ -18,15 +19,22 @@ const routes=new Map([
  ['/business-review/history','history'],
  ['/business-admin/financial-audit','history'],
  ['/business-admin/service-requests','services'],
- ['/business-admin/service-cancellations','cancellations']
+ ['/business-admin/service-cancellations','cancellations'],
+ ['/business-admin/price-revisions','priceHistory'],
+ ['/business-admin/price-record','priceRecord']
 ]);
-export function createBusinessAdministrationRouter({enabled=false,features={},origin,connect,verifyCredential,loadReviewScope,loadEvidence,now=Date.now}={}){
+export function createBusinessAdministrationRouter({enabled=false,features={},origin,connect,verifyCredential,loadReviewScope,loadEvidence,founderId,now=Date.now}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features))throw Error('Trusted business configuration required');
  const handlers=new Map(),base={enabled:true,origin,connect,verifyCredential,now};
  const active=feature=>enabled===true&&Object.hasOwn(features,feature)&&features[feature]===true;
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
+ if(active('priceHistory')||active('priceRecord')){
+  const pricing=createFounderPricingHandler({...base,founderId,allowRead:active('priceHistory'),allowRecord:active('priceRecord'),authorizeRequest:createAdministratorRequestAuthorizer(base)});
+  if(active('priceHistory'))handlers.set('priceHistory',pricing);
+  if(active('priceRecord'))handlers.set('priceRecord',pricing);
+ }
  if(active('services')||active('history')||active('cancellations')){
   const directory=createBusinessDirectoryHandler({...base,authorizeRequest:createAdministratorRequestAuthorizer(base),listServiceRequests:createServiceReviewDirectory(base),listFinancialAudit:createFinancialAuditDirectory(base),listServiceCancellations:createServiceCancellationDirectory(base)});
   if(active('services'))handlers.set('services',directory);
