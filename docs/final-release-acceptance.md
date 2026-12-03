@@ -112,3 +112,15 @@ Recovered library sources: PK-JOBS-MASTER-001 v1.2 (PkaaJobs-Master-Standard-V1.
 - FRA-02: guarded recruitment cleanup and independent PDF absence verification passed. This is synthetic protected-object deletion, not proof of full production erasure, retention policy or hosted security readiness.
 - FRA-03: bounded concurrent local read benchmark passed, 100 requests, five workers, 25 requests per scenario, no data or authorization mismatch. Public vacancy p95 7 ms/max 35 ms; candidate application p95 28 ms/max 29 ms; employer application p95 9 ms/max 11 ms; foreign application denial p95 8 ms/max 42 ms. These are isolated CI timings on a small populated fixture, not production load, network, or browser performance evidence. Comprehensive accessibility, localization and representative load remain open.
 - Founder reaffirmed standing development approval. No routine approval requested; outstanding technical and governance gates remain unwaived. Production remains unchanged. Exact final release-candidate certification remains outstanding.
+
+
+## Direct V1.0 release decision — 3 December 2026
+
+Founder directs development toward the single official PkaaJobs V1.0 release without a public beta. This changes the release sequence, not the security, privacy, quality, or master requirements. No public beta deployment is required. No mandatory acceptance gate is waived. Target launch remains 12 December 2026 unless all mandatory gates pass earlier.
+
+### Updated evidence and outstanding gates
+- FRA-01: [isolated runtime 47087622484](https://github.com/pkaateam/PkaaJobs/actions/runs/47087622484) on 3bd851686a3c01e468b8029098269e70e8984d36 passed real browser login/reload/logout for three roles at desktop/mobile window sizes, populated company verification, vacancy moderation, application submission and withdrawal, and guarded PDF cleanup. This is scoped local business acceptance, not complete browser business or production acceptance.
+- FRA-02: the same runtime verified tampered JWT signature/subject/role rejection, ordinary-role admin RPC denial and positive admin control, and five revoked synthetic refresh tokens rejected after global logout. Hosted CAPTCHA, administrator MFA, password protection, approved privacy and retention rules, and production security verification remain open.
+- FRA-03: [layout run 47088447084](https://github.com/pkaateam/PkaaJobs/actions/runs/47088447084) reached focus assertions at all three widths after vacancy header reflow correction. All three failed focus-indicator assertions; do not claim layout acceptance. Focus fixture diagnostics were improved in 5a672904ea8b3722fb87fad28f21f8129cc017ba; retest required.
+- FRA-04: master requirements mapped; formal MDM compliance, incomplete features, and release scope verification remain open.
+- FRA-05: isolated runtime now runs on every development-branch push (da072d990252733f6293ad226fcdfbb14ab589a9), alongside authentication and exact-layout workflows. All three must pass for the same final source revision; hosted acceptance and deployment/rollback evidence are additionally required. No production change or merge has occurred.
