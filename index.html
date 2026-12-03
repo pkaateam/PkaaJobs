@@ -4726,14 +4726,22 @@ commit;
  }
  window.addEventListener('pkaa-invalidate-vacancy-search',()=>{resetServerVacancySearch();loadCatalog();});
  function serverVacancyTerm(value){
-   const term=String(value??'').trim().normalize('NFC');
+   if(value!=null&&typeof value!=='string')throw Error('Invalid search term');
+   const term=(value??'').trim().normalize('NFC');
    if(term.length>80||!(/^[\p{L}\p{M}\p{N} +#.&'’/-]*$/u.test(term))||(term&&!/[\p{L}\p{N}]/u.test(term)))throw Error('Invalid search term');
+   return term;
+ }
+ function serverVacancyStructuredTerm(value){
+   if(value==null||value==='')return '';
+   if(typeof value!=='string')throw Error('Invalid structured filter');
+   const term=value.trim().normalize('NFC');
+   if(!term||term.length>100||!(/^[\p{L}\p{M}\p{N} &'’()+#./–-]+$/u.test(term))||!/[\p{L}\p{N}]/u.test(term))throw Error('Invalid structured filter');
    return term;
  }
  function serverVacancySkillTerms(value){
    if(value==null||value==='')return [];
    if(typeof value!=='string'||value.length>480)throw Error('Invalid skills filter');
-   const terms=[...new Set(value.normalize('NFC').split(/[,;\n]+/).map(term=>term.trim().replace(/\s+/g,' ').toLowerCase()).filter(Boolean))];
+   const terms=[...new Set(value.normalize('NFC').split(/[,;\n]+/).map(term=>term.trim().replace(/\s+/g,' ').toLowerCase().normalize('NFC')).filter(Boolean))];
    if(terms.length>8||terms.some(term=>term.length>60||!(/^[\p{L}\p{M}\p{N} +#./-]+$/u.test(term))||!(/\p{L}|\p{N}/u.test(term))))throw Error('Invalid skills filter');
    return terms;
  }
@@ -4819,10 +4827,8 @@ commit;
      if(location)params.set('location','ilike.*'+location+'*');
      const filters={group:'job_category',industry:'industry',type:'employment_type',level:'career_level',experience:'experience',workMode:'work_mode',qualification:'qualification',discipline:'discipline'};
      for(const [key,column] of Object.entries(filters)){
-       if(!criteria[key])continue;
-       const value=String(criteria[key]).trim();
-       if(value.length>100||!(/^[\p{L}\p{M}\p{N} &'()+#./-]+$/u.test(value)))throw Error('Invalid structured filter');
-       params.set(column,'eq.'+value);
+       const value=serverVacancyStructuredTerm(criteria[key]);
+       if(value)params.set(column,'eq.'+value);
      }
      addServerVacancyRangeFilters(params,criteria);
      addServerVacancySkills(params,criteria.skills,criteria.skillMode??'all');
