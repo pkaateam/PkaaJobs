@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
 import {nativeAuthClient} from './local-native-auth.mjs';
 import {createLocalSupabaseAuthAdapter} from './local-supabase-auth-adapter.mjs';
@@ -27,6 +28,14 @@ function database(env){
  let verified=false;
  return {
   async assertIsolated(url){assert.equal(url,origin.origin);sql('');verified=true;return true;},
+  async cleanupBusiness({company,job,owner,candidate,application,request}){
+   assert.ok(verified);
+   for(const id of [company,job,owner,candidate,application,request])assert.match(id,uuid);
+   const q=x=>"'"+x+"'::uuid";
+   sql("IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND (owner_id<>"+q(owner)+" OR name<>'Synthetic release employer')) OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND (created_by<>"+q(owner)+" OR company_id IS DISTINCT FROM "+q(company)+")) OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+" AND (applicant_id<>"+q(candidate)+" OR job_id<>"+q(job)+")) THEN RAISE EXCEPTION 'Unexpected business fixture'; END IF; "+
+   "DELETE FROM public.applications WHERE id="+q(application)+" AND applicant_id="+q(candidate)+" AND job_id="+q(job)+"; DELETE FROM public.jobs WHERE id="+q(job)+" AND created_by="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.employer_verifications WHERE id="+q(request)+" AND employer_id="+q(owner)+" AND company_id="+q(company)+"; DELETE FROM public.companies WHERE id="+q(company)+" AND owner_id="+q(owner)+" AND name='Synthetic release employer'; "+
+   "IF EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+") OR EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+") OR EXISTS (SELECT 1 FROM public.applications WHERE id="+q(application)+") OR EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(request)+") THEN RAISE EXCEPTION 'Business fixture cleanup incomplete'; END IF;");
+  },
   async assignRole({id,email,role}){
    assert.ok(verified);assert.match(id,uuid);assert.match(email,emails);
    assert.equal(role,email.includes('admin-test-admin-')?'admin':email.includes('admin-test-employer-')?'employer':'candidate');
@@ -72,6 +81,65 @@ async function verifyPopulatedProfiles(env,fixtures){
  await own(fields);
  console.log('PASS populated candidate profile HTTP save/read, cross-account and anonymous denial');
 }
+// Actual Auth tokens and Storage bytes; no production or persistent fixture data.
+async function verifyRecruitment(env,fixtures,db){
+ const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
+ const {admin,candidate,employer}=fixtures,other=fixtures['storage-other'];
+ for(const f of [admin,candidate,employer,other])assert.match(f.id,uuid);
+ const company=randomUUID(),job=randomUUID(),application=randomUUID(),request=randomUUID(),name='Synthetic release employer';
+ const verificationPath=employer.id+'/'+company+'/'+request+'.pdf',cvPath=candidate.id+'/'+application+'/cv.pdf';
+ const stream='BT /F1 12 Tf 20 50 Td (Synthetic release test) Tj ET';
+ const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream'];
+ let pdf='%PDF-1.4\n';const offsets=[0];for(const [i,o] of objects.entries()){offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n';}const xref=pdf.length;pdf+='xref\n0 6\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+ const bytes=Buffer.from(pdf,'ascii');
+ const call=(actor,path,method='GET',body,extra={},key=env.PK_TEST_PUBLISHABLE_KEY)=>fetch(acceptanceURL(origin,path),{method,headers:{apikey:key,...(actor?{Authorization:'Bearer '+actor.token}:{}),...(body!==undefined?{'Content-Type':'application/json',Prefer:'return=representation'}:{}),...extra},body:body===undefined?undefined:Buffer.isBuffer(body)?body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+ const row=async(actor,path,method='GET',body)=>{const r=await call(actor,path,method,body);assert.ok(r.ok,'Business REST request failed: '+r.status);const v=await r.json();assert.ok(Array.isArray(v)&&v.length===1,'Expected exactly one synthetic row');return v[0];};
+ const rpc=async(actor,fn,body,expected)=>{const r=await call(actor,'/rest/v1/rpc/'+fn,'POST',body);assert.equal(r.status,200);assert.equal(await r.json(),expected);};
+ const denied=async r=>{if(r.status===200){const rows=await r.json();assert.deepEqual(rows,[],'Unauthorized row access');}else assert.ok([401,403,404].includes(r.status),'Unexpected denied response');};
+ const file=async(actor,bucket,path)=>{const r=await call(actor,'/storage/v1/object/authenticated/'+bucket+'/'+path);assert.equal(r.status,200);assert.ok(Buffer.from(await r.arrayBuffer()).equals(bytes),'Fixture PDF byte mismatch');};
+ const upload=async(actor,bucket,path)=>assert.ok((await call(actor,'/storage/v1/object/'+bucket+'/'+path,'POST',bytes,{'Content-Type':'application/pdf','x-upsert':'false'})).ok,'Fixture PDF upload failed');
+ const companyPath='/rest/v1/companies?id=eq.'+company,jobPath='/rest/v1/jobs?id=eq.'+job,appPath='/rest/v1/applications?id=eq.'+application;
+ let stage='company';
+ try{
+  assert.equal((await row(employer,'/rest/v1/companies','POST',{id:company,owner_id:employer.id,name})).id,company);
+  await denied(await call(other,companyPath));
+  stage='verification';await upload(employer,'employer-verification',verificationPath);await file(employer,'employer-verification',verificationPath);await file(admin,'employer-verification',verificationPath);
+  assert.ok([400,401,403,404].includes((await call(candidate,'/storage/v1/object/authenticated/employer-verification/'+verificationPath)).status),'Verification document exposed');
+  assert.equal((await row(employer,'/rest/v1/employer_verifications','POST',{id:request,company_id:company,employer_id:employer.id,document_path:verificationPath})).id,request);
+  const review={p_request_id:request,p_decision:'approved',p_notes:'Synthetic release review'};
+  await denied(await call(employer,'/rest/v1/rpc/review_employer_verification','POST',review));
+  await rpc(admin,'review_employer_verification',review,request);
+  assert.equal((await row(employer,companyPath)).verification_status,'verified');
+  stage='vacancy';const vacancy=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'pending',expires_at:new Date(Date.now()+7*86400000).toISOString()});
+  await denied(await call(null,jobPath));
+  const moderation={p_job_id:job,p_expected_updated_at:vacancy.updated_at,p_decision:'approved',p_notes:'Synthetic approval'};
+  await denied(await call(employer,'/rest/v1/rpc/review_pending_vacancy','POST',moderation));
+  await rpc(admin,'review_pending_vacancy',moderation,job);
+  assert.equal((await row(null,jobPath)).status,'approved');
+  stage='application';await upload(candidate,'application-documents',cvPath);
+  assert.ok([400,401,403,404].includes((await call(employer,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status),'Unlinked CV exposed');
+  await rpc(candidate,'submit_application_with_cv_verified',{p_job_id:job,p_application_id:application,p_cover_letter:'Synthetic letter',p_company_id:company,p_company_name:name},application);
+  assert.equal((await row(candidate,appPath)).status,'submitted');await file(employer,'application-documents',cvPath);
+  await denied(await call(other,appPath));
+  assert.ok([400,401,403,404].includes((await call(other,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status),'Unrelated CV exposed');
+  stage='status';assert.equal((await row(employer,appPath,'PATCH',{status:'reviewing'})).status,'reviewing');
+  assert.equal((await row(candidate,appPath,'PATCH',{status:'withdrawn'})).status,'withdrawn');
+  await denied(await call(employer,appPath,'PATCH',{status:'hired'}));
+  assert.equal((await row(candidate,appPath)).status,'withdrawn');
+  console.log('PASS real populated company verification, vacancy approval, CV application and withdrawal');
+ }catch{console.error('FAIL recruitment acceptance stage '+stage);throw Error('Real recruitment acceptance failed');}
+ finally{
+  // Only the disposable service role may remove protected fixture objects.
+  // Exact random paths and guarded DB row cleanup precede synthetic Auth deletion.
+  let clean=true;
+  for(const [bucket,path] of [['employer-verification',verificationPath],['application-documents',cvPath]]){
+   try{const key=env.PK_LOCAL_SERVICE_ROLE_KEY;const r=await call({token:key},'/storage/v1/object/'+bucket,'DELETE',{prefixes:[path]}, {},key);if(!r.ok)clean=false;}catch{clean=false;}
+  }
+  await db.cleanupBusiness({company,job,owner:employer.id,candidate:candidate.id,application,request});
+  if(!clean)throw Error('Business fixture object cleanup unconfirmed');
+  console.log('PASS guarded recruitment fixture cleanup');
+ }
+}
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -81,13 +149,14 @@ async function main(){
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
  assert.ok(['localhost','127.0.0.1'].includes(db.hostname)&&db.protocol==='postgresql:'&&db.port==='54322'&&db.username==='postgres'&&db.pathname==='/postgres'&&!db.search&&!db.hash);
  const env={PK_TEST_TARGET_MODE:'local',PK_LOCAL_TEST_OPT_IN:'isolated-loopback-synthetic-only',PK_TEST_SUPABASE_URL:'http://127.0.0.1:54321',PK_LOCAL_PROVISION_OPT_IN:'fresh-synthetic-accounts-only',PK_LOCAL_DB_OPT_IN:'reviewed-local-schema-only',PK_LOCAL_RUN_OPT_IN:'run-admin-and-storage-acceptance',PK_TEST_PUBLISHABLE_KEY:s.ANON_KEY,PK_LOCAL_SERVICE_ROLE_KEY:s.SERVICE_ROLE_KEY,PK_LOCAL_DB_MARKER:process.env.PK_LOCAL_DB_MARKER};
- const adapter=createLocalSupabaseAuthAdapter({env,createClient:nativeAuthClient(env),database:database(env)});
+ const dbAdapter=database(env);
+ const adapter=createLocalSupabaseAuthAdapter({env,createClient:nativeAuthClient(env),database:dbAdapter});
  const browserWork=process.env.PK_LOCAL_BROWSER_OPT_IN==='real-disposable-browser-only'?async identity=>{
   const browserEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
   for(const viewport of ['1440,900','390,844'])await runAuthenticatedBrowser({env:browserEnv,identity,viewport});
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyPopulatedProfiles(env,fixtures);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
