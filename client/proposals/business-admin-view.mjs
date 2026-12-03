@@ -5,21 +5,23 @@ const labels={
  idle:['','',''],loading:['Loading…','កំពុងផ្ទុក…','正在加载…'],empty:['No matching records.','មិនមានកំណត់ត្រាដែលត្រូវគ្នា។','没有匹配记录。'],error:['Unable to load. Please retry.','មិនអាចផ្ទុកបាន។ សូមព្យាយាមម្តងទៀត។','无法加载，请重试。'],ready:['Review results loaded.','បានផ្ទុកលទ្ធផលពិនិត្យ។','审核结果已加载。']
 };
 const fieldLabels={
- requestId:['Request ID','លេខសម្គាល់សំណើ','申请 ID'],companyId:['Company ID','លេខសម្គាល់ក្រុមហ៊ុន','公司 ID'],planId:['Service','សេវា','服务'],priceRevision:['Price revision','កំណែតម្លៃ','价格版本'],status:['Status','ស្ថានភាព','状态'],createdAt:['Created at','កាលបរិច្ឆេទ','创建时间'],amount:['Recorded amount','ចំនួនទឹកប្រាក់','记录金额'],currency:['Currency','រូបិយប័ណ្ណ','币种'],paymentId:['Payment ID','លេខសម្គាល់ការទូទាត់','支付 ID'],decision:['Decision','សេចក្តីសម្រេច','审核决定'],disposition:['Review result','លទ្ធផលពិនិត្យ','审核结果'],
+ eventId:['Cancellation event ID','លេខសម្គាល់ព្រឹត្តិការណ៍លុបចោល','取消事件 ID'],requestId:['Request ID','លេខសម្គាល់សំណើ','申请 ID'],companyId:['Company ID','លេខសម្គាល់ក្រុមហ៊ុន','公司 ID'],planId:['Service','សេវា','服务'],priceRevision:['Price revision','កំណែតម្លៃ','价格版本'],status:['Status','ស្ថានភាព','状态'],createdAt:['Created at','កាលបរិច្ឆេទ','创建时间'],amount:['Recorded amount','ចំនួនទឹកប្រាក់','记录金额'],currency:['Currency','រូបិយប័ណ្ណ','币种'],paymentId:['Payment ID','លេខសម្គាល់ការទូទាត់','支付 ID'],decision:['Decision','សេចក្តីសម្រេច','审核决定'],disposition:['Review result','លទ្ធផលពិនិត្យ','审核结果'],
  pending:['Pending','កំពុងរង់ចាំ','待处理'],paid:['Recorded paid','បានកត់ត្រាថាបានបង់','记录为已支付'],failed:['Failed','បរាជ័យ','失败'],refunded:['Refunded','បានសងប្រាក់','已退款'],
  matchedRecords:['Matched records','កំណត់ត្រាត្រូវគ្នា','匹配记录'],recordsWithDiscrepancies:['Records requiring review','កំណត់ត្រាត្រូវពិនិត្យ','待审核记录'],unmatchedStatementRows:['Unmatched statement rows','របាយការណ៍មិនត្រូវគ្នា','未匹配账单']
 };
 const controls={
  services:['adminBusinessServiceLoad','adminBusinessServiceNext','adminBusinessServiceRecords'],
  audit:['adminBusinessAuditLoad','adminBusinessAuditNext','adminBusinessAuditRecords'],
+ cancellations:['adminBusinessCancellationLoad','adminBusinessCancellationNext','adminBusinessCancellationRecords'],
  overview:['adminBusinessReportLoad',null,'adminBusinessOverviewRecords'],
  export:['adminBusinessReportExport',null,'adminBusinessExportStatus']
 };
-const fields=['adminBusinessCompany','adminBusinessServiceStatus','adminBusinessPayment','adminBusinessDecision'];
-const groups=['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls'];
+const fields=['adminBusinessCompany','adminBusinessServiceStatus','adminBusinessPayment','adminBusinessDecision','adminBusinessCancellationCompany','adminBusinessCancellationRequest'];
+const groups=['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls','adminBusinessCancellationControls'];
 const columns={
  services:['requestId','companyId','planId','priceRevision','status','createdAt','amount','currency'],
- audit:['requestId','paymentId','decision','disposition','createdAt']
+ audit:['requestId','paymentId','decision','disposition','createdAt'],
+ cancellations:['eventId','requestId','companyId','planId','status','createdAt']
 };
 const validSession=s=>typeof s?.owner==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 export function mountBusinessAdminView({enabled=false,document,request,getSession,getLocale=()=> 'en',saveFile}={}){
@@ -79,6 +81,8 @@ export function mountBusinessAdminView({enabled=false,document,request,getSessio
  bind('adminBusinessServiceNext',()=>controller.next('services'));
  bind('adminBusinessAuditLoad',()=>controller.load('audit',filter(fields[2],fields[3],'paymentId','decision')));
  bind('adminBusinessAuditNext',()=>controller.next('audit'));
+ bind('adminBusinessCancellationLoad',()=>controller.load('cancellations',{companyId:el(fields[4]).value.trim()||null,requestId:el(fields[5]).value.trim()||null}));
+ bind('adminBusinessCancellationNext',()=>controller.next('cancellations'));
  bind('adminBusinessReportLoad',()=>controller.load('overview'));
  bind('adminBusinessReportExport',()=>controller.load('export'));
  function sync(){
