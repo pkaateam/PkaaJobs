@@ -10,13 +10,14 @@ export function mountFounderPricingView({enabled=false,origin,founderId,document
  const nodes=Object.fromEntries(ids.map(id=>[id,el(id)]));
  if(ids.some(id=>!nodes[id]))throw Error('Founder pricing controls missing');
  const {Controls:group,Plan:plan,Revision:revision,Amount:price,Currency:currency,Confirm:confirm,Record:record,History:history,Lookup:lookup,Next:next,Status:out,Records:records}=nodes;
- let destroyed=false,identity=null,busy=false,page=null,scope=null,state='idle';
+ let destroyed=false,identity=null,busy=false,page=null,scope=null,state='idle',confirmedPrice=null;
  const client=createFounderPricingClient({enabled,origin,founderId,getSession:()=>destroyed?null:getSession(),ensureSession,fetchImpl});
  const tr=values=>values[getLocale()==='km'?1:['zh','zh-Hans','zh-CN'].includes(getLocale())?2:0];
  const node=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n;};
  const listeners=[];
- const reset=()=>{revision.value='';price.value='';currency.value='USD';plan.value='featured-single';confirm.checked=false;page=null;scope=null;busy=false;state='idle';};
+ const reset=()=>{revision.value='';price.value='';currency.value='USD';plan.value='featured-single';confirm.checked=false;confirmedPrice=null;page=null;scope=null;busy=false;state='idle';};
  const selected=()=>({planId:plan.value,revision:revision.value,amount:price.value,currency:currency.value});
+ const fingerprint=()=>JSON.stringify([identity,selected()]);
  function render(){
   const active=client.sync(),s=active?getSession():null,current=s?s.owner+':'+s.generation:null;
   if(current!==identity||!current){identity=current;reset();}
@@ -25,7 +26,7 @@ export function mountFounderPricingView({enabled=false,origin,founderId,document
   if(scope&&scope.planId!==data.planId){scope=null;page=null;}
   group.disabled=!active;
   for(const n of [plan,revision,price,currency,confirm])n.disabled=!active||busy;
-  record.disabled=!active||busy||!validPlan||!validRevision||!amount(data.amount)||!['USD','KHR'].includes(data.currency)||confirm.checked!==true||Boolean(attempt);
+  record.disabled=!active||busy||!validPlan||!validRevision||!amount(data.amount)||!['USD','KHR'].includes(data.currency)||confirm.checked!==true||confirmedPrice!==fingerprint()||Boolean(attempt);
   history.disabled=!active||busy||!validPlan;lookup.disabled=!active||busy||!validPlan||!validRevision;next.disabled=!active||busy||!scope||!page?.nextCursor;
   out.replaceChildren();records.replaceChildren();
   if(!active)return false;
@@ -36,6 +37,7 @@ export function mountFounderPricingView({enabled=false,origin,founderId,document
  async function run(kind){
   const control={record,history,lookup,next}[kind];if(!control||control.disabled||busy)return;
   const original=identity,data=selected();
+  if(kind==='record'&&(confirm.checked!==true||confirmedPrice!==fingerprint())){confirm.checked=false;confirmedPrice=null;render();return;}
   busy=true;state='idle';render();
   try{
    if(kind==='record'){await client.record({...data,confirmed:true});if(identity===original)state='recorded';}
@@ -45,13 +47,13 @@ export function mountFounderPricingView({enabled=false,origin,founderId,document
     if(identity===original){page=result;scope=kind==='next'?scope:filter;state=result.records.length?'ready':'empty';}
    }
   }catch{if(identity===original)state='error';}
-  finally{if(identity===original){busy=false;confirm.checked=false;render();}}
+  finally{if(identity===original){busy=false;confirm.checked=false;confirmedPrice=null;render();}}
  }
  const bind=(n,event,fn)=>{n.addEventListener(event,fn);listeners.push(()=>n.removeEventListener(event,fn));};
- const change=()=>{confirm.checked=false;state='idle';render();};
+ const change=()=>{confirm.checked=false;confirmedPrice=null;state='idle';render();};
  for(const n of [plan,currency])bind(n,'change',change);
  for(const n of [revision,price])bind(n,'input',change);
- bind(confirm,'change',render);
+ bind(confirm,'change',()=>{confirmedPrice=confirm.checked===true?fingerprint():null;render();});
  for(const [kind,n] of Object.entries({record,history,lookup,next}))bind(n,'click',()=>run(kind));
  render();
  return Object.freeze({sync:render,destroy:()=>{destroyed=true;for(const remove of listeners)remove();render();}});
