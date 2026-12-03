@@ -26,6 +26,9 @@ assert.throws(()=>createFounderPublicationHandler({...config,founderId:undefined
 assert.equal((await createFounderPublicationHandler(config)(req(history,{planId}))).status,503);assert.equal(admissions,0);
 const handler=createFounderPublicationHandler({...config,enabled:true,allowRead:true,allowDecision:true});
 assert.equal((await handler(req(history,{planId},{origin:'https://foreign.invalid'}))).status,403);
+const admissionsBeforeForeignURL=admissions;
+assert.equal((await handler(new Request('https://foreign.invalid'+history,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({planId})}))).status,403);
+assert.equal(admissions,admissionsBeforeForeignURL);
 assert.equal((await handler(req(decision+'?publish=true',input))).status,400);
 actor=other;assert.equal((await handler(req(decision,input))).status,403);assert.equal(connections,0);actor=founder;
 mode='limited';assert.equal((await handler(req(decision,input))).status,429);mode='normal';
