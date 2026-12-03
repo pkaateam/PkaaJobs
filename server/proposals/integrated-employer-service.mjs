@@ -5,7 +5,7 @@ import {createVerifiedEmployerTransaction} from './verified-employer-transaction
 import {createEmployerServiceStore} from './employer-service-store.mjs';
 import {buildEmployerServiceCatalog} from './employer-service-catalog.mjs';
 const plans=new Set(['featured-single','featured-weekly','sponsorship-monthly']);
-export function createIntegratedEmployerService({enabled=false,connect,verifyCredential,now=Date.now,commercialEnabled=false,approvedRevisions=[]}={}){
+function employerPricingContext({enabled=false,connect,verifyCredential,now=Date.now,commercialEnabled=false,approvedRevisions=[]}={}){
  if(!Array.isArray(approvedRevisions)||approvedRevisions.length>3)throw Error('Invalid price selection');
  const seen=new Set(),selection=approvedRevisions.map(row=>{
   if(!plans.has(row?.planId)||seen.has(row.planId)||typeof row.revision!=='string'||!/^[a-zA-Z0-9._-]{1,64}$/.test(row.revision))throw Error('Invalid price selection');
@@ -25,5 +25,24 @@ export function createIntegratedEmployerService({enabled=false,connect,verifyCre
   const configuration={approvedPrices,commercialEnabled:commercialEnabled===true};
   buildEmployerServiceCatalog(configuration);return configuration;
  };
- return createEmployerServiceStore({enabled,runEmployerTransaction,loadConfiguration});
+ return {enabled,runEmployerTransaction,loadConfiguration};
+}
+export function createIntegratedEmployerService(options={}){
+ return createEmployerServiceStore(employerPricingContext(options));
+}
+// Read-only company-scoped catalog shares the exact approved revisions and
+// authorization transaction with the quotation writer. No payment actions.
+export function createIntegratedEmployerCatalog(options={}){
+ const {enabled,runEmployerTransaction,loadConfiguration}=employerPricingContext(options);
+ return async function readCatalog(credential,actorId,companyId){
+  if(enabled!==true)throw Error('Employer catalog unavailable');
+  return runEmployerTransaction(credential,actorId,companyId,async db=>{
+   const configuration=await loadConfiguration(db);
+   return {companyId,plans:buildEmployerServiceCatalog(configuration).map(plan=>({
+    id:plan.id,kind:plan.kind,label:plan.label,days:plan.days,status:plan.status,
+    price:plan.status==='unavailable'?null:plan.price,
+    checkoutEnabled:false,automaticActivation:false
+   })),paymentActionsEnabled:false};
+  });
+ };
 }
