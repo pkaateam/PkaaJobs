@@ -27,3 +27,6 @@ Added disabled-by-default composed history, batch intake and review decision rou
 
 ## Administrator import dashboard proposal
 Explicitly mounted disabled-by-default DOM view with import-only counts, outcome/date/pending filters, cursor navigation, text-only vacancy rendering, locally derived permitted actions, explicit confirmation, Khmer/English/Simplified Chinese labels and session-generation clearing. Synthetic DOM fixture tests enter regression CI; native-language review, real browser accessibility/responsive acceptance, source management, batch intake UI, live mounting and standardized market coverage remain open. No public publication or hosted change.
+
+## Source permission management proposal
+Added disabled-by-default verified-session source registration and permission transitions with source-table serialization and atomic audit events. New sources remain disabled; enable requires an independently supplied trusted permission verifier and nonexpired permission. No real permission is asserted. No retrieval or publication; origin syntax validation is NOT SSRF protection. Permission renewal, source directory, API/UI, audit schema fixture coverage, real evidence verifier, database acceptance and live ingestion remain outstanding. Repeated event IDs fail closed. No hosted changes.

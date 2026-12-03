@@ -60,4 +60,19 @@ revoke all on private.vacancy_import_sources,private.vacancy_import_batches,priv
 -- No public wrapper, grants, source retrieval, or public.jobs write.
 -- Future verified transaction adapter must serialize dedupe checks, bind
 -- row count to batch, recheck source permission and enforce decision eligibility.
+create table private.vacancy_import_source_events (
+ event_id uuid primary key,
+ source_id text not null references private.vacancy_import_sources(source_id) on delete restrict,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ action text not null,
+ prior_allowed boolean,
+ next_allowed boolean not null,
+ created_at timestamptz not null default now(),
+ check ((action='register' and prior_allowed is null and next_allowed=false)
+ or (action='enable' and prior_allowed is not null and prior_allowed=false and next_allowed=true)
+ or (action='disable' and prior_allowed is not null and prior_allowed=true and next_allowed=false))
+);
+alter table private.vacancy_import_source_events enable row level security;
+revoke all on private.vacancy_import_source_events from public,anon,authenticated,service_role;
+
 commit;
