@@ -31,3 +31,5 @@ console.log('PASS local multilingual search intent and ambiguous filter fixtures
 
 // Run isolated vacancy import checks in existing regression CI.
 await import('./vacancy-import-plan.mjs');
+
+await import('./vacancy-import-review-http.mjs');
