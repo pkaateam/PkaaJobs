@@ -9,6 +9,7 @@ const messages={
  loading:['Submitting quotation request…','កំពុងបញ្ជូនសំណើសម្រង់តម្លៃ…','正在提交报价申请…'],
  recorded:['Request recorded for review. No payment or activation.','បានកត់ត្រាសំណើសម្រាប់ពិនិត្យ។ មិនមានការទូទាត់ ឬបើកសេវាទេ។','申请已记录，等待审核。未付款或激活。'],
  unconfirmed:['Outcome unconfirmed. Review request history before retrying.','មិនទាន់បញ្ជាក់លទ្ធផល។ សូមពិនិត្យប្រវត្តិសំណើមុនព្យាយាមម្តងទៀត។','结果未确认。重试前请查看申请历史。'],
+ cancelled:['Request cancelled. No service was activated.','បានលុបចោលសំណើ។ មិនបានបើកសេវាទេ។','申请已取消。未激活服务。'],
  error:['Request unavailable. Refresh verified company and service information.','មិនអាចស្នើបាន។ សូមផ្ទុកព័ត៌មានក្រុមហ៊ុន និងសេវាឡើងវិញ។','无法提交申请。请刷新已验证公司与服务信息。']
 };
 export function mountEmployerServiceView({enabled=false,origin,document,getSession,ensureSession,getCatalog,getLocale=()=> 'en',fetchImpl,newId}={}){
@@ -18,6 +19,9 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  if([group,company,plan,button,out].some(v=>!v))throw Error('Employer service controls missing');
  const client=createEmployerServiceClient({enabled,origin,getSession,ensureSession,fetchImpl,newId});
  let identity=null,busy=false,destroyed=false,error=false;
+ const historyGroup=document.getElementById('employerHistoryControls'),historyFilter=document.getElementById('employerHistoryFilter'),historyLoad=document.getElementById('employerHistoryLoad'),historyNext=document.getElementById('employerHistoryNext'),historyRecover=document.getElementById('employerHistoryRecover'),historyOut=document.getElementById('employerHistoryRecords');
+ const hasHistory=[historyGroup,historyFilter,historyLoad,historyNext,historyRecover,historyOut].every(Boolean);
+ let historyScope=null,historyPage=null,historyError=false,historyBusy=false,historyLookup=false;
  const tr=v=>v[getLocale()==='km'?1:['zh','zh-Hans'].includes(getLocale())?2:0];
  const option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;return item;};
  function current(){
@@ -29,12 +33,45 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(!Array.isArray(list)||list.length>4)return [];
   return list.filter(p=>planIds.includes(p?.id)&&p.checkoutEnabled===false&&p.automaticActivation===false&&((p.id==='free-employer'&&p.status==='baseline'&&p.price?.revision===null&&p.price.amount==='0.00'&&p.price.currency==='USD')||(p.id!=='free-employer'&&p.status==='quote_review'&&typeof p.price?.revision==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(p.price.revision)&&typeof p.price.amount==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(p.price.amount)&&/[1-9]/.test(p.price.amount)&&['USD','KHR'].includes(p.price.currency))));
  }
+ function renderHistory(s,attempt){
+  if(!hasHistory)return;
+  const scope=s&&company.value?identity+':'+company.value+':'+historyFilter.value:null;
+  if(scope!==historyScope){historyScope=scope;historyPage=null;historyError=false;historyBusy=false;historyLookup=false;}
+  const locked=!scope||busy||historyBusy;
+  historyGroup.disabled=!scope;historyFilter.disabled=locked;historyLoad.disabled=locked;historyNext.disabled=locked||!historyPage?.nextCursor||historyLookup;
+  historyRecover.disabled=locked||attempt?.state!=='unconfirmed';
+  historyOut.replaceChildren();
+  if(!scope)return;
+  const notice=document.createElement('p');
+  notice.textContent=tr(historyBusy?['Loading history…','កំពុងផ្ទុកប្រវត្តិ…','正在加载历史…']:historyError?['History unavailable.','មិនអាចបង្ហាញប្រវត្តិបាន។','历史暂不可用。']:!historyPage?['Load recorded requests.','បង្ហាញសំណើដែលបានកត់ត្រា។','加载已记录申请。']:historyPage.records.length?['Recorded requests','សំណើដែលបានកត់ត្រា','已记录申请']:historyLookup?['No matching record found. Outcome remains unconfirmed.','រកមិនឃើញសំណើ។ លទ្ធផលមិនទាន់បានបញ្ជាក់។','未找到匹配记录。结果仍未确认。']:['No recorded requests.','មិនមានសំណើដែលបានកត់ត្រា។','没有已记录申请。']);
+  historyOut.append(notice);
+  if(historyBusy||historyError||!historyPage)return;
+  const labels={'free-employer':['Free employer','និយោជកឥតគិតថ្លៃ','免费雇主'],'featured-single':['Single placement','ការផ្សាយម្តង','单次推广'],'featured-weekly':['Weekly featured jobs','ការងារពិសេសប្រចាំសប្តាហ៍','每周精选职位'],'sponsorship-monthly':['Monthly sponsorship','ការឧបត្ថម្ភប្រចាំខែ','每月赞助']};
+  for(const row of historyPage.records){
+   const item=document.createElement('p');
+   item.textContent=[tr(labels[row.planId]),tr(row.status==='cancelled'?['Cancelled','បានលុបចោល','已取消']:['Awaiting review','រង់ចាំការពិនិត្យ','等待审核']),row.amount===null?'0.00 USD':row.amount+' '+row.currency,row.createdAt,row.requestId].join(' · ');
+   historyOut.append(item);
+  }
+ }
+ async function loadHistory(kind){
+  if(!hasHistory||!historyScope||busy||historyBusy)return;
+  const scope=historyScope,companyId=company.value;
+  const attempt=client.status(companyId,plan.value);
+  if(kind==='recover'&&attempt?.state!=='unconfirmed')return;
+  if(kind==='next'&&(!historyPage?.nextCursor||historyLookup))return;
+  const filter={companyId,...(kind==='recover'?{requestId:attempt.requestId,limit:1}:{status:historyFilter.value||null,limit:25,...(kind==='next'?{cursor:historyPage.nextCursor}:{})})};
+  historyBusy=true;historyError=false;render();
+  try{const page=await client.history(filter);if(historyScope===scope){historyPage=page;historyLookup=kind==='recover';}}
+  catch{if(historyScope===scope)historyError=true;}
+  finally{if(historyScope===scope){historyBusy=false;render();}}
+ }
+ const loadHistoryFirst=()=>loadHistory('first'),loadHistoryNext=()=>loadHistory('next'),recoverHistory=()=>loadHistory('recover');
  function render(){
   const s=current(),selectedCompany=company.value;
   const next=s?s.owner+':'+s.generation:null;
   client.sync();
   const sameIdentity=next===identity;
-  if(!sameIdentity){identity=next;busy=false;error=false;company.value='';plan.value='free-employer';}
+  if(!sameIdentity){identity=next;busy=false;error=false;company.value='';plan.value='free-employer';if(hasHistory)historyFilter.value='';}
   const companies=s&&Array.isArray(s.companies)?s.companies.filter(c=>uuid(c?.id)&&c.owner_id===s.owner&&c.verification_status==='verified').slice(0,100):[];
   company.replaceChildren(option('',tr(['Choose company','ជ្រើសក្រុមហ៊ុន','选择公司'])),...companies.map(c=>option(c.id,typeof c.name==='string'?c.name.slice(0,120):c.id)));
   company.value=sameIdentity&&companies.some(c=>c.id===selectedCompany)?selectedCompany:'';
@@ -42,16 +79,17 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   for(const item of plan.options)item.disabled=!catalog.some(p=>p.id===item.value);
   const selected=catalog.find(p=>p.id===plan.value);
   const attempt=s&&company.value&&selected?client.status(company.value,selected.id):null;
-  group.disabled=!s;company.disabled=!s||busy;plan.disabled=!s||busy;button.disabled=!s||busy||!company.value||!selected||Boolean(attempt);
+  group.disabled=!s;company.disabled=!s||busy||historyBusy;plan.disabled=!s||busy||historyBusy;button.disabled=!s||busy||historyBusy||!company.value||!selected||Boolean(attempt);
+  renderHistory(s,attempt);
   out.replaceChildren();
   if(!s)return;
-  const state=busy?'loading':attempt?.state==='recorded'?'recorded':attempt?.state==='unconfirmed'?'unconfirmed':error?'error':!selected?'unavailable':'choose';
+  const state=busy?'loading':attempt?.state==='recorded'?'recorded':attempt?.state==='unconfirmed'?'unconfirmed':attempt?.state==='cancelled'?'cancelled':error?'error':!selected?'unavailable':'choose';
   const notice=document.createElement('p');notice.textContent=tr(messages[state]);out.append(notice);
   if(selected){const price=document.createElement('p');price.textContent=selected.price.amount+' '+selected.price.currency;out.append(price);}
   if(attempt){const ref=document.createElement('p');ref.textContent=tr(['Request ID: ','លេខសម្គាល់សំណើ៖ ','申请 ID：'])+attempt.requestId;out.append(ref);}
  }
  async function submit(){
-  if(button.disabled||busy)return;
+  if(button.disabled||busy||historyBusy)return;
   const s=current(),original=identity;let selected;
   try{selected=available().find(p=>p.id===plan.value);}catch{}
   if(!s||!selected||!company.value)return;
@@ -62,6 +100,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  }
  const change=()=>{error=false;render();};
  company.addEventListener('change',change);plan.addEventListener('change',change);button.addEventListener('click',submit);
+ if(hasHistory){historyFilter.addEventListener('change',change);historyLoad.addEventListener('click',loadHistoryFirst);historyNext.addEventListener('click',loadHistoryNext);historyRecover.addEventListener('click',recoverHistory);}
  render();
- return Object.freeze({sync:render,destroy:()=>{destroyed=true;company.removeEventListener('change',change);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
+ return Object.freeze({sync:render,destroy:()=>{destroyed=true;if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',change);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
 }
