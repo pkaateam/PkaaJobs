@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {fingerprintServiceEntitlement} from '../server/proposals/service-entitlement-review.mjs';
 import {createFounderEntitlementReviewStore} from '../server/proposals/founder-entitlement-review-store.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const founder=id(1),owner=id(2),companyId=id(3),requestId=id(4),targetId=id(5),session=id(6),publicationId=id(7),subscriptionId=id(8),eventId=id(9),token='synthetic.fixture.token';
@@ -27,6 +29,15 @@ await assert.rejects(()=>store.inspect(token,id(99),scope));assert.equal(connect
 const snapshot=await store.inspect(token,founder,scope);
 assert.equal(snapshot.readiness.eligibleForFurtherReview,true);assert.match(snapshot.evidenceFingerprint,/^[a-f0-9]{64}$/);assert.equal(snapshot.previousEventId,null);
 assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
+const canonical=fingerprintServiceEntitlement({
+ company:{id:companyId,ownerId:owner,verified:true},
+ quote:snapshot.quote,target:snapshot.target,
+ publication:{eventId:publicationId,planId:'featured-weekly',revision:'v1',amount:'12.50',currency:'USD',decision:'publish'},
+ subscriptionReview:{eventId:subscriptionId,requestId,companyId,planId:'featured-weekly',priceRevision:'v1',decision:'eligible_for_review'},
+ now:now()
+});
+const expectedDigest=headId=>createHash('sha256').update(JSON.stringify(['pkaajobs:founder-entitlement-decision:v1',canonical,headId])).digest('hex');
+assert.equal(snapshot.evidenceFingerprint,expectedDigest(null));
 const decision={...scope,eventId,expectedPreviousEventId:null,expectedFingerprint:snapshot.evidenceFingerprint,decision:'eligible_for_further_review',reason:'Synthetic entitlement review',confirmed:true};
 await assert.rejects(()=>store.decide(token,founder,{...decision,confirmed:false}));
 for(const failure of ['foreign','roleMissing','cancelled','sponsored','newPrice','withdrawn','rejected','denied','revoked','writeFailed']){
@@ -40,6 +51,6 @@ const recorded=await store.decide(token,founder,decision);
 assert.equal(recorded.recorded,true);assert.equal(recorded.eventId,eventId);for(const k of ['entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled'])assert.equal(recorded[k],false);
 assert.equal(calls.filter(c=>c.sql.startsWith('insert into')).length,1);
 head={event_id:eventId,decision:'eligible_for_further_review'};await assert.rejects(()=>store.decide(token,founder,{...decision,eventId:id(10)}));
-const latest=await store.inspect(token,founder,scope);assert.notEqual(latest.evidenceFingerprint,snapshot.evidenceFingerprint);assert.equal(latest.previousEventId,eventId);
+const latest=await store.inspect(token,founder,scope);assert.notEqual(latest.evidenceFingerprint,snapshot.evidenceFingerprint);assert.equal(latest.previousEventId,eventId);assert.equal(latest.evidenceFingerprint,expectedDigest(eventId));
 const deferred=await store.decide(token,founder,{...decision,eventId:id(10),expectedPreviousEventId:eventId,expectedFingerprint:latest.evidenceFingerprint,decision:'defer'});assert.equal(deferred.decision,'defer');
 console.log('PASS founder entitlement transaction authorization, exact evidence, stale rejection, rollback and no activation');
