@@ -16,6 +16,9 @@ const gate=readFileSync(new URL('../database/proposals/account-access-gate.sql',
 const start=gate.indexOf('create table private.account_access_state');
 const end=gate.indexOf('-- Restrictive policies intersect',start);
 assert.ok(start>=0&&end>start);
+const journalStart=gate.indexOf('create table private.account_access_events');
+const journalEnd=gate.indexOf('-- Privileged entrypoint coverage.',journalStart);
+assert.ok(journalStart>=0&&journalEnd>journalStart);
 const body=name=>{
  const a=gate.indexOf('CREATE OR REPLACE FUNCTION private.'+name+'(');
  const b=gate.indexOf('end $function$;',a);
@@ -46,7 +49,7 @@ insert into auth.sessions(id,user_id,created_at) values('20000000-0000-4000-8000
 insert into public.user_roles values('10000000-0000-4000-8000-000000000001','admin');
 insert into public.companies values('50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','verified');
 insert into public.jobs values('30000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','pending','2026-01-01T00:00:00Z',now()+interval '30 days','Synthetic vacancy','Synthetic description');
-`+gate.slice(start,end)+body('review_pending_vacancy_atomic')+'\n'+body('create_security_incident_once')+'\n'+body('change_ordinary_account_role')+String.raw`
+`+gate.slice(start,end)+body('review_pending_vacancy_atomic')+'\n'+body('create_security_incident_once')+'\n'+body('change_ordinary_account_role')+'\n'+gate.slice(journalStart,journalEnd)+String.raw`
 revoke all on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text),private.create_security_incident_once(uuid,text,text,text,text) from public;
 grant execute on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text),private.create_security_incident_once(uuid,text,text,text,text) to authenticated;
 revoke all on function private.change_ordinary_account_role(uuid,text,boolean,boolean,text) from public;
@@ -66,12 +69,13 @@ async function until(check,label){
  for(let i=0;i<100;i++){if(check())return;await delay(100);}
  throw Error(label);
 }
-async function race(firstCall,secondCall,secondSucceeds,expectedError=/Pending vacancy changed or unavailable/){
+async function race(firstCall,secondCall,secondSucceeds,expectedError=/Pending vacancy changed or unavailable/,trusted=false){
  const first=connection('pkaa_race_first'),second=connection('pkaa_race_second');
  try{
-  first.send(setup+firstCall+"; select 'FIRST_HELD';");
+  const context=trusted?setup+' reset role;':setup;
+  first.send(context+firstCall+"; select 'FIRST_HELD';");
   await until(()=>first.output().includes('FIRST_HELD'),'First transaction did not reach barrier');
-  second.send(setup+secondCall+'; commit;');second.end();
+  second.send(context+secondCall+'; commit;');second.end();
   await until(()=>sql("select count(*) from pg_stat_activity where application_name='pkaa_race_second' and wait_event_type='Lock';")==='1','Second transaction did not block on first');
   first.send('commit;');first.end();
   const a=await first.done,b=await second.done;
@@ -104,3 +108,30 @@ assert.equal(sql("select role from public.user_roles where user_id='"+target+"';
 assert.equal(sql("select count(*) from public.account_role_events where target_user_id='"+target+"' and action='revoked';"),'1');
 assert.equal(sql("select count(*) from public.account_role_events where target_user_id='"+target+"';"),'2');
 console.log('PASS simultaneous competing revocations: last ordinary role preserved');
+
+// Internal journal functions remain ungranted to authenticated. These calls
+// simulate the trusted server transaction context as fixture owner only.
+assert.equal(sql("select has_function_privilege('authenticated','private.begin_account_access_operation(uuid,uuid,text,bigint,text)','EXECUTE');"),'f');
+assert.equal(sql("select has_function_privilege('authenticated','private.advance_account_access_operation(uuid,text,text)','EXECUTE');"),'f');
+const suspend='60000000-0000-4000-8000-000000000001',other='60000000-0000-4000-8000-000000000002',restore='60000000-0000-4000-8000-000000000003';
+const beginAccess=(id,action,revision)=>"select (private.begin_account_access_operation('"+id+"','"+target+"','"+action+"',"+revision+",'fixture')).phase";
+const advance=(id,from,to)=>"select (private.advance_account_access_operation('"+id+"','"+from+"','"+to+"')).phase";
+await race(beginAccess(suspend,'suspend',0),beginAccess(suspend,'suspend',0),true,undefined,true);
+assert.equal(sql("select count(*) from private.account_access_operations where target_user_id='"+target+"';"),'1');
+await race(beginAccess(suspend,'suspend',0)+"; select 1 from auth.users where id='"+target+"' for update",beginAccess(other,'suspend',0),false,/account_access_one_pending/,true);
+assert.equal(sql("select count(*) from private.account_access_operations where target_user_id='"+target+"';"),'1');
+await race(advance(suspend,'begin','gate_closed'),advance(suspend,'begin','gate_closed'),false,/Operation changed/,true);
+assert.equal(sql("select suspended::text||':'||revision from private.account_access_state where user_id='"+target+"';"),'true:1');
+assert.equal(sql("select count(*) from private.account_access_events where target_user_id='"+target+"' and action='suspended';"),'1');
+// Only mock auth tables in this disposable database are changed.
+sql("update auth.users set banned_until=now()+interval '1 day' where id='"+target+"';");
+const trustedSetup=setup+' reset role;';
+sql(trustedSetup+advance(suspend,'gate_closed','auth_banned')+';'+advance(suspend,'auth_banned','sessions_revoked')+';'+advance(suspend,'sessions_revoked','complete')+';commit;');
+sql(trustedSetup+beginAccess(restore,'restore',1)+';'+advance(restore,'begin','sessions_revoked')+';commit;');
+sql("update auth.users set banned_until=null where id='"+target+"';");
+sql(trustedSetup+advance(restore,'sessions_revoked','auth_unbanned')+';commit;');
+await race(advance(restore,'auth_unbanned','complete'),advance(restore,'auth_unbanned','complete'),false,/Operation changed/,true);
+assert.equal(sql("select suspended::text||':'||revision from private.account_access_state where user_id='"+target+"';"),'false:2');
+assert.equal(sql("select count(*) from private.account_access_events where target_user_id='"+target+"';"),'2');
+assert.equal(sql("select count(*) from private.account_access_operations where target_user_id='"+target+"' and phase='complete';"),'2');
+console.log('PASS concurrent account access journal retries, competing requests, suspension and restoration transitions');
