@@ -272,7 +272,34 @@ begin
  perform set_config('fixture.actor','10000000-0000-4000-8000-000000000003',true);
  begin perform public.admin_security_incident_summary();raise exception 'Employer incident summary disclosure';exception when insufficient_privilege then null;end;
 end $incident_metrics$;
+-- Verify populated, read-only administrator relations using the recovered
+-- grants and RLS policies, not merely catalog inspection.
+do $admin_relation_matrix$
+declare actor uuid; rel text; id_column text; visible_count bigint; admin_actor constant uuid:='10000000-0000-4000-8000-000000000001';
+begin
+ foreach actor in array array[admin_actor,'10000000-0000-4000-8000-000000000002'::uuid,'10000000-0000-4000-8000-000000000003'::uuid] loop
+  perform set_config('fixture.actor',actor::text,true);
+  for rel,id_column in select * from (values ('account_role_events','id'),('audit_evidence_register','event_id'),('company_verification_events','id'),('job_review_events','id'),('security_incident_events','id'),('security_incidents','id')) r(relation_name,key_name) loop
+   execute format('select count(*) from public.%I',rel) into visible_count;
+   if actor=admin_actor and visible_count=0 then raise exception 'Administrator cannot read populated relation: %',rel;end if;
+   if actor<>admin_actor and visible_count<>0 then raise exception 'Ordinary user can read protected relation: %',rel;end if;
+   begin execute format('insert into public.%I select * from public.%I where false',rel,rel);raise exception 'Direct insert privilege exposed: %',rel;exception when insufficient_privilege then null;end;
+   begin execute format('update public.%I set %I=%I where false',rel,id_column,id_column);raise exception 'Direct update privilege exposed: %',rel;exception when insufficient_privilege then null;end;
+   begin execute format('delete from public.%I where false',rel);raise exception 'Direct delete privilege exposed: %',rel;exception when insufficient_privilege then null;end;
+  end loop;
+ end loop;
+end $admin_relation_matrix$;
+reset role;
+set local role anon;
+do $anonymous_relation_matrix$
+declare rel text;
+begin
+ perform set_config('fixture.actor','',true);
+ foreach rel in array array['account_role_events','audit_evidence_register','company_verification_events','job_review_events','security_incident_events','security_incidents'] loop
+  begin execute format('select count(*) from public.%I',rel);raise exception 'Anonymous relation read privilege exposed: %',rel;exception when insufficient_privilege then null;end;
+ end loop;
+end $anonymous_relation_matrix$;
 reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle and dashboard metric checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relation checks' as result;
 `);
