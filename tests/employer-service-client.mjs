@@ -143,3 +143,25 @@ const beforeStale=boundaryCalls;
 await assert.rejects(()=>boundaryClient.cancel(cancellation));assert.equal(boundaryCalls,beforeStale);
 console.log('PASS employer history strict pagination and failed exact refresh prevents stale cancellation');
 
+
+session={...initial,generation:60};mode='normal';let reviewMode='normal',reviewCalls=[];
+const reviewRequest={companyId:company,requestId:id(88)};
+const reviewClient=createEmployerServiceClient({...config,enabled:true,fetchImpl:async(url,options)=>{
+ reviewCalls.push({url,options});
+ if(reviewMode==='pending')await new Promise(resolve=>pending=resolve);
+ const review={...reviewRequest,planId:'featured-weekly',quotedPrice:{revision:'v1',amount:'12.50',currency:'USD'},readiness:reviewMode==='cancelled'?'cancelled':'manual_review_required',eligibleForManualReview:reviewMode!=='cancelled',subscriptionCreated:false,entitlementGranted:false,paymentCollected:false,autoRenewalEnabled:false,activationEnabled:false,startsAt:null,expiresAt:null,privateNote:'discard'};
+ if(reviewMode==='foreign')review.companyId=id(99);
+ if(reviewMode==='unsafe')review.activationEnabled=true;
+ if(reviewMode==='zero')review.quotedPrice.amount='0.00';
+ if(reviewMode==='mismatch')review.requestId=id(99);
+ return new Response(JSON.stringify({status:'ok',review}),{status:200,headers:{'content-type':'application/json'}});
+}});
+await assert.rejects(()=>reviewClient.subscriptionReadiness({...reviewRequest,companyId:id(99)}));assert.equal(reviewCalls.length,0);
+const readiness=await reviewClient.subscriptionReadiness(reviewRequest);
+assert.equal(reviewCalls[0].url,origin+'/business/employer/subscription-readiness');assert.deepEqual(JSON.parse(reviewCalls[0].options.body),reviewRequest);
+assert.equal(readiness.readiness,'manual_review_required');assert.ok(!Object.hasOwn(readiness,'privateNote'));assert.ok(Object.isFrozen(readiness.quotedPrice));
+for(const key of ['activationEnabled','paymentCollected','autoRenewalEnabled','subscriptionCreated','entitlementGranted'])assert.equal(readiness[key],false);
+reviewMode='cancelled';assert.equal((await reviewClient.subscriptionReadiness(reviewRequest)).eligibleForManualReview,false);
+for(const failure of ['foreign','unsafe','zero','mismatch']){reviewMode=failure;await assert.rejects(()=>reviewClient.subscriptionReadiness(reviewRequest));}
+reviewMode='pending';const reviewTask=reviewClient.subscriptionReadiness(reviewRequest);await new Promise(r=>setImmediate(r));await assert.rejects(()=>reviewClient.catalog({companyId:company}));session={...initial,generation:61};reviewClient.sync();pending();await assert.rejects(()=>reviewTask);assert.equal(reviewCalls.at(-1).options.signal.aborted,true);
+console.log('PASS subscription readiness client: owner isolation, strict response, no activation and session cancellation');
