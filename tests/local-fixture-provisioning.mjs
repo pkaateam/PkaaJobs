@@ -4,12 +4,13 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {acceptanceOrigin} from './acceptance-origin.mjs';
 const kinds=['admin','candidate','employer','storage-owner','storage-other'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export async function withLocalFixtures({env,adapter,work}){
+export async function withLocalFixtures({env,adapter,work,browserWork}){
  const origin=acceptanceOrigin(env);
  assert.equal(origin.origin,'http://127.0.0.1:54321','Provisioning is local only');
  assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only','Explicit provisioning opt-in required');
  for(const method of ['assertIsolated','createUser','assignRole','signIn','getUser','readRoles','signOut','deleteUser'])assert.equal(typeof adapter?.[method],'function','Missing local adapter: '+method);
  assert.equal(typeof work,'function');
+ if(browserWork!==undefined){assert.equal(typeof browserWork,'function');assert.equal(env.PK_LOCAL_BROWSER_OPT_IN,'real-disposable-browser-only');}
  await adapter.assertIsolated(origin.origin);
  const created=[],seen=new Set(),fixtures={};
  let failed=false,cleanupFailed=false,uncertainCreate=false;
@@ -24,9 +25,18 @@ export async function withLocalFixtures({env,adapter,work}){
    assert.ok(uuid.test(user?.id||'')&&user.email===email&&!seen.has(user.id),'Unexpected creation response');
    const entry={id:user.id,email};created.push(entry);seen.add(user.id);uncertainCreate=false;
    await adapter.assignRole(user.id,role,email);
+   // Browser logout can revoke other sessions. Run it before issuing the API fixture token.
+   let browserFailed=false;
+   if(browserWork&&!kind.startsWith('storage-')){
+    const identity={id:user.id,email,password,role};
+    try{await browserWork(identity);}catch{browserFailed=true;}
+    finally{delete identity.password;}
+   }
+   // Even after a browser failure, attempt to obtain a session for global cleanup.
    const session=await adapter.signIn({email,password});
    assert.ok(typeof session?.access_token==='string'&&session.access_token.length>0);
    entry.token=session.access_token;
+   if(browserFailed)throw Error('Synthetic browser acceptance failed');
    const verified=await adapter.getUser(entry.token);
    assert.ok(verified?.id===user.id&&verified.email===email&&verified.is_anonymous===false);
    const actual=await adapter.readRoles(user.id,entry.token);
