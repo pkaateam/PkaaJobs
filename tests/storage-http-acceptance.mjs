@@ -1,5 +1,6 @@
 // Explicit opt-in live acceptance test. Never use real candidate accounts.
 import assert from 'node:assert/strict';
+import {acceptanceOrigin,assertPublishableKey,acceptanceURL,originSelfTest} from './acceptance-origin.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 function fixturePdf(label){
   const stream='BT /F1 12 Tf 30 80 Td ('+label+') Tj ET\n';
@@ -103,19 +104,16 @@ async function selfTest(){
   assert.ok(calls.slice(before).every(c=>c.method==='GET'),'Denied preflight must not write or delete');
   console.log('PASS complete mock Storage HTTP acceptance, negative-path detection and cleanup; no network requests');
 }
-if(process.argv.includes('--self-test'))await selfTest();
+if(process.argv.includes('--self-test')){originSelfTest();await selfTest();}
 else{
 assert.equal(process.env.PK_STORAGE_TEST_OPT_IN,'dedicated-test-accounts-only','Explicit test opt-in required');
-const origin=new URL(process.env.PK_TEST_SUPABASE_URL||'');
-assert.equal(origin.protocol,'https:');
-assert.match(origin.hostname,/^[a-z0-9]+\.supabase\.co$/);
-assert.equal(origin.href,origin.origin+'/','Use project origin only');
+const origin=acceptanceOrigin(process.env);
 const key=process.env.PK_TEST_PUBLISHABLE_KEY||'',a=process.env.PK_TEST_OWNER_TOKEN||'',b=process.env.PK_TEST_OTHER_TOKEN||'';
 assert.ok(key&&a&&b&&a!==b,'Publishable key and two dedicated test access tokens required');
-assert.ok(key.startsWith('sb_publishable_')||(()=>{try{return JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role==='anon';}catch{return false;}})(),'Never use a privileged key');
+assertPublishableKey(key);
 async function request(path,token,method='GET',body,extra={}){
   const headers={apikey:key,...extra};if(token)headers.Authorization='Bearer '+token;
-  return fetch(origin.origin+path,{method,headers,body,redirect:'error',signal:AbortSignal.timeout(20000)});
+  return fetch(acceptanceURL(origin,path),{method,headers,body,redirect:'error',signal:AbortSignal.timeout(20000)});
 }
 async function fixtureUser(token,expected){
   const res=await request('/auth/v1/user',token);
