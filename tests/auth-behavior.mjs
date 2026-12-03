@@ -2553,3 +2553,25 @@ notificationPrefsAllowed=false;const prefsCallsBefore=notificationPrefsCalls.len
 notificationPrefsAllowed=true;let finishNotificationPrefs;notificationPrefsCtx.api=()=>new Promise(resolve=>finishNotificationPrefs=resolve);
 const pendingPrefs=notificationPrefsHandlers.candidateNotificationPrefsLoad();notificationPrefsCtx.sessionGeneration++;finishNotificationPrefs([notificationPrefsRow]);assert.equal(await pendingPrefs,false);assert.equal(notificationPrefsNodes.candidateNotificationPreferences.disabled,true);
 console.log('PASS private notification preferences, owner-scoped compare-and-set, malformed response and stale session protection');
+
+const conversationStart=source.indexOf(' const applicationMessagingReleased=false;'),conversationEnd=source.indexOf(' function displayApplication(',conversationStart);
+assert.ok(conversationStart>=0&&conversationEnd>conversationStart);
+const conversationCandidate=sharedId(7801),conversationEmployer=sharedId(7802),conversationApplication=sharedId(7803);
+const conversationRow={id:conversationApplication,applicant_id:conversationCandidate,status:'submitted',jobs:{companies:{owner_id:conversationEmployer}}};
+const conversationMessage={id:sharedId(7804),application_id:conversationApplication,sender_id:conversationEmployer,body:'<b>Private fixture</b>',created_at:'2026-12-02T08:00:00Z'};
+let conversationAllowed=true,conversationRows=[conversationMessage],conversationCalls=[],conversationCurrent=true;
+const conversationCtx={URLSearchParams,document:{createElement:tag=>({...stageNode(tag),style:{},value:'',open:false})},canApplyAsCandidate:()=>conversationAllowed,canPostAsEmployer:()=>true,tr:x=>x,locale:'en',vacancyPublicationKey:sharedLoadCtx.vacancyPublicationKey,vacancyAfter:sharedLoadCtx.vacancyAfter,api:async(path,method,body,prefer)=>{conversationCalls.push({path,method,body,prefer});if(method==='POST'){const sent={...conversationMessage,id:sharedId(7805),sender_id:conversationCandidate,body:body.body,created_at:'2026-12-02T08:01:00Z'};conversationRows=[sent,...conversationRows];return [sent];}return conversationRows;}};
+runInNewContext(source.slice(conversationStart,conversationEnd),conversationCtx);
+assert.equal(conversationCtx.applicationConversation(conversationRow,conversationCandidate,()=>true),null);
+assert.equal(conversationCtx.applicationConversation(conversationRow,sharedId(7806),()=>true,true),null);
+assert.equal(conversationCtx.applicationConversation({...conversationRow,status:'draft'},conversationCandidate,()=>true,true),null);
+const thread=conversationCtx.applicationConversation(conversationRow,conversationCandidate,()=>conversationCurrent,true);
+thread.open=true;const [,threadRefresh,threadRecords,threadInput,threadSend,threadNotice]=thread.children;
+assert.equal(await threadRefresh.onclick(),true);assert.equal(threadRecords.children.length,1);assert.equal(threadRecords.children[0].children[1].textContent,conversationMessage.body);
+threadInput.value='Synthetic reply';await threadSend.onclick();assert.equal(threadInput.value,'');assert.equal(threadRecords.children.length,2);
+const sendCall=conversationCalls.find(c=>c.method==='POST');assert.equal(sendCall.body.application_id,conversationApplication);assert.equal(sendCall.body.body,'Synthetic reply');assert.deepEqual(Object.keys(sendCall.body),['application_id','body']);
+conversationRow.status='withdrawn';assert.equal(await threadRefresh.onclick(),true);assert.equal(threadSend.disabled,true);
+conversationRows=[{...conversationMessage,sender_id:sharedId(7806)}];assert.equal(await threadRefresh.onclick(),false);assert.equal(threadRecords.children.length,0);assert.match(threadNotice.textContent,/unavailable/);
+conversationCurrent=false;const priorConversationCalls=conversationCalls.length;assert.equal(await threadRefresh.onclick(),false);assert.equal(conversationCalls.length,priorConversationCalls);
+thread.open=false;threadInput.value='Private unsent text';thread.ontoggle();assert.equal(threadInput.value,'');assert.equal(threadRecords.children.length,0);
+console.log('PASS disabled-by-default conversation gate, participant isolation, private send confirmation and read-only terminal conversations');
