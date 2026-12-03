@@ -206,7 +206,39 @@ begin
  end loop;
  if exists(select 1 from public.admin_audit_evidence_page(p_source=>'company_review',p_event=>'50000000-0000-4000-8000-000000000005')) then raise exception 'Pending company review incorrectly captured';end if;
 end $cross_source$;
+-- Capture the existing activity totals before adding deterministic relative-time fixtures.
+-- These rows model retained evidence independently of source-row availability.
+select set_config('fixture.activity_baseline',public.admin_audit_activity_summary()::text,true);
+reset role;
+insert into public.audit_evidence_register(source,event_id,action,event_at)
+select s.source,gen_random_uuid(),s.action,
+ (current_setting('fixture.activity_baseline')::jsonb->>'as_of')::timestamptz+d.offset_time
+from (values ('vacancy','approved'),('company_review','approved'),('company_revocation','revoked'),('account_role','granted')) s(source,action)
+cross join (values (interval '-1 hour'),(interval '-3 days'),(interval '-15 days'),(interval '-31 days'),(interval '2 days')) d(offset_time);
+set local role authenticated;
+do $activity_windows$
+declare before_summary jsonb:=current_setting('fixture.activity_baseline')::jsonb;
+ after_summary jsonb; src text; window_name text; expected_delta integer; actual_delta integer;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ after_summary:=public.admin_audit_activity_summary();
+ foreach src in array array['vacancy','company_review','company_revocation','account_role'] loop
+  for window_name,expected_delta in select * from (values ('last_24h',1),('last_7d',2),('last_30d',3)) w(label,delta) loop
+   actual_delta:=(after_summary#>>array['sources',src,window_name])::int-(before_summary#>>array['sources',src,window_name])::int;
+   if actual_delta is distinct from expected_delta then raise exception 'Activity source/window mismatch: % %',src,window_name;end if;
+  end loop;
+ end loop;
+ for window_name,expected_delta in select * from (values ('last_24h',4),('last_7d',8),('last_30d',12)) w(label,delta) loop
+  actual_delta:=(after_summary#>>array['total',window_name])::int-(before_summary#>>array['total',window_name])::int;
+  if actual_delta is distinct from expected_delta then raise exception 'Activity total/window mismatch: %',window_name;end if;
+ end loop;
+ if (after_summary->>'as_of')::timestamptz < (before_summary->>'as_of')::timestamptz then raise exception 'Activity snapshot moved backwards';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ begin perform public.admin_audit_activity_summary();raise exception 'Activity summary disclosed to candidate';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000003',true);
+ begin perform public.admin_audit_activity_summary();raise exception 'Activity summary disclosed to employer';exception when insufficient_privilege then null;end;
+end $activity_windows$;
 reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification and incident lifecycle checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows and incident lifecycle checks' as result;
 `);
