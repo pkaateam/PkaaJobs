@@ -17,23 +17,23 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 | 006-F | Authentication Testing & Verification | Partial / open | Real isolated acceptance and teardown, CI 47083624703; hosted recovery/CAPTCHA and final candidate outstanding. |
 | 007 | Account Roles & Permissions | Partial / open | Exact synthetic role and authorization checks, CI 47083624703; protected account suspension disabled. |
 | 008 | User Profiles & Database Integration | Partial / open | Real populated profile REST round-trip, CI 47083624703; complete profile browser workflow outstanding. |
-| 009 | Employer & Company Management | Partial / open | Existing company verification SQL; real populated workflow test d59d27b pending. |
-| 010 | Job Posting & Management | Partial / open | Recovered-schema moderation/public feed tests; real vacancy journey d59d27b pending. |
-| 011 | Job Application System | Partial / open | Recovered-schema application lifecycle; real PDF submission test d59d27b pending. |
+| 009 | Employer & Company Management | Partial / open | Real local company verification PDF and authorized review passed (47084304625); complete company browser and hosted journey open. |
+| 010 | Job Posting & Management | Partial / open | Real local vacancy creation and approval passed (47084304625); full browser lifecycle, public hosted feed and release acceptance open. |
+| 011 | Job Application System | Partial / open | Real local application PDF submission and withdrawal passed (47084304625); complete browser and hosted application acceptance open. |
 | 012 | Admin Management | Partial / open | Administrator isolated REST, roles, audit and browser smoke passed; full populated workflows open. |
 | 013 | AI Search & Smart Matching | Partial / open | Deterministic matching interface exists; representative relevance and bias/quality assessment open. |
 | 014 | Cybersecurity & Data Protection | Partial / open | RLS, storage ownership and fingerprint checks; leaked-password warning and hosted security review open. |
 | 015 | Multilingual Integration | Partial / open | Three-locale authenticated smoke passed; complete translation review open. |
 | 016 | System Testing & Quality Assurance | Partial / open | Automated regression and isolated runtime passed before latest business extension. |
 | 017 | Candidate Dashboard | Partial / open | Candidate dashboard SQL and UI recorded; authenticated populated dashboard acceptance open. |
-| 018 | CV & Document Management | Partial / open | Private CV Storage HTTP accepted; submitted application PDF workflow pending. |
+| 018 | CV & Document Management | Partial / open | Private CV Storage and real application PDF transfer, ownership and cleanup accepted locally (47084304625, 47085071352); full document lifecycle and hosted retention open. |
 | 019 | AI CV Builder & PkaaCV Integration | Partial / open | PkaaCV integration contract in docs/build-008-pkaacv-integration-contract.md; external integration not certified. |
 | 020 | Saved Jobs & Favorites | Partial / open | Saved-job data paths present; populated authenticated browser acceptance open. |
-| 021 | Application Tracking | Partial / open | Application status transition SQL; real withdrawal journey retesting. |
+| 021 | Application Tracking | Partial / open | Real local application submission and withdrawal passed (47084304625); full history, browser and hosted acceptance open. |
 | 022 | Smart Job Alerts | Partial / open | Notification review SQL and preferences; actual alert delivery not certified. |
-| 023 | Career Guidance & Development | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 023 | Career Guidance & Development | Partial / open | Local deterministic career preparation from explicit skill evidence, plus candidate-only interview preparation and withdrawal cleanup; behavior CI 47098907621 passed. No professional assessment, complete browser journey or external career service certified. |
 | 024 | Skills Assessment & Professional Profiles | Partial / open | Populated profile save/read accepted; skills assessment not certified. |
-| 025 | Salary & Career Insights | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 025 | Salary & Career Insights | Partial / open | Scoped disclosed USD salary range summary of at most ten recommended listings, numeric validation and currency exclusion; behavior CI 47098907621 passed. Not market salary statistics or representative salary benchmarking. |
 | 026 | Employer Dashboard | Partial / open | Employer dashboard statistics SQL; populated browser acceptance open. |
 | 027 | Company Branding & Verification | Partial / open | Company verification review SQL; actual document workflow pending. |
 | 028 | Applicant Tracking System (ATS) | Partial / open | Recruitment stage transition SQL; full browser ATS workflow open. |
@@ -42,14 +42,14 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 | 031 | Interview & Hiring Management | Partial / open | Recruitment stage transitions tested in SQL; interview scheduling/hiring workflow not fully certified. |
 | 032 | Employer Analytics & Reporting | Partial / open | Recruitment reporting SQL evidence in docs/build-009-verification.md; real populated browser/report validation open. |
 | 033 | PkaaHR Integration | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
-| 034 | AI Recruitment Assistant | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 034 | AI Recruitment Assistant | Partial / open | Local rule-based CV/vacancy comparison, skill coverage and draft assistance; behavior CI 47098907621 passed for scoped behavior. External AI provider, accuracy, privacy and full assistant acceptance not established. |
 | 035 | Massive Job Aggregation | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
 | 036 | Automated Vacancy Import | Partial / open | Import tables and UI paths present; lawful sources and live ingestion acceptance open. |
 | 037 | Job Deduplication & Validation | Partial / open | Deduplication schema present; representative import and review acceptance open. |
-| 038 | AI Job Recommendations | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 038 | AI Job Recommendations | Partial / open | Local vacancy ranking, eligibility, expiry and duplicate exclusion verified in behavior CI 47098907621; representative quality, bias and live recommendation acceptance open. Not model-based AI. |
 | 039 | Cross-Language Communication | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
-| 040 | Intelligent Application Assistance | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
-| 041 | AI Career Agent | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 040 | Intelligent Application Assistance | Partial / open | Local draft and candidate skill reuse safeguards, explicit profile ownership, existing CV protection and recent vacancy selection verified in behavior CI 47098907621; full browser and intelligent assistance acceptance open. |
+| 041 | AI Career Agent | Not established | Local career preparation and preference-based recommendations are groundwork only; autonomous agent, orchestration and external AI not established. |
 | 042 | Predictive Job Market Analytics | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
 | 043 | Direct Employer Chat | Partial / open | Application messaging review SQL; actual deployed direct employer chat not certified. |
 | 044 | Real-Time Messaging | Partial / open | Messaging review SQL; real-time transport and delivery acceptance open. |
@@ -57,7 +57,7 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 | 046 | Email & Telegram Integration | Partial / open | Email and Telegram integration planned; delivery unverified, Telegram deferred. |
 | 047 | Professional Community | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
 | 048 | Reviews & Feedback | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
-| 049 | Engagement & Personalization | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 049 | Engagement & Personalization | Partial / open | Account-scoped device-only career preferences, optional location/type/work mode filters and guarded cloud preference synchronization covered by behavior CI 47098907621; broader engagement, deployed personalization and user controls open. |
 | 050 | Job Categories & Industry Management | Partial / open | Existing category/industry UI; complete catalog and data coverage audit open. |
 | 051 | Cambodia Location & District Management | Partial / open | Location/district search requirements and UI; representative dataset coverage open. |
 | 052 | Freelance & Gig Marketplace | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
@@ -91,7 +91,7 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 | 080 | Responsive & Mobile-First Experience | Partial / open | Desktop/mobile viewport smoke passed, not actual device certification. |
 | 081 | Progressive Web Application (PWA) | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
 | 082 | Cross-Platform Compatibility | Partial / open | Chrome viewport smoke only; other browsers/device verification open. |
-| 083 | Accessibility & Usability | Partial / open | Basic touch target/live region smoke passed; keyboard, contrast and assistive-tech review open. |
+| 083 | Accessibility & Usability | Partial / open | Exact layout CI 47098907534 passed; prior authenticated touch target/live region smoke passed. Full keyboard, contrast, screen-reader, native-language and real-device review open. |
 | 084 | Khmer, English & Chinese Localization | Partial / open | Authenticated Khmer/English/Chinese smoke passed; native-language review open. |
 | 085 | SEO & Search Engine Integration | Partial / open | Current noindex marker remains intentional launch barrier; SEO acceptance open. |
 | 086 | Full Functional Integration | Partial / open | Core isolated integration passed; full populated recruitment and broader scope open. |
@@ -109,3 +109,7 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 ## Deployment gate
 
 One public release: PkaaJobs V1.0. Keep unresolved requirements visible; no silent omission or scope reduction. Founder standing approval authorizes routine development and testing, not a claim of technical readiness. Freeze an exact candidate SHA, verify both required workflows at that SHA, confirm remaining gates and documented release disposition, then verify deployment and recovery. No production changes made by this register.
+
+## 3 December 2026 — scoped evidence reconciliation
+
+Authentication regression [47098907621](https://github.com/pkaateam/PkaaJobs/actions/runs/47098907621) and exact layout [47098907534](https://github.com/pkaateam/PkaaJobs/actions/runs/47098907534) passed for [9fb14eb](https://github.com/pkaateam/PkaaJobs/commit/9fb14eb51802ee00a74c11f74dce5e8d960106fa). Integrated runtime [47098907582](https://github.com/pkaateam/PkaaJobs/actions/runs/47098907582) was still running when reconciled; the earlier runtime at acd5823 failed during browser acceptance. No final candidate certified. Deterministic local assistance is not evidence of a production AI model or market-wide insight. Six previously unestablished milestones now have partial evidence (023, 025, 034, 038, 040, 049); 041 remains unestablished. No milestone is marked fully accepted. No production change.
