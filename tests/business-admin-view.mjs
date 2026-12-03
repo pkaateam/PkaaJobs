@@ -9,7 +9,7 @@ class Element {
  removeEventListener(k,fn){if(this.events.get(k)===fn)this.events.delete(k);}
  click(){if(!this.disabled)this.events.get('click')?.();}
 }
-const ids=['ServiceControls','AuditControls','ExportControls','Company','ServiceStatus','Payment','Decision','ServiceLoad','ServiceNext','ServiceRecords','AuditLoad','AuditNext','AuditRecords','ReportLoad','OverviewRecords','ReportExport','ExportStatus'].map(x=>'adminBusiness'+x);
+const ids=['CancellationControls','CancellationCompany','CancellationRequest','CancellationLoad','CancellationNext','CancellationRecords','ServiceControls','AuditControls','ExportControls','Company','ServiceStatus','Payment','Decision','ServiceLoad','ServiceNext','ServiceRecords','AuditLoad','AuditNext','AuditRecords','ReportLoad','OverviewRecords','ReportExport','ExportStatus'].map(x=>'adminBusiness'+x);
 const nodes=new Map(ids.map(id=>[id,new Element()]));
 const document={getElementById:id=>nodes.get(id),createElement:tag=>new Element(tag)};
 const el=id=>nodes.get('adminBusiness'+id);
@@ -39,7 +39,7 @@ import {createBusinessAdministrationRouter} from '../server/proposals/business-a
 const fixtureOrigin='https://fixture.example.invalid',fixtureToken='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z');
 const fixtureId=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 let databaseAdmin=true,queries=[],network=[],saved=[];
-const router=createBusinessAdministrationRouter({enabled:true,origin:fixtureOrigin,features:{services:true,history:true,overview:true},now:()=>clock,
+const router=createBusinessAdministrationRouter({enabled:true,origin:fixtureOrigin,features:{services:true,history:true,overview:true,cancellations:true},now:()=>clock,
  verifyCredential:async token=>{assert.equal(token,fixtureToken);return {sub:owner,session_id:fixtureId(99),role:'authenticated',is_anonymous:false,exp:clock/1000+60};},
  connect:async()=>({query:async(sql,params=[])=>{
   queries.push({sql,params});
@@ -50,6 +50,7 @@ const router=createBusinessAdministrationRouter({enabled:true,origin:fixtureOrig
   if(sql.startsWith('select auth.uid()'))return {rows:[{actor:owner,active:true,administrator:databaseAdmin}]};
   if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
   if(sql.startsWith('select r.id,r.company_id'))return {rows:[{id:fixtureId(3),company_id:owner,plan_id:'free-employer',price_revision:null,status:'quote_review',created_at:'2026-12-03T11:00:00.000000Z',amount:null,currency:null,private:'PRIVATE-SERVICE'}]};
+  if(sql.startsWith('select e.event_id'))return {rows:[{event_id:fixtureId(6),request_id:fixtureId(7),company_id:owner,plan_id:'free-employer',status:'cancelled',created_at:'2026-12-03T11:00:00.000000Z',reason:'PRIVATE-CANCEL'}]};
   if(sql.startsWith('select request_id'))return {rows:[{request_id:fixtureId(4),payment_id:fixtureId(5),decision:'investigate',disposition:'missing_statement',created_at:'2026-12-03T11:00:00.000000Z',private:'PRIVATE-AUDIT'}]};
   throw Error('Unexpected fixture SQL');
  },release:async()=>{}}),
@@ -70,7 +71,9 @@ assert.ok(JSON.stringify(el('AuditRecords')).includes('missing_statement'));asse
 el('ReportLoad').click();await settle();
 assert.ok(JSON.stringify(el('OverviewRecords')).includes('5.00'));assert.ok(JSON.stringify(el('OverviewRecords')).includes('Records requiring review'));
 el('ReportExport').click();await settle();assert.equal(saved.length,1);assert.equal(saved[0].filename,'pkaajobs-business-review.csv');assert.ok(saved[0].content.includes('review_workload,,recordsWithDiscrepancies,1,'));assert.ok(!saved[0].content.includes('PRIVATE'));
-assert.deepEqual(network.map(n=>n.path),['/business-admin/service-requests','/business-admin/financial-audit','/business-review','/business-review/export']);assert.ok(network.every(n=>n.method==='POST'));
+el('CancellationCompany').value=owner;el('CancellationRequest').value=fixtureId(7);el('CancellationLoad').click();await settle();
+assert.ok(JSON.stringify(el('CancellationRecords')).includes(fixtureId(6)));assert.ok(!JSON.stringify(el('CancellationRecords')).includes('PRIVATE-CANCEL'));assert.equal(el('CancellationNext').disabled,true);
+assert.deepEqual(network.map(n=>n.path),['/business-admin/service-requests','/business-admin/financial-audit','/business-review','/business-review/export','/business-admin/service-cancellations']);assert.ok(network.every(n=>n.method==='POST'));
 databaseAdmin=false;el('ReportExport').click();await settle();assert.equal(saved.length,1);assert.match(el('ExportStatus').children[0].textContent,/Unable to load/);
-session={...session,verifiedAdmin:false,generation:4};composed.sync();assert.equal(el('ReportExport').disabled,true);assert.equal(el('OverviewRecords').children.length,0);assert.equal(el('ServiceRecords').children.length,0);assert.equal(el('AuditRecords').children.length,0);composed.destroy();
+session={...session,verifiedAdmin:false,generation:4};composed.sync();assert.equal(el('ReportExport').disabled,true);assert.equal(el('OverviewRecords').children.length,0);assert.equal(el('ServiceRecords').children.length,0);assert.equal(el('AuditRecords').children.length,0);assert.equal(el('CancellationRecords').children.length,0);assert.equal(el('CancellationCompany').value,'');composed.destroy();
 console.log('PASS composed business dashboard: bootstrap, client, router, mock database reads, review CSV, server denial and logout cleanup');
