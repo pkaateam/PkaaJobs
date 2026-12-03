@@ -3,7 +3,7 @@ begin;
 do $$
 declare t text; r text; p text;
 begin
- foreach t in array array['privacy_review_requests','privacy_review_events','privacy_intake_quota'] loop
+ foreach t in array array['privacy_review_requests','privacy_review_events','privacy_intake_quota','privacy_read_quota'] loop
   if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relname=t and c.relrowsecurity) then raise exception 'RLS missing: %',t; end if;
   foreach r in array array['anon','authenticated','service_role'] loop
    foreach p in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
@@ -77,6 +77,38 @@ begin
  if (select request_count from private.privacy_intake_quota where owner_id=a)<>1 then raise exception 'Quota rollback failed'; end if;
  if has_function_privilege('anon','private.consume_privacy_intake_quota(uuid)','EXECUTE') or has_function_privilege('authenticated','private.consume_privacy_intake_quota(uuid)','EXECUTE') or has_function_privilege('service_role','private.consume_privacy_intake_quota(uuid)','EXECUTE') then raise exception 'Unexpected quota function grant'; end if;
  raise notice 'PASS private quota owner isolation, cap, rollover, rollback and no client grants';
+ perform set_config('fixture.actor',a::text,true);
+ for attempt in 1..5 loop
+  if not private.consume_privacy_read_quota(a,'profile-export') then raise exception 'Export quota rejected permitted request'; end if;
+ end loop;
+ if private.consume_privacy_read_quota(a,'profile-export') then raise exception 'Export cap exceeded'; end if;
+ for attempt in 1..30 loop
+  if not private.consume_privacy_read_quota(a,'privacy-status') then raise exception 'Status quota rejected permitted request'; end if;
+ end loop;
+ if private.consume_privacy_read_quota(a,'privacy-status') then raise exception 'Status cap exceeded'; end if;
+ if (select request_count from private.privacy_read_quota where owner_id=a and operation='profile-export')<>5 then raise exception 'Export count incorrect'; end if;
+ if (select request_count from private.privacy_read_quota where owner_id=a and operation='privacy-status')<>30 then raise exception 'Status count incorrect'; end if;
+ begin
+  perform private.consume_privacy_read_quota(b,'profile-export');
+  raise exception 'Foreign owner read quota accepted';
+ exception when insufficient_privilege then null; end;
+ begin
+  perform private.consume_privacy_read_quota(a,'delete');
+  raise exception 'Invalid operation accepted';
+ exception when invalid_parameter_value then null; end;
+ perform set_config('fixture.actor',b::text,true);
+ if not private.consume_privacy_read_quota(b,'profile-export') then raise exception 'Independent owner denied'; end if;
+ perform set_config('fixture.actor',a::text,true);
+ update private.privacy_read_quota set window_start=window_start-interval '1 hour' where owner_id=a and operation='profile-export';
+ if not private.consume_privacy_read_quota(a,'profile-export') then raise exception 'Read rollover denied'; end if;
+ if (select request_count from private.privacy_read_quota where owner_id=a and operation='profile-export')<>1 then raise exception 'Read rollover count incorrect'; end if;
+ begin
+  perform private.consume_privacy_read_quota(a,'profile-export');
+  raise exception 'Synthetic rollback' using errcode='P0002';
+ exception when sqlstate 'P0002' then null; end;
+ if (select request_count from private.privacy_read_quota where owner_id=a and operation='profile-export')<>1 then raise exception 'Read quota rollback failed'; end if;
+ if has_function_privilege('anon','private.consume_privacy_read_quota(uuid,text)','EXECUTE') or has_function_privilege('authenticated','private.consume_privacy_read_quota(uuid,text)','EXECUTE') or has_function_privilege('service_role','private.consume_privacy_read_quota(uuid,text)','EXECUTE') then raise exception 'Unexpected read quota function grant'; end if;
+ raise notice 'PASS independent read quotas, owner isolation, rollover, rollback and private grants';
  raise notice 'PASS private privacy schema, owner-bound identity, constrained states/events, no direct client permissions';
 end $$;
 rollback;
