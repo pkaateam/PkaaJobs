@@ -1022,6 +1022,34 @@ footer>.container{position:relative;z-index:1}
   #jobs .posted-range{grid-template-columns:minmax(0,1fr)}
 }
 </style>
+<style id="pkaajobs-candidate-interface">
+/* UI-03: candidate account presentation; preserve all role and Storage handlers. */
+#profileModal .modalbox,#applicationsModal .modalbox{max-width:100%;overflow-wrap:anywhere}
+#profileForm .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#profileForm .field,#profileForm .field :is(input,select,textarea){min-width:0;max-width:100%}
+#profileForm :is(input:not([type=checkbox]):not([type=hidden]),select),#profileForm button,#applicationsModal .modalhead .close{min-height:var(--pkaa-ui-touch,44px)}
+#profileForm .candidate-cv-actions{display:flex;flex-wrap:wrap;gap:8px;margin-block:10px}
+#profileForm .candidate-cv-actions button{flex:1 1 125px;min-width:0;white-space:normal;overflow-wrap:anywhere}
+#profileForm .candidate-cv-actions button:not(:disabled){cursor:pointer}
+#profileForm .candidate-cv-actions button:disabled{cursor:default;opacity:.65}
+#profileForm #candidateCvFile{width:100%;font-size:14px}
+#profileForm #candidateCvStatus{display:block;overflow-wrap:anywhere}
+#profileForm #profileCompleteness{accent-color:var(--pkaa-ui-primary)}
+#candidateDashboard:not([hidden]){border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--white);overflow-wrap:anywhere}
+#candidateDashboard summary{min-height:44px;padding-block:10px;font-weight:750;color:var(--pkaa-ui-primary);cursor:pointer}
+#candidateDashboard button{min-height:44px;max-width:100%;white-space:normal}
+#candidateDashboardMetrics{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}
+#candidateNotificationPreferences{min-width:0;border:1px solid var(--line);border-radius:10px;padding:12px}
+#candidateNotificationPreferences label{display:flex;align-items:center;gap:8px;min-height:44px}
+#applicationsList .app-item-info{min-width:0;overflow-wrap:anywhere}
+#applicationsList .app-item{flex-wrap:wrap}
+@media(max-width:600px){
+ #profileModal .modalbox,#applicationsModal .modalbox{padding:16px;max-height:92dvh}
+ #profileForm .formgrid{grid-template-columns:minmax(0,1fr)}
+ #profileForm :is(input,select,textarea){font-size:16px}
+ #applicationsList .app-item{align-items:flex-start}
+}
+</style>
 </head>
 <body>
 
@@ -1368,33 +1396,33 @@ footer>.container{position:relative;z-index:1}
       <div class="field full" style="text-align:center;margin-bottom:16px"><span id="profileAvatarPreview" aria-label="Profile initials" style="display:inline-flex;width:64px;height:64px;border-radius:50%;align-items:center;justify-content:center;background:#ede9fe;color:#5b21b6;font-size:24px;font-weight:700"></span><p style="font-size:12px;color:var(--muted)">Profile photo upload is not available yet.</p></div>
       <div class="formgrid">
         <div class="field full">
-          <label>Full Name</label>
+          <label for="profName">Full Name</label>
           <input required id="profName" maxlength="120" autocomplete="name">
         </div>
         <div class="field">
-          <label>Email Address</label>
+          <label for="profEmail">Email Address</label>
           <input required type="email" id="profEmail">
         </div>
         <div class="field">
-          <label>Phone / Telegram</label>
+          <label for="profPhone">Phone / Telegram</label>
           <input id="profPhone" maxlength="40" autocomplete="tel">
         </div>
         <div class="field"><label for="profLocation">Location</label><input id="profLocation" maxlength="120" autocomplete="address-level2"></div>
         <div class="field full"><label for="profBio">Biography</label><textarea id="profBio" maxlength="1000" rows="4"></textarea>
         </div>
         <div class="field">
-          <label>Account Role</label>
+          <label for="profRole">Account Role</label>
           <select id="profRole">
             <option value="candidate">Job Seeker / Engineer</option>
             <option value="employer">Employer / Recruiter</option>
           </select>
         </div>
         <div class="field">
-          <label>Job field</label>
+          <label for="profDiscipline">Job field</label>
           <input id="profDiscipline" list="profDisciplineList" maxlength="70"><datalist id="profDisciplineList"></datalist>
         </div>
         <div class="field full">
-          <label>Experience Level</label>
+          <label for="profExp">Experience Level</label>
           <select id="profExp">
             <option value="">Not specified</option>
             <option>Fresh graduate</option>
@@ -1408,10 +1436,12 @@ footer>.container{position:relative;z-index:1}
       <section class="field full" aria-label="Private CV">
         <label for="candidateCvFile" data-profile-en="Private CV (PDF, max 10 MiB)" data-profile-km="ប្រវត្តិរូបឯកជន (PDF អតិបរមា 10 MiB)" data-profile-zh="私人简历（PDF，最大 10 MiB）">Private CV (PDF, max 10 MiB)</label>
         <input type="file" id="candidateCvFile" accept=".pdf,application/pdf">
+        <div class="candidate-cv-actions">
         <button type="button" id="candidateCvUpload" data-profile-en="Upload or replace CV" data-profile-km="ផ្ទុកឡើង ឬជំនួសប្រវត្តិរូប" data-profile-zh="上传或替换简历">Upload or replace CV</button>
         <button type="button" id="candidateCvDownload" data-profile-en="Download CV" data-profile-km="ទាញយកប្រវត្តិរូប" data-profile-zh="下载简历">Download CV</button>
         <button type="button" id="candidateCvDelete" data-profile-en="Delete CV" data-profile-km="លុបប្រវត្តិរូប" data-profile-zh="删除简历">Delete CV</button>
         <button type="button" id="candidateCvPreview" data-profile-en="Preview CV" data-profile-km="មើលប្រវត្តិរូបជាមុន" data-profile-zh="预览简历">Preview CV</button>
+        </div>
         <div id="candidateCvPreviewPanel" hidden>
           <button type="button" id="candidateCvClosePreview" data-profile-en="Close preview" data-profile-km="បិទការមើលជាមុន" data-profile-zh="关闭预览">Close preview</button>
           <iframe id="candidateCvFrame" title="Private PDF preview" sandbox="" referrerpolicy="no-referrer" style="width:100%;height:480px;border:1px solid #ddd"></iframe>
