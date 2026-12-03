@@ -9,7 +9,7 @@ export function createVacancyImportStore({enabled=false,connect,verifyCredential
  return async (credential,actorId,input)=>{
   if(enabled!==true)throw Error('Import unavailable');
   if(!id(actorId)||!id(input?.batchId)||!Array.isArray(input.rows)||input.rows.length<1||input.rows.length>200)throw Error('Invalid batch');
-  const {batchId,rows}=input;
+  const {batchId,rows,feedEvidence}=input;
   const client=await connect();let committed=false;
   try{
    const result=await run(client,credential,actorId,async db=>{
@@ -18,6 +18,13 @@ export function createVacancyImportStore({enabled=false,connect,verifyCredential
     await db.query('lock table private.vacancy_import_batches in share row exclusive mode');
     await db.query('lock table private.vacancy_import_sources in share mode');
     const asOf=new Date(now()).toISOString().slice(0,10);
+    if(feedEvidence!==undefined){
+     if(!feedEvidence||typeof feedEvidence.sourceId!=='string'||rows.some(r=>r!==null&&r?.sourceId!==feedEvidence.sourceId))throw Error('Feed scope mismatch');
+     await db.query('lock table private.vacancy_import_feed_configs in share mode');
+     const match=await db.query('select s.origin,s.permission_reference,s.permission_through::text,s.import_allowed,f.feed_url,f.retrieval_allowed from private.vacancy_import_sources s join private.vacancy_import_feed_configs f using(source_id) where s.source_id=$1',[feedEvidence.sourceId]);
+     const r=match?.rows?.[0];
+     if(match?.rows?.length!==1||r.import_allowed!==true||r.retrieval_allowed!==true||r.origin!==feedEvidence.origin||r.feed_url!==feedEvidence.feedUrl||r.permission_reference!==feedEvidence.permissionReference||r.permission_through!==feedEvidence.permissionThrough||r.permission_through<asOf)throw Error('Feed authorization changed');
+    }
     const sourceRows=rowsOf(await db.query('select source_id,origin,permission_through::text,import_allowed from private.vacancy_import_sources order by source_id limit 1001'),1000);
     const sources=new Map(sourceRows.map(r=>[r.source_id,{origins:[r.origin],permissionThrough:r.permission_through,importAllowed:r.import_allowed}]));
     const history=rowsOf(await db.query("select source_id,external_id,source_url_digest,title,company,location,closing_date::text from private.vacancy_import_review_rows where outcome not in ('rejected','duplicate') order by batch_id,row_index limit 10001"),10000);

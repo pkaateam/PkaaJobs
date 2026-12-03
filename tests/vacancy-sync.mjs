@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {createVacancySync} from '../server/proposals/vacancy-sync.mjs';
+const actor='94000000-0000-4000-8000-000000000001',batchId='94000000-0000-4000-8000-000000000002',sourceId='fixture';
+const input={batchId,sourceId,confirmation:true};
+const evidence={sourceId,origin:'https://jobs.example',feedUrl:'https://jobs.example/feed.json',permissionReference:'fixture',permissionThrough:'2026-12-31'};
+const row={sourceId,title:'Engineer'};
+let feed={sourceId,evidence,rows:[row,row],persisted:false,publicationEnabled:false},reads=0,writes=0,fail=false;
+const deps={readFeed:async(t,a,s)=>{assert.equal(a,actor);assert.equal(s,sourceId);reads++;return feed;},saveBatch:async(t,a,v)=>{writes++;assert.equal(a,actor);assert.deepEqual(v,{batchId,rows:feed.rows,feedEvidence:evidence});if(fail)throw Error('revoked');return {batchId,persisted:true,publicationEnabled:false,results:v.rows.map((_,index)=>({index,status:'duplicate'}))};}};
+await assert.rejects(createVacancySync(deps)('token',actor,input));
+const sync=createVacancySync({...deps,enabled:true});
+await assert.rejects(sync('token',actor,{...input,feedUrl:'https://evil.example'}));assert.equal(reads,0);
+const result=await sync('token',actor,input);assert.equal(result.counts.duplicate,2);assert.equal(result.publicationEnabled,false);assert.ok(!JSON.stringify(result).includes('feedUrl'));
+feed={...feed,rows:[]};assert.equal((await sync('token',actor,input)).status,'empty');assert.equal(writes,1);
+feed={...feed,rows:[{...row,sourceId:'other'}]};await assert.rejects(sync('token',actor,input));assert.equal(writes,1);
+feed={...feed,rows:[row]};fail=true;await assert.rejects(sync('token',actor,input));assert.equal(writes,2);
+console.log('PASS manual sync composition: disabled boundary, source binding, historical outcomes, empty feed and storage failure');

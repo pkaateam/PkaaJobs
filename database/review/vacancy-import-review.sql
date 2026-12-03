@@ -75,4 +75,14 @@ create table private.vacancy_import_source_events (
 alter table private.vacancy_import_source_events enable row level security;
 revoke all on private.vacancy_import_source_events from public,anon,authenticated,service_role;
 
+-- Feed configuration is private and disabled by default. No client grants.
+create table private.vacancy_import_feed_configs (
+ source_id text primary key references private.vacancy_import_sources(source_id) on delete restrict,
+ feed_url text not null check(char_length(feed_url) between 1 and 2048),
+ retrieval_allowed boolean not null default false,
+ recorded_at timestamptz not null default now()
+);
+alter table private.vacancy_import_feed_configs enable row level security;
+revoke all on private.vacancy_import_feed_configs from public,anon,authenticated,service_role;
+
 commit;

@@ -66,6 +66,6 @@ export function createVacancyFeedReader({enabled=false,loadAuthorizedSource,veri
   const plan=planVacancyImport({rows,sources,asOf:final.asOf});
   // No persistence here. Future batch writer must revalidate full history
   // and permission atomically; feed-local duplicate checks are not enough.
-  return {sourceId,rows,results:plan.map(({index,status,reason})=>({index,status,reason})),persisted:false,publicationEnabled:false,scope:'feed-local-review'};
+  return {sourceId,rows,evidence:{sourceId,origin:final.s.origin,feedUrl:final.s.feedUrl,permissionReference:final.s.permissionReference,permissionThrough:final.s.permissionThrough},results:plan.map(({index,status,reason})=>({index,status,reason})),persisted:false,publicationEnabled:false,scope:'feed-local-review'};
  };
 }
