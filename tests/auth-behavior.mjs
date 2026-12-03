@@ -1983,6 +1983,14 @@ assert.match(source,/requirements\.textContent=careerRequirementSummary\(careerR
 assert.match(source,/if\(el\('smartDraft'\)\.value\.trim\(\)\)\{status\.textContent=tr\('Keep or clear your existing application draft before opening another vacancy/);
 console.log('PASS employer-stated requirement review, alias explanation and draft protection anchors');
 
+const plan=rankingCtx.careerPreparationPlan({title:' Site Engineer ',privateCv:'PRIVATE'},rankingCtx.explicitSkillCoverage('AutoCAD, Excel','AutoCAD, Excel, ETABS, Revit'));
+assert.equal(plan.title,'Site Engineer');assert.deepEqual(Array.from(plan.evidence),['autocad','excel']);assert.deepEqual(Array.from(plan.review),['etabs','revit']);assert.equal(plan.scope,'preparation-only');
+assert.ok(!JSON.stringify(plan).includes('PRIVATE'));
+const preparationText=rankingCtx.careerPreparationText(plan);assert.match(preparationText,/CV review/);assert.match(preparationText,/Learning plan/);assert.match(preparationText,/Interview practice/);assert.match(preparationText,/No application has been sent/);
+const noSkills=rankingCtx.careerPreparationPlan({title:'Engineer'},null);assert.equal(noSkills.hasSkillList,false);assert.match(rankingCtx.careerPreparationText(noSkills),/No recorded skill list/);assert.equal(rankingCtx.careerPreparationPlan({title:''},null),null);
+assert.match(source,/el\('smartPreparationText'\)\.textContent=preparation/);assert.match(source,/el\('smartPreparation'\)\.hidden=true/);
+console.log('PASS local vacancy-specific career preparation, learning and interview prompts without invented claims');
+
 const messageJob={title:' Site Engineer ',company:' Example Company ',location:'Phnom Penh',privateCv:'PRIVATE CV SENTINEL'};
 for(const language of ['en','km','zh-Hans']){
  const msg=rankingCtx.applicationMessageTemplate(messageJob,language);
