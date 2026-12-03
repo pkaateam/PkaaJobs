@@ -198,3 +198,21 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.equal((preview.match(/<dt\b/g)||[]).length,4);
  console.log('PASS administrator business preview, multilingual service catalog, no invented totals or payment controls');
 }
+
+
+// The new business review panels remain non-operational until hosted acceptance.
+{
+ const start=source.indexOf('<section id="adminBusinessDirectoryPreview"'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),next=source.indexOf('<section id="adminVacancyWorkspace"');
+ assert.ok(admin>=0&&start>admin&&end>start&&next>end);
+ const panel=source.slice(start,end);
+ for(const id of ['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls'])assert.ok(panel.includes('<fieldset id="'+id+'" disabled>'));
+ const controls=[...panel.matchAll(/<(?:input|select|button)\b[^>]*>/g)];
+ assert.equal(controls.length,10);
+ for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
+ assert.ok(panel.includes('Not connected. No live records'));
+ for(const value of ['quote_review','cancelled','acknowledged','investigate','request_evidence'])assert.ok(panel.includes('value="'+value+'"'));
+ for(const [,en,km,zh] of panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g))assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ assert.ok(!/<form\b/.test(panel));
+ console.log('PASS multilingual business review panels and disabled release controls');
+}
