@@ -32,11 +32,11 @@ async function verify(width,height){
  let chrome,timer;
  try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--force-prefers-reduced-motion','--user-data-dir='+dir,'--window-size=1440,900','http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore'});
+  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--force-prefers-reduced-motion','--user-data-dir='+dir,'--window-size=1440,900','http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',detached:true});
   chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited before report')));
   timer=setTimeout(()=>rejectResult(Error('Layout test timed out')),45000);
   await result;console.log('PASS exact guest CSS viewport '+width+'x'+height+' in three locales; layout, focus and motion checks');
- }finally{clearTimeout(timer);if(chrome&&!chrome.killed){const exited=new Promise(r=>chrome.once('exit',r));chrome.kill('SIGKILL');await Promise.race([exited,new Promise(r=>setTimeout(r,3000))]);}server.closeAllConnections();await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true,maxRetries:12,retryDelay:200});}
+ }finally{clearTimeout(timer);if(chrome&&chrome.pid){const exited=chrome.exitCode!==null||chrome.signalCode!==null?Promise.resolve():new Promise(r=>chrome.once('exit',r));try{process.kill(-chrome.pid,'SIGTERM');}catch(e){if(e.code!=='ESRCH')throw e;}await Promise.race([exited,new Promise(r=>setTimeout(r,2000))]);try{process.kill(-chrome.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}await exited;}server.closeAllConnections();await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});}
 }
 assert.equal(process.env.GITHUB_ACTIONS,'true','Disposable CI only');
 let failed=false;
