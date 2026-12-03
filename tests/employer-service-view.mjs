@@ -28,3 +28,26 @@ session={...initial,generation:2};view.sync();assert.equal(el('Company').value,'
 el('Company').value=company;el('Company').fire('change');mode='pending';const task=el('Request').fire('click');await new Promise(r=>setImmediate(r));session={...initial,verifiedEmployer:false,generation:3};view.sync();pending();await task;assert.equal(el('Status').children.length,0);assert.equal(el('Request').disabled,true);assert.equal(calls.at(-1).options.signal.aborted,true);
 view.destroy();assert.equal(el('Request').events.size,0);
 console.log('PASS employer service DOM binding, verified company selection, unavailable plan gating, localization and logout');
+
+
+// History is tied to the selected verified company and original request ID.
+for(const suffix of ['Controls','Filter','Load','Next','Recover','Records'])nodes.set('employerHistory'+suffix,new Element());
+const h=suffix=>nodes.get('employerHistory'+suffix);
+session={...initial,generation:4};locale='en';let originalRequest,historyCalls=[],historyMode='empty';
+const historyConfig={...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);historyCalls.push({url,body,signal:options.signal});
+ if(url.endsWith('/service-requests')){originalRequest=body.requestId;throw Error('Unconfirmed response');}
+ const row={requestId:originalRequest,companyId:company,planId:'free-employer',priceRevision:null,amount:null,currency:null,status:'quote_review',createdAt:'2026-12-03T11:00:00.000001Z'};
+ if(historyMode==='pending')await new Promise(resolve=>pending=resolve);
+ return new Response(JSON.stringify({status:'ok',records:historyMode==='empty'?[]:[row],nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+}};
+view=mountEmployerServiceView(historyConfig);
+assert.equal(h('Load').disabled,true);
+el('Company').value=company;el('Company').fire('change');
+assert.equal(h('Load').disabled,false);assert.equal(h('Recover').disabled,true);
+await el('Request').fire('click');assert.equal(h('Recover').disabled,false);
+await h('Recover').fire('click');assert.equal(historyCalls.at(-1).body.requestId,originalRequest);assert.match(h('Records').children[0].textContent,/Outcome remains unconfirmed/);
+historyMode='recorded';await h('Recover').fire('click');assert.equal(h('Recover').disabled,true);assert.match(el('Status').children[0].textContent,/recorded for review/);assert.ok(h('Records').children[1].textContent.includes(originalRequest));
+h('Filter').value='quote_review';h('Filter').fire('change');await h('Load').fire('click');assert.equal(historyCalls.at(-1).body.status,'quote_review');assert.equal(h('Next').disabled,true);
+historyMode='pending';const pendingHistory=h('Load').fire('click');await new Promise(r=>setImmediate(r));view.destroy();pending();await pendingHistory;assert.equal(historyCalls.at(-1).signal.aborted,true);assert.equal(h('Records').children.length,0);assert.equal(h('Load').events.size,0);
+console.log('PASS quotation history view, exact uncertain-request recovery, status filter and destruction cleanup');
