@@ -2013,6 +2013,25 @@ assert.match(compareNodes.smartMatch.textContent,/not verified/);
 assert.ok(!compareNodes.smartMatch.textContent.includes('PRIVATE CV SENTINEL'));
 compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
+// Exercise the real no-recorded-skills fallback, not just the scored path.
+const compareTermsStart=source.indexOf(" const stop=new Set('and the for with");
+const compareTermsEnd=source.indexOf(' function explicitSkillCoverage(',compareTermsStart);
+assert.ok(compareTermsStart>=0&&compareTermsEnd>compareTermsStart);
+runInNewContext(source.slice(compareTermsStart,compareTermsEnd),compareCtx);
+compareCtx.catalog[0]={title:'Site Engineer',company:'Example Company',skills:null,requirements:'Concrete inspection and AutoCAD',description:'Site supervision',experience:'2 years',qualification:'Engineering degree'};
+compareNodes.smartResume.value='Concrete inspection PRIVATE CV SENTINEL';
+compareNodes.smartCompare.onclick();
+assert.equal(compareNodes.smartDraftBox.hidden,false);
+assert.match(compareNodes.smartMatch.textContent,/No usable recorded skill list; no percentage calculated/);
+assert.match(compareNodes.smartMatch.textContent,/Experience stated by employer: 2 years/);
+assert.match(compareNodes.smartMatch.textContent,/Qualification stated by employer: Engineering degree/);
+assert.match(compareNodes.smartMatch.textContent,/not verified/);
+assert.ok(!compareNodes.smartMatch.textContent.includes('PRIVATE CV SENTINEL'));
+assert.ok(!compareNodes.smartDraft.value.includes('PRIVATE CV SENTINEL'));
+assert.doesNotMatch(compareNodes.smartMatch.textContent,/\d+%/);
+compareNodes.smartJob.value='999';compareNodes.smartCompare.onclick();
+assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
+console.log('PASS unscored CV comparison, truthful employer requirements, private CV minimization and invalid vacancy reset');
 console.log('PASS multilingual application message templates, CV data minimization, input limit and compare integration');
 
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
