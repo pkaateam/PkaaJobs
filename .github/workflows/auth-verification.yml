@@ -121,6 +121,8 @@ jobs:
         run: node tests/founder-subscription-review-store.mjs
       - name: Founder subscription review directory checks
         run: node tests/founder-subscription-review-directory.mjs
+      - name: Founder subscription review API checks
+        run: node tests/founder-subscription-review-http.mjs
       - name: Employer subscription readiness HTTP checks
         if: ${{ !cancelled() }}
         run: node tests/employer-subscription-http.mjs
