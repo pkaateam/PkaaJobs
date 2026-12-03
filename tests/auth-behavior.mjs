@@ -2607,3 +2607,24 @@ moderationRows=[moderationReport,moderationReport];assert.equal(await moderation
 let finishModeration;moderationCtx.api=()=>new Promise(resolve=>finishModeration=resolve);
 const pendingModeration=moderationCtx.loadAdminMessageReports('pending',[null],true);moderationCtx.sessionGeneration++;finishModeration([moderationReport]);assert.equal(await pendingModeration,false);assert.equal(moderationNodes.adminMessageReportRecords.children.length,0);
 console.log('PASS gated administrator messaging queue, evidence requirement, moderation decision and stale session guards');
+
+
+// Exercise the actual import parser/validator from the application, not a duplicate implementation.
+{
+ const begin=source.indexOf(' function vacancyKey(job)'),end=source.indexOf(' function review(label,items)',begin);
+ assert.ok(begin>=0&&end>begin);
+ const ctx={};runInNewContext(source.slice(begin,end),ctx);
+ const plain=x=>JSON.parse(JSON.stringify(x));
+ const csv='title,company,location,source,description\r\n"Site Engineer","Example, Ltd",ភ្នំពេញ,Company website,"Line 1\r\nLine ""2"""\r\n';
+ const parsed=plain(ctx.validateVacancyImport(ctx.parseCsv(csv),'example.csv'));
+ assert.equal(parsed[0].company,'Example, Ltd');assert.equal(parsed[0].location,'ភ្នំពេញ');assert.equal(parsed[0].description,'Line 1\r\nLine "2"');
+ const minimal={title:' 工程师 ',company:'Example',location:'Phnom Penh',cloudId:'forged',approved:true};
+ const valid=plain(ctx.validateVacancyImport([minimal],'jobs.json'));
+ assert.equal(valid[0].title,'工程师');assert.equal(valid[0].source,'jobs.json');assert.equal('cloudId' in valid[0],false);assert.equal('approved' in valid[0],false);
+ assert.equal(ctx.vacancyKey({title:' Site Engineer ',company:'EXAMPLE, Ltd',location:'Phnom Penh'}),ctx.vacancyKey({title:'site engineer',company:'example ltd',location:'phnom penh'}));
+ for(const text of ['title,title,location\nA,B,C','title,company,location\nA,B','title,company,location\nA,B,C,D','title,company,location\nA,"B,C','title,company,location\nA,B"x",C','title,company,location\nA,"B"x,C','title,company,unknown\nA,B,C'])assert.throws(()=>ctx.parseCsv(text));
+ for(const rows of [[],[null],[{...minimal,title:' '}],[{...minimal,skills:'x'.repeat(1001)}],[{...minimal,description:{x:1}}],[{...minimal,company:'X\u0000Y'}],Array.from({length:101},()=>minimal)])assert.throws(()=>ctx.validateVacancyImport(rows,'jobs.json'));
+ assert.throws(()=>ctx.parseCsv('x'.repeat(1048577)));
+ assert.throws(()=>ctx.parseCsv('title,company,location\n'+Array.from({length:101},()=> 'A,B,C').join('\n')));
+ console.log('PASS bounded CSV/JSON vacancy import, multilingual fields, normalized deduplication and malformed batch rejection');
+}
