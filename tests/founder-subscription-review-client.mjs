@@ -29,6 +29,7 @@ mode='lost';await assert.rejects(()=>client.decide(decision));assert.equal(clien
 await assert.rejects(()=>client.decide(decision));assert.equal(calls.length,2);
 mode='mismatch';await assert.rejects(()=>client.history({...filter,eventId,limit:1}));assert.equal(client.status(companyId,requestId).state,'unconfirmed');
 mode='normal';page=await client.history({...filter,eventId,limit:1});assert.equal(page.current.eventId,eventId);assert.equal(client.status(companyId,requestId).state,'recorded');assert.equal(page.activationEnabled,false);
+await assert.rejects(()=>client.decide({...decision,expectedPreviousEventId:eventId}),/Refresh exact quotation before confirming/);
 assert.equal(calls.filter(c=>c.url.endsWith('/subscription-review-decision')).length,1);
 mode='pending';const task=client.history(filter);await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:2,verifiedAdmin:false};client.sync();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).signal.aborted,true);assert.equal(client.status(companyId,requestId),null);
 console.log('PASS founder subscription review client quote checks, consent, exact recovery and session isolation');
