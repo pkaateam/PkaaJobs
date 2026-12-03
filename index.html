@@ -4617,6 +4617,24 @@ commit;
    window.addEventListener('pkaa-auth-locale',()=>businessAdminView?.sync());
    window.addEventListener('pkaa-business-reset',()=>businessAdminView?.reset());
  }
+ // Employer commercial workspace: keep the independent hosted release gate closed.
+ const employerCommercialReleased=false;
+ let employerCommercialView=null,employerCommercialReset=false;
+ function employerCommercialSession(){
+   const owner=account?.user?.id;
+   const verifiedEmployer=Boolean(!employerCommercialReset&&owner&&currentUser?.id===owner&&canPostAsEmployer()&&currentUser.companiesLoaded===true);
+   return {owner,generation:sessionGeneration,verifiedEmployer,accessToken:verifiedEmployer?account?.access_token:undefined,companies:verifiedEmployer&&Array.isArray(currentUser.ownedCompanies)?currentUser.ownedCompanies:[]};
+ }
+ if(employerCommercialReleased===true){
+   void import('./client/proposals/employer-service-view.mjs').then(({mountEmployerServiceView})=>{
+     employerCommercialView=mountEmployerServiceView({enabled:employerCommercialReleased,origin:window.location.origin,document,getSession:employerCommercialSession,ensureSession,getLocale:()=>locale});
+     employerCommercialView.sync();
+   }).catch(()=>{employerCommercialView?.destroy();employerCommercialView=null;});
+   window.addEventListener('pkaa-business-auth-change',()=>{employerCommercialReset=false;employerCommercialView?.sync();});
+   window.addEventListener('pkaa-auth-locale',()=>employerCommercialView?.sync());
+   window.addEventListener('pkaa-business-reset',()=>{employerCommercialReset=true;employerCommercialView?.sync();});
+   window.addEventListener('pkaa-employer-companies-change',()=>employerCommercialView?.sync());
+ }
  // Privacy review endpoints remain inactive until hosted acceptance.
  const privacyAdministrationReleased=false;
  let privacyAdminView=null;
@@ -4664,12 +4682,14 @@ commit;
    const generation=sessionGeneration,userId=account?.user?.id;
    if(!userId||currentUser?.id!==userId||!hasVerifiedRole('employer'))return;
    currentUser={...currentUser,ownedCompanies:[],companiesLoaded:false};
+   window.dispatchEvent(new Event('pkaa-employer-companies-change'));
    try{
      const rows=await api('/rest/v1/companies?select=id,owner_id,name,verification_status&owner_id=eq.'+encodeURIComponent(userId)+'&order=name');
      if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId||!hasVerifiedRole('employer'))return;
      if(!Array.isArray(rows)||rows.some(row=>!row||row.owner_id!==userId||typeof row.id!=='string'||typeof row.name!=='string'))throw Error('Invalid company response.');
      currentUser={...currentUser,ownedCompanies:rows,companiesLoaded:true};
    }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,ownedCompanies:[],companiesLoaded:false};}
+   finally{if(generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId)window.dispatchEvent(new Event('pkaa-employer-companies-change'));}
  }
  async function syncAccountProfile(){
    const generation=sessionGeneration,userId=account?.user?.id;
