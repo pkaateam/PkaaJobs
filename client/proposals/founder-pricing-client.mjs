@@ -5,6 +5,7 @@ const revision=v=>typeof v==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(v);
 const amount=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v)&&/[1-9]/.test(v);
 const validPrice=v=>plans.has(v?.planId)&&revision(v.revision)&&amount(v.amount)&&['USD','KHR'].includes(v.currency);
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
+const validCursor=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'revision')&&Object.hasOwn(v,'approved_at')&&revision(v.revision)&&stamp(v.approved_at);
 const samePrice=(a,b)=>['planId','revision','amount','currency'].every(k=>a[k]===b[k]);
 const priceKey=v=>v.planId+':'+v.revision;
 async function read(response,guard){
@@ -37,7 +38,7 @@ export function createFounderPricingClient({enabled=false,origin,founderId,getSe
   finally{if(operation===controller)operation=null;}
  }
  async function history({planId,revision:exact=null,cursor=null,limit=25}={}){
-  if(!plans.has(planId)||exact!==null&&!revision(exact)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!revision(cursor?.revision)||!stamp(cursor?.approved_at))||exact!==null&&cursor!==null)throw Error('Invalid price filter');
+  if(!plans.has(planId)||exact!==null&&!revision(exact)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&!validCursor(cursor)||exact!==null&&cursor!==null)throw Error('Invalid price filter');
   return perform('/business-admin/price-revisions',{planId,revision:exact,cursor,limit},200,data=>{
    const page=data?.page;
    if(data?.status!=='ok'||page?.paymentActionsEnabled!==false||page.publicationActionsEnabled!==false||!Array.isArray(page.records)||page.records.length>limit||exact!==null&&(page.records.length>1||page.nextCursor!==null))throw Error('Invalid price page');
@@ -47,7 +48,7 @@ export function createFounderPricingClient({enabled=false,origin,founderId,getSe
     seen.add(r.revision);previous={revision:r.revision,approved_at:r.approvedAt};
     return Object.freeze({planId:r.planId,revision:r.revision,amount:r.amount,currency:r.currency,approvedAt:r.approvedAt});
    });
-   if(page.nextCursor!==null&&(records.length!==limit||page.nextCursor?.revision!==previous?.revision||page.nextCursor?.approved_at!==previous?.approved_at))throw Error('Invalid price cursor');
+   if(page.nextCursor!==null&&(!validCursor(page.nextCursor)||records.length!==limit||page.nextCursor.revision!==previous?.revision||page.nextCursor.approved_at!==previous?.approved_at))throw Error('Invalid price cursor');
    if(exact!==null&&records.length===1){const row=records[0],key=priceKey(row),attempt=attempts.get(key);if(attempt&&samePrice(attempt,row))attempts.set(key,{...attempt,state:'recorded'});}
    return Object.freeze({records:Object.freeze(records),nextCursor:page.nextCursor===null?null:Object.freeze({...previous}),paymentActionsEnabled:false,publicationActionsEnabled:false});
   });
