@@ -36,7 +36,7 @@ async function verify(width,height){
   chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited before report')));
   timer=setTimeout(()=>rejectResult(Error('Layout test timed out')),45000);
   await result;console.log('PASS exact guest CSS viewport '+width+'x'+height+' in three locales; layout, focus and motion checks');
- }finally{clearTimeout(timer);if(chrome&&!chrome.killed){const exited=new Promise(r=>chrome.once('exit',r));chrome.kill('SIGKILL');await Promise.race([exited,new Promise(r=>setTimeout(r,3000))]);}server.closeAllConnections();await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true});}
+ }finally{clearTimeout(timer);if(chrome&&!chrome.killed){const exited=new Promise(r=>chrome.once('exit',r));chrome.kill('SIGKILL');await Promise.race([exited,new Promise(r=>setTimeout(r,3000))]);}server.closeAllConnections();await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true,maxRetries:12,retryDelay:200});}
 }
 assert.equal(process.env.GITHUB_ACTIONS,'true','Disposable CI only');
 let failed=false;
