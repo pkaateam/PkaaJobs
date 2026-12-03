@@ -18,7 +18,9 @@ export function createUserPrivacyStore({enabled=false,connect,verifyCredential,n
   const verify=async()=>{const c=await verifyCredential(credential);if(c?.sub!==ownerId||c.session_id!==sessionId||c.role!=='authenticated'||c.is_anonymous!==false||!Number.isSafeInteger(c.exp)||c.exp<=now()/1000)throw Error('Identity unavailable');};
   await verify();const db=await connect();let started=false,committed=false;
   try{
-   await db.query('begin');started=true;
+   const begin=await db.query('begin');
+   if(begin?.command!=='BEGIN')throw Error('Transaction start unconfirmed');
+   started=true;
    await db.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false}),ownerId,'authenticated']);
    const user=await db.query('select id from auth.users where id=$1::uuid for update',[ownerId]);if(user?.rows?.length!==1||user.rows[0].id!==ownerId)throw Error('Owner unavailable');
    const session=await db.query('select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share',[sessionId,ownerId]);if(session?.rows?.length!==1||session.rows[0].id!==sessionId)throw Error('Session unavailable');
