@@ -1814,6 +1814,35 @@ assert.equal(rankingCtx.careerReviewSteps({matched:['excel'],missing:[],total:2}
 assert.equal(rankingCtx.careerReviewSteps({matched:['excel'],missing:[],total:1}).review.length,0);
 console.log('PASS bounded evidence-based career preparation without invented skill claims');
 
+const messageJob={title:' Site Engineer ',company:' Example Company ',location:'Phnom Penh',privateCv:'PRIVATE CV SENTINEL'};
+for(const language of ['en','km','zh-Hans']){
+ const msg=rankingCtx.applicationMessageTemplate(messageJob,language);
+ assert.match(msg,/Site Engineer/);assert.match(msg,/Example Company/);
+ assert.ok(!msg.includes('PRIVATE CV SENTINEL')&&!msg.includes('undefined')&&msg.includes('['));
+ assert.ok(msg.length<1000);
+}
+assert.notEqual(rankingCtx.applicationMessageTemplate(messageJob,'km'),rankingCtx.applicationMessageTemplate(messageJob,'en'));
+assert.notEqual(rankingCtx.applicationMessageTemplate(messageJob,'zh-Hans'),rankingCtx.applicationMessageTemplate(messageJob,'en'));
+assert.equal(rankingCtx.applicationMessageTemplate(null),'');
+assert.equal(rankingCtx.applicationMessageTemplate({title:'   '}),'');
+assert.equal(rankingCtx.applicationMessageTemplate({title:'x'.repeat(251)}),'');
+assert.match(rankingCtx.applicationMessageTemplate({title:'Engineer'}),/^Dear hiring team,/);
+assert.match(rankingCtx.applicationMessageTemplate({title:'Site\nEngineer',company:'Example\nCompany'}),/Example Company hiring team/);
+const compareStart=source.indexOf(" el('smartCompare').onclick="),compareEnd=source.indexOf(' function currentRecommendationPreferences()',compareStart);
+assert.ok(compareStart>=0&&compareEnd>compareStart);
+const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true}};
+const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,clearDraft(){compareNodes.smartDraft.value='';compareNodes.smartDraftBox.hidden=true;compareNodes.smartMatch.textContent='';},applicationMessageTemplate:rankingCtx.applicationMessageTemplate,explicitSkillCoverage:rankingCtx.explicitSkillCoverage,careerReviewSteps:rankingCtx.careerReviewSteps};
+compareNodes.smartCompare={};
+runInNewContext(source.slice(compareStart,compareEnd),compareCtx);
+compareNodes.smartCompare.onclick();
+assert.equal(compareNodes.smartDraftBox.hidden,false);
+assert.match(compareNodes.smartDraft.value,/Site Engineer/);
+assert.ok(!compareNodes.smartDraft.value.includes('PRIVATE CV SENTINEL'));
+assert.match(compareNodes.smartMatch.textContent,/1\/2/);
+compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
+assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
+console.log('PASS multilingual application message templates, CV data minimization, input limit and compare integration');
+
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
 assert.ok(profileSkillStart>=0&&profileSkillEnd>profileSkillStart);
 let inputs=0;
