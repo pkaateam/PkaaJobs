@@ -1787,6 +1787,15 @@ assert.equal(rankingCtx.recommendationSalarySummary([salaryEntry(null,null)]).mi
 assert.equal(rankingCtx.recommendationSalarySummary(Array.from({length:11},()=>salaryEntry(1,2))),null);
 assert.equal(rankingCtx.recommendationSalarySummary(null),null);
 console.log('PASS scoped disclosed salary summary, numeric validation and currency exclusion');
+const prep=rankingCtx.careerReviewSteps({matched:['excel','autocad'],missing:['revit','etabs','bim','robot','civil 3d','survey'],total:8});
+assert.deepEqual(Array.from(prep.evidence),['excel','autocad']);
+assert.deepEqual(Array.from(prep.review),['revit','etabs','bim','robot','civil 3d']);
+assert.equal(prep.remaining,1);
+assert.equal(rankingCtx.careerReviewSteps(null),null);
+assert.equal(rankingCtx.careerReviewSteps({matched:[],missing:[],total:0}),null);
+assert.equal(rankingCtx.careerReviewSteps({matched:['excel'],missing:[],total:2}),null);
+assert.equal(rankingCtx.careerReviewSteps({matched:['excel'],missing:[],total:1}).review.length,0);
+console.log('PASS bounded evidence-based career preparation without invented skill claims');
 
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
 assert.ok(profileSkillStart>=0&&profileSkillEnd>profileSkillStart);
