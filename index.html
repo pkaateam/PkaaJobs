@@ -4972,12 +4972,12 @@ commit;
  window.addEventListener('pkaa-auth-locale',()=>renderSharedVacancyCards(el('homeSharedVacancyCards')));
  function selectedCloudJob(){
    requireUser();const j=catalog[el('smartJob').value];
-   if(!j?.cloudId||j.status!=='approved'||!j.approved||!(j.expires_at===null||Date.parse(j.expires_at)>Date.now()))throw Error('Select an approved shared vacancy marked [Shared].');return j;
+   if(!j?.cloudId||j.status!=='approved'||!j.approved||!currentVacancyExpiry(j.expires_at))throw Error('Select an approved shared vacancy marked [Shared].');return j;
  }
  async function verifyApplicationVacancy(job){
    const rows=await api('/rest/v1/jobs?select=id,status,expires_at,company_id,created_by,companies!inner(id,name,owner_id,verification_status)&companies.verification_status=eq.verified&id=eq.'+encodeURIComponent(job.cloudId)+'&limit=1');
    const row=Array.isArray(rows)&&rows.length===1?rows[0]:null;
-   if(!row||row.id!==job.cloudId||row.status!=='approved'||row.company_id!==job.company_id||row.companies?.id!==job.company_id||row.companies?.name!==job.companies?.name||row.companies?.verification_status!=='verified'||typeof row.created_by!=='string'||row.companies?.owner_id!==row.created_by||(row.expires_at&&!(Date.parse(row.expires_at)>Date.now())))throw Error(tr('Vacancy unavailable or employer changed. Refresh before applying.','ការងារលែងមាន ឬនិយោជកបានផ្លាស់ប្តូរ។','职位已不可用或雇主已变更，请刷新。'));
+   if(!row||row.id!==job.cloudId||row.status!=='approved'||row.company_id!==job.company_id||row.companies?.id!==job.company_id||typeof row.companies?.name!=='string'||!row.companies.name.trim()||row.companies.name!==job.companies?.name||row.companies?.verification_status!=='verified'||typeof row.created_by!=='string'||!row.created_by||row.created_by!==job.created_by||row.companies?.owner_id!==row.created_by||!currentVacancyExpiry(row.expires_at))throw Error(tr('Vacancy unavailable or employer changed. Refresh before applying.','ការងារលែងមាន ឬនិយោជកបានផ្លាស់ប្តូរ។','职位已不可用或雇主已变更，请刷新。'));
  }
  function credentials(){if(account)throw Error('Sign out before changing accounts.');configure();const email=el('cloudEmail').value.trim(),password=el('cloudPassword').value;if(!email||!password)throw Error('Enter your email and password.');return {email,password};}
  let recoveryToken='';
@@ -6782,7 +6782,7 @@ commit;
    const cv=el('smartResume').value,revision=(openCareerMatch.revision||0)+1;
    openCareerMatch.revision=revision;
    const unchanged=()=>same()&&revision===openCareerMatch.revision&&el('smartResume').value===cv&&!el('smartDraft').value.trim();
-   const find=()=>catalog.map((j,i)=>j.cloudId===job.id&&j.status==='approved'&&j.approved===true&&(j.expires_at===null||Date.parse(j.expires_at)>Date.now())?i:-1).filter(i=>i>=0);
+   const find=()=>catalog.map((j,i)=>j.cloudId===job.id&&j.status==='approved'&&j.approved===true&&currentVacancyExpiry(j.expires_at)?i:-1).filter(i=>i>=0);
    button.disabled=true;
    try{
      let indices=find();
