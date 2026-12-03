@@ -216,3 +216,17 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(!/<form\b/.test(panel));
  console.log('PASS multilingual business review panels and disabled release controls');
 }
+
+
+// Business bootstrap is wired to auth/locale lifecycle but remains release-gated.
+{
+ assert.ok(source.includes('const businessAdministrationReleased=false;'));
+ const start=source.indexOf('if(businessAdministrationReleased===true){');
+ const end=source.indexOf(" const sessionKey=",start);
+ assert.ok(start>=0&&end>start);
+ const gate=source.slice(start,end);
+ for(const token of ["import('./client/proposals/business-admin-bootstrap.mjs')","getSession:businessAdminSession","origin:window.location.origin","ensureSession","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","businessAdminView?.reset()"])assert.ok(gate.includes(token));
+ assert.ok(source.includes("function updateAuthUI() {\n  window.dispatchEvent(new Event('pkaa-business-auth-change'));"));
+ assert.ok(source.includes("function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-business-reset'));"));
+ console.log('PASS closed business UI bootstrap release gate and auth lifecycle wiring');
+}
