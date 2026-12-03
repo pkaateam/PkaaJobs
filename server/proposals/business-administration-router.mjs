@@ -3,6 +3,7 @@
 // No checkout, payment status mutation, or entitlement activation route exists.
 import {createAdministratorRequestAuthorizer} from './administrator-request-authorizer.mjs';
 import {createBusinessDirectoryHandler} from './business-directory-http.mjs';
+import {createFounderSubscriptionReviewHandler} from './founder-subscription-review-http.mjs';
 import {createFounderPublicationHandler} from './founder-publication-http.mjs';
 import {createFounderPricingHandler} from './founder-pricing-http.mjs';
 import {createServiceCancellationDirectory} from './service-cancellation-directory.mjs';
@@ -24,7 +25,9 @@ const routes=new Map([
  ['/business-admin/price-revisions','priceHistory'],
  ['/business-admin/price-record','priceRecord'],
  ['/business-admin/price-publication-history','publicationHistory'],
- ['/business-admin/price-publication-decision','publicationDecision']
+ ['/business-admin/price-publication-decision','publicationDecision'],
+ ['/business-admin/subscription-review-history','subscriptionReviewHistory'],
+ ['/business-admin/subscription-review-decision','subscriptionReviewDecision']
 ]);
 export function createBusinessAdministrationRouter({enabled=false,features={},origin,connect,verifyCredential,loadReviewScope,loadEvidence,founderId,now=Date.now}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features))throw Error('Trusted business configuration required');
@@ -33,6 +36,11 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
+ if(active('subscriptionReviewHistory')||active('subscriptionReviewDecision')){
+  const subscription=createFounderSubscriptionReviewHandler({...base,founderId,allowRead:active('subscriptionReviewHistory'),allowDecision:active('subscriptionReviewDecision'),authorizeRequest:createAdministratorRequestAuthorizer(base)});
+  if(active('subscriptionReviewHistory'))handlers.set('subscriptionReviewHistory',subscription);
+  if(active('subscriptionReviewDecision'))handlers.set('subscriptionReviewDecision',subscription);
+ }
  if(active('publicationHistory')||active('publicationDecision')){
   const publication=createFounderPublicationHandler({...base,founderId,allowRead:active('publicationHistory'),allowDecision:active('publicationDecision'),authorizeRequest:createAdministratorRequestAuthorizer(base)});
   if(active('publicationHistory'))handlers.set('publicationHistory',publication);
