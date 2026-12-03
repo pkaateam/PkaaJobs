@@ -216,6 +216,9 @@ jobs:
       - name: Integrated privacy routing checks
         if: ${{ !cancelled() }}
         run: node tests/privacy-router.mjs
+      - name: Composed privacy workflow checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-workflow-integration.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
