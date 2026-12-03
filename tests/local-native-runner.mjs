@@ -222,8 +222,9 @@ async function verifyCredentialBoundaries(env,fixtures){
 async function verifyNotificationPrivacy(env,fixtures){
  const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
  const {admin,candidate,employer}=fixtures,other=fixtures['storage-other'],id=randomUUID();
+ const service={token:env.PK_LOCAL_SERVICE_ROLE_KEY};assert.ok(service.token&&service.token!==env.PK_TEST_PUBLISHABLE_KEY);
  const prefs='/rest/v1/notification_preferences?user_id=eq.'+candidate.id,notice='/rest/v1/notifications?id=eq.'+id;
- const call=(actor,path,method='GET',body)=>fetch(acceptanceURL(origin,path),{method,headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,...(actor?{Authorization:'Bearer '+actor.token}:{}),Prefer:'return=representation',...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+ const call=(actor,path,method='GET',body)=>fetch(acceptanceURL(origin,path),{method,headers:{apikey:actor===service?service.token:env.PK_TEST_PUBLISHABLE_KEY,...(actor?{Authorization:'Bearer '+actor.token}:{}),Prefer:'return=representation',...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
  const one=async(actor,path,method='GET',body)=>{const r=await call(actor,path,method,body);assert.ok(r.ok,'Notification request failed '+r.status);const rows=await r.json();assert.ok(Array.isArray(rows)&&rows.length===1,'Expected one notification fixture row');return rows[0];};
  const denied=async r=>{if(r.status===200){assert.deepEqual(await r.json(),[]);}else assert.ok([401,403,404].includes(r.status),'Unexpected notification denial');};
  let stage='preferences';
@@ -235,7 +236,10 @@ async function verifyNotificationPrivacy(env,fixtures){
   await denied(await call(other,prefs,'PATCH',{email_enabled:true}));
   assert.equal((await one(candidate,prefs)).email_enabled,false);
   stage='inbox';
-  const created=await one(admin,'/rest/v1/notifications','POST',{id,user_id:candidate.id,title:'Synthetic release notice',message:'Disposable notification privacy check',type:'acceptance'});
+  const payload={id,user_id:candidate.id,title:'Synthetic release notice',message:'Disposable notification privacy check',type:'acceptance'};
+  // Recovered ACL grants authenticated SELECT and column-level read_at update, not INSERT/DELETE, even for admin role.
+  await denied(await call(admin,'/rest/v1/notifications','POST',payload));
+  const created=await one(service,'/rest/v1/notifications','POST',payload);
   assert.equal(created.id,id);assert.equal(created.user_id,candidate.id);assert.equal(created.read_at,null);
   assert.equal((await one(candidate,notice)).id,id);
   for(const actor of [employer,other,null])await denied(await call(actor,notice));
@@ -243,13 +247,15 @@ async function verifyNotificationPrivacy(env,fixtures){
   assert.equal((await one(candidate,notice)).read_at,null);
   await denied(await call(candidate,'/rest/v1/notifications','POST',{user_id:other.id,title:'Unauthorized synthetic notice',message:'Must be denied',type:'acceptance'}));
   stage='mark-read';
+  await denied(await call(candidate,notice,'PATCH',{message:'Forbidden synthetic overwrite'}));
+  assert.equal((await one(candidate,notice)).message,payload.message);
   const read=await one(candidate,notice,'PATCH',{read_at:new Date().toISOString()});
   assert.ok(Number.isFinite(Date.parse(read.read_at)));assert.equal((await one(candidate,notice)).read_at,read.read_at);
-  console.log('PASS real notification preference persistence, inbox ownership, unauthorized creation denial and read-state update');
+  console.log('PASS real notification preference persistence, inbox ownership, admin direct insert denial, content immutability and read-state update');
  }catch{console.error('FAIL notification acceptance stage '+stage);throw Error('Notification acceptance failed');}
  finally{
-  const r=await call(admin,notice,'DELETE');assert.ok(r.ok,'Synthetic notification cleanup failed');
-  const after=await call(admin,notice);assert.equal(after.status,200);assert.deepEqual(await after.json(),[],'Synthetic notification cleanup unconfirmed');
+  const r=await call(service,notice,'DELETE');assert.ok(r.ok,'Synthetic notification cleanup failed');
+  const after=await call(service,notice);assert.equal(after.status,200);assert.deepEqual(await after.json(),[],'Synthetic notification cleanup unconfirmed');
  }
 }
 async function main(){
