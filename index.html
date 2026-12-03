@@ -5355,6 +5355,18 @@ commit;
    };
    return panel;
  }
+ function candidateInterviewPreparation(row,userId,allowed){
+   if(!allowed||row?.applicant_id!==userId||!['shortlisted','interview'].includes(row.status))return null;
+   const panel=document.createElement('details'),title=document.createElement('summary'),note=document.createElement('p'),list=document.createElement('ul');
+   title.textContent=tr('Interview preparation','ការត្រៀមសម្ភាសន៍','面试准备');
+   note.textContent=tr('This status is not a confirmed interview appointment. Verify the time and location with the employer.','ស្ថានភាពនេះមិនមែនជាការណាត់សម្ភាសន៍ដែលបានបញ្ជាក់ទេ។ សូមផ្ទៀងផ្ទាត់ពេលវេលា និងទីតាំងជាមួយនិយោជក។','此状态并非已确认的面试预约，请与雇主核实时间和地点。');
+   for(const text of [
+     tr('Review the vacancy and company information.','ពិនិត្យព័ត៌មានការងារ និងក្រុមហ៊ុន។','查看职位及公司信息。'),
+     tr('Prepare accurate examples of your relevant experience.','ត្រៀមឧទាហរណ៍ពិតនៃបទពិសោធន៍ពាក់ព័ន្ធ។','准备真实的相关工作经验实例。'),
+     tr('Prepare questions about responsibilities, work schedule and compensation.','ត្រៀមសំណួរអំពីភារកិច្ច កាលវិភាគការងារ និងប្រាក់ឈ្នួល។','准备关于职责、工作时间和薪酬的问题。')
+   ]){const item=document.createElement('li');item.textContent=text;list.append(item);}
+   panel.append(title,note,list);return panel;
+ }
  function displayApplication(row,userId,generation){
    const same=()=>generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId;
    const card=document.createElement('article');
@@ -5417,6 +5429,7 @@ commit;
      card.append(download);
    }
    if(row.applicant_id===userId){
+     const preparation=candidateInterviewPreparation(row,userId,same()&&canApplyAsCandidate());if(preparation)card.append(preparation);
      const withdrawable=['submitted','reviewing','shortlisted','interview'];
      if(!canApplyAsCandidate()||!withdrawable.includes(row.status))return card;
      const withdraw=document.createElement('button');
@@ -5433,7 +5446,7 @@ commit;
          const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:'withdrawn'},'return=representation');
          if(!allowed())return;
          if(!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].applicant_id!==userId||changed[0].status!=='withdrawn')throw Error('Withdrawal not confirmed.');
-         row.status='withdrawn';showStatus();withdraw.hidden=true;
+         row.status='withdrawn';showStatus();withdraw.hidden=true;if(preparation){preparation.open=false;preparation.hidden=true;preparation.replaceChildren();}
          if(historyPanel.open)void refreshStatusHistory();
          refreshApplicationDashboards();
          status(tr('Application withdrawn.','បានដកពាក្យសុំការងារ។','申请已撤回。'));
