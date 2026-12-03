@@ -68,3 +68,13 @@ for(const invalid of [
  assert.throws(()=>overview(invalid));assert.throws(()=>csv(invalid));
 }
 console.log('PASS all reconciliation dispositions, unmatched statements, deterministic export and invalid-input rejection');
+
+
+assert.deepEqual(result.reviewWorkload,{matchedRecords:1,recordsWithDiscrepancies:2,unmatchedStatementRows:0,hasDiscrepancies:true});
+assert.deepEqual(all.reviewWorkload,{matchedRecords:1,recordsWithDiscrepancies:8,unmatchedStatementRows:2,hasDiscrepancies:true});
+assert.deepEqual(overview({...args,records:[],statements:[]}).reviewWorkload,{matchedRecords:0,recordsWithDiscrepancies:0,unmatchedStatementRows:0,hasDiscrepancies:false});
+assert.deepEqual(overview({...args,records:[records[0]],statements}).reviewWorkload,{matchedRecords:1,recordsWithDiscrepancies:0,unmatchedStatementRows:0,hasDiscrepancies:false});
+assert.deepEqual(overview({...args,records:[],statements}).reviewWorkload,{matchedRecords:0,recordsWithDiscrepancies:0,unmatchedStatementRows:1,hasDiscrepancies:true});
+assert.ok(csv(allArgs).content.includes('review_workload,,matchedRecords,1,'));
+assert.ok(csv(allArgs).content.includes('review_workload,,recordsWithDiscrepancies,8,'));
+console.log('PASS administrator review workload, empty and unmatched-only scopes, and aggregate export');
