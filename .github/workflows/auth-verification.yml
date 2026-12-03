@@ -61,6 +61,9 @@ jobs:
       - name: Integrated business review checks
         if: ${{ !cancelled() }}
         run: node tests/business-review-overview.mjs
+      - name: Financial review persistence checks
+        if: ${{ !cancelled() }}
+        run: node tests/financial-review-store.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
