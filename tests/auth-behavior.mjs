@@ -1874,7 +1874,13 @@ assert.equal(aliasCoverage.total,5);
 assert.equal(aliasCoverage.percent,60);
 assert.deepEqual(Array.from(aliasCoverage.matched),['excel','etabs','project management']);
 assert.deepEqual(Array.from(aliasCoverage.missing),['c','c#']);
-assert.equal(aliasCoverage.aliasMatches.length,3);
+// Excel and ETABS occur as complete words in the longer CV mentions; only
+// the translated phrase requires alias fallback under the direct-first contract.
+assert.deepEqual(Array.from(aliasCoverage.aliasMatches,x=>[x.required,x.mentioned]),[['project management','项目管理']]);
+const reverseAliasCoverage=coverageCtx.explicitSkillCoverage('Excel; ETABS; Project management','Microsoft Excel, CSI ETABS, 项目管理');
+assert.equal(reverseAliasCoverage.total,3);
+assert.equal(reverseAliasCoverage.percent,100);
+assert.deepEqual(Array.from(reverseAliasCoverage.aliasMatches,x=>[x.required,x.mentioned]),[['microsoft excel','excel'],['csi etabs','etabs'],['项目管理','project management']]);
 assert.equal(coverageCtx.explicitSkillCoverage('JavaScript','Java').percent,0);
 assert.equal(coverageCtx.explicitSkillCoverage('Autodesk Robot','Revit').percent,0);
 assert.equal(coverageCtx.explicitSkillCoverage('客户服务','Customer service').percent,100);
