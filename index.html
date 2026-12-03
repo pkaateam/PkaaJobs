@@ -4771,6 +4771,8 @@ commit;
    const m=value.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d{1,6}))?(?:Z|[+-]\d{2}:\d{2})$/);
    const ms=Date.parse(value);
    if(!m||!Number.isFinite(ms))throw Error('Invalid publication timestamp');
+   const calendarDay=value.slice(0,10),midnight=new Date(calendarDay+'T00:00:00Z');
+   if(!Number.isFinite(+midnight)||midnight.toISOString().slice(0,10)!==calendarDay||Number(value.slice(11,13))>23||Number(value.slice(14,16))>59||Number(value.slice(17,19))>59)throw Error('Invalid publication timestamp');
    return BigInt(ms)*1000n+BigInt((m[1]||'').padEnd(6,'0').slice(3));
  }
  function vacancyAfter(previous,row,newest){
