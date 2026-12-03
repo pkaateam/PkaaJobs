@@ -12,7 +12,7 @@ const messages={
  error:['Publication review unavailable.','មិនអាចពិនិត្យការផ្សព្វផ្សាយបាន។','发布审核暂不可用。']
 };
 export function mountFounderPublicationView({enabled=false,origin,founderId,document,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,newId}={}){
- const names=['Controls','Plan','Revision','Decision','Refresh','Inspect','Confirm','Submit','Recover','Next','Status','Records'];
+ const names=['Controls','Plan','Revision','Decision','Refresh','Inspect','Confirm','Submit','Recover','Next','Status','Records','Current','Price'];
  const n=Object.fromEntries(names.map(k=>[k,document.getElementById('founderPublication'+k)]));
  if(names.some(k=>!n[k]))throw Error('Publication controls missing');
  let destroyed=false,identity=null,busy=false,scope=null,verifiedPrice=null,page=null,consent=null,state='idle';
@@ -36,17 +36,17 @@ export function mountFounderPublicationView({enabled=false,origin,founderId,docu
   n.Refresh.disabled=!active||busy||!plans.includes(v.planId);n.Inspect.disabled=!active||busy||!valid;
   n.Confirm.disabled=!ready;n.Submit.disabled=!ready||n.Confirm.checked!==true||consent!==fingerprint();
   n.Recover.disabled=!active||busy||!uncertain;n.Next.disabled=!active||busy||!page?.nextCursor||scope!==JSON.stringify([v.planId,v.revision]);
-  n.Status.replaceChildren();n.Records.replaceChildren();if(!active)return;
+  for(const key of ['Status','Records','Current','Price'])n[key].replaceChildren();if(!active)return;
   n.Status.append(line(tr(messages[busy?'loading':uncertain?'uncertain':state])));
   if(!busy&&scope===JSON.stringify([v.planId,v.revision])){
-   if(verifiedPrice)n.Status.append(line(verifiedPrice.revision+' · '+verifiedPrice.amount+' '+verifiedPrice.currency));
-   if(page){const h=page.current;n.Records.append(line(h?[h.decision,h.revision,h.amount+' '+h.currency,h.eventId].join(' · '):tr(['No current selection','មិនមានការជ្រើសរើស','暂无当前选择'])));
+   if(verifiedPrice)n.Price.append(line(tr(['Verified price revision','កំណែតម្លៃដែលបានផ្ទៀងផ្ទាត់','已核实价格版本'])+': '+verifiedPrice.revision+' · '+verifiedPrice.amount+' '+verifiedPrice.currency));
+   if(page){const h=page.current;n.Current.append(line(h?[tr(['Current decision','ការសម្រេចបច្ចុប្បន្ន','当前决定']),h.decision,h.revision,h.amount+' '+h.currency,h.eventId].join(' · '):tr(['No current selection','មិនមានការជ្រើសរើស','暂无当前选择'])));
     for(const row of page.records)n.Records.append(line([row.decision,row.revision,row.amount+' '+row.currency,row.createdAt,row.eventId].join(' · ')));}
   }
   if(uncertain)n.Status.append(line(attempt.eventId));
  }
  async function run(kind){
-  const control={refresh:n.Refresh,inspect:n.Inspect,submit:n.Submit,recover:n.Recover,next:n.Next}[kind];if(control.disabled||busy)return;
+  render();const control={refresh:n.Refresh,inspect:n.Inspect,submit:n.Submit,recover:n.Recover,next:n.Next}[kind];if(control.disabled||busy)return;
   const original=identity,v=input(),key=JSON.stringify([v.planId,v.revision]),choice=selected();
   if(kind==='submit'&&(!choice||consent!==fingerprint()||n.Confirm.checked!==true)){resetConsent();render();return;}
   const cursor=page?.nextCursor;busy=true;resetConsent();state='idle';render();
