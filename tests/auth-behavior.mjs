@@ -1779,6 +1779,14 @@ assert.equal(rankingCtx.rankPublishedSkills('Excel',[
  published('one','Excel'),published('one','Excel',{approved:false})
 ],careerExpiryClock).items.length,0);
 console.log('PASS recommendation conflict exclusion across publication states and malformed identities');
+const salaryEntry=(salary_min,salary_max,currency='USD')=>({job:{salary_min,salary_max,currency}});
+const summary=rankingCtx.recommendationSalarySummary([salaryEntry(300,500),salaryEntry('400.50','800'),salaryEntry(null,200),salaryEntry(900,100),salaryEntry(100,200,'KHR'),salaryEntry(-1,100),salaryEntry('1e3',2000),salaryEntry(500,null)]);
+assert.equal(summary.count,2);assert.equal(summary.total,8);assert.equal(summary.min,300);assert.equal(summary.max,800);
+assert.equal(rankingCtx.recommendationSalarySummary([]).count,0);
+assert.equal(rankingCtx.recommendationSalarySummary([salaryEntry(null,null)]).min,null);
+assert.equal(rankingCtx.recommendationSalarySummary(Array.from({length:11},()=>salaryEntry(1,2))),null);
+assert.equal(rankingCtx.recommendationSalarySummary(null),null);
+console.log('PASS scoped disclosed salary summary, numeric validation and currency exclusion');
 
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
 assert.ok(profileSkillStart>=0&&profileSkillEnd>profileSkillStart);
