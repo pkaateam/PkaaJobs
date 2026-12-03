@@ -54,6 +54,17 @@ export function fixtureHtml(html,{key,identity,report}){
   }
   check(el("candidateCvFrame").getAttribute("sandbox")===""&&el("candidateCvFrame").getAttribute("referrerpolicy")==="no-referrer","private preview isolation attributes");
  }
+
+ if(fixture.role==="employer"){
+  for(const id of ["companySelect","companyName","companyDescription","companyIndustry","companyAddress","companyWebsite","companyLogoFile","companyVerificationFile"]){
+   const node=el(id);check(node&&node.labels?.length>0&&[...node.labels].some(label=>label.htmlFor===id&&label.textContent.trim()),"employer company field label");
+   check(parseFloat(getComputedStyle(node).minHeight)>=44,"employer company control sizing");
+  }
+  for(const id of ["recruitmentWorkspaceRefresh","recruitmentWorkspaceExport","employerVacanciesRefresh","companyVerificationSubmit","companySave"]){
+   const node=el(id);check(node&&parseFloat(getComputedStyle(node).minHeight)>=44,"employer action sizing");
+  }
+  check(el("companyVerificationFile").accept==="application/pdf","private verification file type");
+ }
  check(el("jobList").getAttribute("aria-live")==="polite","result announcement");
  const nav=performance.getEntriesByType("navigation")[0];
  check(nav&&Number.isFinite(nav.domContentLoadedEventEnd)&&nav.domContentLoadedEventEnd>=0,"navigation timing available");
