@@ -98,6 +98,30 @@ jobs:
           echo "::add-mask::$marker"
           echo "PK_LOCAL_DB_MARKER=$marker" >> "$GITHUB_ENV"
           echo 'All 26 RLS relations verified; disposable marker created.'
+      - name: Resolve local runtime credentials without exposing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          cd "$RUNNER_TEMP/pkaa-runtime"
+          supabase status --help >/dev/null
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          supabase status -o json > "$status_file" 2>/dev/null
+          node --input-type=module - "$status_file" <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const s=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          const api=new URL(s.API_URL);
+          const db=new URL(s.DB_URL);
+          assert.ok(['127.0.0.1','localhost'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash,'Unexpected local API origin');
+          assert.ok(['127.0.0.1','localhost'].includes(db.hostname)&&db.protocol==='postgresql:'&&db.port==='54322'&&db.username==='postgres'&&db.pathname==='/postgres'&&!db.search&&!db.hash,'Unexpected local database origin');
+          const role=k=>{try{return JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;}catch{return null;}};
+          assert.ok(role(s.ANON_KEY)==='anon'&&role(s.SERVICE_ROLE_KEY)==='service_role'&&s.ANON_KEY!==s.SERVICE_ROLE_KEY,'Unexpected local credential roles');
+          assert.ok(db.password,'Local database password missing');
+          console.log('PASS local connection origins and credential role types (values withheld)');
+          JS
       - name: Stop disposable stack
         if: always()
         shell: bash
