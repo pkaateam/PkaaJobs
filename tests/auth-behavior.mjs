@@ -2504,7 +2504,7 @@ assert.equal(await quickBridgeCtx.openPublishedQuickApply(quickCloudId,quickBrid
 assert.equal(quickOpened,1);assert.equal(quickChosen,'smartCV');assert.equal(quickBridgeFields.pkaiEngagement.open,false);
 console.log('PASS published Quick Apply eligibility, verified candidate gate, stale panel protection and secure assistant handoff');
 
-const notificationStart=source.indexOf(' let candidateNotificationRevision=0;'),notificationEnd=source.indexOf(' let employerDashboardRevision=0;',notificationStart);
+const notificationStart=source.indexOf(' let candidateNotificationRevision=0;'),notificationEnd=source.indexOf(' let notificationPreferenceRevision=0,',notificationStart);
 assert.ok(notificationStart>=0&&notificationEnd>notificationStart);
 const notificationOwner=sharedId(7300),notificationId=sharedId(7301);
 const noticeRow={id:notificationId,user_id:notificationOwner,title:'Application update',message:'<script>synthetic fixture</script>',type:'application',read_at:null,created_at:'2026-12-02T08:00:00.123456Z'};
@@ -2532,3 +2532,24 @@ assert.equal(await notificationHandler(),true);assert.equal(notificationFields.c
 let finishNotification;notificationCtx.api=()=>new Promise(resolve=>finishNotification=resolve);
 const pendingNotification=notificationHandler();notificationCtx.sessionGeneration++;finishNotification([noticeRow]);assert.equal(await pendingNotification,false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
 console.log('PASS private candidate notifications, owner-scoped read confirmation, malformed response and stale session protection');
+
+const notificationPrefsStart=source.indexOf(' let notificationPreferenceRevision=0,'),notificationPrefsEnd=source.indexOf(' let employerDashboardRevision=0;',notificationPrefsStart);
+assert.ok(notificationPrefsStart>=0&&notificationPrefsEnd>notificationPrefsStart);
+const notificationPrefsOwner=sharedId(7701),notificationPrefsRow={user_id:notificationPrefsOwner,email_enabled:true,push_enabled:false,in_app_enabled:true};
+const notificationPrefsNodes=Object.fromEntries(['candidateNotificationPreferences','candidateNotificationPreferenceStatus','candidateNotifyEmail','candidateNotifyPush','candidateNotifyInApp'].map(id=>[id,{disabled:true,checked:false,textContent:''}]));
+const notificationPrefsCalls=[],notificationPrefsHandlers={};let notificationPrefsAllowed=true,notificationPrefsResponse=[notificationPrefsRow];
+const notificationPrefsCtx={URLSearchParams,account:{user:{id:notificationPrefsOwner}},currentUser:{id:notificationPrefsOwner},sessionGeneration:1,canApplyAsCandidate:()=>notificationPrefsAllowed,el:id=>notificationPrefsNodes[id],tr:x=>x,handle:(id,fn)=>notificationPrefsHandlers[id]=fn,api:async(path,method,body,prefer)=>{notificationPrefsCalls.push({path,method,body,prefer});return notificationPrefsResponse;}};
+runInNewContext(source.slice(notificationPrefsStart,notificationPrefsEnd),notificationPrefsCtx);
+assert.equal(await notificationPrefsHandlers.candidateNotificationPrefsSave(),false);assert.equal(notificationPrefsCalls.length,0);
+assert.equal(await notificationPrefsHandlers.candidateNotificationPrefsLoad(),true);assert.equal(notificationPrefsNodes.candidateNotificationPreferences.disabled,false);assert.equal(notificationPrefsNodes.candidateNotifyEmail.checked,true);assert.equal(notificationPrefsNodes.candidateNotifyPush.checked,false);
+notificationPrefsNodes.candidateNotifyEmail.checked=false;notificationPrefsNodes.candidateNotifyPush.checked=true;
+notificationPrefsResponse=[{...notificationPrefsRow,email_enabled:false,push_enabled:true}];
+assert.equal(await notificationPrefsHandlers.candidateNotificationPrefsSave(),true);
+const prefsPatch=notificationPrefsCalls.at(-1),prefsParams=new URLSearchParams(prefsPatch.path.split('?')[1]);
+assert.equal(prefsPatch.method,'PATCH');assert.equal(prefsPatch.prefer,'return=representation');assert.equal(prefsParams.get('user_id'),'eq.'+notificationPrefsOwner);assert.equal(prefsParams.get('email_enabled'),'eq.true');assert.equal(prefsParams.get('push_enabled'),'eq.false');assert.deepEqual(JSON.parse(JSON.stringify(prefsPatch.body)),{email_enabled:false,push_enabled:true,in_app_enabled:true});
+notificationPrefsResponse=[];assert.equal(await notificationPrefsHandlers.candidateNotificationPrefsSave(),false);assert.equal(notificationPrefsNodes.candidateNotificationPreferences.disabled,true);
+for(const invalid of [[{...notificationPrefsRow,user_id:sharedId(7702)}],[{...notificationPrefsRow,email_enabled:'true'}],[notificationPrefsRow,notificationPrefsRow]]){notificationPrefsResponse=invalid;assert.equal(await notificationPrefsHandlers.candidateNotificationPrefsLoad(),false);}
+notificationPrefsAllowed=false;const prefsCallsBefore=notificationPrefsCalls.length;assert.equal(await notificationPrefsHandlers.candidateNotificationPrefsLoad(),false);assert.equal(notificationPrefsCalls.length,prefsCallsBefore);
+notificationPrefsAllowed=true;let finishNotificationPrefs;notificationPrefsCtx.api=()=>new Promise(resolve=>finishNotificationPrefs=resolve);
+const pendingPrefs=notificationPrefsHandlers.candidateNotificationPrefsLoad();notificationPrefsCtx.sessionGeneration++;finishNotificationPrefs([notificationPrefsRow]);assert.equal(await pendingPrefs,false);assert.equal(notificationPrefsNodes.candidateNotificationPreferences.disabled,true);
+console.log('PASS private notification preferences, owner-scoped compare-and-set, malformed response and stale session protection');
