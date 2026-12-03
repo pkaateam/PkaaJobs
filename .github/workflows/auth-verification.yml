@@ -211,6 +211,9 @@ jobs:
       - name: User privacy persistence checks
         if: ${{ !cancelled() }}
         run: node tests/user-privacy-store.mjs
+      - name: Integrated privacy routing checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-router.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
