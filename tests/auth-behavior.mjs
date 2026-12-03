@@ -2711,6 +2711,28 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  for(const rows of [[],[null],[{...minimal,title:' '}],[{...minimal,skills:'x'.repeat(1001)}],[{...minimal,description:{x:1}}],[{...minimal,company:'X\u0000Y'}],Array.from({length:101},()=>minimal)])assert.throws(()=>ctx.validateVacancyImport(rows,'jobs.json'));
  assert.throws(()=>ctx.parseCsv('x'.repeat(1048577)));
  assert.throws(()=>ctx.parseCsv('title,company,location\n'+Array.from({length:101},()=> 'A,B,C').join('\n')));
+
+ assert.notEqual(ctx.vacancyKey({...minimal,title:'C# Developer'}),ctx.vacancyKey({...minimal,title:'C Developer'}));
+ assert.notEqual(ctx.vacancyKey({...minimal,title:'C++ Developer'}),ctx.vacancyKey({...minimal,title:'C# Developer'}));
+ assert.equal(ctx.vacancyKey({...minimal,title:'Ｃ＃ Developer'}),ctx.vacancyKey({...minimal,title:'C# developer'}));
+ for(const title of ['---','Engineer\u202E','Engineer\u2066','Engineer\u0085'])assert.throws(()=>ctx.validateVacancyImport([{...minimal,title}],'jobs.json'));
+ const savedStart=source.indexOf(' function imported('),savedEnd=source.indexOf(' function loadCatalog()',savedStart);
+ assert.ok(savedStart>=0&&savedEnd>savedStart);
+ let stored='[]',notice={textContent:''};
+ const savedCtx={storageKey:'fixture',localStorage:{getItem:()=>stored},el:()=>notice};
+ runInNewContext(source.slice(begin,end)+source.slice(savedStart,savedEnd),savedCtx);
+ stored=JSON.stringify([{...minimal,cloudId:'forged',approved:true}]);
+ const recovered=plain(savedCtx.imported());
+ assert.equal(recovered[0].title,'工程师');assert.equal(recovered[0].source,'Saved browser import');
+ assert.equal('cloudId' in recovered[0],false);assert.equal('approved' in recovered[0],false);
+ stored=JSON.stringify(Array.from({length:101},()=>minimal));assert.equal(savedCtx.imported(true).length,101);
+ for(const bad of ['broken JSON','{}','[null]',JSON.stringify(Array.from({length:1001},()=>minimal))]){
+   stored=bad;notice.textContent='';
+   assert.equal(savedCtx.imported().length,0);assert.match(notice.textContent,/Shared and built-in vacancies remain available/);
+   assert.throws(()=>savedCtx.imported(true),/not overwritten/);assert.equal(stored,bad);
+ }
+ assert.ok(source.includes('const combined=imported(true).concat(added);'));
+ console.log('PASS persisted import trust boundary, corruption isolation, capacity and meaningful title punctuation');
  console.log('PASS bounded CSV/JSON vacancy import, multilingual fields, normalized deduplication and malformed batch rejection');
 }
 
