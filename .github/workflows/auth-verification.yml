@@ -94,6 +94,9 @@ jobs:
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
+      - name: Telegram public vacancy reader synthetic HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-public-vacancies.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
