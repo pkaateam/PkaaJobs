@@ -464,6 +464,51 @@ begin
  get diagnostics affected=row_count;if affected<>0 then raise exception 'Candidate changed final recruitment outcome';end if;
 end $recruitment_outcomes$;
 reset role;
+insert into public.notifications(id,user_id,title,message) values
+ ('83000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','Synthetic candidate notification','Disposable fixture'),
+ ('83000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000004','Synthetic unrelated notification','Disposable fixture');
+set local role authenticated;
+do $candidate_account$
+declare candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ other_user constant uuid:='10000000-0000-4000-8000-000000000004';
+ available_job constant uuid:='81000000-0000-4000-8000-000000000001';
+ expired_job constant uuid:='81000000-0000-4000-8000-000000000003';
+ notice constant uuid:='83000000-0000-4000-8000-000000000001';
+ affected bigint;
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ update public.profiles set full_name='Synthetic updated candidate',skills='AutoCAD',experience='3–5 years',education='Synthetic education',job_preferences='Synthetic preference' where id=candidate;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Profile save denied';end if;
+ if not exists(select 1 from public.profiles where id=candidate and skills='AutoCAD' and experience='3–5 years') then raise exception 'Profile persistence mismatch';end if;
+ begin update public.profiles set skills=repeat('x',1001) where id=candidate;raise exception 'Oversized skills accepted';exception when check_violation then null;end;
+ begin update public.profiles set experience='invalid' where id=candidate;raise exception 'Invalid experience accepted';exception when check_violation then null;end;
+ if exists(select 1 from public.profiles where id=other_user) then raise exception 'Other profile disclosed';end if;
+ update public.profiles set full_name='Forbidden' where id=other_user;
+ get diagnostics affected=row_count;if affected<>0 then raise exception 'Cross-profile update allowed';end if;
+ insert into public.saved_jobs(user_id,job_id) values(candidate,available_job);
+ begin insert into public.saved_jobs(user_id,job_id) values(candidate,available_job);raise exception 'Duplicate saved job accepted';exception when unique_violation then null;end;
+ begin insert into public.saved_jobs(user_id,job_id) values(candidate,expired_job);raise exception 'Expired saved job accepted';exception when insufficient_privilege then null;end;
+ begin insert into public.saved_jobs(user_id,job_id) values(other_user,available_job);raise exception 'Cross-account bookmark accepted';exception when insufficient_privilege then null;end;
+ update public.notification_preferences set email_enabled=false,push_enabled=true where user_id=candidate;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Preference update denied';end if;
+ if not exists(select 1 from public.notification_preferences where user_id=candidate and not email_enabled and push_enabled) then raise exception 'Preference persistence failed';end if;
+ update public.notification_preferences set email_enabled=false where user_id=other_user;
+ get diagnostics affected=row_count;if affected<>0 then raise exception 'Cross-user preference update';end if;
+ update public.notifications set read_at=now() where id=notice;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Mark notification read denied';end if;
+ begin update public.notifications set message='Forbidden' where id=notice;raise exception 'Notification content mutation accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',other_user::text,true);
+ if exists(select 1 from public.saved_jobs where user_id=candidate) or exists(select 1 from public.notifications where id=notice) or exists(select 1 from public.notification_preferences where user_id=candidate) or exists(select 1 from public.profiles where id=candidate) then raise exception 'Candidate account data disclosed';end if;
+ delete from public.saved_jobs where user_id=candidate;
+ get diagnostics affected=row_count;if affected<>0 then raise exception 'Cross-user bookmark deletion allowed';end if;
+ update public.notifications set read_at=null where id=notice;
+ get diagnostics affected=row_count;if affected<>0 then raise exception 'Cross-user notification update allowed';end if;
+ perform set_config('fixture.actor',candidate::text,true);
+ if not exists(select 1 from public.notifications where id=notice and read_at is not null) then raise exception 'Notification read state lost';end if;
+ delete from public.saved_jobs where user_id=candidate and job_id=available_job;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Owner bookmark deletion denied';end if;
+end $candidate_account$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle/recruitment outcome checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes and candidate account checks' as result;
 `);
