@@ -623,6 +623,33 @@ for(const change of ['account','reset','text','language','none']){
 }
 assert.equal(translateDestroyed,5);
 console.log('PASS translation stale account, reset, input and language response isolation');
+const externalTranslations=[];let externalConsent=false,externalPrompts=0,externalPrevented=0;
+translateContext.confirm=()=>{externalPrompts++;return externalConsent;};
+translateContext.tr=english=>english;
+translateContext.window={open:(...args)=>externalTranslations.push(args)};
+translateFields.smartText.value='Private CV & contact details';
+translateFields.smartFrom.value='en';translateFields.smartTo.value='km';
+translateContext.updateTranslation();
+assert.equal(translateFields.smartOnline.href,'https://translate.google.com/');
+assert.equal(translateFields.smartOnline.hidden,false);
+const externalClick=()=>translateFields.smartOnline.onclick({preventDefault(){externalPrevented++;}});
+externalClick();assert.equal(externalPrompts,1);assert.equal(externalTranslations.length,0);
+externalConsent=true;externalClick();
+assert.equal(externalPrompts,2);assert.equal(externalPrevented,2);assert.equal(externalTranslations.length,1);
+const externalUrl=new URL(externalTranslations[0][0]);
+assert.equal(externalUrl.origin,'https://translate.google.com');
+assert.equal(externalUrl.searchParams.get('text'),'Private CV & contact details');
+assert.equal(externalUrl.searchParams.get('sl'),'en');assert.equal(externalUrl.searchParams.get('tl'),'km');
+assert.equal(externalTranslations[0][2],'noopener,noreferrer');
+assert.equal(translateFields.smartOnline.href,'https://translate.google.com/');
+for(const invalid of [{text:'',from:'en',to:'km'},{text:'x'.repeat(10001),from:'en',to:'km'},{text:'CV',from:'invalid',to:'km'},{text:'CV',from:'en',to:'en'}]){
+ translateFields.smartText.value=invalid.text;translateFields.smartFrom.value=invalid.from;translateFields.smartTo.value=invalid.to;
+ translateContext.updateTranslation();assert.equal(translateFields.smartOnline.hidden,true);externalClick();
+}
+assert.equal(externalTranslations.length,1);assert.equal(externalPrompts,2);
+translateFields.smartText.value='x'.repeat(10001);translateFields.smartFrom.value='en';translateFields.smartTo.value='km';
+await translateFields.smartLocal.onclick();assert.match(translateFields.smartTranslation.textContent,/10,000 characters/);
+console.log('PASS explicit external translation consent, private text excluded from link, input limits and supported languages');
 
 const draftStart=source.indexOf(' function draftContext()'),draftEnd=source.indexOf(" handle('cloudSubmit'",draftStart);
 assert.ok(draftStart>=0&&draftEnd>draftStart);
