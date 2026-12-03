@@ -12,7 +12,7 @@ const messages={
  error:['Publication review unavailable.','មិនអាចពិនិត្យការផ្សព្វផ្សាយបាន។','发布审核暂不可用。']
 };
 export function mountFounderPublicationView({enabled=false,origin,founderId,document,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,newId}={}){
- const names=['Controls','Plan','Revision','Decision','Load','Confirm','Submit','Recover','Next','Status','Records'];
+ const names=['Controls','Plan','Revision','Decision','Refresh','Inspect','Confirm','Submit','Recover','Next','Status','Records'];
  const n=Object.fromEntries(names.map(k=>[k,document.getElementById('founderPublication'+k)]));
  if(names.some(k=>!n[k]))throw Error('Publication controls missing');
  let destroyed=false,identity=null,busy=false,scope=null,verifiedPrice=null,page=null,consent=null,state='idle';
@@ -33,7 +33,7 @@ export function mountFounderPublicationView({enabled=false,origin,founderId,docu
   const ready=active&&!busy&&Boolean(selected())&&!uncertain;
   n.Controls.disabled=!active;
   for(const k of ['Plan','Revision','Decision'])n[k].disabled=!active||busy;
-  n.Load.disabled=!active||busy||!valid;
+  n.Refresh.disabled=!active||busy||!plans.includes(v.planId);n.Inspect.disabled=!active||busy||!valid;
   n.Confirm.disabled=!ready;n.Submit.disabled=!ready||n.Confirm.checked!==true||consent!==fingerprint();
   n.Recover.disabled=!active||busy||!uncertain;n.Next.disabled=!active||busy||!page?.nextCursor||scope!==JSON.stringify([v.planId,v.revision]);
   n.Status.replaceChildren();n.Records.replaceChildren();if(!active)return;
@@ -46,7 +46,7 @@ export function mountFounderPublicationView({enabled=false,origin,founderId,docu
   if(uncertain)n.Status.append(line(attempt.eventId));
  }
  async function run(kind){
-  const control={load:n.Load,submit:n.Submit,recover:n.Recover,next:n.Next}[kind];if(control.disabled||busy)return;
+  const control={refresh:n.Refresh,inspect:n.Inspect,submit:n.Submit,recover:n.Recover,next:n.Next}[kind];if(control.disabled||busy)return;
   const original=identity,v=input(),key=JSON.stringify([v.planId,v.revision]),choice=selected();
   if(kind==='submit'&&(!choice||consent!==fingerprint()||n.Confirm.checked!==true)){resetConsent();render();return;}
   const cursor=page?.nextCursor;busy=true;resetConsent();state='idle';render();
@@ -54,6 +54,7 @@ export function mountFounderPublicationView({enabled=false,origin,founderId,docu
    if(kind==='submit'){await client.publicationDecision({...choice,confirmed:true});if(identity===original){state='recorded';page=null;verifiedPrice=null;}}
    else if(kind==='recover'){const attempt=client.publicationStatus(v.planId);if(attempt?.state!=='unconfirmed')throw Error('No original event');const result=await client.publicationHistory({planId:v.planId,eventId:attempt.eventId,limit:1});if(identity===original){scope=key;page=result;verifiedPrice=null;state=client.publicationStatus(v.planId)?.state==='recorded'?'recorded':'uncertain';}}
    else if(kind==='next'){const result=await client.publicationHistory({planId:v.planId,cursor});if(identity===original){page=result;state='ready';}}
+   else if(kind==='refresh'){page=null;verifiedPrice=null;const result=await client.publicationHistory({planId:v.planId});if(identity===original){scope=key;page=result;state='idle';}}
    else{page=null;verifiedPrice=null;const prices=await client.history({planId:v.planId,revision:v.revision,limit:1});if(identity!==original)return;const result=await client.publicationHistory({planId:v.planId});if(identity===original){scope=key;page=result;verifiedPrice=prices.records[0]??null;state=verifiedPrice?'ready':'missing';}}
   }catch{if(identity===original){state='error';page=null;verifiedPrice=null;}}
   finally{if(identity===original){busy=false;render();}}
@@ -62,6 +63,6 @@ export function mountFounderPublicationView({enabled=false,origin,founderId,docu
  const change=()=>{resetConsent();scope=null;verifiedPrice=null;page=null;state='idle';render();};
  bind(n.Plan,'change',change);bind(n.Revision,'input',change);bind(n.Decision,'change',()=>{resetConsent();render();});
  bind(n.Confirm,'change',()=>{consent=n.Confirm.checked===true?fingerprint():null;render();});
- for(const [kind,el] of Object.entries({load:n.Load,submit:n.Submit,recover:n.Recover,next:n.Next}))bind(el,'click',()=>run(kind));
+ for(const [kind,el] of Object.entries({refresh:n.Refresh,inspect:n.Inspect,submit:n.Submit,recover:n.Recover,next:n.Next}))bind(el,'click',()=>run(kind));
  render();return Object.freeze({sync:render,destroy:()=>{destroyed=true;for(const remove of listeners)remove();render();}});
 }
