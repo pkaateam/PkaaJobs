@@ -4274,31 +4274,60 @@ defaultJobs.forEach(job => {
   job.discipline = job.category;
 });
 
-// PkaaJobs lightweight multilingual natural-language search parsing (browser-side; editable filters).
+// PkaaJobs local, deterministic multilingual search assistance. No model or external request.
+function parseLocalJobIntent(raw){
+ const original=typeof raw==='string'?raw.trim():'';
+ if(!original||original.length>240)return {valid:false,reason:original?'length':'empty'};
+ const q=original.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ');
+ function contains(term){
+  const t=term.toLowerCase();let offset=0;
+  while(offset<=q.length){
+   const i=q.indexOf(t,offset);if(i<0)return false;
+   const latin=/[a-z]/i.test(t);
+   if(!latin||(!/[\p{L}\p{M}\p{N}]/u.test(q[i-1]||'')&&!/[\p{L}\p{M}\p{N}]/u.test(q[i+t.length]||'')))return true;
+   offset=i+t.length;
+  }
+  return false;
+ }
+ const types=[['Part-time',['part-time','part time','兼职','ការងារក្រៅម៉ោង']],['Full-time',['full-time','full time','全职','ការងារពេញម៉ោង']],['Internship',['internship','intern','实习','ហាត់ការ']],['Freelance',['freelance','自由职业']],['Contract',['contract','合同','កិច្ចសន្យា']],['Temporary',['temporary','临时工作','ការងារបណ្តោះអាសន្ន']]];
+ const typeMatches=types.filter(([,aliases])=>aliases.some(contains));
+ const names=['Sen Sok','Meanchey','Chamkar Mon','Doun Penh','Toul Kork','Phnom Penh','Siem Reap','Battambang','Kandal','Sihanoukville','Preah Sihanouk','Kampot','Takeo','Banteay Meanchey','Kampong Cham','Pursat','Pailin','Kep','Kratie','Svay Rieng','Tboung Khmum','Mondulkiri','Ratanakiri','Prey Veng','Stung Treng','Koh Kong','Oddar Meanchey','Preah Vihear','Kampong Speu','Kampong Thom','Kampong Chhnang'];
+ const alias={'Phnom Penh':['ភ្នំពេញ','金边'],'Siem Reap':['សៀមរាប','暹粒'],'Battambang':['បាត់ដំបង','马德望'],'Sen Sok':['សែនសុខ','森速'],'Kandal':['កណ្ដាល','干拉']};
+ const places=names.filter(n=>[n,n.replace(/\s+/g,''),...(alias[n]||[])].some(contains)).sort((a,b)=>b.length-a.length);
+ const distinctPlaces=places.filter(n=>!places.some(other=>other!==n&&other.toLowerCase().includes(n.toLowerCase())));
+ // A Phnom Penh district can coexist with its city; independent locations require review.
+ const districts=['Sen Sok','Meanchey','Chamkar Mon','Doun Penh','Toul Kork'];
+ const locs=distinctPlaces.filter(n=>!(n==='Phnom Penh'&&distinctPlaces.some(x=>districts.includes(x))));
+ if(typeMatches.length>1||locs.length>1)return {valid:false,reason:'ambiguous'};
+ const roles=['civil site engineer','structural engineer','civil engineer','site engineer','software developer','graphic designer','project manager','customer service','office assistant','human resources','accountant','cashier','sales','teacher','driver','admin','administration','engineer','designer','developer','nurse','cook','chef','security','marketing','hr','warehouse','cleaner','construction','receptionist','អ្នកលក់','គណនេយ្យ','老师','会计','销售','司机','客服','工程师'];
+ const found=roles.filter(contains).sort((a,b)=>b.length-a.length);
+ const distinctRoles=found.filter(n=>!found.some(other=>other!==n&&other.includes(n)));
+ if(distinctRoles.length>1)return {valid:false,reason:'ambiguous'};
+ const loc=locs[0]||'',type=typeMatches[0]?.[0]||'',title=distinctRoles[0]||'';
+ // Preserve the full original keyword when no supported role is recognized.
+ // A location-only or employment-type-only query should not become a job title.
+ const onlyFilter=[...names,...types.flatMap(([,a])=>a),...Object.values(alias).flat()].some(v=>v.toLowerCase()===q);
+ return {valid:true,keyword:title||(onlyFilter?'':original),location:loc,type};
+}
 (function initNaturalLanguageSearch(){
- const button=document.getElementById('aiParseSearch'), feedback=document.getElementById('aiSearchFeedback');
- if(!button)return;
- document.getElementById('aiAssistantTitle').addEventListener('click', () => button.click());
+ const button=document.getElementById('aiParseSearch'),feedback=document.getElementById('aiSearchFeedback');
+ if(!button||!feedback)return;
+ document.getElementById('aiAssistantTitle').addEventListener('click',()=>button.click());
  button.addEventListener('click',()=>{
-  let raw=document.getElementById('heroSearchKeyword').value.trim();
-  const locInput=document.getElementById('heroSearchLocation');
-  if(!raw && locInput.value.trim()) raw=locInput.value.trim();
-  if(!raw){feedback.textContent='Enter a sentence in the search box above first.';document.getElementById('heroSearchKeyword').focus();return;}
-  let q=raw.toLowerCase();
-  const typeMap=[['part-time',/part[ -]?time|兼职|兼职工作|ការងារក្រៅម៉ោង/],['full-time',/full[ -]?time|全职|ការងារពេញម៉ោង/],['internship',/intern(ship)?|实习|ហាត់ការ/],['freelance',/freelance|自由职业/],['contract',/contract|合同|កិច្ចសន្យា/]];
-  let type='';for(const [val,re] of typeMap)if(re.test(q)){type=val;break;}
-  const locationNames=['Sen Sok','Meanchey','Chamkar Mon','Doun Penh','Toul Kork','Phnom Penh','Siem Reap','Battambang','Kandal','Sihanoukville','Preah Sihanouk','Kampot','Takeo','Banteay Meanchey','Kampong Cham','Pursat','Pailin','Kep','Kratie','Svay Rieng','Tboung Khmum','Mondulkiri','Ratanakiri','Prey Veng','Stung Treng','Koh Kong','Oddar Meanchey','Preah Vihear','Kampong Speu','Kampong Thom','Kampong Chhnang'];
-  let loc='';for(const name of locationNames){const variants=[name.toLowerCase(),name.toLowerCase().replace(/\s+/g,'')];if(variants.some(v=>q.includes(v))){loc=name;break;}}
-  const roleTerms=['cashier','accountant','sales','teacher','driver','admin','administration','customer service','engineer','designer','developer','nurse','cook','chef','security','marketing','hr','human resources','warehouse','cleaner','construction','office assistant','receptionist','graphic designer','project manager','ការី','អ្នកលក់','គណនេយ្យ','បុគ្គលិក','老师','会计','销售','司机','客服','工程师'];
-  let title='';for(const term of roleTerms){if(q.includes(term)){title=term;break;}}
-  // Keep the original query as an editable keyword unless a role was recognized.
-  const keyword=title||raw;
-  document.getElementById('heroSearchKeyword').value=keyword;
-  if(loc)selectHeroLocation(loc);
-  document.getElementById('searchKeyword').value=keyword;
-  document.getElementById('searchLocation').value=loc||locInput.value;
-  if(type)document.getElementById('searchType').value=type[0].toUpperCase()+type.slice(1);
-  feedback.innerHTML='Detected filters — edit them in Search filters if needed: '+(title?'<span class="ai-filter-chip">Job: '+title+'</span>':'<span class="ai-filter-chip">Keyword: '+raw.replace(/[&<>]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]))+'</span>')+(loc?'<span class="ai-filter-chip">Location: '+loc+'</span>':'')+(type?'<span class="ai-filter-chip">Type: '+type+'</span>':'')+'<br><small>Parsing is a local demo heuristic, not a connected AI model. Please verify the filters.</small>';
+  const keywordInput=document.getElementById('heroSearchKeyword'),locInput=document.getElementById('heroSearchLocation'),typeInput=document.getElementById('searchType');
+  const raw=keywordInput.value.trim()||locInput.value.trim();
+  const parsed=parseLocalJobIntent(raw);
+  if(!parsed.valid){
+   feedback.textContent=parsed.reason==='ambiguous'?tr('Multiple roles, locations or job types detected. Refine your request before searching.','រកឃើញមុខតំណែង ទីតាំង ឬប្រភេទការងារច្រើន។ សូមកែសម្រួលមុនស្វែងរក។','检测到多个职位、地点或雇佣类型。请明确搜索条件后再搜索。'):parsed.reason==='length'?tr('Use a search sentence of up to 240 characters.','សូមប្រើប្រយោគស្វែងរកមិនលើស 240 តួអក្សរ។','搜索语句最多 240 个字符。'):tr('Enter a sentence in the search box first.','សូមបញ្ចូលប្រយោគក្នុងប្រអប់ស្វែងរកជាមុន។','请先在搜索框输入一句话。');
+   keywordInput.focus();return;
+  }
+  keywordInput.value=parsed.keyword;
+  if(parsed.location)selectHeroLocation(parsed.location);
+  document.getElementById('searchKeyword').value=parsed.keyword;
+  document.getElementById('searchLocation').value=locInput.value;
+  if(parsed.type)typeInput.value=parsed.type;
+  const parts=[parsed.keyword&&tr('Job or keyword: ','ការងារ ឬពាក្យគន្លឹះ៖ ','职位或关键词：')+parsed.keyword,locInput.value&&tr('Location: ','ទីតាំង៖ ','地点：')+locInput.value,typeInput.value&&tr('Type: ','ប្រភេទ៖ ','类型：')+typeInput.value].filter(Boolean);
+  feedback.textContent=tr('Review the editable filters: ','ពិនិត្យតម្រងដែលអាចកែបាន៖ ','请检查可编辑筛选条件：')+parts.join(' · ')+'. '+tr('Local rule-based assistance, not a connected AI model.','ជំនួយតាមច្បាប់ក្នុងកម្មវិធីរុករក មិនមែនម៉ូដែល AI ដែលបានភ្ជាប់ទេ។','本地规则辅助，并非已连接的 AI 模型。');
   if(typeof searchJobs==='function')searchJobs(null,true);
  });
 })();
