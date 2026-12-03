@@ -5192,6 +5192,11 @@ commit;
    if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())throw Error(tr('Verified candidate account required.','ត្រូវការគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់។','需要已验证的求职者账户。'));
    if(!j.company_id||!j.companies?.name)throw Error(tr('Employer identity is unavailable.','មិនមានព័ត៌មានអត្តសញ្ញាណនិយោជក។','无法获取雇主身份。'));
    const message=el('smartDraft').value.trim(),jobSnapshot=JSON.stringify(j);
+   // Reject unfinished generated templates before confirmation, any network call or CV transfer.
+   const normalizedMessage=message.normalize('NFKC').replace(/\s+/gu,' ').toLowerCase();
+   const unfinished=['[Add truthful, relevant experience and skills]','[Your name]','[សូមបន្ថែមបទពិសោធន៍ និងជំនាញពិតដែលពាក់ព័ន្ធ]','[ឈ្មោះរបស់អ្នក]','[请填写真实且相关的工作经历和技能]','[您的姓名]'];
+   if(unfinished.some(value=>normalizedMessage.includes(value.normalize('NFKC').replace(/\s+/gu,' ').toLowerCase())))throw Error(tr('Replace the application message placeholders before submitting. Your saved CV has not been shared.','សូមជំនួសអត្ថបទគំរូក្នុងសារដាក់ពាក្យមុនពេលដាក់ពាក្យ។ CV ដែលបានរក្សាទុកមិនទាន់ត្រូវបានចែករំលែកទេ។','提交前请替换申请留言中的占位内容。您保存的简历尚未共享。'));
+
    if(Array.from(message).length>10000)throw Error(tr('Application message exceeds 10,000 characters.','សារដាក់ពាក្យលើសពី ១០,០០០ តួអក្សរ។','申请留言超过 10,000 个字符。'));
    const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate();
    if(!confirm(tr('Submit your saved private PDF CV and application message to '+j.company+'? A separate copy will be shared.','ដាក់ពាក្យដោយប្រើ PDF ឯកជន និងសាររបស់អ្នកទៅ '+j.company+'? ច្បាប់ចម្លងដាច់ដោយឡែកនឹងត្រូវបានចែករំលែក។','向 '+j.company+' 提交您保存的私人 PDF 简历和申请留言？将共享独立副本。')))return;
