@@ -1874,9 +1874,15 @@ assert.equal(aliasCoverage.total,5);
 assert.equal(aliasCoverage.percent,60);
 assert.deepEqual(Array.from(aliasCoverage.matched),['excel','etabs','project management']);
 assert.deepEqual(Array.from(aliasCoverage.missing),['c','c#']);
-// Excel and ETABS occur as complete words in the longer CV mentions; only
-// the translated phrase requires alias fallback under the direct-first contract.
-assert.deepEqual(Array.from(aliasCoverage.aliasMatches,x=>[x.required,x.mentioned]),[['project management','项目管理']]);
+// The most-specific evidence contract attributes longer explicit aliases,
+// rather than their embedded shorter names, while preserving requirement deduplication.
+assert.deepEqual(Array.from(aliasCoverage.aliasMatches,x=>[x.required,x.mentioned]),[
+ ['excel','ms excel'],['etabs','csi etabs'],['project management','项目管理']
+]);
+const directSkillEvidence=coverageCtx.explicitSkillCoverage('Excel, ETABS, project management','Excel, ETABS, Project management');
+assert.equal(directSkillEvidence.percent,100);
+assert.equal(directSkillEvidence.aliasMatches.length,0);
+assert.equal(coverageCtx.explicitSkillCoverage('MS Excelled; CSI ETABSx','Excel, ETABS').percent,0);
 const reverseAliasCoverage=coverageCtx.explicitSkillCoverage('Excel; ETABS; Project management','Microsoft Excel, CSI ETABS, 项目管理');
 assert.equal(reverseAliasCoverage.total,3);
 assert.equal(reverseAliasCoverage.percent,100);
