@@ -1,0 +1,25 @@
+// Inactive same-origin administrator client. No publication capability.
+const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches'};
+const active=s=>typeof s?.owner==='string'&&s.owner.length>0&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
+export function createVacancyImportAdminClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch}={}){
+ if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[getSession,ensureSession,fetchImpl].some(f=>typeof f!=='function'))throw Error('Trusted configuration required');
+ return async (kind,input,signal)=>{
+  if(enabled!==true||!Object.hasOwn(routes,kind))throw Error('Import administration unavailable');
+  const start=getSession();if(!active(start))throw Error('Administrator required');
+  const {owner,generation}=start;
+  const guard=()=>{const s=getSession();if(signal?.aborted||!active(s)||s.owner!==owner||s.generation!==generation)throw Error('Session changed');return s;};
+  const body=JSON.stringify(input);if(typeof body!=='string'||new TextEncoder().encode(body).length>(kind==='batch'?65536:2048))throw Error('Invalid request');
+  await ensureSession();const token=guard().accessToken;
+  if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Credential unavailable');
+  const response=await fetchImpl(origin+routes[kind],{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
+  guard();if(!(kind==='list'?[200]:kind==='decision'?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
+  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;
+  try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>262144)throw Error('Response too large');raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}catch(e){try{await reader.cancel();}catch{}throw e;}finally{reader.releaseLock();}
+  const r=JSON.parse(raw);guard();
+  if(kind==='list'){if(r?.status!=='ok'||r.page?.publicationEnabled!==false||r.page.statisticsScope!=='private-import-rows-date-range'||!Array.isArray(r.page.records)||r.page.records.length>(input.limit??25))throw Error('Unconfirmed directory');return r.page;}
+  if(r?.status!=='recorded'||r.publicationEnabled!==false||r.batchId!==input.batchId)throw Error('Unconfirmed receipt');
+  if(kind==='decision'&&['rowIndex','eventId','decision'].some(k=>r[k]!==input[k]))throw Error('Unconfirmed decision');
+  if(kind==='batch'&&(r.persisted!==true||!Array.isArray(r.results)||r.results.length!==input.rows.length))throw Error('Unconfirmed batch');
+  return r;
+ };
+}

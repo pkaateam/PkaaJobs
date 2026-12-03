@@ -21,3 +21,6 @@ Corrected malformed digest-column DDL from e4352b6. Added disabled verified-sess
 
 ## Import review directory proposal
 Disabled verified-session directory with bounded keyset pages, outcome/date/pending filters, available review actions and aggregate import outcome counts. Counts cover all private import rows in the selected date range, not unique jobs or nationwide market coverage; statistics and live pages can differ under concurrent writes. No URL/digest/actor fields returned. HTTP and UI integration, source management, standardized location/category reporting and real database acceptance remain outstanding. No production change.
+
+## Import administration API and browser client
+Added disabled-by-default composed history, batch intake and review decision routes plus a same-origin session-generation-guarded client. The routes use existing administrator authorization and rate limiting and independently verified transaction adapters. No publication route; bounded request/response and minimized receipts. Synthetic HTTP/client checks enter regression CI. DOM dashboard, source management, live route mounting, provider/database acceptance, and standardized market coverage remain open.
