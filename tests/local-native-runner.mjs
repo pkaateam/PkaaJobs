@@ -272,28 +272,36 @@ async function verifyRecruitment(env,fixtures,db){
    await new Promise(resolve=>setTimeout(resolve,500));
   }
   assert.ok(ready,'Messaging review schema not available in local API');
+  stage='messaging-candidate-send';
   const sent=await row(candidate,messagePath,'POST',{application_id:application,body:'Synthetic interview question'});
   assert.equal(sent.sender_id,candidate.id);
+  stage='messaging-employer-reply';
   const reply=await row(employer,messagePath,'POST',{application_id:application,body:'Synthetic employer reply'});
   assert.equal(reply.sender_id,employer.id);
   for(const actor of [candidate,employer]){
    const response=await call(actor,thread);assert.equal(response.status,200);
    const rows=await response.json();assert.deepEqual(rows.map(x=>x.id).sort(),[sent.id,reply.id].sort());
   }
+  stage='messaging-unrelated-access';
   for(const actor of [admin,other,null]){await denied(await call(actor,thread));await denied(await send(actor,'Forbidden synthetic message'));}
   await denied(await call(candidate,messagePath,'POST',{application_id:application,sender_id:employer.id,body:'Forged sender'}));
+  stage='messaging-block';
   const blockPath='/rest/v1/application_message_blocks?application_id=eq.'+application+'&blocker_id=eq.'+candidate.id;
   await row(candidate,'/rest/v1/application_message_blocks','POST',{application_id:application});
   await denied(await send(employer,'Blocked synthetic send'));await denied(await send(candidate,'Blocked synthetic send'));
-  await denied(await call(employer,blockPath,'DELETE'));
+  // Require a returned row set: a default 204 is not proof of a denied deletion.
+  await denied(await call(employer,blockPath,'DELETE',undefined,{Prefer:'return=representation'}));
   assert.equal((await row(candidate,blockPath)).blocker_id,candidate.id);
   const unblock=await call(candidate,blockPath,'DELETE',undefined,{Prefer:'return=representation'});
   assert.equal(unblock.status,200);assert.equal((await unblock.json()).length,1);
+  stage='messaging-report';
   const report=await row(candidate,'/rest/v1/application_message_reports','POST',{message_id:reply.id,category:'other',reason:'Synthetic review'});
   const evidencePath='/rest/v1/rpc/application_message_report_evidence';
   await denied(await call(employer,evidencePath,'POST',{p_report_id:report.id}));
+  stage='messaging-admin-evidence';
   const evidence=await call(admin,evidencePath,'POST',{p_report_id:report.id});assert.equal(evidence.status,200);
   const evidenceRow=await evidence.json();assert.equal(evidenceRow.message_id,reply.id);assert.equal(evidenceRow.body,reply.body);
+  stage='messaging-admin-resolution';
   await rpc(admin,'resolve_application_message_report',{p_report_id:report.id,p_decision:'resolved',p_reason:'Synthetic review completed'},report.id);
   assert.equal((await row(candidate,'/rest/v1/application_message_reports?id=eq.'+report.id)).status,'resolved');
   console.log('PASS review-only participant messaging, sender isolation, blocking and scoped moderation');
