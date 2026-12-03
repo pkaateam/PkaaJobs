@@ -84,3 +84,43 @@ await cancelClient.history({companyId:company,requestId:cancelId});const cancelT
 await new Promise(r=>setImmediate(r));session={...initial,generation:31};cancelClient.sync();pending();await assert.rejects(()=>cancelTask);
 assert.equal(cancelCalls.at(-1).signal.aborted,true);assert.equal(cancelClient.cancellationStatus(company,cancelId),null);
 console.log('PASS confirmed cancellation client, original history evidence, uncertain outcomes and identity cleanup');
+
+
+// Catalog is a bounded read with strict plan, price and account validation.
+session={...initial,generation:40};mode='normal';let catalogMode='ok',catalogCalls=[];
+const catalogPlans=[
+ {id:'free-employer',kind:'free',status:'baseline',price:{amount:'0.00',currency:'USD',revision:null}},
+ {id:'featured-single',kind:'paid',status:'unavailable',price:null},
+ {id:'featured-weekly',kind:'paid',status:'quote_review',price:{amount:'12.50',currency:'USD',revision:'v1'}},
+ {id:'sponsorship-monthly',kind:'paid',status:'unavailable',price:null}
+].map(p=>({...p,checkoutEnabled:false,automaticActivation:false,privateNote:'discard'}));
+const catalogConfig={...config,fetchImpl:async(url,options)=>{
+ catalogCalls.push({url,options});
+ if(catalogMode==='pending')await new Promise(resolve=>pending=resolve);
+ const body={status:'ok',companyId:company,plans:structuredClone(catalogPlans),paymentActionsEnabled:false};
+ if(catalogMode==='foreign')body.companyId=id(9);
+ if(catalogMode==='duplicate')body.plans[3]=body.plans[2];
+ if(catalogMode==='unpublished')body.plans[1].price={amount:'1.00',currency:'USD',revision:'hidden'};
+ if(catalogMode==='unsafe')body.plans[2].checkoutEnabled=true;
+ if(catalogMode==='zero')body.plans[2].price.amount='0.00';
+ if(catalogMode==='missing')body.plans.pop();
+ if(catalogMode==='payment')body.paymentActionsEnabled=true;
+ return new Response(JSON.stringify(body),{status:200,headers:{'content-type':'application/json'}});
+}};
+await assert.rejects(()=>createEmployerServiceClient(catalogConfig).catalog({companyId:company}));
+const reader=createEmployerServiceClient({...catalogConfig,enabled:true});
+await assert.rejects(()=>reader.catalog({companyId:id(9)}));assert.equal(catalogCalls.length,0);
+const catalog=await reader.catalog({companyId:company});
+assert.equal(catalogCalls[0].url,origin+'/business/employer/service-catalog');
+assert.deepEqual(JSON.parse(catalogCalls[0].options.body),{companyId:company});
+assert.deepEqual(catalog.plans[2].price,{amount:'12.50',currency:'USD',revision:'v1'});
+assert.ok(!Object.hasOwn(catalog.plans[2],'privateNote'));
+assert.ok(Object.isFrozen(catalog.plans)&&Object.isFrozen(catalog.plans[2].price));
+for(const failure of ['foreign','duplicate','unpublished','unsafe','zero','missing','payment']){
+ catalogMode=failure;await assert.rejects(()=>reader.catalog({companyId:company}));
+}
+catalogMode='pending';const catalogTask=reader.catalog({companyId:company});await new Promise(r=>setImmediate(r));
+await assert.rejects(()=>reader.submit(free));
+session={...initial,generation:41};reader.sync();pending();await assert.rejects(()=>catalogTask);
+assert.equal(catalogCalls.at(-1).options.signal.aborted,true);
+console.log('PASS protected employer catalog client, response integrity, unpublished price protection and session isolation');
