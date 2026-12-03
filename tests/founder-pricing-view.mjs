@@ -30,6 +30,8 @@ el('Revision').value='fixture-v1';el('Revision').fire('input');el('Amount').valu
 assert.equal(el('Record').disabled,true);
 el('Confirm').checked=true;el('Confirm').fire('change');assert.equal(el('Record').disabled,false);
 el('Amount').value='13.50';el('Amount').fire('input');assert.equal(el('Confirm').checked,false);assert.equal(el('Record').disabled,true);
+el('Confirm').checked=true;el('Confirm').fire('change');assert.equal(el('Record').disabled,false);
+el('Amount').value='14.50';await el('Record').fire('click');assert.equal(calls.length,0);assert.equal(el('Confirm').checked,false);assert.equal(el('Record').disabled,true);
 el('Confirm').checked=true;el('Confirm').fire('change');mode='lost';await el('Record').fire('click');
 assert.equal(el('Record').disabled,true);assert.match(el('Status').children[0].textContent,/Outcome unconfirmed/);
 mode='normal';await el('Lookup').fire('click');assert.equal(calls.at(-1).body.revision,'fixture-v1');assert.match(el('Status').children[0].textContent,/Not published/);assert.ok(!JSON.stringify(el('Records')).includes('PRIVATE'));
