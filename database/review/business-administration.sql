@@ -57,5 +57,31 @@ create table private.business_service_cancellations (
 create index business_service_cancellations_page_idx on private.business_service_cancellations(created_at desc,event_id desc);
 alter table private.business_service_cancellations enable row level security;
 revoke all on private.business_service_cancellations from public,anon,authenticated,service_role;
+-- Explicit publication decisions, not a public checkout or activation system.
+-- The event chain is append-only through the trusted server adapter.
+create table private.business_price_publication_events (
+ event_id uuid primary key,
+ plan_id text not null check (plan_id in ('featured-single','featured-weekly','sponsorship-monthly')),
+ revision text not null,
+ previous_event_id uuid,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ decision text not null check (decision in ('publish','withdraw')),
+ created_at timestamptz not null default now(),
+ foreign key(plan_id,revision) references private.business_service_prices(plan_id,revision) on delete restrict,
+ unique(plan_id,event_id),
+ foreign key(plan_id,previous_event_id) references private.business_price_publication_events(plan_id,event_id) on delete restrict,
+ check(previous_event_id is distinct from event_id),
+ check(decision='publish' or previous_event_id is not null)
+);
+create unique index business_price_publication_root_idx on private.business_price_publication_events(plan_id) where previous_event_id is null;
+create unique index business_price_publication_chain_idx on private.business_price_publication_events(plan_id,previous_event_id) where previous_event_id is not null;
+create table private.business_price_publication_heads (
+ plan_id text primary key,
+ event_id uuid not null,
+ foreign key(plan_id,event_id) references private.business_price_publication_events(plan_id,event_id) on delete restrict
+);
+alter table private.business_price_publication_events enable row level security;
+alter table private.business_price_publication_heads enable row level security;
+revoke all on private.business_price_publication_events,private.business_price_publication_heads from public,anon,authenticated,service_role;
 -- No default prices, subscription activation, or changes to sponsor_payments.
 commit;
