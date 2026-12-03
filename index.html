@@ -7400,21 +7400,48 @@ commit;
    const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim();
    const phrases=[...new Set(rawSkills.split(/[,;，；、\n\r]+/u).map(normalize).filter(Boolean))];
    if(!phrases.length||phrases.length>100||phrases.some(p=>p.length>150||!/[\p{L}\p{N}]/u.test(p)))return null;
+   // Small explicit equivalence catalog. Never infer skills, proficiency,
+   // qualifications or years of experience from a mention. Keep unknown terms.
+   const groups=[
+     ['autocad','autodesk autocad'],
+     ['excel','microsoft excel','ms excel'],
+     ['word','microsoft word','ms word'],
+     ['powerpoint','microsoft powerpoint','ms powerpoint'],
+     ['etabs','csi etabs'],
+     ['revit','autodesk revit'],
+     ['javascript','java script'],
+     ['project management','ការគ្រប់គ្រងគម្រោង','项目管理'],
+     ['customer service','សេវាអតិថិជន','客户服务'],
+     ['data entry','បញ្ចូលទិន្នន័យ','数据录入'],
+     ['bookkeeping','记账'],
+     ['quality control','质量控制'],
+     ['inventory management','库存管理']
+   ];
+   const aliases=new Map();for(const group of groups)for(const term of group)aliases.set(term,group);
    const resume=normalize(cv);
-   const matched=[],missing=[];
-   for(const phrase of phrases){
+   function mentions(phrase){
      const unspaced=/[\p{Script=Khmer}\p{Script=Han}]/u.test(phrase)&&!/[\p{Script=Latin}]/u.test(phrase);
-     let found=false,offset=0;
+     let offset=0;
      while(offset<=resume.length){
        const index=resume.indexOf(phrase,offset);if(index<0)break;
        const before=Array.from(resume.slice(Math.max(0,index-2),index)).at(-1)||'';
        const after=Array.from(resume.slice(index+phrase.length,index+phrase.length+2))[0]||'';
-       if(unspaced||(!/[\p{L}\p{M}\p{N}+#]/u.test(before)&&!/[\p{L}\p{M}\p{N}+#]/u.test(after))){found=true;break;}
+       if(unspaced||(!/[\p{L}\p{M}\p{N}+#]/u.test(before)&&!/[\p{L}\p{M}\p{N}+#]/u.test(after)))return true;
        offset=index+phrase.length;
      }
-     (found?matched:missing).push(phrase);
+     return false;
    }
-   return {matched,missing,total:phrases.length,percent:Math.round(matched.length*100/phrases.length)};
+   const matched=[],missing=[],seen=new Set(),aliasMatches=[];
+   for(const phrase of phrases){
+     const group=aliases.get(phrase)||[phrase],key=group[0];
+     if(seen.has(key))continue;seen.add(key);
+     // Prefer the most specific observed mention, not its embedded shorter alias.
+     const found=[...group].sort((a,b)=>b.length-a.length).find(mentions);
+     (found?matched:missing).push(phrase);
+     if(found&&found!==phrase)aliasMatches.push({required:phrase,mentioned:found});
+   }
+   const total=matched.length+missing.length;
+   return {matched,missing,total,percent:Math.round(matched.length*100/total),aliasMatches};
  }
  function recommendationPreferences(raw={}){
    if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
@@ -7455,6 +7482,24 @@ commit;
  function careerReviewSteps(coverage){
    if(!coverage||!Array.isArray(coverage.matched)||!Array.isArray(coverage.missing)||!Number.isSafeInteger(coverage.total)||coverage.total<1||coverage.matched.length+coverage.missing.length!==coverage.total)return null;
    return {evidence:coverage.matched.slice(0,5),review:coverage.missing.slice(0,5),remaining:Math.max(0,coverage.missing.length-5)};
+ }
+ function careerRequirementReview(job,coverage){
+   if(!job||typeof job!=='object'||Array.isArray(job))return null;
+   // Employer-stated fields only. No automatic eligibility judgment.
+   const field=value=>typeof value==='string'&&value.length<=500&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)?value.trim().replace(/\s+/gu,' '):'';
+   const experience=field(job.experience),qualification=field(job.qualification);
+   const aliases=Array.isArray(coverage?.aliasMatches)?coverage.aliasMatches.filter(a=>typeof a?.required==='string'&&typeof a.mentioned==='string'&&a.required.length<=150&&a.mentioned.length<=150&&coverage.matched?.includes(a.required)).slice(0,5).map(a=>({required:a.required,mentioned:a.mentioned})):[];
+   return {experience:experience||null,qualification:qualification||null,aliases,eligibility:'not-assessed'};
+ }
+ function careerRequirementSummary(review){
+   if(!review)return '';
+   const items=[
+     tr('Experience stated by employer','បទពិសោធន៍ដែលនិយោជកបានបញ្ជាក់','雇主注明的工作经验')+': '+(review.experience||tr('Not recorded','មិនបានកត់ត្រា','未记录')),
+     tr('Qualification stated by employer','គុណវុឌ្ឍិដែលនិយោជកបានបញ្ជាក់','雇主注明的资历要求')+': '+(review.qualification||tr('Not recorded','មិនបានកត់ត្រា','未记录'))
+   ];
+   if(review.aliases.length)items.push(tr('Equivalent skill mentions','ជំនាញដែលមានន័យស្មើគ្នា','等效技能提及')+': '+review.aliases.map(a=>a.required+' = '+a.mentioned).join('; '));
+   items.push(tr('Experience, qualifications and eligibility are not verified by the skill score.','ពិន្ទុជំនាញមិនផ្ទៀងផ្ទាត់បទពិសោធន៍ គុណវុឌ្ឍិ ឬសិទ្ធិដាក់ពាក្យទេ។','技能评分不验证经验、资历或申请资格。'));
+   return items.join('. ')+'.';
  }
  function applicationMessageTemplate(job,language='en'){
    if(!job||typeof job.title!=='string'||!job.title.trim()||job.title.length>250)return '';
@@ -7497,6 +7542,7 @@ commit;
      advice.push(tr('Check the complete job requirements before applying.','ពិនិត្យលក្ខខណ្ឌការងារទាំងអស់មុនដាក់ពាក្យ។','申请前核对完整职位要求。'));
      el('smartMatch').textContent+=' '+tr('Career preparation','ការត្រៀមអាជីព','职业准备')+': '+advice.join(' ');
    }
+   el('smartMatch').textContent+=' '+careerRequirementSummary(careerRequirementReview(j,coverage));
    el('smartDraft').value=draft;
    el('smartDraftBox').hidden=false;
  };
@@ -7664,6 +7710,7 @@ commit;
        const copies=catalog.filter(j=>j?.cloudId===job.cloudId);
        const matches=copies.length===1?catalog.map((j,i)=>j?.cloudId===job.cloudId&&JSON.stringify(j)===snapshot&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at)?i:-1).filter(i=>i>=0):[];
        if(matches.length!==1){out.replaceChildren();status.textContent=tr('Vacancy changed. Refresh and search again.','ការងារបានផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព ហើយស្វែងរកម្ដងទៀត។','职位已变更，请刷新后重新搜索。');return;}
+       if(el('smartDraft').value.trim()){status.textContent=tr('Keep or clear your existing application draft before opening another vacancy.','សូមរក្សាទុក ឬសម្អាតសេចក្ដីព្រាងមុនពេលបើកការងារផ្សេង។','打开其他职位前请保留或清空现有申请草稿。');return;}
        el('smartJob').value=String(matches[0]);clearDraft();el('smartCompare').focus();
      };
      const card=document.createElement('article');card.className='smart-recommendation-card';
@@ -7674,7 +7721,9 @@ commit;
      missing.textContent=tr('Skills to review (not found in your text)','ជំនាញត្រូវពិនិត្យ (មិនឃើញក្នុងអត្ថបទ)','待核查技能（文本中未找到）')+': '+(evidence?.review.join(', ')||'—')+(evidence?.remaining?' +'+evidence.remaining:'');
      const caution=document.createElement('small');
      caution.textContent=tr('Text evidence only. Review the full vacancy requirements.','ភស្តុតាងតាមអត្ថបទប៉ុណ្ណោះ។ សូមពិនិត្យលក្ខខណ្ឌការងារទាំងមូល។','仅为文本证据，请查看完整职位要求。');
-     card.append(button,found,missing,caution);out.append(card);
+     const requirements=document.createElement('p');
+     requirements.textContent=careerRequirementSummary(careerRequirementReview(job,coverage));
+     card.append(button,found,missing,requirements,caution);out.append(card);
    }
  };
  el('smartDownload').onclick=()=>{

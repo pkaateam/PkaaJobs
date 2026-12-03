@@ -610,6 +610,8 @@ begin
  if exists(select 1 from public.jobs where id in ('81000000-0000-4000-8000-000000000003','85000000-0000-4000-8000-000000000001','85000000-0000-4000-8000-000000000002','50000000-0000-4000-8000-000000000002')) then raise exception 'Nonpublic vacancy disclosed';end if;
 end $public_feed$;
 reset role;
+-- Temporarily enable the synthetic employer's inbox to verify worker delivery.
+update public.notification_preferences set in_app_enabled=true where user_id='10000000-0000-4000-8000-000000000003';
 select set_config('fixture.actor','',true);
 do $expiration_worker$
 declare n integer;
@@ -620,6 +622,20 @@ begin
  if not exists(select 1 from public.jobs where id='81000000-0000-4000-8000-000000000003' and status='expired') then raise exception 'Expired state missing';end if;
  if (select count(*) from public.job_review_events where job_id='81000000-0000-4000-8000-000000000003' and action='expired' and reviewer_id is null)<>1 then raise exception 'Expiration audit missing or duplicated';end if;
 end $expiration_worker$;
+set local role authenticated;
+do $expiry_notice$
+declare employer constant uuid:='10000000-0000-4000-8000-000000000003';
+begin
+ perform set_config('fixture.actor',employer::text,true);
+ if (select count(*) from public.notifications where type='vacancy_expiry')<>1 then raise exception 'Expiration notice missing or duplicated';end if;
+ if not exists(select 1 from public.notifications where type='vacancy_expiry' and title='Vacancy expired' and user_id=employer and read_at is null) then raise exception 'Expiration notice recipient or content mismatch';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ if exists(select 1 from public.notifications where type='vacancy_expiry') then raise exception 'Expiration notice exposed to candidate';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ -- Restore opt-out for the existing renewal and approval suppression test.
+ update public.notification_preferences set in_app_enabled=false where user_id=employer;
+end $expiry_notice$;
+reset role;
 set local role authenticated;
 do $renewal$
 declare j constant uuid:='81000000-0000-4000-8000-000000000003'; revision timestamptz;
@@ -698,11 +714,33 @@ begin
    if (select count(*) from public.application_messages where application_id=app)<>1
       or (select count(*) from private.application_message_requests where sender_id=candidate)<>1
       or not exists(select 1 from private.application_message_quota where sender_id=candidate and minute_count=1 and day_count=1) then raise exception 'Replay changed storage or quota';end if;
+
+   if has_function_privilege('authenticated','private.mark_application_messages_read(uuid,uuid[])','EXECUTE')
+    or has_function_privilege('anon','private.application_message_inbox(timestamptz,uuid,integer)','EXECUTE')
+    or has_table_privilege('authenticated','private.application_message_reads','SELECT') then raise exception 'Private inbox exposed';end if;
+   if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Own message counted unread';end if;
+   perform set_config('fixture.actor',employer::text,true);
+   if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=1) then raise exception 'Incoming message not counted';end if;
+   if private.mark_application_messages_read(app,array[(first_result->'message'->>'id')::uuid])<>1 then raise exception 'Read marker not recorded';end if;
+   if private.mark_application_messages_read(app,array[(first_result->'message'->>'id')::uuid])<>0 then raise exception 'Duplicate read marker';end if;
+   if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Read marker did not clear unread';end if;
+   insert into public.application_messages(application_id,body) values(app,'Synthetic unread reply');
+   perform set_config('fixture.actor',candidate::text,true);
+   if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=1) then raise exception 'Counterparty read marker affected own unread';end if;
+   begin perform private.mark_application_messages_read(app,array[(first_result->'message'->>'id')::uuid]);raise exception 'Own message marked read';exception when insufficient_privilege then null;end;
+   begin perform private.mark_application_messages_read(app,array[(select id from public.application_messages where application_id=app and sender_id=employer),'ffffffff-ffff-4fff-8fff-ffffffffffff'::uuid]);raise exception 'Invalid batch accepted';exception when insufficient_privilege then null;end;
+   if exists(select 1 from private.application_message_reads where reader_id=candidate) then raise exception 'Invalid batch partially marked';end if;
+   if private.mark_application_messages_read(app,array[(select id from public.application_messages where application_id=app and sender_id=employer)])<>1 then raise exception 'Incoming reply not marked';end if;
+   if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Candidate unread mismatch';end if;
+   if exists(select 1 from private.application_message_inbox((select last_message_at from private.application_message_inbox(null,null,25) where application_id=app),(select last_message_id from private.application_message_inbox(null,null,25) where application_id=app),25) where application_id=app) then raise exception 'Inbox cursor repeated thread';end if;
+   perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+   if exists(select 1 from private.application_message_inbox(null,null,25) where application_id=app) then raise exception 'Admin inbox bypass';end if;
+   begin perform private.mark_application_messages_read(app,array[(first_result->'message'->>'id')::uuid]);raise exception 'Admin read marker bypass';exception when insufficient_privilege then null;end;
    perform set_config('fixture.actor',employer::text,true);
    insert into public.application_message_blocks(application_id) values(app);
    perform set_config('fixture.actor',candidate::text,true);
    if private.record_application_message(app,next_req,'Blocked send')->>'status' is distinct from 'denied' then raise exception 'Blocked request accepted';end if;
-   if (select count(*) from public.application_messages where application_id=app)<>1 then raise exception 'Blocked request mutated thread';end if;
+   if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Blocked request mutated thread';end if;
    raise exception using errcode='PZ001',message='Rollback isolated request fixture';
  exception when sqlstate 'PZ001' then null;
  end;

@@ -1869,6 +1869,31 @@ assert.equal(coverageCtx.explicitSkillCoverage('AutoCAD',Array.from({length:101}
 assert.equal(coverageCtx.explicitSkillCoverage('Excel','ETABS').percent,0);
 console.log('PASS explicit skill coverage, deduplication, multilingual phrases, technical skill boundaries and unavailable scores');
 
+const aliasCoverage=coverageCtx.explicitSkillCoverage('MS Excel; CSI ETABS; 项目管理; C++','Excel, Microsoft Excel, ETABS, Project management, C, C#');
+assert.equal(aliasCoverage.total,5);
+assert.equal(aliasCoverage.percent,60);
+assert.deepEqual(Array.from(aliasCoverage.matched),['excel','etabs','project management']);
+assert.deepEqual(Array.from(aliasCoverage.missing),['c','c#']);
+// The most-specific evidence contract attributes longer explicit aliases,
+// rather than their embedded shorter names, while preserving requirement deduplication.
+assert.deepEqual(Array.from(aliasCoverage.aliasMatches,x=>[x.required,x.mentioned]),[
+ ['excel','ms excel'],['etabs','csi etabs'],['project management','项目管理']
+]);
+const directSkillEvidence=coverageCtx.explicitSkillCoverage('Excel, ETABS, project management','Excel, ETABS, Project management');
+assert.equal(directSkillEvidence.percent,100);
+assert.equal(directSkillEvidence.aliasMatches.length,0);
+assert.equal(coverageCtx.explicitSkillCoverage('MS Excelled; CSI ETABSx','Excel, ETABS').percent,0);
+const reverseAliasCoverage=coverageCtx.explicitSkillCoverage('Excel; ETABS; Project management','Microsoft Excel, CSI ETABS, 项目管理');
+assert.equal(reverseAliasCoverage.total,3);
+assert.equal(reverseAliasCoverage.percent,100);
+assert.deepEqual(Array.from(reverseAliasCoverage.aliasMatches,x=>[x.required,x.mentioned]),[['microsoft excel','excel'],['csi etabs','etabs'],['项目管理','project management']]);
+assert.equal(coverageCtx.explicitSkillCoverage('JavaScript','Java').percent,0);
+assert.equal(coverageCtx.explicitSkillCoverage('Autodesk Robot','Revit').percent,0);
+assert.equal(coverageCtx.explicitSkillCoverage('客户服务','Customer service').percent,100);
+assert.equal(coverageCtx.explicitSkillCoverage('Unknown skill','Unknown skill').percent,100);
+console.log('PASS curated skill aliases, cross-language mentions, equivalent requirement deduplication and unrelated skill exclusion');
+
+
 const rankingStart=source.indexOf(' function explicitSkillCoverage('),rankingEnd=source.indexOf(' function clearDraft()',rankingStart);
 const rankingCtx={currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry};runInNewContext(source.slice(rankingStart,rankingEnd),rankingCtx);
 const published=(id,skills,extra={})=>({cloudId:id,skills,approved:true,status:'approved',expires_at:null,...extra});
@@ -1937,6 +1962,26 @@ assert.equal(rankingCtx.careerReviewSteps({matched:[],missing:[],total:0}),null)
 assert.equal(rankingCtx.careerReviewSteps({matched:['excel'],missing:[],total:2}),null);
 assert.equal(rankingCtx.careerReviewSteps({matched:['excel'],missing:[],total:1}).review.length,0);
 console.log('PASS bounded evidence-based career preparation without invented skill claims');
+const requirementReview=rankingCtx.careerRequirementReview({experience:' 3 – 5 Years ',qualification:'Bachelor degree',privateCv:'PRIVATE'},rankingCtx.explicitSkillCoverage('MS Excel','Excel, ETABS'));
+assert.equal(requirementReview.experience,'3 – 5 Years');
+assert.equal(requirementReview.qualification,'Bachelor degree');
+assert.equal(requirementReview.eligibility,'not-assessed');
+assert.equal(requirementReview.aliases.length,1);
+assert.equal(requirementReview.aliases[0].mentioned,'ms excel');
+assert.ok(!JSON.stringify(requirementReview).includes('PRIVATE'));
+assert.equal(rankingCtx.careerRequirementReview({experience:'x'.repeat(501),qualification:123},null).experience,null);
+assert.equal(rankingCtx.careerRequirementReview({},null).qualification,null);
+assert.equal(rankingCtx.careerRequirementReview(null,null),null);
+rankingCtx.tr=(en)=>en;
+const requirementText=rankingCtx.careerRequirementSummary(requirementReview);
+assert.match(requirementText,/3 – 5 Years/);
+assert.match(requirementText,/Bachelor degree/);
+assert.match(requirementText,/excel = ms excel/);
+assert.match(requirementText,/not verified/);
+assert.match(rankingCtx.careerRequirementSummary(rankingCtx.careerRequirementReview({},null)),/Not recorded/);
+assert.match(source,/requirements\.textContent=careerRequirementSummary\(careerRequirementReview\(job,coverage\)\)/);
+assert.match(source,/if\(el\('smartDraft'\)\.value\.trim\(\)\)\{status\.textContent=tr\('Keep or clear your existing application draft before opening another vacancy/);
+console.log('PASS employer-stated requirement review, alias explanation and draft protection anchors');
 
 const messageJob={title:' Site Engineer ',company:' Example Company ',location:'Phnom Penh',privateCv:'PRIVATE CV SENTINEL'};
 for(const language of ['en','km','zh-Hans']){
@@ -1955,7 +2000,7 @@ assert.match(rankingCtx.applicationMessageTemplate({title:'Site\nEngineer',compa
 const compareStart=source.indexOf(" el('smartCompare').onclick="),compareEnd=source.indexOf(' function currentRecommendationPreferences()',compareStart);
 assert.ok(compareStart>=0&&compareEnd>compareStart);
 const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true}};
-const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,clearDraft(){compareNodes.smartDraft.value='';compareNodes.smartDraftBox.hidden=true;compareNodes.smartMatch.textContent='';},applicationMessageTemplate:rankingCtx.applicationMessageTemplate,explicitSkillCoverage:rankingCtx.explicitSkillCoverage,careerReviewSteps:rankingCtx.careerReviewSteps};
+const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,clearDraft(){compareNodes.smartDraft.value='';compareNodes.smartDraftBox.hidden=true;compareNodes.smartMatch.textContent='';},applicationMessageTemplate:rankingCtx.applicationMessageTemplate,explicitSkillCoverage:rankingCtx.explicitSkillCoverage,careerReviewSteps:rankingCtx.careerReviewSteps,careerRequirementReview:rankingCtx.careerRequirementReview,careerRequirementSummary:rankingCtx.careerRequirementSummary};
 compareNodes.smartCompare={};
 runInNewContext(source.slice(compareStart,compareEnd),compareCtx);
 compareNodes.smartCompare.onclick();
@@ -1963,6 +2008,9 @@ assert.equal(compareNodes.smartDraftBox.hidden,false);
 assert.match(compareNodes.smartDraft.value,/Site Engineer/);
 assert.ok(!compareNodes.smartDraft.value.includes('PRIVATE CV SENTINEL'));
 assert.match(compareNodes.smartMatch.textContent,/1\/2/);
+assert.match(compareNodes.smartMatch.textContent,/Experience stated by employer/);
+assert.match(compareNodes.smartMatch.textContent,/not verified/);
+assert.ok(!compareNodes.smartMatch.textContent.includes('PRIVATE CV SENTINEL'));
 compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
 console.log('PASS multilingual application message templates, CV data minimization, input limit and compare integration');

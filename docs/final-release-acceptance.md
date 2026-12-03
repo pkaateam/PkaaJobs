@@ -169,3 +169,18 @@ Historical exact revision [1a626e1](https://github.com/pkaateam/PkaaJobs/commit/
 - FRA-05: all three workflows passed for this historical SHA, not the moving branch head. Freeze a final release candidate and rerun mandatory checks against exactly that revision before founder approval. Do not authorize production deployment, protected control activation or hosted SQL based on this checkpoint.
 
 Production unchanged; no additional infrastructure spend. No final release certification.
+
+
+## Exact-revision integrated technical acceptance checkpoint — 4 December 2026 (Cambodia)
+
+Evidence revision: [ac00f5b](https://github.com/pkaateam/PkaaJobs/commit/ac00f5bfed65eb07f0e357f0e51c70699042e214). All three push workflows completed successfully for this exact revision:
+
+- [Authentication verification](https://github.com/pkaateam/PkaaJobs/actions/runs/47226847606).
+- [Exact layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47226847745).
+- [Isolated Supabase runtime smoke](https://github.com/pkaateam/PkaaJobs/actions/runs/47226847695), job 144683281328: real local schema compilation/fingerprints, RLS inventory, synthetic accounts/browser acceptance, disposable backup/restore and stack teardown all succeeded.
+
+Runtime evidence now includes six authenticated administrator/candidate/employer desktop and mobile scenarios; company rejection, resubmission and protected identity; draft vacancy privacy, rejection, correction, stale moderation denial and public publication; bookmarks; private CV bytes and duplicate application denial; participant history, employer analytics and terminal outcomes; vacancy closure, expiry, renewal and atomic company revocation; private audit evidence and independent fixture document cleanup. Review-only messaging, notification triggers and participant/privacy checks passed in the disposable stack, not in a deployed communication service. Bounded local concurrent reads (100 requests, five workers) completed without mismatches; not a hosted capacity benchmark.
+
+Disposition: FRA-01 remains PARTIAL: expanded local recruitment acceptance passed, populated browser business journeys and external/hosted integrations remain outstanding. FRA-02 remains OPEN: hosted security, privacy, retention and legal approvals remain outstanding. FRA-03 remains PARTIAL: authenticated smoke and bounded local performance evidence improved, not full accessibility, device, translation or representative hosted load acceptance. FRA-04 remains PARTIAL pending approved MDM baseline and milestone signoff. FRA-05 remains OPEN: this is a verified technical checkpoint, not a frozen final release candidate; any later commit requires fresh exact-revision CI, review of changes relative to main, hosted configuration and rollback readiness, and explicit founder release authorization. Disposable restore success is not a hosted recovery certification.
+
+No protected controls activated, production writes, merge to main, deployment, new infrastructure expenditure or release gate waiver authorized by this checkpoint.
