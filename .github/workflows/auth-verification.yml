@@ -119,6 +119,8 @@ jobs:
         run: node tests/employer-subscription-review.mjs
       - name: Founder subscription review decision checks
         run: node tests/founder-subscription-review-store.mjs
+      - name: Service entitlement readiness checks
+        run: node tests/service-entitlement-review.mjs
       - name: Founder subscription review directory checks
         run: node tests/founder-subscription-review-directory.mjs
       - name: Founder subscription review API checks
