@@ -49,6 +49,9 @@ jobs:
       - name: Sponsorship reporting foundation checks
         if: ${{ !cancelled() }}
         run: node tests/sponsorship-reporting.mjs
+      - name: Employer service catalog checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-catalog.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
