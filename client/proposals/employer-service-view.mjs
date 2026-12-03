@@ -17,7 +17,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  const el=id=>document.getElementById('employerCommercial'+id);
  const group=el('Controls'),company=el('Company'),plan=el('Plan'),button=el('Request'),out=el('Status');
  if([group,company,plan,button,out].some(v=>!v))throw Error('Employer service controls missing');
- const client=createEmployerServiceClient({enabled,origin,getSession,ensureSession,fetchImpl,newId});
+ const client=createEmployerServiceClient({enabled,origin,getSession:()=>destroyed?null:getSession(),ensureSession,fetchImpl,newId});
  let identity=null,busy=false,destroyed=false,error=false;
  const historyGroup=document.getElementById('employerHistoryControls'),historyFilter=document.getElementById('employerHistoryFilter'),historyLoad=document.getElementById('employerHistoryLoad'),historyNext=document.getElementById('employerHistoryNext'),historyRecover=document.getElementById('employerHistoryRecover'),historyOut=document.getElementById('employerHistoryRecords');
  const hasHistory=[historyGroup,historyFilter,historyLoad,historyNext,historyRecover,historyOut].every(Boolean);
