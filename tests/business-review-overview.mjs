@@ -38,3 +38,33 @@ response=await handler(req('/business-review/export'));assert.equal(response.sta
 for(const bad of [{...args,complete:false},{...args,actor:{...actor,id:id(9)}},{...args,actor:{...actor,active:false}}]){snapshot=bad;response=await handler(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});}
 snapshot=args;readFail=true;response=await handler(req('/business-review/export'));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});
 console.log('PASS business review HTTP release gate, authorization, rate limit, snapshot identity and private CSV download');
+
+
+ // Exercise every disposition and unmatched statement accounting.
+const payment=(n,status='paid',currency='USD',amount='5.00',reference='ref-'+n)=>({id:id(n),provider:'fixture',reference,currency,amount,status});
+const statement=(reference,status='settled',currency='USD',amount='5.00')=>({provider:'fixture',reference,currency,amount,status});
+const fullDispositionRecords=[payment(10),payment(11),payment(12,'paid','USD','6.00'),payment(13,'refunded'),payment(14,'failed'),payment(15),payment(16),payment(17,'pending'),payment(18,'paid','USD','5.00','ref-10')];
+const fullDispositionStatements=[statement('ref-10'),statement('ref-12'),statement('ref-13','refunded'),statement('ref-14','failed'),statement('ref-15','pending'),statement('ref-16'),statement('ref-17'),statement('orphan'),statement('orphan')];
+const allArgs={actor,records:fullDispositionRecords,statements:fullDispositionStatements,complete:true};
+const all=overview(allArgs);
+assert.deepEqual(all.reconciliation.dispositions,{duplicate_reference:2,missing_statement:1,amount_or_currency_mismatch:1,refund_review:1,failure_review:1,settlement_pending:1,recorded_paid_match:1,settled_pending_review:1});
+assert.equal(all.reconciliation.unmatchedStatementRows,2);
+assert.equal(Object.values(all.reconciliation.dispositions).reduce((a,b)=>a+b,0),fullDispositionRecords.length);
+const reversed={...allArgs,records:[...fullDispositionRecords].reverse(),statements:[...fullDispositionStatements].reverse()};
+assert.equal(overview(reversed).reconciliation.snapshotFingerprint,all.reconciliation.snapshotFingerprint);
+assert.equal(csv(reversed).content,csv(allArgs).content);
+assert.ok(csv(allArgs).content.includes('reconciliation_review,,unmatched_statement_rows,2,'));
+assert.ok(!csv(allArgs).content.includes('ref-10'));
+for(const invalid of [
+ {...allArgs,actor:{...actor,verified:false}},
+ {...allArgs,actor:{...actor,id:'invalid'}},
+ {...allArgs,records:[payment(20,'paid','EUR')]},
+ {...allArgs,records:[payment(20,'paid','USD','1e3')]},
+ {...allArgs,records:[payment(20,'paid','USD','0.00')]},
+ {...allArgs,statements:[statement('=formula')]},
+ {...allArgs,statements:[statement('ref-10','unknown')]},
+ {...allArgs,configuration:{approvedPrices:[{planId:'featured-single',amount:'0.00',currency:'USD',revision:'test'}]}}
+]){
+ assert.throws(()=>overview(invalid));assert.throws(()=>csv(invalid));
+}
+console.log('PASS all reconciliation dispositions, unmatched statements, deterministic export and invalid-input rejection');
