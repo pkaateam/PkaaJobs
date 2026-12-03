@@ -80,6 +80,7 @@ create table private.business_price_publication_heads (
  event_id uuid not null,
  foreign key(plan_id,event_id) references private.business_price_publication_events(plan_id,event_id) on delete restrict
 );
+create index business_price_publication_page_idx on private.business_price_publication_events(plan_id,created_at desc,event_id desc);
 alter table private.business_price_publication_events enable row level security;
 alter table private.business_price_publication_heads enable row level security;
 revoke all on private.business_price_publication_events,private.business_price_publication_heads from public,anon,authenticated,service_role;
