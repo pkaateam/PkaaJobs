@@ -5,7 +5,7 @@ const owner=id(1),sessionId=id(2),requestId=id(3),other=id(4),credential='synthe
 const input={ownerId:owner,sessionId,requestId,credential,type:'data-access-review'};
 let rows=[],snapshot,mode='normal',checks=0,connections=0,quota=0,writes=0,releases=[];
 const cfg={enabled:true,now:()=>clock,verifyCredential:async()=>({sub:mode==='wrong-owner'?other:owner,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+60}),admit:async(db,op)=>{assert.deepEqual(op,{ownerId:owner,sessionId,operation:'privacy-submit'});quota++;return mode!=='limited';},connect:async()=>{connections++;checks=0;return {query:async(sql,p=[])=>{
- if(sql==='begin'){snapshot=structuredClone(rows);return {command:'BEGIN'};}
+ if(sql==='begin'){snapshot=structuredClone(rows);return {command:mode==='begin-unconfirmed'?'UNKNOWN':'BEGIN'};}
  if(sql==='commit')return {command:'COMMIT'};
  if(sql==='rollback'){rows=snapshot;return {command:'ROLLBACK'};}
  if(sql.startsWith('select set_config'))return {rows:[{}]};
@@ -20,6 +20,7 @@ const cfg={enabled:true,now:()=>clock,verifyCredential:async()=>({sub:mode==='wr
 const store=createUserPrivacyStore(cfg);
 await assert.rejects(createUserPrivacyStore({...cfg,enabled:false}).submitReview(input));assert.equal(connections,0);
 mode='wrong-owner';await assert.rejects(store.submitReview(input));assert.equal(connections,0);
+mode='begin-unconfirmed';const beforeBegin=[writes,quota];await assert.rejects(store.submitReview(input));assert.deepEqual([writes,quota],beforeBegin);assert.equal(rows.length,0);assert.equal(releases.at(-1),true);await assert.rejects(store.readStatus(input));assert.equal(releases.at(-1),true);
 for(const failure of ['revoked','inactive','ineligible','late-denial']){mode=failure;await assert.rejects(store.submitReview(input));assert.equal(rows.length,0);assert.equal(releases.at(-1),true);}
 mode='limited';assert.deepEqual(await store.submitReview(input),{outcome:'rate_limited'});assert.equal(rows.length,0);
 mode='normal';assert.deepEqual(await store.submitReview(input),{outcome:'created',ownerId:owner,requestId,type:input.type,state:'pending_review'});assert.equal(rows.length,1);assert.equal(releases.at(-1),false);
