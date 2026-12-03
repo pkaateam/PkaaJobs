@@ -2481,3 +2481,25 @@ engagementNode('pkaiClearLegacyQuick').click();assert.equal(engagementRemoved.le
 engagementConsent=true;engagementNode('pkaiClearLegacyQuick').click();assert.deepEqual(engagementRemoved,['pkaaJobsQuickApplicationsV1']);
 engagementNode('pkaiEngagement').close();assert.equal(engagementNode('pkaiQuickName').value,'');assert.equal(engagementNode('pkaiQuickContact').value,'');assert.equal(engagementNode('pkaiQuickIntro').value,'');
 console.log('PASS validated employer contact links, nonpersistent quick drafts, stale clipboard guards and explicit cleanup');
+
+const publishedQuickStart=source.indexOf(' getPublishedQuickOptions=()=>{'),publishedQuickEnd=source.indexOf(" document.querySelector('a[href=",publishedQuickStart);
+assert.ok(publishedQuickStart>=0&&publishedQuickEnd>publishedQuickStart);
+const quickCloudId=sharedId(7001),quickOtherId=sharedId(7002);
+const quickCloudJob={cloudId:quickCloudId,title:'Published engineer',company:'Verified company',location:'Phnom Penh',approved:true,status:'approved',expires_at:null};
+let quickAllowed=true,quickActive=true,quickOpened=0,quickChecked=0,quickChosen='';
+const quickBridgeFields={pkaiEngagement:{open:true,close(){this.open=false;}},pkaiTools:{open:false,showModal(){this.open=true;quickOpened++;}},smartJob:{focus(){}}};
+const quickBridgeCtx={getPublishedQuickOptions:null,openPublishedQuickApply:null,catalog:[quickCloudJob,{...quickCloudJob,cloudId:quickOtherId,status:'pending'},{...quickCloudJob,cloudId:sharedId(7003),expires_at:'2099-02-29T00:00:00Z'},{...quickCloudJob,cloudId:'invalid'},{title:'Local sample'}],currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry,canApplyAsCandidate:()=>quickAllowed,tr:x=>x,el:id=>quickBridgeFields[id],choose:id=>{quickChosen=id;},openCareerMatch:async(job,button,status,active)=>{quickChecked++;assert.equal(job.id,quickCloudId);return active();}};
+runInNewContext(source.slice(publishedQuickStart,publishedQuickEnd),quickBridgeCtx);
+assert.deepEqual(Array.from(quickBridgeCtx.getPublishedQuickOptions().items,j=>j.id),[quickCloudId]);
+quickBridgeCtx.catalog.push({...quickCloudJob});assert.equal(quickBridgeCtx.getPublishedQuickOptions().items.length,0);quickBridgeCtx.catalog.pop();
+const quickBridgeButton={disabled:false},quickBridgeStatus={textContent:''};
+quickAllowed=false;assert.equal(await quickBridgeCtx.openPublishedQuickApply(quickCloudId,quickBridgeButton,quickBridgeStatus,()=>quickActive),false);assert.equal(quickChecked,0);
+quickAllowed=true;assert.equal(await quickBridgeCtx.openPublishedQuickApply(quickOtherId,quickBridgeButton,quickBridgeStatus,()=>quickActive),false);assert.equal(quickChecked,0);
+quickActive=false;assert.equal(await quickBridgeCtx.openPublishedQuickApply(quickCloudId,quickBridgeButton,quickBridgeStatus,()=>quickActive),false);assert.equal(quickChecked,0);
+quickActive=true;
+quickBridgeCtx.openCareerMatch=async()=>{quickChecked++;quickActive=false;return true;};
+assert.equal(await quickBridgeCtx.openPublishedQuickApply(quickCloudId,quickBridgeButton,quickBridgeStatus,()=>quickActive),false);assert.equal(quickOpened,0);
+quickActive=true;quickBridgeCtx.openCareerMatch=async()=>{quickChecked++;return true;};
+assert.equal(await quickBridgeCtx.openPublishedQuickApply(quickCloudId,quickBridgeButton,quickBridgeStatus,()=>quickActive),true);
+assert.equal(quickOpened,1);assert.equal(quickChosen,'smartCV');assert.equal(quickBridgeFields.pkaiEngagement.open,false);
+console.log('PASS published Quick Apply eligibility, verified candidate gate, stale panel protection and secure assistant handoff');
