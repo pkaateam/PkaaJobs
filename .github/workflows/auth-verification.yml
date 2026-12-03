@@ -103,6 +103,9 @@ jobs:
       - name: Telegram Mini App offline preview checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-preview.mjs
+      - name: Local multilingual search intent checks
+        if: ${{ !cancelled() }}
+        run: node tests/local-search-intent.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
