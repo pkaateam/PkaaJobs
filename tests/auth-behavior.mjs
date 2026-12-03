@@ -1956,6 +1956,26 @@ assert.equal(rankingCtx.careerReviewSteps({matched:[],missing:[],total:0}),null)
 assert.equal(rankingCtx.careerReviewSteps({matched:['excel'],missing:[],total:2}),null);
 assert.equal(rankingCtx.careerReviewSteps({matched:['excel'],missing:[],total:1}).review.length,0);
 console.log('PASS bounded evidence-based career preparation without invented skill claims');
+const requirementReview=rankingCtx.careerRequirementReview({experience:' 3 – 5 Years ',qualification:'Bachelor degree',privateCv:'PRIVATE'},rankingCtx.explicitSkillCoverage('MS Excel','Excel, ETABS'));
+assert.equal(requirementReview.experience,'3 – 5 Years');
+assert.equal(requirementReview.qualification,'Bachelor degree');
+assert.equal(requirementReview.eligibility,'not-assessed');
+assert.equal(requirementReview.aliases.length,1);
+assert.equal(requirementReview.aliases[0].mentioned,'ms excel');
+assert.ok(!JSON.stringify(requirementReview).includes('PRIVATE'));
+assert.equal(rankingCtx.careerRequirementReview({experience:'x'.repeat(501),qualification:123},null).experience,null);
+assert.equal(rankingCtx.careerRequirementReview({},null).qualification,null);
+assert.equal(rankingCtx.careerRequirementReview(null,null),null);
+rankingCtx.tr=(en)=>en;
+const requirementText=rankingCtx.careerRequirementSummary(requirementReview);
+assert.match(requirementText,/3 – 5 Years/);
+assert.match(requirementText,/Bachelor degree/);
+assert.match(requirementText,/excel = ms excel/);
+assert.match(requirementText,/not verified/);
+assert.match(rankingCtx.careerRequirementSummary(rankingCtx.careerRequirementReview({},null)),/Not recorded/);
+assert.match(source,/requirements\.textContent=careerRequirementSummary\(careerRequirementReview\(job,coverage\)\)/);
+assert.match(source,/if\(el\('smartDraft'\)\.value\.trim\(\)\)\{status\.textContent=tr\('Keep or clear your existing application draft before opening another vacancy/);
+console.log('PASS employer-stated requirement review, alias explanation and draft protection anchors');
 
 const messageJob={title:' Site Engineer ',company:' Example Company ',location:'Phnom Penh',privateCv:'PRIVATE CV SENTINEL'};
 for(const language of ['en','km','zh-Hans']){
