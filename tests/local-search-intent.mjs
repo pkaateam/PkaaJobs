@@ -45,3 +45,5 @@ await import('./vacancy-import-admin-http.mjs');
 await import('./vacancy-import-admin-view.mjs');
 
 await import('./vacancy-source-store.mjs');
+
+await import('./vacancy-feed-reader.mjs');
