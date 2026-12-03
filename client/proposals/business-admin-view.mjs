@@ -4,6 +4,11 @@ import {createBusinessAdminController} from './business-admin-controller.mjs';
 const labels={
  idle:['','',''],loading:['Loading…','កំពុងផ្ទុក…','正在加载…'],empty:['No matching records.','មិនមានកំណត់ត្រាដែលត្រូវគ្នា។','没有匹配记录。'],error:['Unable to load. Please retry.','មិនអាចផ្ទុកបាន។ សូមព្យាយាមម្តងទៀត។','无法加载，请重试。'],ready:['Review results loaded.','បានផ្ទុកលទ្ធផលពិនិត្យ។','审核结果已加载。']
 };
+const fieldLabels={
+ requestId:['Request ID','លេខសម្គាល់សំណើ','申请 ID'],companyId:['Company ID','លេខសម្គាល់ក្រុមហ៊ុន','公司 ID'],planId:['Service','សេវា','服务'],priceRevision:['Price revision','កំណែតម្លៃ','价格版本'],status:['Status','ស្ថានភាព','状态'],createdAt:['Created at','កាលបរិច្ឆេទ','创建时间'],amount:['Recorded amount','ចំនួនទឹកប្រាក់','记录金额'],currency:['Currency','រូបិយប័ណ្ណ','币种'],paymentId:['Payment ID','លេខសម្គាល់ការទូទាត់','支付 ID'],decision:['Decision','សេចក្តីសម្រេច','审核决定'],disposition:['Review result','លទ្ធផលពិនិត្យ','审核结果'],
+ pending:['Pending','កំពុងរង់ចាំ','待处理'],paid:['Recorded paid','បានកត់ត្រាថាបានបង់','记录为已支付'],failed:['Failed','បរាជ័យ','失败'],refunded:['Refunded','បានសងប្រាក់','已退款'],
+ matchedRecords:['Matched records','កំណត់ត្រាត្រូវគ្នា','匹配记录'],recordsWithDiscrepancies:['Records requiring review','កំណត់ត្រាត្រូវពិនិត្យ','待审核记录'],unmatchedStatementRows:['Unmatched statement rows','របាយការណ៍មិនត្រូវគ្នា','未匹配账单']
+};
 const controls={
  services:['adminBusinessServiceLoad','adminBusinessServiceNext','adminBusinessServiceRecords'],
  audit:['adminBusinessAuditLoad','adminBusinessAuditNext','adminBusinessAuditRecords'],
@@ -24,7 +29,8 @@ export function mountBusinessAdminView({enabled=false,document,request,getSessio
  if(required.some(id=>!el(id)))throw Error('Business review controls missing');
  let destroyed=false,identity=null;const listeners=[],states=new Map();
  const allowed=()=>!destroyed&&enabled===true&&validSession(getSession());
- const tr=values=>values[getLocale()==='km'?1:getLocale()==='zh-Hans'?2:0];
+ const tr=values=>values[getLocale()==='km'?1:['zh','zh-Hans','zh-CN'].includes(getLocale())?2:0];
+ const fieldLabel=key=>fieldLabels[key]?tr(fieldLabels[key]):key;
  const node=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
  const text=value=>typeof value==='string'?value.slice(0,500):typeof value==='number'&&Number.isFinite(value)?String(value):'—';
  function render(kind,state){
@@ -39,7 +45,7 @@ export function mountBusinessAdminView({enabled=false,document,request,getSessio
   if(columns[kind]){
    for(const record of state.records??[]){
     const list=document.createElement('dl');
-    for(const key of columns[kind]){list.append(node('dt',key),node('dd',text(record?.[key])));}
+    for(const key of columns[kind]){list.append(node('dt',fieldLabel(key)),node('dd',text(record?.[key])));}
     out.append(list);
    }
   }else if(kind==='overview'){
@@ -51,7 +57,15 @@ export function mountBusinessAdminView({enabled=false,document,request,getSessio
     const list=document.createElement('dl');
     for(const status of ['pending','paid','failed','refunded']){
      const row=entry.statuses?.[status];if(!row)continue;
-     list.append(node('dt',status),node('dd',text(row.count)+' / '+text(row.recordedAmount)));
+     list.append(node('dt',fieldLabel(status)),node('dd',text(row.count)+' / '+text(row.recordedAmount)));
+    }
+    out.append(list);
+   }
+   const workload=overview?.reviewWorkload;
+   if(workload){
+    const list=document.createElement('dl');
+    for(const key of ['matchedRecords','recordsWithDiscrepancies','unmatchedStatementRows']){
+     const value=workload[key];list.append(node('dt',fieldLabel(key)),node('dd',Number.isSafeInteger(value)&&value>=0?String(value):'—'));
     }
     out.append(list);
    }
