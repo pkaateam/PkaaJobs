@@ -5198,9 +5198,14 @@ commit;
    send.textContent=tr('Send message','ផ្ញើសារ','发送消息');refresh.textContent=tr('Refresh conversation','ធ្វើបច្ចុប្បន្នភាពការសន្ទនា','刷新会话');
    input.disabled=send.disabled=true;
    panel.append(summary,refresh,out,input,send,notice);
-   let revision=0,busy=false;
+   const block=document.createElement('button');block.type='button';block.className='btn btn-outline';block.textContent=tr('Pause conversation','ផ្អាកការសន្ទនា','暂停会话');block.disabled=true;panel.append(block);
+   let revision=0,busy=false,ownBlock=null;
    const active=()=>allowed()&&panel.isConnected&&panel.open;
-   const writable=()=>['submitted','reviewing','shortlisted','interview'].includes(row.status);
+   const writable=()=>ownBlock===false&&['submitted','reviewing','shortlisted','interview'].includes(row.status);
+   const blockFields='application_id,blocker_id';
+   const blockQuery=()=>new URLSearchParams({application_id:'eq.'+row.id,blocker_id:'eq.'+userId,select:blockFields});
+   const validBlock=r=>r&&r.application_id===row.id&&r.blocker_id===userId;
+   const blockLabel=()=>{block.textContent=ownBlock===true?tr('Resume my conversation','បន្តការសន្ទនារបស់ខ្ញុំ','恢复我的会话'):tr('Pause conversation','ផ្អាកការសន្ទនា','暂停会话');};
    const fields='id,application_id,sender_id,body,created_at';
    const valid=r=>{
      if(!r||!uuid.test(r.id)||r.application_id!==row.id||![candidate,employer].includes(r.sender_id)||typeof r.body!=='string'||!r.body.trim()||r.body.length>2000)return false;
@@ -5208,25 +5213,69 @@ commit;
    };
    async function load(){
      if(!active()||busy)return false;
-     const token=++revision;busy=true;input.disabled=send.disabled=refresh.disabled=true;
+     const token=++revision;busy=true;ownBlock=null;block.disabled=input.disabled=send.disabled=refresh.disabled=true;
      out.replaceChildren();notice.textContent=tr('Loading conversation…','កំពុងផ្ទុកការសន្ទនា…','正在加载会话…');
      try{
        const params=new URLSearchParams({application_id:'eq.'+row.id,select:fields,order:'created_at.desc,id.asc',limit:'51'});
        const rows=await api('/rest/v1/application_messages?'+params.toString());
        if(!active()||token!==revision)return false;
        if(!Array.isArray(rows)||rows.length>51||rows.some(r=>!valid(r))||new Set(rows.map(r=>r.id)).size!==rows.length||rows.some((r,i)=>i>0&&!vacancyAfter({id:rows[i-1].id,published_at:rows[i-1].created_at},{id:r.id,published_at:r.created_at},true)))throw Error('Invalid conversation');
+       const blockRows=await api('/rest/v1/application_message_blocks?'+blockQuery().toString()+'&limit=2');
+       if(!active()||token!==revision)return false;
+       if(!Array.isArray(blockRows)||blockRows.length>1||blockRows.some(r=>!validBlock(r)))throw Error('Invalid block status');
+       ownBlock=blockRows.length===1;blockLabel();block.disabled=false;
        for(const r of rows.slice(0,50).reverse()){
          const article=document.createElement('article'),meta=document.createElement('strong'),body=document.createElement('p');
          meta.textContent=(r.sender_id===userId?tr('You','អ្នក','你'):r.sender_id===candidate?tr('Candidate','បេក្ខជន','求职者'):tr('Employer','និយោជក','雇主'))+' · '+new Date(r.created_at).toLocaleString(locale);
-         body.textContent=r.body;body.style.whiteSpace='pre-wrap';article.append(meta,body);out.append(article);
+         body.textContent=r.body;body.style.whiteSpace='pre-wrap';article.append(meta,body);
+         if(r.sender_id!==userId){
+           const report=document.createElement('details'),label=document.createElement('summary'),category=document.createElement('select'),reason=document.createElement('textarea'),submit=document.createElement('button'),result=document.createElement('p');
+           label.textContent=tr('Report message','រាយការណ៍សារ','举报消息');
+           category.setAttribute('aria-label',tr('Report category','ប្រភេទរបាយការណ៍','举报类别'));
+           const categories=[['spam','Spam','សារឥតបានការ','垃圾信息'],['harassment','Harassment','ការយាយី','骚扰'],['fraud','Fraud','ការឆបោក','欺诈'],['inappropriate','Inappropriate','មិនសមរម្យ','不当内容'],['other','Other','ផ្សេងទៀត','其他']];
+           for(const [value,en,km,zh] of categories)category.add(new Option(tr(en,km,zh),value));
+           reason.maxLength=1000;reason.rows=2;reason.setAttribute('aria-label',tr('Report reason','មូលហេតុរាយការណ៍','举报原因'));
+           submit.type='button';submit.className='btn btn-outline';submit.textContent=tr('Submit report','ដាក់របាយការណ៍','提交举报');result.setAttribute('role','status');
+           submit.onclick=async()=>{
+             const current=()=>active()&&revision===token&&article.isConnected&&report.open;
+             if(!current()||submit.disabled||busy)return;
+             const chosen=category.value,note=reason.value.trim();
+             if(!categories.some(c=>c[0]===chosen)||!note||note.length>1000){result.textContent=tr('Choose a category and enter a reason.','ជ្រើសប្រភេទ និងបញ្ចូលមូលហេតុ។','请选择类别并填写原因。');return;}
+             if(!confirm(tr('Send this report privately to administrators?','ផ្ញើរបាយការណ៍នេះជាឯកជនទៅអ្នកគ្រប់គ្រង?','将举报私下发送给管理员？'))||!current())return;
+             submit.disabled=true;category.disabled=reason.disabled=true;
+             try{
+               const response=await api('/rest/v1/application_message_reports?select=id,message_id,reporter_id,category,reason,status','POST',{message_id:r.id,category:chosen,reason:note},'return=representation');
+               if(!current())return;
+               const saved=Array.isArray(response)&&response.length===1?response[0]:null;
+               if(!saved||!uuid.test(saved.id)||saved.message_id!==r.id||saved.reporter_id!==userId||saved.category!==chosen||saved.reason!==note||saved.status!=='pending')throw Error('Report not confirmed');
+               reason.value='';result.textContent=tr('Report submitted privately.','បានដាក់របាយការណ៍ជាឯកជន។','举报已私下提交。');
+             }catch{if(current())result.textContent=tr('Report not confirmed. It may already exist; refresh before retrying.','មិនទាន់បញ្ជាក់របាយការណ៍។ សូមធ្វើបច្ចុប្បន្នភាពមុនសាកល្បង។','举报未确认，可能已存在；请刷新后重试。');}
+           };
+           report.append(label,category,reason,submit,result);article.append(report);
+         }
+         out.append(article);
        }
        notice.textContent=rows.length>50?tr('Showing latest 50 messages.','បង្ហាញសារថ្មីបំផុត ៥០។','显示最近50条消息。'):!rows.length?tr('No messages yet.','មិនទាន់មានសារ។','暂无消息。'):'';
+       if(ownBlock)notice.textContent=tr('You paused this conversation. Existing messages remain available.','អ្នកបានផ្អាកការសន្ទនានេះ។ សារចាស់នៅតែអាចមើលបាន។','你已暂停此会话，历史消息仍可查看。');
        input.disabled=send.disabled=!writable();return true;
      }catch{if(active()&&token===revision)notice.textContent=tr('Conversation unavailable. Refresh to retry.','មិនអាចផ្ទុកការសន្ទនា។ សូមធ្វើបច្ចុប្បន្នភាព។','会话暂不可用，请刷新重试。');return false;}
      finally{busy=false;refresh.disabled=false;}
    }
    refresh.onclick=load;
-   panel.ontoggle=()=>{if(!panel.open){revision++;out.replaceChildren();input.value='';input.disabled=send.disabled=true;notice.textContent='';return;}void load();};
+   block.onclick=async()=>{
+     if(!active()||busy||block.disabled||typeof ownBlock!=='boolean')return;
+     const pause=!ownBlock;
+     if(!confirm(pause?tr('Pause new messages for both participants?','ផ្អាកសារថ្មីសម្រាប់ភាគីទាំងពីរ?','暂停双方的新消息？'):tr('Remove your conversation pause?','ដកការផ្អាកការសន្ទនារបស់អ្នក?','解除你的会话暂停？'))||!active())return;
+     const token=++revision;busy=true;block.disabled=input.disabled=send.disabled=refresh.disabled=true;
+     try{
+       const response=pause?await api('/rest/v1/application_message_blocks?select='+blockFields,'POST',{application_id:row.id},'return=representation'):await api('/rest/v1/application_message_blocks?'+blockQuery().toString(),'DELETE',undefined,'return=representation');
+       if(!active()||token!==revision)return;
+       if(!Array.isArray(response)||response.length!==1||!validBlock(response[0]))throw Error('Block change not confirmed');
+       busy=false;await load();
+     }catch{if(active()&&token===revision)notice.textContent=tr('Pause change not confirmed. Refresh the conversation.','មិនទាន់បញ្ជាក់ការផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព។','暂停状态未确认，请刷新会话。');}
+     finally{busy=false;refresh.disabled=false;}
+   };
+   panel.ontoggle=()=>{if(!panel.open){revision++;ownBlock=null;out.replaceChildren();input.value='';block.disabled=input.disabled=send.disabled=true;notice.textContent='';return;}void load();};
    send.onclick=async()=>{
      if(!active()||busy||send.disabled||!writable())return;
      const body=input.value.trim();if(!body||body.length>2000)return;
