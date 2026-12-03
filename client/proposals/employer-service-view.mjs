@@ -18,7 +18,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  const group=el('Controls'),company=el('Company'),plan=el('Plan'),button=el('Request'),out=el('Status');
  if([group,company,plan,button,out].some(v=>!v))throw Error('Employer service controls missing');
  const client=createEmployerServiceClient({enabled,origin,getSession:()=>destroyed?null:getSession(),ensureSession,fetchImpl,newId});
- let identity=null,busy=false,destroyed=false,error=false;
+ let identity=null,busy=false,destroyed=false,error=false,displayedQuote=null;
  const historyGroup=document.getElementById('employerHistoryControls'),historyFilter=document.getElementById('employerHistoryFilter'),historyLoad=document.getElementById('employerHistoryLoad'),historyNext=document.getElementById('employerHistoryNext'),historyRecover=document.getElementById('employerHistoryRecover'),historyOut=document.getElementById('employerHistoryRecords');
  const hasHistory=[historyGroup,historyFilter,historyLoad,historyNext,historyRecover,historyOut].every(Boolean);
  let historyScope=null,historyPage=null,historyError=false,historyBusy=false,historyLookup=false;
@@ -134,6 +134,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   let catalog=[];try{if(s)catalog=available();}catch{}
   for(const item of plan.options)item.disabled=!catalog.some(p=>p.id===item.value);
   const selected=catalog.find(p=>p.id===plan.value);
+  displayedQuote=s&&company.value&&selected?JSON.stringify([identity,company.value,selected.id,selected.price.revision,selected.price.amount,selected.price.currency]):null;
   const attempt=s&&company.value&&selected?client.status(company.value,selected.id):null;
   group.disabled=!s;company.disabled=!s||busy||historyBusy;plan.disabled=!s||busy||historyBusy;button.disabled=!s||busy||historyBusy||!company.value||!selected||Boolean(attempt);
   renderHistory(s,attempt);
@@ -150,6 +151,8 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   const s=current(),original=identity;let selected;
   try{selected=available().find(p=>p.id===plan.value);}catch{}
   if(!s||!selected||!company.value)return;
+  const quote=JSON.stringify([identity,company.value,selected.id,selected.price.revision,selected.price.amount,selected.price.currency]);
+  if(quote!==displayedQuote){error=true;render();return;}
   const data={companyId:company.value,planId:selected.id,expectedRevision:selected.price.revision,expectedAmount:selected.price.amount,expectedCurrency:selected.price.currency};
   busy=true;error=false;render();
   try{await client.submit(data);}catch{if(identity===original)error=true;}
