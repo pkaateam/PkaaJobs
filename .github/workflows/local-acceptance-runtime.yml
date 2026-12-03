@@ -16,6 +16,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Fail early on runtime harness syntax errors
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check tests/local-native-auth.mjs
+          node --check tests/local-native-runner.mjs
+          node --check tests/local-authenticated-browser.mjs
+          node --check tests/local-fixture-provisioning.mjs
+          node --check tests/local-acceptance-runner.mjs
+          node --check tests/foundation-schema-reference.mjs
+          node --check tests/local-schema-preflight.mjs
+          bash -n tests/local-backup-restore.sh
       - uses: supabase/setup-cli@v3
         with:
           version: v2.stable
