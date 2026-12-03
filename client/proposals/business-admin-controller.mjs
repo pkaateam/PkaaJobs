@@ -1,7 +1,7 @@
 // Review interface controller. No hosted activation or direct DOM injection.
 // The view must render text safely and call reset on logout/role changes.
-const kinds=['services','audit','overview','export'];
-const directory=kind=>kind==='services'||kind==='audit';
+const kinds=['services','audit','cancellations','overview','export'];
+const directory=kind=>kind==='services'||kind==='audit'||kind==='cancellations';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const active=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 const blank=()=>({status:'idle',records:[],nextCursor:null,filter:null});
