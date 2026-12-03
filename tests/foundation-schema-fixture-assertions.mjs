@@ -354,6 +354,71 @@ begin
  get diagnostics observed=row_count;if observed<>0 then raise exception 'Verification document deletion allowed';end if;
 end $private_storage_matrix$;
 reset role;
+-- Exercise the actual candidate submission RPC and employer status policies.
+select set_config('fixture.actor','',true);
+update public.companies set verification_status='verified' where id='50000000-0000-4000-8000-000000000001';
+insert into public.jobs(id,company_id,created_by,title,description,status,expires_at) values
+ ('80000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003','Synthetic application vacancy','Disposable acceptance fixture','approved',now()+interval '7 days');
+set local role authenticated;
+do $application_lifecycle$
+declare vacancy constant uuid:='80000000-0000-4000-8000-000000000001';
+ application constant uuid:='80000000-0000-4000-8000-000000000002';
+ missing_cv constant uuid:='80000000-0000-4000-8000-000000000003';
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+ unrelated constant uuid:='10000000-0000-4000-8000-000000000004';
+ company constant uuid:='50000000-0000-4000-8000-000000000001';
+ result_id uuid; affected bigint; transitions text[];
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ insert into storage.objects(bucket_id,name) values ('application-documents',candidate::text||'/'||application::text||'/cv.pdf');
+ begin
+  perform public.submit_application_with_cv_verified(vacancy,missing_cv,'Missing CV',company,'Synthetic audit company');
+  raise exception 'Application without attachment accepted';
+ exception when invalid_parameter_value then null;end;
+ if exists(select 1 from public.applications where id=missing_cv) then raise exception 'Failed submission left application';end if;
+ begin
+  perform public.submit_application_with_cv_verified(vacancy,application,'Identity test',company,'Wrong company');
+  raise exception 'Company identity mismatch accepted';
+ exception when invalid_parameter_value then null;end;
+ result_id:=public.submit_application_with_cv_verified(vacancy,application,'Synthetic cover letter',company,'Synthetic audit company');
+ if result_id is distinct from application then raise exception 'Unexpected submission ID';end if;
+ if not exists(select 1 from public.applications where id=application and applicant_id=candidate and company_id=company and status='submitted') then raise exception 'Submission missing';end if;
+ if not exists(select 1 from public.application_documents where application_id=application and owner_id=candidate) then raise exception 'Submission CV linkage missing';end if;
+ begin
+  update public.applications set status='hired' where id=application;
+  raise exception 'Candidate self-hiring accepted';
+ exception when insufficient_privilege then null;end;
+ begin
+  update public.applications set applicant_id=unrelated where id=application;
+  raise exception 'Candidate identity mutation accepted';
+ exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',unrelated::text,true);
+ if exists(select 1 from public.applications where id=application) or exists(select 1 from public.application_documents where application_id=application) or exists(select 1 from public.application_status_history where application_id=application) then raise exception 'Unrelated candidate application disclosure';end if;
+ update public.applications set status='withdrawn' where id=application;
+ get diagnostics affected=row_count;if affected<>0 then raise exception 'Unrelated candidate mutation';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ update public.applications set status='reviewing' where id=application;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Employer review denied';end if;
+ update public.applications set status='shortlisted' where id=application;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Employer shortlisting denied';end if;
+ update public.applications set status='interview' where id=application;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Employer interview update denied';end if;
+ begin
+  update public.applications set status='withdrawn' where id=application;
+  raise exception 'Employer candidate withdrawal accepted';
+ exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',candidate::text,true);
+ update public.applications set status='withdrawn' where id=application;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Candidate withdrawal denied';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ update public.applications set status='hired' where id=application;
+ get diagnostics affected=row_count;if affected<>0 then raise exception 'Employer can reopen withdrawn application';end if;
+ select array_agg(new_status order by new_status) into transitions from public.application_status_history where application_id=application;
+ if transitions is distinct from array['interview','reviewing','shortlisted','submitted','withdrawn']::text[] then raise exception 'Application history mismatch';end if;
+ if not exists(select 1 from public.application_status_history where application_id=application and new_status='withdrawn' and changed_by=candidate and old_status='interview') then raise exception 'Withdrawal actor/history mismatch';end if;
+end $application_lifecycle$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle checks' as result;
 `);
