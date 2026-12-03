@@ -13,13 +13,13 @@ async function read(response,guard){
  try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>65536)throw Error('Pricing response too large');raw+=decoder.decode(value,{stream:true});}return JSON.parse(raw+decoder.decode());}
  catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
 }
-export function createFounderPricingClient({enabled=false,origin,founderId,getSession,ensureSession,fetchImpl=globalThis.fetch}={}){
- if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!uuid(founderId)||[getSession,ensureSession,fetchImpl].some(f=>typeof f!=='function'))throw Error('Trusted founder client configuration required');
- let identity=null,operation=null;const attempts=new Map();
+export function createFounderPricingClient({enabled=false,origin,founderId,getSession,ensureSession,fetchImpl=globalThis.fetch,newId=()=>globalThis.crypto.randomUUID()}={}){
+ if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!uuid(founderId)||[getSession,ensureSession,fetchImpl,newId].some(f=>typeof f!=='function'))throw Error('Trusted founder client configuration required');
+ let identity=null,operation=null;const attempts=new Map(),publicationAttempts=new Map(),publicationHeads=new Map();
  const active=s=>enabled===true&&s?.owner===founderId&&s.verifiedAdmin===true&&Number.isSafeInteger(s.generation)&&s.generation>=0;
  function sync(){
   const s=getSession(),next=active(s)?s.owner+':'+s.generation:null;
-  if(next!==identity||!next){operation?.abort();operation=null;attempts.clear();identity=next;}
+  if(next!==identity||!next){operation?.abort();operation=null;attempts.clear();publicationAttempts.clear();publicationHeads.clear();identity=next;}
   return Boolean(next);
  }
  async function perform(path,payload,expected,handle,beforeSend=()=>{}){
@@ -63,5 +63,52 @@ export function createFounderPricingClient({enabled=false,origin,founderId,getSe
   },()=>attempts.set(key,{...price,state:'unconfirmed'}));
  }
  function status(planId,revision){if(!sync())return null;const attempt=attempts.get(priceKey({planId,revision}));return attempt?attempt.state:null;}
- return Object.freeze({sync,history,record,status});
+
+ // Read a verified current decision and immutable event history.
+ async function publicationHistory({planId,eventId=null,cursor=null,limit=25}={}){
+  if(!plans.has(planId)||eventId!==null&&!uuid(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!uuid(cursor?.event_id)||!stamp(cursor?.created_at))||eventId!==null&&cursor!==null)throw Error('Invalid publication filter');
+  return perform('/business-admin/price-publication-history',{planId,eventId,cursor,limit},200,data=>{
+   const page=data?.page;
+   if(data?.status!=='ok'||page?.paymentActionsEnabled!==false||page.publicLaunchEnabled!==false||!Array.isArray(page.records)||page.records.length>limit||eventId!==null&&(page.records.length>1||page.nextCursor!==null))throw Error('Invalid publication page');
+   const project=r=>{
+    if(!validPrice(r)||r.planId!==planId||!uuid(r.eventId)||r.previousEventId!==null&&!uuid(r.previousEventId)||r.previousEventId===r.eventId||!['publish','withdraw'].includes(r.decision)||r.decision==='withdraw'&&r.previousEventId===null||!stamp(r.createdAt))throw Error('Invalid publication event');
+    return Object.freeze({planId:r.planId,eventId:r.eventId,revision:r.revision,amount:r.amount,currency:r.currency,previousEventId:r.previousEventId,decision:r.decision,createdAt:r.createdAt});
+   };
+   const current=page.current===null?null:project(page.current);
+   if(current&&page.current.selectedForQuotation!==(current.decision==='publish')||!current&&page.records.length)throw Error('Invalid publication head');
+   let previous=cursor;const seen=new Set();
+   const records=page.records.map(raw=>{
+    const r=project(raw);
+    if(seen.has(r.eventId)||eventId!==null&&r.eventId!==eventId||previous&&(r.createdAt>previous.created_at||r.createdAt===previous.created_at&&r.eventId>=previous.event_id))throw Error('Invalid publication history');
+    seen.add(r.eventId);previous={event_id:r.eventId,created_at:r.createdAt};return r;
+   });
+   if(page.nextCursor!==null&&(records.length!==limit||page.nextCursor?.event_id!==previous?.event_id||page.nextCursor?.created_at!==previous?.created_at))throw Error('Invalid publication cursor');
+   if(current){
+    const match=records.find(r=>r.eventId===current.eventId);
+    if(match&&Object.keys(current).some(k=>current[k]!==match[k])||eventId===current.eventId&&!match||eventId===null&&cursor===null&&!records.length)throw Error('Inconsistent publication evidence');
+   }
+   const attempt=publicationAttempts.get(planId);
+   if(eventId!==null&&records.length===1&&attempt?.eventId===eventId){
+    const row=records[0];
+    if(row.revision===attempt.revision&&row.amount===attempt.expectedAmount&&row.currency===attempt.expectedCurrency&&row.decision===attempt.decision&&row.previousEventId===attempt.expectedPreviousEventId)publicationAttempts.set(planId,{...attempt,state:'recorded'});
+   }
+   publicationHeads.set(planId,current);
+   return Object.freeze({current:current?Object.freeze({...current,selectedForQuotation:current.decision==='publish'}):null,records:Object.freeze(records),nextCursor:page.nextCursor===null?null:Object.freeze({...previous}),paymentActionsEnabled:false,publicLaunchEnabled:false});
+  });
+ }
+ async function publicationDecision({planId,revision,expectedAmount,expectedCurrency,expectedPreviousEventId,decision,confirmed=false}={}){
+  if(!sync()||confirmed!==true||!validPrice({planId,revision,amount:expectedAmount,currency:expectedCurrency})||!['publish','withdraw'].includes(decision)||!publicationHeads.has(planId)||publicationAttempts.get(planId)?.state==='unconfirmed')throw Error('Review current publication before confirming');
+  const head=publicationHeads.get(planId);
+  if((head?.eventId??null)!==expectedPreviousEventId||decision==='withdraw'&&(head?.decision!=='publish'||head.revision!==revision||head.amount!==expectedAmount||head.currency!==expectedCurrency)||decision==='publish'&&head?.decision==='publish'&&head.revision===revision)throw Error('Publication selection changed');
+  const eventId=newId();if(!uuid(eventId)||eventId===expectedPreviousEventId)throw Error('Publication identity unavailable');
+  const payload={planId,revision,expectedAmount,expectedCurrency,eventId,expectedPreviousEventId,decision,confirmed:true};
+  return perform('/business-admin/price-publication-decision',payload,201,data=>{
+   const e=data?.event;
+   if(data?.status!=='recorded'||!e||e.eventId!==eventId||e.planId!==planId||e.revision!==revision||e.previousEventId!==expectedPreviousEventId||e.decision!==decision||e.recorded!==true||e.selectedForQuotation!==(decision==='publish')||e.paymentActionsEnabled!==false||e.entitlementGranted!==false||e.publicLaunchEnabled!==false)throw Error('Publication unconfirmed');
+   publicationAttempts.set(planId,{...payload,state:'recorded'});
+   return Object.freeze({eventId,planId,revision,previousEventId:expectedPreviousEventId,decision,recorded:true,selectedForQuotation:decision==='publish',paymentActionsEnabled:false,entitlementGranted:false,publicLaunchEnabled:false});
+  },()=>{publicationAttempts.set(planId,{...payload,state:'unconfirmed'});publicationHeads.delete(planId);});
+ }
+ function publicationStatus(planId){if(!sync())return null;const a=publicationAttempts.get(planId);return a?Object.freeze({eventId:a.eventId,state:a.state}):null;}
+ return Object.freeze({sync,history,record,status,publicationHistory,publicationDecision,publicationStatus});
 }
