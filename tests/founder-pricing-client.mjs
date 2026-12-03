@@ -70,3 +70,21 @@ assert.equal(pubCalls.filter(c=>c.url.endsWith('/price-publication-decision')).l
 pubMode='pending';const publicationTask=publisher.publicationHistory({planId:price.planId});await new Promise(r=>setImmediate(r));session={...initial,generation:21};publisher.sync();pending();await assert.rejects(()=>publicationTask);
 assert.equal(pubCalls.at(-1).signal.aborted,true);assert.equal(publisher.publicationStatus(price.planId),null);
 console.log('PASS founder publication client consent, exact event recovery and account isolation');
+
+// The mounted dashboard uses this combined client, not the standalone publication transport.
+let refreshFails=false,refreshCalls=0;
+const mountedClient=createFounderPricingClient({...config,enabled:true,newId:()=>id(80),fetchImpl:async(url)=>{
+ refreshCalls++;
+ if(refreshFails||url.endsWith('/price-publication-decision'))throw Error('Synthetic unavailable response');
+ return new Response(JSON.stringify({status:'ok',page:{current:null,records:[],nextCursor:null,paymentActionsEnabled:false,publicLaunchEnabled:false}}),{status:200,headers:{'content-type':'application/json'}});
+}});
+await mountedClient.publicationHistory({planId:price.planId});
+await assert.rejects(()=>mountedClient.publicationHistory({planId:price.planId,cursor:{event_id:pubId,created_at:ts,extra:true}}));
+assert.equal(refreshCalls,1);
+refreshFails=true;await assert.rejects(()=>mountedClient.publicationHistory({planId:price.planId}));
+refreshFails=false;await assert.rejects(()=>mountedClient.publicationDecision(decision));assert.equal(refreshCalls,2);
+await mountedClient.publicationHistory({planId:price.planId});
+await assert.rejects(()=>mountedClient.publicationDecision(decision));assert.equal(refreshCalls,4);
+assert.equal(mountedClient.publicationStatus(price.planId).state,'unconfirmed');
+console.log('PASS mounted publication client rejects malformed cursors and invalidates failed refresh head');
+
