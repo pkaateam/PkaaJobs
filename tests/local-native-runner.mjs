@@ -401,6 +401,16 @@ async function verifyNotificationPrivacy(env,fixtures){
   for(const actor of [employer,other,null])await denied(await call(actor,prefs));
   await denied(await call(other,prefs,'PATCH',{email_enabled:true}));
   assert.equal((await one(candidate,prefs)).email_enabled,false);
+  // Verify preference ownership, opt-out persistence and cross-account deletion denial.
+  const otherPrefs='/rest/v1/notification_preferences?user_id=eq.'+other.id;
+  const otherBefore=await one(other,otherPrefs);
+  await denied(await call(candidate,prefs,'PATCH',{user_id:other.id}));
+  await denied(await call(candidate,otherPrefs,'DELETE'));
+  assert.deepEqual(await one(other,otherPrefs),otherBefore);
+  assert.equal((await one(candidate,prefs)).user_id,candidate.id,'notification preference ownership reassignment');
+  assert.equal((await one(candidate,prefs,'PATCH',{in_app_enabled:false})).in_app_enabled,false);
+  assert.equal((await one(candidate,prefs)).in_app_enabled,false);
+  assert.equal((await one(candidate,prefs,'PATCH',{in_app_enabled:true})).in_app_enabled,true);
   stage='inbox';
   const payload={id,user_id:candidate.id,title:'Synthetic release notice',message:'Disposable notification privacy check',type:'acceptance'};
   // Recovered ACL grants authenticated SELECT and column-level read_at update, not INSERT/DELETE, even for admin role.
@@ -415,9 +425,17 @@ async function verifyNotificationPrivacy(env,fixtures){
   stage='mark-read';
   await denied(await call(candidate,notice,'PATCH',{message:'Forbidden synthetic overwrite'}));
   assert.equal((await one(candidate,notice)).message,payload.message);
+  await denied(await call(candidate,notice,'PATCH',{user_id:other.id}));
+  await denied(await call(candidate,notice,'DELETE'));
+  await denied(await call(admin,notice,'DELETE'));
+  await denied(await call(other,notice,'DELETE'));
+  const retained=await one(candidate,notice);
+  assert.equal(retained.id,id);assert.equal(retained.user_id,candidate.id);
+  assert.equal(retained.message,payload.message);assert.equal(retained.read_at,null);
+  await denied(await call(other,notice));
   const read=await one(candidate,notice,'PATCH',{read_at:new Date().toISOString()});
   assert.ok(Number.isFinite(Date.parse(read.read_at)));assert.equal((await one(candidate,notice)).read_at,read.read_at);
-  console.log('PASS real notification preference persistence, inbox ownership, admin direct insert denial, content immutability and read-state update');
+  console.log('PASS real notification preference persistence, inbox ownership, preference isolation and opt-out persistence, recipient reassignment and deletion denial, admin direct insert denial, content immutability and read-state update');
  }catch{console.error('FAIL notification acceptance stage '+stage);throw Error('Notification acceptance failed');}
  finally{
   const r=await call(service,notice,'DELETE');assert.ok(r.ok,'Synthetic notification cleanup failed');
