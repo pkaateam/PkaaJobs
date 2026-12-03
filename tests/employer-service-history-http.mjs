@@ -22,6 +22,8 @@ assert.equal((await createEmployerServiceHistoryHandler(config)(req())).status,5
 const handler=createEmployerServiceHistoryHandler({...config,enabled:true});
 for(const [request,status] of [[req(undefined,path,{},'GET'),405],[req(undefined,path,{origin:'https://foreign.invalid'}),403],[req(undefined,path,{authorization:'Bearer invalid'}),401],[req(undefined,path+'?actor=forged'),400],[req(undefined,'/unknown'),404]])assert.equal((await handler(request)).status,status);
 assert.equal(admissions,0);
+assert.equal((await handler(new Request('https://foreign.invalid'+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({companyId:company})}))).status,403);
+assert.equal(admissions,0);assert.equal(connections,0);
 for(const payload of [null,[],{}, {companyId:company,actorId:actor},{companyId:company,limit:51},{companyId:company,status:'paid'},{companyId:company,cursor:{id:requestId,created_at:ts,actorId:actor}},{companyId:company,requestId,cursor:{id:requestId,created_at:ts}},{companyId:'x'.repeat(3000)}])assert.equal((await handler(req(payload))).status,400);
 assert.equal(connections,0);
 mode='denied';assert.equal((await handler(req())).status,403);mode='limited';assert.equal((await handler(req())).status,429);assert.equal(connections,0);
