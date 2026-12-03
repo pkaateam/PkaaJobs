@@ -1698,7 +1698,7 @@ console.log('PASS flexible skills matching, conjunction isolation and cursor com
 const skillCoverageStart=source.indexOf(' function explicitSkillCoverage(');
 const skillCoverageEnd=source.indexOf(' function clearDraft()',skillCoverageStart);
 assert.ok(skillCoverageStart>=0&&skillCoverageEnd>skillCoverageStart);
-const coverageCtx={};
+const coverageCtx={currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry};
 runInNewContext(source.slice(skillCoverageStart,skillCoverageEnd),coverageCtx);
 const coverage=coverageCtx.explicitSkillCoverage('I use AutoCAD, C++ and Excel. Familiar with 中文 and ភាសាខ្មែរ.','AutoCAD, Excel; ETABS, C++, C#, AUTOCAD, 中文、ភាសាខ្មែរ');
 assert.equal(coverage.total,7);assert.equal(coverage.percent,71);
@@ -1714,7 +1714,7 @@ assert.equal(coverageCtx.explicitSkillCoverage('Excel','ETABS').percent,0);
 console.log('PASS explicit skill coverage, deduplication, multilingual phrases, technical skill boundaries and unavailable scores');
 
 const rankingStart=source.indexOf(' function explicitSkillCoverage('),rankingEnd=source.indexOf(' function clearDraft()',rankingStart);
-const rankingCtx={};runInNewContext(source.slice(rankingStart,rankingEnd),rankingCtx);
+const rankingCtx={currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry};runInNewContext(source.slice(rankingStart,rankingEnd),rankingCtx);
 const published=(id,skills,extra={})=>({cloudId:id,skills,approved:true,status:'approved',expires_at:null,...extra});
 const ranked=rankingCtx.rankPublishedSkills('AutoCAD and Excel',[published('a','AutoCAD, Revit'),published('b','Excel'),published('c','AutoCAD, Excel'),published('d','AutoCAD',{status:'draft'}),published('e','Excel',{expires_at:'2020-01-01T00:00:00Z'}),published('f','Revit'),published('g','AutoCAD'),published('g','Excel'),{skills:'AutoCAD'}],Date.parse('2026-12-02T00:00:00Z'));
 assert.deepEqual(Array.from(ranked.items,x=>x.job.cloudId),['c','b','a']);
@@ -1724,6 +1724,21 @@ assert.equal(rankingCtx.rankPublishedSkills('a'.repeat(10001),[]).invalid,true);
 const largeRanking=rankingCtx.rankPublishedSkills('Excel',Array.from({length:1001},(_,i)=>published(String(i).padStart(4,'0'),'Excel')));
 assert.equal(largeRanking.scanned,1000);assert.equal(largeRanking.truncated,true);assert.equal(largeRanking.items.length,10);
 console.log('PASS local vacancy recommendation ranking, eligibility, duplicate exclusion and bounded results');
+const careerExpiryClock=Date.parse('2028-02-29T04:00:00Z');
+const strictCareer=rankingCtx.rankPublishedSkills('Excel',[
+ published('valid','Excel',{expires_at:'2028-02-29T04:00:00.000001Z'}),
+ published('invalid','Excel',{expires_at:'2099-02-29T04:00:00Z'}),
+ published('closed','Excel',{expires_at:'2028-02-29T04:00:00Z'}),
+ published('missing','Excel',{expires_at:undefined}),
+ published(123,'Excel'),
+ published('','Excel')
+],careerExpiryClock);
+assert.deepEqual(Array.from(strictCareer.items,x=>x.job.cloudId),['valid']);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',null).invalid,true);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',[],NaN).invalid,true);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',[],careerExpiryClock,null).invalidPreferences,true);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',[],careerExpiryClock,[]).invalidPreferences,true);
+console.log('PASS strict recommendation expiry, exact closing boundary and malformed input handling');
 
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
 assert.ok(profileSkillStart>=0&&profileSkillEnd>profileSkillStart);
