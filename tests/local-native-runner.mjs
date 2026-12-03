@@ -307,6 +307,8 @@ async function verifyRecruitment(env,fixtures,db){
   stage='hiring-outcomes';
   for(const outcome of outcomes){
    const {actor,status,id,path}=outcome,record='/rest/v1/applications?id=eq.'+id;
+   const before=await readCandidateDashboard(actor);
+   const unrelatedBefore=await readCandidateDashboard(candidate);
    await upload(actor,'application-documents',path);
    await rpc(actor,'submit_application_with_cv_verified',{...submission,p_application_id:id},id);
    for(const step of ['reviewing','shortlisted','interview',status]){
@@ -323,6 +325,9 @@ async function verifyRecruitment(env,fixtures,db){
     for(const [from,to] of [['submitted','reviewing'],['reviewing','shortlisted'],['shortlisted','interview'],['interview',status]])assert.equal(events.filter(e=>e.old_status===from&&e.new_status===to&&e.changed_by===employer.id).length,1,'Outcome history actor or transition mismatch');
    }
    await denied(await call(candidate,outcomeHistory));await denied(await call(null,outcomeHistory));
+   const after=await readCandidateDashboard(actor);
+   for(const key of ['applications','draft','submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'])delta(after,before,key,key==='applications'||key===status?1:0);
+   assert.deepEqual(await readCandidateDashboard(candidate),unrelatedBefore,'Unrelated candidate outcome counts changed');
    await file(employer,'application-documents',path);
   }
   const hiredNotices=await notices(fixtures['storage-owner']);
@@ -334,6 +339,12 @@ async function verifyRecruitment(env,fixtures,db){
   console.log('PASS review-only real recruitment notifications, exact status labels, recipient isolation and opted-out rejection suppression');
   const [outcomeDashboard,outcomeActivity,outcomeConversion]=await readAnalytics();
   delta(outcomeDashboard,dashboardAfter,'applications',2);
+  for(const key of ['submitted','reviewing','shortlisted','interview','withdrawn'])delta(outcomeDashboard,dashboardAfter,key,0);
+  for(const key of ['submitted','reviewing','shortlisted','interview'])delta(outcomeActivity,activityAfter,key,2);
+  delta(outcomeActivity,activityAfter,'events',10);
+  delta(outcomeActivity,activityAfter,'withdrawn',0);
+  for(const key of ['cohort','reviewing','shortlisted','interview'])delta(outcomeConversion,conversionAfter,key,2);
+  delta(outcomeConversion,conversionAfter,'withdrawn',0);
   for(const status of ['hired','rejected']){
    delta(outcomeDashboard,dashboardAfter,status,1);
    delta(outcomeActivity,activityAfter,status,1);
