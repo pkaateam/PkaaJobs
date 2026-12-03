@@ -155,3 +155,42 @@ assert.equal(quoteWrites[0].expectedRevision,'price-v2');
 assert.match(el('Status').children[0].textContent,/recorded for review/);
 view.destroy();
 console.log('PASS changed quotation price requires fresh display and separate submission');
+
+
+// Remote catalog default: company-scoped display, refresh, failure and logout.
+nodes.set('employerCommercialRefresh',new Element());
+const secondCompany=id(70);
+session={...initial,generation:70,companies:[...initial.companies,{id:secondCompany,owner_id:owner,verification_status:'verified'}]};
+let remoteMode='normal',remoteCalls=[];
+const remoteConfig={...config,enabled:true,getCatalog:undefined,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);remoteCalls.push({url,body,signal:options.signal});
+ assert.ok(url.endsWith('/service-catalog'));
+ if(remoteMode==='pending')await new Promise(resolve=>pending=resolve);
+ if(remoteMode==='fail')throw Error('Network unavailable');
+ const plans=[
+ {...free,kind:'free'},
+ {id:'featured-single',kind:'paid',status:'unavailable',price:null},
+ {id:'featured-weekly',kind:'paid',status:'quote_review',price:{amount:body.companyId===secondCompany?'24.00':'12.00',currency:'USD',revision:'fixture-v1'}},
+ {id:'sponsorship-monthly',kind:'paid',status:'unavailable',price:null}
+ ].map(p=>({...p,checkoutEnabled:false,automaticActivation:false}));
+ return new Response(JSON.stringify({status:'ok',companyId:body.companyId,plans,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+}};
+view=mountEmployerServiceView(remoteConfig);
+assert.equal(el('Request').disabled,true);assert.equal(el('Refresh').disabled,true);
+el('Company').value=company;await el('Company').fire('change');
+el('Plan').value='featured-weekly';el('Plan').fire('change');
+assert.match(el('Status').children[1].textContent,/12\.00 USD/);
+assert.equal(el('Request').disabled,false);
+el('Company').value=secondCompany;await el('Company').fire('change');
+assert.match(el('Status').children[1].textContent,/24\.00 USD/);
+assert.equal(remoteCalls.at(-1).body.companyId,secondCompany);
+remoteMode='fail';await el('Refresh').fire('click');
+assert.equal(el('Request').disabled,true);assert.equal(el('Status').children.length,1);
+assert.match(el('Status').children[0].textContent,/Catalog unavailable/);
+remoteMode='normal';await el('Refresh').fire('click');assert.equal(el('Request').disabled,false);
+remoteMode='pending';const remoteTask=el('Refresh').fire('click');await new Promise(r=>setImmediate(r));
+assert.equal(el('Request').disabled,true);assert.equal(h('Load').disabled,true);
+session={...initial,generation:71,verifiedEmployer:false};view.sync();pending();await remoteTask;
+assert.equal(remoteCalls.at(-1).signal.aborted,true);assert.equal(el('Status').children.length,0);
+assert.equal(el('Request').disabled,true);view.destroy();assert.equal(el('Refresh').events.size,0);
+console.log('PASS remote catalog workspace company scope, refresh, failure, concurrency and logout');
