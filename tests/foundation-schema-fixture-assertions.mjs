@@ -300,6 +300,60 @@ begin
  end loop;
 end $anonymous_relation_matrix$;
 reset role;
+-- Private Storage metadata/RLS fixture, not a live Storage API upload.
+insert into auth.users(id,raw_user_meta_data) values ('10000000-0000-4000-8000-000000000004','{"full_name":"Synthetic unrelated candidate"}');
+insert into public.applications(id,job_id,applicant_id,status) values
+ ('70000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','draft');
+insert into storage.objects(bucket_id,name) values
+ ('candidate-cvs','10000000-0000-4000-8000-000000000002/private.pdf'),
+ ('employer-verification','10000000-0000-4000-8000-000000000003/50000000-0000-4000-8000-000000000001/70000000-0000-4000-8000-000000000002.pdf'),
+ ('application-documents','10000000-0000-4000-8000-000000000002/70000000-0000-4000-8000-000000000001/cv.pdf'),
+ ('application-documents','10000000-0000-4000-8000-000000000002/unlinked.pdf');
+insert into public.application_documents(application_id,owner_id,storage_path,original_filename) values
+ ('70000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002/70000000-0000-4000-8000-000000000001/cv.pdf','synthetic.pdf');
+set local role authenticated;
+do $private_storage_matrix$
+declare a uuid; b text; observed bigint; n integer;
+begin
+ for a,b,n in select * from (values
+ ('10000000-0000-4000-8000-000000000001'::uuid,'candidate-cvs',0),
+ ('10000000-0000-4000-8000-000000000001'::uuid,'employer-verification',1),
+ ('10000000-0000-4000-8000-000000000001'::uuid,'application-documents',2),
+ ('10000000-0000-4000-8000-000000000002'::uuid,'candidate-cvs',1),
+ ('10000000-0000-4000-8000-000000000002'::uuid,'employer-verification',0),
+ ('10000000-0000-4000-8000-000000000002'::uuid,'application-documents',2),
+ ('10000000-0000-4000-8000-000000000003'::uuid,'candidate-cvs',0),
+ ('10000000-0000-4000-8000-000000000003'::uuid,'employer-verification',1),
+ ('10000000-0000-4000-8000-000000000003'::uuid,'application-documents',1),
+ ('10000000-0000-4000-8000-000000000004'::uuid,'candidate-cvs',0),
+ ('10000000-0000-4000-8000-000000000004'::uuid,'employer-verification',0),
+ ('10000000-0000-4000-8000-000000000004'::uuid,'application-documents',0)
+ ) m(actor,bucket,expected) loop
+  perform set_config('fixture.actor',a::text,true);
+  select count(*) into observed from storage.objects where bucket_id=b;
+  if observed is distinct from n::bigint then raise exception 'Private storage visibility mismatch: % %',a,b;end if;
+ end loop;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ insert into storage.objects(bucket_id,name) values ('candidate-cvs','10000000-0000-4000-8000-000000000002/new.pdf');
+ update storage.objects set name='10000000-0000-4000-8000-000000000002/updated.pdf' where bucket_id='candidate-cvs' and name like '%/new.pdf';
+ get diagnostics observed=row_count;if observed<>1 then raise exception 'Owner CV update denied';end if;
+ delete from storage.objects where bucket_id='candidate-cvs' and name like '%/updated.pdf';
+ get diagnostics observed=row_count;if observed<>1 then raise exception 'Owner CV delete denied';end if;
+ begin insert into storage.objects(bucket_id,name) values ('candidate-cvs','10000000-0000-4000-8000-000000000002/wrong.exe');raise exception 'Invalid CV extension accepted';exception when insufficient_privilege then null;end;
+ begin insert into storage.objects(bucket_id,name) values ('candidate-cvs','10000000-0000-4000-8000-000000000004/cross.pdf');raise exception 'Cross-user CV upload accepted';exception when insufficient_privilege then null;end;
+ delete from storage.objects where bucket_id='application-documents' and name like '%/cv.pdf';
+ get diagnostics observed=row_count;if observed<>0 then raise exception 'Linked CV deletion allowed';end if;
+ update storage.objects set name='10000000-0000-4000-8000-000000000002/replaced.pdf' where bucket_id='application-documents' and name like '%/cv.pdf';
+ get diagnostics observed=row_count;if observed<>0 then raise exception 'Linked CV replacement allowed';end if;
+ delete from storage.objects where bucket_id='application-documents' and name like '%/unlinked.pdf';
+ get diagnostics observed=row_count;if observed<>1 then raise exception 'Unlinked owner cleanup denied';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000003',true);
+ delete from storage.objects where bucket_id='application-documents';
+ get diagnostics observed=row_count;if observed<>0 then raise exception 'Employer can delete candidate attachment';end if;
+ delete from storage.objects where bucket_id='employer-verification';
+ get diagnostics observed=row_count;if observed<>0 then raise exception 'Verification document deletion allowed';end if;
+end $private_storage_matrix$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relation checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS checks' as result;
 `);
