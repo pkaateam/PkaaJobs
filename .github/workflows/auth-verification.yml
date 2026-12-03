@@ -124,6 +124,9 @@ jobs:
       - name: Hosted preview asset verification self-test
         if: ${{ !cancelled() }}
         run: node scripts/verify-hosted-preview.mjs --self-test
+      - name: Employer service client checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-client.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
