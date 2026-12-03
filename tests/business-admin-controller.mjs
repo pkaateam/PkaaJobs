@@ -16,3 +16,28 @@ exportRequest=controller.load('export');session={owner:other,generation:2,verifi
 let interrupted=controller.load('services');controller.reset();assert.equal(calls.at(-1).signal.aborted,true);pending.shift().resolve(page);assert.equal(await interrupted,false);assert.equal(views.get('services').status,'idle');
 session={...session,verifiedAdmin:false};const before=calls.length;assert.equal(await controller.load('audit'),false);assert.equal(calls.length,before);
 console.log('PASS business review controller pagination, loading and error states, stale responses, session resets and export guard');
+
+
+import {mountBusinessAdminView} from '../client/proposals/business-admin-view.mjs';
+class FixtureNode{
+ constructor(tag='div'){this.tag=tag;this.children=[];this.textContent='';this.disabled=false;this.value='';this.listeners=new Map();}
+ append(...children){this.children.push(...children);}
+ replaceChildren(...children){this.children=children;}
+ setAttribute(){}
+ addEventListener(name,fn){this.listeners.set(name,fn);}
+ removeEventListener(name){this.listeners.delete(name);}
+ click(){if(!this.disabled)this.listeners.get('click')?.();}
+ get content(){return [this.textContent,...this.children.map(n=>n.content)].join(' ');}
+}
+const nodes=new Map(),doc={getElementById:id=>{if(!nodes.has(id))nodes.set(id,new FixtureNode());return nodes.get(id);},createElement:tag=>new FixtureNode(tag)};
+let locale='en',viewSession={owner,generation:10,verifiedAdmin:true};
+const view=mountBusinessAdminView({enabled:true,document:doc,getSession:()=>viewSession,getLocale:()=>locale,saveFile:()=>{},request:async()=>({paymentActionsEnabled:false,financial:{currencies:[{currency:'USD',statuses:{paid:{count:1,recordedAmount:'5.00'}}}]},reviewWorkload:{matchedRecords:1,recordsWithDiscrepancies:2,unmatchedStatementRows:3},privateNote:'PRIVATE'})});
+doc.getElementById('adminBusinessReportLoad').click();await Promise.resolve();await Promise.resolve();
+const overviewNode=doc.getElementById('adminBusinessOverviewRecords');
+assert.ok(overviewNode.content.includes('Matched records'));assert.ok(overviewNode.content.includes('Records requiring review'));assert.ok(overviewNode.content.includes('Unmatched statement rows'));assert.ok(!overviewNode.content.includes('PRIVATE'));
+locale='km';view.sync();assert.ok(overviewNode.content.includes('កំណត់ត្រាត្រូវគ្នា'));
+locale='zh';view.sync();assert.ok(overviewNode.content.includes('匹配记录'));assert.ok(overviewNode.content.includes('记录为已支付'));
+viewSession={...viewSession,generation:11};view.sync();assert.equal(overviewNode.children.length,0);
+viewSession={...viewSession,verifiedAdmin:false};view.sync();assert.equal(doc.getElementById('adminBusinessReportLoad').disabled,true);
+view.destroy();
+console.log('PASS localized dashboard workload, currency presentation, private field exclusion and identity cleanup');
