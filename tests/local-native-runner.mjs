@@ -202,7 +202,10 @@ async function verifyRecruitment(env,fixtures,db){
   for(const status of ['reviewing','shortlisted','interview']){
    assert.equal((await row(employer,appPath,'PATCH',{status})).status,status);
    assert.equal((await row(candidate,appPath)).status,status);
+   await denied(await call(other,appPath));
   }
+  await denied(await call(employer,appPath,'PATCH',{status:'withdrawn'}));
+  assert.equal((await row(candidate,appPath)).status,'interview');
   assert.equal((await row(candidate,appPath,'PATCH',{status:'withdrawn'})).status,'withdrawn');
   await denied(await call(employer,appPath,'PATCH',{status:'hired'}));
   assert.equal((await row(candidate,appPath)).status,'withdrawn');
@@ -211,9 +214,10 @@ async function verifyRecruitment(env,fixtures,db){
   for(const actor of [candidate,employer,admin]){
    const response=await call(actor,historyPath);assert.equal(response.status,200);const history=await response.json();
    assert.ok(Array.isArray(history)&&history.every(h=>h.application_id===application));
-   assert.ok(history.some(h=>h.old_status==='submitted'&&h.new_status==='reviewing'&&h.changed_by===employer.id),'Employer transition history missing');
-   for(const [from,to] of [['reviewing','shortlisted'],['shortlisted','interview']])assert.ok(history.some(h=>h.old_status===from&&h.new_status===to&&h.changed_by===employer.id),'Employer hiring-stage history missing');
-   assert.ok(history.some(h=>h.old_status==='interview'&&h.new_status==='withdrawn'&&h.changed_by===candidate.id),'Candidate transition history missing');
+   for(const [from,to,actorId] of [['submitted','reviewing',employer.id],['reviewing','shortlisted',employer.id],['shortlisted','interview',employer.id],['interview','withdrawn',candidate.id]]){
+    assert.equal(history.filter(h=>h.old_status===from&&h.new_status===to&&h.changed_by===actorId).length,1,'Missing or duplicate authorized transition: '+to);
+   }
+   assert.deepEqual(history.map(h=>h.new_status).sort(),['interview','reviewing','shortlisted','submitted','withdrawn'],'Unexpected application history');
   }
   await denied(await call(other,historyPath));await denied(await call(null,historyPath));
   await denied(await call(candidate,'/rest/v1/application_status_history','POST',{application_id:application,changed_by:candidate.id,old_status:'withdrawn',new_status:'hired'}));
@@ -264,7 +268,7 @@ async function verifyRecruitment(env,fixtures,db){
    assert.ok(p95<=2000&&max<=5000,'Proposed local smoke latency budget exceeded');
   }
   console.log('PASS bounded concurrent local read benchmark: 100 requests, five workers, no data or role mismatches');
-  console.log('PASS real populated company verification, vacancy approval, CV application and withdrawal');
+  console.log('PASS real populated company verification, vacancy approval, CV application, review, shortlist, interview and withdrawal');
  }catch{console.error('FAIL recruitment acceptance stage '+stage);throw Error('Real recruitment acceptance failed');}
  finally{
   // Only the disposable service role may remove protected fixture objects.
