@@ -127,6 +127,45 @@ do $overflow$ declare payload jsonb;begin
  if payload->>'status' is distinct from 'record_limit' or payload->'rows' is distinct from '[]'::jsonb then raise exception '501 row export must fail without partial data';end if;
 end $overflow$;
 reset role;
+-- Deliberate damage simulations only in the disposable rollback transaction.
+insert into public.account_role_events(id,target_user_id,actor_id,role,action,reason,created_at)
+select ('40000000-0000-4000-8000-00000000000'||g)::uuid,
+ '10000000-0000-4000-8000-000000000002'::uuid,
+ '10000000-0000-4000-8000-000000000001'::uuid,'employer','granted',
+ 'Synthetic evidence integrity case','2025-01-01T00:00:00Z'::timestamptz
+from generate_series(1,3) g;
+delete from public.audit_evidence_register where source='account_role' and event_id='40000000-0000-4000-8000-000000000001';
+delete from public.account_role_events where id='40000000-0000-4000-8000-000000000002';
+update public.audit_evidence_register set action='revoked' where source='account_role' and event_id='40000000-0000-4000-8000-000000000003';
+set local role authenticated;
+do $integrity$
+declare health jsonb; actual text; item record; seen uuid[]:=array[]::uuid[];
+ cursor_source text; cursor_id uuid; page_count integer;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ health:=public.admin_audit_integrity_health();
+ if (health->>'missing_evidence')::int is distinct from 1 or (health->>'retained_without_source')::int is distinct from 1 or (health->>'metadata_mismatch')::int is distinct from 1 then raise exception 'Integrity summary classification failed';end if;
+ select integrity_state into actual from public.admin_audit_evidence_page(p_source=>'account_role',p_event=>'40000000-0000-4000-8000-000000000001');
+ if actual is distinct from 'missing' then raise exception 'Missing evidence classification failed';end if;
+ select integrity_state into actual from public.admin_audit_evidence_page(p_source=>'account_role',p_event=>'40000000-0000-4000-8000-000000000002');
+ if actual is distinct from 'source_absent' then raise exception 'Retained evidence after source deletion failed';end if;
+ select integrity_state into actual from public.admin_audit_evidence_page(p_source=>'account_role',p_event=>'40000000-0000-4000-8000-000000000003');
+ if actual is distinct from 'mismatch' then raise exception 'Evidence mismatch classification failed';end if;
+ loop
+  page_count:=0;
+  for item in select * from public.admin_audit_evidence_page(p_source=>'account_role',p_after_source=>cursor_source,p_after_id=>cursor_id) loop
+   page_count:=page_count+1;exit when page_count=26;
+   if item.event_id=any(seen) then raise exception 'Duplicate evidence page event';end if;
+   seen:=array_append(seen,item.event_id);cursor_source:=item.source;cursor_id:=item.event_id;
+  end loop;
+  exit when page_count<26;
+  if cardinality(seen)>504 then raise exception 'Evidence pagination overflow';end if;
+ end loop;
+ if cardinality(seen)<>504 then raise exception 'Evidence pagination omitted rows';end if;
+ begin perform public.admin_audit_evidence_page(p_after_source=>'account_role');raise exception 'Partial cursor accepted';exception when invalid_parameter_value then null;end;
+ begin perform public.admin_audit_evidence_page(p_state=>'invalid');raise exception 'Invalid evidence filter accepted';exception when invalid_parameter_value then null;end;
+end $integrity$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, keyset pagination and incident lifecycle checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification and incident lifecycle checks' as result;
 `);
