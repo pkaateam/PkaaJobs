@@ -1226,7 +1226,7 @@ for(const [key,expected] of [['unverified',['Unverified','មិនទាន់�
  for(companyLanguage=0;companyLanguage<3;companyLanguage++)assert.equal(companyLabelContext.companyVerificationLabel(key),expected[companyLanguage]);
 }
 const candidateDashboardStart=source.indexOf('let candidateDashboardRevision=0;');
-const candidateDashboardEnd=source.indexOf('let employerDashboardRevision=0;',candidateDashboardStart);
+const candidateDashboardEnd=source.indexOf('let candidateNotificationRevision=0;',candidateDashboardStart);
 assert.ok(candidateDashboardStart>=0&&candidateDashboardEnd>candidateDashboardStart);
 const candidateDashboardOutput=stageNode('div');
 let candidateDashboardHandler,candidateDashboardAllowed=true,candidateDashboardCalls=0;
@@ -2503,3 +2503,32 @@ quickActive=true;quickBridgeCtx.openCareerMatch=async()=>{quickChecked++;return 
 assert.equal(await quickBridgeCtx.openPublishedQuickApply(quickCloudId,quickBridgeButton,quickBridgeStatus,()=>quickActive),true);
 assert.equal(quickOpened,1);assert.equal(quickChosen,'smartCV');assert.equal(quickBridgeFields.pkaiEngagement.open,false);
 console.log('PASS published Quick Apply eligibility, verified candidate gate, stale panel protection and secure assistant handoff');
+
+const notificationStart=source.indexOf(' let candidateNotificationRevision=0;'),notificationEnd=source.indexOf(' let employerDashboardRevision=0;',notificationStart);
+assert.ok(notificationStart>=0&&notificationEnd>notificationStart);
+const notificationOwner=sharedId(7300),notificationId=sharedId(7301);
+const noticeRow={id:notificationId,user_id:notificationOwner,title:'Application update',message:'<script>synthetic fixture</script>',type:'application',read_at:null,created_at:'2026-12-02T08:00:00.123456Z'};
+const notificationFields={candidateNotificationRecords:stageNode('div'),candidateNotificationStatus:stageNode('p')};
+let notificationAllowed=true,notificationRows=[noticeRow],notificationPatch=[{...noticeRow,read_at:'2026-12-02T08:10:00Z'}],notificationHandler;
+const notificationCalls=[];
+const notificationCtx={URLSearchParams,account:{user:{id:notificationOwner}},currentUser:{id:notificationOwner},sessionGeneration:1,canApplyAsCandidate:()=>notificationAllowed,el:id=>notificationFields[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},tr:x=>x,locale:'en',vacancyPublicationKey:sharedLoadCtx.vacancyPublicationKey,vacancyAfter:sharedLoadCtx.vacancyAfter,handle:(id,fn)=>{assert.equal(id,'candidateNotificationRefresh');notificationHandler=fn;},api:async(path,method,body,prefer)=>{notificationCalls.push({path,method,body,prefer});if(method==='PATCH'){notificationRows=notificationPatch;return notificationPatch;}return notificationRows;}};
+runInNewContext(source.slice(notificationStart,notificationEnd),notificationCtx);
+assert.equal(await notificationHandler(),true);
+assert.equal(notificationFields.candidateNotificationRecords.children.length,1);
+assert.equal(notificationFields.candidateNotificationRecords.children[0].children[1].textContent,noticeRow.message);
+assert.equal(new URLSearchParams(notificationCalls[0].path.split('?')[1]).get('user_id'),'eq.'+notificationOwner);
+const notificationReadButton=notificationFields.candidateNotificationRecords.children[0].children[3];
+await notificationReadButton.onclick();
+const patchCall=notificationCalls.find(call=>call.method==='PATCH');
+assert.ok(patchCall);assert.deepEqual(Object.keys(patchCall.body),['read_at']);assert.equal(patchCall.prefer,'return=representation');
+const patchQuery=new URLSearchParams(patchCall.path.split('?')[1]);assert.equal(patchQuery.get('user_id'),'eq.'+notificationOwner);assert.equal(patchQuery.get('id'),'eq.'+notificationId);assert.equal(patchQuery.get('read_at'),'is.null');
+assert.equal(notificationFields.candidateNotificationRecords.children[0].children.length,3);
+notificationAllowed=false;const noticeCount=notificationCalls.length;assert.equal(await notificationHandler(),false);assert.equal(notificationCalls.length,noticeCount);notificationAllowed=true;
+for(const bad of [[{...noticeRow,user_id:sharedId(7302)}],[noticeRow,noticeRow],[{...noticeRow,created_at:'2026-02-30T00:00:00Z'}],[{...noticeRow,read_at:'invalid'}],[{...noticeRow,message:null}]]){
+ notificationRows=bad;assert.equal(await notificationHandler(),false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
+}
+notificationRows=Array.from({length:51},(_,i)=>({...noticeRow,id:sharedId(7400+i)}));
+assert.equal(await notificationHandler(),true);assert.equal(notificationFields.candidateNotificationRecords.children.length,50);assert.match(notificationFields.candidateNotificationStatus.textContent,/latest 50/);
+let finishNotification;notificationCtx.api=()=>new Promise(resolve=>finishNotification=resolve);
+const pendingNotification=notificationHandler();notificationCtx.sessionGeneration++;finishNotification([noticeRow]);assert.equal(await pendingNotification,false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
+console.log('PASS private candidate notifications, owner-scoped read confirmation, malformed response and stale session protection');
