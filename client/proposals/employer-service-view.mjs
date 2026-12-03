@@ -42,7 +42,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(cancelScope!==historyScope){cancelScope=historyScope;cancelRequest.value='';clearCancellationInput();cancelError=false;}
   const old=cancelRequest.value;
   const rows=historyScope&&!historyError?historyPage?.records||[]:[];
-  cancelRequest.replaceChildren(option('',tr(['Choose recorded request','ជ្រើសសំណើដែលបានកត់ត្រា','选择已记录申请'])),...rows.map(row=>option(row.requestId,row.requestId+' · '+tr(row.status==='cancelled'?['Cancelled','បានលុបចោល','已取消']:['Awaiting review','រង់ចាំការពិនិត្យ','等待审核'])))));
+  cancelRequest.replaceChildren(option('',tr(['Choose recorded request','ជ្រើសសំណើដែលបានកត់ត្រា','选择已记录申请'])),...rows.map(row=>option(row.requestId,row.requestId+' · '+tr(row.status==='cancelled'?['Cancelled','បានលុបចោល','已取消']:['Awaiting review','រង់ចាំការពិនិត្យ','等待审核']))));
   cancelRequest.value=rows.some(row=>row.requestId===old)?old:'';
   if(!cancelRequest.value)clearCancellationInput();
   const row=rows.find(row=>row.requestId===cancelRequest.value),state=row?client.cancellationStatus(company.value,row.requestId):null;
