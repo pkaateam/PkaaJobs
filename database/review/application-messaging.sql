@@ -135,3 +135,64 @@ for insert to authenticated with check (
  ));
 -- No report update/delete grants. Evidence review, lifecycle, retention,
 -- and concurrency of block/send operations require release review.
+
+-- Administrator moderation: expose only the specific reported message, not its thread.
+alter table public.application_message_reports add column status text not null default 'pending'
+ check(status in ('pending','resolved','dismissed'));
+create index application_message_reports_queue_idx on public.application_message_reports(status,created_at,id);
+create table public.application_message_report_events (
+ id uuid primary key default gen_random_uuid(),
+ report_id uuid not null references public.application_message_reports(id) on delete cascade,
+ reviewer_id uuid references auth.users(id) on delete set null,
+ decision text not null check(decision in ('resolved','dismissed')),
+ reason text not null check(char_length(reason) between 1 and 1000 and reason ~ '[^[:space:]]'),
+ created_at timestamptz not null default now(),
+ unique(report_id)
+);
+alter table public.application_message_report_events enable row level security;
+revoke all on public.application_message_report_events from public,anon,authenticated,service_role;
+grant select on public.application_message_report_events to authenticated;
+create policy application_message_report_events_admin_read on public.application_message_report_events
+for select to authenticated using ((select private.is_admin()));
+
+create function private.application_message_report_evidence(p_report_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $function$
+declare result jsonb;
+begin
+ if auth.uid() is null or not private.is_admin() then raise exception 'Administrator required' using errcode='42501';end if;
+ select jsonb_build_object('report_id',r.id,'message_id',m.id,'sender_id',m.sender_id,
+ 'body',m.body,'created_at',m.created_at) into result
+ from public.application_message_reports r join public.application_messages m on m.id=r.message_id
+ where r.id=p_report_id;
+ if not found then raise exception 'Report unavailable' using errcode='22023';end if;
+ return result;
+end;
+$function$;
+create function private.resolve_application_message_report(p_report_id uuid,p_decision text,p_reason text)
+returns uuid language plpgsql security definer set search_path = ''
+as $function$
+declare actor uuid:=auth.uid();
+begin
+ if actor is null or not private.is_admin() then raise exception 'Administrator required' using errcode='42501';end if;
+ if p_report_id is null or p_decision is null or p_decision not in ('resolved','dismissed')
+ or p_reason is null or char_length(btrim(p_reason)) not between 1 and 1000
+ or p_reason !~ '[^[:space:]]' then raise exception 'Invalid report decision' using errcode='22023';end if;
+ update public.application_message_reports set status=p_decision where id=p_report_id and status='pending';
+ if not found then raise exception 'Pending report unavailable' using errcode='40001';end if;
+ insert into public.application_message_report_events(report_id,reviewer_id,decision,reason)
+ values(p_report_id,actor,p_decision,btrim(p_reason));
+ return p_report_id;
+end;
+$function$;
+-- Public entry points use invoker permissions; private functions verify admin identity.
+create function public.application_message_report_evidence(p_report_id uuid)
+returns jsonb language sql stable security invoker set search_path = ''
+as $function$ select private.application_message_report_evidence(p_report_id) $function$;
+create function public.resolve_application_message_report(p_report_id uuid,p_decision text,p_reason text)
+returns uuid language sql security invoker set search_path = ''
+as $function$ select private.resolve_application_message_report(p_report_id,p_decision,p_reason) $function$;
+revoke all on function private.application_message_report_evidence(uuid),private.resolve_application_message_report(uuid,text,text),public.application_message_report_evidence(uuid),public.resolve_application_message_report(uuid,text,text) from public,anon,authenticated,service_role;
+grant execute on function private.application_message_report_evidence(uuid),private.resolve_application_message_report(uuid,text,text),public.application_message_report_evidence(uuid),public.resolve_application_message_report(uuid,text,text) to authenticated;
+-- Resolution records a review decision only; it does not suspend an account,
+-- erase a message, remove blocks, or expose other messages.
