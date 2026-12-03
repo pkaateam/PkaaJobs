@@ -5182,6 +5182,65 @@ commit;
    const labels={submitted:['Submitted','បានដាក់ពាក្យ','已提交'],reviewing:['Reviewing','កំពុងពិនិត្យ','审核中'],shortlisted:['Shortlisted','ជាប់បញ្ជីសម្រាំង','已入围'],interview:['Interview','សម្ភាសន៍','面试'],hired:['Hired','បានជ្រើសរើស','已录用'],rejected:['Rejected','មិនបានជ្រើសរើស','未录用'],withdrawn:['Withdrawn','បានដកពាក្យ','已撤回'],draft:['Draft','សេចក្ដីព្រាង','草稿']};
    return Object.hasOwn(labels,value)?tr(...labels[value]):tr('Unknown','មិនស្គាល់','未知');
  }
+ // Review feature: enable only after messaging schema, abuse controls and provider acceptance.
+ const applicationMessagingReleased=false;
+ function applicationConversation(row,userId,accountCurrent,enabled=applicationMessagingReleased){
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+   if(!enabled||!row||!uuid.test(row.id)||!uuid.test(row.applicant_id)||!uuid.test(row.jobs?.companies?.owner_id)||row.applicant_id===row.jobs.companies.owner_id||row.status==='draft')return null;
+   const candidate=row.applicant_id,employer=row.jobs.companies.owner_id;
+   const allowed=()=>accountCurrent()&&((userId===candidate&&canApplyAsCandidate())||(userId===employer&&canPostAsEmployer()));
+   if(!allowed())return null;
+   const panel=document.createElement('details'),summary=document.createElement('summary'),out=document.createElement('div'),notice=document.createElement('p'),input=document.createElement('textarea'),send=document.createElement('button'),refresh=document.createElement('button');
+   summary.textContent=tr('Application conversation','ការសន្ទនាអំពីពាក្យសុំ','申请会话');
+   out.setAttribute('aria-live','polite');notice.setAttribute('role','status');
+   input.maxLength=2000;input.rows=3;input.setAttribute('aria-label',tr('Message','សារ','消息'));
+   send.type=refresh.type='button';send.className=refresh.className='btn btn-outline';
+   send.textContent=tr('Send message','ផ្ញើសារ','发送消息');refresh.textContent=tr('Refresh conversation','ធ្វើបច្ចុប្បន្នភាពការសន្ទនា','刷新会话');
+   input.disabled=send.disabled=true;
+   panel.append(summary,refresh,out,input,send,notice);
+   let revision=0,busy=false;
+   const active=()=>allowed()&&panel.isConnected&&panel.open;
+   const writable=()=>['submitted','reviewing','shortlisted','interview'].includes(row.status);
+   const fields='id,application_id,sender_id,body,created_at';
+   const valid=r=>{
+     if(!r||!uuid.test(r.id)||r.application_id!==row.id||![candidate,employer].includes(r.sender_id)||typeof r.body!=='string'||!r.body.trim()||r.body.length>2000)return false;
+     try{return vacancyPublicationKey(r.created_at)!==null;}catch{return false;}
+   };
+   async function load(){
+     if(!active()||busy)return false;
+     const token=++revision;busy=true;input.disabled=send.disabled=refresh.disabled=true;
+     out.replaceChildren();notice.textContent=tr('Loading conversation…','កំពុងផ្ទុកការសន្ទនា…','正在加载会话…');
+     try{
+       const params=new URLSearchParams({application_id:'eq.'+row.id,select:fields,order:'created_at.desc,id.asc',limit:'51'});
+       const rows=await api('/rest/v1/application_messages?'+params.toString());
+       if(!active()||token!==revision)return false;
+       if(!Array.isArray(rows)||rows.length>51||rows.some(r=>!valid(r))||new Set(rows.map(r=>r.id)).size!==rows.length||rows.some((r,i)=>i>0&&!vacancyAfter({id:rows[i-1].id,published_at:rows[i-1].created_at},{id:r.id,published_at:r.created_at},true)))throw Error('Invalid conversation');
+       for(const r of rows.slice(0,50).reverse()){
+         const article=document.createElement('article'),meta=document.createElement('strong'),body=document.createElement('p');
+         meta.textContent=(r.sender_id===userId?tr('You','អ្នក','你'):r.sender_id===candidate?tr('Candidate','បេក្ខជន','求职者'):tr('Employer','និយោជក','雇主'))+' · '+new Date(r.created_at).toLocaleString(locale);
+         body.textContent=r.body;body.style.whiteSpace='pre-wrap';article.append(meta,body);out.append(article);
+       }
+       notice.textContent=rows.length>50?tr('Showing latest 50 messages.','បង្ហាញសារថ្មីបំផុត ៥០។','显示最近50条消息。'):!rows.length?tr('No messages yet.','មិនទាន់មានសារ។','暂无消息。'):'';
+       input.disabled=send.disabled=!writable();return true;
+     }catch{if(active()&&token===revision)notice.textContent=tr('Conversation unavailable. Refresh to retry.','មិនអាចផ្ទុកការសន្ទនា។ សូមធ្វើបច្ចុប្បន្នភាព។','会话暂不可用，请刷新重试。');return false;}
+     finally{busy=false;refresh.disabled=false;}
+   }
+   refresh.onclick=load;
+   panel.ontoggle=()=>{if(!panel.open){revision++;out.replaceChildren();input.value='';input.disabled=send.disabled=true;notice.textContent='';return;}void load();};
+   send.onclick=async()=>{
+     if(!active()||busy||send.disabled||!writable())return;
+     const body=input.value.trim();if(!body||body.length>2000)return;
+     const token=++revision;busy=true;input.disabled=send.disabled=refresh.disabled=true;
+     try{
+       const rows=await api('/rest/v1/application_messages?select='+fields,'POST',{application_id:row.id,body},'return=representation');
+       if(!active()||token!==revision)return;
+       if(!Array.isArray(rows)||rows.length!==1||!valid(rows[0])||rows[0].sender_id!==userId||rows[0].body!==body)throw Error('Send not confirmed');
+       input.value='';busy=false;await load();
+     }catch{if(active()&&token===revision)notice.textContent=tr('Send not confirmed. Refresh before sending again.','មិនទាន់បញ្ជាក់ការផ្ញើ។ សូមធ្វើបច្ចុប្បន្នភាពមុនផ្ញើម្ដងទៀត។','发送未确认，请刷新后再发送。');}
+     finally{busy=false;refresh.disabled=false;}
+   };
+   return panel;
+ }
  function displayApplication(row,userId,generation){
    const same=()=>generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId;
    const card=document.createElement('article');
@@ -5223,6 +5282,7 @@ commit;
      }catch(error){if(active())historyContent.textContent=tr('Status history unavailable. Close and reopen to retry.','មិនអាចបង្ហាញប្រវត្តិស្ថានភាពទេ។ បិទហើយបើកម្ដងទៀត។','状态历史暂不可用，请关闭后重新打开。');}
    }
    historyPanel.ontoggle=refreshStatusHistory;
+   const conversation=applicationConversation(row,userId,same);if(conversation)card.append(conversation);
    for(const doc of Array.isArray(row.application_documents)?row.application_documents:[]){
      const expected=row.applicant_id+'/'+row.id+'/cv.pdf';
      if(doc.owner_id!==row.applicant_id||doc.storage_path!==expected||doc.content_type!=='application/pdf')continue;
