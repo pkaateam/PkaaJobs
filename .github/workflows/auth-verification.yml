@@ -127,6 +127,9 @@ jobs:
       - name: Employer service client checks
         if: ${{ !cancelled() }}
         run: node tests/employer-service-client.mjs
+      - name: Employer service view checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-view.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
