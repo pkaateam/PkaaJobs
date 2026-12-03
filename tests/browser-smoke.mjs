@@ -25,6 +25,13 @@ window.addEventListener('load',()=>{
  try{
    check(typeof renderJobs==='function','Vacancy renderer available');
    check(byId('jobList')&&byId('jobCount'),'Vacancy results exist');
+   check(Boolean(byId('pkaajobs-public-interface')),'UI-02 public stylesheet integrated');
+   check(byId('heroSearchKeyword').getBoundingClientRect().height>=44,'Hero keyword touch target');
+   check(byId('heroSearchLocation').getBoundingClientRect().height>=44,'Hero location touch target');
+   if(innerWidth<=600){
+     const keyword=byId('heroSearchKeyword').getBoundingClientRect(), location=byId('heroSearchLocation').getBoundingClientRect();
+     check(location.top>=keyword.bottom,'Mobile hero search stacks controls');
+   }
    check(byId('employerDashboard').hidden&&byId('companyWorkspace').hidden,'Guest employer controls hidden');
    check(byId('adminVerificationWorkspace').hidden&&byId('adminVacancyWorkspace').hidden,'Guest administrator controls hidden');
    check(byId('adminMenuEntry').hidden&&getComputedStyle(byId('adminMenuEntry')).display==='none','Guest administrator menu hidden');
@@ -66,6 +73,7 @@ window.addEventListener('load',()=>{
    check(Boolean(fixture),'Active vacancy fixture available');
    showDetails(fixture.id);
    check(byId('jobDetail').open,'Vacancy detail opens');
+   check(byId('jobDetail').getBoundingClientRect().width<=innerWidth,'Vacancy dialog fits viewport');
    check(byId('detailBody').textContent.includes(fixture.company),'Vacancy detail shows selected employer');
    byId('jobDetail').close();
    openApply(fixture.id);
