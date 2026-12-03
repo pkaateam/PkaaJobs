@@ -53,6 +53,22 @@ jobs:
           docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$candidate" > /dev/null
           docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('public.profiles') IS NULL OR NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='candidate-cvs' AND public=false) OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Local schema postcondition failed'; END IF; END \$guard\$;"
           echo 'Foundation review candidate compiled in disposable provider database.'
+      - name: Verify real local schema fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node --input-type=module <<'JS' > "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          import {expectedFingerprints} from './tests/local-schema-preflight.mjs';
+          const q=s=>"'"+s.replaceAll("'","''")+"'";
+          for(const [s,n,a,h] of expectedFingerprints()){
+            console.log('DO $check$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace WHERE ns.nspname='+q(s)+' AND p.proname='+q(n)+' AND pg_get_function_identity_arguments(p.oid)='+q(a)+' AND md5(pg_get_functiondef(p.oid))='+q(h)+') THEN RAISE EXCEPTION '+q('Fingerprint mismatch: '+n)+'; END IF; END $check$;');
+          }
+          JS
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          rm -f "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          echo 'All 16 required local function fingerprints verified.'
       - name: Stop disposable stack
         if: always()
         shell: bash
