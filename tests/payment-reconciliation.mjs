@@ -21,4 +21,21 @@ assert.throws(()=>review([], [s('A','12.50','unknown')],opts));
 assert.throws(()=>review(records,statements));
 assert.throws(()=>review(records,statements,{complete:false}));
 assert.throws(()=>review(Array(10001).fill(r(1,'A')),[],opts));
+
+const summary=review([r(1,'A'),r(2,'B','12.50','paid')],[s('A'),s('B'),s('orphan'),s('orphan'),s('orphan','12.50','settled','fixture-b')],opts);
+assert.deepEqual(summary.summary,{
+ recordCount:2,statementRowCount:5,
+ dispositionCounts:{duplicate_reference:0,missing_statement:0,amount_or_currency_mismatch:0,refund_review:0,failure_review:0,settlement_pending:0,recorded_paid_match:1,settled_pending_review:1},
+ unmatchedStatementReferences:2,duplicateUnmatchedStatementReferences:1
+});
+assert.equal(summary.unmatchedStatementRows,3);
+assert.equal(summary.manualReviewRequired,true);
+assert.equal(Object.values(result.summary.dispositionCounts).reduce((a,b)=>a+b,0),records.length);
+assert.equal(result.summary.dispositionCounts.duplicate_reference,3);
+assert.equal(result.summary.statementRowCount,statements.length);
+assert.equal(review([],[],opts).summary.recordCount,0);
+assert.equal(review([],[],opts).summary.duplicateUnmatchedStatementReferences,0);
+assert.equal(JSON.stringify(summary).includes('orphan'),false);
+assert.equal(JSON.stringify(summary).includes('fixture-b'),false);
+
 console.log('PASS review-only reconciliation, exact amounts, currency and provider isolation, duplicate references, unmatched records and manual-review gate');
