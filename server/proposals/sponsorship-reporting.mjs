@@ -28,3 +28,27 @@ export function summarizeSponsorshipRecords(rows,{complete=false}={}){
     }))
   };
 }
+
+// Period reporting uses the record creation timestamp, not payment settlement time.
+// The caller must supply complete authorized records with canonical UTC timestamps.
+export function summarizeSponsorshipPeriods(rows,{complete=false,granularity='month'}={}){
+ if(!['day','month','year'].includes(granularity))throw Error('Invalid reporting granularity');
+ const overall=summarizeSponsorshipRecords(rows,{complete});
+ const groups=new Map(),length={day:10,month:7,year:4}[granularity];
+ for(const row of rows){
+  const time=row.createdAt;
+  if(typeof time!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:\d{3})?Z$/.test(time)||!Number.isFinite(Date.parse(time))||new Date(time).toISOString().slice(0,23)!==time.slice(0,23))throw Error('Invalid record creation timestamp');
+  const period=time.slice(0,length);
+  if(!groups.has(period))groups.set(period,[]);
+  groups.get(period).push(row);
+ }
+ return {
+  scope:'Recorded status grouped by UTC record creation date; not settlement, cash flow or recognized revenue.',
+  granularity,timeZone:'UTC',dateBasis:'record_created_at',recordCount:overall.recordCount,
+  periods:[...groups.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([period,records])=>{
+   const summary=summarizeSponsorshipRecords(records,{complete:true});
+   return {period,recordCount:summary.recordCount,currencies:summary.currencies};
+  }),
+  paymentActionsEnabled:false
+ };
+}
