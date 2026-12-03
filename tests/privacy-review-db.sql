@@ -55,7 +55,9 @@ begin
 
  -- Isolated fixture auth.uid reads fixture.actor. No hosted identity is used.
  perform set_config('fixture.actor',a::text,true);
- if not private.consume_privacy_intake_quota(a) or not private.consume_privacy_intake_quota(a) or not private.consume_privacy_intake_quota(a) then raise exception 'Quota rejected allowed request'; end if;
+ for attempt in 1..3 loop
+  if not private.consume_privacy_intake_quota(a) then raise exception 'Quota rejected allowed request'; end if;
+ end loop;
  if private.consume_privacy_intake_quota(a) then raise exception 'Quota exceeded'; end if;
  if (select request_count from private.privacy_intake_quota where owner_id=a)<>3 then raise exception 'Unexpected quota count'; end if;
  begin
@@ -66,7 +68,8 @@ begin
  if not private.consume_privacy_intake_quota(b) then raise exception 'Owner quota not independent'; end if;
  perform set_config('fixture.actor',a::text,true);
  update private.privacy_intake_quota set window_start=window_start-interval '1 hour' where owner_id=a;
- if not private.consume_privacy_intake_quota(a) or (select request_count from private.privacy_intake_quota where owner_id=a)<>1 then raise exception 'Quota rollover failed'; end if;
+ if not private.consume_privacy_intake_quota(a) then raise exception 'Quota rollover rejected'; end if;
+ if (select request_count from private.privacy_intake_quota where owner_id=a)<>1 then raise exception 'Quota rollover failed'; end if;
  begin
   perform private.consume_privacy_intake_quota(a);
   raise exception 'Synthetic rollback' using errcode='P0002';
