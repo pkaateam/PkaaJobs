@@ -22,6 +22,9 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  const historyGroup=document.getElementById('employerHistoryControls'),historyFilter=document.getElementById('employerHistoryFilter'),historyLoad=document.getElementById('employerHistoryLoad'),historyNext=document.getElementById('employerHistoryNext'),historyRecover=document.getElementById('employerHistoryRecover'),historyOut=document.getElementById('employerHistoryRecords');
  const hasHistory=[historyGroup,historyFilter,historyLoad,historyNext,historyRecover,historyOut].every(Boolean);
  let historyScope=null,historyPage=null,historyError=false,historyBusy=false,historyLookup=false;
+ const cancelGroup=document.getElementById('employerCancellationControls'),cancelRequest=document.getElementById('employerCancellationRequest'),cancelReason=document.getElementById('employerCancellationReason'),cancelConfirm=document.getElementById('employerCancellationConfirm'),cancelSubmit=document.getElementById('employerCancellationSubmit'),cancelOut=document.getElementById('employerCancellationStatus');
+ const hasCancel=[cancelGroup,cancelRequest,cancelReason,cancelConfirm,cancelSubmit,cancelOut].every(Boolean);
+ let cancelScope=null,cancelError=false;
  const tr=v=>v[getLocale()==='km'?1:['zh','zh-Hans'].includes(getLocale())?2:0];
  const option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;return item;};
  function current(){
@@ -33,6 +36,42 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(!Array.isArray(list)||list.length>4)return [];
   return list.filter(p=>planIds.includes(p?.id)&&p.checkoutEnabled===false&&p.automaticActivation===false&&((p.id==='free-employer'&&p.status==='baseline'&&p.price?.revision===null&&p.price.amount==='0.00'&&p.price.currency==='USD')||(p.id!=='free-employer'&&p.status==='quote_review'&&typeof p.price?.revision==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(p.price.revision)&&typeof p.price.amount==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(p.price.amount)&&/[1-9]/.test(p.price.amount)&&['USD','KHR'].includes(p.price.currency))));
  }
+ function clearCancellationInput(){if(hasCancel){cancelReason.value='';cancelConfirm.checked=false;}}
+ function renderCancellation(){
+  if(!hasCancel)return;
+  if(cancelScope!==historyScope){cancelScope=historyScope;cancelRequest.value='';clearCancellationInput();cancelError=false;}
+  const old=cancelRequest.value;
+  const rows=historyScope&&!historyError?historyPage?.records||[]:[];
+  cancelRequest.replaceChildren(option('',tr(['Choose recorded request','ជ្រើសសំណើដែលបានកត់ត្រា','选择已记录申请'])),...rows.map(row=>option(row.requestId,row.requestId+' · '+tr(row.status==='cancelled'?['Cancelled','បានលុបចោល','已取消']:['Awaiting review','រង់ចាំការពិនិត្យ','等待审核'])))));
+  cancelRequest.value=rows.some(row=>row.requestId===old)?old:'';
+  if(!cancelRequest.value)clearCancellationInput();
+  const row=rows.find(row=>row.requestId===cancelRequest.value),state=row?client.cancellationStatus(company.value,row.requestId):null;
+  const locked=!historyScope||busy||historyBusy;
+  cancelGroup.disabled=!historyScope||!rows.length;cancelRequest.disabled=locked||!rows.length;
+  const canCancel=!locked&&row?.status==='quote_review'&&!state;
+  cancelReason.disabled=!canCancel;cancelConfirm.disabled=!canCancel;
+  cancelSubmit.disabled=!canCancel||cancelConfirm.checked!==true||typeof cancelReason.value!=='string'||cancelReason.value.trim().length<10||cancelReason.value.length>500||/[\u0000-\u001f\u007f-\u009f]/u.test(cancelReason.value);
+  cancelOut.replaceChildren();
+  if(row&&(state||row.status==='cancelled'||cancelError)){
+   const note=document.createElement('p');note.textContent=tr(state?.state==='cancelled'||row.status==='cancelled'?messages.cancelled:state?.state==='unconfirmed'?['Cancellation unconfirmed. Check history before retrying.','ការលុបចោលមិនទាន់បានបញ្ជាក់។ សូមពិនិត្យប្រវត្តិ។','取消结果未确认。请核查历史。']:messages.error);cancelOut.append(note);
+  }
+ }
+ async function submitCancellation(){
+  if(!hasCancel||cancelSubmit.disabled||busy||historyBusy)return;
+  const scope=historyScope,requestId=cancelRequest.value,companyId=company.value;
+  const data={companyId,requestId,reason:cancelReason.value,confirmed:cancelConfirm.checked===true};
+  historyBusy=true;cancelError=false;render();
+  try{
+   await client.cancel(data);
+   if(historyScope===scope){
+    const page=await client.history({companyId,requestId,limit:1});
+    if(historyScope===scope){historyPage=page;historyLookup=true;cancelRequest.value=requestId;}
+   }
+  }catch{if(historyScope===scope)cancelError=true;}
+  finally{if(historyScope===scope){historyBusy=false;clearCancellationInput();render();}}
+ }
+ const cancelChange=()=>{clearCancellationInput();cancelError=false;renderCancellation();};
+ const cancelInput=()=>renderCancellation();
  function renderHistory(s,attempt){
   if(!hasHistory)return;
   const scope=s&&company.value?identity+':'+company.value+':'+historyFilter.value:null;
@@ -81,6 +120,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   const attempt=s&&company.value&&selected?client.status(company.value,selected.id):null;
   group.disabled=!s;company.disabled=!s||busy||historyBusy;plan.disabled=!s||busy||historyBusy;button.disabled=!s||busy||historyBusy||!company.value||!selected||Boolean(attempt);
   renderHistory(s,attempt);
+  renderCancellation();
   out.replaceChildren();
   if(!s)return;
   const state=busy?'loading':attempt?.state==='recorded'?'recorded':attempt?.state==='unconfirmed'?'unconfirmed':attempt?.state==='cancelled'?'cancelled':error?'error':!selected?'unavailable':'choose';
@@ -101,6 +141,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  const change=()=>{error=false;render();};
  company.addEventListener('change',change);plan.addEventListener('change',change);button.addEventListener('click',submit);
  if(hasHistory){historyFilter.addEventListener('change',change);historyLoad.addEventListener('click',loadHistoryFirst);historyNext.addEventListener('click',loadHistoryNext);historyRecover.addEventListener('click',recoverHistory);}
+ if(hasCancel){cancelRequest.addEventListener('change',cancelChange);cancelReason.addEventListener('input',cancelInput);cancelConfirm.addEventListener('change',cancelInput);cancelSubmit.addEventListener('click',submitCancellation);}
  render();
- return Object.freeze({sync:render,destroy:()=>{destroyed=true;if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',change);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
+ return Object.freeze({sync:render,destroy:()=>{destroyed=true;if(hasCancel){cancelRequest.removeEventListener('change',cancelChange);cancelReason.removeEventListener('input',cancelInput);cancelConfirm.removeEventListener('change',cancelInput);cancelSubmit.removeEventListener('click',submitCancellation);}if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',change);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
 }
