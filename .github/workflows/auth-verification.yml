@@ -41,6 +41,7 @@ jobs:
           node tests/admin-http-acceptance.mjs --self-test
           node tests/storage-http-acceptance.mjs --self-test
           node tests/local-fixture-provisioning.mjs --self-test
+          node tests/local-supabase-auth-adapter.test.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
