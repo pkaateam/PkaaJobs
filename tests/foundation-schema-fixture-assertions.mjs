@@ -700,6 +700,29 @@ begin
  perform set_config('fixture.actor',admin_actor::text,true);
  if (select count(*) from public.application_message_reports)<>1 then raise exception 'Administrator report review denied';end if;
  if exists(select 1 from public.application_messages where application_id=app) then raise exception 'Report gave administrator unrestricted history';end if;
+ declare
+   v_report_id uuid;
+   evidence jsonb;
+ begin
+   select id into v_report_id from public.application_message_reports where status='pending';
+   evidence:=public.application_message_report_evidence(v_report_id);
+   if evidence->>'body'<>'Synthetic employer reply' or evidence->>'sender_id'<>employer::text or evidence->>'report_id'<>v_report_id::text then raise exception 'Reported evidence mismatch';end if;
+   begin perform public.application_message_report_evidence('ffffffff-ffff-4fff-8fff-ffffffffffff');raise exception 'Unknown report returned evidence';exception when invalid_parameter_value then null;end;
+   perform set_config('fixture.actor',candidate::text,true);
+   begin perform public.application_message_report_evidence(v_report_id);raise exception 'Candidate accessed admin evidence';exception when insufficient_privilege then null;end;
+   begin perform public.resolve_application_message_report(v_report_id,'resolved','Unauthorized resolution');raise exception 'Candidate resolved report';exception when insufficient_privilege then null;end;
+   begin update public.application_message_reports set status='resolved' where id=v_report_id;raise exception 'Direct report status update allowed';exception when insufficient_privilege then null;end;
+   perform set_config('fixture.actor',admin_actor::text,true);
+   begin perform public.resolve_application_message_report(v_report_id,'resolved','  ');raise exception 'Empty decision reason accepted';exception when invalid_parameter_value then null;end;
+   if public.resolve_application_message_report(v_report_id,'resolved','Synthetic moderation decision') is distinct from v_report_id then raise exception 'Resolution ID mismatch';end if;
+   if (select count(*) from public.application_message_report_events e where e.report_id=v_report_id and e.reviewer_id=admin_actor and e.decision='resolved')<>1 then raise exception 'Report resolution audit missing';end if;
+   begin perform public.resolve_application_message_report(v_report_id,'dismissed','Conflicting decision');raise exception 'Duplicate resolution allowed';exception when serialization_failure then null;end;
+   perform set_config('fixture.actor',candidate::text,true);
+   if not exists(select 1 from public.application_message_reports r where r.id=v_report_id and r.status='resolved') then raise exception 'Reporter cannot see resolution status';end if;
+   if exists(select 1 from public.application_message_report_events) then raise exception 'Internal moderation notes exposed';end if;
+   perform set_config('fixture.actor',employer::text,true);
+   if exists(select 1 from public.application_message_reports) or exists(select 1 from public.application_message_report_events) then raise exception 'Report resolution disclosed to counterparty';end if;
+ end;
  perform set_config('fixture.actor',candidate::text,true);
  delete from public.application_message_blocks where application_id=app;
  if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Owner unblock failed';end if;
