@@ -1,0 +1,47 @@
+// Unified server-only business administration router. No hosted deployment.
+// All routes disabled unless individually enabled AND the global gate is true.
+// No checkout, payment status mutation, or entitlement activation route exists.
+import {createAdministratorRequestAuthorizer} from './administrator-request-authorizer.mjs';
+import {createBusinessDirectoryHandler} from './business-directory-http.mjs';
+import {createServiceReviewDirectory} from './service-review-directory.mjs';
+import {createFinancialAuditDirectory} from './financial-audit-directory.mjs';
+import {createFinancialReviewHandler} from './financial-review-http.mjs';
+import {createIntegratedBusinessReview} from './integrated-business-review.mjs';
+import {createIntegratedSponsorshipReport} from './integrated-sponsorship-report.mjs';
+const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
+const routes=new Map([
+ ['/business/sponsorship-report','sponsorship'],
+ ['/business-review','overview'],
+ ['/business-review/export','overview'],
+ ['/business-review/decisions','decisions'],
+ ['/business-review/history','history'],
+ ['/business-admin/financial-audit','history'],
+ ['/business-admin/service-requests','services']
+]);
+export function createBusinessAdministrationRouter({enabled=false,features={},origin,connect,verifyCredential,loadReviewScope,loadEvidence,now=Date.now}={}){
+ if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features))throw Error('Trusted business configuration required');
+ const handlers=new Map(),base={enabled:true,origin,connect,verifyCredential,now};
+ const active=feature=>enabled===true&&Object.hasOwn(features,feature)&&features[feature]===true;
+ if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
+ if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
+ if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
+ if(active('services')||active('history')){
+  const directory=createBusinessDirectoryHandler({...base,authorizeRequest:createAdministratorRequestAuthorizer(base),listServiceRequests:createServiceReviewDirectory(base),listFinancialAudit:createFinancialAuditDirectory(base)});
+  if(active('services'))handlers.set('services',directory);
+  if(active('history'))handlers.set('history',directory);
+ }
+ return async request=>{
+  const path=new URL(request.url).pathname;
+  const feature=routes.get(path);
+  if(!feature)return reply(404,{status:'not_found'});
+  const handler=handlers.get(feature);
+  if(!handler)return reply(503,{status:'unavailable'});
+  // Canonicalize the history alias without changing headers or body.
+  // Preserve query strings so the downstream validator can reject them.
+  if(path==='/business-review/history'){
+   const url=new URL(request.url);url.pathname='/business-admin/financial-audit';
+   return handler(new Request(url,request));
+  }
+  return handler(request);
+ };
+}
