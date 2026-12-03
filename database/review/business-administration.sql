@@ -41,6 +41,7 @@ create unique index business_financial_review_ack_once on private.business_finan
 create index business_service_requests_page_idx on private.business_service_requests(created_at desc,id desc);
 create index business_service_requests_company_page_idx on private.business_service_requests(company_id,created_at desc,id desc);
 create index business_financial_review_page_idx on private.business_financial_review_events(created_at desc,request_id desc);
+create index business_service_prices_page_idx on private.business_service_prices(plan_id,approved_at desc,revision collate "C" desc);
 alter table private.business_service_prices enable row level security;
 alter table private.business_service_requests enable row level security;
 alter table private.business_financial_review_events enable row level security;
