@@ -4,7 +4,7 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const allowed=(prior,next,reason)=>prior==='pending_review'&&next==='under_review'&&reason==='review_started'||['pending_review','under_review'].includes(prior)&&next==='closed_without_action'&&['withdrawn','not_eligible','duplicate_request'].includes(reason);
 export function createPrivacyReviewStore({enabled=false,connect,verifyCredential,now=Date.now}={}){
  if([connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted review dependencies required');
- const run=createVerifiedTransaction({verifyCredential,now});
+ const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  return async function review(credential,actorId,input){
   if(enabled!==true)throw Error('Privacy review unavailable');
   if(!uuid(actorId)||!uuid(input?.ownerId)||actorId===input.ownerId||!uuid(input?.requestId)||!uuid(input?.eventId)||!allowed(input.priorState,input.nextState,input.reasonCode))throw Error('Invalid review request');
