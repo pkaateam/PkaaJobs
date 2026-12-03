@@ -670,6 +670,39 @@ begin
  if exists(select 1 from public.application_messages where application_id=app) then raise exception 'Unexpected administrator chat access';end if;
  perform set_config('fixture.actor',candidate::text,true);
  if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Candidate cannot see employer reply';end if;
+ insert into public.application_message_reports(message_id,category,reason)
+ select id,'spam','Synthetic abuse report' from public.application_messages where application_id=app and sender_id=employer;
+ if (select count(*) from public.application_message_reports)<>1 then raise exception 'Reporter cannot see own report';end if;
+ begin
+   insert into public.application_message_reports(message_id,category,reason)
+   select id,'spam','Duplicate report' from public.application_messages where application_id=app and sender_id=employer;
+   raise exception 'Duplicate report accepted';
+ exception when unique_violation then null;end;
+ begin
+   insert into public.application_message_reports(message_id,category,reason)
+   select id,'spam','Self report' from public.application_messages where application_id=app and sender_id=candidate;
+   raise exception 'Self report accepted';
+ exception when insufficient_privilege then null;end;
+ insert into public.application_message_blocks(application_id) values(app);
+ if (select count(*) from public.application_message_blocks where application_id=app)<>1 then raise exception 'Block owner cannot see block';end if;
+ begin insert into public.application_messages(application_id,body) values(app,'Send while blocked');raise exception 'Blocking candidate send accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',employer::text,true);
+ if exists(select 1 from public.application_message_reports) or exists(select 1 from public.application_message_blocks) then raise exception 'Private report or block disclosed to counterparty';end if;
+ if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Block destroyed history';end if;
+ delete from public.application_message_blocks where application_id=app;
+ begin insert into public.application_messages(application_id,body) values(app,'Blocked employer send');raise exception 'Blocked employer send accepted';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',other_user::text,true);
+ begin insert into public.application_message_blocks(application_id) values(app);raise exception 'Unrelated account block accepted';exception when insufficient_privilege then null;end;
+ begin insert into public.application_message_reports(message_id,category,reason)
+ values((select id from public.application_messages where application_id=app limit 1),'spam','Unrelated report');
+ raise exception 'Unrelated report accepted';
+ exception when insufficient_privilege or not_null_violation then null;end;
+ perform set_config('fixture.actor',admin_actor::text,true);
+ if (select count(*) from public.application_message_reports)<>1 then raise exception 'Administrator report review denied';end if;
+ if exists(select 1 from public.application_messages where application_id=app) then raise exception 'Report gave administrator unrestricted history';end if;
+ perform set_config('fixture.actor',candidate::text,true);
+ delete from public.application_message_blocks where application_id=app;
+ if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Owner unblock failed';end if;
  for i in 1..9 loop
    insert into public.application_messages(application_id,body) values(app,'Quota fixture '||i);
  end loop;
