@@ -420,6 +420,50 @@ begin
  if not exists(select 1 from public.application_status_history where application_id=application and new_status='withdrawn' and changed_by=candidate and old_status='interview') then raise exception 'Withdrawal actor/history mismatch';end if;
 end $application_lifecycle$;
 reset role;
+-- Three synthetic vacancies: two available, one approved but past its expiry.
+select set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+insert into public.jobs(id,company_id,created_by,title,description,status,expires_at)
+select ('81000000-0000-4000-8000-00000000000'||g)::uuid,
+ '50000000-0000-4000-8000-000000000001'::uuid,'10000000-0000-4000-8000-000000000003'::uuid,
+ 'Synthetic recruitment outcome','Disposable acceptance fixture','approved',now()+interval '7 days'
+from generate_series(1,3) g;
+update public.jobs set expires_at=now()-interval '1 day' where id='81000000-0000-4000-8000-000000000003';
+set local role authenticated;
+do $recruitment_outcomes$
+declare
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+ company constant uuid:='50000000-0000-4000-8000-000000000001';
+ hire_job constant uuid:='81000000-0000-4000-8000-000000000001';
+ reject_job constant uuid:='81000000-0000-4000-8000-000000000002';
+ expired_job constant uuid:='81000000-0000-4000-8000-000000000003';
+ hired_app constant uuid:='82000000-0000-4000-8000-000000000001';
+ rejected_app constant uuid:='82000000-0000-4000-8000-000000000002';
+ expired_app constant uuid:='82000000-0000-4000-8000-000000000003';
+ duplicate_app constant uuid:='82000000-0000-4000-8000-000000000004';
+ app uuid; affected bigint;
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ foreach app in array array[hired_app,rejected_app,expired_app,duplicate_app] loop
+  insert into storage.objects(bucket_id,name) values('application-documents',candidate::text||'/'||app::text||'/cv.pdf');
+ end loop;
+ if public.submit_application_with_cv_verified(hire_job,hired_app,'Hire fixture',company,'Synthetic audit company') is distinct from hired_app then raise exception 'Hire fixture submission failed';end if;
+ if public.submit_application_with_cv_verified(reject_job,rejected_app,'Rejection fixture',company,'Synthetic audit company') is distinct from rejected_app then raise exception 'Rejection fixture submission failed';end if;
+ begin perform public.submit_application_with_cv_verified(hire_job,duplicate_app,'Duplicate fixture',company,'Synthetic audit company');raise exception 'Duplicate application accepted';exception when unique_violation then null;end;
+ begin perform public.submit_application_with_cv_verified(expired_job,expired_app,'Expired fixture',company,'Synthetic audit company');raise exception 'Expired application accepted';exception when invalid_parameter_value then null;end;
+ if exists(select 1 from public.applications where id in (duplicate_app,expired_app)) or exists(select 1 from public.application_documents where application_id in (duplicate_app,expired_app)) or exists(select 1 from public.application_status_history where application_id in (duplicate_app,expired_app)) then raise exception 'Failed submission left database records';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ update public.applications set status='hired' where id=hired_app;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Employer hiring denied';end if;
+ update public.applications set status='rejected' where id=rejected_app;
+ get diagnostics affected=row_count;if affected<>1 then raise exception 'Employer rejection denied';end if;
+ if not exists(select 1 from public.application_status_history where application_id=hired_app and old_status='submitted' and new_status='hired' and changed_by=employer) or not exists(select 1 from public.application_status_history where application_id=rejected_app and old_status='submitted' and new_status='rejected' and changed_by=employer) then raise exception 'Recruitment outcome history missing';end if;
+ perform set_config('fixture.actor',candidate::text,true);
+ if (select status from public.applications where id=hired_app) is distinct from 'hired' or (select status from public.applications where id=rejected_app) is distinct from 'rejected' then raise exception 'Candidate cannot see recruitment outcomes';end if;
+ update public.applications set status='withdrawn' where id in (hired_app,rejected_app);
+ get diagnostics affected=row_count;if affected<>0 then raise exception 'Candidate changed final recruitment outcome';end if;
+end $recruitment_outcomes$;
+reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle/recruitment outcome checks' as result;
 `);
