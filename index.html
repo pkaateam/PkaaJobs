@@ -7435,7 +7435,8 @@ commit;
    for(const phrase of phrases){
      const group=aliases.get(phrase)||[phrase],key=group[0];
      if(seen.has(key))continue;seen.add(key);
-     const found=mentions(phrase)?phrase:group.find(mentions);
+     // Prefer the most specific observed mention, not its embedded shorter alias.
+     const found=[...group].sort((a,b)=>b.length-a.length).find(mentions);
      (found?matched:missing).push(phrase);
      if(found&&found!==phrase)aliasMatches.push({required:phrase,mentioned:found});
    }
