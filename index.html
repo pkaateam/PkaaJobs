@@ -1107,6 +1107,10 @@ footer>.container{position:relative;z-index:1}
 }
 #adminControlCenter textarea{resize:vertical;min-height:80px}
 #adminControlCenter button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-block:5px}
+:is(#adminVerificationWorkspace,#adminVacancyWorkspace){min-width:0;overflow-wrap:anywhere}
+:is(#adminVerificationWorkspace,#adminVacancyWorkspace) button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-block:5px}
+:is(#adminVerificationWorkspace,#adminVacancyWorkspace) :is(input,select,textarea){min-height:44px;max-width:100%;min-width:0}
+:is(#adminVerificationWorkspace,#adminVacancyWorkspace) :is(button,input,select,textarea):focus-visible{outline:3px solid var(--pkaa-ui-focus);outline-offset:2px}
 #adminControlCenter :is(button,a,summary,input,select,textarea):focus-visible{outline:3px solid var(--pkaa-ui-focus);outline-offset:2px}
 #adminControlCenter :is(button,input,select,textarea):disabled{opacity:.65;cursor:not-allowed}
 #adminControlCenter [role=status]{overflow-wrap:anywhere}
