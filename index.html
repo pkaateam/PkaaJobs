@@ -4635,6 +4635,18 @@ commit;
    window.addEventListener('pkaa-auth-locale',()=>founderPricingView?.sync());
    window.addEventListener('pkaa-business-reset',()=>{founderPricingReset=true;founderPricingView?.sync();});
  }
+ // Separate founder quotation-publication gate. No public launch or payment activation.
+ const founderPublicationReleased=false;
+ let founderPublicationView=null;
+ if(founderPublicationReleased===true&&founderPricingReleased===true&&typeof configuredFounderPricingId==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(configuredFounderPricingId)){
+   void import('./client/proposals/founder-publication-view.mjs').then(({mountFounderPublicationView})=>{
+     founderPublicationView=mountFounderPublicationView({enabled:founderPublicationReleased,founderId:configuredFounderPricingId,origin:window.location.origin,document,getSession:founderPricingSession,ensureSession,getLocale:()=>locale});
+     founderPublicationView.sync();
+   }).catch(()=>{founderPublicationView?.destroy();founderPublicationView=null;});
+   window.addEventListener('pkaa-business-auth-change',()=>founderPublicationView?.sync());
+   window.addEventListener('pkaa-auth-locale',()=>founderPublicationView?.sync());
+   window.addEventListener('pkaa-business-reset',()=>founderPublicationView?.sync());
+ }
  // Employer commercial workspace: keep the independent hosted release gate closed.
  const employerCommercialReleased=false;
  let employerCommercialView=null,employerCommercialReset=false;
