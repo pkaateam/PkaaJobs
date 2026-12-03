@@ -6845,10 +6845,21 @@ commit;
    }catch(e){recoveryToken='';status(e.message);}
  }
  if(!recoveryParams.has('type')&&!recoveryParams.has('error_code'))window.addEventListener('load',async()=>{await restoreSession();await refreshHomeShared();},{once:true});else if(recoveryParams.get('type')==='recovery'){account=null;persistSession();}
- function imported(){
-   const rows=JSON.parse(localStorage.getItem(storageKey)||'[]');
-   if(!Array.isArray(rows))throw Error('Invalid saved vacancy list.');
-   return rows;
+ function imported(strict=false){
+   try{
+     const raw=localStorage.getItem(storageKey)||'[]';
+     if(raw.length>16000000)throw Error('Saved vacancy list exceeds safe size.');
+     const rows=JSON.parse(raw);
+     if(!Array.isArray(rows)||rows.length>1000)throw Error('Invalid saved vacancy list.');
+     const safe=[];
+     for(let i=0;i<rows.length;i+=100)safe.push(...validateVacancyImport(rows.slice(i,i+100),'Saved browser import'));
+     return safe;
+   }catch{
+     if(strict)throw Error('Saved vacancy list is invalid or unavailable. Existing records were not overwritten.');
+     const notice=el('smartNotice');
+     if(notice)notice.textContent='Saved vacancy list is invalid or unavailable. Shared and built-in vacancies remain available.';
+     return [];
+   }
  }
  function loadCatalog(){
    el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';
@@ -6868,7 +6879,7 @@ commit;
    el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
  }
  function vacancyKey(job){
-   return JSON.stringify(['title','company','location'].map(k=>String(job[k]).normalize('NFKC').toLowerCase().replace(/[\p{P}\s]+/gu,' ').trim()));
+   return JSON.stringify(['title','company','location'].map(k=>String(job[k]).normalize('NFKC').toLowerCase().replace(/[\p{P}\s]+/gu,part=>part.includes('#')?part.replace(/[^#]+/gu,' '):' ').trim()));
  }
  function parseCsv(text){
    if(typeof text!=='string'||text.length>1048576)throw Error('Import exceeds the 1 MB limit.');
@@ -6900,11 +6911,11 @@ commit;
      const j={};
      for(const [k,max] of Object.entries(limits)){
        const raw=r[k]??(k==='source'?fallbackSource:'');
-       if(typeof raw!=='string'||raw.length>max||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(raw))throw Error('Invalid '+k+' at row '+(i+1)+'.');
+       if(typeof raw!=='string'||raw.length>max||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(raw))throw Error('Invalid '+k+' at row '+(i+1)+'.');
        j[k]=raw.trim();
      }
      j.source||=fallbackSource;
-     if(j.source.length>limits.source||['title','company','location'].some(k=>!j[k]))throw Error('Entry '+(i+1)+' needs a title, company, location and valid source.');
+     if(j.source.length>limits.source||['title','company','location'].some(k=>!/[\p{L}\p{N}]/u.test(j[k])))throw Error('Entry '+(i+1)+' needs a title, company, location and valid source.');
      return j;
    });
  }
@@ -6938,7 +6949,7 @@ commit;
        const result=await api('/rest/v1/rpc/pk_import','POST',{batch:[...added,...skipped]});
        await refreshShared();el('smartNotice').textContent=result.added+' new vacancies queued · '+result.matched+' matched existing vacancies. Sources recorded.';return;
      }
-     const combined=imported().concat(added);if(combined.length>1000)throw Error('Browser import limit is 1,000 vacancies.');
+     const combined=imported(true).concat(added);if(combined.length>1000)throw Error('Browser import limit is 1,000 vacancies.');
      localStorage.setItem(storageKey,JSON.stringify(combined));
      loadCatalog();scan(skipped);el('smartNotice').textContent=added.length+' added · '+skipped.length+' duplicates skipped.';
    }catch(e){el('smartNotice').textContent=e.message;}finally{button.disabled=false;}
