@@ -897,6 +897,18 @@ footer>.container{position:relative;z-index:1}
 #categories :focus-visible{outline:2px solid var(--blue-hover);outline-offset:-2px}
 @media(max-width:680px){.career-page{grid-template-columns:repeat(2,minmax(0,1fr))}.career-page a{flex-direction:row;align-items:center;padding:9px;gap:8px}.career-page a:first-child{grid-column:1/-1}.career-icon{width:32px;height:32px}.career-icon svg{width:20px;height:20px}.career-panel{padding:8px 8px 0}}
 </style>
+<style id="pkaajobs-interface-foundation">
+/* UI-01 / UI-09: additive accessibility foundation; preserve workflow styling. */
+:root{--pkaa-ui-primary:#342f80;--pkaa-ui-accent:#5143c7;--pkaa-ui-focus:#5143c7;--pkaa-ui-touch:44px}
+:where(.workspace-tools,.navlinks) :is(button,select,a):focus-visible{outline:3px solid var(--pkaa-ui-focus);outline-offset:3px}
+@media (pointer:coarse){
+  .workspace-tools .workspace-action,.candidate-shortcuts a,.nav-language-control select{min-height:var(--pkaa-ui-touch)}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto!important}
+  .workspace-tools *, .navlinks *, .hero-searchbox *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+</style>
 </head>
 <body>
 
