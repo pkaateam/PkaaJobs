@@ -2586,8 +2586,10 @@ runInNewContext(source.slice(moderationStart,moderationEnd),moderationCtx);
 assert.equal(await moderationCtx.loadAdminMessageReports('pending'),false);assert.equal(moderationCalls.length,0);
 moderationAllowed=false;assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),false);assert.equal(moderationCalls.length,0);moderationAllowed=true;
 assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),true);
+for(const [language,expected] of [['en','Spam · Pending'],['km','សារឥតបានការ · កំពុងរង់ចាំ'],['zh-Hans','垃圾信息 · 待处理']]){moderationLocale=language;assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),true);assert.equal(moderationNodes.adminMessageReportRecords.children[0].children[0].textContent,expected);}
+moderationLocale='en';assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),true);
 const modCard=moderationNodes.adminMessageReportRecords.children[0],[,,evidenceButton,evidenceText,decisionSelect,decisionReason,decisionSave]=modCard.children;
-decisionSelect.value='resolved';decisionReason.value='Reviewed evidence';await decisionSave.onclick();assert.equal(moderationCalls.length,1);
+decisionSelect.value='resolved';decisionReason.value='Reviewed evidence';const beforeEvidenceDecision=moderationCalls.length;await decisionSave.onclick();assert.equal(moderationCalls.length,beforeEvidenceDecision);
 await evidenceButton.onclick();assert.equal(evidenceText.textContent,moderationEvidence.body);await decisionSave.onclick();
 assert.equal(moderationCalls.filter(c=>c.path.includes('/rpc/resolve_application_message_report')).length,1);assert.equal(moderationNodes.adminMessageReportStatus.textContent,'No matching reports.');
 for(const [language,expected] of [['km','មិនមានរបាយការណ៍ដែលត្រូវគ្នាទេ។'],['zh-Hans','没有匹配的举报。']]){moderationLocale=language;assert.equal(await moderationCtx.loadAdminMessageReports('pending',[null],true),true);assert.equal(moderationNodes.adminMessageReportStatus.textContent,expected);}
