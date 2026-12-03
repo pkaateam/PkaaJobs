@@ -35,6 +35,13 @@ export function createFounderPublicationDirectory({enabled=false,founderId,conne
      if(seen.has(r.event_id)||eventId!==null&&r.event_id!==eventId||i>0&&!after(rows[i-1],r)||cursor&&!after(cursor,r))throw Error('Publication history invalid');
      seen.add(r.event_id);
     }
+    // A returned event that matches the current pointer must agree in every field.
+    // Do not assume timestamps determine the head: the explicit pointer is authoritative.
+    if(current){
+     const match=rows.find(r=>r.event_id===current.event_id);
+     if(match&&['plan_id','event_id','revision','previous_event_id','decision','created_at','amount','currency'].some(k=>match[k]!==current[k]))throw Error('Publication head/history mismatch');
+     if(eventId===current.event_id&&!match||eventId===null&&cursor===null&&!rows.length)throw Error('Publication head missing from history');
+    }
     const check=await db.query('select auth.uid() as actor, private.account_access_allowed() as active, private.is_admin() as administrator');
     if(check?.rows?.length!==1||check.rows[0].actor!==founderId||check.rows[0].active!==true||check.rows[0].administrator!==true)throw Error('Founder authorization changed');
     const project=r=>({eventId:r.event_id,planId:r.plan_id,revision:r.revision,previousEventId:r.previous_event_id,decision:r.decision,amount:r.amount,currency:r.currency,createdAt:r.created_at});
