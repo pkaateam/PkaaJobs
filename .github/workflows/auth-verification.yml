@@ -180,6 +180,9 @@ jobs:
       - name: Founder pricing API checks
         if: ${{ !cancelled() }}
         run: node tests/founder-pricing-http.mjs
+      - name: Founder pricing client checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-pricing-client.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
