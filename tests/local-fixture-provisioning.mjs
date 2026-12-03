@@ -14,9 +14,13 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
  await adapter.assertIsolated(origin.origin);
  const created=[],seen=new Set(),fixtures={};
  let failed=false,cleanupFailed=false,uncertainCreate=false;
+ let stage='initial',fixtureKind='none';
+ // Only constant stage names and fixture kinds are logged; never errors, tokens, IDs or emails.
+ const diagnostic=(event)=>console.error('Local fixture '+event+' kind='+fixtureKind+' stage='+stage);
  try{
   const run=randomUUID();
   for(const kind of kinds){
+   fixtureKind=kind;stage='create';
    const role=kind.startsWith('storage-')?'candidate':kind;
    const email=(kind.startsWith('storage-')?'pkaajobs-storage-test-':'pkaajobs-admin-test-')+kind+'-'+run+'@example.invalid';
    const password=randomBytes(32).toString('base64url')+'Aa1!';
@@ -24,31 +28,33 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    const user=await adapter.createUser({email,password,email_confirm:true});
    assert.ok(uuid.test(user?.id||'')&&user.email===email&&!seen.has(user.id),'Unexpected creation response');
    const entry={id:user.id,email};created.push(entry);seen.add(user.id);uncertainCreate=false;
-   await adapter.assignRole(user.id,role,email);
+   stage='assign-role';await adapter.assignRole(user.id,role,email);
    // Browser logout can revoke other sessions. Run it before issuing the API fixture token.
    let browserFailed=false;
    if(browserWork&&!kind.startsWith('storage-')){
     const identity={id:user.id,email,password,role};
-    try{await browserWork(identity);}catch{browserFailed=true;}
+    stage='browser';try{await browserWork(identity);}catch{browserFailed=true;diagnostic('failed');}
     finally{delete identity.password;}
    }
    // Even after a browser failure, attempt to obtain a session for global cleanup.
-   const session=await adapter.signIn({email,password});
+   stage='sign-in';const session=await adapter.signIn({email,password});
    assert.ok(typeof session?.access_token==='string'&&session.access_token.length>0);
    entry.token=session.access_token;
-   if(browserFailed)throw Error('Synthetic browser acceptance failed');
+   if(browserFailed){stage='browser';throw Error('Synthetic browser acceptance failed');}
+   stage='verify-identity';
    const verified=await adapter.getUser(entry.token);
    assert.ok(verified?.id===user.id&&verified.email===email&&verified.is_anonymous===false);
-   const actual=await adapter.readRoles(user.id,entry.token);
+   stage='read-roles';const actual=await adapter.readRoles(user.id,entry.token);
    assert.ok(Array.isArray(actual)&&actual.length===1&&actual[0]===role);
    fixtures[kind]={id:user.id,token:entry.token};
   }
-  await work(fixtures);
- }catch{failed=true;}
+  fixtureKind='all';stage='integrated-work';await work(fixtures);
+ }catch{failed=true;diagnostic('failed');}
  finally{
   for(const entry of created.reverse()){
-   if(entry.token)try{await adapter.signOut(entry.token);}catch{cleanupFailed=true;}
-   try{await adapter.deleteUser(entry.id,entry.email);}catch{cleanupFailed=true;}
+   fixtureKind='cleanup';stage='sign-out';
+   if(entry.token)try{await adapter.signOut(entry.token);}catch{cleanupFailed=true;diagnostic('failed');}
+   stage='delete';try{await adapter.deleteUser(entry.id,entry.email);}catch{cleanupFailed=true;diagnostic('failed');}
    delete entry.token;
   }
   for(const kind of kinds)delete fixtures[kind];
