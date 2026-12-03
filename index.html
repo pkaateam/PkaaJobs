@@ -1443,8 +1443,8 @@ footer>.container{position:relative;z-index:1}
     <p style="color:var(--muted);font-size:14px">Reach job seekers and employers across Cambodia.</p>
     <form id="advertForm">
       <div hidden><label>Leave blank <input type="text" data-spam-trap tabindex="-1" autocomplete="off"></label></div>
-      <div class="field"><label>Company name *</label><input required id="adCompany"></div>
-      <div class="field"><label>Contact email *</label><input required type="email" id="adEmail"></div>
+      <div class="field"><label>Company name *</label><input required id="adCompany" maxlength="180"></div>
+      <div class="field"><label>Contact email *</label><input required type="email" id="adEmail" maxlength="254"></div>
       <div class="field"><label>Advertising interest</label>
         <select id="adType">
           <option>Homepage banner</option>
@@ -1455,11 +1455,13 @@ footer>.container{position:relative;z-index:1}
       </div>
       <div class="field"><label for="adPackage">Sponsor package</label><select id="adPackage"><option>Single placement</option><option>Weekly featured jobs</option><option>Monthly sponsorship</option></select></div>
       <div class="field"><label for="adPayment">Preferred payment method</label><select id="adPayment"><option>ABA Bank</option><option>KHQR</option></select></div>
-      <div class="field"><label>Message</label><textarea id="adMessage"></textarea></div>
+      <div class="field"><label>Message</label><textarea id="adMessage" maxlength="2000"></textarea></div>
       <div class="notice">
-        Demo enquiry. ABA Bank and KHQR are payment preferences only. No payment is collected.
+        Local draft only. Your contact details are stored on this device, not sent to PkaaJobs. ABA Bank and KHQR are payment preferences only. No payment is collected.
       </div>
-      <button class="btn btn-primary" type="submit">Send advertising enquiry</button>
+      <button class="btn btn-primary" type="submit">Save enquiry draft on this device</button>
+      <button class="btn btn-outline" type="button" id="adClearDrafts">Clear saved enquiry drafts</button>
+      <p id="adEnquiryStatus" role="status" aria-live="polite"></p>
     </form>
   </div>
 </div>
@@ -3978,17 +3980,35 @@ function setLocale(language) {
 $('advertForm').addEventListener('submit', e => {
   e.preventDefault();
   if (!checkSubmission(e.currentTarget)) return;
-  const enquiry = {};
-  e.target.querySelectorAll('input[id], select[id], textarea[id]').forEach(field => {
-    enquiry[field.id] = field.value;
-  });
-  const enquiries = JSON.parse(localStorage.getItem('pkaajobs_enquiries') || '[]');
-  enquiries.unshift(enquiry);
-  localStorage.setItem('pkaajobs_enquiries', JSON.stringify(enquiries));
-  recordSubmission(e.currentTarget);
-  toast("Advertising enquiry saved in this browser.");
-  e.target.reset();
-  closeModal('advertModal');
+  const form=e.currentTarget;
+  const notice=$('adEnquiryStatus');
+  try {
+    const enquiry={};
+    const limits={adCompany:180,adEmail:254,adType:80,adPackage:80,adPayment:80,adMessage:2000};
+    for(const [id,max] of Object.entries(limits)){
+      const control=$(id),value=control.value.trim();
+      if(value.length>max||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(value))throw Error('Invalid enquiry');
+      if(control.tagName==='SELECT'&&![...control.options].some(option=>option.value===value))throw Error('Invalid selection');
+      enquiry[id]=value;
+    }
+    if(!enquiry.adCompany||!enquiry.adEmail||!$('adEmail').validity.valid)throw Error('Missing contact details');
+    const raw=localStorage.getItem('pkaajobs_enquiries')||'[]';
+    if(raw.length>500000)throw Error('Local draft storage limit');
+    const enquiries=JSON.parse(raw);
+    if(!Array.isArray(enquiries)||enquiries.length>=50)throw Error('Local draft storage limit');
+    localStorage.setItem('pkaajobs_enquiries',JSON.stringify([enquiry,...enquiries]));
+    recordSubmission(form);
+    form.reset();
+    notice.textContent='Draft saved on this device only. Nothing was sent and no payment was collected.';
+  }catch{
+    notice.textContent='Draft could not be saved. Existing local records were not deliberately deleted. Review the fields or clear saved drafts before trying again.';
+  }
+});
+
+$('adClearDrafts').addEventListener('click',()=>{
+  if(!confirm('Delete all advertising enquiry drafts stored in this browser?'))return;
+  try{localStorage.removeItem('pkaajobs_enquiries');$('adEnquiryStatus').textContent='Local advertising enquiry drafts cleared.';}
+  catch{$('adEnquiryStatus').textContent='Unable to clear saved drafts.';}
 });
 
 // Modal Overlay Click Handler
