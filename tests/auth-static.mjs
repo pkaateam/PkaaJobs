@@ -305,3 +305,22 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(panel.includes('Recording a revision does not publish a price.'));
  console.log('PASS private founder pricing lifecycle, explicit identity and closed release gate');
 }
+
+
+// Shared signed-in workspace: preview only, no automatic privacy activation.
+{
+ const start=source.indexOf('<section id="userPrivacyPreview"'),end=source.indexOf('</section>',start);
+ const account=source.indexOf('<div id="cloudAccount" hidden>'),candidate=source.indexOf('<details id="candidateDashboard" hidden>');
+ assert.ok(account>=0&&start>account&&end>start&&candidate>end);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('id="userPrivacyRoot"'));
+ assert.ok(panel.includes('No automatic account deletion is enabled.'));
+ assert.ok(!/<(?:form|button|input|select|textarea)\b/.test(panel));
+ for(const [,en,km,zh] of panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g))assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ assert.ok(source.includes('const userPrivacyReleased=false;'));
+ const gateStart=source.indexOf('function userPrivacySession()'),gateEnd=source.indexOf(" const sessionKey=",gateStart);
+ assert.ok(gateStart>=0&&gateEnd>gateStart);
+ const gate=source.slice(gateStart,gateEnd);
+ for(const token of ["currentUser?.id===owner","hasVerifiedRole('candidate')","hasVerifiedRole('employer')","if(userPrivacyReleased===true)","import('./client/proposals/user-privacy-view.mjs')","getSession:userPrivacySession","ensureSession","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","userPrivacyView?.reset()"])assert.ok(gate.includes(token));
+ console.log('PASS inactive shared user privacy center, candidate/employer guard and lifecycle wiring');
+}
