@@ -993,6 +993,34 @@ footer>.container{position:relative;z-index:1}
   #jobDetail{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:94dvh}
   #jobDetail .apply-options .btn{min-width:0;white-space:normal}
 }
+
+/* UI-02 discovery controls: accessible browsing, filters and pagination. */
+#categories .career-controls button{
+  min-width:var(--pkaa-ui-touch);min-height:var(--pkaa-ui-touch);
+}
+#jobs .posted-range input{
+  min-height:var(--pkaa-ui-touch);border-color:var(--pkaa-ui-border);
+}
+#jobs .posted-range input:focus-visible,
+#jobs .vacancy-pages :is(button,select):focus-visible,
+#categories .career-controls button:focus-visible{
+  outline:var(--pkaa-ui-focus-width,3px) solid var(--pkaa-ui-focus);
+  outline-offset:2px;
+}
+#jobs .vacancy-pages :is(button,select){min-height:var(--pkaa-ui-touch)}
+#jobs .vacancy-pages button{min-width:var(--pkaa-ui-touch)}
+#jobs .filter-control{border-color:var(--pkaa-ui-border)}
+#jobs .filter-control:focus-within{outline-color:var(--pkaa-ui-focus)}
+#jobs .posted-range input,#jobs .filter-control :is(input,select){max-width:100%}
+@media(max-width:600px){
+  #jobs .posted-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #jobs .posted-range>div{min-width:0}
+  #jobs .posted-range input{padding-inline:8px;font-size:16px}
+  #jobs .vacancy-pages>div{gap:6px}
+}
+@media(max-width:360px){
+  #jobs .posted-range{grid-template-columns:minmax(0,1fr)}
+}
 </style>
 </head>
 <body>
