@@ -18,10 +18,10 @@ async function readJson(response,guard,maximum=8192){
 }
 export function createEmployerServiceClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch,newId=()=>globalThis.crypto.randomUUID()}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[getSession,ensureSession,fetchImpl,newId].some(f=>typeof f!=='function'))throw Error('Trusted employer client configuration required');
- let identity=null,operation=null;const attempts=new Map();
+ let identity=null,operation=null;const attempts=new Map(),historyRows=new Map(),cancellations=new Map();
  function sync(){
   const s=getSession(),next=enabled===true&&active(s)?s.owner+':'+s.generation:null;
-  if(next!==identity||!next){operation?.abort();operation=null;attempts.clear();identity=next;}
+  if(next!==identity||!next){operation?.abort();operation=null;attempts.clear();historyRows.clear();cancellations.clear();identity=next;}
   return Boolean(next);
  }
  async function submit({companyId,planId,expectedRevision,expectedAmount,expectedCurrency}={}){
@@ -74,6 +74,11 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
     return Object.freeze({requestId:r.requestId,companyId:r.companyId,planId:r.planId,priceRevision:r.priceRevision,status:r.status,createdAt:r.createdAt,amount:r.amount,currency:r.currency});
    });
    if(data.nextCursor!==null&&(records.length!==limit||data.nextCursor?.id!==previous?.id||data.nextCursor?.created_at!==previous?.created_at))throw Error('Invalid history cursor');
+   for(const row of records){if(historyRows.size>=100&&!historyRows.has(row.requestId))historyRows.delete(historyRows.keys().next().value);historyRows.set(row.requestId,row);}
+   if(requestId!==null&&records.length===1&&records[0].status==='cancelled'){
+    const prior=cancellations.get(requestId);
+    if(prior?.companyId===companyId)cancellations.set(requestId,{...prior,state:'cancelled'});
+   }
    // Only a positively matched exact ID and original price resolves uncertainty.
    if(requestId!==null&&records.length===1){
     const row=records[0],key=companyId+':'+row.planId,attempt=attempts.get(key);
@@ -84,6 +89,32 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
    return Object.freeze({records:Object.freeze(records),nextCursor:data.nextCursor===null?null:Object.freeze({...previous}),paymentActionsEnabled:false});
   }catch{throw Error('Quotation history unavailable');}finally{if(operation===controller)operation=null;}
  }
+ async function cancel({companyId,requestId,reason,confirmed=false}={}){
+  if(!sync()||confirmed!==true||!uuid(companyId)||!uuid(requestId)||typeof reason!=='string'||reason.trim().length<10||reason.length>500||/[\u0000-\u001f\u007f-\u009f]/u.test(reason))throw Error('Invalid cancellation request');
+  if(operation)throw Error('Employer request already in progress');
+  const known=historyRows.get(requestId);
+  if(known?.companyId!==companyId||known.status!=='quote_review'||cancellations.has(requestId)||cancellations.size>=100)throw Error('Review recorded request before cancellation');
+  const eventId=newId();if(!uuid(eventId))throw Error('Cancellation identity unavailable');
+  const original=identity,controller=new AbortController();operation=controller;
+  const guard=()=>{const s=getSession();if(!sync()||identity!==original||operation!==controller||controller.signal.aborted||!Array.isArray(s.companies)||!s.companies.some(c=>c?.id===companyId&&c.owner_id===s.owner&&c.verification_status==='verified'))throw Error('Employer session changed');return s;};
+  let sent=false;
+  try{
+   guard();await ensureSession();const s=guard(),token=s.accessToken;
+   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Employer credential unavailable');
+   cancellations.set(requestId,{eventId,companyId,state:'unconfirmed'});sent=true;
+   const response=await fetchImpl(origin+'/business/employer/service-cancellations',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({companyId,requestId,eventId,reason:reason.trim()}),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+   guard();if(response.status!==200)throw Error('Cancellation unconfirmed');
+   const data=await readJson(response,guard);guard();
+   if(data?.status!=='cancelled'||data.companyId!==companyId||data.requestId!==requestId||data.eventId!==eventId||!stamp(data.createdAt)||data.paymentChanged!==false||data.entitlementGranted!==false)throw Error('Cancellation unconfirmed');
+   cancellations.set(requestId,{eventId,companyId,state:'cancelled'});
+   historyRows.set(requestId,Object.freeze({...known,status:'cancelled'}));
+   const key=companyId+':'+known.planId,attempt=attempts.get(key);
+   if(attempt?.requestId===requestId)attempts.set(key,{...attempt,state:'cancelled'});
+   return Object.freeze({requestId,companyId,eventId,status:'cancelled',createdAt:data.createdAt,paymentChanged:false,entitlementGranted:false});
+  }catch{throw Error(sent?'Cancellation outcome unconfirmed; check original request history':'Cancellation unavailable');}
+  finally{if(operation===controller)operation=null;}
+ }
+ function cancellationStatus(companyId,requestId){if(!sync())return null;const value=cancellations.get(requestId);return value?.companyId===companyId?{eventId:value.eventId,state:value.state}:null;}
  function status(companyId,planId){if(!sync())return null;const value=attempts.get(companyId+':'+planId);return value?{requestId:value.requestId,state:value.state}:null;}
- return Object.freeze({submit,history,status,sync});
+ return Object.freeze({submit,history,cancel,cancellationStatus,status,sync});
 }
