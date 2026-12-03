@@ -218,6 +218,40 @@ async function verifyCredentialBoundaries(env,fixtures){
  assert.equal(legitimate.status,200,'Positive admin control failed');
  console.log('PASS invalid signature, changed subject, role tampering and non-admin RPC denial');
 }
+// Real populated notification inbox and preferences, using only disposable identities.
+async function verifyNotificationPrivacy(env,fixtures){
+ const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
+ const {admin,candidate,employer}=fixtures,other=fixtures['storage-other'],id=randomUUID();
+ const prefs='/rest/v1/notification_preferences?user_id=eq.'+candidate.id,notice='/rest/v1/notifications?id=eq.'+id;
+ const call=(actor,path,method='GET',body)=>fetch(acceptanceURL(origin,path),{method,headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,...(actor?{Authorization:'Bearer '+actor.token}:{}),Prefer:'return=representation',...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+ const one=async(actor,path,method='GET',body)=>{const r=await call(actor,path,method,body);assert.ok(r.ok,'Notification request failed '+r.status);const rows=await r.json();assert.ok(Array.isArray(rows)&&rows.length===1,'Expected one notification fixture row');return rows[0];};
+ const denied=async r=>{if(r.status===200){assert.deepEqual(await r.json(),[]);}else assert.ok([401,403,404].includes(r.status),'Unexpected notification denial');};
+ let stage='preferences';
+ try{
+  const initial=await one(candidate,prefs);assert.equal(initial.user_id,candidate.id);
+  const change={email_enabled:false,push_enabled:false,in_app_enabled:true};
+  const updated=await one(candidate,prefs,'PATCH',change);assert.ok(Object.entries(change).every(([k,v])=>updated[k]===v));
+  for(const actor of [employer,other,null])await denied(await call(actor,prefs));
+  await denied(await call(other,prefs,'PATCH',{email_enabled:true}));
+  assert.equal((await one(candidate,prefs)).email_enabled,false);
+  stage='inbox';
+  const created=await one(admin,'/rest/v1/notifications','POST',{id,user_id:candidate.id,title:'Synthetic release notice',message:'Disposable notification privacy check',type:'acceptance'});
+  assert.equal(created.id,id);assert.equal(created.user_id,candidate.id);assert.equal(created.read_at,null);
+  assert.equal((await one(candidate,notice)).id,id);
+  for(const actor of [employer,other,null])await denied(await call(actor,notice));
+  await denied(await call(other,notice,'PATCH',{read_at:new Date().toISOString()}));
+  assert.equal((await one(candidate,notice)).read_at,null);
+  await denied(await call(candidate,'/rest/v1/notifications','POST',{user_id:other.id,title:'Unauthorized synthetic notice',message:'Must be denied',type:'acceptance'}));
+  stage='mark-read';
+  const read=await one(candidate,notice,'PATCH',{read_at:new Date().toISOString()});
+  assert.ok(Number.isFinite(Date.parse(read.read_at)));assert.equal((await one(candidate,notice)).read_at,read.read_at);
+  console.log('PASS real notification preference persistence, inbox ownership, unauthorized creation denial and read-state update');
+ }catch{console.error('FAIL notification acceptance stage '+stage);throw Error('Notification acceptance failed');}
+ finally{
+  const r=await call(admin,notice,'DELETE');assert.ok(r.ok,'Synthetic notification cleanup failed');
+  const after=await call(admin,notice);assert.equal(after.status,200);assert.deepEqual(await after.json(),[],'Synthetic notification cleanup unconfirmed');
+ }
+}
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -234,7 +268,7 @@ async function main(){
   for(const viewport of ['1440,900','390,844'])await runAuthenticatedBrowser({env:browserEnv,identity,viewport});
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);await verifyNotificationPrivacy(env,fixtures);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
