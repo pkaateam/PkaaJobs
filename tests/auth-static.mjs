@@ -240,7 +240,8 @@ console.log('PASS structured metadata takes precedence over legacy description')
  const panel=source.slice(start,end);
  assert.ok(panel.includes('<fieldset id="employerCommercialControls" disabled>'));
  const controls=[...panel.matchAll(/<(?:select|button)\b[^>]*>/g)];
- assert.equal(controls.length,3);
+ assert.equal(controls.length,4);
+ for(const id of ['employerCommercialCompany','employerCommercialPlan','employerCommercialRefresh','employerCommercialRequest'])assert.ok(controls.some(([tag])=>tag.includes('id="'+id+'"')));
  for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
  for(const plan of ['free-employer','featured-single','featured-weekly','sponsorship-monthly'])assert.ok(panel.includes('value="'+plan+'"'));
  for(const [,en,km,zh] of panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g))assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
