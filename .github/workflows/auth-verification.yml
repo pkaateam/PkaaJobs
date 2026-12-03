@@ -123,6 +123,8 @@ jobs:
         run: node tests/service-entitlement-review.mjs
       - name: Founder entitlement transaction checks
         run: node tests/founder-entitlement-review-store.mjs
+      - name: Founder entitlement audit directory checks
+        run: node tests/founder-entitlement-review-directory.mjs
       - name: Founder subscription review directory checks
         run: node tests/founder-subscription-review-directory.mjs
       - name: Founder subscription review API checks
