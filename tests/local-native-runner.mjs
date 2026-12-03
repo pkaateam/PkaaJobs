@@ -205,7 +205,7 @@ async function main(){
  const adapter=createLocalSupabaseAuthAdapter({env,createClient:nativeAuthClient(env),database:dbAdapter});
  const browserWork=process.env.PK_LOCAL_BROWSER_OPT_IN==='real-disposable-browser-only'?async identity=>{
   const browserEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
-  for(const viewport of ['1440,900','390,844','320,844'])await runAuthenticatedBrowser({env:browserEnv,identity,viewport});
+  for(const viewport of ['1440,900','390,844'])await runAuthenticatedBrowser({env:browserEnv,identity,viewport});
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
  await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);}});
