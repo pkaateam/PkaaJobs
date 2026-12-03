@@ -73,6 +73,9 @@ jobs:
       - name: Service review directory checks
         if: ${{ !cancelled() }}
         run: node tests/service-review-directory.mjs
+      - name: Financial audit directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/financial-audit-directory.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
