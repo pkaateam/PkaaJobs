@@ -269,3 +269,20 @@ console.log('PASS structured metadata takes precedence over legacy description')
  for(const token of ["import('./client/proposals/privacy-admin-view.mjs')","getSession:businessAdminSession","origin:window.location.origin","ensureSession","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","privacyAdminView?.reset()"])assert.ok(gate.includes(token));
  console.log('PASS privacy administrator preview, locale labels and disabled session-bound bootstrap');
 }
+
+
+// Commercial bootstrap must remain closed and use only verified owned-company data.
+{
+ assert.ok(source.includes('const employerCommercialReleased=false;'));
+ const start=source.indexOf('function employerCommercialSession(){');
+ const end=source.indexOf('const privacyAdministrationReleased=',start);
+ assert.ok(start>=0&&end>start);
+ const block=source.slice(start,end);
+ for(const token of ["currentUser?.id===owner","canPostAsEmployer()","currentUser.companiesLoaded===true","currentUser.ownedCompanies","verifiedEmployer?account?.access_token:undefined","if(employerCommercialReleased===true)","import('./client/proposals/employer-service-view.mjs')","getSession:employerCommercialSession","ensureSession","origin:window.location.origin","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","pkaa-employer-companies-change","employerCommercialReset=true"])assert.ok(block.includes(token),token);
+ const companyStart=source.indexOf('async function syncOwnedCompanies()'),companyEnd=source.indexOf('async function syncAccountProfile()',companyStart);
+ assert.ok(companyStart>=0&&companyEnd>companyStart);
+ const companySync=source.slice(companyStart,companyEnd);
+ assert.equal((companySync.match(/pkaa-employer-companies-change/g)||[]).length,2);
+ assert.ok(companySync.includes('generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId'));
+ console.log('PASS gated employer commercial lifecycle, verified company scope and reset hooks');
+}
