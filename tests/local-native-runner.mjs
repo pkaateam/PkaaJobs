@@ -186,7 +186,17 @@ async function verifyRecruitment(env,fixtures,db){
   stage='vacancy-draft-candidate-denial';await denied(await call(candidate,jobPath));
   stage='vacancy-draft-unrelated-denial';await denied(await call(other,jobPath));
   stage='vacancy-draft-self-approval-denial';
-  await denied(await call(employer,jobPath,'PATCH',{status:'approved'}));
+  // The existing guard_review_fields trigger can reject forbidden owner transitions
+  // with PostgreSQL P0001 (HTTP 400) before the RLS WITH CHECK rejects them.
+  const selfApproval=await call(employer,jobPath,'PATCH',{status:'approved'});
+  if(selfApproval.status===400){
+   const error=await selfApproval.json();
+   assert.equal(error.code,'P0001','Unexpected owner approval validation error');
+   assert.equal(error.message,'Job owners cannot approve or close jobs');
+  }else await denied(selfApproval);
+  const unchanged=await row(employer,jobPath);
+  assert.equal(unchanged.status,'draft');assert.equal(unchanged.published_at,null);
+  await denied(await call(null,jobPath));
   stage='vacancy-draft-submit';
   const vacancy=await row(employer,jobPath,'PATCH',{status:'pending'});
   stage='vacancy-draft-submit-response';
