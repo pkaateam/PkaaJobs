@@ -5269,7 +5269,7 @@ commit;
    input.disabled=send.disabled=true;
    panel.append(summary,refresh,out,input,send,notice);
    const block=document.createElement('button');block.type='button';block.className='btn btn-outline';block.textContent=tr('Pause conversation','ផ្អាកការសន្ទនា','暂停会话');block.disabled=true;panel.append(block);
-   let revision=0,busy=false,ownBlock=null;
+   let revision=0,busy=false,ownBlock=null,reopenPending=false;
    const active=()=>allowed()&&panel.isConnected&&panel.open;
    const writable=()=>ownBlock===false&&['submitted','reviewing','shortlisted','interview'].includes(row.status);
    const blockFields='application_id,blocker_id';
@@ -5281,6 +5281,10 @@ commit;
      if(!r||!uuid.test(r.id)||r.application_id!==row.id||![candidate,employer].includes(r.sender_id)||typeof r.body!=='string'||!r.body.trim()||r.body.length>2000)return false;
      try{return vacancyPublicationKey(r.created_at)!==null;}catch{return false;}
    };
+   function finishOperation(){
+     busy=false;refresh.disabled=false;
+     if(reopenPending){reopenPending=false;if(active())return load();}
+   }
    async function load(){
      if(!active()||busy)return false;
      const token=++revision;busy=true;ownBlock=null;block.disabled=input.disabled=send.disabled=refresh.disabled=true;
@@ -5329,7 +5333,7 @@ commit;
        if(ownBlock)notice.textContent=tr('You paused this conversation. Existing messages remain available.','អ្នកបានផ្អាកការសន្ទនានេះ។ សារចាស់នៅតែអាចមើលបាន។','你已暂停此会话，历史消息仍可查看。');
        input.disabled=send.disabled=!writable();return true;
      }catch{if(active()&&token===revision)notice.textContent=tr('Conversation unavailable. Refresh to retry.','មិនអាចផ្ទុកការសន្ទនា។ សូមធ្វើបច្ចុប្បន្នភាព។','会话暂不可用，请刷新重试。');return false;}
-     finally{busy=false;refresh.disabled=false;}
+     finally{await finishOperation();}
    }
    refresh.onclick=load;
    block.onclick=async()=>{
@@ -5343,20 +5347,20 @@ commit;
        if(!Array.isArray(response)||response.length!==1||!validBlock(response[0]))throw Error('Block change not confirmed');
        busy=false;await load();
      }catch{if(active()&&token===revision)notice.textContent=tr('Pause change not confirmed. Refresh the conversation.','មិនទាន់បញ្ជាក់ការផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព។','暂停状态未确认，请刷新会话。');}
-     finally{busy=false;refresh.disabled=false;}
+     finally{await finishOperation();}
    };
-   panel.ontoggle=()=>{if(!panel.open){revision++;ownBlock=null;out.replaceChildren();input.value='';block.disabled=input.disabled=send.disabled=true;notice.textContent='';return;}void load();};
+   panel.ontoggle=()=>{if(!panel.open){revision++;reopenPending=false;ownBlock=null;out.replaceChildren();input.value='';block.disabled=input.disabled=send.disabled=true;notice.textContent='';return;}if(busy){reopenPending=true;return;}return load();};
    send.onclick=async()=>{
      if(!active()||busy||send.disabled||!writable())return;
      const body=input.value.trim();if(!body||body.length>2000)return;
-     const token=++revision;busy=true;input.disabled=send.disabled=refresh.disabled=true;
+     const token=++revision;busy=true;block.disabled=input.disabled=send.disabled=refresh.disabled=true;
      try{
        const rows=await api('/rest/v1/application_messages?select='+fields,'POST',{application_id:row.id,body},'return=representation');
        if(!active()||token!==revision)return;
        if(!Array.isArray(rows)||rows.length!==1||!valid(rows[0])||rows[0].sender_id!==userId||rows[0].body!==body)throw Error('Send not confirmed');
        input.value='';busy=false;await load();
      }catch{if(active()&&token===revision)notice.textContent=tr('Send not confirmed. Refresh before sending again.','មិនទាន់បញ្ជាក់ការផ្ញើ។ សូមធ្វើបច្ចុប្បន្នភាពមុនផ្ញើម្ដងទៀត។','发送未确认，请刷新后再发送。');}
-     finally{busy=false;refresh.disabled=false;}
+     finally{await finishOperation();}
    };
    return panel;
  }
