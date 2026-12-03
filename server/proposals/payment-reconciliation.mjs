@@ -44,6 +44,15 @@ export function reviewPaymentReconciliation(records,statements,{complete=false}=
    results.push({recordId:row.id,disposition});
   }
  }
- for(const [k,grouped] of statementGroups)if(!recordGroups.has(k))unmatchedStatementRows+=grouped.length;
- return {scope:'Review only; no payment status changes, settlement certification or entitlement activation.',records:results,unmatchedStatementRows,manualReviewRequired:true};
+ const dispositionCounts={duplicate_reference:0,missing_statement:0,amount_or_currency_mismatch:0,refund_review:0,failure_review:0,settlement_pending:0,recorded_paid_match:0,settled_pending_review:0};
+ for(const result of results)dispositionCounts[result.disposition]++;
+ let unmatchedStatementReferences=0,duplicateUnmatchedStatementReferences=0;
+ for(const [k,grouped] of statementGroups)if(!recordGroups.has(k)){
+  unmatchedStatementRows+=grouped.length;
+  unmatchedStatementReferences++;
+  if(grouped.length>1)duplicateUnmatchedStatementReferences++;
+ }
+ // Aggregate counts expose completeness and duplicate exceptions without returning bank references.
+ const summary={recordCount:records.length,statementRowCount:statements.length,dispositionCounts,unmatchedStatementReferences,duplicateUnmatchedStatementReferences};
+ return {scope:'Review only; no payment status changes, settlement certification or entitlement activation.',records:results,unmatchedStatementRows,summary,manualReviewRequired:true};
 }
