@@ -65,6 +65,20 @@ export function fixtureHtml(html,{key,identity,report}){
   }
   check(el("companyVerificationFile").accept==="application/pdf","private verification file type");
  }
+
+ if(fixture.role==="admin"){
+  const center=el("adminControlCenter"),nav=center.querySelector("nav");
+  check(nav&&nav.querySelectorAll("a").length>=10,"admin navigation");
+  for(const link of nav.querySelectorAll("a")){
+   check(link.hash&&el(link.hash.slice(1))&&parseFloat(getComputedStyle(link).minHeight)>=44,"admin navigation target");
+  }
+  for(const id of ["adminOverviewRefresh","adminIntegratedRefresh","adminIncidentRefresh","adminVerificationRefresh","adminVacancyRefresh"]){
+   const node=el(id);check(node&&parseFloat(getComputedStyle(node).minHeight)>=44,"admin control sizing");
+  }
+ }
+ for(const id of ["adminAccountSuspend","adminAccountRestore","adminReconciliationLookup"]){
+  check(el(id)?.matches(":disabled"),"protected admin controls remain disabled");
+ }
  check(el("jobList").getAttribute("aria-live")==="polite","result announcement");
  const nav=performance.getEntriesByType("navigation")[0];
  check(nav&&Number.isFinite(nav.domContentLoadedEventEnd)&&nav.domContentLoadedEventEnd>=0,"navigation timing available");
