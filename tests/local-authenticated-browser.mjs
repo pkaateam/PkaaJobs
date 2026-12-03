@@ -81,14 +81,31 @@ export async function runAuthenticatedBrowser({env,identity,viewport}){
   if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else rejectResult(Error('Browser acceptance failed at '+lastStage));}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
   res.statusCode=404;res.end();
  });
- let chrome,timer;
+ let chrome,timer,chromeClosed;
  try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size='+viewport,'http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+ chromeClosed=new Promise(resolve=>chrome.once('close',resolve));
  chrome.once('error',()=>rejectResult(Error('Browser unavailable')));
  chrome.once('exit',()=>rejectResult(Error('Browser exited before acceptance')));
  timer=setTimeout(()=>rejectResult(Error('Browser acceptance timed out')),90000);
  try{await result;}catch{console.error('FAIL real browser '+identity.role+' '+viewport+' last safe stage '+lastStage);throw Error('Browser acceptance did not complete');}
  console.log('PASS real browser '+identity.role+' '+viewport+' login, reload and logout');
- }finally{clearTimeout(timer);if(chrome&&!chrome.killed)chrome.kill('SIGKILL');server.closeAllConnections();await new Promise(resolve=>server.close(resolve));rmSync(dir,{recursive:true,force:true});}
+ }finally{
+ clearTimeout(timer);
+ // A successful browser report may arrive before Chrome has released its profile.
+ // Wait for the child process to close before removing the disposable directory.
+ let cleanupTimer,closed=true;
+ try{
+  if(chrome){
+   if(chrome.exitCode===null&&chrome.signalCode===null&&!chrome.killed)chrome.kill('SIGKILL');
+   closed=await Promise.race([chromeClosed.then(()=>true),new Promise(resolve=>{cleanupTimer=setTimeout(()=>resolve(false),10000);})]);
+  }
+ }finally{
+  clearTimeout(cleanupTimer);server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  if(closed)rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+ }
+ if(!closed){console.error('FAIL browser process teardown '+identity.role+' '+viewport);throw Error('Browser process teardown unconfirmed');}
+ }
 }
