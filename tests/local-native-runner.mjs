@@ -56,7 +56,7 @@ function database(env){
    const messaging=readFileSync(new URL('../database/review/application-messaging.sql',import.meta.url),'utf8');
    assert.ok(messaging.includes('REVIEW ONLY')&&messaging.includes('alter table public.application_messages enable row level security'));
    const check="IF to_regclass('public.application_messages') IS NOT NULL OR to_regprocedure('private.notify_candidate_recruitment_status()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected existing recruitment notification function'; END IF;";
-   const post="IF has_function_privilege('authenticated','private.notify_application_submission()','EXECUTE') OR has_function_privilege('anon','private.notify_application_submission()','EXECUTE') OR has_function_privilege('service_role','private.notify_application_submission()','EXECUTE') THEN RAISE EXCEPTION 'Submission notification callable by API role'; END IF; IF has_function_privilege('authenticated','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('anon','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('service_role','private.notify_candidate_recruitment_status()','EXECUTE') THEN RAISE EXCEPTION 'Notification review callable by API role'; END IF;";
+   const post="IF has_function_privilege('authenticated','private.notify_vacancy_review_event()','EXECUTE') OR has_function_privilege('anon','private.notify_vacancy_review_event()','EXECUTE') OR has_function_privilege('service_role','private.notify_vacancy_review_event()','EXECUTE') THEN RAISE EXCEPTION 'Vacancy notification callable by API role'; END IF; IF has_function_privilege('authenticated','private.notify_application_submission()','EXECUTE') OR has_function_privilege('anon','private.notify_application_submission()','EXECUTE') OR has_function_privilege('service_role','private.notify_application_submission()','EXECUTE') THEN RAISE EXCEPTION 'Submission notification callable by API role'; END IF; IF has_function_privilege('authenticated','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('anon','private.notify_candidate_recruitment_status()','EXECUTE') OR has_function_privilege('service_role','private.notify_candidate_recruitment_status()','EXECUTE') THEN RAISE EXCEPTION 'Notification review callable by API role'; END IF;";
    try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+review+'\n'+messaging+'\nDO $fixture$ BEGIN '+post+' END $fixture$; NOTIFY pgrst, \'reload schema\'; COMMIT;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:15000});}
    catch{throw Error('Disposable recruitment notification review install failed');}
    console.log('PASS review-only recruitment notification trigger installed in marker-verified disposable stack with API execute denied');
@@ -521,6 +521,17 @@ async function verifyRecruitment(env,fixtures,db){
    delta(outcomeConversion,conversionAfter,status,1);
   }
   console.log('PASS real hiring and rejection outcomes, participant history, candidate terminal withdrawal denial and employer analytics');
+  stage='vacancy-notification-baseline';
+  const vacancyNotices=async actor=>{
+   const response=await call(actor,'/rest/v1/notifications?type=eq.vacancy_review&select=id,user_id,title,message,read_at');
+   assert.equal(response.status,200);const data=await response.json();
+   assert.ok(Array.isArray(data)&&data.every(n=>n.user_id===actor.id&&n.read_at===null));
+   return data;
+  };
+  // Review triggers were installed after initial vacancy approval; no historical backfill.
+  const beforeVacancyNotices=await vacancyNotices(employer);
+  assert.deepEqual(beforeVacancyNotices,[]);
+  for(const actor of [candidate,other])assert.deepEqual(await vacancyNotices(actor),[]);
   stage='vacancy-lifecycle';
   const reopenPath='/rest/v1/rpc/resubmit_closed_vacancy',renewPath='/rest/v1/rpc/renew_expired_vacancy';
   const active=await row(employer,jobPath);
@@ -560,6 +571,19 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal(reviews.filter(e=>e.action==='reopened'&&e.reviewer_id===employer.id).length,2);
   assert.equal(reviews.filter(e=>e.action==='approved'&&e.reviewer_id===admin.id).length,3);
   assert.equal(reviews.filter(e=>e.action==='rejected'&&e.reviewer_id===admin.id).length,1);
+  stage='vacancy-notification-delivery';
+  const vacancyAlerts=await vacancyNotices(employer);
+  assert.equal(vacancyAlerts.length,4);
+  assert.equal(vacancyAlerts.filter(n=>n.title==='Vacancy approved').length,2);
+  assert.equal(vacancyAlerts.filter(n=>n.title==='Vacancy resubmitted').length,2);
+  assert.equal(new Set(vacancyAlerts.map(n=>n.id)).size,4);
+  for(const n of vacancyAlerts){
+   assert.ok(n.message.startsWith('Synthetic release vacancy: '));
+   assert.ok(!n.message.includes(moderation.p_notes));
+   for(const actor of [candidate,other,null])await denied(await call(actor,'/rest/v1/notifications?id=eq.'+n.id));
+  }
+  for(const actor of [candidate,other])assert.deepEqual(await vacancyNotices(actor),[]);
+  console.log('PASS review-only vacancy renewal and resubmission notification delivery, exact event counts and recipient isolation');
   console.log('PASS local vacancy closure, expiry, renewal, fresh moderation, public visibility and audit history');
 
   stage='company-revocation';
