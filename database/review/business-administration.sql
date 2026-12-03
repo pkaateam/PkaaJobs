@@ -37,6 +37,10 @@ create table private.business_financial_review_events (
 );
 create index business_financial_review_payment_idx on private.business_financial_review_events(payment_id,created_at);
 create unique index business_financial_review_ack_once on private.business_financial_review_events(payment_id,snapshot_fingerprint,evidence_digest) where decision='acknowledged';
+-- Stable descending keyset order, including same-timestamp records.
+create index business_service_requests_page_idx on private.business_service_requests(created_at desc,id desc);
+create index business_service_requests_company_page_idx on private.business_service_requests(company_id,created_at desc,id desc);
+create index business_financial_review_page_idx on private.business_financial_review_events(created_at desc,request_id desc);
 alter table private.business_service_prices enable row level security;
 alter table private.business_service_requests enable row level security;
 alter table private.business_financial_review_events enable row level security;
