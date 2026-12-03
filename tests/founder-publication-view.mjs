@@ -42,3 +42,29 @@ await el('Submit').fire('click');assert.equal(calls.at(-1).body.decision,'withdr
 await el('Refresh').fire('click');locale='zh';view.sync();assert.match(el('Current').children[0].textContent,/当前决定/);
 session={...initial,generation:2,verifiedAdmin:false};view.sync();for(const k of ['Price','Current','Records','Status'])assert.equal(el(k).children.length,0);assert.equal(el('Submit').disabled,true);view.destroy();
 console.log('PASS publication dashboard verified price, explicit consent, lost event recovery, withdrawal and session cleanup');
+
+
+// A failed exact lookup must not grant consent; a late response must not
+// restore price evidence after the founder has signed out.
+session={...initial,generation:30};locale='en';let pendingRead,lateCalls=[];
+const lateConfig={...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);lateCalls.push({url,body,signal:options.signal});
+ if(url.endsWith('/price-revisions')){
+  if(body.revision==='delayed')await new Promise(resolve=>pendingRead=resolve);
+  return new Response(JSON.stringify({status:'ok',page:{records:body.revision==='delayed'?[{...price,revision:'delayed',approvedAt:ts}]:[],nextCursor:null,paymentActionsEnabled:false,publicationActionsEnabled:false}}),{status:200,headers:{'content-type':'application/json'}});
+ }
+ assert.ok(url.endsWith('/price-publication-history'));
+ return new Response(JSON.stringify({status:'ok',page:{current:null,records:[],nextCursor:null,paymentActionsEnabled:false,publicLaunchEnabled:false}}),{status:200,headers:{'content-type':'application/json'}});
+}};
+view=mountFounderPublicationView(lateConfig);
+el('Revision').value='missing';el('Revision').fire('input');await el('Inspect').fire('click');
+assert.match(el('Status').children[0].textContent,/Private revision not found/);
+assert.equal(el('Price').children.length,0);assert.equal(el('Confirm').disabled,true);assert.equal(el('Submit').disabled,true);
+el('Revision').value='delayed';el('Revision').fire('input');const delayedTask=el('Inspect').fire('click');
+await new Promise(resolve=>setImmediate(resolve));assert.equal(el('Submit').disabled,true);
+session={...initial,generation:31,verifiedAdmin:false};view.sync();pendingRead();await delayedTask;
+assert.equal(lateCalls.at(-1).signal.aborted,true);
+assert.equal(lateCalls.filter(c=>c.body.revision==='delayed').length,1);
+for(const k of ['Price','Current','Records','Status'])assert.equal(el(k).children.length,0);
+assert.equal(el('Submit').disabled,true);view.destroy();
+console.log('PASS publication dashboard late response isolation and missing revision rejection');
