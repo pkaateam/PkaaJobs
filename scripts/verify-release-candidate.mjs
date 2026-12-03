@@ -1,0 +1,80 @@
+// Read-only technical release evidence. Never deploys or approves production.
+import assert from 'node:assert/strict';
+const repo='pkaateam/PkaaJobs',branch='develop/build-006-authentication';
+const specs=[
+ ['auth-verification.yml','Authentication verification',{
+ 'auth-static':['Static authentication checks','Authentication behavior checks','Business client and router integration checks','Restricted preview deployment package checks'],
+ 'account-access-isolated-db':['Synthetic PostgreSQL account access acceptance','Concurrent administrator database acceptance'],
+ 'foundation-schema-isolated-db':['Compile recovered Foundation schema in disposable PostgreSQL','Private business administration proposal checks']}],
+ ['exact-layout-acceptance.yml','Exact layout acceptance',{layout:['Exact guest CSS viewport and accessibility checks']}],
+ ['local-acceptance-runtime.yml','Isolated Supabase runtime smoke',{runtime:['Start fresh loopback-only stack','Compile Foundation review candidate against real local provider','Verify real local schema fingerprints','Verify RLS inventory and create disposable acceptance marker','Run real synthetic account and browser acceptance','Exercise disposable database backup and restore','Stop disposable stack']}]
+];
+const positive=n=>Number.isSafeInteger(n)&&n>0;
+const passed=x=>x?.status==='completed'&&x.conclusion==='success';
+function complete(payload,key){
+ const rows=payload?.[key];
+ if(!Array.isArray(rows)||rows.length!==payload.total_count||!rows.length)throw Error('Missing or incomplete '+key);
+ return rows;
+}
+async function verify(sha,get){
+ if(!/^[0-9a-f]{40}$/.test(sha))throw Error('Full lowercase SHA required');
+ const head=async()=>{const r=await get('/git/ref/heads/'+branch);if(r?.ref!=='refs/heads/'+branch||r.object?.sha!==sha)throw Error('Candidate is not current development head');};
+ await head();
+ const evidence=[];
+ for(const [file,name,required] of specs){
+  const query=new URLSearchParams({head_sha:sha,branch,event:'push',per_page:'100'});
+  const runs=complete(await get('/actions/workflows/'+file+'/runs?'+query),'workflow_runs');
+  const seen=new Set();
+  for(const r of runs){
+   if(!positive(r.id)||seen.has(r.id)||!positive(r.run_number)||!positive(r.run_attempt)||r.head_sha!==sha||r.head_branch!==branch||r.event!=='push'||r.name!==name||r.path!=='.github/workflows/'+file)throw Error('Unexpected run identity: '+file);
+   seen.add(r.id);
+  }
+  runs.sort((a,b)=>b.run_number-a.run_number);
+  const run=runs[0];
+  if(!passed(run)||runs[1]?.run_number===run.run_number)throw Error('Latest exact run not verified: '+file);
+  const jobs=complete(await get('/actions/runs/'+run.id+'/attempts/'+run.run_attempt+'/jobs?per_page=100'),'jobs');
+  if(jobs.length!==Object.keys(required).length)throw Error('Unexpected job count: '+file);
+  const names=new Set();
+  for(const job of jobs){
+   if(!Object.hasOwn(required,job.name)||names.has(job.name)||job.run_id!==run.id||job.run_attempt!==run.run_attempt||job.head_sha!==sha||!passed(job)||!Array.isArray(job.steps))throw Error('Unverified job: '+file);
+   names.add(job.name);
+   for(const step of required[job.name]){
+    const matches=job.steps.filter(s=>s.name===step);
+    if(matches.length!==1||!passed(matches[0]))throw Error('Required step not successful: '+step);
+   }
+  }
+  evidence.push({workflow:name,runId:run.id,attempt:run.run_attempt,jobs:[...names].sort()});
+ }
+ await head();
+ return {revision:sha,branch,technicalCI:'passed',productionApproved:false,workflows:evidence,limitations:'Hosted security, privacy, finance, MDM, production recovery and founder approval remain separate gates.'};
+}
+async function selfTest(){
+ const sha='a'.repeat(40),ok={status:'completed',conclusion:'success'};
+ let mode='success',heads=0;
+ const get=async path=>{
+  if(path.startsWith('/git/ref/'))return {ref:'refs/heads/'+branch,object:{sha:mode==='moved'&&++heads>1?'b'.repeat(40):sha}};
+  if(path.includes('/workflows/')){
+   const i=specs.findIndex(s=>path.includes('/'+s[0]+'/')),[file,name]=specs[i];
+   const run={...ok,id:i+1,run_number:2,run_attempt:1,head_sha:mode==='wrong-sha'?'b'.repeat(40):sha,head_branch:branch,event:'push',name,path:'.github/workflows/'+file};
+   if(mode==='cancelled')return {total_count:2,workflow_runs:[{...run,conclusion:'cancelled'},{...run,id:100,run_number:1}]};
+   return {total_count:mode==='truncated'?2:1,workflow_runs:[run]};
+  }
+  const i=Number(path.match(/runs\/(\d+)\//)[1])-1;
+  const jobs=Object.entries(specs[i][2]).map(([name,steps])=>({...ok,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,conclusion:mode==='skipped'&&j===0?'skipped':'success'}))}));
+  return {total_count:jobs.length,jobs};
+ };
+ const result=await verify(sha,get);assert.equal(result.workflows.length,3);assert.equal(result.productionApproved,false);
+ for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved']){mode=failure;heads=0;await assert.rejects(()=>verify(sha,get));}
+ await assert.rejects(()=>verify('main',get));
+ console.log('PASS exact revision, latest run, job and step verification, attempt identity and branch movement rejection');
+}
+if(process.argv[2]==='--self-test'&&process.argv.length===3)await selfTest();
+else if(process.argv[2]==='--check'&&process.argv.length===4){
+ const token=process.env.GH_TOKEN||process.env.GITHUB_TOKEN;
+ const get=async path=>{
+  const res=await fetch('https://api.github.com/repos/'+repo+path,{headers:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(token?{Authorization:'Bearer '+token}:{})},redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(!res.ok)throw Error('Evidence request failed (HTTP '+res.status+')');
+  return res.json();
+ };
+ try{console.log(JSON.stringify(await verify(process.argv[3],get),null,2));}catch(e){console.error('Technical candidate verification did not pass: '+e.message);process.exitCode=1;}
+}else throw Error('Usage: node scripts/verify-release-candidate.mjs --self-test | --check <full-commit-sha>');
