@@ -2447,3 +2447,37 @@ healthAllowed=false;await assert.rejects(healthHandler(),/Administrator required
 healthAllowed=true;let finishHealth;healthCtx.api=()=>new Promise(resolve=>finishHealth=resolve);
 const pendingHealth=healthHandler();healthCtx.sessionGeneration++;finishHealth({...healthResponse,due_expiration:1});await pendingHealth;assert.equal(healthNodes.adminVacancyHealthMetrics.children.length,0);
 console.log('PASS administrator vacancy health metrics, invalid response handling and stale account guards');
+
+const engagementStart=source.indexOf('function safeEngagementPhone('),engagementEnd=source.indexOf("fill();document.addEventListener('DOMContentLoaded',fill);",engagementStart);
+assert.ok(engagementStart>=0&&engagementEnd>engagementStart);
+const engagementNodes={},engagementListeners={},engagementCopied=[],engagementRemoved=[];
+function newEngagementNode(){return {value:'',textContent:'',children:[],style:{},isConnected:true,addEventListener(event,fn){this[event]=fn;},setAttribute(){},append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){for(const node of this.children)node.isConnected=false;this.children=nodes;this.textContent='';}};}
+const engagementNode=id=>engagementNodes[id]??=newEngagementNode();
+const engagementJobs=[{id:1,title:'Sample engineer',company:'Example company',phone:'+855 (12) 345 678',telegram:'@Example_HR'}];
+let engagementConsent=false;
+const engagementCtx={$:engagementNode,active:()=>engagementJobs,title:j=>j.title,applyFormRevision:1,document:{createElement:()=>newEngagementNode()},navigator:{clipboard:{writeText:async text=>{engagementCopied.push(text);}}},localStorage:{removeItem:key=>engagementRemoved.push(key),setItem(){throw Error('Unexpected private draft persistence');}},quickStore:'pkaaJobsQuickApplicationsV1',confirm:()=>engagementConsent};
+runInNewContext(source.slice(engagementStart,engagementEnd),engagementCtx);
+assert.equal(engagementCtx.safeEngagementPhone('+855 (12) 345 678'),'+85512345678');
+assert.equal(engagementCtx.safeEngagementTelegram('@Example_HR'),'Example_HR');
+for(const invalid of ['javascript:alert(1)','https://example.org','+855+12345678','123','1234567890123456',null,123])assert.equal(engagementCtx.safeEngagementPhone(invalid),'');
+for(const invalid of ['https://t.me/Example_HR','@valid/other','@valid?x=1','@abc','123456',null,123])assert.equal(engagementCtx.safeEngagementTelegram(invalid),'');
+for(const invalid of ['','0','1e0','01',' 1','9007199254740992',1])assert.equal(engagementCtx.engagementJob(invalid),null);
+assert.equal(engagementCtx.engagementJob('1'),engagementJobs[0]);
+engagementJobs.push({...engagementJobs[0]});assert.equal(engagementCtx.engagementJob('1'),null);engagementJobs.pop();
+assert.equal(engagementCtx.quickDraftInput('x'.repeat(121),'Contact',''),null);
+assert.equal(engagementCtx.quickDraftInput('Name','Contact','x'.repeat(2001)),null);
+assert.equal(engagementCtx.quickDraftInput('Name\nOther','Contact',''),null);
+engagementNode('pkaiContactJob').value='1';engagementNode('pkaiShowContact').click();
+assert.deepEqual(engagementNode('pkaiContactOutput').children.slice(1).map(node=>node.href),['tel:+85512345678','https://t.me/Example_HR']);
+engagementNode('pkaiQuickJob').value='1';engagementNode('pkaiQuickName').value='Synthetic Candidate';engagementNode('pkaiQuickContact').value='Private contact';engagementNode('pkaiQuickIntro').value='Synthetic introduction';
+engagementNode('pkaiQuickSubmit').click();
+const quickPreview=engagementNode('pkaiQuickOutput'),quickCopy=quickPreview.children[2];
+await quickCopy.onclick();assert.equal(engagementCopied.length,1);assert.match(engagementCopied[0],/Private contact/);
+engagementCtx.applyFormRevision++;await quickCopy.onclick();assert.equal(engagementCopied.length,1);
+engagementNode('pkaiQuickSubmit').click();const freshCopy=quickPreview.children[2];
+engagementNode('pkaiQuickContact').value='Changed contact';await freshCopy.onclick();assert.equal(engagementCopied.length,1);
+engagementNode('pkaiQuickContact').input();assert.equal(quickPreview.children.length,0);
+engagementNode('pkaiClearLegacyQuick').click();assert.equal(engagementRemoved.length,0);
+engagementConsent=true;engagementNode('pkaiClearLegacyQuick').click();assert.deepEqual(engagementRemoved,['pkaaJobsQuickApplicationsV1']);
+engagementNode('pkaiEngagement').close();assert.equal(engagementNode('pkaiQuickName').value,'');assert.equal(engagementNode('pkaiQuickContact').value,'');assert.equal(engagementNode('pkaiQuickIntro').value,'');
+console.log('PASS validated employer contact links, nonpersistent quick drafts, stale clipboard guards and explicit cleanup');
