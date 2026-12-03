@@ -163,6 +163,9 @@ jobs:
       - name: Administrator cancellation directory checks
         if: ${{ !cancelled() }}
         run: node tests/service-cancellation-directory.mjs
+      - name: Privacy administrator directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-review-directory.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
