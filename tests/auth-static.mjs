@@ -125,3 +125,19 @@ console.log('PASS structured metadata takes precedence over legacy description')
  }
  for(const [,target] of adminMarkup.matchAll(/href="#([^"]+)"/g))assert.ok(adminIds.includes(target),'Missing administrator navigation target: '+target);
  console.log('PASS administrator markup IDs, form labels, navigation targets and three-language static labels');
+
+
+// Installability foundation: same-origin manifest and existing brand artwork, no private caching.
+{
+ const manifest=JSON.parse(readFileSync(new URL('../manifest.webmanifest',import.meta.url),'utf8'));
+ assert.equal(manifest.id,'./');assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');
+ assert.equal(manifest.display,'standalone');assert.equal(manifest.short_name,'PkaaJobs');
+ assert.ok(source.includes('<link rel="manifest" href="./manifest.webmanifest">'));
+ assert.ok(source.includes('<meta name="robots" content="noindex">'),'Keep launch barrier until official acceptance');
+ assert.deepEqual(manifest.icons,[{src:'./pkaajobs-app-icon.svg',sizes:'any',type:'image/svg+xml',purpose:'any'}]);
+ const icon=readFileSync(new URL('../pkaajobs-app-icon.svg',import.meta.url),'utf8');
+ const original=source.match(/<link rel="icon" href="(data:image\/png;base64,[A-Za-z0-9+/=]+)">/)[1];
+ assert.ok(icon.includes('href="'+original+'"'),'App icon must preserve current brand artwork');
+ assert.ok(!/navigator\.serviceWorker\.register\(/.test(source),'No unreviewed service worker caching');
+ console.log('PASS PWA manifest foundation, same-origin scope, existing artwork and pre-release indexing barrier');
+}
