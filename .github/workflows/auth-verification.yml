@@ -136,6 +136,9 @@ jobs:
       - name: Employer service history HTTP checks
         if: ${{ !cancelled() }}
         run: node tests/employer-service-history-http.mjs
+      - name: Owner-scoped profile export proposal checks
+        if: ${{ !cancelled() }}
+        run: node tests/profile-export-http.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
