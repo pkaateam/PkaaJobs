@@ -4,6 +4,7 @@ on:
     branches:
       - develop/build-006-authentication
       - develop/integration
+      - develop/consolidation-validation
   pull_request:
     branches:
       - main
