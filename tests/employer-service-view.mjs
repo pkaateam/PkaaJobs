@@ -134,3 +134,24 @@ assert.match(c('Status').children[0].textContent,/Request cancelled/);
 assert.equal(cancelCalls.filter(x=>x.url.endsWith('/service-cancellations')).length,1);
 view.destroy();
 console.log('PASS delayed cancellation reconciliation after read failure without repeating write');
+
+
+// A changed catalog must be displayed before the employer can submit that quote.
+session={...initial,generation:session.generation+1};locale='en';
+let quoted={id:'featured-single',status:'quote_review',price:{amount:'10.00',currency:'USD',revision:'price-v1'},checkoutEnabled:false,automaticActivation:false};
+let quoteWrites=[];
+view=mountEmployerServiceView({...config,enabled:true,getCatalog:()=>[free,quoted],fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);quoteWrites.push(body);
+ return new Response(JSON.stringify({status:'recorded',...body,price:quoted.price,reviewStatus:'quote_review',paymentCollected:false,entitlementGranted:false}),{status:201,headers:{'content-type':'application/json'}});
+}});
+el('Company').value=company;el('Company').fire('change');el('Plan').value='featured-single';el('Plan').fire('change');
+assert.match(el('Status').children[1].textContent,/10\.00 USD/);
+quoted={...quoted,price:{amount:'12.00',currency:'USD',revision:'price-v2'}};
+await el('Request').fire('click');assert.equal(quoteWrites.length,0);
+assert.match(el('Status').children[1].textContent,/12\.00 USD/);
+assert.match(el('Status').children[0].textContent,/Refresh verified company/);
+await el('Request').fire('click');assert.equal(quoteWrites.length,1);
+assert.equal(quoteWrites[0].expectedRevision,'price-v2');
+assert.match(el('Status').children[0].textContent,/recorded for review/);
+view.destroy();
+console.log('PASS changed quotation price requires fresh display and separate submission');
