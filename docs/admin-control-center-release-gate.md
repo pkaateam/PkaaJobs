@@ -55,3 +55,35 @@ Verified revision [597e505](https://github.com/pkaateam/PkaaJobs/commit/597e505d
 - [ ] Supported provider-wide target-session revocation and exclusive ban authority, including independently imposed provider changes and uncertain-write reconciliation. No token collection, fabricated JWTs, or direct managed Auth table modifications on Foundation. Existing fail-closed prototype is not a finished provider solution.
 - [ ] Live synthetic identity acceptance, full real REST/storage matrix, signed URL and realtime behavior, authenticated browser, privacy/retention/erasure, MDM/security review, founder release decision.
 **Release decision:** account suspension/restoration and reconciliation lookup remain disabled. Do not expand this prototype indefinitely while live provider integration is unresolved. Prioritize verification of the existing administrator core and overall V1.0 release gates. If the provider integration cannot be safely completed before the target date, document the disabled feature explicitly for the founder's release decision; do not silently remove requirements or mark them complete.
+
+## Consolidated acceptance checkpoint — 3 December 2026
+
+Verified code revision: [b924b9e](https://github.com/pkaateam/PkaaJobs/commit/b924b9ec199dd9fd19d0c9e569d68c4da6ef84d4). Exact push CI [47007225334](https://github.com/pkaateam/PkaaJobs/actions/runs/47007225334): both jobs passed. This checkpoint supersedes earlier pending isolated-test statuses, not the live release requirements. Subsequent commits require their own CI check.
+
+| Acceptance area | Verified CI | Scope / limitation |
+| --- | --- | --- |
+| Administrator HTTP harness | [46971733822](https://github.com/pkaateam/PkaaJobs/actions/runs/46971733822) | 72 mocked HTTP outcomes; not live requests. |
+| Populated read/write policy matrix | [46972392025](https://github.com/pkaateam/PkaaJobs/actions/runs/46972392025) | 40 read outcomes and 101 write denials on synthetic relations. |
+| Employer verification submission | [46972704374](https://github.com/pkaateam/PkaaJobs/actions/runs/46972704374) | One legitimate and nine invalid submissions; simplified company/storage ownership policies. |
+| Company review/revocation | [46973324603](https://github.com/pkaateam/PkaaJobs/actions/runs/46973324603) | Approval, rejection, document checks, vacancy closure and audit rollback. |
+| Vacancy lifecycle | [46973895060](https://github.com/pkaateam/PkaaJobs/actions/runs/46973895060) | Approval, rejection, renewal, resubmission, four audit-failure rollbacks and retries. |
+| Roles and incidents | [46975027760](https://github.com/pkaateam/PkaaJobs/actions/runs/46975027760) | Dependency protection, last role, audit rollback, incident lifecycle and idempotency; prior fixture failures corrected. |
+| Private entrypoint gate | [46975433703](https://github.com/pkaateam/PkaaJobs/actions/runs/46975433703) | All 11 proposed bodies with actual proposed gate and synthetic Auth session tables; live fingerprint assertions not executed. |
+| Concurrent vacancy and incident operations | [46976118460](https://github.com/pkaateam/PkaaJobs/actions/runs/46976118460) | Two database connections with confirmed lock wait; one committed decision or incident. |
+| Concurrent role changes | [47007042398](https://github.com/pkaateam/PkaaJobs/actions/runs/47007042398) | Duplicate grant and competing revocations; last role preserved. |
+| Concurrent account access journal | [47007225334](https://github.com/pkaateam/PkaaJobs/actions/runs/47007225334) | Duplicate request, competing pending request, suspend and restore CAS; mock Auth ban/session state. |
+
+### Release disposition — core versus protected prototype
+- Core administrator functionality: implemented; offline, mocked and disposable SQL acceptance passed at the recorded revision. Not certified for production.
+- Account suspension/restoration and reconciliation lookup: **disabled**, despite passing isolated prototype tests. No production migration or provider connection approved.
+- Privileged role management: protected. Automatic detection/alert routing and evidence retention governance remain outside the verified core.
+- Do not promote synthetic fixture acceptance into live browser, live REST/storage, actual schema/fingerprint or provider acceptance.
+
+### Remaining release gate (priority order)
+- [ ] Dedicated synthetic identities and compatible isolated environment; run real REST/storage and authenticated administrator walkthrough, with no secrets committed or pasted into chat.
+- [ ] Validate actual four-source audit against representative schema, fingerprint compatibility, production triggers/constraints, pagination, permissions and rollback. Five-source proposal remains inactive.
+- [ ] For account access activation only: supported provider revocation, exclusive ban authority, verified connection/lock implementation, reconciliation, signed URL and realtime acceptance. If unresolved, keep disabled and obtain explicit founder scope decision.
+- [ ] Security advisor findings, CAPTCHA/password compromise protection, retention/erasure and privacy review, accessibility, translation, performance, MDM and candidate/employer release acceptance.
+- [ ] Review exact candidate revision and CI, obtain founder approval for production merge/deployment and verify deployed site.
+
+**Current disposition:** no production promotion. Do not add more account-access prototype features merely to increase coverage; prioritize actual release evidence. No additional paid infrastructure authorized. Public release remains PkaaJobs V1.0, target 12 December 2026, conditional on release acceptance.
