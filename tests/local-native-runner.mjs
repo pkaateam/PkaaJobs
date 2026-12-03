@@ -99,8 +99,13 @@ async function verifyRecruitment(env,fixtures,db){
  const file=async(actor,bucket,path)=>{const r=await call(actor,'/storage/v1/object/authenticated/'+bucket+'/'+path);assert.equal(r.status,200);assert.ok(Buffer.from(await r.arrayBuffer()).equals(bytes),'Fixture PDF byte mismatch');};
  const upload=async(actor,bucket,path)=>assert.ok((await call(actor,'/storage/v1/object/'+bucket+'/'+path,'POST',bytes,{'Content-Type':'application/pdf','x-upsert':'false'})).ok,'Fixture PDF upload failed');
  const companyPath='/rest/v1/companies?id=eq.'+company,jobPath='/rest/v1/jobs?id=eq.'+job,appPath='/rest/v1/applications?id=eq.'+application;
- let stage='company';
+ const analyticsPaths=['my_employer_dashboard','my_employer_recruitment_activity','my_employer_recruitment_conversion'].map(n=>'/rest/v1/rpc/'+n);
+ const readAnalytics=async()=>{const results=[];for(const path of analyticsPaths){const response=await call(employer,path,'POST',{});assert.equal(response.status,200,'Employer analytics unavailable');const result=await response.json();assert.ok(result&&typeof result==='object'&&!Array.isArray(result));results.push(result);}return results;};
+ let stage='analytics-baseline';
  try{
+  for(const path of analyticsPaths)for(const actor of [null,candidate,other,admin])await denied(await call(actor,path,'POST',{}));
+  const [dashboardBefore,activityBefore,conversionBefore]=await readAnalytics();
+  stage='company';
   assert.equal((await row(employer,'/rest/v1/companies','POST',{id:company,owner_id:employer.id,name})).id,company);
   await denied(await call(other,companyPath));
   stage='verification';await upload(employer,'employer-verification',verificationPath);await file(employer,'employer-verification',verificationPath);await file(admin,'employer-verification',verificationPath);
@@ -180,6 +185,19 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(other,historyPath));await denied(await call(null,historyPath));
   await denied(await call(candidate,'/rest/v1/application_status_history','POST',{application_id:application,changed_by:candidate.id,old_status:'withdrawn',new_status:'hired'}));
   console.log('PASS real participant application status history, unrelated denial and forged history rejection');
+  stage='employer-analytics';
+  const [dashboardAfter,activityAfter,conversionAfter]=await readAnalytics();
+  const delta=(after,before,key,expected)=>{assert.ok(Number.isSafeInteger(after[key])&&Number.isSafeInteger(before[key]));assert.equal(after[key]-before[key],expected,'Analytics delta mismatch: '+key);};
+  for(const key of ['companies','verified_companies','active_vacancies','applications','withdrawn'])delta(dashboardAfter,dashboardBefore,key,1);
+  for(const key of ['pending_vacancies','draft_vacancies','submitted','reviewing','shortlisted','interview','hired','rejected'])delta(dashboardAfter,dashboardBefore,key,0);
+  assert.equal(activityAfter.days,30);assert.equal(activityAfter.daily.length,31);
+  assert.equal(activityAfter.daily.reduce((sum,d)=>sum+d.events,0),activityAfter.events);
+  for(const key of ['submitted','reviewing','withdrawn'])delta(activityAfter,activityBefore,key,1);
+  delta(activityAfter,activityBefore,'events',3);
+  assert.equal(conversionAfter.days,30);
+  for(const key of ['cohort','reviewing','withdrawn'])delta(conversionAfter,conversionBefore,key,1);
+  for(const key of ['shortlisted','interview','hired','rejected'])delta(conversionAfter,conversionBefore,key,0);
+  console.log('PASS real employer dashboard, activity, conversion analytics and non-employer access denial');
   stage='bounded-read-load';
   // 100 real reads against the populated synthetic journey, five concurrent workers.
   // No hosted traffic, mutations, or production-scale performance claim.
