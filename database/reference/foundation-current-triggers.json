@@ -1,0 +1,204 @@
+{
+  "capturedOn": "2026-12-03",
+  "status": "reference-only; application-owned row and statement triggers; provider event triggers excluded; not executable migration",
+  "triggers": [
+    {
+      "schema_name": "auth",
+      "table_name": "users",
+      "trigger_name": "on_auth_user_created_pkaajobs",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER on_auth_user_created_pkaajobs AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION private.handle_new_user()",
+      "function_schema": "private",
+      "function_name": "handle_new_user"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "account_role_events",
+      "trigger_name": "capture_account_role_evidence",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER capture_account_role_evidence AFTER INSERT ON public.account_role_events FOR EACH ROW EXECUTE FUNCTION private.capture_audit_evidence()",
+      "function_schema": "private",
+      "function_name": "capture_audit_evidence"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "advertisements",
+      "trigger_name": "ads_guard_review_fields",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER ads_guard_review_fields BEFORE UPDATE ON public.advertisements FOR EACH ROW EXECUTE FUNCTION guard_review_fields()",
+      "function_schema": "public",
+      "function_name": "guard_review_fields"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "application_documents",
+      "trigger_name": "application_documents_validate_cv_object",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER application_documents_validate_cv_object BEFORE INSERT OR UPDATE OF storage_path ON public.application_documents FOR EACH ROW EXECUTE FUNCTION private.validate_application_cv_object()",
+      "function_schema": "private",
+      "function_name": "validate_application_cv_object"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "applications",
+      "trigger_name": "applications_initial_submission_history",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER applications_initial_submission_history AFTER INSERT ON public.applications FOR EACH ROW EXECUTE FUNCTION private.record_initial_application_submission()",
+      "function_schema": "private",
+      "function_name": "record_initial_application_submission"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "applications",
+      "trigger_name": "applications_set_company",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER applications_set_company BEFORE INSERT OR UPDATE OF job_id ON public.applications FOR EACH ROW EXECUTE FUNCTION set_application_company()",
+      "function_schema": "public",
+      "function_name": "set_application_company"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "applications",
+      "trigger_name": "applications_status_history",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER applications_status_history AFTER UPDATE OF status ON public.applications FOR EACH ROW EXECUTE FUNCTION record_application_status_change()",
+      "function_schema": "public",
+      "function_name": "record_application_status_change"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "companies",
+      "trigger_name": "companies_guard_identity_review",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER companies_guard_identity_review BEFORE UPDATE ON public.companies FOR EACH ROW EXECUTE FUNCTION private.guard_company_identity_review()",
+      "function_schema": "private",
+      "function_name": "guard_company_identity_review"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "companies",
+      "trigger_name": "companies_guard_review_fields",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER companies_guard_review_fields BEFORE UPDATE ON public.companies FOR EACH ROW EXECUTE FUNCTION guard_review_fields()",
+      "function_schema": "public",
+      "function_name": "guard_review_fields"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "companies",
+      "trigger_name": "companies_require_atomic_verification",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER companies_require_atomic_verification BEFORE INSERT OR UPDATE ON public.companies FOR EACH ROW EXECUTE FUNCTION private.require_atomic_employer_verification()",
+      "function_schema": "private",
+      "function_name": "require_atomic_employer_verification"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "companies",
+      "trigger_name": "guard_company_logo_reference",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER guard_company_logo_reference BEFORE INSERT OR UPDATE OF logo_url, owner_id ON public.companies FOR EACH ROW EXECUTE FUNCTION guard_company_logo_reference()",
+      "function_schema": "public",
+      "function_name": "guard_company_logo_reference"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "company_verification_events",
+      "trigger_name": "capture_company_revocation_evidence",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER capture_company_revocation_evidence AFTER INSERT ON public.company_verification_events FOR EACH ROW EXECUTE FUNCTION private.capture_audit_evidence()",
+      "function_schema": "private",
+      "function_name": "capture_audit_evidence"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "employer_verifications",
+      "trigger_name": "capture_company_review_evidence",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER capture_company_review_evidence AFTER INSERT OR UPDATE OF status, reviewed_at ON public.employer_verifications FOR EACH ROW EXECUTE FUNCTION private.capture_audit_evidence()",
+      "function_schema": "private",
+      "function_name": "capture_audit_evidence"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "employer_verifications",
+      "trigger_name": "verifications_guard_review_fields",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER verifications_guard_review_fields BEFORE UPDATE ON public.employer_verifications FOR EACH ROW EXECUTE FUNCTION guard_review_fields()",
+      "function_schema": "public",
+      "function_name": "guard_review_fields"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "employer_verifications",
+      "trigger_name": "verifications_lock_company_identity",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER verifications_lock_company_identity BEFORE INSERT ON public.employer_verifications FOR EACH ROW EXECUTE FUNCTION private.lock_company_for_verification_request()",
+      "function_schema": "private",
+      "function_name": "lock_company_for_verification_request"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "employer_verifications",
+      "trigger_name": "verifications_require_atomic_review",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER verifications_require_atomic_review BEFORE INSERT OR UPDATE ON public.employer_verifications FOR EACH ROW EXECUTE FUNCTION private.require_atomic_employer_verification()",
+      "function_schema": "private",
+      "function_name": "require_atomic_employer_verification"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "job_review_events",
+      "trigger_name": "capture_vacancy_audit_evidence",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER capture_vacancy_audit_evidence AFTER INSERT ON public.job_review_events FOR EACH ROW EXECUTE FUNCTION private.capture_audit_evidence()",
+      "function_schema": "private",
+      "function_name": "capture_audit_evidence"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "jobs",
+      "trigger_name": "jobs_guard_review_fields",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER jobs_guard_review_fields BEFORE UPDATE ON public.jobs FOR EACH ROW EXECUTE FUNCTION guard_review_fields()",
+      "function_schema": "public",
+      "function_name": "guard_review_fields"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "jobs",
+      "trigger_name": "jobs_guard_vacancy_review_revision",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER jobs_guard_vacancy_review_revision BEFORE INSERT OR UPDATE ON public.jobs FOR EACH ROW EXECUTE FUNCTION private.guard_vacancy_review_revision()",
+      "function_schema": "private",
+      "function_name": "guard_vacancy_review_revision"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "jobs",
+      "trigger_name": "jobs_require_atomic_vacancy_decision",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER jobs_require_atomic_vacancy_decision BEFORE INSERT OR UPDATE ON public.jobs FOR EACH ROW EXECUTE FUNCTION private.require_atomic_vacancy_decision()",
+      "function_schema": "private",
+      "function_name": "require_atomic_vacancy_decision"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "jobs",
+      "trigger_name": "jobs_set_publication_time",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER jobs_set_publication_time BEFORE INSERT OR UPDATE ON public.jobs FOR EACH ROW EXECUTE FUNCTION private.set_job_publication_time()",
+      "function_schema": "private",
+      "function_name": "set_job_publication_time"
+    },
+    {
+      "schema_name": "public",
+      "table_name": "sponsor_payments",
+      "trigger_name": "payments_guard_review_fields",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER payments_guard_review_fields BEFORE UPDATE ON public.sponsor_payments FOR EACH ROW EXECUTE FUNCTION guard_review_fields()",
+      "function_schema": "public",
+      "function_name": "guard_review_fields"
+    }
+  ]
+}
