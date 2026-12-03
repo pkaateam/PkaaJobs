@@ -62,10 +62,14 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   const data={companyId,requestId,reason:cancelReason.value,confirmed:cancelConfirm.checked===true};
   historyBusy=true;cancelError=false;render();
   try{
-   await client.cancel(data);
-   if(historyScope===scope){
+   try{await client.cancel(data);}catch{if(historyScope===scope)cancelError=true;}
+   // Reconcile only the original request via a read, never repeat a cancellation.
+   if(historyScope===scope&&client.cancellationStatus(companyId,requestId)){
     const page=await client.history({companyId,requestId,limit:1});
-    if(historyScope===scope){historyPage=page;historyLookup=true;cancelRequest.value=requestId;}
+    if(historyScope===scope){
+     if(page.records.length){historyPage=page;historyLookup=true;cancelRequest.value=requestId;}
+     cancelError=client.cancellationStatus(companyId,requestId)?.state!=='cancelled';
+    }
    }
   }catch{if(historyScope===scope)cancelError=true;}
   finally{if(historyScope===scope){historyBusy=false;clearCancellationInput();render();}}
