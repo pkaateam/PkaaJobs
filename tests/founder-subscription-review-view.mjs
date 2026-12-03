@@ -17,7 +17,7 @@ const initial={owner:founder,generation:1,verifiedAdmin:true,accessToken:'synthe
 const quote={companyId,requestId,planId:'featured-weekly',priceRevision:'v1',amount:'12.50',currency:'USD',status:'quote_review'};
 const flags={subscriptionCreated:false,paymentCollected:false,entitlementGranted:false,autoRenewalEnabled:false,activationEnabled:false};
 let session=initial,locale='en',mode='normal',current=null,calls=[],pending;
-const config={document,origin:'https://fixture.invalid',founderId,getSession:()=>session,getLocale:()=>locale,ensureSession:async()=>{},newId:()=>eventId,fetchImpl:async(url,options)=>{
+const config={document,origin:'https://fixture.invalid',founderId:founder,getSession:()=>session,getLocale:()=>locale,ensureSession:async()=>{},newId:()=>eventId,fetchImpl:async(url,options)=>{
  const body=JSON.parse(options.body);calls.push({url,body,signal:options.signal});
  if(url.endsWith('/subscription-review-decision')){
   current={companyId,requestId,planId:quote.planId,priceRevision:quote.priceRevision,eventId:body.eventId,previousEventId:body.expectedPreviousEventId,decision:body.decision,reason:body.reason,createdAt:ts};
