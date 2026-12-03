@@ -1517,6 +1517,26 @@ assert.throws(()=>sharedLoadCtx.addServerVacancyRangeFilters(new URLSearchParams
 assert.throws(()=>sharedLoadCtx.addServerVacancyRangeFilters(new URLSearchParams(),{salary:'Negotiable'}),/not separately recorded/);
 assert.throws(()=>sharedLoadCtx.addServerVacancyRangeFilters(new URLSearchParams(),{salary:'constructor'}),/Invalid salary filter/);
 console.log('PASS server salary overlap, open-ended ranges and Cambodia publication date boundaries');
+const cachedSalaryStart=source.indexOf(' function sharedSalaryMatches('),cachedSalaryEnd=source.indexOf(' function sharedSearchRecord(',cachedSalaryStart);
+assert.ok(cachedSalaryStart>=0&&cachedSalaryEnd>cachedSalaryStart);
+const cachedSalaryCtx={};runInNewContext(source.slice(cachedSalaryStart,cachedSalaryEnd),cachedSalaryCtx);
+const salaryCheck=(min,max,band,currency='USD')=>cachedSalaryCtx.sharedSalaryMatches({salary_min:min,salary_max:max,currency},band);
+assert.equal(salaryCheck(null,300,'Under $300'),true);
+assert.equal(salaryCheck(null,300,'$300 - $500'),false);
+assert.equal(salaryCheck(300,300,'$300 - $500'),true);
+assert.equal(salaryCheck(500,500,'$300 - $500'),false);
+assert.equal(salaryCheck(500,500,'$500 - $1,000'),true);
+assert.equal(salaryCheck(2000,null,'$2,000+'),true);
+assert.equal(salaryCheck('299.99','300.00','Under $300'),true);
+assert.equal(salaryCheck(null,null,'Under $300'),false);
+assert.equal(salaryCheck(100,200,'Under $300','KHR'),false);
+assert.equal(salaryCheck(100,200,'constructor'),false);
+assert.equal(salaryCheck(400,300,'$300 - $500'),false);
+for(const malformed of ['', ' ', '0x10','Infinity','1e2',true,[],{},NaN,Infinity,-1]){
+ assert.equal(salaryCheck(malformed,250,'Under $300'),false);
+ assert.equal(salaryCheck(0,malformed,'Under $300'),false);
+}
+console.log('PASS cached salary boundaries, USD restriction, numeric strings and malformed salary rejection');
 
 assert.deepEqual(Array.from(sharedLoadCtx.serverVacancySkillTerms('AutoCAD, Excel; AUTOCAD\nC++')),['autocad','excel','c++']);
 assert.deepEqual(Array.from(sharedLoadCtx.serverVacancySkillTerms('ភាសាខ្មែរ, 中文')),['ភាសាខ្មែរ','中文']);
