@@ -1157,6 +1157,30 @@ assert.equal(previewCreated,1);assert.equal(previewFields.candidateCvPreview.dis
 previewContext.readPrivateCandidateCv=async()=>goodCv;
 await previewContext.candidateCvAction('download');assert.equal(previewDownloaded,1);
 console.log('PASS private CV preview cleanup, stale modal and account rejection, download fallback');
+const overlayStart=source.indexOf('// Modal Overlay Click Handler');
+const overlayEnd=source.indexOf('// Init',overlayStart);
+assert.ok(overlayStart>=0&&overlayEnd>overlayStart);
+let backdropHandler;
+const backdrop=previewFields.profileModal;
+backdrop.id='profileModal';backdrop.addEventListener=(type,fn)=>{assert.equal(type,'click');backdropHandler=fn;};
+previewContext.document={querySelectorAll:selector=>{assert.equal(selector,'.modal');return [backdrop];}};
+runInNewContext(source.slice(overlayStart,overlayEnd),previewContext);
+previewOpen=true;
+await previewContext.candidateCvAction('preview');
+assert.equal(previewFields.candidateCvFrame.src,'blob:fixture-2');
+backdropHandler({target:{}});
+assert.equal(previewOpen,true);assert.equal(previewFields.candidateCvFrame.src,'blob:fixture-2');
+backdropHandler({target:backdrop});
+assert.equal(previewOpen,false);assert.equal(previewFields.candidateCvFrame.src,undefined);
+assert.equal(previewFields.candidateCvPreviewPanel.hidden,true);
+assert.deepEqual(previewRevoked,['blob:fixture-1','blob:fixture-2']);
+previewOpen=true;
+previewContext.readPrivateCandidateCv=()=>new Promise(resolve=>{finishPreview=resolve;});
+const backdropPending=previewContext.candidateCvAction('preview');
+backdropHandler({target:backdrop});previewOpen=true;finishPreview(goodCv);await backdropPending;
+assert.equal(previewCreated,2);assert.equal(previewFields.candidateCvPreviewPanel.hidden,true);
+console.log('PASS private CV backdrop dismissal revokes preview and rejects pending stale reads');
+
 
 const orphanAuditStart=source.indexOf('async function reviewUnlinkedCvAttachments(){');
 const orphanAuditEnd=source.indexOf("handle('cloudOrphanAudit'",orphanAuditStart);
