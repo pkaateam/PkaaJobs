@@ -726,6 +726,21 @@ begin
  perform set_config('fixture.actor',candidate::text,true);
  delete from public.application_message_blocks where application_id=app;
  if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Owner unblock failed';end if;
+ -- Two independent blocks: neither party may remove the other's pause.
+ insert into public.application_message_blocks(application_id) values(app);
+ perform set_config('fixture.actor',employer::text,true);
+ insert into public.application_message_blocks(application_id) values(app);
+ delete from public.application_message_blocks where application_id=app;
+ if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Independent block removal failed';end if;
+ begin insert into public.application_messages(application_id,body) values(app,'Other participant still blocks');raise exception 'Second block removal bypassed first block';exception when insufficient_privilege then null;end;
+ insert into public.application_message_blocks(application_id) values(app);
+ perform set_config('fixture.actor',candidate::text,true);
+ delete from public.application_message_blocks where application_id=app;
+ begin insert into public.application_messages(application_id,body) values(app,'Employer still blocks');raise exception 'Candidate unblock bypassed employer block';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',employer::text,true);
+ delete from public.application_message_blocks where application_id=app;
+ perform set_config('fixture.actor',candidate::text,true);
+ if (select count(*) from public.application_messages where application_id=app)<>2 then raise exception 'Blocking altered message history';end if;
  for i in 1..9 loop
    insert into public.application_messages(application_id,body) values(app,'Quota fixture '||i);
  end loop;
@@ -751,6 +766,10 @@ do $anonymous_messaging$
 begin
  perform set_config('fixture.actor','',true);
  begin perform count(*) from public.application_messages;raise exception 'Anonymous message read accepted';exception when insufficient_privilege then null;end;
+ begin perform count(*) from public.application_message_blocks;raise exception 'Anonymous block read accepted';exception when insufficient_privilege then null;end;
+ begin perform count(*) from public.application_message_reports;raise exception 'Anonymous report read accepted';exception when insufficient_privilege then null;end;
+ begin perform count(*) from public.application_message_report_events;raise exception 'Anonymous moderation audit read accepted';exception when insufficient_privilege then null;end;
+ begin perform public.application_message_report_evidence('ffffffff-ffff-4fff-8fff-ffffffffffff');raise exception 'Anonymous report evidence RPC accepted';exception when insufficient_privilege then null;end;
 end $anonymous_messaging$;
 reset role;
 do $messaging_quota$
