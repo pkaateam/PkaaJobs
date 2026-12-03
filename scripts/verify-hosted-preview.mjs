@@ -14,20 +14,26 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
   names.add(entry.name);
  }
  const verified=[];
- for(const entry of manifest.files){
-  const url=new URL('/'+entry.name,base);
+ // The root route must serve the exact same trusted HTML as /index.html.
+ const rootEntry=manifest.files.find(x=>x.name==='index.html');
+ let rootVerified=false;
+ for(const entry of [...manifest.files,{...rootEntry,route:'/'}]){
+  const url=new URL(entry.route||'/'+entry.name,base);
   const response=await fetchImpl(url.href,{method:'GET',redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
-  if(response.status!==200||response.redirected||!response.body||response.url&&response.url!==url.href)throw Error('Unexpected asset response: '+entry.name);
+  const target=entry.route||entry.name;
   const mime=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-  if(!types[entry.name].includes(mime))throw Error('Unexpected asset MIME: '+entry.name);
+  if(response.status!==200||response.redirected||!response.body||response.url&&response.url!==url.href||!types[entry.name].includes(mime)){
+   await response.body?.cancel();
+   throw Error('Unexpected asset response or MIME: '+target);
+  }
   const hash=createHash('sha256'),reader=response.body.getReader();let bytes=0;
   try{
    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>entry.bytes){await reader.cancel();throw Error('Asset size exceeded: '+entry.name);}hash.update(value);}
-  }finally{reader.releaseLock();}
-  if(bytes!==entry.bytes||hash.digest('hex')!==entry.sha256)throw Error('Asset integrity mismatch: '+entry.name);
-  verified.push({name:entry.name,bytes,mime});
+  }catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
+  if(bytes!==entry.bytes||hash.digest('hex')!==entry.sha256)throw Error('Asset integrity mismatch: '+target);
+  if(entry.route==='/')rootVerified=true;else verified.push({name:entry.name,bytes,mime});
  }
- return {origin:base.origin,scope:manifest.scope,verified,productionApproved:false,limitations:'Exact public asset bytes only; no private paths, authentication, security-header policy, hosting rollback or production approval verified.'};
+ return {origin:base.origin,scope:manifest.scope,verified,rootVerified,productionApproved:false,limitations:'Exact public asset bytes only; no private paths, authentication, security-header policy, hosting rollback or production approval verified.'};
 }
 async function selfTest(){
  const assets=Object.fromEntries(Object.keys(types).map(name=>[name,Buffer.from('fixture:'+name)]));
@@ -35,15 +41,17 @@ async function selfTest(){
  let mode='normal',calls=0;
  const mock=async(url,options)=>{
   calls++;assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');
-  const name=new URL(url).pathname.slice(1),bytes=assets[name];
-  return new Response(mode==='tampered'?Buffer.alloc(bytes.length):mode==='oversize'?Buffer.concat([bytes,bytes]):bytes,{status:mode==='missing'?404:200,headers:{'content-type':mode==='mime'?'text/plain':types[name][0]}});
+  const pathname=new URL(url).pathname,name=pathname==='/'?'index.html':pathname.slice(1),bytes=assets[name];
+  return new Response(mode==='tampered'||(mode==='root-stale'&&pathname==='/')?Buffer.alloc(bytes.length):mode==='oversize'?Buffer.concat([bytes,bytes]):bytes,{status:mode==='missing'||(mode==='root-missing'&&pathname==='/')?404:200,headers:{'content-type':mode==='mime'||(mode==='root-mime'&&pathname==='/')?'text/plain':types[name][0]}});
  };
  const origin='https://preview.example.invalid';
- const result=await verifyHostedPreview(origin,manifest,mock);assert.equal(result.verified.length,5);assert.equal(result.productionApproved,false);
- for(const failure of ['tampered','oversize','missing','mime']){mode=failure;await assert.rejects(()=>verifyHostedPreview(origin,manifest,mock));}
+ const result=await verifyHostedPreview(origin,manifest,mock);assert.equal(result.verified.length,5);assert.equal(result.rootVerified,true);assert.equal(calls,6);assert.equal(result.productionApproved,false);
+ for(const failure of ['tampered','oversize','missing','mime','root-stale','root-missing','root-mime']){mode=failure;await assert.rejects(()=>verifyHostedPreview(origin,manifest,mock));}
  mode='normal';const before=calls;
  for(const bad of ['http://preview.example.invalid','https://user@preview.example.invalid','https://preview.example.invalid/private','https://preview.example.invalid/?x=1'])await assert.rejects(()=>verifyHostedPreview(bad,manifest,mock));
  await assert.rejects(()=>verifyHostedPreview(origin,{...manifest,files:manifest.files.map((x,i)=>i===0?{...x,name:'../private.sql'}:x)},mock));assert.equal(calls,before);
+ let cancelled=false;
+ await assert.rejects(()=>verifyHostedPreview(origin,manifest,async()=>new Response(new ReadableStream({pull(){},cancel(){cancelled=true;}}),{status:403})));assert.equal(cancelled,true);
  console.log('PASS hosted preview verifier: trusted asset hashes, MIME, bounded reads, HTTPS origin, no redirects or credentials, and invalid path rejection');
 }
 if(process.argv[2]==='--self-test'&&process.argv.length===3)await selfTest();
