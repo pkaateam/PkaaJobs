@@ -286,3 +286,22 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(companySync.includes('generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId'));
  console.log('PASS gated employer commercial lifecycle, verified company scope and reset hooks');
 }
+
+
+// Founder pricing stays inactive until an explicitly configured founder identity and release gate exist.
+{
+ assert.ok(source.includes('const founderPricingReleased=false;'));
+ assert.ok(source.includes('const configuredFounderPricingId=null;'));
+ assert.ok(source.includes('<label for="founderPricingConfirm"><input id="founderPricingConfirm"'));
+ const start=source.indexOf('function founderPricingSession(){');
+ const end=source.indexOf('const employerCommercialReleased=',start);
+ assert.ok(start>=0&&end>start);
+ const gate=source.slice(start,end);
+ for(const token of ["businessAdminSession()","session.verifiedAdmin","session.owner===configuredFounderPricingId","verifiedAdmin?session.accessToken:undefined","founderPricingReleased===true","typeof configuredFounderPricingId==='string'","import('./client/proposals/founder-pricing-view.mjs')","founderId:configuredFounderPricingId","getSession:founderPricingSession","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","founderPricingReset=true"])assert.ok(gate.includes(token),token);
+ const panelStart=source.indexOf('<section id="founderPricingPreview"'),panelEnd=source.indexOf('</section>',panelStart);
+ assert.ok(panelStart>=0&&panelEnd>panelStart);
+ const panel=source.slice(panelStart,panelEnd);
+ for(const [tag] of panel.matchAll(/<(?:input|select|button)\b[^>]*>/g))assert.match(tag,/\bdisabled\b/);
+ assert.ok(panel.includes('Recording a revision does not publish a price.'));
+ console.log('PASS private founder pricing lifecycle, explicit identity and closed release gate');
+}
