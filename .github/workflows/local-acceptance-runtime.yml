@@ -137,6 +137,12 @@ jobs:
           command -v google-chrome >/dev/null
           node tests/local-fixture-provisioning.mjs --self-test
           node tests/local-native-runner.mjs --run-disposable-ci "$status_file"
+      - name: Exercise disposable database backup and restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          bash tests/local-backup-restore.sh
       - name: Stop disposable stack
         if: always()
         shell: bash
