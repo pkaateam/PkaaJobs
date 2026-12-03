@@ -169,6 +169,29 @@ async function verifyRecruitment(env,fixtures,db){
   console.log('PASS guarded recruitment fixture cleanup and independent PDF absence verification');
  }
 }
+// Confirm that tampered synthetic tokens do not confer API privileges.
+async function verifyCredentialBoundaries(env,fixtures){
+ const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
+ const {candidate,employer,admin}=fixtures;
+ const parts=candidate.token.split('.');assert.equal(parts.length,3);
+ const claims=JSON.parse(Buffer.from(parts[1],'base64url'));
+ assert.equal(claims.sub,candidate.id);assert.equal(claims.role,'authenticated');
+ const altered=[parts[0],Buffer.from(JSON.stringify({...claims,role:'service_role'})).toString('base64url'),parts[2]].join('.');
+ const changedSubject=[parts[0],Buffer.from(JSON.stringify({...claims,sub:admin.id})).toString('base64url'),parts[2]].join('.');
+ const call=(token,path,body)=>fetch(acceptanceURL(origin,path),{method:body?'POST':'GET',headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
+ const protectedPath='/rest/v1/rpc/admin_control_overview';
+ for(const token of [altered,changedSubject,'invalid.synthetic.token']){
+  const r=await call(token,protectedPath,{});
+  assert.ok([401,403].includes(r.status),'Invalid token admitted or unexpected response');
+ }
+ for(const token of [null,candidate.token,employer.token]){
+  const r=await call(token,protectedPath,{});
+  assert.ok([401,403,404].includes(r.status),'Ordinary role admitted to admin RPC');
+ }
+ const legitimate=await call(admin.token,protectedPath,{});
+ assert.equal(legitimate.status,200,'Positive admin control failed');
+ console.log('PASS invalid signature, changed subject, role tampering and non-admin RPC denial');
+}
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -185,7 +208,7 @@ async function main(){
   for(const viewport of ['1440,900','390,844','320,844'])await runAuthenticatedBrowser({env:browserEnv,identity,viewport});
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
