@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {reviewServiceEntitlement} from '../server/proposals/service-entitlement-review.mjs';
+import {reviewServiceEntitlement,fingerprintServiceEntitlement} from '../server/proposals/service-entitlement-review.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0'),now=Date.parse('2026-12-03T12:00:00Z');
 const company={id:id(1),ownerId:id(2),verified:true};
 const quote={requestId:id(3),companyId:company.id,requestedBy:company.ownerId,planId:'featured-weekly',priceRevision:'v1',amount:'12.50',currency:'USD',status:'quote_review'};
@@ -34,3 +34,18 @@ assert.ok(reviewServiceEntitlement({...sponsor,target:{...sponsor.target,status:
 assert.throws(()=>reviewServiceEntitlement({...sponsor,target:{...sponsor.target,startsAt:'2027-01-01T00:00:00Z'}}));
 for(const evidence of [{...publication,amount:undefined},{...publication,currency:undefined},{...publication,amount:'0.00'},{...publication,currency:'EUR'}])assert.throws(()=>reviewServiceEntitlement({...input,publication:evidence}),/Invalid price publication evidence/);
 console.log('PASS entitlement review target ownership, quotation validity, publication, subscription evidence and zero activation');
+
+const fingerprint=fingerprintServiceEntitlement(input);
+assert.match(fingerprint,/^[a-f0-9]{64}$/);
+assert.equal(fingerprintServiceEntitlement({...input,company:{verified:true,ownerId:company.ownerId,id:company.id,private:'ignored'},now:now+1000}),fingerprint);
+for(const change of [
+ {company:{...company,ownerId:id(99)}},
+ {quote:{...quote,amount:'13.50'}},
+ {target:{...target,id:id(90)}},
+ {target:{...target,expiresAt:'2026-12-11T12:00:00Z'}},
+ {publication:{...publication,eventId:id(91)}},
+ {subscriptionReview:{...subscriptionReview,eventId:id(92)}},
+ {now:Date.parse(target.expiresAt)}
+])assert.notEqual(fingerprintServiceEntitlement({...input,...change}),fingerprint);
+assert.throws(()=>fingerprintServiceEntitlement({...input,target:{...target,companyId:id(99)}}));
+console.log('PASS canonical entitlement evidence fingerprint binds quote, target, approvals and expiry without activation');
