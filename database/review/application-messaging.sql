@@ -255,3 +255,76 @@ $function$;
 revoke all on function private.record_application_message(uuid,uuid,text) from public,anon,authenticated,service_role;
 -- No execution grant until a dedicated least-privilege server role is reviewed.
 -- Concurrent block/status changes and replay after deletion remain release gates.
+
+-- Review-only participant inbox and explicit per-message read markers.
+-- Do not use a timestamp watermark: a late-committing older message could be
+-- incorrectly marked read. Only the supplied, visible incoming IDs are marked.
+create table private.application_message_reads (
+ reader_id uuid not null references auth.users(id) on delete cascade,
+ message_id uuid not null references public.application_messages(id) on delete cascade,
+ read_at timestamptz not null default now(),
+ primary key(reader_id,message_id)
+);
+create index application_message_reads_message_idx on private.application_message_reads(message_id);
+alter table private.application_message_reads enable row level security;
+revoke all on private.application_message_reads from public,anon,authenticated,service_role;
+
+create function private.mark_application_messages_read(p_application_id uuid,p_message_ids uuid[])
+returns integer language plpgsql security invoker set search_path = ''
+as $function$
+declare actor uuid:=auth.uid(); marked integer;
+begin
+ if actor is null or p_application_id is null or p_message_ids is null
+ or cardinality(p_message_ids) not between 1 and 50 or array_ndims(p_message_ids) is distinct from 1
+ or exists(select 1 from unnest(p_message_ids) x(id) where id is null)
+ or (select count(distinct id) from unnest(p_message_ids) x(id))<>cardinality(p_message_ids)
+ then raise exception 'Invalid read request' using errcode='22023';end if;
+ if not private.can_access_application_message(p_application_id,false) then
+   raise exception 'Conversation unavailable' using errcode='42501';end if;
+ if (select count(*) from public.application_messages m where m.application_id=p_application_id
+ and m.sender_id<>actor and m.id=any(p_message_ids))<>cardinality(p_message_ids) then
+   raise exception 'Messages unavailable' using errcode='42501';end if;
+ insert into private.application_message_reads(reader_id,message_id)
+ select actor,m.id from public.application_messages m where m.application_id=p_application_id
+ and m.sender_id<>actor and m.id=any(p_message_ids) order by m.id
+ on conflict(reader_id,message_id) do nothing;
+ get diagnostics marked=row_count;
+ return marked;
+end;
+$function$;
+
+-- Metadata only: no body, CV, contact details or other participant's read state.
+-- Most recent message determines deterministic keyset ordering; live pages may shift.
+create function private.application_message_inbox(p_before_at timestamptz,p_before_id uuid,p_limit integer)
+returns table(application_id uuid,last_message_id uuid,last_message_at timestamptz,unread_count bigint)
+language plpgsql stable security invoker set search_path = ''
+as $function$
+declare actor uuid:=auth.uid();
+begin
+ if actor is null then raise exception 'Participant required' using errcode='42501';end if;
+ if p_limit is null or p_limit not between 1 and 50
+ or (p_before_at is null)<>(p_before_id is null)
+ or (p_before_at is not null and not isfinite(p_before_at))
+ then raise exception 'Invalid inbox page' using errcode='22023';end if;
+ return query
+ with visible as (
+  select m.id,m.application_id,m.sender_id,m.created_at
+  from public.application_messages m
+  where private.can_access_application_message(m.application_id,false)
+ ), threads as (
+  select distinct on (v.application_id) v.application_id,v.id,v.created_at
+  from visible v order by v.application_id,v.created_at desc,v.id desc
+ ), unread as (
+  select v.application_id,count(*) as total from visible v
+  where v.sender_id<>actor and not exists(select 1 from private.application_message_reads r
+  where r.reader_id=actor and r.message_id=v.id) group by v.application_id
+ )
+ select t.application_id,t.id,t.created_at,coalesce(u.total,0::bigint)
+ from threads t left join unread u on u.application_id=t.application_id
+ where p_before_at is null or (t.created_at,t.id)<(p_before_at,p_before_id)
+ order by t.created_at desc,t.id desc limit p_limit;
+end;
+$function$;
+revoke all on function private.mark_application_messages_read(uuid,uuid[]),private.application_message_inbox(timestamptz,uuid,integer) from public,anon,authenticated,service_role;
+-- No browser or service-role grants. Trusted session adapter, query cost,
+-- concurrent authorization and retention acceptance remain required.
