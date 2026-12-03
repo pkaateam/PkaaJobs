@@ -199,6 +199,9 @@ jobs:
       - name: Founder publication API checks
         if: ${{ !cancelled() }}
         run: node tests/founder-publication-http.mjs
+      - name: User privacy center interface checks
+        if: ${{ !cancelled() }}
+        run: node tests/user-privacy-view.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
