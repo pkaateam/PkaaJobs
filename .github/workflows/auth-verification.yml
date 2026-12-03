@@ -168,6 +168,9 @@ jobs:
       - name: Privacy administrator directory checks
         if: ${{ !cancelled() }}
         run: node tests/privacy-review-directory.mjs
+      - name: Privacy administrator HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-admin-http.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
