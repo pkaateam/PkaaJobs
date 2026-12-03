@@ -46,6 +46,9 @@ jobs:
           node tests/local-acceptance-runner.mjs --self-test
           node tests/local-schema-preflight.mjs --self-test
           node tests/foundation-schema-reference.mjs
+      - name: Sponsorship reporting foundation checks
+        if: ${{ !cancelled() }}
+        run: node tests/sponsorship-reporting.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
