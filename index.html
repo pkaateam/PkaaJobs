@@ -1050,6 +1050,42 @@ footer>.container{position:relative;z-index:1}
  #applicationsList .app-item{align-items:flex-start}
 }
 </style>
+<style id="pkaajobs-employer-interface">
+/* UI-04: existing employer-only controls; no role, file or request changes. */
+:is(#employerDashboard,#employerVacancies,#companyWorkspace):not([hidden]){
+ border:1px solid var(--pkaa-ui-border,var(--line));border-radius:12px;
+ padding:14px;margin-block:12px;background:var(--pkaa-ui-surface,#fff);min-width:0;overflow-wrap:anywhere;
+}
+:is(#employerDashboard,#employerVacancies,#companyWorkspace)>summary{
+ min-height:44px;padding-block:10px;color:var(--pkaa-ui-primary);font-weight:750;cursor:pointer;
+}
+:is(#employerDashboard,#employerVacancies,#companyWorkspace) button{
+ min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+:is(#employerDashboard,#employerVacancies,#companyWorkspace) :is(button,summary,input,select,textarea):focus-visible{
+ outline:3px solid var(--pkaa-ui-focus);outline-offset:2px;
+}
+#employerDashboard .employer-dashboard-grid{
+ grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));margin-block:10px 16px;
+}
+#employerDashboard .employer-dashboard-grid article{min-width:0;overflow-wrap:anywhere;background:#f7f6fc}
+#companyWorkspace label{display:block;font-weight:650;margin-block:12px 4px}
+#companyWorkspace :is(input,select,textarea){
+ display:block;width:100%;max-width:100%;min-width:0;min-height:44px;
+ padding:10px;border:1px solid var(--line);border-radius:8px;background:white;color:var(--ink);
+}
+#companyWorkspace :is(input,select,textarea):disabled{background:#f1f2f6;color:#596173}
+#companyWorkspace textarea{resize:vertical;min-height:90px}
+#companyWorkspace button{margin-block:6px}
+#companyWorkspace>section{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+#companyWorkspace img{max-width:100%}
+#employerVacanciesRecords{min-width:0;overflow-wrap:anywhere}
+@media(max-width:600px){
+ :is(#employerDashboard,#employerVacancies,#companyWorkspace):not([hidden]){padding:12px}
+ #companyWorkspace :is(input,select,textarea){font-size:16px}
+ #employerDashboard>button,#employerVacancies>button,#companyWorkspace>button{width:100%}
+}
+</style>
 </head>
 <body>
 
