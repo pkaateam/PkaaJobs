@@ -1602,6 +1602,13 @@ sharedLoadCtx.addVacancyCursor(nullCursorParams,{id:sharedId(99),published_at:nu
 assert.equal(nullCursorParams.get('published_at'),'is.null');
 assert.equal(nullCursorParams.get('id'),'gt.'+sharedId(99));
 assert.throws(()=>sharedLoadCtx.vacancyPublicationKey('2026-12-02),invalid'),/Invalid publication timestamp/);
+for(const impossible of ['2026-02-29T04:00:00Z','2026-02-30T04:00:00Z','2026-04-31T04:00:00+07:00','2026-12-02T24:00:00Z','2026-12-02T04:60:00Z','2026-12-02T04:00:60Z'])assert.throws(()=>sharedLoadCtx.vacancyPublicationKey(impossible),/Invalid publication timestamp/);
+assert.equal(sharedLoadCtx.vacancyPublicationKey('2028-02-29T04:00:00.123456+07:00'),sharedLoadCtx.vacancyPublicationKey('2028-02-28T21:00:00.123456Z'));
+sharedLoadCtx.api=async()=>[{...sharedFixture(1),published_at:'2026-02-30T04:00:00Z'}];
+await sharedLoadCtx.searchServerVacancies({sort:'newest'});
+assert.equal(sharedLoadCtx.serverSearchRows.length,0);
+assert.equal(sharedElements.serverVacancyNext.disabled,true);
+console.log('PASS invalid calendar timestamps fail closed; leap-day and timezone equivalence preserved');
 sharedLoadCtx.api=async()=>[{...sharedFixture(1),published_at:null},{...sharedFixture(2),published_at:pub}];
 await sharedLoadCtx.searchServerVacancies({sort:'newest'});assert.equal(sharedLoadCtx.serverSearchRows.length,0);
 console.log('PASS newest-first keyset, salary conjunction, tied timestamps, microsecond ordering and missing publication dates');
