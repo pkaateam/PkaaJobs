@@ -28,3 +28,36 @@ changeDuringRefresh=true;await assert.rejects(()=>request('services'));assert.eq
 changeDuringFetch=true;await assert.rejects(()=>request('services'));changeDuringFetch=false;session={...initial};
 const controller=new AbortController();controller.abort();await assert.rejects(()=>request('audit',undefined,controller.signal));
 console.log('PASS business admin client, fixed routes, session generation guard, bounded responses and private CSV format');
+
+
+import {createBusinessDashboardController} from '../client/proposals/business-dashboard-controller.mjs';
+const company='00000000-0000-0000-0000-000000000002',firstId='00000000-0000-0000-0000-000000000003';
+const createdAt='2026-12-03T11:00:00.000001Z';
+const record={requestId:firstId,companyId:company,planId:'featured-single',status:'quote_review',amount:'5.00',currency:'USD',priceRevision:'fixture-v1',createdAt,privateNote:'PRIVATE'};
+const cursor={id:firstId,created_at:createdAt};
+let updates=[],requests=[],controllerMode='normal',resolveDelayed;
+const controllerConfig={origin,getSession:()=>session,ensureSession:async()=>{},onChange:(kind,state)=>updates.push({kind,state}),fetchImpl:async(url,options)=>{
+ const filter=options.body?JSON.parse(options.body):null;requests.push({url,filter,signal:options.signal});
+ if(controllerMode==='delay')await new Promise(resolve=>{resolveDelayed=resolve;});
+ const page=filter?.cursor?{records:[],nextCursor:null,paymentActionsEnabled:false}:{records:[controllerMode==='invalid'?{...record,companyId:firstId}:record],nextCursor:cursor,paymentActionsEnabled:false};
+ return new Response(JSON.stringify({status:'ok',page,review:{paymentActionsEnabled:false}}),{headers:{'content-type':'application/json'}});
+}};
+session={...initial};
+const disabledController=createBusinessDashboardController(controllerConfig);
+await assert.rejects(()=>disabledController.load('services'));assert.equal(requests.length,0);
+const dashboard=createBusinessDashboardController({...controllerConfig,enabled:true});
+await dashboard.load('services',{companyId:company,limit:1});
+assert.equal(updates.at(-2).state.status,'loading');assert.equal(updates.at(-1).state.status,'ready');
+assert.equal(updates.at(-1).state.records[0].requestId,firstId);assert.ok(!JSON.stringify(updates.at(-1)).includes('PRIVATE'));
+await dashboard.next('services');assert.deepEqual(requests.at(-1).filter,{companyId:company,status:null,limit:1,cursor});
+assert.equal(updates.at(-1).state.records.length,0);assert.equal(updates.at(-1).state.nextCursor,null);
+await assert.rejects(()=>dashboard.next('services'));
+await assert.rejects(()=>dashboard.load('services',{actorId:owner}));
+controllerMode='invalid';await dashboard.load('services',{companyId:company,limit:1});
+assert.equal(updates.at(-1).state.status,'unavailable');assert.deepEqual(updates.at(-1).state.records,[]);
+controllerMode='delay';const delayed=dashboard.load('services',{companyId:company,limit:1});
+await Promise.resolve();await Promise.resolve();dashboard.reset();assert.equal(requests.at(-1).signal.aborted,true);
+resolveDelayed();await delayed;assert.equal(updates.at(-1).state.status,'idle');assert.ok(updates.slice(-3).every(x=>x.state.records.length===0&&x.state.data===null));
+controllerMode='normal';await dashboard.load('overview');assert.equal(updates.at(-1).state.status,'ready');
+dashboard.reset();assert.equal(updates.at(-1).state.data,null);
+console.log('PASS dashboard state controller, filter continuity, private field projection, stale request cleanup and reset');
