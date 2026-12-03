@@ -109,6 +109,9 @@ jobs:
       - name: Verified employer transaction checks
         if: ${{ !cancelled() }}
         run: node tests/verified-employer-transaction.mjs
+      - name: Integrated employer service checks
+        if: ${{ !cancelled() }}
+        run: node tests/integrated-employer-service.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
