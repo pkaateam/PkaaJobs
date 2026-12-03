@@ -45,6 +45,7 @@ jobs:
           node tests/local-database-role-adapter.test.mjs
           node tests/local-acceptance-runner.mjs --self-test
           node tests/local-schema-preflight.mjs --self-test
+          node tests/foundation-schema-reference.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
