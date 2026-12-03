@@ -1133,8 +1133,26 @@ footer>.container{position:relative;z-index:1}
 .smart-recommendation-card p{margin:8px 0;font-size:14px}
 .smart-recommendation-card small{color:var(--muted)}
 </style>
+<style id="pkaajobs-accessibility">
+/* UI-09: keyboard bypass, visible focus, reduced motion and language reflow. */
+.pkaa-skip-link{position:fixed;inset-block-start:8px;inset-inline-start:8px;z-index:1000;max-width:calc(100% - 16px);min-height:44px;padding:10px 14px;border:2px solid white;border-radius:8px;background:#342f80;color:#fff;font-weight:700;overflow-wrap:anywhere;transform:translateY(calc(-100% - 16px))}
+.pkaa-skip-link:focus{transform:none;outline:3px solid #5143c7;outline-offset:2px}
+#pkaa-main-content{scroll-margin-block-start:132px}
+#pkaa-main-content:focus{outline:3px solid var(--pkaa-ui-focus);outline-offset:-3px}
+#aiAssistantTitle,#aiParseSearch{min-height:44px}
+:lang(km) :is(.hero h1,.section-head h2,.modalhead h2,.candidate-panel h2){line-height:1.6;letter-spacing:normal}
+:lang(zh-Hans) :is(.hero h1,.section-head h2,.modalhead h2,.candidate-panel h2){line-height:1.5;letter-spacing:normal}
+@media(max-width:600px){#pkaa-main-content{scroll-margin-block-start:14px}}
+@media(prefers-reduced-motion:reduce){
+ :is(.hero,.navbar,.workspace-bar,.modalbox,.candidate-panel,.job-card) :is(button,a,input,select,textarea){transition:none!important;animation:none!important}
+}
+@media(forced-colors:active){
+ .pkaa-skip-link:focus,#pkaa-main-content:focus{outline:3px solid Highlight}
+}
+</style>
 </head>
 <body>
+<a class="pkaa-skip-link" id="pkaaSkipLink" href="#pkaa-main-content" data-profile-en="Skip to main content" data-profile-km="រំលងទៅមាតិកាចម្បង" data-profile-zh="跳转到主要内容">Skip to main content</a>
 
 <!-- Topbar -->
 <div class="topbar">
@@ -1219,7 +1237,7 @@ footer>.container{position:relative;z-index:1}
   </div>
 </header>
 
-<main>
+<main id="pkaa-main-content" tabindex="-1">
 <div class="workspace-bar">
 <nav class="container workspace-tools" aria-label="Workspace tools">
   <div class="candidate-shortcuts">
