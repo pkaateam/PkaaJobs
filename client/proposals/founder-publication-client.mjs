@@ -5,6 +5,7 @@ const revision=v=>typeof v==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(v);
 const amount=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(v)&&/[1-9]/.test(v);
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
 const validPrice=v=>plans.has(v?.planId)&&revision(v.revision)&&amount(v.amount)&&['USD','KHR'].includes(v.currency);
+const validCursor=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===2&&Object.hasOwn(v,'event_id')&&Object.hasOwn(v,'created_at')&&id(v.event_id)&&stamp(v.created_at);
 const matches=(a,b)=>['eventId','planId','revision','previousEventId','decision','amount','currency','createdAt'].every(k=>a[k]===b[k]);
 async function read(response,guard){
  if(response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Publication response invalid');
@@ -38,7 +39,7 @@ export function createFounderPublicationClient({enabled=false,origin,founderId,g
   return Object.freeze({eventId:r.eventId,planId:r.planId,revision:r.revision,previousEventId:r.previousEventId,decision:r.decision,amount:r.amount,currency:r.currency,createdAt:r.createdAt});
  }
  async function history({planId,eventId=null,cursor=null,limit=25}={}){
-  if(!plans.has(planId)||eventId!==null&&!id(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!id(cursor?.event_id)||!stamp(cursor?.created_at))||eventId!==null&&cursor!==null)throw Error('Invalid publication filter');
+  if(!plans.has(planId)||eventId!==null&&!id(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&!validCursor(cursor)||eventId!==null&&cursor!==null)throw Error('Invalid publication filter');
   return perform('/business-admin/price-publication-history',{planId,eventId,cursor,limit},200,data=>{
    const p=data?.page;
    if(data?.status!=='ok'||p?.paymentActionsEnabled!==false||p.publicLaunchEnabled!==false||!Array.isArray(p.records)||p.records.length>limit||eventId!==null&&(p.records.length>1||p.nextCursor!==null))throw Error('Invalid publication page');
@@ -52,12 +53,12 @@ export function createFounderPublicationClient({enabled=false,origin,founderId,g
     seen.add(r.eventId);previous={event_id:r.eventId,created_at:r.createdAt};return r;
    });
    if(current&&(eventId===current.eventId&&!seen.has(eventId)||eventId===null&&cursor===null&&!records.length))throw Error('Missing publication evidence');
-   if(p.nextCursor!==null&&(records.length!==limit||p.nextCursor?.event_id!==previous?.event_id||p.nextCursor?.created_at!==previous?.created_at))throw Error('Invalid publication cursor');
+   if(p.nextCursor!==null&&(!validCursor(p.nextCursor)||records.length!==limit||p.nextCursor.event_id!==previous?.event_id||p.nextCursor.created_at!==previous?.created_at))throw Error('Invalid publication cursor');
    heads.set(planId,current);
    const a=attempts.get(planId),r=eventId!==null?records[0]:null;
    if(a&&r&&r.eventId===a.eventId&&r.planId===a.planId&&r.revision===a.revision&&r.previousEventId===a.expectedPreviousEventId&&r.decision===a.decision&&r.amount===a.expectedAmount&&r.currency===a.expectedCurrency)attempts.delete(planId);
    return Object.freeze({current:current?Object.freeze({...current,selectedForQuotation:current.decision==='publish'}):null,records:Object.freeze(records),nextCursor:p.nextCursor===null?null:Object.freeze({...previous}),paymentActionsEnabled:false,publicLaunchEnabled:false});
-  });
+  },()=>heads.delete(planId)); // a failed refresh must not leave an old decision head usable
  }
  async function decide({planId,revision,expectedAmount,expectedCurrency,expectedPreviousEventId,decision,confirmed=false}={}){
   if(!sync()||confirmed!==true||!validPrice({planId,revision,amount:expectedAmount,currency:expectedCurrency})||!['publish','withdraw'].includes(decision)||!heads.has(planId)||attempts.has(planId))throw Error('Review current publication and explicitly confirm');
