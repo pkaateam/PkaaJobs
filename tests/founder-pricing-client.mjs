@@ -26,6 +26,20 @@ for(const failure of ['network','unsafe']){
  mode='normal';result=await client.history({planId:price.planId,revision:price.revision});assert.equal(client.status(price.planId,price.revision),'recorded');assert.ok(!Object.hasOwn(result.records[0],'approvedBy'));
 }
 session={...initial,generation:10};mode='pending';const task=client.record({...price,confirmed:true});await new Promise(r=>setImmediate(r));session={...initial,generation:11};client.sync();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).signal.aborted,true);assert.equal(client.status(price.planId,price.revision),null);
+// Reject malformed client pagination cursors before transport; reject malformed server cursors.
+session={...initial,generation:12};mode='normal';
+const before=calls.length;
+for(const cursor of [{revision:'v1',approved_at:ts,extra:true},{revision:'v1'},{revision:'v1',approved_at:'invalid'}]){
+ await assert.rejects(()=>client.history({planId:price.planId,cursor}));assert.equal(calls.length,before);
+}
+const arrayCursor=Object.assign([],{revision:'v1',approved_at:ts});
+await assert.rejects(()=>client.history({planId:price.planId,cursor:arrayCursor}));assert.equal(calls.length,before);
+let nextCursor={revision:'v1',approved_at:ts};
+const pageClient=createFounderPricingClient({...config,enabled:true,fetchImpl:async()=>new Response(JSON.stringify({status:'ok',page:{records:[{...price,approvedAt:ts}],nextCursor,paymentActionsEnabled:false,publicationActionsEnabled:false}}),{status:200,headers:{'content-type':'application/json'}})});
+assert.deepEqual((await pageClient.history({planId:price.planId,limit:1})).nextCursor,nextCursor);
+nextCursor={...nextCursor,extra:true};
+await assert.rejects(()=>pageClient.history({planId:price.planId,limit:1}));
+console.log('PASS strict founder price history pagination cursors');
 console.log('PASS founder pricing client explicit confirmation, exact revision recovery, private projection and session isolation');
 
 
