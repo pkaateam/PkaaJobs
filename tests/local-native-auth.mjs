@@ -21,7 +21,19 @@ export function nativeAuthClient(env){
   const auth={
    async signInWithPassword(body){assert.equal(key,publicKey);const r=await request('/auth/v1/token?grant_type=password','POST',body);if(r.error)return r;session=r.data;return {data:{session}};},
    async getUser(token){assert.equal(key,publicKey);return user('/auth/v1/user','GET',undefined,token);},
-   async signOut(){assert.equal(key,publicKey);assert.ok(session);try{return await request('/auth/v1/logout?scope=global','POST',undefined,session.access_token);}finally{session=null;}}
+   async signOut(){
+    assert.equal(key,publicKey);assert.ok(session?.access_token&&session?.refresh_token);
+    try{
+     const result=await request('/auth/v1/logout?scope=global','POST',undefined,session.access_token);
+     if(result.error)return result;
+     // A revoked refresh token must not issue a new session. Existing access JWTs
+     // may remain valid until expiry; this assertion does not imply instant JWT revocation.
+     const revoked=await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:session.refresh_token});
+     assert.ok([400,401,403].includes(revoked.error?.status),'Revoked synthetic refresh token accepted or unexpected provider failure');
+     console.log('PASS revoked synthetic refresh token rejected after global logout');
+     return result;
+    }finally{session=null;}
+   }
   };
   if(key===secret)auth.admin={
    createUser:body=>user('/auth/v1/admin/users','POST',body),
