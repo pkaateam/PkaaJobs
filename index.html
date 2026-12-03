@@ -4775,6 +4775,10 @@ commit;
    if(!Number.isFinite(+midnight)||midnight.toISOString().slice(0,10)!==calendarDay||Number(value.slice(11,13))>23||Number(value.slice(14,16))>59||Number(value.slice(17,19))>59)throw Error('Invalid publication timestamp');
    return BigInt(ms)*1000n+BigInt((m[1]||'').padEnd(6,'0').slice(3));
  }
+ function currentVacancyExpiry(value,now=Date.now()){
+   if(value===null)return true;
+   try{return vacancyPublicationKey(value)>BigInt(Math.trunc(now))*1000n;}catch{return false;}
+ }
  function vacancyAfter(previous,row,newest){
    if(!previous)return true;
    if(!newest)return row.id>previous;
@@ -4828,7 +4832,7 @@ commit;
      let last=cursor;
      if(!Array.isArray(batch)||batch.length>51)throw Error('Invalid search response');
      for(const row of batch){
-       if(!row||!uuid.test(row.id)||!vacancyAfter(last,row,newest)||!uuid.test(row.company_id)||!uuid.test(row.created_by)||row.companies?.id!==row.company_id||row.companies.owner_id!==row.created_by||row.companies.verification_status!=='verified'||row.status!=='approved'||typeof row.title!=='string'||!row.title.trim()||(row.expires_at!==null&&(!Number.isFinite(Date.parse(row.expires_at))||Date.parse(row.expires_at)<=Date.parse(cutoff))))throw Error('Invalid search vacancy');
+       if(!row||!uuid.test(row.id)||!vacancyAfter(last,row,newest)||!uuid.test(row.company_id)||!uuid.test(row.created_by)||row.companies?.id!==row.company_id||row.companies.owner_id!==row.created_by||row.companies.verification_status!=='verified'||row.status!=='approved'||typeof row.title!=='string'||!row.title.trim()||!currentVacancyExpiry(row.expires_at))throw Error('Invalid search vacancy');
        if(newest)vacancyPublicationKey(row.published_at);
        last=newest?{id:row.id,published_at:row.published_at}:row.id;
      }
@@ -4858,7 +4862,7 @@ commit;
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    const cutoff=encodeURIComponent(new Date().toISOString());
    const base='/rest/v1/jobs?select=id,title,description,location,employment_type,company_id,created_by,expires_at,status,salary_min,salary_max,currency,created_at,published_at,job_category,industry,discipline,career_level,experience,work_mode,qualification,skills,companies!inner(id,owner_id,name,logo_url,verification_status)&companies.verification_status=eq.verified&status=eq.approved&company_id=not.is.null&or=(expires_at.is.null,expires_at.gt.';
-   const validRow=row=>row&&typeof row.id==='string'&&uuid.test(row.id)&&row.status==='approved'&&typeof row.company_id==='string'&&uuid.test(row.company_id)&&uuid.test(row.created_by)&&row.companies?.id===row.company_id&&row.companies.owner_id===row.created_by&&row.companies.verification_status==='verified'&&typeof row.title==='string'&&row.title.trim()&&(row.expires_at===null||(typeof row.expires_at==='string'&&Number.isFinite(Date.parse(row.expires_at))&&Date.parse(row.expires_at)>Date.parse(decodeURIComponent(cutoff))));
+   const validRow=row=>row&&typeof row.id==='string'&&uuid.test(row.id)&&row.status==='approved'&&typeof row.company_id==='string'&&uuid.test(row.company_id)&&uuid.test(row.created_by)&&row.companies?.id===row.company_id&&row.companies.owner_id===row.created_by&&row.companies.verification_status==='verified'&&typeof row.title==='string'&&row.title.trim()&&currentVacancyExpiry(row.expires_at);
    const same=()=>revision===sharedRefreshRevision&&generation===sessionGeneration&&owner===account?.user?.id;
    do{
      batch=await api(base+cutoff+')&order=id.asc&limit=250'+(cursor?'&id=gt.'+cursor:''));
@@ -4886,7 +4890,7 @@ commit;
      }
    }
    if(!same())return;
-   sharedJobs=rows.map(j=>({...j,approved:true,company:j.companies?.name||'Vacancy',location:j.location||'',verified:j.companies?.id===j.company_id&&j.companies?.verification_status==='verified'}));
+   sharedJobs=rows.filter(j=>currentVacancyExpiry(j.expires_at)).map(j=>({...j,approved:true,company:j.companies?.name||'Vacancy',location:j.location||'',verified:j.companies?.id===j.company_id&&j.companies?.verification_status==='verified'}));
    loadCatalog();scan();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));
    el('cloudPending').replaceChildren();
    const notices=[];
@@ -4905,7 +4909,7 @@ commit;
    finally{button.disabled=false;}
  }
  function pruneExpiredVacancyCache(now=Date.now()){
-   const current=row=>row?.status==='approved'&&(row.expires_at===null||(Number.isFinite(Date.parse(row.expires_at))&&Date.parse(row.expires_at)>now));
+   const current=row=>row?.status==='approved'&&currentVacancyExpiry(row.expires_at,now);
    const shared=sharedJobs.filter(current),searched=serverSearchRows.filter(current);
    const sharedChanged=shared.length!==sharedJobs.length,searchChanged=searched.length!==serverSearchRows.length;
    if(!sharedChanged&&!searchChanged)return false;
