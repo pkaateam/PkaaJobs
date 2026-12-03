@@ -151,6 +151,9 @@ jobs:
       - name: Offline account erasure dependency inventory
         if: ${{ !cancelled() }}
         run: node tests/erasure-dependency-inventory.mjs
+      - name: Employer service cancellation HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-cancellation-http.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
