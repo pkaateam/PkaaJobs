@@ -23,6 +23,8 @@ assert.equal((await createEmployerServiceCancellationHandler(config)(req())).sta
 const handler=createEmployerServiceCancellationHandler({...config,enabled:true});
 for(const [request,status] of [[req(data,path,{},'GET'),405],[req(data,path,{origin:'https://foreign.invalid'}),403],[req(data,path,{authorization:'Bearer invalid'}),401],[req(data,path+'?actor=forged'),400],[req(data,'/unknown'),404]])assert.equal((await handler(request)).status,status);
 assert.equal(admissions,0);
+assert.equal((await handler(new Request('https://foreign.invalid'+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(data)}))).status,403);
+assert.equal(admissions,0);assert.equal(connections,0);
 for(const payload of [null,[],{}, {...data,actorId:actor},{...data,reason:'short'},{...data,reason:'Invalid\nreason'},{...data,eventId:'invalid'},{...data,reason:'x'.repeat(5000)}])assert.equal((await handler(req(payload))).status,400);
 assert.equal(connections,0);
 mode='denied';assert.equal((await handler(req())).status,403);mode='limited';assert.equal((await handler(req())).status,429);assert.equal(connections,0);
