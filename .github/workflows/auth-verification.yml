@@ -157,6 +157,9 @@ jobs:
       - name: Owner-scoped privacy request status checks
         if: ${{ !cancelled() }}
         run: node tests/privacy-request-status-http.mjs
+      - name: Privacy administrator review transaction checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-review-store.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
