@@ -1086,6 +1086,41 @@ footer>.container{position:relative;z-index:1}
  #employerDashboard>button,#employerVacancies>button,#companyWorkspace>button{width:100%}
 }
 </style>
+<style id="pkaajobs-admin-interface">
+/* UI-05: presentation only; preserve hidden and disabled security gates. */
+#adminControlCenter{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
+#adminControlCenter>nav{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));margin-block:14px 20px}
+#adminControlCenter>nav a{min-width:0;min-height:44px;white-space:normal;text-align:center;overflow-wrap:anywhere}
+#adminControlCenter :is(section,details,fieldset){min-width:0;max-width:100%}
+#adminControlCenter>section:not([hidden]),#adminControlCenter>details:not([hidden]){
+ border:1px solid var(--pkaa-ui-border,var(--line));border-radius:12px;
+ padding:14px;margin-block:14px;background:var(--pkaa-ui-surface,#fff)
+}
+#adminControlCenter h4{color:var(--pkaa-ui-primary);margin-block:18px 10px;line-height:1.4}
+#adminControlCenter summary{min-height:44px;padding-block:10px;font-weight:700;cursor:pointer}
+#adminControlCenter fieldset{border:1px solid var(--line);border-radius:10px;padding:12px;margin-block:12px}
+#adminControlCenter legend{max-width:100%;white-space:normal;font-weight:700}
+#adminControlCenter label{display:block;font-weight:650;margin-block:10px 4px}
+#adminControlCenter :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){
+ width:100%;max-width:100%;min-width:0;min-height:44px;padding:10px;
+ border:1px solid var(--line);border-radius:8px;color:var(--ink);background:#fff
+}
+#adminControlCenter textarea{resize:vertical;min-height:80px}
+#adminControlCenter button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-block:5px}
+#adminControlCenter :is(button,a,summary,input,select,textarea):focus-visible{outline:3px solid var(--pkaa-ui-focus);outline-offset:2px}
+#adminControlCenter :is(button,input,select,textarea):disabled{opacity:.65;cursor:not-allowed}
+#adminControlCenter [role=status]{overflow-wrap:anywhere}
+#adminControlCenter [aria-live]{min-width:0;overflow-wrap:anywhere}
+#adminControlCenter table{max-width:100%;overflow-wrap:anywhere;table-layout:fixed;width:100%}
+#adminControlCenter :is(th,td){overflow-wrap:anywhere;vertical-align:top}
+@media(max-width:600px){
+ #adminControlCenter>nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #adminControlCenter>section:not([hidden]),#adminControlCenter>details:not([hidden]){padding:10px}
+ #adminControlCenter :is(input,select,textarea){font-size:16px}
+ #adminControlCenter button{max-width:100%}
+}
+@media(max-width:360px){#adminControlCenter>nav{grid-template-columns:minmax(0,1fr)}}
+</style>
 </head>
 <body>
 
