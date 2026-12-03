@@ -4157,7 +4157,7 @@ renderJobs();
 <section id="smartFeed">
 <p>Combine vacancy lists from multiple sources in this browser. Imports are available in the application assistant.</p>
 <label for="smartFile">Import CSV or JSON</label><input type="file" accept=".csv,.json,text/csv,application/json" id="smartFile">
-<details><summary>Import format</summary><p>Required fields are title, company and location. Optional fields are source, description, requirements and skills. JSON accepts an array of vacancies. CSV example</p><pre>title,company,location,source
+<details><summary>Import format</summary><p>Required fields are title, company and location. Optional fields are source, description, requirements and skills. JSON accepts an array of vacancies. Maximum 100 vacancies per 1 MB file; browser imports are limited to 1,000. Import only vacancies you are authorized to reuse. CSV example</p><pre>title,company,location,source
 Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 <label for="cloudImportMode">Import destination</label><select id="cloudImportMode"><option value="local">This browser</option><option value="cloud">Supabase review queue (reviewer)</option></select><button class="btn btn-primary" id="smartImport">Import and check duplicates</button>
 <button class="btn btn-outline" id="smartScan">Scan current list</button>
@@ -6843,19 +6843,42 @@ commit;
    return JSON.stringify(['title','company','location'].map(k=>String(job[k]).normalize('NFKC').toLowerCase().replace(/[\p{P}\s]+/gu,' ').trim()));
  }
  function parseCsv(text){
-   const rows=[];let row=[],field='',quoted=false;
+   if(typeof text!=='string'||text.length>1048576)throw Error('Import exceeds the 1 MB limit.');
+   const rows=[];let row=[],field='',quoted=false,closed=false;
+   const pushField=()=>{row.push(field);field='';closed=false;};
+   const pushRow=()=>{pushField();if(row.some(c=>c.trim())){rows.push(row);if(rows.length>101)throw Error('Import at most 100 vacancies at a time.');}row=[];};
    for(let i=0;i<text.length;i++){
      const c=text[i];
-     if(c==='"' && quoted && text[i+1]==='"'){field+='"';i++;}
-     else if(c==='"')quoted=!quoted;
-     else if(!quoted && c===','){row.push(field);field='';}
-     else if(!quoted && (c==='\r'||c==='\n')){if(c==='\r'&&text[i+1]==='\n')i++;row.push(field);rows.push(row);row=[];field='';}
+     if(quoted){if(c==='"'&&text[i+1]==='"'){field+='"';i++;}else if(c==='"'){quoted=false;closed=true;}else field+=c;continue;}
+     if(c===','){pushField();if(row.length>7)throw Error('Too many CSV columns.');}
+     else if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;pushRow();}
+     else if(c==='"'&&!field&&!closed)quoted=true;
+     else if(c==='"'||closed)throw Error('Invalid CSV quoting.');
      else field+=c;
    }
    if(quoted)throw Error('CSV has an unclosed quoted field.');
-   row.push(field);rows.push(row);
+   pushRow();
+   if(!rows.length)throw Error('Provide a non-empty vacancy list.');
    const headers=rows.shift().map(h=>h.trim().toLowerCase());
-   return rows.filter(r=>r.some(c=>c.trim())).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]||''])));
+   const allowed=['title','company','location','source','description','requirements','skills'];
+   if(headers.length>allowed.length||new Set(headers).size!==headers.length||headers.some(h=>!allowed.includes(h))||['title','company','location'].some(h=>!headers.includes(h)))throw Error('Invalid or duplicate CSV headers.');
+   return rows.map((r,i)=>{if(r.length!==headers.length)throw Error('CSV row '+(i+2)+' has the wrong number of fields.');return Object.fromEntries(headers.map((h,j)=>[h,r[j]]));});
+ }
+ function validateVacancyImport(rows,fallbackSource){
+   if(!Array.isArray(rows)||!rows.length||rows.length>100)throw Error('Provide 1–100 vacancies per import.');
+   const limits={title:180,company:180,location:180,source:500,description:5000,requirements:5000,skills:1000};
+   return rows.map((r,i)=>{
+     if(!r||typeof r!=='object'||Array.isArray(r))throw Error('Invalid vacancy at row '+(i+1)+'.');
+     const j={};
+     for(const [k,max] of Object.entries(limits)){
+       const raw=r[k]??(k==='source'?fallbackSource:'');
+       if(typeof raw!=='string'||raw.length>max||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(raw))throw Error('Invalid '+k+' at row '+(i+1)+'.');
+       j[k]=raw.trim();
+     }
+     j.source||=fallbackSource;
+     if(j.source.length>limits.source||['title','company','location'].some(k=>!j[k]))throw Error('Entry '+(i+1)+' needs a title, company, location and valid source.');
+     return j;
+   });
  }
  function review(label,items){
    const box=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ul');
@@ -6873,14 +6896,12 @@ commit;
    const button=el('smartImport'),file=el('smartFile').files[0];if(!file){el('smartNotice').textContent='Choose a CSV or JSON file first.';return}
    button.disabled=true;
    try{
+     if(file.size>1048576||!/\.(csv|json)$/i.test(file.name))throw Error('Choose a CSV or JSON file up to 1 MB.');
      const text=(await file.text()).replace(/^\uFEFF/,'');
-     const rows=/\.json$/i.test(file.name)?JSON.parse(text):parseCsv(text);
-     if(!Array.isArray(rows)||!rows.length)throw Error('Provide a non-empty vacancy list.');
+     const rows=validateVacancyImport(/\.json$/i.test(file.name)?JSON.parse(text):parseCsv(text),file.name);
      loadCatalog();const seen=new Set(catalog.map(vacancyKey)),added=[],skipped=[];
-     for(const [i,r] of rows.entries()){
-       if(!r||['title','company','location'].some(k=>typeof r[k]!=='string'||!r[k].trim()))throw Error('Entry '+(i+1)+' needs a title, company and location. Import cancelled.');
-       const j={};for(const k of ['title','company','location','source','description','requirements','skills'])j[k]=String(r[k]??'').trim();
-       j.source||=file.name;const key=vacancyKey(j);
+     for(const j of rows){
+       const key=vacancyKey(j);
        if(seen.has(key))skipped.push(j);else{seen.add(key);added.push(j);}
      }
      if(el('cloudImportMode').value==='cloud'){
@@ -6888,7 +6909,8 @@ commit;
        const result=await api('/rest/v1/rpc/pk_import','POST',{batch:[...added,...skipped]});
        await refreshShared();el('smartNotice').textContent=result.added+' new vacancies queued · '+result.matched+' matched existing vacancies. Sources recorded.';return;
      }
-     localStorage.setItem(storageKey,JSON.stringify(imported().concat(added)));
+     const combined=imported().concat(added);if(combined.length>1000)throw Error('Browser import limit is 1,000 vacancies.');
+     localStorage.setItem(storageKey,JSON.stringify(combined));
      loadCatalog();scan(skipped);el('smartNotice').textContent=added.length+' added · '+skipped.length+' duplicates skipped.';
    }catch(e){el('smartNotice').textContent=e.message;}finally{button.disabled=false;}
  };
