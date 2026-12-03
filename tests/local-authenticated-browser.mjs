@@ -44,6 +44,16 @@ export function fixtureHtml(html,{key,identity,report}){
  for(const id of ["heroSearchKeyword","heroSearchLocation"]){
   const node=el(id);check(node.getBoundingClientRect().height>=44,"touch target");
  }
+
+ if(fixture.role==="candidate"){
+  for(const id of ["profName","profEmail","profPhone","profRole","profDiscipline","profExp"]){
+   const node=el(id);check(node&&node.labels?.length>0&&[...node.labels].some(label=>label.htmlFor===id&&label.textContent.trim()),"candidate profile label");
+  }
+  for(const id of ["candidateCvUpload","candidateCvDownload","candidateCvDelete","candidateCvPreview"]){
+   const node=el(id);check(node&&node.closest(".candidate-cv-actions")&&parseFloat(getComputedStyle(node).minHeight)>=44,"candidate CV control layout");
+  }
+  check(el("candidateCvFrame").getAttribute("sandbox")===""&&el("candidateCvFrame").getAttribute("referrerpolicy")==="no-referrer","private preview isolation attributes");
+ }
  check(el("jobList").getAttribute("aria-live")==="polite","result announcement");
  const nav=performance.getEntriesByType("navigation")[0];
  check(nav&&Number.isFinite(nav.domContentLoadedEventEnd)&&nav.domContentLoadedEventEnd>=0,"navigation timing available");
