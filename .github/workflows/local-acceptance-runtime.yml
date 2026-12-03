@@ -14,6 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: supabase/setup-cli@v3
         with:
           version: v2.stable
@@ -36,6 +40,19 @@ jobs:
           fi
           curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
           echo 'Local Auth health endpoint reachable.'
+      - name: Compile Foundation review candidate against real local provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$(mktemp)"
+          trap 'rm -f "$candidate"' EXIT
+          node tests/foundation-schema-reference.mjs --emit-review-sql > "$candidate"
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NOT NULL OR to_regclass('auth.users') IS NULL OR to_regclass('storage.objects') IS NULL THEN RAISE EXCEPTION 'Unexpected local schema'; END IF; END \$guard\$;"
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$candidate" > /dev/null
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('public.profiles') IS NULL OR NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='candidate-cvs' AND public=false) OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Local schema postcondition failed'; END IF; END \$guard\$;"
+          echo 'Foundation review candidate compiled in disposable provider database.'
       - name: Stop disposable stack
         if: always()
         shell: bash
@@ -52,4 +69,4 @@ jobs:
       - name: Scope summary
         if: always()
         run: |
-          echo 'Runtime smoke only: no application schema, test identities, hosted secrets or production connections.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Disposable local runtime and schema compilation only: no test identities, hosted secrets or production connections.' >> "$GITHUB_STEP_SUMMARY"
