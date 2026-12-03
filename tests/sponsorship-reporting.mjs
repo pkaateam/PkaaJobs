@@ -22,3 +22,24 @@ assert.match(result.scope,/not bank reconciliation/);
 const sanitized=report([{...row(1,'1'),transaction_reference:'private',payer_id:'private'}],options);
 assert.ok(!JSON.stringify(sanitized).includes('private'));
 console.log('PASS exact-decimal sponsorship status totals, currency separation, duplicate/invalid record rejection, completeness and identifier minimization');
+
+import {createSponsorshipReportHandler} from '../server/proposals/sponsorship-reporting-http.mjs';
+const origin='https://fixture.example.invalid',actor='00000000-0000-0000-0000-000000000123',token='synthetic.fixture.token';
+let authorized=0,reads=0,admission={actorId:actor,allowed:true},snapshot={actorId:actor,complete:true,rows},failAuth=false,failRead=false;
+const config={origin,authorizeRequest:async credential=>{assert.equal(credential,token);authorized++;if(failAuth)throw Error('private auth error');return admission;},readSnapshot:async(credential,id)=>{assert.equal(credential,token);assert.equal(id,actor);reads++;if(failRead)throw Error('private database error');return snapshot;}};
+const request=(method='POST',headers={},suffix='',body)=>new Request(origin+'/report'+suffix,{method,headers:{origin,authorization:'Bearer '+token,...headers},body});
+const disabled=createSponsorshipReportHandler(config);
+assert.equal((await disabled(request())).status,503);assert.equal(authorized,0);assert.equal(reads,0);
+const handler=createSponsorshipReportHandler({...config,enabled:true});
+for(const [req,code] of [[request('GET'),405],[request('POST',{origin:'https://foreign.invalid'}),403],[request('POST',{authorization:'Bearer invalid'}),401],[request('POST',{},'?actorId='+actor),400],[request('POST',{},'', '{}'),400]])assert.equal((await handler(req)).status,code);
+assert.equal(authorized,0);assert.equal(reads,0);
+failAuth=true;assert.equal((await handler(request())).status,403);failAuth=false;
+admission={actorId:actor,allowed:false};assert.equal((await handler(request())).status,429);
+admission={actorId:'invalid',allowed:true};assert.equal((await handler(request())).status,403);assert.equal(reads,0);
+admission={actorId:actor,allowed:true};
+let response=await handler(request());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+assert.equal(response.headers.get('vary'),'Origin, Authorization');
+assert.deepEqual((await response.json()).report,result);
+for(const invalid of [{...snapshot,complete:false},{...snapshot,actorId:'foreign'},{...snapshot,rows:[row(1,'1'),row(1,'2')]}]){snapshot=invalid;response=await handler(request());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});}
+failRead=true;response=await handler(request());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});
+console.log('PASS disabled report release gate, strict origin, verified admission, rate limit, actor-bound snapshot, sanitized failure and no-cache reporting');
