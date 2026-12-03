@@ -1227,6 +1227,32 @@ assert.ok(inboxData.has(privacyInboxB)&&inboxData.has(privacyPrefsB)&&preservedP
 assert.equal(inboxCtx.manageDevicePrivacy('review'),true);assert.match(privacyStatus.textContent,/Device notifications: not saved/);
 inboxCtx.localStorage.removeItem=()=>{throw Error('storage blocked')};assert.equal(inboxCtx.manageDevicePrivacy('notifications'),false);assert.match(privacyStatus.textContent,/Unable to confirm/);
 console.log('PASS scoped device privacy controls, confirmation, account changes and preservation of unrelated data');
+const exportReads=[];
+const exportStorage={getItem:key=>{exportReads.push(key);return ({[privacyInboxA]:JSON.stringify([{message:'My notification',date:'2026-12-03T00:00:00Z',token:'PRIVATE TOKEN'}]),[privacyPrefsA]:JSON.stringify({location:'Phnom Penh',type:'Full-time',mode:'Hybrid',privateCv:'PRIVATE CV'})})[key]??null;}};
+const exportData=inboxCtx.buildDevicePrivacyExport(privacyInboxA,privacyPrefsA,exportStorage,new Date('2026-12-03T00:00:00Z'));
+assert.deepEqual(exportReads,[privacyInboxA,privacyPrefsA]);
+assert.deepEqual(Object.keys(exportData).sort(),['careerPreferences','exportedAt','notifications','schema','scope']);
+assert.ok(!JSON.stringify(exportData).includes('PRIVATE'));
+assert.equal(exportData.notifications[0].message,'My notification');
+assert.equal(exportData.careerPreferences.location,'Phnom Penh');
+assert.equal(inboxCtx.buildDevicePrivacyExport(privacyInboxA,privacyPrefsA,{getItem:()=>null}).careerPreferences,null);
+assert.throws(()=>inboxCtx.buildDevicePrivacyExport(privacyInboxA,privacyPrefsA,{getItem:()=>'{bad json'}));
+assert.throws(()=>inboxCtx.buildDevicePrivacyExport(privacyInboxA,privacyPrefsA,{getItem:()=> 'x'.repeat(100001)}));
+inboxCtx.currentUser={id:inboxOwnerA,rolesVerified:true};inboxCtx.confirm=()=>false;
+assert.equal(inboxCtx.manageDevicePrivacy('export'),false);
+inboxCtx.confirm=()=>{inboxCtx.currentUser={id:inboxOwnerB,rolesVerified:true};return true};
+assert.equal(inboxCtx.manageDevicePrivacy('export'),false);
+inboxCtx.currentUser={id:inboxOwnerA,rolesVerified:true};inboxCtx.confirm=()=>true;
+inboxCtx.localStorage.getItem=exportStorage.getItem;
+let exportedBlob,exportClicked=false;const revokedExport=[];
+inboxCtx.Blob=Blob;inboxCtx.URL={createObjectURL:blob=>{exportedBlob=blob;return 'blob:device-export';},revokeObjectURL:url=>revokedExport.push(url)};
+inboxCtx.document.createElement=()=>({click(){exportClicked=true;assert.equal(this.download,'PkaaJobs-device-data.json');}});
+inboxCtx.setTimeout=fn=>fn();
+assert.equal(inboxCtx.manageDevicePrivacy('export'),true);assert.equal(exportClicked,true);
+assert.deepEqual(revokedExport,['blob:device-export']);
+assert.equal(JSON.parse(await exportedBlob.text()).notifications[0].message,'My notification');
+console.log('PASS bounded device privacy export, allowlisted fields, account changes, confirmation and object URL cleanup');
+
 
 
 
