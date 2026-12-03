@@ -13,6 +13,18 @@ revoke all on public.application_messages from public,anon,authenticated,service
 grant select on public.application_messages to authenticated;
 grant insert(application_id,body) on public.application_messages to authenticated;
 
+-- Each participant can pause all new sends in this conversation.
+create table public.application_message_blocks (
+ application_id uuid not null references public.applications(id) on delete cascade,
+ blocker_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+ created_at timestamptz not null default now(),
+ primary key(application_id,blocker_id)
+);
+alter table public.application_message_blocks enable row level security;
+revoke all on public.application_message_blocks from public,anon,authenticated,service_role;
+grant select,delete on public.application_message_blocks to authenticated;
+grant insert(application_id) on public.application_message_blocks to authenticated;
+
 -- This narrowly scoped predicate uses the authenticated identity, not caller-supplied
 -- participant IDs. It returns a boolean only, bypassing underlying table visibility
 -- so closed listings do not accidentally change participant identity.
@@ -27,7 +39,8 @@ as $function$
    join public.companies c on c.id=j.company_id and c.owner_id=j.created_by
    where a.id=p_application_id and a.status<>'draft'
      and c.verification_status='verified'
-     and (not p_write or a.status in ('submitted','reviewing','shortlisted','interview'))
+     and (not p_write or (a.status in ('submitted','reviewing','shortlisted','interview')
+       and not exists(select 1 from public.application_message_blocks b where b.application_id=a.id)))
      and ((a.applicant_id=auth.uid() and exists(
           select 1 from public.user_roles r where r.user_id=auth.uid() and r.role='candidate'))
        or (a.applicant_id<>auth.uid() and c.owner_id=auth.uid() and exists(
@@ -88,3 +101,37 @@ for each row execute function private.enforce_application_message_quota();
 -- Company revocation or loss of required role removes access. No admin bypass.
 -- Release gates: concurrency acceptance, abuse/reporting, retention/deletion policy,
 -- provider API acceptance, and concurrent status/ownership review.
+
+-- A block owner alone may see or remove their block. No thread history is erased.
+create policy application_message_blocks_own_read on public.application_message_blocks
+for select to authenticated using (blocker_id=(select auth.uid()));
+create policy application_message_blocks_own_insert on public.application_message_blocks
+for insert to authenticated with check (blocker_id=(select auth.uid()) and private.can_access_application_message(application_id,false));
+create policy application_message_blocks_own_delete on public.application_message_blocks
+for delete to authenticated using (blocker_id=(select auth.uid()));
+
+-- Reports are private to the reporter and administrator. Admins do not gain
+-- access to general conversation history; review is restricted to report records.
+create table public.application_message_reports (
+ id uuid primary key default gen_random_uuid(),
+ message_id uuid not null references public.application_messages(id) on delete cascade,
+ reporter_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+ category text not null check (category in ('spam','harassment','fraud','inappropriate','other')),
+ reason text not null check (char_length(reason) between 1 and 1000 and reason ~ '[^[:space:]]'),
+ created_at timestamptz not null default now(),
+ unique(message_id,reporter_id)
+);
+alter table public.application_message_reports enable row level security;
+revoke all on public.application_message_reports from public,anon,authenticated,service_role;
+grant select on public.application_message_reports to authenticated;
+grant insert(message_id,category,reason) on public.application_message_reports to authenticated;
+create policy application_message_reports_own_admin_read on public.application_message_reports
+for select to authenticated using (reporter_id=(select auth.uid()) or (select private.is_admin()));
+create policy application_message_reports_participant_insert on public.application_message_reports
+for insert to authenticated with check (
+ reporter_id=(select auth.uid()) and exists(
+  select 1 from public.application_messages m
+  where m.id=message_id and m.sender_id<>(select auth.uid())
+ ));
+-- No report update/delete grants. Evidence review, lifecycle, retention,
+-- and concurrency of block/send operations require release review.
