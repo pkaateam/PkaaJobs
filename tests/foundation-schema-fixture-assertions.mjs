@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+const recruitmentNotificationReview=readFileSync(new URL('../database/review/recruitment-status-notifications.sql',import.meta.url),'utf8');
 // Assertions run after the actual recovered schema candidate has compiled.
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
@@ -428,6 +430,7 @@ select ('81000000-0000-4000-8000-00000000000'||g)::uuid,
  'Synthetic recruitment outcome','Disposable acceptance fixture','approved',now()+interval '7 days'
 from generate_series(1,3) g;
 update public.jobs set expires_at=now()-interval '1 day' where id='81000000-0000-4000-8000-000000000003';
+${recruitmentNotificationReview}
 set local role authenticated;
 do $recruitment_outcomes$
 declare
@@ -455,14 +458,34 @@ begin
  perform set_config('fixture.actor',employer::text,true);
  update public.applications set status='hired' where id=hired_app;
  get diagnostics affected=row_count;if affected<>1 then raise exception 'Employer hiring denied';end if;
+ perform set_config('fixture.actor',candidate::text,true);
+ update public.notification_preferences set in_app_enabled=false where user_id=candidate;
+ perform set_config('fixture.actor',employer::text,true);
  update public.applications set status='rejected' where id=rejected_app;
  get diagnostics affected=row_count;if affected<>1 then raise exception 'Employer rejection denied';end if;
+ if exists(select 1 from public.notifications where type='recruitment_status') then raise exception 'Employer can see candidate notification';end if;
+ perform set_config('fixture.actor',candidate::text,true);
+ if (select count(*) from public.notifications where type='recruitment_status')<>1 or not exists(select 1 from public.notifications where user_id=candidate and type='recruitment_status' and message like '%Hired%' and read_at is null) then raise exception 'Recruitment notification or opt-out mismatch';end if;
+ update public.notification_preferences set in_app_enabled=true where user_id=candidate;
+ perform set_config('fixture.actor',employer::text,true);
  if not exists(select 1 from public.application_status_history where application_id=hired_app and old_status='submitted' and new_status='hired' and changed_by=employer) or not exists(select 1 from public.application_status_history where application_id=rejected_app and old_status='submitted' and new_status='rejected' and changed_by=employer) then raise exception 'Recruitment outcome history missing';end if;
  perform set_config('fixture.actor',candidate::text,true);
  if (select status from public.applications where id=hired_app) is distinct from 'hired' or (select status from public.applications where id=rejected_app) is distinct from 'rejected' then raise exception 'Candidate cannot see recruitment outcomes';end if;
  update public.applications set status='withdrawn' where id in (hired_app,rejected_app);
  get diagnostics affected=row_count;if affected<>0 then raise exception 'Candidate changed final recruitment outcome';end if;
 end $recruitment_outcomes$;
+reset role;
+do $notification_privileges$
+begin
+ if has_function_privilege('authenticated','private.notify_candidate_recruitment_status()','EXECUTE') or has_function_privilege('anon','private.notify_candidate_recruitment_status()','EXECUTE') or has_function_privilege('service_role','private.notify_candidate_recruitment_status()','EXECUTE') then raise exception 'Recruitment notification trigger callable by API role';end if;
+ if (select count(*) from public.notifications where type='recruitment_status')<>1 then raise exception 'Unexpected recruitment notices';end if;
+end $notification_privileges$;
+set local role authenticated;
+do $notification_isolation$
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ if exists(select 1 from public.notifications where type='recruitment_status') then raise exception 'Recruitment notification exposed to unrelated candidate';end if;
+end $notification_isolation$;
 reset role;
 insert into public.notifications(id,user_id,title,message) values
  ('83000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','Synthetic candidate notification','Disposable fixture'),
@@ -613,5 +636,5 @@ begin
 end $republished_visibility$;
 reset role;
 rollback;
-select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility and expiration/renewal checks' as result;
+select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility, expiration/renewal and recruitment notification review checks' as result;
 `);
