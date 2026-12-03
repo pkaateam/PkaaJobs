@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {acceptanceOrigin} from './acceptance-origin.mjs';
+import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
 import {nativeAuthClient} from './local-native-auth.mjs';
 import {createLocalSupabaseAuthAdapter} from './local-supabase-auth-adapter.mjs';
 import {withLocalFixtures} from './local-fixture-provisioning.mjs';
@@ -38,6 +38,40 @@ function database(env){
   }
  };
 }
+// Real provider, populated profile checks. Only designated fixture users are touched.
+async function verifyPopulatedProfiles(env,fixtures){
+ const origin=acceptanceOrigin(env);
+ assert.equal(origin.origin,'http://127.0.0.1:54321');
+ assert.equal(env.PK_LOCAL_RUN_OPT_IN,'run-admin-and-storage-acceptance');
+ const owner=fixtures.candidate,other=fixtures['storage-other'];
+ assert.match(owner.id,uuid);assert.match(other.id,uuid);assert.notEqual(owner.id,other.id);
+ assert.notEqual(owner.token,other.token);
+ const path='/rest/v1/profiles?id=eq.'+owner.id+'&select=id,full_name,location,skills';
+ const request=(token,url,method='GET',body)=>fetch(acceptanceURL(origin,url),{method,headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json',Prefer:'return=representation'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
+ for(const [kind,fixture] of [['candidate',owner],['storage-other',other]]){
+  const res=await request(fixture.token,'/auth/v1/user');
+  assert.equal(res.status,200);
+  const u=await res.json();
+  assert.ok(u.id===fixture.id&&u.is_anonymous===false&&emails.test(u.email)&&(kind==='candidate'?u.email.startsWith('pkaajobs-admin-test-candidate-'):u.email.startsWith('pkaajobs-storage-test-storage-other-')),'Synthetic profile identity mismatch');
+ }
+ const fields={full_name:'Synthetic release candidate',location:'Phnom Penh',skills:'Synthetic engineering skills'};
+ async function own(expected){
+  const res=await request(owner.token,path);assert.equal(res.status,200);
+  const rows=await res.json();assert.ok(Array.isArray(rows)&&rows.length===1&&rows[0].id===owner.id,'Owner profile row missing');
+  if(expected)assert.ok(Object.entries(expected).every(([k,v])=>rows[0][k]===v),'Profile data mismatch');
+ }
+ async function denied(res){if(res.status===200){const rows=await res.json();assert.ok(Array.isArray(rows)&&rows.length===0,'Foreign profile row exposed');}else assert.ok([401,403].includes(res.status),'Unexpected denial response');}
+ await own();
+ const update=await request(owner.token,path,'PATCH',fields);
+ assert.equal(update.status,200);
+ const rows=await update.json();assert.ok(Array.isArray(rows)&&rows.length===1&&rows[0].id===owner.id,'Profile save not confirmed');
+ await own(fields);
+ await denied(await request(other.token,path));
+ await denied(await request(other.token,path,'PATCH',{full_name:'Unauthorized synthetic overwrite'}));
+ await denied(await request(null,path));
+ await own(fields);
+ console.log('PASS populated candidate profile HTTP save/read, cross-account and anonymous denial');
+}
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -53,7 +87,7 @@ async function main(){
   for(const viewport of ['1440,900','390,844'])await runAuthenticatedBrowser({env:browserEnv,identity,viewport});
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});}});
+ await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyPopulatedProfiles(env,fixtures);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
