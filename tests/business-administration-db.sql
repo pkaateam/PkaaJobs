@@ -3,7 +3,7 @@ begin;
 do $$
 declare t text; r text; p text;
 begin
- foreach t in array array['business_service_prices','business_service_requests','business_financial_review_events','business_service_cancellations','business_subscription_review_events'] loop
+ foreach t in array array['business_service_prices','business_service_requests','business_financial_review_events','business_service_cancellations','business_subscription_review_events','business_entitlement_review_events'] loop
   if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relname=t and c.relrowsecurity) then raise exception 'RLS missing: %',t; end if;
   foreach r in array array['anon','authenticated','service_role'] loop
    foreach p in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
@@ -188,5 +188,59 @@ begin
  if (select count(*) from private.business_subscription_review_events where request_id=quote_id)<>2 then raise exception 'Review event count mismatch'; end if;
  raise notice 'PASS private subscription review exact quote binding, linear audit history and no activation';
 end $subscription_review_fixture$;
+
+-- Entitlement evidence must refer to the exact quote and prior review chain.
+do $entitlement_review_fixture$
+declare
+ actor uuid := '95000000-0000-4000-8000-000000000001';
+ company uuid := '95000000-0000-4000-8000-000000000002';
+ quote_id uuid := '95000000-0000-4000-8000-000000000003';
+ pub_id uuid := '95000000-0000-4000-8000-000000000004';
+ sub_id uuid := '95000000-0000-4000-8000-000000000005';
+ target_id_fixture uuid := '95000000-0000-4000-8000-000000000006';
+ audit_id uuid := '95000000-0000-4000-8000-000000000007';
+begin
+ if exists(select 1 from private.business_entitlement_review_events) then raise exception 'Entitlement review must start empty'; end if;
+ insert into auth.users(id,raw_user_meta_data) values(actor,'{}');
+ insert into public.companies(id,owner_id,name) values(company,actor,'Synthetic entitlement fixture');
+ insert into private.business_service_prices(plan_id,revision,currency,amount,approved_by) values('featured-weekly','entitlement-v1','USD',12.50,actor),('featured-weekly','entitlement-v2','USD',15.00,actor);
+ insert into private.business_service_requests(id,company_id,requested_by,plan_id,price_revision) values(quote_id,company,actor,'featured-weekly','entitlement-v1');
+ insert into private.business_price_publication_events(event_id,plan_id,revision,actor_id,decision)
+ values(pub_id,'featured-weekly','entitlement-v1',actor,'publish');
+ insert into private.business_subscription_review_events(event_id,request_id,company_id,plan_id,price_revision,actor_id,decision,reason)
+ values(sub_id,quote_id,company,'featured-weekly','entitlement-v1',actor,'eligible_for_review','Synthetic subscription review');
+ insert into private.business_entitlement_review_events(event_id,request_id,company_id,plan_id,price_revision,target_kind,target_id,publication_event_id,subscription_review_event_id,actor_id,decision,reason,evidence_fingerprint)
+ values(audit_id,quote_id,company,'featured-weekly','entitlement-v1','job',target_id_fixture,pub_id,sub_id,actor,'eligible_for_further_review','Synthetic entitlement review',repeat('a',64));
+ begin
+  insert into private.business_entitlement_review_events(event_id,request_id,company_id,plan_id,price_revision,target_kind,target_id,publication_event_id,actor_id,decision,reason,evidence_fingerprint)
+  values(gen_random_uuid(),quote_id,company,'featured-weekly','entitlement-v1','job',gen_random_uuid(),pub_id,actor,'eligible_for_further_review','Synthetic missing evidence',repeat('a',64));
+  raise exception 'Missing subscription evidence accepted';
+ exception when check_violation then null; end;
+ begin
+  insert into private.business_entitlement_review_events(event_id,request_id,company_id,plan_id,price_revision,target_kind,target_id,actor_id,decision,reason,evidence_fingerprint)
+  values(gen_random_uuid(),quote_id,company,'featured-weekly','entitlement-v1','advertisement',gen_random_uuid(),actor,'defer','Synthetic invalid target',repeat('a',64));
+  raise exception 'Invalid target type accepted';
+ exception when check_violation then null; end;
+ begin
+  insert into private.business_entitlement_review_events(event_id,request_id,company_id,plan_id,price_revision,target_kind,target_id,actor_id,decision,reason,evidence_fingerprint)
+  values(gen_random_uuid(),quote_id,company,'featured-weekly','entitlement-v2','job',gen_random_uuid(),actor,'defer','Synthetic invalid price',repeat('a',64));
+  raise exception 'Different quote revision accepted';
+ exception when foreign_key_violation then null; end;
+ begin
+  insert into private.business_entitlement_review_events(event_id,request_id,company_id,plan_id,price_revision,target_kind,target_id,actor_id,decision,reason,evidence_fingerprint)
+  values(gen_random_uuid(),quote_id,company,'featured-weekly','entitlement-v1','job',target_id_fixture,actor,'active','Synthetic activation attempt',repeat('a',64));
+  raise exception 'Activation decision accepted';
+ exception when check_violation then null; end;
+ insert into private.business_entitlement_review_events(event_id,request_id,company_id,plan_id,price_revision,target_kind,target_id,previous_event_id,actor_id,decision,reason,evidence_fingerprint)
+ values(gen_random_uuid(),quote_id,company,'featured-weekly','entitlement-v1','job',target_id_fixture,audit_id,actor,'defer','Synthetic subsequent review',repeat('b',64));
+ begin
+  insert into private.business_entitlement_review_events(event_id,request_id,company_id,plan_id,price_revision,target_kind,target_id,previous_event_id,actor_id,decision,reason,evidence_fingerprint)
+  values(gen_random_uuid(),quote_id,company,'featured-weekly','entitlement-v1','job',target_id_fixture,audit_id,actor,'reject','Synthetic fork attempt',repeat('c',64));
+  raise exception 'Forked entitlement review history accepted';
+ exception when unique_violation then null; end;
+ if (select status from private.business_service_requests where id=quote_id) is distinct from 'quote_review' then raise exception 'Review mutated quote status'; end if;
+ if (select count(*) from private.business_entitlement_review_events where request_id=quote_id)<>2 then raise exception 'Entitlement review count mismatch'; end if;
+ raise notice 'PASS private entitlement evidence binding, decision restrictions, linear history and no activation';
+end $entitlement_review_fixture$;
 
 rollback;
