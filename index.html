@@ -4214,7 +4214,7 @@ $('adClearDrafts').addEventListener('click',()=>{
 // Modal Overlay Click Handler
 document.querySelectorAll('.modal').forEach(m => {
   m.addEventListener('click', e => {
-    if (e.target === m) m.classList.remove('open');
+    if (e.target === m) closeModal(m.id); // All dismissal paths revoke private CV preview URLs.
   });
 });
 
