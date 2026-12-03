@@ -1,0 +1,44 @@
+# PkaaJobs V1.0 — Final Release Acceptance Register
+
+Date: 3 December 2026. Target: 12 December 2026, conditional on acceptance. Branch: develop/build-006-authentication. Founder is release authority. No production merge or deployment authorized by this register.
+
+## Controlled requirements and reconciliation
+
+Sources retrieved from the founder's project library: PkaaJobs-MBM-V1.0.docx (PKJ-MBM-001, proposed master framework, 1 December 2026; roadmap controlled under MBM-07); PkaaJobs-Complete-Development-and-Deployment-Roadmap-V1.0.docx (proposed master roadmap, 101 milestones, 13 development sections, one official V1.0 release). These are requirements/planning documents, not verified completion registers. The separately approved organization-wide PKAA TEAM — MDM document and its approval record have not been verified. Do not claim formal MDM compliance.
+
+| Roadmap section | Evidence and release disposition |
+| --- | --- |
+| 001–005 Foundation | Recovered schema compiled and isolated runtime tested; verify production configuration and actual public feed. |
+| 006–008 Auth/account | Six real synthetic browser login/reload/logout scenarios and Auth/REST passed; real hosted CAPTCHA, recovery and other business UI remain open. Repository build labels differ from master: map by feature, not number. |
+| 009–016 Core recruitment | Recovered-schema populated SQL assertions cover moderation, application lifecycle, history and ownership. Actual end-to-end populated business workflows, application attachment HTTP and notification integration remain open. |
+| 017–025 Candidate | Real candidate profile REST round-trip added; exact CI pending. Broader browser profile, CV and application journey open. |
+| 026–033 Employer | Recovered-schema company/vacancy/recruitment SQL checks; real company verification PDF/logo, vacancy lifecycle, application handling and browser journeys open. |
+| 034–042 AI-native | Existing deterministic matching tests are not AI accuracy/reliability acceptance. Verify quality, privacy and free-tier feasibility. |
+| 043–049 Communication | Notification and messaging review SQL tested in fixture; delivery and deployment status not certified. Telegram deferred. |
+| 050–055 Market coverage | Data coverage, freshness, lawful source permissions, duplicate handling and real ingestion acceptance open. |
+| 056–062 Revenue | Payment/advertisement/promotions workflows and financial reconciliation unverified; do not infer completion from tables. |
+| 063–070 Governance | Administrator isolated acceptance passed for tested flows; protected suspension/restoration and reconciliation disabled; privacy/retention, incident escalation and founder governance open. |
+| 071–078 Infrastructure | GitHub/isolated Supabase CI verified; hosted configuration, backup/restore drill, quotas, operational monitoring and rollback remain open. |
+| 079–085 UI/accessibility | Offline three-locale and role checks plus real desktop/mobile login acceptance; authenticated locale/accessibility smoke extended, CI pending. Full keyboard, screen-reader, contrast, translation quality, cross-browser/PWA/SEO review remains open. |
+| 086–096 Production readiness | Partial technical evidence only; see gates below. |
+| Official production deployment | Not approved; main unchanged. |
+
+## Final gates
+
+### FRA-01 Populated business workflows — PARTIAL
+Existing populated recovered-schema assertions: administrator role/incident lifecycle, audit pagination and export limits, four-source audit and evidence integrity, sensitive relation read matrix, storage metadata authorization, application submission and employer status transitions, notifications, candidate account, moderation/public feed/expiry/renewal and messaging review. These run against a disposable PostgreSQL fixture, including explicitly identified proposed review SQL; not proof of production deployment. Prior exact regression run 47083194130 passed.
+Real isolated provider run 47082612478 passed five synthetic identities, administrator REST and private CV storage plus six authenticated browser scenarios and cleanup. Added populated candidate profile save/read, foreign-account read/update and anonymous denial in commit 8e5603bcd17e54ec3b3f99fefb27be549c2cd6c7. CI pending. Remaining: full employer/company verification and vacancy-to-application journey with real file bytes and statuses; real messaging/notifications; financial workflows.
+
+### FRA-02 Security and privacy — OPEN
+Read-only Foundation advisor review 3 December 2026: one security warning, leaked password protection disabled (https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection). No paid upgrade authorized. Existing RLS/fingerprint evidence is not full hosted security certification. Verify hosted CAPTCHA/recovery/session revocation, privileged MFA and access governance, data retention/erasure, lawful collection and disclosure, consent for public assets, privacy policy and terms publication, user rights and incident response. Source inspection did not establish an approved privacy policy or terms. No legal compliance claim. Protected provider-dependent account suspension/restoration stays disabled.
+
+### FRA-03 Accessibility, multilingual, performance — PARTIAL
+Real authenticated desktop/mobile browser login/restore/logout passed previously. Commit 0138e1a67df2b94e117c53a051e4289ef79ecd6d extends real role continuity across Khmer, English, Simplified Chinese; document language, localized administrator entry, search touch targets, live region and availability of navigation timing. These are smoke checks, not WCAG conformance or a load benchmark. Foundation performance advisor: 30 unused-index INFO findings (https://supabase.com/docs/guides/database/database-linter?lint=0005_unused_index), 20 multiple-permissive-policy WARN findings (https://supabase.com/docs/guides/database/database-linter?lint=0006_multiple_permissive_policies). Preserve indexes and RLS semantics until representative load/query plans justify changes. Source index.html approximately 711k characters, not network transfer size. Perform actual transfer/timing measurements, representative load, keyboard/screen-reader/contrast and translation review; actual devices and browsers. Current noindex marker is intentional launch barrier until SEO review.
+
+### FRA-04 MDM — PARTIAL
+Requirements reconciled by master section above, not formal certification. Master documents are proposed and separately approved MDM baseline not verified. Confirm full 101-milestone traceability with evidence, correct internal build mapping and approved exceptions. Preserve deferred interface/Telegram scope as open, not silently complete.
+
+### FRA-05 Exact release-candidate CI — OPEN
+Previous known passing authenticated runtime: https://github.com/pkaateam/PkaaJobs/actions/runs/47082612478 (d96dc29f3c502b123fcf9709f447ae3d25726e5f); previous regression https://github.com/pkaateam/PkaaJobs/actions/runs/47083194130 (e714b45616a42d7e55e97fa507639ae27179ea40). Subsequent source changes require new exact CI. Before release, freeze candidate SHA, require both authentication regression and isolated runtime acceptance for that exact SHA, review all changed files relative to main, verify production configuration and rollback/backup recovery, record founder approval and verify actual deployment. Do not promote if required gates remain open. No additional infrastructure cost authorized.
+
+**Decision:** NOT READY for final production approval. Core isolated authenticated acceptance passed; additional technical tests are committed and awaiting verification. No hosted writes or production deployment.
