@@ -189,6 +189,9 @@ jobs:
       - name: Founder publication decision checks
         if: ${{ !cancelled() }}
         run: node tests/founder-publication-store.mjs
+      - name: Founder publication directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-directory.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
