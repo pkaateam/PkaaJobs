@@ -27,6 +27,9 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  const cancelGroup=document.getElementById('employerCancellationControls'),cancelRequest=document.getElementById('employerCancellationRequest'),cancelReason=document.getElementById('employerCancellationReason'),cancelConfirm=document.getElementById('employerCancellationConfirm'),cancelSubmit=document.getElementById('employerCancellationSubmit'),cancelOut=document.getElementById('employerCancellationStatus');
  const hasCancel=[cancelGroup,cancelRequest,cancelReason,cancelConfirm,cancelSubmit,cancelOut].every(Boolean);
  let cancelScope=null,cancelError=false;
+ const subGroup=document.getElementById('employerSubscriptionControls'),subRequest=document.getElementById('employerSubscriptionRequest'),subLoad=document.getElementById('employerSubscriptionLoad'),subOut=document.getElementById('employerSubscriptionStatus');
+ const hasSubscription=[subGroup,subRequest,subLoad,subOut].every(Boolean);
+ let subScope=null,subResult=null,subError=false;
  const tr=v=>v[getLocale()==='km'?1:['zh','zh-Hans'].includes(getLocale())?2:0];
  const option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;return item;};
  function current(){
@@ -38,6 +41,34 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(!Array.isArray(list)||list.length>4)return [];
   return list.filter(p=>planIds.includes(p?.id)&&p.checkoutEnabled===false&&p.automaticActivation===false&&((p.id==='free-employer'&&p.status==='baseline'&&p.price?.revision===null&&p.price.amount==='0.00'&&p.price.currency==='USD')||(p.id!=='free-employer'&&p.status==='quote_review'&&typeof p.price?.revision==='string'&&/^[a-zA-Z0-9._-]{1,64}$/.test(p.price.revision)&&typeof p.price.amount==='string'&&/^(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,2})?$/.test(p.price.amount)&&/[1-9]/.test(p.price.amount)&&['USD','KHR'].includes(p.price.currency))));
  }
+ function renderSubscription(){
+  if(!hasSubscription)return;
+  const rows=historyScope&&!historyError&&!historyBusy?(historyPage?.records||[]).filter(r=>['featured-weekly','sponsorship-monthly'].includes(r.planId)):[];
+  const old=subRequest.value;
+  subRequest.replaceChildren(option('',tr(['Choose recurring quotation','ជ្រើសសំណើសម្រង់តម្លៃប្រចាំកាល','选择周期性报价'])),...rows.map(r=>option(r.requestId,r.requestId+' · '+tr(r.planId==='featured-weekly'?['Weekly featured jobs','ការងារពិសេសប្រចាំសប្តាហ៍','每周精选职位']:['Monthly sponsorship','ការឧបត្ថម្ភប្រចាំខែ','每月赞助']))));
+  // Preserve selection during the shared read lock, but never preserve visible stale results.
+  subRequest.value=rows.some(r=>r.requestId===old)?old:historyBusy&&historyScope===subScope?.history?old:'';
+  const row=rows.find(r=>r.requestId===subRequest.value);
+  const key=row?JSON.stringify([historyScope,row.requestId,row.status,row.priceRevision,row.amount,row.currency]):null;
+  if(!historyBusy&&(key!==subScope?.key||historyScope!==subScope?.history)){subResult=null;subError=false;subScope=key?{key,history:historyScope}:null;}
+  const locked=!historyScope||busy||historyBusy||catalogBusy;
+  subGroup.disabled=!historyScope||!rows.length;subRequest.disabled=locked||!rows.length;subLoad.disabled=locked||!row;
+  subOut.replaceChildren();if(!historyScope||historyBusy||!row)return;
+  const messages={manual_review_required:['Manual review required','ត្រូវការការពិនិត្យដោយផ្ទាល់','需要人工审核'],cancelled:['Quotation cancelled','សំណើត្រូវបានលុបចោល','报价已取消'],service_unavailable:['Service unavailable','សេវាមិនមានទេ','服务不可用'],price_changed:['Price changed; refresh quotation','តម្លៃបានផ្លាស់ប្តូរ សូមពិនិត្យសំណើឡើងវិញ','价格已变更，请刷新报价']};
+  const add=value=>{const p=document.createElement('p');p.textContent=value;subOut.append(p);};
+  if(subError)add(tr(['Subscription review unavailable.','មិនអាចពិនិត្យការជាវបាន។','订阅审核暂不可用。']));
+  else if(subResult){add(tr(messages[subResult.readiness]));add(subResult.quotedPrice.amount+' '+subResult.quotedPrice.currency+' · '+subResult.quotedPrice.revision);add(tr(['No subscription, payment or renewal activated.','មិនបានបើកការជាវ ការទូទាត់ ឬបន្តដោយស្វ័យប្រវត្តិទេ។','未创建订阅、付款或自动续订。']));}
+ }
+ async function loadSubscription(){
+  if(!hasSubscription||subLoad.disabled||busy||historyBusy||catalogBusy)return;
+  const scope=historyScope,selection=subScope,requestId=subRequest.value,companyId=company.value;
+  if(!selection)return;
+  subResult=null;subError=false;historyBusy=true;render();
+  try{const result=await client.subscriptionReadiness({companyId,requestId});if(historyScope===scope&&subScope===selection)subResult=result;}
+  catch{if(historyScope===scope&&subScope===selection)subError=true;}
+  finally{if(historyScope===scope){historyBusy=false;render();}}
+ }
+ const subscriptionChange=()=>{subResult=null;subError=false;render();};
  function clearCancellationInput(){if(hasCancel){cancelReason.value='';cancelConfirm.checked=false;}}
  function renderCancellation(){
   if(!hasCancel)return;
@@ -62,7 +93,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(!hasCancel||cancelSubmit.disabled||busy||historyBusy||catalogBusy)return;
   const scope=historyScope,requestId=cancelRequest.value,companyId=company.value;
   const data={companyId,requestId,reason:cancelReason.value,confirmed:cancelConfirm.checked===true};
-  historyBusy=true;cancelError=false;render();
+  subResult=null;subError=false;historyBusy=true;cancelError=false;render();
   try{
    try{await client.cancel(data);}catch{if(historyScope===scope)cancelError=true;}
    // Reconcile only the original request via a read, never repeat a cancellation.
@@ -111,7 +142,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(kind==='recover'&&!cancellationId&&attempt?.state!=='unconfirmed')return;
   if(kind==='next'&&(!historyPage?.nextCursor||historyLookup))return;
   const filter={companyId,...(kind==='recover'?{requestId:cancellationId||attempt.requestId,limit:1}:{status:historyFilter.value||null,limit:25,...(kind==='next'?{cursor:historyPage.nextCursor}:{})})};
-  historyBusy=true;historyError=false;render();
+  subResult=null;subError=false;historyBusy=true;historyError=false;render();
   try{
    const page=await client.history(filter);
    if(historyScope===scope){
@@ -144,6 +175,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(refreshButton)refreshButton.disabled=!remoteCatalog||!catalogScope||busy||historyBusy||catalogBusy;
   renderHistory(s,attempt);
   renderCancellation();
+  renderSubscription();
   out.replaceChildren();
   if(!s)return;
   const state=busy?'loading':attempt?.state==='recorded'?'recorded':attempt?.state==='unconfirmed'?'unconfirmed':attempt?.state==='cancelled'?'cancelled':error?'error':!selected?'unavailable':'choose';
@@ -176,7 +208,8 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  if(refreshButton)refreshButton.addEventListener('click',refreshCatalog);
  company.addEventListener('change',companyChange);plan.addEventListener('change',change);button.addEventListener('click',submit);
  if(hasHistory){historyFilter.addEventListener('change',change);historyLoad.addEventListener('click',loadHistoryFirst);historyNext.addEventListener('click',loadHistoryNext);historyRecover.addEventListener('click',recoverHistory);}
+ if(hasSubscription){subRequest.addEventListener('change',subscriptionChange);subLoad.addEventListener('click',loadSubscription);}
  if(hasCancel){cancelRequest.addEventListener('change',cancelChange);cancelReason.addEventListener('input',cancelInput);cancelConfirm.addEventListener('change',cancelInput);cancelSubmit.addEventListener('click',submitCancellation);}
  render();
- return Object.freeze({sync:render,refreshCatalog,destroy:()=>{destroyed=true;if(refreshButton)refreshButton.removeEventListener('click',refreshCatalog);if(hasCancel){cancelRequest.removeEventListener('change',cancelChange);cancelReason.removeEventListener('input',cancelInput);cancelConfirm.removeEventListener('change',cancelInput);cancelSubmit.removeEventListener('click',submitCancellation);}if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',companyChange);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
+ return Object.freeze({sync:render,refreshCatalog,destroy:()=>{destroyed=true;if(hasSubscription){subRequest.removeEventListener('change',subscriptionChange);subLoad.removeEventListener('click',loadSubscription);}if(refreshButton)refreshButton.removeEventListener('click',refreshCatalog);if(hasCancel){cancelRequest.removeEventListener('change',cancelChange);cancelReason.removeEventListener('input',cancelInput);cancelConfirm.removeEventListener('change',cancelInput);cancelSubmit.removeEventListener('click',submitCancellation);}if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',companyChange);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
 }
