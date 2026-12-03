@@ -7089,6 +7089,8 @@ commit;
    const out=el('adminMessageReportRecords'),notice=el('adminMessageReportStatus');
    out.replaceChildren();
    const states=['pending','resolved','dismissed'],categories=['spam','harassment','fraud','inappropriate','other'];
+   const categoryLabel=v=>({spam:tr('Spam','សារឥតបានការ','垃圾信息'),harassment:tr('Harassment','ការយាយី','骚扰'),fraud:tr('Fraud','ការឆបោក','欺诈'),inappropriate:tr('Inappropriate','មិនសមរម្យ','不当内容'),other:tr('Other','ផ្សេងទៀត','其他')})[v];
+   const statusLabel=v=>({pending:tr('Pending','កំពុងរង់ចាំ','待处理'),resolved:tr('Resolved','បានដោះស្រាយ','已处理'),dismissed:tr('Dismissed','បានច្រានចោល','已驳回')})[v];
    const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
    const stamp=v=>{try{return vacancyPublicationKey(v)!==null;}catch{return false;}};
    const valid=r=>r&&uuid(r.id)&&uuid(r.message_id)&&uuid(r.reporter_id)&&categories.includes(r.category)&&states.includes(r.status)&&(!filter||r.status===filter)&&typeof r.reason==='string'&&r.reason.trim()&&r.reason.length<=1000&&stamp(r.created_at);
@@ -7105,7 +7107,7 @@ commit;
      if(!Array.isArray(rows)||rows.length>26||rows.some(r=>!valid(r))||new Set(rows.map(r=>r.id)).size!==rows.length||rows.some((r,i)=>i>0&&!after(rows[i-1],r))||(cursor&&rows.some(r=>!after(cursor,r))))throw Error('Invalid report response');
      for(const r of rows.slice(0,25)){
        const card=document.createElement('article'),heading=document.createElement('strong'),reason=document.createElement('p'),evidence=document.createElement('p'),review=document.createElement('button');
-       heading.textContent=r.category+' · '+r.status;reason.textContent=r.reason;evidence.style.whiteSpace='pre-wrap';
+       heading.textContent=categoryLabel(r.category)+' · '+statusLabel(r.status);reason.textContent=r.reason;evidence.style.whiteSpace='pre-wrap';
        review.type='button';review.textContent=tr("View reported message","មើលសារដែលបានរាយការណ៍","查看被举报消息");review.className='btn btn-outline';
        let evidenceConfirmed=false;
        review.onclick=async()=>{if(!same()||!card.isConnected||review.disabled)return;review.disabled=true;evidenceConfirmed=false;evidence.textContent='';
@@ -7136,7 +7138,7 @@ commit;
            try{const q=new URLSearchParams({report_id:'eq.'+r.id,select:'report_id,reviewer_id,decision,reason,created_at',limit:'2'});const events=await api('/rest/v1/application_message_report_events?'+q.toString());if(!same()||!card.isConnected)return;
              const e=Array.isArray(events)&&events.length===1?events[0]:null;
              if(!e||e.report_id!==r.id||e.decision!==r.status||!(e.reviewer_id===null||uuid(e.reviewer_id))||typeof e.reason!=='string'||!e.reason.trim()||e.reason.length>1000||!stamp(e.created_at))throw Error('Invalid decision history');
-             historyOut.textContent=e.decision+' · '+e.created_at+' · '+e.reason;
+             historyOut.textContent=statusLabel(e.decision)+' · '+e.created_at+' · '+e.reason;
            }catch{if(same()&&card.isConnected)historyOut.textContent=tr("Decision history unavailable.","មិនអាចមើលប្រវត្តិសេចក្តីសម្រេចបាន។","处理历史不可用。");}finally{history.disabled=false;}
          };card.append(history,historyOut);
        }
