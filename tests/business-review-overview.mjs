@@ -78,3 +78,39 @@ assert.deepEqual(overview({...args,records:[],statements}).reviewWorkload,{match
 assert.ok(csv(allArgs).content.includes('review_workload,,matchedRecords,1,'));
 assert.ok(csv(allArgs).content.includes('review_workload,,recordsWithDiscrepancies,8,'));
 console.log('PASS administrator review workload, empty and unmatched-only scopes, and aggregate export');
+
+
+import {createIntegratedBusinessReview} from '../server/proposals/integrated-business-review.mjs';
+const clock=Date.parse('2026-12-03T12:00:00Z');
+let flow=[],disposed=[],connections=0,loads=0,mode='success';
+const integratedConfig={origin,now:()=>clock,verifyCredential:async supplied=>{
+ assert.equal(supplied,token);if(mode==='invalidToken')throw Error('Private token error');
+ return {sub:actor.id,session_id:id(99),role:'authenticated',is_anonymous:false,exp:clock/1000+60};
+},connect:async()=>{const connection=++connections;let checks=0;return {query:async(sql)=>{
+ flow.push({connection,sql});
+ if(sql==='begin'||sql==='commit'||sql==='rollback')return {command:sql.toUpperCase()};
+ if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
+ if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:actor.id,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
+ if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
+ throw Error('Unexpected query');
+ },release:async destroy=>disposed.push({connection,destroy})};},
+ loadReviewScope:async()=>{loads++;if(mode==='readFailure')throw Error('Private database error');return {...allArgs,complete:mode!=='incomplete',records:mode==='invalid'?[payment(21,'paid','EUR')]:allArgs.records};}};
+const resetIntegration=()=>{flow=[];disposed=[];connections=0;loads=0;};
+assert.equal((await createIntegratedBusinessReview(integratedConfig)(req())).status,503);
+assert.equal(connections,0);
+const integrated=createIntegratedBusinessReview({...integratedConfig,enabled:true});
+let integratedResponse=await integrated(req());
+assert.equal(integratedResponse.status,200);assert.deepEqual((await integratedResponse.json()).review,all);
+assert.equal(loads,1);assert.equal(connections,2);assert.deepEqual(disposed,[{connection:1,destroy:false},{connection:2,destroy:false}]);
+resetIntegration();integratedResponse=await integrated(req('/business-review/export'));
+assert.equal(integratedResponse.status,200);assert.equal(await integratedResponse.text(),csv(allArgs).content);
+assert.equal(loads,1);
+for(const [failure,status,count,expectedLoads] of [['invalidToken',403,0,0],['denied',403,1,0],['limited',429,1,0],['incomplete',503,2,1],['invalid',503,2,1],['readFailure',503,2,1],['revoked',503,2,1]]){
+ resetIntegration();mode=failure;integratedResponse=await integrated(req());
+ assert.equal(integratedResponse.status,status);assert.equal(connections,count);assert.equal(loads,expectedLoads);
+ assert.ok(!(await integratedResponse.text()).includes('Private'));
+ if(count===2){assert.equal(flow.at(-1).sql,'rollback');assert.equal(disposed.at(-1).destroy,true);}
+}
+console.log('PASS integrated business overview and CSV authorization, completeness, rate limits and late role recheck');
