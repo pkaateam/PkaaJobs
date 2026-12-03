@@ -2000,7 +2000,7 @@ assert.match(rankingCtx.applicationMessageTemplate({title:'Site\nEngineer',compa
 const compareStart=source.indexOf(" el('smartCompare').onclick="),compareEnd=source.indexOf(' function currentRecommendationPreferences()',compareStart);
 assert.ok(compareStart>=0&&compareEnd>compareStart);
 const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true}};
-const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,clearDraft(){compareNodes.smartDraft.value='';compareNodes.smartDraftBox.hidden=true;compareNodes.smartMatch.textContent='';},applicationMessageTemplate:rankingCtx.applicationMessageTemplate,explicitSkillCoverage:rankingCtx.explicitSkillCoverage,careerReviewSteps:rankingCtx.careerReviewSteps};
+const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,clearDraft(){compareNodes.smartDraft.value='';compareNodes.smartDraftBox.hidden=true;compareNodes.smartMatch.textContent='';},applicationMessageTemplate:rankingCtx.applicationMessageTemplate,explicitSkillCoverage:rankingCtx.explicitSkillCoverage,careerReviewSteps:rankingCtx.careerReviewSteps,careerRequirementReview:rankingCtx.careerRequirementReview,careerRequirementSummary:rankingCtx.careerRequirementSummary};
 compareNodes.smartCompare={};
 runInNewContext(source.slice(compareStart,compareEnd),compareCtx);
 compareNodes.smartCompare.onclick();
@@ -2008,6 +2008,9 @@ assert.equal(compareNodes.smartDraftBox.hidden,false);
 assert.match(compareNodes.smartDraft.value,/Site Engineer/);
 assert.ok(!compareNodes.smartDraft.value.includes('PRIVATE CV SENTINEL'));
 assert.match(compareNodes.smartMatch.textContent,/1\/2/);
+assert.match(compareNodes.smartMatch.textContent,/Experience stated by employer/);
+assert.match(compareNodes.smartMatch.textContent,/not verified/);
+assert.ok(!compareNodes.smartMatch.textContent.includes('PRIVATE CV SENTINEL'));
 compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
 console.log('PASS multilingual application message templates, CV data minimization, input limit and compare integration');
