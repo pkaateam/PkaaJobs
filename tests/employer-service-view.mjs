@@ -73,3 +73,42 @@ await cc('Submit').fire('click');assert.equal(cancellationCalls.filter(c=>c.url.
 assert.equal(cancellationCalls.at(-1).body.requestId,recordedId);assert.equal(cc('Submit').disabled,true);assert.equal(cc('Reason').value,'');assert.match(cc('Status').children[0].textContent,/Request cancelled/);
 view.destroy();assert.equal(cc('Submit').events.size,0);assert.equal(cc('Status').children.length,0);
 console.log('PASS cancellation interface explicit confirmation, exact history refresh and cleanup');
+
+
+// A lost write response is reconciled by a single exact read, never a second write.
+for(const suffix of ['Controls','Request','Reason','Confirm','Submit','Status'])nodes.set('employerCancellation'+suffix,new Element());
+const c=suffix=>nodes.get('employerCancellation'+suffix);
+const requestId=id(20),eventId=id(21),createdAt='2026-12-03T11:00:00.000001Z';
+let cancelCalls=[],serverCancelled=false,cancelMode='lost';
+const cancellationConfig={...config,enabled:true,newId:()=>eventId,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);cancelCalls.push({url,body});
+ if(url.endsWith('/service-cancellations')){
+  if(cancelMode!=='not-recorded')serverCancelled=true;
+  if(cancelMode==='lost'||cancelMode==='not-recorded')throw Error('Response lost');
+  return new Response(JSON.stringify({status:'cancelled',companyId:company,requestId,eventId,createdAt,paymentChanged:false,entitlementGranted:false}),{status:200,headers:{'content-type':'application/json'}});
+ }
+ assert.ok(url.endsWith('/service-history'));
+ const row={requestId,companyId:company,planId:'free-employer',priceRevision:null,amount:null,currency:null,status:serverCancelled?'cancelled':'quote_review',createdAt};
+ return new Response(JSON.stringify({status:'ok',records:[row],nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+}};
+for(const outcome of ['lost','not-recorded','success']){
+ session={...initial,generation:session.generation+1};locale='en';cancelCalls=[];serverCancelled=false;cancelMode=outcome;
+ view=mountEmployerServiceView(cancellationConfig);
+ el('Company').value=company;el('Company').fire('change');
+ await h('Load').fire('click');
+ c('Request').value=requestId;c('Request').fire('change');
+ assert.equal(c('Submit').disabled,true);
+ c('Reason').value='Changed recruitment requirements';c('Reason').fire('input');
+ assert.equal(c('Submit').disabled,true);
+ c('Confirm').checked=true;c('Confirm').fire('change');
+ assert.equal(c('Submit').disabled,false);
+ await c('Submit').fire('click');
+ assert.equal(cancelCalls.filter(x=>x.url.endsWith('/service-cancellations')).length,1);
+ assert.deepEqual(cancelCalls.at(-1).body,{companyId:company,requestId,status:null,cursor:null,limit:1});
+ assert.equal(c('Submit').disabled,true);assert.equal(c('Confirm').checked,false);assert.equal(c('Reason').value,'');
+ assert.match(c('Status').children[0].textContent,outcome==='not-recorded'?/Cancellation unconfirmed/:/Request cancelled/);
+ await c('Submit').fire('click');
+ assert.equal(cancelCalls.filter(x=>x.url.endsWith('/service-cancellations')).length,1);
+ view.destroy();assert.equal(c('Submit').events.size,0);
+}
+console.log('PASS employer cancellation confirmation, exact read-only recovery and duplicate-write prevention');
