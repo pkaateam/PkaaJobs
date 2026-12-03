@@ -1727,6 +1727,7 @@ footer>.container{position:relative;z-index:1}
 <p data-profile-en="Sign in to review or remove your saved device notifications and career preferences. This does not delete cloud records, applications, documents, bookmarks or other accounts’ data. Current search filters are unchanged." data-profile-km="ចូលគណនីដើម្បីពិនិត្យ ឬលុបការជូនដំណឹង និងចំណូលចិត្តការងារដែលបានរក្សាទុកលើឧបករណ៍។ វាមិនលុបទិន្នន័យអនឡាញ ពាក្យសុំ ឯកសារ ការងារដែលបានរក្សាទុក ឬទិន្នន័យគណនីផ្សេងទេ។ តម្រងបច្ចុប្បន្នមិនផ្លាស់ប្តូរ។" data-profile-zh="登录后可查看或删除本设备保存的通知和职业偏好。这不会删除云端记录、申请、文件、收藏或其他账户的数据，当前搜索条件不变。">Sign in to review or remove your saved device notifications and career preferences. This does not delete cloud records, applications, documents, bookmarks or other accounts’ data. Current search filters are unchanged.</p>
 <div class="device-privacy-actions">
 <button type="button" class="btn btn-outline" onclick="manageDevicePrivacy('review')" data-profile-en="Review saved device data" data-profile-km="ពិនិត្យទិន្នន័យលើឧបករណ៍" data-profile-zh="查看设备保存的数据">Review saved device data</button>
+<button type="button" class="btn btn-outline" onclick="manageDevicePrivacy('export')" data-profile-en="Export my saved device data (JSON)" data-profile-km="នាំចេញទិន្នន័យលើឧបករណ៍របស់ខ្ញុំ (JSON)" data-profile-zh="导出我的设备保存数据 (JSON)">Export my saved device data (JSON)</button>
 <button type="button" class="btn btn-outline" onclick="manageDevicePrivacy('notifications')" data-profile-en="Delete my device notifications" data-profile-km="លុបការជូនដំណឹងលើឧបករណ៍របស់ខ្ញុំ" data-profile-zh="删除我的设备通知">Delete my device notifications</button>
 <button type="button" class="btn btn-outline" onclick="manageDevicePrivacy('preferences')" data-profile-en="Delete my saved device preferences" data-profile-km="លុបចំណូលចិត្តលើឧបករណ៍របស់ខ្ញុំ" data-profile-zh="删除我的设备偏好">Delete my saved device preferences</button>
 </div><p id="devicePrivacyStatus" role="status" aria-live="polite"></p>
@@ -3181,15 +3182,38 @@ function showInbox() {
 }
 
 // Device-only privacy actions: exact current-account keys, no cloud or broad storage deletion.
+// Export only validated fields from the two explicitly selected owner-scoped stores.
+function buildDevicePrivacyExport(inbox,prefs,storage,now=new Date()){
+ const rawInbox=storage.getItem(inbox),rawPrefs=storage.getItem(prefs);
+ if((rawInbox?.length||0)>100000||(rawPrefs?.length||0)>4096)throw Error('Saved data exceeds export limits');
+ const rows=rawInbox===null?[]:JSON.parse(rawInbox);
+ if(!Array.isArray(rows)||rows.length>100||rows.some(item=>!item||typeof item.message!=='string'||item.message.length>500||typeof item.date!=='string'||!Number.isFinite(Date.parse(item.date))))throw Error('Invalid notification data');
+ let preferences=null;
+ if(rawPrefs!==null){
+  const value=JSON.parse(rawPrefs);
+  if(!value||typeof value!=='object'||Array.isArray(value)||typeof value.location!=='string'||value.location.length>80||!['','Full-time','Part-time','Contract','Temporary','Internship','Freelance'].includes(value.type)||!['','On-site','Remote','Hybrid'].includes(value.mode))throw Error('Invalid preference data');
+  preferences={location:value.location,type:value.type,mode:value.mode};
+ }
+ return {schema:'pkaajobs-device-privacy-v1',scope:'selected-device-data-only',exportedAt:now.toISOString(),notifications:rows.map(({message,date})=>({message,date})),careerPreferences:preferences};
+}
 function manageDevicePrivacy(action){
  const status=$('devicePrivacyStatus'),inbox=localInboxKey();
  if(!inbox){status.textContent=tr('Sign in with a verified account first.','សូមចូលដោយគណនីដែលបានផ្ទៀងផ្ទាត់ជាមុន។','请先登录已验证的账户。');return false;}
  const owner=currentUser.id,prefs='pkaajobs_career_preferences:v1:'+owner;
- if(!['review','notifications','preferences'].includes(action))return false;
+ if(!['review','export','notifications','preferences'].includes(action))return false;
  try{
   if(action==='review'){
    const present=key=>localStorage.getItem(key)!==null?tr('saved','បានរក្សាទុក','已保存'):tr('not saved','មិនបានរក្សាទុក','未保存');
    status.textContent=tr('Device notifications','ការជូនដំណឹងលើឧបករណ៍','设备通知')+': '+present(inbox)+' · '+tr('Career preferences','ចំណូលចិត្តការងារ','职业偏好')+': '+present(prefs);return true;
+  }
+  if(action==='export'){
+   if(!confirm(tr('Download your saved device notifications and career preferences? The file may contain personal information. Store it securely.','ទាញយកការជូនដំណឹង និងចំណូលចិត្តដែលរក្សាទុកលើឧបករណ៍? ឯកសារអាចមានព័ត៌មានផ្ទាល់ខ្លួន។ សូមរក្សាទុកដោយសុវត្ថិភាព។','下载本设备保存的通知和职业偏好？文件可能包含个人信息，请妥善保管。')))return false;
+   if(localInboxKey()!==inbox||currentUser?.id!==owner)return false;
+   const data=buildDevicePrivacyExport(inbox,prefs,localStorage);
+   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'}));
+   try{const link=document.createElement('a');link.href=url;link.download='PkaaJobs-device-data.json';link.click();}
+   finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+   status.textContent=tr('Device data download requested. Keep the exported file secure. Cloud data is not included.','បានស្នើទាញយកទិន្នន័យលើឧបករណ៍។ សូមរក្សាឯកសារដោយសុវត្ថិភាព។ មិនមានទិន្នន័យអនឡាញទេ។','已请求下载设备数据。请妥善保管导出文件，不包含云端数据。');return true;
   }
   const key=action==='notifications'?inbox:prefs;
   const question=action==='notifications'?tr('Delete your saved notifications on this device only?','លុបការជូនដំណឹងរបស់អ្នកលើឧបករណ៍នេះប៉ុណ្ណោះ?','仅删除本设备上保存的通知？'):tr('Delete your saved career preferences on this device only?','លុបចំណូលចិត្តការងាររបស់អ្នកលើឧបករណ៍នេះប៉ុណ្ណោះ?','仅删除本设备上保存的职业偏好？');
