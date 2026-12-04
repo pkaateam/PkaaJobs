@@ -214,3 +214,13 @@ Exact historical evidence revision: [285b9f9](https://github.com/pkaateam/PkaaJo
 - [Exact layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47338030143): passed.
 
 This is evidence for the cited revision only. Populated notification browser evidence and dedicated communication database concurrency acceptance do not establish hosted messaging delivery or complete populated recruitment browser acceptance. FRA dispositions remain unchanged; a frozen final candidate, hosted security and recovery evidence, privacy/legal and MDM approvals and founder release authorization are still required. No production changes, merge, deployment, protected controls or release gate activation. Fresh exact-revision CI is required for subsequent changes.
+
+## Employer company browser acceptance checkpoint — 4 December 2026
+
+Historical exact revision: [216d043](https://github.com/pkaateam/PkaaJobs/commit/216d043df9c55b4bae0e611f5458002e11a52513).
+
+- [Authentication verification](https://github.com/pkaateam/PkaaJobs/actions/runs/47338815603) and [exact layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47338815573): passed.
+- [Isolated runtime](https://github.com/pkaateam/PkaaJobs/actions/runs/47338807298), job 145060976714: all six authenticated desktop/mobile scenarios passed. Employer mobile browser created and edited a synthetic company; a separate disposable fixture verifier confirmed its owner, exact name and edited fields. Scoped cleanup, real local recruitment HTTP/Storage acceptance and backup/restore passed. This supersedes the previous fixture deletion failure at e3770fb.
+- Next evidence gap: populated browser company verification, administrator decision, vacancy lifecycle and candidate application journey. Local HTTP/Storage success is not complete browser or hosted acceptance.
+
+FRA dispositions and all release authorization requirements remain unchanged. No production deployment, hosted SQL, merge, protected controls, external delivery or additional infrastructure spend. A subsequent revision requires fresh exact-revision verification.
