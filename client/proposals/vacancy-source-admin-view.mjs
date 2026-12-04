@@ -6,6 +6,7 @@ const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite
 const active=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 const originValid=v=>{try{const u=new URL(v);return typeof v==='string'&&v.length<=253&&u.origin===v&&u.protocol==='https:';}catch{return false;}};
 const labels={
+ historyFrom:['Recorded from (UTC)','កត់ត្រាចាប់ពី (UTC)','记录开始日期 (UTC)'],historyThrough:['Recorded through (UTC)','កត់ត្រាដល់ (UTC)','记录截止日期 (UTC)'],
  history:['Renewal audit history','ប្រវត្តិត្រួតពិនិត្យការបន្តសិទ្ធិ','续期审计历史'],historyNote:['Your recorded renewal events only. Historical dates do not establish current permission or authorize activation.','ប្រវត្តិបន្តសិទ្ធិរបស់អ្នកប៉ុណ្ណោះ។ កាលបរិច្ឆេទចាស់មិនបញ្ជាក់សិទ្ធិបច្ចុប្បន្ន ឬអនុញ្ញាតឱ្យបើកប្រើទេ។','仅显示自己的续期记录。历史日期不代表当前授权，也不允许启用。'],historyLoad:['Load renewal history','ផ្ទុកប្រវត្តិបន្តសិទ្ធិ','加载续期历史'],historyNext:['Next renewal history page','ទំព័រប្រវត្តិបន្ទាប់','下一页续期历史'],historyEmpty:['No matching renewal events.','មិនមានប្រវត្តិបន្តសិទ្ធិត្រូវគ្នា។','没有匹配的续期事件。'],historyDate:['Recorded at (UTC)','បានកត់ត្រានៅ (UTC)','记录时间 (UTC)'],
 
  storage:['Renewal recovery storage unavailable. Changes blocked.','មិនអាចរក្សាទុកលេខយោងបន្តសិទ្ធិ។ បានរារាំងការផ្លាស់ប្តូរ។','续期恢复存储不可用，已阻止变更。'],
@@ -33,7 +34,7 @@ export function startVacancySourceAdmin({enabled=false,allowRegister=false,allow
  if(!root||typeof document?.createElement!=='function'||typeof makeId!=='function')throw Error('Source workspace unavailable');
  const request=createVacancyImportAdminClient({enabled:true,origin,getSession,ensureSession,fetchImpl});
  const gates={register:allowRegister===true,enable:allowEnable===true,disable:allowDisable===true,renew:allowRenewal===true,audit:allowRenewalAudit===true,history:allowRenewalHistory===true};
- let dead=false,identity=null,pending=null,busy=false,renderRevision=0,page=null,selection=null,uncertain=null,receipt=null,status='',storageBlocked=false,historyPage=null,historySource='';
+ let dead=false,identity=null,pending=null,busy=false,renderRevision=0,page=null,selection=null,uncertain=null,receipt=null,status='',storageBlocked=false,historyPage=null,historySource='',historyFrom='',historyThrough='';
  const current=()=>{const s=getSession();return !dead&&active(s)?s.owner+':'+s.generation:null;};
  const tr=k=>labels[k]?.[getLocale()==='km'?1:['zh','zh-Hans','zh-CN'].includes(getLocale())?2:0]??k;
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
@@ -47,7 +48,7 @@ export function startVacancySourceAdmin({enabled=false,allowRegister=false,allow
  function restoreJournal(){if(!persistent)return;try{const saved=readJournal();storageBlocked=false;if(saved){uncertain={...saved,action:'renew'};status='uncertain';}}catch{storageBlocked=true;status='storage';}}
  function reserveJournal(v){if(!persistent)return;if(!gates.audit||!exactRef(v)||readJournal()!==null)throw Error('Renewal recovery unavailable');getStorage().setItem(journalKey(),JSON.stringify(v));if(!same(readJournal(),v))throw Error('Reference not confirmed');}
  function clearJournal(v){if(!persistent)return;if(!same(readJournal(),v))throw Error('Reference changed');getStorage().removeItem(journalKey());if(readJournal()!==null)throw Error('Reference not cleared');}
- function clear(){historyPage=null;historySource='';pending?.abort();pending=null;busy=false;page=null;selection=null;uncertain=null;receipt=null;status='';storageBlocked=false;}
+ function clear(){historyPage=null;historySource='';historyFrom='';historyThrough='';pending?.abort();pending=null;busy=false;page=null;selection=null;uncertain=null;receipt=null;status='';storageBlocked=false;}
  function sync(){const next=current();if(!next||next!==identity){clear();identity=next;if(next)restoreJournal();}render();return Boolean(next);}
  function render(){
   const revision=++renderRevision;root.replaceChildren();if(!identity||current()!==identity)return;
@@ -69,6 +70,11 @@ export function startVacancySourceAdmin({enabled=false,allowRegister=false,allow
    const records=node('div');
    const next=button('historyNext',()=>loadHistory(historySource,historyPage.nextCursor),busy||!historyPage?.nextCursor);
    input.addEventListener('input',()=>{if(live()&&!busy){historySource=input.value;historyPage=null;records.replaceChildren();next.disabled=true;}});
+      for(const [key,value,set] of [['historyFrom',historyFrom,v=>historyFrom=v],['historyThrough',historyThrough,v=>historyThrough=v]]){
+    const date=node('input');date.type='date';date.value=value;date.disabled=busy;
+    date.addEventListener('input',()=>{if(live()&&!busy){set(date.value);historyPage=null;records.replaceChildren();next.disabled=true;}});
+    const dateLabel=node('label',tr(key)+' ');dateLabel.append(date);section.append(dateLabel);
+   }
    section.append(button('historyLoad',()=>loadHistory(input.value,null),busy),next,records);
    if(historyPage){
     if(!historyPage.records.length)records.append(node('p',tr('historyEmpty')));
@@ -106,7 +112,8 @@ export function startVacancySourceAdmin({enabled=false,allowRegister=false,allow
   if(!gates.history||busy||current()!==identity)return;
   historySource=value;historyPage=null;selection=null;
   if(value!==''&&!source(value)){status='error';render();return;}
-  return perform('renewalAudit',{mode:'history',sourceId:value||null,cursor,limit:25},p=>{historyPage=p;status=storageBlocked?'storage':uncertain?'uncertain':'';});
+  if((historyFrom||historyThrough)&&(!day(historyFrom)||!day(historyThrough)||historyFrom>historyThrough||(Date.parse(historyThrough)-Date.parse(historyFrom))/86400000>365)){status='error';render();return;}
+  return perform('renewalAudit',{mode:'history',sourceId:value||null,cursor,limit:25,...(historyFrom?{from:historyFrom,through:historyThrough}:{})},p=>{historyPage=p;status=storageBlocked?'storage':uncertain?'uncertain':'';});
  }
  function reconcileRenewal(target){
   if(!gates.audit||busy||current()!==identity||target!==uncertain||target.action!=='renew')return;
