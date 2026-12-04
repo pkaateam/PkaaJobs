@@ -33,7 +33,19 @@ async function verifyBytes(token,expected){
   const res=await request(download+path,token);
   assert.equal(res.status,200,'Owner download must succeed');
   assert.equal(res.headers.get('content-type')?.split(';')[0].toLowerCase(),'application/pdf');
-  assert.equal(sha(Buffer.from(await res.arrayBuffer())),sha(expected),'PDF bytes changed');
+  assert.ok(res.body,'Missing PDF response body');
+  const reader=res.body.getReader(),hash=createHash('sha256');let bytes=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();if(done)break;
+      bytes+=value.byteLength;
+      assert.ok(bytes<=expected.length,'PDF response exceeded fixture byte budget');
+      hash.update(value);
+    }
+  }catch(error){try{await reader.cancel();}catch{}throw error;}
+  finally{reader.releaseLock();}
+  assert.equal(bytes,expected.length,'PDF response byte count changed');
+  assert.equal(hash.digest('hex'),sha(expected),'PDF bytes changed');
 }
 let failure,cleanupNeeded=false;
 try{
@@ -79,13 +91,18 @@ async function selfTest(){
   const missing=()=>new Response(JSON.stringify({statusCode:'404',error:'not_found'}),{status:400});
   const response=(status=200)=>new Response(null,{status});
   let forceForeignRead=false,preflightDenied=false,forceReplacementRead=false;
-  let replacements=0;
+  let replacements=0,oversizedOwnerRead=false,truncatedOwnerRead=false,oversizedStreamCancelled=false;
   async function mockRequest(url,token,method='GET',body,headers={}){
     calls.push({url,token,method});
     const name=url.split('/candidate-cvs/')[1];
     if(method==='GET'){
       if(token===a&&preflightDenied)return response(403);
       if(token!==a&&!forceForeignRead&&!(forceReplacementRead&&replacements>0))return response(403);
+      if(objects.has(name)&&token===a&&oversizedOwnerRead){
+        const bytes=objects.get(name);
+        return new Response(new ReadableStream({start(controller){controller.enqueue(new Uint8Array(bytes.length+1));},cancel(){oversizedStreamCancelled=true;}}),{headers:{'Content-Type':'application/pdf'}});
+      }
+      if(objects.has(name)&&token===a&&truncatedOwnerRead)return new Response(objects.get(name).subarray(0,-1),{headers:{'Content-Type':'application/pdf'}});
       return objects.has(name)?new Response(objects.get(name),{headers:{'Content-Type':'application/pdf'}}):missing();
     }
     if(method==='POST'){
@@ -109,7 +126,14 @@ async function selfTest(){
   forceForeignRead=false;forceReplacementRead=true;replacements=0;
   await assert.rejects(runAcceptance(mockRequest,owner,a,b),/Unrelated account replacement read must fail/);
   assert.equal(objects.size,0,'Replacement exposure failure must clean fixtures');
-  forceReplacementRead=false;preflightDenied=true;
+  forceReplacementRead=false;oversizedOwnerRead=true;
+  await assert.rejects(runAcceptance(mockRequest,owner,a,b),/PDF response exceeded fixture byte budget/);
+  assert.equal(oversizedStreamCancelled,true,'Oversized download must cancel the stream');
+  assert.equal(objects.size,0,'Oversized download failure must clean fixtures');
+  oversizedOwnerRead=false;truncatedOwnerRead=true;
+  await assert.rejects(runAcceptance(mockRequest,owner,a,b),/PDF response byte count changed/);
+  assert.equal(objects.size,0,'Truncated download failure must clean fixtures');
+  truncatedOwnerRead=false;preflightDenied=true;
   const before=calls.length;
   await assert.rejects(runAcceptance(mockRequest,owner,a,b),/Random test object must not exist/);
   assert.ok(calls.slice(before).every(c=>c.method==='GET'),'Denied preflight must not write or delete');
