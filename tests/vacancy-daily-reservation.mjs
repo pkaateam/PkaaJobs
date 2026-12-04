@@ -13,7 +13,12 @@ const client={release:async()=>{},query:async(q,p)=>{
 }};
 const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600}),verifyPermission:async p=>{assert.equal(p.feedUrl,'https://jobs.example/feed.json');return verified;}};
 assert.throws(()=>validateDailyReservation({...v,confirmation:false}));await assert.rejects(createVacancyDailyReservation(deps)('token',actor,v));
-const run=createVacancyDailyReservation({...deps,enabled:true});
+assert.throws(()=>createVacancyDailyReservation({...deps,enabled:true}));
+assert.throws(()=>createVacancyDailyReservation({...deps,enabled:true,schedulerActorId:'invalid'}));
+let wrongActorConnections=0;
+const dedicated=createVacancyDailyReservation({...deps,enabled:true,schedulerActorId:actor,connect:async()=>{wrongActorConnections++;return client;}});
+await assert.rejects(dedicated('token',session,v));assert.equal(wrongActorConnections,0);
+const run=createVacancyDailyReservation({...deps,enabled:true,schedulerActorId:actor});
 await assert.rejects(run('token',actor,v));verified=true;revision=session;await assert.rejects(run('token',actor,v));revision=scheduleRevision;
 expires='2026-12-03';await assert.rejects(run('token',actor,v));expires='2026-12-04';
 stamp='2026-12-04T10:15:00.000Z';await assert.rejects(run('token',actor,v));stamp='2026-12-04T10:05:00.000Z';
@@ -40,7 +45,7 @@ for(const scenario of ['success','slot-conflict','final-role-loss','final-sessio
   if(q.startsWith('insert into private.vacancy_sync_daily_slots')){if(scenario==='slot-conflict')throw Error('Unique constraint');draft.push('slot');return {rows:[{batch_id:batchId,source_id:'fixture',slot_date:'2026-12-04',schedule_revision:scheduleRevision}]};}
   throw Error('Unexpected statement');
  }};
- const attempt=createVacancyDailyReservation({enabled:true,connect:async()=>db,now:()=>Date.parse('2026-12-04T10:05:00Z'),verifyPermission:async()=>true,verifyCredential:async()=>({sub:actor,session_id:scenario==='changed-credential'&&++checks===2?batchId:session,role:'authenticated',is_anonymous:false,exp:Date.parse('2026-12-04T11:00:00Z')/1000})});
+ const attempt=createVacancyDailyReservation({enabled:true,schedulerActorId:actor,connect:async()=>db,now:()=>Date.parse('2026-12-04T10:05:00Z'),verifyPermission:async()=>true,verifyCredential:async()=>({sub:actor,session_id:scenario==='changed-credential'&&++checks===2?batchId:session,role:'authenticated',is_anonymous:false,exp:Date.parse('2026-12-04T11:00:00Z')/1000})});
  if(scenario==='success'){
   assert.deepEqual(await attempt('token',actor,v),{batchId,sourceId:'fixture',scheduleRevision,slotDate:'2026-12-04',state:'reserved',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false});
   assert.deepEqual(tx,['begin','commit']);assert.deepEqual(durable,['attempt','slot']);assert.deepEqual(released,[false]);
