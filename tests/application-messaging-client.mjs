@@ -133,3 +133,31 @@ expiredSession={...base,generation:10};
 assert.equal(expiredClient.pending(applicationId),id(96));
 console.log('PASS expired session recovery fails closed and preserves scoped pending receipt');
 
+ // Storage failures must never silently permit a second send.
+let storageFailureCalls=0;
+const failureConfig={...config,enabled:true,getSession:()=>base,fetchImpl:async()=>{storageFailureCalls++;throw Error('Unexpected transport');}};
+for(const brokenStorage of [
+ {getItem(){throw Error('Read unavailable');},setItem(){throw Error('Unexpected write');},removeItem(){throw Error('Unexpected delete');}},
+ {getItem(){return null;},setItem(){},removeItem(){throw Error('Unexpected delete');}}
+]){
+ const client=make({...failureConfig,recoveryStorage:brokenStorage});
+ await assert.rejects(()=>client.send({applicationId,body:'Synthetic storage failure'}));
+ await assert.rejects(()=>client.recover(applicationId));
+ assert.equal(storageFailureCalls,0);
+}
+const lockedRecords=new Map([[scopedKey,id(95)]]);
+const lockedStorage={getItem:k=>lockedRecords.get(k)??null,setItem:(k,v)=>lockedRecords.set(k,v),removeItem(){throw Error('Delete unavailable');}};
+let lockedReceipts=0;
+const lockedClient=make({...failureConfig,recoveryStorage:lockedStorage,fetchImpl:async(url,opts)=>{
+ assert.ok(url.endsWith('/application-receipt'));lockedReceipts++;
+ assert.deepEqual(JSON.parse(opts.body),{applicationId,requestId:id(95)});
+ return reply({status:'recorded',applicationId,requestId:id(95),messageId:id(94),deliveryConfirmed:false,readConfirmed:false});
+}});
+await assert.rejects(()=>lockedClient.recover(applicationId));
+assert.equal(lockedClient.pending(applicationId),id(95));
+await assert.rejects(()=>lockedClient.send({applicationId,body:'Blocked duplicate'}));
+assert.equal(lockedReceipts,1);
+assert.equal(lockedRecords.get(scopedKey),id(95));
+console.log('PASS recovery storage read, persistence and deletion failures fail closed');
+
+
