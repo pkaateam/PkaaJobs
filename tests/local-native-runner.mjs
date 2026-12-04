@@ -124,9 +124,12 @@ function database(env){
    INSERT INTO ${schema}.vacancy_sync_schedules(source_id,revision,utc_minute) VALUES ('fixture-race','${revision}',600);
    INSERT INTO ${schema}.vacancy_sync_schedule_events(event_id,source_id,actor_id,next_enabled,next_utc_minute) VALUES ('${revision}','fixture-race','${actor}',false,600);
    `;
-   function compete(batch){
-    const body=`INSERT INTO ${schema}.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at) VALUES ('${batch}','fixture-race','${actor}',${stamp});
-    INSERT INTO ${schema}.vacancy_sync_daily_slots VALUES ('fixture-race','2026-12-04','${batch}','${revision}',${stamp});
+   function compete(batch,terminal=false){
+    const date=terminal?'2026-12-05':'2026-12-04',started=terminal?"("+stamp+"+interval '1 day')":stamp;
+    // Terminal attempts bypass the unresolved-source index, independently
+    // exercising the daily slot primary key under concurrent writes.
+    const body=`INSERT INTO ${schema}.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at,state,finished_at) VALUES ('${batch}','fixture-race','${actor}',${started},'${terminal?'empty':'reserved'}',${terminal?started:'NULL'});
+    INSERT INTO ${schema}.vacancy_sync_daily_slots VALUES ('fixture-race','${date}','${batch}','${revision}',${started});
     SELECT pg_sleep(1);`;
     return new Promise(resolve=>{
      const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:15000,maxBuffer:65536},(error,stdout,stderr)=>{
@@ -146,6 +149,17 @@ function database(env){
      OR NOT EXISTS(SELECT 1 FROM ${schema}.vacancy_sync_daily_slots d JOIN ${schema}.vacancy_sync_attempts a ON (a.batch_id,a.source_id,a.started_at)=(d.batch_id,d.source_id,d.attempt_started_at))
      THEN RAISE EXCEPTION 'Concurrent reservation persistence mismatch'; END IF;
      END $race$;`);
+    runSync("UPDATE "+schema+".vacancy_sync_attempts SET state='empty',finished_at=started_at;");
+    const terminalResults=await Promise.all([compete(randomUUID(),true),compete(randomUUID(),true)]);
+    assert.equal(terminalResults.filter(r=>r.ok).length,1,'Exactly one terminal daily slot must commit');
+    assert.equal(terminalResults.find(r=>!r.ok)?.state,'23505','Expected daily slot primary key conflict');
+    runSync(`DO $terminal$ BEGIN
+     IF (SELECT count(*) FROM ${schema}.vacancy_sync_attempts)<>2 OR (SELECT count(*) FROM ${schema}.vacancy_sync_daily_slots)<>2
+      OR (SELECT count(*) FROM ${schema}.vacancy_sync_daily_slots WHERE slot_date='2026-12-05')<>1
+      OR EXISTS(SELECT 1 FROM ${schema}.vacancy_sync_attempts a WHERE a.state<>'empty' OR NOT EXISTS(SELECT 1 FROM ${schema}.vacancy_sync_daily_slots d WHERE (a.batch_id,a.source_id,a.started_at)=(d.batch_id,d.source_id,d.attempt_started_at)))
+     THEN RAISE EXCEPTION 'Terminal daily slot conflict rollback mismatch'; END IF;
+     END $terminal$;`);
+    console.log('PASS independent PostgreSQL daily slot primary key race with terminal attempts and atomic loser rollback');
    }finally{
     // Only this randomly named, marker-verified scratch schema is removed.
     runSync('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
