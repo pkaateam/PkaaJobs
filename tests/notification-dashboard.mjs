@@ -79,4 +79,48 @@ assert.equal(published.at(-1).total,null);
 failWrite=false;await countDashboard.refresh();await find(candidateRoot,'button','Mark as read').events.click();
 assert.deepEqual(published.at(-1),{total:{count:0,hasMore:false},scope:{owner,generation:7,role:'candidate'}});
 countDashboard.reset();
+// A dashboard refresh during a preference write must not issue another request.
+// A stale completion must not restore controls or preferences after account switch.
+session={owner,generation:8,role:'candidate',verified:true};
+let finishPreference=null,preferenceCalls=[],storedPreferences={in_app_enabled:true,email_enabled:false,push_enabled:true};
+const preferenceDashboard=createNotificationDashboard({...config,enabled:true,request:async(path,method,body)=>{
+ const q=new URLSearchParams(path.split('?')[1]),user_id=q.get('user_id').slice(3);
+ assert.equal(user_id,session.owner);
+ preferenceCalls.push({path,method,body,user_id});
+ if(path.startsWith('/rest/v1/notification_preferences?')){
+  if(method==='PATCH'){
+   assert.equal(q.get('in_app_enabled'),'eq.true');assert.equal(q.get('email_enabled'),'eq.false');assert.equal(q.get('push_enabled'),'eq.true');
+   assert.deepEqual(body,{in_app_enabled:false,email_enabled:false,push_enabled:true});
+   return new Promise(resolve=>{finishPreference=()=>{storedPreferences={...body};resolve([{user_id,...body}]);};});
+  }
+  return [{user_id,...storedPreferences}];
+ }
+ if(q.get('limit')==='101')return [];
+ return [];
+}});
+assert.equal(await preferenceDashboard.sync(),true);
+const prefButton=label=>find(candidateRoot,'button',label);
+const prefField=label=>all(candidateRoot).find(n=>n.tag==='label'&&n.children.some(x=>x.textContent===label)).children.find(x=>x.tag==='input');
+await prefButton('Load preferences').events.click();
+assert.equal(prefField('In-app notifications').checked,true);
+prefField('In-app notifications').checked=false;
+prefButton('Review preference changes').events.click();
+prefButton('Cancel changes').events.click();
+assert.equal(prefField('In-app notifications').checked,true);
+assert.equal(preferenceCalls.filter(c=>c.method==='PATCH').length,0);
+prefField('In-app notifications').checked=false;
+prefButton('Review preference changes').events.click();
+const pendingSave=prefButton('Confirm preference changes').events.click();
+assert.equal(typeof finishPreference,'function');
+assert.equal(prefButton('Load preferences').disabled,true);
+const duringSave=preferenceCalls.length;
+await preferenceDashboard.refresh();
+assert.equal(preferenceCalls.length,duringSave);
+session={owner:other,generation:9,role:'employer',verified:true};
+assert.equal(await preferenceDashboard.sync(),true);
+finishPreference();await pendingSave;
+assert.equal(candidateRoot.hidden,true);assert.equal(candidateRoot.children.length,0);
+assert.equal(employerRoot.hidden,false);
+assert.equal(preferenceCalls.filter(c=>c.method==='PATCH').length,1);
+preferenceDashboard.reset();
 console.log('PASS composed notification dashboard: role-scoped initial loading, refresh, locales, stale control denial, delayed account switch and logout cleanup (synthetic DOM and REST)');
