@@ -1,5 +1,6 @@
 // UI-06 inactive proposal. No webhook registration, account linking or network calls by default.
 import {timingSafeEqual} from 'node:crypto';
+import {recognizeTelegramIntent} from './telegram-intent.mjs';
 const copy={
  en:{help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
  km:{help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
@@ -28,11 +29,10 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   const t=copy[locale(m.from.language_code)];
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
   if(m.text.length>256)return reply(t.help);
-  const command=m.text.trim().match(/^\/(start|help|jobs|search|link|alerts)(?:\s+(.*))?$/u);
-  if(!command||command[1]==='start'||command[1]==='help')return reply(t.help);
-  if(command[1]==='link'||command[1]==='alerts')return reply(t.deferred);
-  const query=command[1]==='search'?field(command[2],80):'';
-  if(command[1]==='search'&&!query)return reply(t.help);
+  const {intent,query=''}=recognizeTelegramIntent({role:'user',text:m.text});
+  if(intent==='unknown'||intent==='help')return reply(t.help);
+  if(intent==='deferred')return reply(t.deferred);
+  if(intent!=='jobs'&&intent!=='search')return reply(t.help);
   if(typeof readPublicJobs!=='function')return reply(t.unavailable);
   try{
    const stamp=now();if(!Number.isFinite(stamp))throw Error('Invalid clock');
