@@ -185,12 +185,15 @@ async function verifyRecruitment(env,fixtures,db){
   console.log('PASS pending verification metadata and PDF denied to anonymous and unrelated candidate accounts');
   stage='verification-folder-isolation';
   for(const actor of [null,candidate,other]){
+   stage='verification-folder-isolation-'+(actor===null?'anonymous':actor===candidate?'candidate':'unrelated-candidate');
    const listing=await call(actor,'/storage/v1/object/list/employer-verification','POST',{prefix:employer.id+'/'+company,limit:10,offset:0});
    if(listing.status===200)assert.deepEqual(await listing.json(),[],'Unauthorized verification folder enumeration');
    else assert.ok([400,401,403,404].includes(listing.status),'Unexpected verification listing response');
   }
+  stage='verification-folder-isolation-owner-http';
   const ownerListing=await call(employer,'/storage/v1/object/list/employer-verification','POST',{prefix:employer.id+'/'+company,limit:10,offset:0});
   assert.equal(ownerListing.status,200);
+  stage='verification-folder-isolation-owner-content';
   const visible=await ownerListing.json();assert.ok(Array.isArray(visible)&&visible.some(o=>o.name===request+'.pdf'),'Owner cannot enumerate own verification document');
   console.log('PASS verification folder isolation with positive owner control');
 
