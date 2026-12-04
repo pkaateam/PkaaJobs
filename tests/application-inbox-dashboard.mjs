@@ -1,10 +1,51 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {mountApplicationInboxDashboard as make} from '../client/proposals/application-inbox-dashboard.mjs';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 assert.match(html,/const integratedInboxDashboardReleased=false;/);
 assert.match(html,/integratedInboxDashboardReleased===true&&integratedCommunicationReleased===true&&applicationMessagingReleased!==true/);
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),owner=id(1),applicationId=id(2),messageId=id(3),participantId=id(4),origin='https://review.example.invalid',created_at='2026-12-03T00:00:00.123456Z';
+// Exact native inbox directory: execute the current website authorization and
+// directory functions, not a duplicate implementation. The REST transport is synthetic.
+const inboxStart=html.indexOf('const integratedInboxDashboardReleased=false;');
+const sessionStart=html.indexOf('  const sessionFor=role=>',inboxStart),sessionEnd=html.indexOf('  const roots=',sessionStart);
+const directoryStart=html.indexOf('  async function loadInboxDirectory(',sessionEnd),directoryEnd=html.indexOf('  function syncInbox(',directoryStart);
+assert.ok(inboxStart>=0&&sessionStart>inboxStart&&sessionEnd>sessionStart&&directoryStart>sessionEnd&&directoryEnd>directoryStart);
+const scopedRow={id:applicationId,applicant_id:owner,status:'submitted',jobs:{title:'Synthetic vacancy',companies:{owner_id:participantId,verification_status:'verified'}}};
+let directoryRows=[scopedRow],directoryRequests=[],pendingDirectory=null;
+const state={account:{user:{id:owner},access_token:'synthetic.fixture.token'},currentUser:{id:owner},sessionGeneration:1,resetPending:false,panels:{candidate:{open:true},employer:{open:true}},candidate:true,employer:false,URLSearchParams,
+ api:async path=>{directoryRequests.push(new URL(path,'https://review.example.invalid'));return pendingDirectory?await pendingDirectory:directoryRows;}};
+state.canApplyAsCandidate=()=>state.candidate;state.canPostAsEmployer=()=>state.employer;
+const native=runInNewContext(html.slice(sessionStart,sessionEnd)+html.slice(directoryStart,directoryEnd)+'\n({sessionFor,loadInboxDirectory});',state);
+const scope={owner,generation:1,role:'candidate',ids:[applicationId],signal:new AbortController().signal};
+assert.equal(native.sessionFor('candidate').owner,owner);
+assert.equal(native.sessionFor('employer'),null);
+assert.equal(JSON.stringify(await native.loadInboxDirectory(scope)),JSON.stringify([{id:applicationId,title:'Synthetic vacancy'}]));
+assert.equal(directoryRequests.at(-1).searchParams.get('applicant_id'),'eq.'+owner);
+assert.equal(directoryRequests.at(-1).searchParams.get('status'),'neq.draft');
+assert.equal(directoryRequests.at(-1).searchParams.get('limit'),'1');
+assert.equal(directoryRequests.at(-1).searchParams.get('id'),'in.('+applicationId+')');
+const baselineRequests=directoryRequests.length;
+assert.equal((await native.loadInboxDirectory({...scope,ids:[]})).length,0);
+for(const ids of [[applicationId,applicationId],['bad'],Array.from({length:26},(_,i)=>id(i+20))])await assert.rejects(native.loadInboxDirectory({...scope,ids}));
+state.employer=true;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));state.employer=false;
+state.resetPending=true;await assert.rejects(native.loadInboxDirectory(scope));state.resetPending=false;
+state.panels.candidate.open=false;await assert.rejects(native.loadInboxDirectory(scope));state.panels.candidate.open=true;
+state.currentUser={id:participantId};await assert.rejects(native.loadInboxDirectory(scope));state.currentUser={id:owner};
+const canceled=new AbortController();canceled.abort();await assert.rejects(native.loadInboxDirectory({...scope,signal:canceled.signal}));
+assert.equal(directoryRequests.length,baselineRequests,'Invalid scope must never call REST');
+for(const rows of [[],[scopedRow,scopedRow],[{...scopedRow,id:id(9)}],[{...scopedRow,status:'draft'}],[{...scopedRow,applicant_id:participantId}],[{...scopedRow,jobs:{...scopedRow.jobs,companies:{owner_id:participantId,verification_status:'pending'}}}],[{...scopedRow,jobs:{...scopedRow.jobs,title:' '.repeat(5)}}],[{...scopedRow,jobs:{...scopedRow.jobs,title:'x'.repeat(301)}}]]){
+ directoryRows=rows;await assert.rejects(native.loadInboxDirectory(scope));
+}
+directoryRows=[scopedRow];let releaseDirectory;pendingDirectory=new Promise(resolve=>{releaseDirectory=resolve;});
+const late=native.loadInboxDirectory(scope);state.sessionGeneration=2;releaseDirectory(directoryRows);await assert.rejects(late);
+pendingDirectory=null;state.sessionGeneration=1;state.candidate=false;state.employer=true;
+directoryRows=[{...scopedRow,applicant_id:participantId,jobs:{...scopedRow.jobs,companies:{owner_id:owner,verification_status:'verified'}}}];
+assert.equal(JSON.stringify(await native.loadInboxDirectory({...scope,role:'employer'})),JSON.stringify([{id:applicationId,title:'Synthetic vacancy'}]));
+assert.equal(directoryRequests.at(-1).searchParams.get('jobs.companies.owner_id'),'eq.'+owner);
+assert.equal(directoryRequests.at(-1).searchParams.has('applicant_id'),false);
+console.log('PASS exact native inbox directory single-role authorization, bounded input, verified participant rows and stale response denial');
 const base={owner,generation:1,role:'candidate',verified:true,accessToken:'synthetic.fixture.token'};
 let session=base,locale='en',mode='normal',calls=[],directories=0,unread=3;
 class Element{constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.attributes={};this.events={};this.value='';}append(...n){this.children.push(...n);}replaceChildren(...n){this.children=n;}setAttribute(k,v){this.attributes[k]=v;}addEventListener(k,f){this.events[k]=f;}set innerHTML(_){throw Error('Unsafe HTML');}}
