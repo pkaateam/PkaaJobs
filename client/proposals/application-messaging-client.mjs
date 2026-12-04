@@ -18,6 +18,14 @@ async function json(response,guard,max){
  try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>max)throw Error('Response too large');text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode());}
  catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
 }
+// Same-tab observers share only a scoped change signal, never message bodies.
+const receiptListeners=new WeakMap();
+function listeners(storage){
+ let set=receiptListeners.get(storage);if(!set){set=new Set();receiptListeners.set(storage,set);}return set;
+}
+function notifyReceipt(storage,key){
+ for(const listener of [...listeners(storage)]){try{listener(key);}catch{}}
+}
 export function createApplicationMessagingClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch,newId=()=>globalThis.crypto.randomUUID(),recoveryStorage=null}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[getSession,ensureSession,fetchImpl,newId].some(f=>typeof f!=='function'))throw Error('Trusted communication client required');
  // Optional tab-scoped storage contains UUIDs only, never message text or JWT.
@@ -34,7 +42,9 @@ export function createApplicationMessagingClient({enabled=false,origin,getSessio
   const stored=recoveryStorage.getItem(storageKey(s,applicationId));
   if(stored!==null&&!uuid(stored))throw Error('Invalid pending receipt');
   if(memory&&stored&&memory!==stored)throw Error('Pending receipt conflict');
-  return memory||stored;
+  // Shared durable storage is authoritative across mounted workspaces.
+  if(stored===null)uncertain.delete(applicationId);
+  return stored;
  }
  function remember(applicationId,requestId,s){
   if(durable){
@@ -44,6 +54,7 @@ export function createApplicationMessagingClient({enabled=false,origin,getSessio
    if(recoveryStorage.getItem(key)!==requestId)throw Error('Pending receipt not retained');
   }
   uncertain.set(applicationId,requestId);
+  if(durable)notifyReceipt(recoveryStorage,storageKey(s,applicationId));
  }
  function clearReceipt(applicationId,requestId,s){
   if(durable){
@@ -53,6 +64,7 @@ export function createApplicationMessagingClient({enabled=false,origin,getSessio
    if(recoveryStorage.getItem(key)!==null)throw Error('Pending receipt not cleared');
   }
   uncertain.delete(applicationId);
+  if(durable)notifyReceipt(recoveryStorage,storageKey(s,applicationId));
  }
  function sync(){
   const s=getSession(),next=enabled===true&&active(s)?s.owner+':'+s.generation+':'+s.role:null;
@@ -118,5 +130,16 @@ export function createApplicationMessagingClient({enabled=false,origin,getSessio
   }catch{throw Error('Receipt unconfirmed; do not resend');}finally{op.finish();}
  }
  function pending(applicationId){if(!uuid(applicationId)||!sync())return null;try{return lookup(applicationId);}catch{return 'unavailable';}}
- return Object.freeze({thread,send,pending,sync,recover});
+ function subscribe(applicationId,callback){
+  if(!uuid(applicationId)||typeof callback!=='function')throw Error('Invalid receipt observer');
+  if(!durable)return ()=>{};
+  const set=listeners(recoveryStorage),listener=key=>{
+   const s=getSession();
+   if(enabled!==true||!active(s)||key!==storageKey(s,applicationId))return;
+   try{lookup(applicationId);}catch{}
+   callback();
+  };
+  set.add(listener);return ()=>set.delete(listener);
+ }
+ return Object.freeze({thread,send,pending,sync,recover,subscribe});
 }
