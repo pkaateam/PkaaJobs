@@ -147,3 +147,6 @@ Independently gated read-only live administrator API for configured and unconfig
 
 ## Schedule dashboard composition
 Integrated the existing multilingual schedule directory and configuration controls into the disabled-by-default recruitment administrator composition. Separate schedule root and explicit change gate; no native host activation or execution authority. Synthetic composition regression covers distinct roots, read-only default, confirmed initial disabled registration and role loss. Persistent change receipt recovery, actual browser and database acceptance remain pending.
+
+## Schedule configuration history
+Complementary independently gated read-only own schedule audit history, including prior and next configuration, source filter and UTC microsecond/event keyset pagination. Excludes administrator identifiers and private evidence. History does not authorize execution or retries. Existing exact receipt endpoint preserved. Synthetic regression registered; browser history and persistent recovery remain pending.

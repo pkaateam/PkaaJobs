@@ -157,3 +157,5 @@ await import('./vacancy-schedule-store.mjs');
 await import('./vacancy-schedule-directory.mjs');
 
 await import('./vacancy-schedule-composition.mjs');
+
+await import('./vacancy-schedule-history.mjs');
