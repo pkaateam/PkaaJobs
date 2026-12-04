@@ -16,8 +16,13 @@ export async function verifyCommunicationSessionExpiry({db,employer,applicationI
   ['/communication/application-inbox',{before:null,limit:25}],
   ['/communication/application-receipt',receipt],
   ['/communication/application-safety',{applicationId,action:'block'}],
-  ['/communication/application-messages',{applicationId,requestId:attemptedRequest,body:'Synthetic expired session write'}]
+  ['/communication/application-messages',{applicationId,requestId:attemptedRequest,body:'Synthetic expired session write'}],
+  ['/communication/application-safety',{applicationId,action:'status'}]
  ];
+ const inboxBefore=await comm(employer,routes[1][0],routes[1][1]);
+ assert.equal(inboxBefore.status,200);await inboxBefore.body?.cancel();
+ const safetyBefore=await comm(employer,routes[3][0],{applicationId,action:'status'});
+ assert.equal(safetyBefore.status,200);assert.equal((await safetyBefore.json()).ownBlocked,false);
  const before=await comm(employer,routes[0][0],thread);
  assert.equal(before.status,200);
  const history=(await before.json()).messages;
@@ -29,6 +34,8 @@ export async function verifyCommunicationSessionExpiry({db,employer,applicationI
    await response.body?.cancel();
   }
  }});
+ const inboxAfter=await comm(employer,routes[1][0],routes[1][1]);
+ assert.equal(inboxAfter.status,200);await inboxAfter.body?.cancel();
  const after=await comm(employer,routes[0][0],thread);
  assert.equal(after.status,200);assert.deepEqual((await after.json()).messages,history);
  const confirmed=await comm(employer,routes[2][0],receipt);
@@ -37,5 +44,5 @@ export async function verifyCommunicationSessionExpiry({db,employer,applicationI
  assert.equal(absent.status,200);assert.equal((await absent.json()).status,'unconfirmed');
  const block=await comm(employer,routes[3][0],{applicationId,action:'status'});
  assert.equal(block.status,200);assert.equal((await block.json()).ownBlocked,false);
- console.log('PASS real provider session expiry denies five restricted routes; unchanged message history, no block, restored fixture expiry');
+ console.log('PASS real provider session expiry denies six restricted requests; unchanged message history, no block, restored fixture expiry');
 }
