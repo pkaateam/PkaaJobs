@@ -1,0 +1,30 @@
+// Review-only composition. No HTTP mounting, live credentials, scheduler or production release.
+import {createTelegramBotProposal} from './telegram-bot.mjs';
+import {createTelegramFounderBotProposal} from './telegram-founder-bot.mjs';
+import {createTelegramPublicVacancyReader} from './telegram-public-vacancies.mjs';
+import {createFounderGithubSummary} from './telegram-founder-github-summary.mjs';
+import {createTelegramAIOrchestrator} from './telegram-ai-orchestrator.mjs';
+import {createTelegramAccountLink} from './telegram-account-link.mjs';
+import {createTelegramNotificationDispatch} from './telegram-notification-dispatch.mjs';
+const secret=/^[A-Za-z0-9_-]{32,256}$/;
+const closed=async()=>({status:503,body:null});
+const unavailable=async()=>({status:'unavailable'});
+export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={},founder={},ai={},account={}}={}){
+ const off=Object.freeze({userWebhook:closed,founderWebhook:closed,accountLink:unavailable,userNotification:unavailable,founderNotification:unavailable});
+ if(reviewEnabled!==true||!secret.test(typeof user.webhookSecret==='string'?user.webhookSecret:'')||!secret.test(typeof founder.webhookSecret==='string'?founder.webhookSecret:'')||user.webhookSecret===founder.webhookSecret||!Number.isSafeInteger(founder.id)||founder.id<=0)return off;
+ const userOn=gates.userWebhook===true,founderOn=gates.founderWebhook===true;
+ const readPublicJobs=createTelegramPublicVacancyReader({enabled:userOn&&gates.publicVacancies===true,publishableKey:user.publishableKey,fetchImpl:user.fetchImpl,now:user.now});
+ const readSummary=createFounderGithubSummary({enabled:founderOn&&gates.githubSummary===true,token:founder.githubToken,fetchImpl:founder.fetchImpl});
+ const admit=(role,fn)=>typeof fn==='function'?({updateId,chatId})=>fn({namespace:role,updateId,chatId}):undefined;
+ const makePresentation=(role,config)=>{const present=createTelegramAIOrchestrator({enabled:gates.ai===true&&config.enabled===true,provider:config.provider,admitRequest:config.admitRequest});return ({intent,locale})=>present({role,intent,locale});};
+ // Presentation is an internal review capability, not a webhook or arbitrary AI endpoint.
+ return Object.freeze({
+  userWebhook:createTelegramBotProposal({enabled:userOn,webhookSecret:user.webhookSecret,readPublicJobs,admitUpdate:admit('user',user.admitUpdate),now:user.now}),
+  founderWebhook:createTelegramFounderBotProposal({enabled:founderOn,webhookSecret:founder.webhookSecret,userBotWebhookSecret:user.webhookSecret,founderId:founder.id,admitUpdate:admit('founder',founder.admitUpdate),readSummary}),
+  accountLink:createTelegramAccountLink({enabled:gates.accountLink===true,userBotToken:account.userBotToken,verifySession:account.verifySession,store:account.store,now:account.now}),
+  userNotification:createTelegramNotificationDispatch({enabled:gates.userNotification===true,role:'user',store:user.notificationStore,deliver:user.deliver}),
+  founderNotification:createTelegramNotificationDispatch({enabled:gates.founderNotification===true,role:'founder',founderId:founder.id,store:founder.notificationStore,deliver:founder.deliver}),
+  userPresentation:makePresentation('user',ai.user||{}),
+  founderPresentation:makePresentation('founder',ai.founder||{})
+ });
+}
