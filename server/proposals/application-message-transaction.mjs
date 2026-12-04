@@ -16,6 +16,7 @@ export function createApplicationMessageTransaction({enabled=false,connect,verif
   const one=async(sql,params)=>{const r=await client.query(sql,params);return r?.rows?.length===1?r.rows[0]:null;};
   try{
    await client.query('begin');started=true;
+   await client.query('set transaction isolation level read committed');
    await client.query("set local statement_timeout = '5s'");
    await client.query("set local lock_timeout = '3s'");
    await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false}),ownerId,'authenticated']);
@@ -25,6 +26,9 @@ export function createApplicationMessageTransaction({enabled=false,connect,verif
    // Lock only an application already scoped to this actor and role.
    const app=await one("select a.id,c.owner_id,a.applicant_id from public.applications a join public.jobs j on j.id=a.job_id and j.company_id=a.company_id join public.companies c on c.id=j.company_id and c.owner_id=j.created_by where a.id=$1::uuid and c.verification_status='verified' and (($3='candidate' and a.applicant_id=$2::uuid) or ($3='employer' and c.owner_id=$2::uuid and a.applicant_id<>$2::uuid)) for share of a,j,c",[applicationId,ownerId,role]);
    if(app?.id!==applicationId||(role==='candidate'?app.applicant_id!==ownerId:app.owner_id!==ownerId))throw Error('Application unavailable');
+   // Shared transaction lock with the safety adapter. Check blocks in a
+   // subsequent read-committed statement after obtaining the lock.
+   await client.query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pkaa-communication:'||$1::uuid::text,0))",[applicationId]);
    const check=async()=>{
     const r=await one("select auth.uid() as actor,private.account_access_allowed() as active,exists(select 1 from auth.sessions where id=$2::uuid and user_id=$1::uuid) as session,exists(select 1 from public.user_roles where user_id=$1::uuid and role::text=$3) as role_ok,private.can_access_application_message($4::uuid,true) as can_send",[ownerId,sessionId,role,applicationId]);
     if(!active()||r?.actor!==ownerId||r.active!==true||r.session!==true||r.role_ok!==true||typeof r.can_send!=='boolean')throw Error('Communication authorization changed');
