@@ -268,3 +268,45 @@ for(const patch of [{executionAuthorized:true},{recoveryAuthorized:true},{pageCo
  await assert.rejects(client('scheduledExecutions',monitorFilter));
 }
 console.log('PASS scheduled execution monitor: protected client validation, date filters, minimized history, stale controls and role loss');
+
+import {createScheduledRecovery,validateScheduledRecovery} from '../server/proposals/vacancy-scheduled-recovery.mjs';
+import {createScheduledRecoveryHandler} from '../server/proposals/vacancy-scheduled-recovery-http.mjs';
+const recoveryInput={...scheduledRef,confirmation:true};
+assert.throws(()=>validateScheduledRecovery({...recoveryInput,confirmation:false}));
+assert.throws(()=>validateScheduledRecovery({...recoveryInput,actorId:actor}));
+for(const scenario of ['closed','wrong-actor','missing','unresolved','empty','recorded','reconcile','wrong-revision','wrong-owner','missing-recorded','foreign-batch','incomplete','foreign-row','empty-with-batch','final-role-loss']){
+ let connections=0,updates=0,roles=0;const queries=[];
+ const state=scenario==='empty'||scenario==='empty-with-batch'?'empty':scenario==='recorded'||scenario==='missing-recorded'?'recorded':'uncertain';
+ const attemptRow={source_id:'fixture',batch_id:batchId,schedule_revision:scenario==='wrong-revision'?session:scheduleRevision,slot_date:'2026-12-04',actor_id:scenario==='wrong-owner'?session:actor,state};
+ const db={release:async()=>{},query:async(q,p)=>{
+  queries.push(q);
+  if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};
+  if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+  if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+  if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+  if(q.includes('private.is_admin()')){roles++;return {rows:[{actor,active:true,administrator:!(scenario==='final-role-loss'&&roles===2)}]};}
+  if(q.startsWith('select d.source_id')){assert.deepEqual(p,['fixture',batchId,scheduleRevision,'2026-12-04',actor]);return {rows:scenario==='missing'?[]:[attemptRow]};}
+  if(q.startsWith('select batch_id,actor_id,feed_source_id'))return {rows:['unresolved','empty','missing-recorded'].includes(scenario)?[]:[{batch_id:batchId,actor_id:scenario==='foreign-batch'?session:actor,feed_source_id:'fixture',expected_rows:1}]};
+  if(q.startsWith('select row_index'))return {rows:scenario==='incomplete'?[]:[{row_index:0,outcome:'pending-review',source_id:scenario==='foreign-row'?'other':'fixture'}]};
+  if(q.startsWith('update private.vacancy_sync_attempts')){updates++;assert.deepEqual(p,[batchId,'fixture',actor]);return {rows:[{batch_id:batchId,source_id:'fixture',state:'recorded'}]};}
+  throw Error('Unexpected scheduled recovery SQL');
+ }};
+ const recover=createScheduledRecovery({enabled:scenario!=='closed',schedulerActorId:actor,connect:async()=>{connections++;return db;},now:()=>Date.parse('2026-12-05T10:00:00Z'),verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:Date.parse('2026-12-05T11:00:00Z')/1000})});
+ if(['missing','unresolved','empty','recorded','reconcile'].includes(scenario)){
+  const result=await recover('token',actor,recoveryInput);
+  assert.equal(result.status,scenario==='missing'?'not-observed':scenario==='reconcile'?'recorded':scenario);
+  assert.equal(result.dailySlotConsumed,scenario==='missing'?null:true);
+  assert.equal(result.reservationResolved,['empty','recorded','reconcile'].includes(scenario));
+  assert.equal(result.executionAuthorized,false);assert.equal(result.retryAuthorized,false);
+  assert.equal(updates,scenario==='reconcile'?1:0);
+ }else{
+  await assert.rejects(recover('token',scenario==='wrong-actor'?session:actor,recoveryInput));
+  if(['closed','wrong-actor'].includes(scenario))assert.equal(connections,0);
+  else assert.ok(queries.includes('rollback'));
+ }
+ assert.ok(!queries.some(q=>/^(delete|insert)|^update private.vacancy_sync_daily_slots/i.test(q)));
+}
+const recoveryOrigin='https://fixture.invalid',recoveryRequest=new Request(recoveryOrigin+'/vacancy-import/scheduled-recovery',{method:'POST',headers:{origin:recoveryOrigin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(recoveryInput)});
+const recoveryHandler=createScheduledRecoveryHandler({enabled:true,origin:recoveryOrigin,authorizeRequest:async()=>({actorId:actor,allowed:true}),recover:async()=>({...scheduledRef,status:'unresolved',dailySlotConsumed:true,reservationResolved:false,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false,actorId:actor})});
+const recoveryResponse=await recoveryHandler(recoveryRequest);assert.equal(recoveryResponse.status,200);assert.ok(!Object.hasOwn(await recoveryResponse.json(),'actorId'));
+console.log('PASS scheduled recovery: exact slot, dedicated identity, committed evidence, immutable daily slot and no retry');
