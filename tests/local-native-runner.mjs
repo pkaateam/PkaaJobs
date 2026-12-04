@@ -1400,18 +1400,26 @@ async function main(){
      // Separate synthetic reviewer: never revoke the primary administrator's API session.
      const reviewerEmail='pkaajobs-admin-test-admin-'+randomUUID()+'@example.invalid';
      const reviewerPassword=randomUUID()+randomUUID()+'Aa1!';
+     console.log('Browser reviewer fixture stage create');
      const reviewer=await adapter.createUser({email:reviewerEmail,password:reviewerPassword,email_confirm:true});
+     console.log('Browser reviewer fixture stage identity');
      assert.match(reviewer.id,uuid);assert.equal(reviewer.email,reviewerEmail);assert.notEqual(reviewer.id,identity.id);
      try{
+      console.log('Browser reviewer fixture stage assign-role');
       await adapter.assignRole(reviewer.id,'admin',reviewerEmail);
+      console.log('Browser reviewer fixture stage browser-review');
       await runAuthenticatedBrowser({env:browserEnv,identity:{id:reviewer.id,email:reviewerEmail,password:reviewerPassword,role:'admin'},viewport,reviewFixture:{company:company.id,owner:identity.id,request:request.id,approveCompany:true}});
+      console.log('Browser reviewer fixture stage independent-request-check');
       const unchanged=await call('/rest/v1/employer_verifications?id=eq.'+request.id,'GET');assert.ok(unchanged.ok);const reviewed=await unchanged.json();assert.equal(reviewed.length,1);assert.equal(reviewed[0].status,'approved');assert.equal(reviewed[0].reviewed_by,reviewer.id);assert.equal(reviewed[0].notes,'Synthetic browser company approval');assert.ok(Number.isFinite(Date.parse(reviewed[0].reviewed_at)));
+      console.log('Browser reviewer fixture stage independent-company-check');
       const verifiedCompany=await call(companyPath,'GET');assert.ok(verifiedCompany.ok);const verifiedRows=await verifiedCompany.json();assert.equal(verifiedRows.length,1);assert.equal(verifiedRows[0].id,company.id);assert.equal(verifiedRows[0].verification_status,'verified');
+      console.log('Browser reviewer fixture stage independent-vacancy-check');
       const unchangedJobs=await call(draftPath,'GET');assert.ok(unchangedJobs.ok);const pendingJobs=await unchangedJobs.json();assert.equal(pendingJobs.length,1);assert.equal(pendingJobs[0].status,'pending');
       console.log('PASS populated administrator PDF review, company approval and independent verified state; vacancy remains pending');
      }finally{
-      try{await dbAdapter.cleanupBrowserApprovedVerification({company:company.id,owner:identity.id,request:request.id,reviewer:reviewer.id});}
-      finally{await adapter.deleteUser(reviewer.id,reviewerEmail);}
+      try{console.log('Browser reviewer fixture stage review-cleanup');await dbAdapter.cleanupBrowserApprovedVerification({company:company.id,owner:identity.id,request:request.id,reviewer:reviewer.id});}
+      finally{console.log('Browser reviewer fixture stage identity-cleanup');await adapter.deleteUser(reviewer.id,reviewerEmail);}
+      console.log('Browser reviewer fixture stage cleanup-complete');
      }
 
     }
