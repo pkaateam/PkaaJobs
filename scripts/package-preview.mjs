@@ -81,7 +81,7 @@ function revisionAssets(source,revision){
  const git=(...args)=>execFileSync('git',args,{cwd:source,maxBuffer:21*1024*1024,stdio:['ignore','pipe','pipe']});
  const head=git('rev-parse','--verify','HEAD').toString('ascii').trim();
  if(head!==revision||git('rev-parse','--verify',revision+'^{commit}').toString('ascii').trim()!==revision)throw Error('Checkout does not match requested revision');
- return new Map(publicFiles.map(name=>{
+ return new Map([...publicFiles,'_headers'].map(name=>{
   const entry=git('ls-tree',revision,'--',name).toString('ascii').trim();
   if(!new RegExp('^100644 blob [a-f0-9]{40}\\t'+name.replaceAll('.','\\.')+'$').test(entry))throw Error('Unexpected revision asset type: '+name);
   return [name,git('show',revision+':'+name)];
@@ -89,15 +89,27 @@ function revisionAssets(source,revision){
 }
 // Manifest revision labels alone are not proof. Independently compare every
 // packaged byte to the requested checked-out Git commit, with no network access.
+// Host configuration is reviewed separately from the five public assets.
+// Record its committed identity without copying it into the public package.
+function hostConfigurationEvidence(source,expectedAssets){
+ const committed=expectedAssets.get('_headers'),file=join(source,'_headers');
+ const info=lstatSync(file);
+ if(!committed||!committed.length||committed.length>65536||!info.isFile()||info.isSymbolicLink()||info.size!==committed.length||!readFileSync(file).equals(committed))throw Error('Host configuration differs from requested revision');
+ assertPublicCredentialBoundary('_headers',committed);
+ return {name:'_headers',bytes:committed.length,sha256:digest(committed),scope:'committed-host-configuration-not-public-asset',hostedEnforcementVerified:false};
+}
 export function verifyRevisionPreview(source,directory,manifest,revision){
  if(!/^[a-f0-9]{40}$/.test(revision))throw Error('Full lowercase commit SHA required');
  if(manifest?.revision!==revision||manifest.revisionScope!=='five-public-assets-match-commit-tree'||manifest.productionApproved!==false)throw Error('Invalid revision-bound manifest identity');
  const expectedAssets=revisionAssets(source,revision);
- return {...verifyPreview(directory,manifest,{expectedAssets}),revision,revisionScope:'five-public-assets-match-commit-tree',productionApproved:false};
+ const hostConfiguration=hostConfigurationEvidence(source,expectedAssets);
+ assert.deepEqual(manifest.hostConfiguration,hostConfiguration,'Host configuration evidence mismatch');
+ return {...verifyPreview(directory,manifest,{expectedAssets}),revision,revisionScope:'five-public-assets-match-commit-tree',hostConfiguration,productionApproved:false};
 }
 export function packageRevisionPreview(source,destination,revision){
  const expectedAssets=revisionAssets(source,revision);
- return {...packagePreview(source,destination,{expectedAssets}),revision,revisionScope:'five-public-assets-match-commit-tree',productionApproved:false};
+ const hostConfiguration=hostConfigurationEvidence(source,expectedAssets);
+ return {...packagePreview(source,destination,{expectedAssets}),revision,revisionScope:'five-public-assets-match-commit-tree',hostConfiguration,productionApproved:false};
 }
 export function packagePreview(source,destination,{expectedAssets=null}={}){
  source=realpathSync(source);
@@ -182,7 +194,20 @@ if(process.argv[2]==='--self-test'){
   assert.equal(boundResult.productionApproved,false);
   assert.deepEqual(boundResult.files,result.files);
   const boundDir=join(temp,'commit-bound');
-  assert.equal(verifyRevisionPreview(root,boundDir,boundResult,head).verifiedFiles,5);
+  const boundVerification=verifyRevisionPreview(root,boundDir,boundResult,head);
+  assert.equal(boundVerification.verifiedFiles,5);
+  const headerBytes=readFileSync(join(root,'_headers'));
+  assert.deepEqual(boundVerification.hostConfiguration,{name:'_headers',bytes:headerBytes.length,sha256:digest(headerBytes),scope:'committed-host-configuration-not-public-asset',hostedEnforcementVerified:false});
+  assert.deepEqual(boundVerification.hostConfiguration,boundResult.hostConfiguration);
+  assert.ok(!readdirSync(boundDir).includes('_headers'));
+  for(const hostConfiguration of [undefined,{...boundResult.hostConfiguration,sha256:'0'.repeat(64)},{...boundResult.hostConfiguration,hostedEnforcementVerified:true}]){
+   assert.throws(()=>verifyRevisionPreview(root,boundDir,{...boundResult,hostConfiguration},head),/Host configuration evidence mismatch/);
+  }
+  const headerFixture=join(temp,'host-config-fixture');mkdirSync(headerFixture);
+  writeFileSync(join(headerFixture,'_headers'),Buffer.from('different fixture'));
+  assert.throws(()=>hostConfigurationEvidence(headerFixture,revisionAssets(root,head)),/Host configuration differs/);
+  rmSync(join(headerFixture,'_headers'));symlinkSync(join(root,'_headers'),join(headerFixture,'_headers'));
+  assert.throws(()=>hostConfigurationEvidence(headerFixture,revisionAssets(root,head)),/Host configuration differs/);
   for(const forged of [{...boundResult,revision:'0'.repeat(40)},{...boundResult,productionApproved:true},{...boundResult,revisionScope:'production'},result]){
    assert.throws(()=>verifyRevisionPreview(root,boundDir,forged,head),/Invalid revision-bound manifest identity/);
   }
