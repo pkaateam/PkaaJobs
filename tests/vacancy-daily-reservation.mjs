@@ -196,3 +196,37 @@ for(const [result,status] of [[historyPage,200],[{...historyPage,retryAuthorized
  assert.equal((await handler(historyReq(historyFilter,'https://other.invalid'))).status,403);
 }
 console.log('PASS scheduled execution monitoring: bounded history, slot retention, minimized records, no retry and recovery authorization');
+
+import {startVacancyScheduledExecutions} from '../client/proposals/vacancy-scheduled-execution-history-view.mjs';
+import {createVacancyImportAdminClient} from '../client/proposals/vacancy-import-admin-client.mjs';
+const monitorFilter={sourceId:null,from:'2026-12-01',through:'2026-12-04',state:'all',cursor:null,limit:25};
+const monitorPage=projectScheduledHistory([historyRow,secondHistoryRow],monitorFilter);
+class MonitorNode{
+ constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';this.disabled=false;}
+ append(...v){this.children.push(...v);}
+ replaceChildren(...v){this.children=v;}
+ setAttribute(){}
+ addEventListener(k,fn){this.events[k]=fn;}
+ click(){if(!this.disabled)this.events.click?.();}
+}
+const monitorRoot=new MonitorNode('main'),monitorDocument={createElement:t=>new MonitorNode(t)},monitorNodes=(n=monitorRoot)=>[n,...n.children.flatMap(monitorNodes)],monitorFind=(tag,value)=>monitorNodes().find(n=>n.tag===tag&&n.textContent===value),monitorTick=()=>new Promise(r=>setImmediate(r));
+let monitorSession={owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'},monitorLocale='en',monitorCalls=0,monitorHold=false,monitorRelease;
+const monitorDeps={root:monitorRoot,document:monitorDocument,origin:historyOrigin,getSession:()=>monitorSession,ensureSession:async()=>{},getLocale:()=>monitorLocale,fetchImpl:async(url,o)=>{
+ assert.equal(url,historyOrigin+'/vacancy-import/scheduled-executions');assert.deepEqual(JSON.parse(o.body),monitorFilter);monitorCalls++;
+ const response=new Response(JSON.stringify({status:'ok',page:{...monitorPage,records:monitorPage.records.map(r=>({...r,actorId:actor,private:'SECRET'}))}}),{headers:{'content-type':'application/json'}});
+ if(monitorHold)return new Promise(resolve=>monitorRelease=()=>resolve(response));return response;
+}};
+assert.equal(startVacancyScheduledExecutions(monitorDeps).sync(),false);
+const monitor=startVacancyScheduledExecutions({...monitorDeps,enabled:true});
+monitorFind('button','Load executions').click();assert.equal(monitorCalls,0);assert.ok(monitorFind('p','Enter a valid UTC date range of at most 366 days.'));
+function fillMonitor(){const dates=monitorNodes().filter(n=>n.type==='date');dates[0].value=monitorFilter.from;dates[0].events.input();dates[1].value=monitorFilter.through;dates[1].events.input();}
+fillMonitor();monitorFind('button','Load executions').click();await monitorTick();await monitorTick();
+assert.equal(monitorCalls,1);assert.ok(monitorFind('p','Reservation still held'));assert.equal(monitorNodes().filter(n=>n.textContent==='Daily slot consumed').length,2);assert.ok(!monitorNodes().some(n=>n.textContent.includes('SECRET')));assert.ok(!monitorNodes().some(n=>n.textContent===actor));
+const staleMonitor=monitorFind('button','Load executions');monitorLocale='zh';monitor.sync();staleMonitor.click();await monitorTick();assert.equal(monitorCalls,1);assert.ok(monitorFind('h3','计划同步执行记录'));
+monitorLocale='en';monitor.sync();monitorHold=true;monitorFind('button','Load executions').click();await monitorTick();monitorSession={...monitorSession,generation:2,verifiedAdmin:false};monitor.sync();monitorRelease();await monitorTick();await monitorTick();assert.equal(monitorRoot.children.length,0);monitor.destroy();
+monitorSession={...monitorSession,generation:3,verifiedAdmin:true};
+for(const patch of [{executionAuthorized:true},{recoveryAuthorized:true},{pageCounts:{...monitorPage.pageCounts,recorded:99}},{records:[{...monitorPage.records[0],dailySlotConsumed:false}]}]){
+ const client=createVacancyImportAdminClient({...monitorDeps,enabled:true,fetchImpl:async()=>new Response(JSON.stringify({status:'ok',page:{...monitorPage,...patch}}),{headers:{'content-type':'application/json'}})});
+ await assert.rejects(client('scheduledExecutions',monitorFilter));
+}
+console.log('PASS scheduled execution monitor: protected client validation, date filters, minimized history, stale controls and role loss');
