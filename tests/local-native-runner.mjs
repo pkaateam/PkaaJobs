@@ -588,7 +588,7 @@ async function verifyRecruitment(env,fixtures,db){
   assert.notEqual((await comm(other,'/communication/application-thread',{applicationId:application,before:null,limit:25})).status,200);
   assert.equal((await comm(admin,'/communication/application-inbox',{before:null,limit:25})).status,403);
   await denied(await call(candidate,thread));
-  const moderation=await comm(admin,'/communication-admin/evidence',{reportId:report.id});assert.equal(moderation.status,200);assert.equal((await moderation.json()).message.body,reply.body);
+  const moderationEvidence=await comm(admin,'/communication-admin/evidence',{reportId:report.id});assert.equal(moderationEvidence.status,200);assert.equal((await moderationEvidence.json()).message.body,reply.body);
   console.log('PASS provider-issued Auth to restricted historical thread and moderator evidence; direct REST denied');
   stage='recruitment-notifications';
   const candidateNotices=await notices(candidate);
