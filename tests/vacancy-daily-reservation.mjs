@@ -79,3 +79,31 @@ for(const scenario of ['closed','wrong-actor','reserve-failure','wrong-receipt',
  }
 }
 console.log('PASS scheduled orchestration: fresh reservation only, explicit revalidation, exact outcomes and no automatic retries');
+
+import {createScheduledRetrievalVerifier,validateScheduledReference} from '../server/proposals/vacancy-scheduled-authorization.mjs';
+const scheduledRef={batchId,sourceId:'fixture',scheduleRevision,slotDate:'2026-12-04'};
+assert.throws(()=>validateScheduledReference({...scheduledRef,slotDate:'2026-11-31'}));
+assert.throws(()=>validateScheduledReference({...scheduledRef,executionAuthorized:true}));
+for(const scenario of ['valid','closed','wrong-actor','wrong-day','missing-slot','wrong-batch','wrong-owner','wrong-revision','terminal','disabled','source-disabled','feed-disabled','permission-expired','unverified','already-persisted','outside-window','future-start','window-closed-during-permission','window-closed-during-commit','final-role-loss','final-session-loss','unsafe-url']){
+ let clock=Date.parse('2026-12-04T10:05:00Z'),connections=0,permissionChecks=0,roles=0,sessions=0;
+ const statements=[],released=[];
+ const row={source_id:'fixture',batch_id:batchId,schedule_revision:scheduleRevision,slot_date:scheduledRef.slotDate,actor_id:actor,state:'reserved',started_at:'2026-12-04T10:04:00.000Z',revision:scheduleRevision,enabled:true,utc_minute:600,origin:'https://jobs.example',permission_reference:'fixture',permission_through:'2026-12-04',import_allowed:true,feed_url:'https://jobs.example/feed.json',retrieval_allowed:true,batch_exists:false};
+ const patches={'wrong-batch':{batch_id:session},'wrong-owner':{actor_id:session},'wrong-revision':{revision:session},terminal:{state:'empty'},disabled:{enabled:false},'source-disabled':{import_allowed:false},'feed-disabled':{retrieval_allowed:false},'permission-expired':{permission_through:'2026-12-03'},'already-persisted':{batch_exists:true},'future-start':{started_at:'2026-12-04T10:06:00.000Z'},'unsafe-url':{feed_url:'https://other.example/feed.json'}};
+ Object.assign(row,patches[scenario]??{});
+ if(scenario==='outside-window')clock=Date.parse('2026-12-04T10:15:00Z');
+ const db={release:async discard=>released.push(discard),query:async(q,p)=>{
+  statements.push(q);
+  if(['begin','commit','rollback'].includes(q)){if(q==='commit'&&scenario==='window-closed-during-commit')clock=Date.parse('2026-12-04T10:15:00Z');return {command:q.toUpperCase()};}
+  if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+  if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+  if(q.includes('from auth.sessions')){sessions++;return {rows:scenario==='final-session-loss'&&sessions===2?[]:[{id:session}]};}
+  if(q.includes('private.is_admin()')){roles++;return {rows:[{actor,active:true,administrator:!(scenario==='final-role-loss'&&roles===2)}]};}
+  if(q.startsWith('select d.source_id')){assert.deepEqual(p,['fixture',batchId,scheduleRevision,scheduledRef.slotDate,actor]);assert.ok(q.includes('a.started_at)=(d.batch_id,d.source_id,d.attempt_started_at)'));return {rows:scenario==='missing-slot'?[]:[row]};}
+  throw Error('Unexpected authorization SQL');
+ }};
+ const verify=createScheduledRetrievalVerifier({enabled:scenario!=='closed',schedulerActorId:actor,connect:async()=>{connections++;return db;},now:()=>clock,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:Date.parse('2026-12-05T01:00:00Z')/1000}),verifyPermission:async p=>{permissionChecks++;assert.equal(p.sourceId,'fixture');if(scenario==='window-closed-during-permission')clock=Date.parse('2026-12-04T10:15:00Z');return scenario!=='unverified';}});
+ if(scenario==='valid'){assert.equal(await verify('token',actor,scheduledRef),true);assert.deepEqual(released,[false]);assert.equal(permissionChecks,1);assert.equal(roles,2);}
+ else{await assert.rejects(verify('token',scenario==='wrong-actor'?session:actor,scenario==='wrong-day'?{...scheduledRef,slotDate:'2026-12-03'}:scheduledRef));if(['closed','wrong-actor','wrong-day'].includes(scenario))assert.equal(connections,0);else if(scenario==='window-closed-during-commit')assert.deepEqual(released,[false]);else assert.deepEqual(released,[true]);}
+ assert.ok(statements.every(q=>!/^(insert|update|delete)/i.test(q)));
+}
+console.log('PASS scheduled retrieval authorization: exact durable slot, live role/session, permission, UTC window and read-only checks');
