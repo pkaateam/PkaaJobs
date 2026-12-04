@@ -4658,6 +4658,43 @@ commit;
    window.addEventListener('pkaa-auth-locale',()=>businessAdminView?.sync());
    window.addEventListener('pkaa-business-reset',()=>businessAdminView?.reset());
  }
+ // Native recruitment host: closed until same-origin server routes and acceptance are approved.
+ const recruitmentAdministrationReleased=false;
+ const recruitmentImportReviewReleased=false;
+ const recruitmentCsvIntakeReleased=false;
+ const recruitmentRecoveryReleased=false;
+ const recruitmentSourceMutationReleased=false;
+ const recruitmentFeedMutationReleased=false;
+ if(recruitmentAdministrationReleased===true){
+   const panel=$('adminControlCenter'),container=document.createElement('section');
+   container.id='adminRecruitmentControlRoot';container.hidden=true;
+   const roots=Object.fromEntries(['imports','market','csv','sources','feeds','feedHistory','feedAttempts'].map(key=>{
+     const root=document.createElement('div');root.id='adminRecruitment-'+key;container.append(root);return [key,root];
+   }));
+   panel.append(container);
+   let recruitmentView=null,recruitmentReset=false;
+   const recruitmentSession=()=>{
+     const session=businessAdminSession(),verifiedAdmin=!recruitmentReset&&session.verifiedAdmin===true;
+     return {...session,verifiedAdmin,accessToken:verifiedAdmin?session.accessToken:undefined};
+   };
+   const syncRecruitment=()=>{
+     const allowed=recruitmentSession().verifiedAdmin;
+     container.hidden=!allowed||!recruitmentView;
+     recruitmentView?.sync();
+   };
+   window.addEventListener('pkaa-business-auth-change',()=>{recruitmentReset=false;syncRecruitment();});
+   window.addEventListener('pkaa-auth-locale',syncRecruitment);
+   window.addEventListener('pkaa-business-reset',()=>{recruitmentReset=true;syncRecruitment();});
+   void import('./client/proposals/recruitment-admin-bootstrap.mjs').then(({startRecruitmentAdmin})=>{
+     recruitmentView=startRecruitmentAdmin({enabled:recruitmentAdministrationReleased,origin:window.location.origin,document,
+       features:{imports:recruitmentImportReviewReleased,market:true,csv:recruitmentCsvIntakeReleased,sources:true,feeds:true,feedHistory:true,feedAttempts:true},
+       importRoot:roots.imports,marketRoot:roots.market,csvRoot:roots.csv,sourceRoot:roots.sources,feedRoot:roots.feeds,historyRoot:roots.feedHistory,attemptRoot:roots.feedAttempts,
+       sourceActions:{register:recruitmentSourceMutationReleased,enable:recruitmentSourceMutationReleased,disable:recruitmentSourceMutationReleased},
+       feedActions:{register:recruitmentFeedMutationReleased,enable:recruitmentFeedMutationReleased,disable:recruitmentFeedMutationReleased,sync:recruitmentFeedMutationReleased,receipt:recruitmentFeedMutationReleased,recovery:recruitmentRecoveryReleased},
+       allowAttemptRecovery:recruitmentRecoveryReleased,getSession:recruitmentSession,ensureSession,getLocale:()=>locale});
+     syncRecruitment();
+   }).catch(()=>{recruitmentView?.destroy();recruitmentView=null;container.replaceChildren();container.hidden=true;});
+ }
  // Founder pricing remains private and inactive until trusted configuration and acceptance.
  const founderPricingReleased=false;
  const configuredFounderPricingId=null;
