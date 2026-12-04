@@ -13,12 +13,24 @@ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 // Report deterministic build-side size estimates, not hosted transfer or timing.
 // These provisional budgets are regression signals, not a production SLA.
 const budgets=Object.freeze({htmlRawBytes:2*1024*1024,htmlGzipBytes:512*1024,totalRawBytes:4*1024*1024});
+// Read PNG header metadata only; no decoding, rewriting or claim of visual equivalence.
+function inspectAppleIcon(bytes,totalRawBytes){
+ if(!bytes||bytes.length<33||!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||
+    bytes.readUInt32BE(8)!==13||bytes.toString('ascii',12,16)!=='IHDR')throw Error('Invalid Apple touch icon PNG header');
+ const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
+ if(!width||!height||width>2147483647||height>2147483647)throw Error('Invalid Apple touch icon dimensions');
+ return {width,height,rawBytes:bytes.length,packageShare:bytes.length/totalRawBytes,
+  proposedWidth:180,proposedHeight:180,
+  dimensionReviewRecommended:width!==180||height!==180,
+  scope:'PNG-header-observation-only'};
+}
 export function measurePreviewAssets(assets){
  const files=[...assets].map(([name,bytes])=>({name,rawBytes:bytes.length,gzipBytes:gzipSync(bytes,{level:6}).length,brotliBytes:brotliCompressSync(bytes,{params:{[zlibConstants.BROTLI_PARAM_QUALITY]:4}}).length}));
  const totals=Object.fromEntries(['rawBytes','gzipBytes','brotliBytes'].map(key=>[key,files.reduce((n,f)=>n+f[key],0)]));
  const html=files.find(f=>f.name==='index.html');assert.ok(html,'Missing HTML performance baseline');
  const exceeded=Object.entries({htmlRawBytes:html.rawBytes,htmlGzipBytes:html.gzipBytes,totalRawBytes:totals.rawBytes}).filter(([key,value])=>value>budgets[key]).map(([key])=>key);
- return {files,totals,budgets,exceeded,withinProposedBudgets:exceeded.length===0,scope:'offline-compression-estimates-not-hosted-transfer'};
+ const appleTouchIcon=assets.has('apple-touch-icon.png')?inspectAppleIcon(assets.get('apple-touch-icon.png'),totals.rawBytes):null;
+ return {files,totals,budgets,exceeded,withinProposedBudgets:exceeded.length===0,scope:'offline-compression-estimates-not-hosted-transfer',appleTouchIcon};
 }
 // Manifest must come from a separately trusted build record; hashes alone do not
 // authenticate a manifest supplied by the same untrusted hosting location.
@@ -89,6 +101,15 @@ if(process.argv[2]==='--self-test'){
   const oversized=measurePreviewAssets(new Map([['index.html',Buffer.alloc(budgets.htmlRawBytes+1,65)]]));
   assert.equal(oversized.withinProposedBudgets,false);assert.ok(oversized.exceeded.includes('htmlRawBytes'));
   assert.equal(measurePreviewAssets(new Map([['index.html',Buffer.from('test')]])).withinProposedBudgets,true);
+  const icon=result.performance.appleTouchIcon;
+  assert.ok(icon.width>0&&icon.height>0&&icon.packageShare>0&&icon.packageShare<=1);
+  assert.equal(icon.rawBytes,result.files.find(x=>x.name==='apple-touch-icon.png').bytes);
+  const header=Buffer.alloc(33);Buffer.from([137,80,78,71,13,10,26,10]).copy(header);
+  header.writeUInt32BE(13,8);header.write('IHDR',12);header.writeUInt32BE(180,16);header.writeUInt32BE(180,20);
+  assert.equal(inspectAppleIcon(header,100).dimensionReviewRecommended,false);
+  header.writeUInt32BE(512,16);assert.equal(inspectAppleIcon(header,100).dimensionReviewRecommended,true);
+  header.writeUInt32BE(0,16);assert.throws(()=>inspectAppleIcon(header,100),/dimensions/);
+  assert.throws(()=>inspectAppleIcon(Buffer.from('not PNG'),100),/PNG header/);
   console.log('Preview asset performance observations '+JSON.stringify(result.performance));
   assert.throws(()=>packagePreview(root,target));
   assert.throws(()=>packagePreview(root,join(root,'unexpected-preview')));
