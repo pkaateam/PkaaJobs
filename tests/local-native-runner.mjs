@@ -183,6 +183,17 @@ async function verifyRecruitment(env,fixtures,db){
    assert.ok([400,401,403,404].includes((await call(actor,'/storage/v1/object/authenticated/employer-verification/'+verificationPath)).status),'Pending verification PDF exposed to unrelated caller');
   }
   console.log('PASS pending verification metadata and PDF denied to anonymous and unrelated candidate accounts');
+  stage='verification-folder-isolation';
+  for(const actor of [null,candidate,other]){
+   const listing=await call(actor,'/storage/v1/object/list/employer-verification','POST',{prefix:employer.id+'/'+company,limit:10,offset:0});
+   if(listing.status===200)assert.deepEqual(await listing.json(),[],'Unauthorized verification folder enumeration');
+   else assert.ok([400,401,403,404].includes(listing.status),'Unexpected verification listing response');
+  }
+  const ownerListing=await call(employer,'/storage/v1/object/list/employer-verification','POST',{prefix:employer.id+'/'+company,limit:10,offset:0});
+  assert.equal(ownerListing.status,200);
+  const visible=await ownerListing.json();assert.ok(Array.isArray(visible)&&visible.some(o=>o.name===request+'.pdf'),'Owner cannot enumerate own verification document');
+  console.log('PASS verification folder isolation with positive owner control');
+
   const review={p_request_id:request,p_decision:'approved',p_notes:'Synthetic release review'};
   await denied(await call(employer,'/rest/v1/rpc/review_employer_verification','POST',review));
   await rpc(admin,'review_employer_verification',review,request);
