@@ -5765,6 +5765,7 @@ commit;
  // Unified review runtime uses same-origin verified services, not the legacy
  // direct table writes. Both gates must never be enabled together.
  const integratedCommunicationReleased=false;
+ const integratedMessageRecoveryReleased=false;
  function integratedApplicationConversation(row,userId,accountCurrent){
    if(integratedCommunicationReleased!==true||applicationMessagingReleased===true||!row||row.status==='draft')return null;
    const owner=account?.user?.id,generation=sessionGeneration,role=row.applicant_id===userId?'candidate':row.jobs?.companies?.owner_id===userId?'employer':null;
@@ -5781,7 +5782,7 @@ commit;
        loading??=import('./client/proposals/application-communication-mount.mjs');
        const {mountApplicationCommunication}=await loading;
        if(!panel.open||!getSession())return;
-       mount??=mountApplicationCommunication({enabled:true,safetyEnabled:true,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale});
+       mount??=mountApplicationCommunication({enabled:true,safetyEnabled:true,recoveryStorage:integratedMessageRecoveryReleased===true?window.sessionStorage:null,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale});
        await mount.show();
      }catch{if(panel.open&&getSession())root.textContent=tr('Conversation unavailable.','មិនអាចបើកការសន្ទនា។','对话暂不可用。');}
    });
@@ -6790,7 +6791,7 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
   window.addEventListener('pkaa-auth-locale',syncInbox);
   for(const panel of Object.values(panels))panel.addEventListener('toggle',syncInbox);
   void import('./client/proposals/application-inbox-dashboard.mjs').then(({mountApplicationInboxDashboard})=>{
-    for(const role of Object.keys(panels))views[role]=mountApplicationInboxDashboard({enabled:true,origin:window.location.origin,document,root:roots[role],getSession:()=>sessionFor(role),ensureSession,getLocale:()=>locale,loadDirectory:loadInboxDirectory});
+    for(const role of Object.keys(panels))views[role]=mountApplicationInboxDashboard({enabled:true,recoveryStorage:integratedMessageRecoveryReleased===true?window.sessionStorage:null,origin:window.location.origin,document,root:roots[role],getSession:()=>sessionFor(role),ensureSession,getLocale:()=>locale,loadDirectory:loadInboxDirectory});
     syncInbox();
   }).catch(()=>{for(const role of Object.keys(panels)){views[role]?.destroy();roots[role].replaceChildren();roots[role].hidden=true;}});
 }
