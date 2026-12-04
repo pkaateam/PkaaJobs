@@ -68,4 +68,28 @@ for(const result of [
  assert.equal(response.status,503);
  assert.deepEqual(await response.json(),{status:'unavailable'});
 }
+// Equal timestamps require UUID ordering; cursor boundaries must remain exclusive.
+const tied={...r,eventId:session};
+const tiedPage=projectRenewalAudit([r,tied],history);
+assert.deepEqual(tiedPage.nextCursor,{createdAt:r.createdAt,eventId:r.eventId});
+const nextFilter={...history,cursor:tiedPage.nextCursor};
+const nextPage=projectRenewalAudit([tied],nextFilter);
+assert.deepEqual(nextPage.records.map(x=>x.eventId),[session]);
+assert.equal(nextPage.nextCursor,null);
+assert.throws(()=>projectRenewalAudit([r],nextFilter));
+assert.throws(()=>projectRenewalAudit([tied,r],history));
+assert.throws(()=>projectRenewalAudit([{...r,sourceId:'another-source'}],history));
+for(const invalid of [{...history,limit:0},{...history,limit:51},{...history,cursor:{createdAt:'2026-12-04T00:00:00.123Z',eventId}},{...history,cursor:{createdAt:r.createdAt,eventId:'invalid'}}])assert.throws(()=>validateRenewalAuditFilter(invalid));
+// Never expose an inconsistent or fabricated continuation cursor.
+for(const result of [
+ {...page,nextCursor:{...page.nextCursor,eventId:session}},
+ {...page,nextCursor:{...page.nextCursor,createdAt:older.createdAt}},
+ {...page,records:[],nextCursor:page.nextCursor},
+ {...page,records:[{...r,sourceId:'another-source'}]}
+]){
+ const protectedHandler=createVacancyRenewalAuditHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),audit:async()=>result});
+ const response=await protectedHandler(req(history));
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{status:'unavailable'});
+}
 console.log('PASS renewal audit: own historical events, exact receipt, no absence retry, safe cursor and minimized projection');
