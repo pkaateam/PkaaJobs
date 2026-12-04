@@ -5,12 +5,16 @@ import {createNotificationInbox} from './notification-inbox-client.mjs';
 import {createNotificationInboxView} from './notification-inbox-view.mjs';
 const identity=s=>typeof s?.owner==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
 const language=v=>v==='km'?'km':['zh','zh-Hans'].includes(v)?'zh-Hans':'en';
-export function createNotificationDashboard({enabled=false,document,candidateRoot,employerRoot,getSession,request,now}={}){
+export function createNotificationDashboard({enabled=false,document,candidateRoot,employerRoot,getSession,request,now,onUnreadCount=()=>{}}={}){
  if(!document?.createElement||!candidateRoot?.replaceChildren||!employerRoot?.replaceChildren||candidateRoot===employerRoot||typeof getSession!=='function'||typeof request!=='function')throw Error('Trusted dashboard host required');
  const inbox=createNotificationInbox({enabled,getSession,request,now});
  const roots={candidate:candidateRoot,employer:employerRoot};
- const views=Object.fromEntries(Object.entries(roots).map(([role,root])=>[role,createNotificationInboxView({enabled,document,root,getSession,inbox})]));
  let mounted=null,revision=0;
+ const views=Object.fromEntries(Object.entries(roots).map(([role,root])=>[role,createNotificationInboxView({enabled,document,root,getSession,inbox,onUnreadCount:total=>{
+  const s=getSession();
+  if(mounted?.role!==role||identity(s)!==mounted.key)return;
+  onUnreadCount(total,{owner:s.owner,generation:s.generation,role});
+ }})]));
  function reset(){
   revision++;mounted=null;
   for(const role of Object.keys(roots)){roots[role].hidden=true;views[role].reset();}
