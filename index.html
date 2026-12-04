@@ -4668,6 +4668,7 @@ commit;
  const recruitmentRenewalReleased=false;
  const recruitmentRenewalAuditReleased=false;
  const recruitmentHealthExportReleased=false;
+ const recruitmentRenewalExportReleased=false;
  if(recruitmentAdministrationReleased===true){
    const panel=$('adminControlCenter'),container=document.createElement('section');
    container.id='adminRecruitmentControlRoot';container.hidden=true;
@@ -4692,7 +4693,7 @@ commit;
      recruitmentView=startRecruitmentAdmin({enabled:recruitmentAdministrationReleased,origin:window.location.origin,document,
        features:{imports:recruitmentImportReviewReleased,market:true,csv:recruitmentCsvIntakeReleased,sources:true,feeds:true,feedHistory:true,feedAttempts:true,sourceHealth:true},
        importRoot:roots.imports,marketRoot:roots.market,csvRoot:roots.csv,sourceRoot:roots.sources,feedRoot:roots.feeds,historyRoot:roots.feedHistory,attemptRoot:roots.feedAttempts,healthRoot:roots.sourceHealth,
-       sourceActions:{register:recruitmentSourceMutationReleased,enable:recruitmentSourceMutationReleased,disable:recruitmentSourceMutationReleased,renew:recruitmentRenewalReleased&&recruitmentRenewalAuditReleased,renewalAudit:recruitmentRenewalAuditReleased,renewalHistory:recruitmentRenewalAuditReleased,persistentRenewalRecovery:recruitmentRenewalAuditReleased},
+       sourceActions:{register:recruitmentSourceMutationReleased,enable:recruitmentSourceMutationReleased,disable:recruitmentSourceMutationReleased,renew:recruitmentRenewalReleased&&recruitmentRenewalAuditReleased,renewalAudit:recruitmentRenewalAuditReleased,renewalHistory:recruitmentRenewalAuditReleased,renewalExport:recruitmentRenewalAuditReleased&&recruitmentRenewalExportReleased,persistentRenewalRecovery:recruitmentRenewalAuditReleased},
        feedActions:{register:recruitmentFeedMutationReleased,enable:recruitmentFeedMutationReleased,disable:recruitmentFeedMutationReleased,sync:recruitmentFeedMutationReleased,receipt:recruitmentFeedMutationReleased,recovery:recruitmentRecoveryReleased},
        allowHealthExport:recruitmentHealthExportReleased,allowAttemptRecovery:recruitmentRecoveryReleased,getSession:recruitmentSession,ensureSession,getLocale:()=>locale});
      syncRecruitment();
