@@ -766,19 +766,24 @@ async function verifyRecruitment(env,fixtures,db){
    if(status==='hired'){
     const requestId=randomUUID(),body='Synthetic restricted employer message';
     stage='hiring-restricted-message-send';
-    const sent=await comm(employer,'/communication/application-messages',{applicationId:id,requestId,body});assert.equal(sent.status,201);
+    stage='restricted-communication-send';
+    const sent=await comm(employer,'/communication/application-messages',{applicationId:id,requestId,body});if(sent.status!==201)console.error('Restricted communication send HTTP status: '+sent.status);assert.equal(sent.status,201);
     const result=await sent.json();assert.equal(result.message.sender_id,employer.id);assert.equal(result.message.body,body);
     stage='hiring-restricted-message-receipt';
-    const receipt=await comm(employer,'/communication/application-receipt',{applicationId:id,requestId});assert.equal(receipt.status,200);assert.equal((await receipt.json()).messageId,result.message.id);
+    stage='restricted-communication-receipt';
+    const receipt=await comm(employer,'/communication/application-receipt',{applicationId:id,requestId});if(receipt.status!==200)console.error('Restricted communication receipt HTTP status: '+receipt.status);assert.equal(receipt.status,200);assert.equal((await receipt.json()).messageId,result.message.id);
     stage='hiring-restricted-message-thread';
-    const page=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});assert.equal(page.status,200);assert.ok((await page.json()).messages.some(m=>m.id===result.message.id));
+    stage='restricted-communication-outcome-thread';
+    const page=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});if(page.status!==200)console.error('Restricted communication outcome-thread HTTP status: '+page.status);assert.equal(page.status,200);assert.ok((await page.json()).messages.some(m=>m.id===result.message.id));
     stage='hiring-restricted-message-read';
-    const read=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});assert.equal(read.status,200);assert.equal((await read.json()).marked,1);
+    stage='restricted-communication-mark-read';
+    const read=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});if(read.status!==200)console.error('Restricted communication mark-read HTTP status: '+read.status);assert.equal(read.status,200);assert.equal((await read.json()).marked,1);
     console.log('PASS real provider Auth to restricted message recording, receipt, thread and explicit read marker');
     stage='restricted-communication-session-expiry';
     const {verifyCommunicationSessionExpiry}=await import('./local-communication-session-expiry.mjs');
     await verifyCommunicationSessionExpiry({db,employer,applicationId:id,requestId,messageId:result.message.id,comm,verifyCredential});
    }
+   stage='hiring-outcome-transitions';
    for(const step of ['reviewing','shortlisted','interview',status]){
     assert.equal((await row(employer,record,'PATCH',{status:step})).status,step);
     assert.equal((await row(actor,record)).status,step);
