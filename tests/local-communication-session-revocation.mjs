@@ -1,5 +1,6 @@
 // Disposable, real provider logout acceptance. No hosted calls or suspension.
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 export async function verifyCommunicationSessionRevocation({actor,employer,applicationId,comm,verifyCredential,revokeStorageOwnerSession,db}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
@@ -9,6 +10,7 @@ export async function verifyCommunicationSessionRevocation({actor,employer,appli
  const before=await comm(actor,'/communication/application-thread',thread);
  assert.equal(before.status,200);const history=(await before.json()).messages;
  assert.ok(history.length>0&&history.every(m=>m.sender_id===employer.id));
+ const revokedRequest=randomUUID();
  const routes=[
   ['/communication/application-thread',thread],
   ['/communication/application-inbox',{before:null,limit:25}],
@@ -22,12 +24,16 @@ export async function verifyCommunicationSessionRevocation({actor,employer,appli
  // must be independently confirmed even if the access JWT is still valid.
  await revokeStorageOwnerSession();
  await db.assertCommunicationSessionRevoked({id:actor.id,sessionId:claims.session_id});
- for(const [path,input] of [...routes,['/communication/application-safety',{applicationId,action:'block'}]]){
+ for(const [path,input] of [...routes,
+  ['/communication/application-receipt',{applicationId,requestId:revokedRequest}],
+  ['/communication/application-messages',{applicationId,requestId:revokedRequest,body:'Synthetic revoked-session message'}],
+  ['/communication/application-safety',{applicationId,action:'block'}]
+ ]){
   const denied=await comm(actor,path,input);
   assert.ok([401,403,503].includes(denied.status),'Revoked session admitted to '+path);await denied.body?.cancel();
  }
  const counterpart=await comm(employer,'/communication/application-thread',thread);
  assert.equal(counterpart.status,200);assert.deepEqual((await counterpart.json()).messages,history);
  await db.assertCommunicationSessionRevoked({id:actor.id,sessionId:claims.session_id,applicationId});
- console.log('PASS real provider logout removes scoped Auth session; five restricted requests denied, counterpart history and block state preserved');
+ console.log('PASS real provider logout removes scoped Auth session; seven restricted requests denied, counterpart history and block state preserved');
 }
