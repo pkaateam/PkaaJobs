@@ -14,4 +14,29 @@ const journal=createVacancySyncJournal({enabled:true,connect:async()=>client,now
 allowed=false;await assert.rejects(journal('token',actor,input,'reserved'));allowed=true;
 assert.equal((await journal('token',actor,input,'reserved')).state,'reserved');await assert.rejects(journal('token',actor,input,'reserved'));await assert.rejects(journal('token',actor,input,'recorded'));
 assert.equal((await journal('token',actor,input,'empty')).state,'empty');assert.ok(calls.every(q=>!q.includes('public.jobs')));
+// A reservation whose commit receipt is uncertain must never trigger retrieval.
+// A malformed completion receipt must never be presented as a completed sync.
+for(const ambiguousReservation of ['wrong-batch','wrong-source','wrong-state','throw']){
+ const trace=[];let retrievals=0;
+ const attempt=withVacancySyncJournal({enabled:true,journal:async(t,a,v,state)=>{
+  trace.push(state);
+  if(ambiguousReservation==='throw')throw Error('Reservation receipt unavailable');
+  return {batchId:ambiguousReservation==='wrong-batch'?session:batchId,sourceId:ambiguousReservation==='wrong-source'?'other':sourceId,state:ambiguousReservation==='wrong-state'?'recorded':state};
+ },synchronize:async()=>{retrievals++;throw Error('Unexpected retrieval');}});
+ await assert.rejects(attempt('token',actor,input));
+ assert.deepEqual(trace,['reserved']);assert.equal(retrievals,0);
+}
+const recorded={batchId,sourceId,status:'recorded',persisted:true,publicationEnabled:false};
+for(const badResult of [{...recorded,batchId:session},{...recorded,sourceId:'other'},{...recorded,persisted:false},{...recorded,publicationEnabled:true},{...recorded,status:'unknown'}]){
+ const trace=[];let retrievals=0;
+ const attempt=withVacancySyncJournal({enabled:true,journal:async(t,a,v,state)=>{trace.push(state);return {batchId,sourceId,state};},synchronize:async()=>{retrievals++;return badResult;}});
+ await assert.rejects(attempt('token',actor,input));
+ assert.deepEqual(trace,['reserved','uncertain']);assert.equal(retrievals,1);
+}
+{
+ const trace=[];let retrievals=0;
+ const attempt=withVacancySyncJournal({enabled:true,journal:async(t,a,v,state)=>{trace.push(state);if(state!=='reserved')throw Error('Completion receipt unavailable');return {batchId,sourceId,state};},synchronize:async()=>{retrievals++;return recorded;}});
+ await assert.rejects(attempt('token',actor,input),/Completion receipt unavailable/);
+ assert.deepEqual(trace,['reserved','recorded','uncertain']);assert.equal(retrievals,1);
+}
 console.log('PASS durable sync reservations: reserve before fetch, source conflict, uncertain failure, terminal empty and verified batch boundary');
