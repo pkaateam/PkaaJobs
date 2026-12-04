@@ -6790,6 +6790,8 @@ if(sharedNotificationCenterReleased===true){
     const session=getSession();
     if(!session){showInbox();return;}
     const panel=session.role==='candidate'?candidatePanel:employerPanel;
+    el('cloudSettings').open=true;
+    const dialog=el('pkaiTools');if(!dialog.open)dialog.showModal();
     panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'start'});void sync(true);
   };
   void import('./client/proposals/notification-dashboard.mjs').then(({createNotificationDashboard})=>{
