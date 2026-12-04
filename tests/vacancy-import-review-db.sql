@@ -100,4 +100,39 @@ begin
  insert into private.vacancy_sync_schedule_events(event_id,source_id,actor_id,next_enabled,next_utc_minute) values(e,'fixture',a,false,600);
 end $$;
 
+-- A completed scheduled attempt must not release the daily slot.
+do $
+declare a uuid:='94000000-0000-4000-8000-000000000001';
+ b uuid:='94000000-0000-4000-8000-000000000010';
+ b2 uuid:='94000000-0000-4000-8000-000000000040';
+ e uuid:='94000000-0000-4000-8000-000000000030';
+ started timestamptz; d date; r text; p text;
+begin
+ if not (select relrowsecurity from pg_class where oid='private.vacancy_sync_daily_slots'::regclass) then raise exception 'daily slot RLS missing'; end if;
+ foreach r in array array['anon','authenticated','service_role'] loop
+  foreach p in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
+   if has_table_privilege(r,'private.vacancy_sync_daily_slots',p) then raise exception 'daily slot privilege % %',r,p; end if;
+  end loop;
+ end loop;
+ select started_at into strict started from private.vacancy_sync_attempts where batch_id=b;
+ d:=(started at time zone 'UTC')::date;
+ begin
+  insert into private.vacancy_sync_daily_slots values('fixture',d+1,b,e,started);
+  raise exception 'Mismatched UTC day accepted';
+ exception when check_violation then null; end;
+ begin
+  insert into private.vacancy_sync_daily_slots values('fixture',d,b,e,started+interval '1 second');
+  raise exception 'Unbound journal timestamp accepted';
+ exception when foreign_key_violation then null; end;
+ insert into private.vacancy_sync_daily_slots values('fixture',d,b,e,started);
+ update private.vacancy_sync_attempts set state='empty',finished_at=now() where batch_id=b;
+ insert into private.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at) values(b2,'fixture',a,started);
+ begin
+  insert into private.vacancy_sync_daily_slots values('fixture',d,b2,e,started);
+  raise exception 'Duplicate UTC daily slot accepted after terminal attempt';
+ exception when unique_violation then null; end;
+ if (select count(*) from private.vacancy_sync_daily_slots where source_id='fixture' and slot_date=d)<>1 then raise exception 'Daily slot lost'; end if;
+ raise notice 'PASS daily slot: private, exact journal binding, UTC date and durable uniqueness';
+end $;
+
 rollback;
