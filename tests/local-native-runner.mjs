@@ -76,6 +76,12 @@ function database(env){
   },
   // Future populated approval scenario: only the exact synthetic review may
   // be removed. This never changes the hosted schema or review permissions.
+  async verifyBrowserApprovalEvidence({company,owner,request,reviewer}){
+   assert.ok(verified);for(const id of [company,owner,request,reviewer])assert.match(id,uuid);
+   assert.notEqual(owner,reviewer);
+   const q=x=>"'"+x+"'::uuid";
+   sql("IF (SELECT count(*) FROM public.audit_evidence_register e JOIN public.employer_verifications v ON v.id=e.event_id JOIN public.companies c ON c.id=v.company_id WHERE e.source='company_review' AND e.event_id="+q(request)+" AND e.action='approved' AND e.event_at=v.reviewed_at AND v.company_id="+q(company)+" AND v.employer_id="+q(owner)+" AND v.reviewed_by="+q(reviewer)+" AND v.status='approved' AND v.notes='Synthetic browser company approval' AND c.owner_id="+q(owner)+" AND c.verification_status='verified' AND c.name='Synthetic browser company "+owner+"')<>1 THEN RAISE EXCEPTION 'Browser approval audit evidence missing'; END IF;");
+  },
   async cleanupBrowserApprovedVerification({company,owner,request,reviewer}){
    assert.ok(verified);for(const id of [company,owner,request,reviewer])assert.match(id,uuid);
    const q=x=>"'"+x+"'::uuid";
@@ -1419,6 +1425,9 @@ async function main(){
       const unchanged=await call('/rest/v1/employer_verifications?id=eq.'+request.id,'GET');assert.ok(unchanged.ok);const reviewed=await unchanged.json();assert.equal(reviewed.length,1);assert.equal(reviewed[0].status,'approved');assert.equal(reviewed[0].reviewed_by,reviewer.id);assert.equal(reviewed[0].notes,'Synthetic browser company approval');assert.ok(Number.isFinite(Date.parse(reviewed[0].reviewed_at)));
       console.log('Browser reviewer fixture stage independent-company-check');
       const verifiedCompany=await call(companyPath,'GET');assert.ok(verifiedCompany.ok);const verifiedRows=await verifiedCompany.json();assert.equal(verifiedRows.length,1);assert.equal(verifiedRows[0].id,company.id);assert.equal(verifiedRows[0].verification_status,'verified');
+      console.log('Browser reviewer fixture stage independent-audit-check');
+      await dbAdapter.verifyBrowserApprovalEvidence({company:company.id,owner:identity.id,request:request.id,reviewer:reviewer.id});
+      console.log('PASS browser company approval audit evidence independently confirmed');
       console.log('Browser reviewer fixture stage independent-vacancy-check');
       const unchangedJobs=await call(draftPath,'GET');assert.ok(unchangedJobs.ok);const pendingJobs=await unchangedJobs.json();assert.equal(pendingJobs.length,1);assert.equal(pendingJobs[0].status,'pending');
       console.log('PASS populated administrator PDF review, company approval and independent verified state; vacancy remains pending');
