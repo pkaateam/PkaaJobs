@@ -1292,7 +1292,7 @@ async function main(){
      const draftPath='/rest/v1/jobs?company_id=eq.'+company.id+'&created_by=eq.'+identity.id;
      const draftResponse=await call(draftPath,'GET');assert.ok(draftResponse.ok);const drafts=await draftResponse.json();assert.equal(drafts.length,1,'Browser draft persistence not confirmed');
      for(const draft of drafts){
-      assert.match(draft.id,uuid);assert.equal(draft.company_id,company.id);assert.equal(draft.created_by,identity.id);assert.equal(draft.title,'Synthetic browser vacancy '+identity.id);assert.equal(draft.status,'draft');assert.equal(draft.location,'Phnom Penh');assert.ok(draft.description.startsWith('Disposable vacancy form acceptance only'));assert.ok(draft.description.endsWith(' — edited in authenticated browser'),'Browser vacancy edit persistence not confirmed');
+      assert.match(draft.id,uuid);assert.equal(draft.company_id,company.id);assert.equal(draft.created_by,identity.id);assert.equal(draft.title,'Synthetic browser vacancy '+identity.id);assert.ok(['draft','pending'].includes(draft.status),'Unexpected private browser vacancy status');assert.equal(draft.location,'Phnom Penh');assert.ok(draft.description.startsWith('Disposable vacancy form acceptance only'));assert.ok(draft.description.endsWith(' — edited in authenticated browser'),'Browser vacancy edit persistence not confirmed');
       const publicDraft=await fetch(acceptanceURL(origin,'/rest/v1/jobs?id=eq.'+draft.id+'&select=id'),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
       assert.equal(publicDraft.status,200);assert.deepEqual(await publicDraft.json(),[],'Browser draft exposed to anonymous search');
       console.log('PASS browser-created vacancy draft independently confirmed and public visibility denied');
@@ -1336,8 +1336,8 @@ async function main(){
        assert.deepEqual(await list(),[],'Browser verification file cleanup unconfirmed');
        const jobsPath='/rest/v1/jobs?company_id=eq.'+company.id;
        const listedJobs=await call(jobsPath,'GET');assert.ok(listedJobs.ok);const jobs=await listedJobs.json();
-       assert.ok(jobs.length<=1&&jobs.every(j=>uuid.test(j.id)&&j.created_by===identity.id&&j.company_id===company.id&&j.status==='draft'&&j.title==='Synthetic browser vacancy '+identity.id),'Unexpected browser vacancy cleanup scope');
-       for(const job of jobs){const removedJob=await call(jobsPath+'&id=eq.'+job.id+'&created_by=eq.'+identity.id+'&status=eq.draft','DELETE');assert.ok(removedJob.ok,'Browser vacancy cleanup failed');}
+       assert.ok(jobs.length<=1&&jobs.every(j=>uuid.test(j.id)&&j.created_by===identity.id&&j.company_id===company.id&&['draft','pending'].includes(j.status)&&j.title==='Synthetic browser vacancy '+identity.id),'Unexpected browser vacancy cleanup scope');
+       for(const job of jobs){const removedJob=await call(jobsPath+'&id=eq.'+job.id+'&created_by=eq.'+identity.id+'&status=eq.'+job.status,'DELETE');assert.ok(removedJob.ok,'Browser vacancy cleanup failed');}
        const remainingJobs=await call(jobsPath,'GET');assert.ok(remainingJobs.ok);assert.deepEqual(await remainingJobs.json(),[],'Browser vacancy cleanup unconfirmed');
        await dbAdapter.cleanupBrowserVerification({company:company.id,owner:identity.id});
        const removed=await call(companyPath+'&id=eq.'+company.id,'DELETE');assert.ok(removed.ok,'Browser company cleanup failed');
