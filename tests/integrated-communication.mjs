@@ -13,6 +13,13 @@ function connection(kind){
  const actor=owner;
  return {query:async(sql,args)=>{
   queries.push({kind,sql,args});
+  if(sql.includes('current_user::text as capability')){
+   const r={capability:'pkaa_communication_'+kind,login:'fixture_login_'+kind,capability_login:false,login_enabled:true,member:true,extra_memberships:mode==='extraMembership',database_owner:false};
+   for(const k of ['super','bypass','createrole','createdb','replication','inherit']){r['capability_'+k]=false;r['login_'+k]=false;}
+   if(mode==='wrongPool')r.capability='pkaa_communication_moderator';
+   if(mode==='elevatedPool')r.login_super=true;
+   return {rows:[r]};
+  }
   if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
   if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
   if(sql.startsWith('set ')||sql.startsWith('select set_config')||sql.includes('pg_advisory_xact_lock'))return {rows:[{}]};
@@ -65,6 +72,10 @@ assert.equal((await req('/communication/application-safety',{applicationId,actio
 assert.equal((await req('/communication/application-safety',{applicationId,action:'report',messageId:id(10),category:'spam',reason:'Synthetic report'})).status,200);
 assert.equal((await req('/communication-admin/reports',{status:null,category:null,before:null,limit:25})).status,403);
 mode='missingSession';assert.equal((await req('/communication/application-inbox',list)).status,503);assert.equal(releases.at(-1).destroy,true);
+for(const bad of ['extraMembership','wrongPool','elevatedPool']){
+ mode=bad;const prior=queries.length;assert.equal((await req('/communication/application-inbox',list)).status,503);
+ assert.equal(releases.at(-1).destroy,true);assert.equal(queries.length,prior+1);
+}
 mode='rateLimited';const count=connections.length;assert.equal((await req('/communication/application-inbox',list)).status,429);assert.equal(connections.length,count);
 mode='normal';role='employer';owner=employer;generation++;assert.equal((await chat.thread({applicationId})).participantId,candidate);
 role='admin';owner=admin;generation++;assert.equal((await req('/communication/application-inbox',list)).status,403);
