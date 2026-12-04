@@ -31,7 +31,7 @@ assert.match(init,/not a connected AI model/);
 const recruitmentStart=source.indexOf(' const recruitmentAdministrationReleased=false;'),recruitmentEnd=source.indexOf(' // Founder pricing remains private',recruitmentStart);
 assert.ok(recruitmentStart>=0&&recruitmentEnd>recruitmentStart);
 const recruitmentHost=source.slice(recruitmentStart,recruitmentEnd);
-for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
+for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased','recruitmentRenewalReleased','recruitmentRenewalAuditReleased','recruitmentHealthExportReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
 runInNewContext(recruitmentHost,{}); // No DOM access or imports with the release gate closed.
 const listeners={},rootsMade=[],panel={append:node=>rootsMade.push(node)};
 let verified=true,mounted,hostOptions,syncCount=0,destroyCount=0;
@@ -48,7 +48,25 @@ await new Promise(resolve=>setImmediate(resolve));
 assert.equal(rootsMade.length,1);assert.equal(rootsMade[0].children.length,8);assert.equal(rootsMade[0].hidden,false);
 assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.features.csv,false);assert.equal(hostOptions.features.feedAttempts,true);assert.equal(hostOptions.features.sourceHealth,true);assert.equal(hostOptions.healthRoot.id,'adminRecruitment-sourceHealth');assert.equal(new Set(rootsMade[0].children.map(n=>n.id)).size,8);
 assert.ok(Object.values(hostOptions.sourceActions).every(v=>v===false));assert.ok(Object.values(hostOptions.feedActions).every(v=>v===false));assert.equal(hostOptions.allowAttemptRecovery,false);
+assert.equal(hostOptions.allowHealthExport,false);
+for(const key of ['renew','renewalAudit','renewalHistory','persistentRenewalRecovery'])assert.equal(hostOptions.sourceActions[key],false);
 assert.equal(hostOptions.getSession().verifiedAdmin,true);
+ // A renewal write requires both gates; audit-only never enables renewal.
+ for(const [renew,audit] of [[false,false],[true,false],[false,true],[true,true]]){
+   const configured=recruitmentHost.replace('const recruitmentAdministrationReleased=false;','const recruitmentAdministrationReleased=true;')
+     .replace('const recruitmentRenewalReleased=false;','const recruitmentRenewalReleased='+renew+';')
+     .replace('const recruitmentRenewalAuditReleased=false;','const recruitmentRenewalAuditReleased='+audit+';')
+     .replace("import('./client/proposals/recruitment-admin-bootstrap.mjs')","mountFixture()");
+   let captured;
+   runInNewContext(configured,{...hostContext,window:{location:{origin:'https://fixture.invalid'},addEventListener:()=>{}},mountFixture:async()=>({startRecruitmentAdmin:opts=>{captured=opts;return {sync:()=>{},destroy:()=>{}};}})});
+   await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(captured.sourceActions.renew,renew&&audit);
+   assert.equal(captured.sourceActions.renewalAudit,audit);
+   assert.equal(captured.sourceActions.renewalHistory,audit);
+   assert.equal(captured.sourceActions.persistentRenewalRecovery,audit);
+   assert.equal(captured.allowHealthExport,false);
+ }
+
 listeners['pkaa-business-reset']();assert.equal(rootsMade[0].hidden,true);assert.equal(hostOptions.getSession().accessToken,undefined);
 verified=false;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,true);
 verified=true;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,false);
