@@ -4,15 +4,19 @@ import {readFileSync,lstatSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const types={'index.html':['text/html'],'manifest.webmanifest':['application/manifest+json','application/json'],'apple-touch-icon.png':['image/png'],'pkaajobs-app-icon.svg':['image/svg+xml'],'pkaajobs-maskable-icon.svg':['image/svg+xml']};
 const max=20*1024*1024;
-export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
- const base=new URL(origin);
- if(base.protocol!=='https:'||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('Explicit HTTPS site origin required');
+function validateManifest(manifest){
  if(manifest?.scope!=='development-preview-only'||!Array.isArray(manifest.files)||manifest.files.length!==Object.keys(types).length)throw Error('Invalid trusted manifest');
  const names=new Set();
  for(const entry of manifest.files){
   if(!entry||!Object.hasOwn(types,entry.name)||Object.hasOwn(entry,'route')||names.has(entry.name)||!Number.isSafeInteger(entry.bytes)||entry.bytes<1||entry.bytes>max||typeof entry.sha256!=='string'||! /^[a-f0-9]{64}$/.test(entry.sha256))throw Error('Invalid manifest entry');
   names.add(entry.name);
  }
+ return manifest.files;
+}
+export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
+ const base=new URL(origin);
+ if(base.protocol!=='https:'||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('Explicit HTTPS site origin required');
+ validateManifest(manifest);
  const verified=[];
  // The root route must serve the exact same trusted HTML as /index.html.
  const rootEntry=manifest.files.find(x=>x.name==='index.html');
@@ -35,6 +39,19 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
  }
  return {origin:base.origin,scope:manifest.scope,verified,rootVerified,productionApproved:false,limitations:'Exact public asset bytes only; no private paths, authentication, security-header policy, hosting rollback or production approval verified.'};
 }
+// Read-only post-rollback observation: both manifests must be independently
+// trusted. This never initiates a rollback or verifies database compatibility.
+export async function verifyRestoredPreview(origin,prior,current,fetchImpl=fetch){
+ const oldFiles=validateManifest(prior),newFiles=validateManifest(current);
+ const changedAssets=oldFiles.filter(old=>{
+  const next=newFiles.find(x=>x.name===old.name);
+  return old.sha256!==next.sha256||old.bytes!==next.bytes;
+ }).map(x=>x.name).sort();
+ if(!changedAssets.length)throw Error('Snapshots are indistinguishable; rollback cannot be assessed');
+ const report=await verifyHostedPreview(origin,prior,fetchImpl);
+ return {...report,changedAssets,priorSnapshotVerified:true,rollbackPerformed:false,
+  limitations:'Observed prior public asset bytes only. No rollback action, deployment history, private paths, database compatibility, security-header policy or production approval verified.'};
+}
 async function selfTest(){
  const assets=Object.fromEntries(Object.keys(types).map(name=>[name,Buffer.from('fixture:'+name)]));
  const manifest={scope:'development-preview-only',files:Object.entries(assets).map(([name,b])=>({name,bytes:b.length,sha256:createHash('sha256').update(b).digest('hex')}))};
@@ -52,11 +69,32 @@ async function selfTest(){
  await assert.rejects(()=>verifyHostedPreview(origin,{...manifest,files:manifest.files.map((x,i)=>i===0?{...x,name:'../private.sql'}:x)},mock));await assert.rejects(()=>verifyHostedPreview(origin,{...manifest,files:manifest.files.map((x,i)=>i===0?{...x,route:'https://other.example.invalid/'}:x)},mock));assert.equal(calls,before);
  let cancelled=false;
  await assert.rejects(()=>verifyHostedPreview(origin,manifest,async()=>new Response(new ReadableStream({pull(){},cancel(){cancelled=true;}}),{status:403})));assert.equal(cancelled,true);
- console.log('PASS hosted preview verifier: trusted asset hashes, MIME, bounded reads, HTTPS origin, no redirects or credentials, and invalid path rejection');
+ // Two independently supplied synthetic snapshots, including mixed revisions.
+ const replacement=Buffer.from('next snapshot: index.html');
+ const next={...manifest,files:manifest.files.map(x=>x.name==='index.html'?{...x,bytes:replacement.length,sha256:createHash('sha256').update(replacement).digest('hex')}:x)};
+ const oldReport=await verifyRestoredPreview(origin,manifest,next,mock);
+ assert.equal(oldReport.priorSnapshotVerified,true);assert.equal(oldReport.rollbackPerformed,false);
+ assert.deepEqual(oldReport.changedAssets,['index.html']);assert.equal(oldReport.productionApproved,false);
+ const beforeRollback=calls;
+ await assert.rejects(()=>verifyRestoredPreview(origin,manifest,manifest,mock),/indistinguishable/);
+ await assert.rejects(()=>verifyRestoredPreview(origin,manifest,{...next,files:[]},mock),/Invalid trusted manifest/);
+ assert.equal(calls,beforeRollback);
+ for(const stalePath of ['/','/index.html']){
+  await assert.rejects(()=>verifyRestoredPreview(origin,manifest,next,async(url,opts)=>
+   new URL(url).pathname===stalePath?new Response(replacement,{headers:{'content-type':'text/html'}}):mock(url,opts)));
+ }
+ console.log('PASS hosted preview verifier: trusted asset hashes, MIME, bounded reads, HTTPS origin, no redirects or credentials, invalid path rejection and prior snapshot observation');
+}
+function loadTrustedManifest(file){
+ const info=lstatSync(file);
+ if(!info.isFile()||info.isSymbolicLink()||info.size>65536)throw Error('Invalid trusted manifest file');
+ return JSON.parse(readFileSync(file,'utf8'));
 }
 if(process.argv[2]==='--self-test'&&process.argv.length===3)await selfTest();
+else if(process.argv[2]==='--check-restored'&&process.argv.length===6){
+ try{console.log(JSON.stringify(await verifyRestoredPreview(process.argv[3],loadTrustedManifest(process.argv[4]),loadTrustedManifest(process.argv[5])),null,2));}
+ catch{console.error('Prior snapshot verification failed');process.exitCode=1;}
+}
 else if(process.argv[2]==='--check'&&process.argv.length===5){
- const file=process.argv[4],info=lstatSync(file);
- if(!info.isFile()||info.isSymbolicLink()||info.size>65536)throw Error('Invalid trusted manifest file');
- try{console.log(JSON.stringify(await verifyHostedPreview(process.argv[3],JSON.parse(readFileSync(file,'utf8'))),null,2));}catch(e){console.error('Hosted preview verification failed: '+e.message);process.exitCode=1;}
-}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --check <https-origin> <trusted-manifest>');
+ try{console.log(JSON.stringify(await verifyHostedPreview(process.argv[3],loadTrustedManifest(process.argv[4])),null,2));}catch(e){console.error('Hosted preview verification failed: '+e.message);process.exitCode=1;}
+}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');
