@@ -5796,18 +5796,32 @@ commit;
    if(!scoped())return null;
    const panel=document.createElement('details'),summary=document.createElement('summary'),root=document.createElement('div');
    summary.textContent=tr('Application conversation','ការសន្ទនាអំពីពាក្យសុំ','申请会话');panel.append(summary,root);
-   let mount=null,loading=null;
-   const getSession=()=>scoped()&&panel.isConnected?{owner,generation,role,verified:true,accessToken:account?.access_token}:null;
+   let mount=null,loading=null,watch=null,observer=null,revision=0,revoked=false;
+   const getSession=()=>!revoked&&scoped()&&panel.isConnected&&panel.open?{owner,generation,role,verified:true,accessToken:account?.access_token}:null;
+   // An opened card owns its listeners and pending import. Clear and destroy
+   // synchronously on account reset, role loss, close or removal of the card.
+   function clearConversation(){
+     revision++;watch?.abort();watch=null;observer?.disconnect();observer=null;
+     mount?.destroy();mount=null;root.replaceChildren();
+   }
+   function revokeConversation(){revoked=true;clearConversation();panel.open=false;}
    panel.addEventListener('toggle',async()=>{
-     if(!panel.open){mount?.hide();root.replaceChildren();return;}
-     if(!getSession())return;
+     if(!panel.open){clearConversation();return;}
+     if(!getSession()){revokeConversation();return;}
+     if(watch)return;
+     const current=++revision;watch=new AbortController();
+     window.addEventListener('pkaa-business-reset',revokeConversation,{signal:watch.signal});
+     window.addEventListener('pkaa-business-auth-change',()=>{if(!getSession())revokeConversation();else mount?.sync();},{signal:watch.signal});
+     window.addEventListener('pkaa-auth-locale',()=>{if(!getSession())revokeConversation();else mount?.sync();},{signal:watch.signal});
+     observer=new MutationObserver(()=>{if(!panel.isConnected)revokeConversation();});
+     observer.observe(document.body,{childList:true,subtree:true});
      try{
        loading??=import('./client/proposals/application-communication-mount.mjs');
        const {mountApplicationCommunication}=await loading;
-       if(!panel.open||!getSession())return;
-       mount??=mountApplicationCommunication({enabled:true,safetyEnabled:true,recoveryStorage:integratedMessageRecoveryReleased===true?window.sessionStorage:null,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale});
+       if(current!==revision||!getSession())return;
+       mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,recoveryStorage:integratedMessageRecoveryReleased===true?window.sessionStorage:null,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale});
        await mount.show();
-     }catch{if(panel.open&&getSession())root.textContent=tr('Conversation unavailable.','មិនអាចបើកការសន្ទនា។','对话暂不可用。');}
+     }catch{if(current===revision&&getSession())root.textContent=tr('Conversation unavailable.','មិនអាចបើកការសន្ទនា។','对话暂不可用。');}
    });
    return panel;
  }
