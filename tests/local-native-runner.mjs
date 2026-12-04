@@ -210,6 +210,15 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal((await row(employer,companyPath)).name,name);
   const approved=await row(employer,'/rest/v1/employer_verifications?id=eq.'+request);
   assert.equal(approved.status,'approved');assert.equal(approved.reviewed_by,admin.id);assert.equal(approved.notes,review.p_notes);
+  // Completed approvals must not be reopened or silently overwritten by a retry.
+  for(const decision of ['approved','rejected']){
+   const retry=await call(admin,reviewPath,'POST',{...review,p_decision:decision,p_notes:'Synthetic replay must not overwrite review'});
+   assert.equal(retry.status,400,'Completed approval replay admitted');
+  }
+  const unchangedApproval=await row(admin,'/rest/v1/employer_verifications?id=eq.'+request);
+  assert.equal(unchangedApproval.status,approved.status);assert.equal(unchangedApproval.reviewed_by,approved.reviewed_by);assert.equal(unchangedApproval.notes,approved.notes);
+  assert.equal((await row(employer,companyPath)).verification_status,'verified');
+  console.log('PASS completed approval replay denied and original review evidence preserved');
   for(const [id,path] of [[request,verificationPath],[rejectedRequest,rejectedVerificationPath]]){
    await file(employer,'employer-verification',path);await file(admin,'employer-verification',path);
    for(const actor of [null,candidate,other]){
