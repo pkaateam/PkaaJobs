@@ -1,5 +1,5 @@
 // Inactive same-origin administrator client. No publication capability.
-const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches',receipt:'/vacancy-import/batch-receipt',sources:'/vacancy-import/sources',sourceMutation:'/vacancy-import/source-mutations',feedConfig:'/vacancy-import/feed-configuration',feedSync:'/vacancy-import/synchronize',feedReceipt:'/vacancy-import/sync-receipt',feedHistory:'/vacancy-import/sync-history',feedAttempts:'/vacancy-import/sync-attempts',feedRecovery:'/vacancy-import/sync-recovery',sourceHealth:'/vacancy-import/source-health',sourceRenewal:'/vacancy-import/source-renewal'};
+const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches',receipt:'/vacancy-import/batch-receipt',sources:'/vacancy-import/sources',sourceMutation:'/vacancy-import/source-mutations',feedConfig:'/vacancy-import/feed-configuration',feedSync:'/vacancy-import/synchronize',feedReceipt:'/vacancy-import/sync-receipt',feedHistory:'/vacancy-import/sync-history',feedAttempts:'/vacancy-import/sync-attempts',feedRecovery:'/vacancy-import/sync-recovery',sourceHealth:'/vacancy-import/source-health',sourceRenewal:'/vacancy-import/source-renewal',renewalAudit:'/vacancy-import/renewal-audit'};
 const active=s=>typeof s?.owner==='string'&&s.owner.length>0&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 export function createVacancyImportAdminClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[getSession,ensureSession,fetchImpl].some(f=>typeof f!=='function'))throw Error('Trusted configuration required');
@@ -12,11 +12,20 @@ export function createVacancyImportAdminClient({enabled=false,origin,getSession,
   await ensureSession();const token=guard().accessToken;
   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Credential unavailable');
   const response=await fetchImpl(origin+routes[kind],{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
-  guard();if(!(['list','receipt','sources','feedReceipt','feedHistory','feedAttempts','feedRecovery','sourceHealth','sourceRenewal'].includes(kind)?[200]:['decision','sourceMutation','feedConfig','feedSync'].includes(kind)?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
+  guard();if(!(['list','receipt','sources','feedReceipt','feedHistory','feedAttempts','feedRecovery','sourceHealth','sourceRenewal','renewalAudit'].includes(kind)?[200]:['decision','sourceMutation','feedConfig','feedSync'].includes(kind)?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;
   try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>262144)throw Error('Response too large');raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}catch(e){try{await reader.cancel();}catch{}throw e;}finally{reader.releaseLock();}
   const r=JSON.parse(raw);guard();
   if(kind==='list'){if(r?.status!=='ok'||r.page?.publicationEnabled!==false||r.page.statisticsScope!=='private-import-rows-date-range'||!Array.isArray(r.page.records)||r.page.records.length>(input.limit??25))throw Error('Unconfirmed directory');return r.page;}
+  if(kind==='renewalAudit'){
+   const p=r?.audit,day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+   const instant=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
+   const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+   if(r?.status!=='ok'||p?.scope!=='own-source-renewal-audit'||p.historicalOnly!==true||p.publicationEnabled!==false||p.retryAuthorized!==false||p.activationAuthorized!==false||p.mode!=='receipt'||input.mode!=='receipt'||['sourceId','eventId','expectedThrough','permissionThrough'].some(k=>p[k]!==input[k])||!id(p.eventId)||!day(p.expectedThrough)||!day(p.permissionThrough)||p.permissionThrough<=p.expectedThrough||!['recorded','not-observed'].includes(p.status))throw Error('Unconfirmed renewal receipt');
+   const result={sourceId:p.sourceId,eventId:p.eventId,expectedThrough:p.expectedThrough,permissionThrough:p.permissionThrough,status:p.status};
+   if(p.status==='recorded'){if(!instant(p.createdAt))throw Error('Invalid audit timestamp');return {...result,createdAt:p.createdAt};}
+   return result;
+  }
   if(kind==='sourceRenewal'){
    if(r?.status!=='recorded'||['sourceId','eventId','permissionThrough'].some(k=>r[k]!==input[k])||r.importAllowed!==false||r.retrievalConfigured!==false||r.publicationEnabled!==false||r.retryAuthorized!==false)throw Error('Unconfirmed renewal');
    return {sourceId:r.sourceId,eventId:r.eventId,permissionThrough:r.permissionThrough,status:'recorded'};
