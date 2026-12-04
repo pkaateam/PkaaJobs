@@ -144,3 +144,6 @@ Private schedule configuration and immutable event history with RLS and no direc
 
 ## Schedule configuration directory
 Independently gated read-only live administrator API for configured and unconfigured feed schedules. Bounded source-ID keyset pages, desired schedule revision/time, current permission date, configured source gates, unresolved reservation indicator across all actors; no actor identities, evidence references or URLs. Status is informational, never verification of permission or authority to execute. Synthetic regression registered. Native scheduling controls, atomic slot reservation and real database acceptance remain pending.
+
+## Schedule dashboard composition
+Integrated the existing multilingual schedule directory and configuration controls into the disabled-by-default recruitment administrator composition. Separate schedule root and explicit change gate; no native host activation or execution authority. Synthetic composition regression covers distinct roots, read-only default, confirmed initial disabled registration and role loss. Persistent change receipt recovery, actual browser and database acceptance remain pending.
