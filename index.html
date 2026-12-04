@@ -4668,7 +4668,7 @@ commit;
  if(recruitmentAdministrationReleased===true){
    const panel=$('adminControlCenter'),container=document.createElement('section');
    container.id='adminRecruitmentControlRoot';container.hidden=true;
-   const roots=Object.fromEntries(['imports','market','csv','sources','feeds','feedHistory','feedAttempts'].map(key=>{
+   const roots=Object.fromEntries(['imports','market','csv','sources','feeds','feedHistory','feedAttempts','sourceHealth'].map(key=>{
      const root=document.createElement('div');root.id='adminRecruitment-'+key;container.append(root);return [key,root];
    }));
    panel.append(container);
@@ -4687,8 +4687,8 @@ commit;
    window.addEventListener('pkaa-business-reset',()=>{recruitmentReset=true;syncRecruitment();});
    void import('./client/proposals/recruitment-admin-bootstrap.mjs').then(({startRecruitmentAdmin})=>{
      recruitmentView=startRecruitmentAdmin({enabled:recruitmentAdministrationReleased,origin:window.location.origin,document,
-       features:{imports:recruitmentImportReviewReleased,market:true,csv:recruitmentCsvIntakeReleased,sources:true,feeds:true,feedHistory:true,feedAttempts:true},
-       importRoot:roots.imports,marketRoot:roots.market,csvRoot:roots.csv,sourceRoot:roots.sources,feedRoot:roots.feeds,historyRoot:roots.feedHistory,attemptRoot:roots.feedAttempts,
+       features:{imports:recruitmentImportReviewReleased,market:true,csv:recruitmentCsvIntakeReleased,sources:true,feeds:true,feedHistory:true,feedAttempts:true,sourceHealth:true},
+       importRoot:roots.imports,marketRoot:roots.market,csvRoot:roots.csv,sourceRoot:roots.sources,feedRoot:roots.feeds,historyRoot:roots.feedHistory,attemptRoot:roots.feedAttempts,healthRoot:roots.sourceHealth,
        sourceActions:{register:recruitmentSourceMutationReleased,enable:recruitmentSourceMutationReleased,disable:recruitmentSourceMutationReleased},
        feedActions:{register:recruitmentFeedMutationReleased,enable:recruitmentFeedMutationReleased,disable:recruitmentFeedMutationReleased,sync:recruitmentFeedMutationReleased,receipt:recruitmentFeedMutationReleased,recovery:recruitmentRecoveryReleased},
        allowAttemptRecovery:recruitmentRecoveryReleased,getSession:recruitmentSession,ensureSession,getLocale:()=>locale});
