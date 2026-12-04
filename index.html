@@ -6680,6 +6680,51 @@ commit;
  }
  el('candidateDashboard').addEventListener('toggle',()=>{if(el('candidateDashboard').open&&!el('candidateDashboard').hidden&&canApplyAsCandidate()){void refreshCandidateDashboard().catch(()=>{});void refreshCandidateNotifications();}});
  el('employerDashboard').addEventListener('toggle',()=>{if(el('employerDashboard').open&&!el('employerDashboard').hidden&&canPostAsEmployer())void refreshRecruitmentWorkspace().catch(()=>{});});
+// Separate inbox gate: the unified server routes must be accepted first.
+const integratedInboxDashboardReleased=false;
+if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===true&&applicationMessagingReleased!==true){
+  const panels={candidate:el('candidateDashboard'),employer:el('employerDashboard')},views={};
+  let resetPending=false;
+  const sessionFor=role=>{
+    const owner=account?.user?.id;
+    if(resetPending||!owner||currentUser?.id!==owner||!panels[role].open)return null;
+    // The reviewed inbox SQL is account-scoped, not role-scoped. Do not
+    // expose a mixed-role directory until the role-selection contract is reviewed.
+    const candidate=canApplyAsCandidate(),employer=canPostAsEmployer();
+    if(candidate===employer||!(role==='candidate'?candidate:employer))return null;
+    return {owner,generation:sessionGeneration,role,verified:true,accessToken:account?.access_token};
+  };
+  const roots=Object.fromEntries(Object.entries(panels).map(([role,panel])=>{
+    const root=document.createElement('section');root.hidden=true;root.className='communication-inbox-root';panel.append(root);return [role,root];
+  }));
+  async function loadInboxDirectory({owner,generation,role,ids,signal}){
+    const same=()=>{const s=sessionFor(role);return !signal.aborted&&s?.owner===owner&&s.generation===generation;};
+    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    if(!same()||!Array.isArray(ids)||ids.length>25||!ids.every(id=>uuid.test(id))||new Set(ids).size!==ids.length)throw Error('Invalid inbox directory.');
+    if(!ids.length)return [];
+    const params=new URLSearchParams({select:'id,applicant_id,status,jobs!inner(title,companies!inner(owner_id,verification_status))',id:'in.('+ids.join(',')+')',status:'neq.draft',limit:String(ids.length)});
+    if(role==='candidate')params.set('applicant_id','eq.'+owner);
+    else params.set('jobs.companies.owner_id','eq.'+owner);
+    const rows=await api('/rest/v1/applications?'+params.toString());
+    if(!same()||!Array.isArray(rows)||rows.length!==ids.length||new Set(rows.map(r=>r.id)).size!==ids.length||rows.some(r=>!ids.includes(r.id)||r.status==='draft'||r.jobs?.companies?.verification_status!=='verified'||!uuid.test(r.applicant_id)||!uuid.test(r.jobs?.companies?.owner_id)||r.applicant_id===r.jobs.companies.owner_id||(role==='candidate'?r.applicant_id!==owner:r.jobs.companies.owner_id!==owner)||typeof r.jobs?.title!=='string'||!r.jobs.title.trim()||r.jobs.title.length>300))throw Error('Inbox directory unavailable.');
+    return rows.map(r=>({id:r.id,title:r.jobs.title}));
+  }
+  function syncInbox(){
+    for(const role of Object.keys(panels)){
+      const usable=Boolean(sessionFor(role));
+      roots[role].hidden=!usable;
+      if(usable)views[role]?.sync();else views[role]?.reset();
+    }
+  }
+  window.addEventListener('pkaa-business-reset',()=>{resetPending=true;syncInbox();});
+  window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;syncInbox();});
+  window.addEventListener('pkaa-auth-locale',syncInbox);
+  for(const panel of Object.values(panels))panel.addEventListener('toggle',syncInbox);
+  void import('./client/proposals/application-inbox-dashboard.mjs').then(({mountApplicationInboxDashboard})=>{
+    for(const role of Object.keys(panels))views[role]=mountApplicationInboxDashboard({enabled:true,origin:window.location.origin,document,root:roots[role],getSession:()=>sessionFor(role),ensureSession,getLocale:()=>locale,loadDirectory:loadInboxDirectory});
+    syncInbox();
+  }).catch(()=>{for(const role of Object.keys(panels)){views[role]?.destroy();roots[role].replaceChildren();roots[role].hidden=true;}});
+}
 // Shared notification dashboard remains an independent review gate.
 // Existing candidate inbox remains the fallback while the gate is closed.
 const sharedNotificationCenterReleased=false;
