@@ -138,9 +138,31 @@ function database(env){
      INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-06',second_id,rev,stamp+interval '1 day');
      RAISE EXCEPTION 'Mismatched UTC date accepted';
     EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+     INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-05',second_id,rev,stamp+interval '1 day 1 minute');
+     RAISE EXCEPTION 'Mismatched attempt timestamp accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+    BEGIN
+     INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-05',second_id,'10000000-0000-4000-8000-000000000099',stamp+interval '1 day');
+     RAISE EXCEPTION 'Unknown schedule revision accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+    INSERT INTO private.vacancy_import_sources(source_id,origin,permission_reference,permission_through,recorded_by) VALUES ('fixture-other-slot','https://example.invalid','synthetic','2026-12-04',owner_id);
+    INSERT INTO private.vacancy_import_feed_configs(source_id,feed_url) VALUES ('fixture-other-slot','https://example.invalid/feed');
+    INSERT INTO private.vacancy_sync_schedules(source_id,revision,utc_minute) VALUES ('fixture-other-slot','10000000-0000-4000-8000-000000000094',600);
+    INSERT INTO private.vacancy_sync_schedule_events(event_id,source_id,actor_id,next_enabled,next_utc_minute) VALUES ('10000000-0000-4000-8000-000000000094','fixture-other-slot',owner_id,false,600);
+    BEGIN
+     INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-05',second_id,'10000000-0000-4000-8000-000000000094',stamp+interval '1 day');
+     RAISE EXCEPTION 'Foreign source revision accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+    BEGIN
+     INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-other-slot','2026-12-05',second_id,'10000000-0000-4000-8000-000000000094',stamp+interval '1 day');
+     RAISE EXCEPTION 'Foreign source attempt accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL; END;
     INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-05',second_id,rev,stamp+interval '1 day');
     IF (SELECT count(*) FROM private.vacancy_sync_daily_slots)<>2 THEN RAISE EXCEPTION 'Daily slot count mismatch'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid='private.vacancy_sync_daily_slots'::regclass AND relrowsecurity) THEN RAISE EXCEPTION 'Slot RLS missing'; END IF;
     FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+     IF has_any_column_privilege(r,'private.vacancy_sync_daily_slots','SELECT') OR has_any_column_privilege(r,'private.vacancy_sync_daily_slots','INSERT') OR has_any_column_privilege(r,'private.vacancy_sync_daily_slots','UPDATE') THEN RAISE EXCEPTION 'Unexpected API slot column privilege'; END IF;
      IF has_table_privilege(r,'private.vacancy_sync_daily_slots','SELECT') OR has_table_privilege(r,'private.vacancy_sync_daily_slots','INSERT') OR has_table_privilege(r,'private.vacancy_sync_daily_slots','UPDATE') OR has_table_privilege(r,'private.vacancy_sync_daily_slots','DELETE') THEN RAISE EXCEPTION 'Unexpected API slot privilege'; END IF;
     END LOOP;
    END $slots$;
