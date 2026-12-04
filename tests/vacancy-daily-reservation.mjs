@@ -450,3 +450,45 @@ for(const scenario of ['closed','wrong-identity','expired','anonymous','credenti
  const health=runtime.health();assert.equal(health.running,false);assert.equal(health.publicationEnabled,false);assert.ok(!JSON.stringify(health).includes('synthetic-secret'));assert.ok(!JSON.stringify(health).includes(actor));assert.ok(!JSON.stringify(health).includes(batchId));
 }
 console.log('PASS scheduler runtime: disabled boundary, credential identity, interval, overlap, minimized health and uncertainty');
+
+import {createSchedulerCoordination} from '../server/proposals/vacancy-scheduler-coordination.mjs';
+for(const scenario of ['closed','wrong-owner','held','interval','success','uncertain','bad-finish','ambiguous-admission']){
+ let clock=dispatchNow(),checkouts=0,inserts=0,updates=0,commits=0;
+ const queries=[],coordinator=createSchedulerCoordination({enabled:scenario!=='closed',schedulerActorId:actor,now:()=>clock,newInvocationId:()=>batchId,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>{
+  checkouts++;return {release:async()=>{},query:async(q,p)=>{
+   queries.push(q);
+   if(['begin','commit','rollback'].includes(q)){if(q==='commit'&&++commits===1&&scenario==='ambiguous-admission')throw Error('Commit response lost');return {command:q.toUpperCase()};}
+   if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+   if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+   if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+   if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+   if(q.startsWith('select exists'))return {rows:[{held:scenario==='held',last_started_at:scenario==='interval'?new Date(clock-1000).toISOString():null}]};
+   if(q.startsWith('insert into private.vacancy_scheduler_invocations')){inserts++;assert.deepEqual(p,[batchId,actor,dispatchAt,1]);return {rows:[{invocation_id:batchId,state:'running',max_sources:1}]};}
+   if(q.startsWith('update private.vacancy_scheduler_invocations')){updates++;assert.deepEqual(p.slice(0,4),[batchId,actor,dispatchAt,1]);return {rows:[{invocation_id:batchId,state:scenario==='bad-finish'?'running':p[4]}]};}
+   throw Error('Unexpected coordination query');
+  }};
+ }});
+ if(['closed','wrong-owner','held','interval','ambiguous-admission'].includes(scenario)){
+  await assert.rejects(coordinator.admit('token',scenario==='wrong-owner'?session:actor));
+  assert.equal(inserts,scenario==='ambiguous-admission'?1:0);assert.equal(updates,0);
+  if(['closed','wrong-owner'].includes(scenario))assert.equal(checkouts,0);
+ }else{
+  const admission=await coordinator.admit('token',actor);clock+=1000;
+  const status=scenario==='uncertain'?'unconfirmed':'completed',counts=scenario==='uncertain'?null:{recorded:1,empty:0,unconfirmed:0};
+  if(scenario==='bad-finish')await assert.rejects(coordinator.finish('token',actor,admission,status,counts));
+  else assert.deepEqual(await coordinator.finish('token',actor,admission,status,counts),{invocationId:batchId,state:status});
+  assert.equal(inserts,1);assert.equal(updates,1);
+ }
+ assert.ok(!queries.some(q=>/^delete /i.test(q)));
+}
+for(const scenario of ['admission-failure','success','dispatch-failure','finish-failure','uncertain']){
+ let calls=0,finishes=0;const admission={invocationId:batchId,startedAt:dispatchAt,maxSources:1,state:'running'};
+ const runtime=createSchedulerRuntime({enabled:true,schedulerActorId:actor,now:dispatchNow,acquireCredential:async()=> 'token',verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),coordination:{
+  admit:async()=>{if(scenario==='admission-failure')throw Error('Admission unavailable');return admission;},
+  finish:async(t,a,v,status,counts)=>{finishes++;assert.equal(v,admission);if(scenario==='dispatch-failure'){assert.equal(status,'unconfirmed');assert.equal(counts,null);}if(scenario==='finish-failure')throw Error('Commit unconfirmed');return {invocationId:batchId,state:status};}
+ },dispatch:async()=>{calls++;if(scenario==='dispatch-failure')throw Error('Unavailable');return {asOf:dispatchAt,records:[{sourceId:'fixture',batchId,status:scenario==='uncertain'?'unconfirmed':'recorded'}],stopped:scenario==='uncertain',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};}});
+ if(['success','uncertain'].includes(scenario))assert.equal((await runtime.tick()).status,scenario==='success'?'completed':'unconfirmed');
+ else await assert.rejects(runtime.tick());
+ assert.equal(calls,scenario==='admission-failure'?0:1);assert.equal(finishes,scenario==='admission-failure'?0:1);
+}
+console.log('PASS durable global scheduler coordination: admission and interval denial, exact completion, no retry after uncertainty');
