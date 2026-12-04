@@ -17,7 +17,18 @@ const informational={
  'exact-layout-acceptance.yml':{layout:['Scope summary']},
  'local-acceptance-runtime.yml':{runtime:['Scope summary']}
 };
+// Deliberately enforce the repository's reviewed block-YAML convention.
+// Not a general YAML parser or a substitute for inspecting action source.
+function checkWorkflowCredentialBoundary(file,source,expectedCheckouts){
+ const lines=source.split(/\r?\n/);
+ const permissions=lines.map((line,i)=>/^\s*(?:-\s+)?permissions\s*:/.test(line)?i:-1).filter(i=>i>=0);
+ assert.ok(permissions.length===1&&lines[permissions[0]]==='permissions:'&&lines[permissions[0]+1]==='  contents: read'&& !/^\s+[^#\s]/.test(lines[permissions[0]+2]||''),'Read-only workflow permissions required: '+file);
+ const checkouts=lines.map((line,i)=>/^\s*-\s+uses:\s*actions\/checkout@/.test(line)?i:-1).filter(i=>i>=0);
+ assert.equal(checkouts.length,expectedCheckouts,'Unexpected checkout count: '+file);
+ for(const i of checkouts)assert.ok(lines[i]==='      - uses: actions/checkout@v4'&&lines[i+1]==='        with:'&&lines[i+2]==='          persist-credentials: false'&&!/^\s{10,}[^#\s]/.test(lines[i+3]||''),'Nonpersisted checkout credentials required: '+file);
+}
 function checkInventory(file,required,source){
+ checkWorkflowCredentialBoundary(file,source,Object.keys(required).length);
  const lines=source.split(/\r?\n/),start=lines.indexOf('jobs:');
  assert.ok(start>=0,'Missing workflow jobs: '+file);
  // Mandatory release evidence must never depend on a job or step whose failure
@@ -95,9 +106,17 @@ async function verify(sha,get){
  return {revision:sha,branch,technicalCI:'passed',productionApproved:false,workflows:evidence,limitations:'Hosted security, privacy, finance, MDM, production recovery and founder approval remain separate gates.'};
 }
 async function selfTest(){
+ const preflight='local-acceptance-preflight.yml';
+ const preflightSource=readFileSync(new URL('../.github/workflows/'+preflight,import.meta.url),'utf8');
+ checkWorkflowCredentialBoundary(preflight,preflightSource,1);
  for(const [file,,required] of specs){
   const source=readFileSync(new URL('../.github/workflows/'+file,import.meta.url),'utf8');
   checkInventory(file,required,source);
+  assert.throws(()=>checkInventory(file,required,source.replace('  contents: read','  contents: write')),/Read-only workflow permissions/);
+  assert.throws(()=>checkInventory(file,required,source.replace('  contents: read','  contents: read\n  actions: write')),/Read-only workflow permissions/);
+  assert.throws(()=>checkInventory(file,required,source.replace('          persist-credentials: false','          persist-credentials: true')),/Nonpersisted checkout credentials/);
+  assert.throws(()=>checkInventory(file,required,source.replace('          persist-credentials: false','          persist-credentials: false\n          token: unsafe-fixture')),/Nonpersisted checkout credentials/);
+  assert.throws(()=>checkInventory(file,required,source.replace('      - uses: actions/checkout@v4','      - uses: actions/checkout@v3')),/Nonpersisted checkout credentials/);
   const first=Object.values(required)[0][0],line='      - name: '+first;
   assert.throws(()=>checkInventory(file,required,source.replace(line,line+'\n      - name: Unclassified future test')),/inventory changed/);
   assert.throws(()=>checkInventory(file,required,source.replace(line,line+'\n'+line)),/inventory changed/);
