@@ -18,6 +18,9 @@ const config={origin,document,root,applicationId,getSession:()=>session,ensureSe
 const all=(n=root)=>[n,...n.children.flatMap(all)];
 assert.equal(await mount(config).show(),false);assert.equal(requests,0);
 const view=mount({...config,enabled:true});assert.equal(await view.show(),true);assert.ok(all().some(n=>n.textContent===row.body));
+const draft=all().find(n=>n.tag==='textarea');assert.ok(draft);draft.value='Unsent synthetic draft';
+assert.equal(view.sync(),true);assert.equal(view.sync(),true);
+assert.equal(all().find(n=>n.tag==='textarea'),draft);assert.equal(draft.value,'Unsent synthetic draft');assert.equal(requests,1);
 const old=all().find(n=>n.tag==='button'&&n.textContent==='Latest messages');
 view.hide();assert.equal(root.children.length,0);old.events.click();assert.equal(requests,1);
 assert.equal(await view.show(),true);locale='km';view.sync();assert.ok(all().some(n=>n.attrs.lang==='km'));
