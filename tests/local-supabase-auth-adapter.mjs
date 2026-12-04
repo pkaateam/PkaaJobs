@@ -45,7 +45,7 @@ export function createLocalSupabaseAuthAdapter({env,createClient,database,transp
    assert.equal(url,origin.origin);assert.equal(await database.assertIsolated(origin.origin),true,'Local database isolation unconfirmed');isolated=true;
   },
   async createUser({email,password,email_confirm}){
-   ready();assert.ok(emailPattern.test(email)&&typeof password==='string'&&password.length>=32&&email_confirm===true,'Synthetic identity required');
+   ready();assert.ok(emailPattern.test(email)&&typeof password==='string'&&password.length>=32&&Buffer.byteLength(password,'utf8')<=72&&email_confirm===true,'Synthetic identity required');
    const u=data(await admin.createUser({email,password,email_confirm:true}),'Fixture creation').user;
    assert.ok(uuid.test(u?.id||'')&&u.email===email&&!created.has(u.id)&&u.is_anonymous===false,'Unexpected fixture identity');
    created.set(u.id,email);return u;
