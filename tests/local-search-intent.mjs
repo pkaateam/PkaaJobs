@@ -31,7 +31,7 @@ assert.match(init,/not a connected AI model/);
 const recruitmentStart=source.indexOf(' const recruitmentAdministrationReleased=false;'),recruitmentEnd=source.indexOf(' // Founder pricing remains private',recruitmentStart);
 assert.ok(recruitmentStart>=0&&recruitmentEnd>recruitmentStart);
 const recruitmentHost=source.slice(recruitmentStart,recruitmentEnd);
-for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased','recruitmentRenewalReleased','recruitmentRenewalAuditReleased','recruitmentHealthExportReleased','recruitmentRenewalExportReleased','recruitmentScheduleDirectoryReleased','recruitmentScheduleChangeReleased','recruitmentScheduleReceiptReleased','recruitmentScheduledExecutionsReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
+for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased','recruitmentRenewalReleased','recruitmentRenewalAuditReleased','recruitmentHealthExportReleased','recruitmentRenewalExportReleased','recruitmentScheduleDirectoryReleased','recruitmentScheduleChangeReleased','recruitmentScheduleReceiptReleased','recruitmentScheduledExecutionsReleased','recruitmentScheduledRecoveryReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
 runInNewContext(recruitmentHost,{}); // No DOM access or imports with the release gate closed.
 const listeners={},rootsMade=[],panel={append:node=>rootsMade.push(node)};
 let verified=true,mounted,hostOptions,syncCount=0,destroyCount=0;
@@ -50,6 +50,7 @@ assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.featur
 assert.ok(Object.values(hostOptions.sourceActions).every(v=>v===false));assert.ok(Object.values(hostOptions.feedActions).every(v=>v===false));assert.equal(hostOptions.allowAttemptRecovery,false);
 assert.equal(hostOptions.allowHealthExport,false);
 assert.equal(hostOptions.features.schedules,false);assert.equal(hostOptions.scheduleRoot.id,'adminRecruitment-schedules');assert.equal(hostOptions.allowScheduleChange,false);assert.equal(hostOptions.allowScheduleReceipt,false);assert.equal(hostOptions.persistentScheduleRecovery,false);
+assert.equal(hostOptions.allowScheduledRecovery,false);assert.equal(hostOptions.schedulerActorId,null);
 assert.equal(hostOptions.features.scheduledExecutions,false);assert.equal(hostOptions.scheduledExecutionsRoot.id,'adminRecruitment-scheduledExecutions');
 for(const key of ['renew','renewalAudit','renewalHistory','renewalExport','persistentRenewalRecovery'])assert.equal(hostOptions.sourceActions[key],false);
 assert.equal(hostOptions.getSession().verifiedAdmin,true);
@@ -96,8 +97,23 @@ await new Promise(resolve=>setImmediate(resolve));
 assert.equal(monitoringOptions.features.scheduledExecutions,true);
 assert.equal(monitoringOptions.features.schedules,false);
 assert.equal(monitoringOptions.allowScheduleChange,false);
-assert.equal(monitoringOptions.allowAttemptRecovery,false);
+assert.equal(monitoringOptions.allowAttemptRecovery,false);assert.equal(monitoringOptions.allowScheduledRecovery,false);
 assert.equal(monitoringOptions.scheduledExecutionsRoot.id,'adminRecruitment-scheduledExecutions');
+// Native recovery requires both gates and a configured scheduler identity.
+for(const monitoring of [false,true])for(const recovery of [false,true])for(const scheduler of [null,'invalid','94000000-0000-4000-8000-000000000001']){
+ const configured=recruitmentHost.replace('const recruitmentAdministrationReleased=false;','const recruitmentAdministrationReleased=true;')
+  .replace('const recruitmentScheduledExecutionsReleased=false;','const recruitmentScheduledExecutionsReleased='+monitoring+';')
+  .replace('const recruitmentScheduledRecoveryReleased=false;','const recruitmentScheduledRecoveryReleased='+recovery+';')
+  .replace('const configuredRecruitmentSchedulerId=null;','const configuredRecruitmentSchedulerId='+JSON.stringify(scheduler)+';')
+  .replace("import('./client/proposals/recruitment-admin-bootstrap.mjs')","mountFixture()");
+ let captured;
+ runInNewContext(configured,{...hostContext,window:{location:{origin:'https://fixture.invalid'},addEventListener:()=>{}},mountFixture:async()=>({startRecruitmentAdmin:opts=>{captured=opts;return {sync:()=>{},destroy:()=>{}};}})});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(captured.allowScheduledRecovery,monitoring&&recovery&&scheduler==='94000000-0000-4000-8000-000000000001');
+ assert.equal(captured.schedulerActorId,scheduler);
+ assert.equal(captured.allowAttemptRecovery,false);
+ assert.equal(captured.allowScheduleChange,false);
+}
 listeners['pkaa-business-reset']();assert.equal(rootsMade[0].hidden,true);assert.equal(hostOptions.getSession().accessToken,undefined);
 verified=false;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,true);
 verified=true;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,false);
