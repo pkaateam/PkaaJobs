@@ -8,8 +8,8 @@ import {createApplicationSafetyControls} from './application-safety-controls.mjs
 import {createApplicationInboxClient} from './application-inbox-client.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const identity=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
-export function mountApplicationCommunication({enabled=false,safetyEnabled=false,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl}={}){
- if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
+export function mountApplicationCommunication({enabled=false,safetyEnabled=false,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,onReadConfirmed=()=>{}}={}){
+ if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale,onReadConfirmed].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
  let destroyed=false,visible=false,key=null,state=null;
  let paintedState=null,paintedLocale=null,ownBlocked=null;
  const chatRoot=safetyEnabled?document.createElement('div'):root,safetyRoot=document.createElement('div');
@@ -18,7 +18,16 @@ export function mountApplicationCommunication({enabled=false,safetyEnabled=false
  const lang=()=>getLocale()==='km'?'km':['zh','zh-Hans','zh-CN'].includes(getLocale())?'zh':'en';
  const safetyRequest=createApplicationSafetyClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
  const inbox=createApplicationInboxClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
- const safetyControls=createApplicationSafetyControls({document,root:safetyRoot,getSession:session,request:safetyRequest,markRead:inbox.markVisibleRead,onBlockChange:value=>{
+ const safetyControls=createApplicationSafetyControls({document,root:safetyRoot,getSession:session,request:safetyRequest,markRead:async thread=>{
+   const original=key,prior=state?.thread;
+   const receipt=await inbox.markVisibleRead(thread);
+   if(visible&&key===original&&identity(session())===original&&state?.thread===prior&&prior===thread){
+    // Notify the host only after a verified receipt. A refresh failure must
+    // not turn an already recorded read marker into a failed mutation.
+    try{await onReadConfirmed({applicationId:thread.applicationId,owner:thread.owner,generation:thread.generation,marked:receipt.marked});}catch{}
+   }
+   return receipt;
+ },onBlockChange:value=>{
    // Read marking, reporting and repeated status checks must not discard an
    // unsent message unless the confirmed permission to compose actually changes.
    const previous=ownBlocked;
