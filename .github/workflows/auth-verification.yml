@@ -91,6 +91,9 @@ jobs:
       - name: Shared notification interface acceptance
         if: ${{ !cancelled() }}
         run: node tests/notification-inbox-view.mjs
+      - name: Shared notification dashboard acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/notification-dashboard.mjs
       - name: Application safety and reporting review checks
         if: ${{ !cancelled() }}
         run: node tests/application-safety-http.mjs
