@@ -851,6 +851,22 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
     stage='restricted-communication-session-expiry';
     const {verifyCommunicationSessionExpiry}=await import('./local-communication-session-expiry.mjs');
     await verifyCommunicationSessionExpiry({db,employer,applicationId:id,requestId,messageId:result.message.id,comm,verifyCredential});
+    if(process.env.PK_LOCAL_BROWSER_OPT_IN==='real-disposable-browser-only'){
+     stage='restricted-communication-active-browser';
+     const {verifyLocalCommunicationBrowser}=await import('./local-communication-browser.mjs');
+     await verifyLocalCommunicationBrowser({candidate:actor,employer,admin,applicationId:id,bodies:[result.message.body],reportBody:result.message.body,communication,width:390,interactive:true});
+     stage='restricted-communication-active-browser-persistence';
+     const verifiedThread=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});
+     assert.equal(verifiedThread.status,200);
+     const persisted=(await verifiedThread.json()).messages;
+     assert.equal(persisted.length,2);assert.deepEqual(persisted[0],result.message);
+     assert.equal(persisted[1].body,'Synthetic browser message 390');assert.equal(persisted[1].sender_id,employer.id);
+     await assertUnread(0);
+     const safe=await comm(actor,'/communication/application-safety',{applicationId:id,action:'status'});
+     assert.equal(safe.status,200);assert.equal((await safe.json()).ownBlocked,false);
+     console.log('PASS active browser message independently persisted, unread zero and candidate block removed');
+    }
+
    }
    stage='hiring-outcome-transitions';
    for(const step of ['reviewing','shortlisted','interview',status]){
