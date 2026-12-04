@@ -80,6 +80,26 @@ for(const scenario of ['closed','wrong-actor','reserve-failure','wrong-receipt',
 }
 console.log('PASS scheduled orchestration: fresh reservation only, explicit revalidation, exact outcomes and no automatic retries');
 
+ // Invalid receipts must never reach the source, even with otherwise valid credentials.
+const receiptBaseline={batchId,sourceId:v.sourceId,scheduleRevision,slotDate:'2026-12-04',state:'reserved',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};
+for(const receiptPatch of [
+ {batchId:session},{sourceId:'other'},{scheduleRevision:session},{slotDate:'2026-12-03'},
+ {slotDate:'2026-11-31'},{state:'uncertain'},{state:'recorded'},{executionAuthorized:true},
+ {retryAuthorized:true},{publicationEnabled:true},{retryAuthorized:undefined}
+]){
+ const operations=[];
+ const guarded=createScheduledVacancyExecution({enabled:true,schedulerActorId:actor,now:()=>Date.parse('2026-12-04T10:05:00Z'),
+  reserve:async()=>{operations.push('reserve');return {...receiptBaseline,...receiptPatch};},
+  verifyBeforeRetrieval:async()=>{operations.push('verify');return true;},
+  synchronize:async()=>{operations.push('retrieve');throw Error('Unexpected retrieval');},
+  finalize:async()=>{operations.push('finalize');throw Error('Unexpected finalization');}
+ });
+ await assert.rejects(guarded('token',actor,v));
+ assert.deepEqual(operations,['reserve']);
+}
+console.log('PASS scheduled execution rejects malformed, stale and unsafe reservation receipts before retrieval');
+
+
 import {createScheduledRetrievalVerifier,validateScheduledReference} from '../server/proposals/vacancy-scheduled-authorization.mjs';
 const scheduledRef={batchId,sourceId:'fixture',scheduleRevision,slotDate:'2026-12-04'};
 assert.throws(()=>validateScheduledReference({...scheduledRef,slotDate:'2026-11-31'}));
