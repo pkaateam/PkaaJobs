@@ -3,13 +3,21 @@ import {createCommunicationReadStore as make} from '../server/proposals/communic
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const ownerId=id(1),sessionId=id(2),applicationId=id(3),participant=id(4),messageId=id(5),clock=Date.parse('2026-12-03T00:00:00Z');
 const scope={credential:'synthetic.fixture.token',ownerId,sessionId,role:'candidate'};
+let blocked=false,reported=false;
 let mode='normal',calls=[],checks=0,verifies=0,released=[],connections=0;
 const row={id:messageId,application_id:applicationId,sender_id:participant,body:'Synthetic',created_at:'2026-12-03T00:00:00.123456Z'};
 const config={now:()=>clock,verifyCredential:async()=>({sub:mode==='foreign'?id(9):ownerId,session_id:mode==='lateCredential'&&++verifies===2?id(9):sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+60}),connect:async()=>{connections++;return {query:async(sql,args)=>{
  calls.push({sql,args});
  if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
  if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
- if(sql.startsWith('set local')||sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql==='set transaction isolation level read committed'||sql.startsWith('set local')||sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.includes('pg_advisory_xact_lock')){assert.deepEqual(args,[applicationId]);return {rows:[{}]};}
+ if(sql.startsWith('insert into public.application_message_blocks')){assert.deepEqual(args,[applicationId,ownerId]);blocked=true;return {rows:[]};}
+ if(sql.startsWith('delete from public.application_message_blocks')){assert.deepEqual(args,[applicationId,ownerId]);blocked=false;return {rows:[]};}
+ if(sql.includes('as own_blocked')){assert.deepEqual(args,[applicationId,ownerId]);return {rows:[{own_blocked:blocked}]};}
+ if(sql.startsWith('select id from public.application_messages')){assert.deepEqual(args,[messageId,applicationId,participant]);return {rows:mode==='foreignMessage'?[]:[{id:messageId}]};}
+ if(sql.startsWith('insert into public.application_message_reports')){assert.deepEqual(args,[messageId,ownerId,'spam','Synthetic reason']);if(reported)return {rows:[]};reported=true;return {rows:[{id:id(6)}]};}
+
  if(sql.startsWith('select id from auth.users'))return {rows:[{id:ownerId}]};
  if(sql.startsWith('select id from auth.sessions'))return {rows:mode==='missingSession'?[]:[{id:sessionId}]};
  if(sql.startsWith('select user_id'))return {rows:[{user_id:ownerId}]};
@@ -33,4 +41,17 @@ for(const m of ['overflow','inboxDenied']){reset(m);await assert.rejects(()=>sto
 reset('invalidMark');await assert.rejects(()=>store.markRead(batch));assert.deepEqual(released,[true]);
 const count=connections;reset('foreign');await assert.rejects(()=>store.readPage(query));assert.equal(connections,count);
 await assert.rejects(()=>store.markRead({...batch,messageIds:[messageId,messageId]}));assert.equal(connections,count);
+reset('normal');const safety={...scope,applicationId};
+assert.equal((await store.applySafety({...safety,action:'block'})).ownBlocked,true);
+assert.ok(calls.findIndex(c=>c.sql.includes('pg_advisory_xact_lock'))<calls.findIndex(c=>c.sql.startsWith('insert into public.application_message_blocks')));
+assert.equal((await store.applySafety({...safety,action:'block'})).ownBlocked,true);
+assert.equal((await store.applySafety({...safety,action:'status'})).ownBlocked,true);
+assert.equal((await store.applySafety({...safety,action:'unblock'})).ownBlocked,false);
+const report={...safety,action:'report',messageId,category:'spam',reason:'Synthetic reason'};
+assert.equal((await store.applySafety(report)).reportId,id(6));
+assert.deepEqual(await store.applySafety(report),{status:'conflict'});
+reset('foreignMessage');assert.deepEqual(await store.applySafety(report),{status:'denied'});
+assert.equal(calls.some(c=>c.sql.startsWith('insert into public.application_message_reports')),false);
+reset('foreignApplication');await assert.rejects(()=>store.applySafety({...safety,action:'block'}));assert.equal(calls.some(c=>c.sql.startsWith('insert into public.application_message_blocks')),false);
+await assert.rejects(()=>store.applySafety({...report,reason:' '}));
 console.log('PASS review communication read store: verified session, scoped query parameters, read batches, bigint and rollback');
