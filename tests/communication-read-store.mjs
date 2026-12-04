@@ -24,8 +24,8 @@ const config={now:()=>clock,verifyCredential:async()=>({sub:mode==='foreign'?id(
  if(sql.startsWith('select a.id'))return {rows:mode==='foreignApplication'?[]:[{id:applicationId,applicant_id:ownerId,owner_id:participant}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:ownerId,active:true,session:true,role_ok:true,permitted:!(mode==='revoked'&&checks===2)}]};}
  if(sql.startsWith('select id,application_id')){assert.deepEqual(args,[applicationId,ownerId,participant,null,null,26]);return {rows:[row]};}
- if(sql.includes('from private.application_message_inbox')){assert.deepEqual(args,[null,null,26]);return {rows:[{application_id:applicationId,last_message_id:messageId,last_message_at:row.created_at,unread_count:mode==='overflow'?'9007199254740992':'1'}]};}
- if(sql.startsWith('select private.can_access_application_message'))return {rows:[{permitted:mode!=='inboxDenied'}]};
+ if(sql.includes('from private.application_message_inbox')){assert.deepEqual(args,[mode==='employerRole'?'employer':'candidate',null,null,26]);return {rows:[{application_id:applicationId,last_message_id:messageId,last_message_at:row.created_at,unread_count:mode==='overflow'?'9007199254740992':'1'}]};}
+ if(sql.startsWith('select private.can_access_application_message')){assert.deepEqual(args,[applicationId,ownerId,mode==='employerRole'?'employer':'candidate']);return {rows:[{permitted:mode!=='inboxDenied'}]};}
  if(sql.startsWith('select private.mark_application_messages_read')){assert.deepEqual(args,[applicationId,[messageId]]);return {rows:[{marked:mode==='invalidMark'?2:1}]};}
  throw Error('Unexpected SQL');
  },release:async destroy=>released.push(destroy)};}};
@@ -35,6 +35,7 @@ await assert.rejects(()=>make(config).readPage(query));assert.equal(connections,
 const store=make({...config,enabled:true});
 assert.deepEqual(await store.readPage(query),{ownerId,applicationId,participantId:participant,messages:[row]});assert.equal(checks,2);assert.deepEqual(released,[false]);
 reset('normal');assert.equal((await store.readInbox({...scope,before:null,limit:26})).rows[0].unread_count,1);
+reset('employerRole');assert.equal((await store.readInbox({...scope,role:'employer',before:null,limit:26})).rows[0].unread_count,1);
 reset('normal');assert.deepEqual(await store.markRead(batch),{status:'recorded',ownerId,applicationId,marked:1});
 for(const m of ['missingSession','foreignApplication','revoked','lateCredential','commitFailure']){reset(m);await assert.rejects(()=>store.readPage(query));assert.equal(calls.at(-1).sql,'rollback');assert.deepEqual(released,[true]);}
 for(const m of ['overflow','inboxDenied']){reset(m);await assert.rejects(()=>store.readInbox({...scope,before:null,limit:26}));assert.deepEqual(released,[true]);}
