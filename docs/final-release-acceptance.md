@@ -224,3 +224,28 @@ Historical exact revision: [216d043](https://github.com/pkaateam/PkaaJobs/commit
 - Next evidence gap: populated browser company verification, administrator decision, vacancy lifecycle and candidate application journey. Local HTTP/Storage success is not complete browser or hosted acceptance.
 
 FRA dispositions and all release authorization requirements remain unchanged. No production deployment, hosted SQL, merge, protected controls, external delivery or additional infrastructure spend. A subsequent revision requires fresh exact-revision verification.
+
+
+## Infrastructure and recovery technical acceptance checkpoint — 4 December 2026
+
+Historical exact evidence revision: [7131fe1](https://github.com/pkaateam/PkaaJobs/commit/7131fe12a373c565efc1d18d9227a3ddb417ef8e). All three push workflows completed successfully: [authentication 47380670223](https://github.com/pkaateam/PkaaJobs/actions/runs/47380670223), [exact layout 47380670129](https://github.com/pkaateam/PkaaJobs/actions/runs/47380670129) and [isolated runtime 47380670179](https://github.com/pkaateam/PkaaJobs/actions/runs/47380670179), runtime job 145207594990. Schema fingerprints, synthetic account/browser acceptance and disposable backup/restore steps succeeded. The earlier restricted communication read-marker failure is superseded on this revision by real provider read-marker replay, own-message and foreign-marker denial and unread-count/history preservation checks.
+
+| Isolated infrastructure observation | Evidence |
+| --- | --- |
+| Public vacancy listing planner | jobs_published_order_idx and companies_owner_id_idx selected |
+| Vacancy and application point reads | jobs_pkey and applications_pkey selected |
+| Six populated recruitment relations | 90,112 table bytes + 393,216 index bytes = 483,328 total bytes |
+| Local HTTP read load | 100 requests, five workers; public/candidate/employer/foreign-denial p95 10/9/8/13 ms; respective maxima 36/43/46/43 ms; decoded payload maxima 67/68/68/2 bytes |
+| Disposable database recovery | 6,056-byte synthetic archive; coarse dump, restore and verification/cleanup durations each reported 0 whole seconds; backup/restore acceptance step passed |
+
+Planner observations are privileged local estimates, not actual RLS query execution plans. Physical sizes exclude other relations, WAL, hosted backups and file contents. Local HTTP results are synthetic smoke evidence, not a production SLA or scale benchmark. Zero whole seconds indicates timer resolution, not instantaneous recovery. The local restore drill does not certify hosted recovery or establish RTO/RPO.
+
+### Remaining infrastructure release gates
+
+- Freeze the exact final candidate and review its diff against main; rerun all mandatory CI for that exact revision. This checkpoint does not freeze the moving branch.
+- Obtain an explicitly authorized hosted preview origin and independently trusted package manifest; record combined hosted asset integrity, private-path denial and security-header evidence. No hosted checks were performed for this checkpoint.
+- Establish hosted authentication, privacy/retention, approved MDM and real role-based acceptance; do not activate protected controls based on isolated results.
+- Verify hosted backup and recovery compatibility, including storage and application/database coordination, representative capacity, and recovery objectives. Do not infer production recovery from the disposable drill.
+- Obtain explicit founder release authorization after all mandatory gates pass. No production writes, deployment, main merge, additional infrastructure spend or release gate waiver.
+
+FRA dispositions remain unchanged. This documentation update itself requires fresh exact-revision CI.
