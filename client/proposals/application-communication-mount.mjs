@@ -11,6 +11,7 @@ const identity=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation
 export function mountApplicationCommunication({enabled=false,safetyEnabled=false,recoveryStorage=null,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,onReadConfirmed=()=>{}}={}){
  if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale,onReadConfirmed].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
  let destroyed=false,visible=false,key=null,state=null;
+ let unsubscribeReceipt=null;
  let paintedState=null,paintedLocale=null,ownBlocked=null;
  const chatRoot=safetyEnabled?document.createElement('div'):root,safetyRoot=document.createElement('div');
  const session=()=>destroyed?null:getSession();
@@ -54,10 +55,12 @@ export function mountApplicationCommunication({enabled=false,safetyEnabled=false
   const next=enabled===true?identity(session()):null;
   if(!next){hide();return false;}
   if(next!==key){controller.reset();key=next;}
-  visible=true;controller.sync();paint();
+  visible=true;
+  unsubscribeReceipt??=client.subscribe(applicationId,()=>{if(visible&&!destroyed&&key===identity(session()))controller.sync();});
+  controller.sync();paint();
   return controller.open(applicationId);
  }
- function hide(){visible=false;controller.reset();workspace.reset();safetyControls.reset();root.replaceChildren();}
+ function hide(){visible=false;unsubscribeReceipt?.();unsubscribeReceipt=null;controller.reset();workspace.reset();safetyControls.reset();root.replaceChildren();}
  function sync(){const next=enabled===true?identity(session()):null;if(next!==key||!next){hide();key=next;client.sync();inbox.sync();return false;}controller.sync();paint();return true;}
  function destroy(){destroyed=true;hide();client.sync();inbox.sync();key=null;}
  return Object.freeze({show,hide,sync,destroy});
