@@ -42,3 +42,32 @@ session=base;c.sync();const before=calls.length;
 for(const body of ['','   ','x'.repeat(2001),'bad\u0000'])await assert.rejects(()=>c.send({applicationId,body}));
 assert.equal(calls.length,before);assert.ok(ensures>0);
 console.log('PASS review communication client: pagination, identity changes, bounded transport and unconfirmed send lock');
+
+ // Simulate a page reload by constructing an entirely new client with the
+ // same tab storage. No body, JWT, or delivery claim is persisted.
+const records=new Map(),storage={getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v),removeItem:k=>records.delete(k)};
+let recoveryMode='lost',requestCount=0,receiptCount=0,requestId;
+session=base;
+const recoveryConfig={...config,enabled:true,recoveryStorage:storage,fetchImpl:async(url,opts)=>{
+ const input=JSON.parse(opts.body);
+ if(url.endsWith('/application-messages')){requestCount++;requestId=input.requestId;throw Error('Synthetic lost response');}
+ assert.ok(url.endsWith('/application-receipt'));receiptCount++;assert.deepEqual(input,{applicationId,requestId});
+ if(recoveryMode==='switch')session={...base,owner:id(99)};
+ return reply({status:recoveryMode==='unknown'?'unconfirmed':'recorded',applicationId,requestId,messageId:recoveryMode==='unknown'?null:id(91),deliveryConfirmed:false,readConfirmed:false});
+}};
+let reload=make(recoveryConfig);
+await assert.rejects(()=>reload.send({applicationId,body:'Private fixture body'}));
+assert.equal(requestCount,1);assert.equal(records.size,1);assert.deepEqual([...records.values()],[requestId]);assert.ok(!JSON.stringify([...records]).includes('Private fixture body'));assert.ok(!JSON.stringify([...records]).includes(base.accessToken));
+reload=make(recoveryConfig);assert.equal(reload.pending(applicationId),requestId);
+await assert.rejects(()=>reload.send({applicationId,body:'Duplicate'}));assert.equal(requestCount,1);
+session={...base,owner:id(99)};assert.equal(reload.pending(applicationId),null);await assert.rejects(()=>reload.recover(applicationId));assert.equal(receiptCount,0);
+session=null;assert.equal(reload.pending(applicationId),null);
+session={...base,generation:9};assert.equal(reload.pending(applicationId),requestId);
+recoveryMode='unknown';assert.equal((await reload.recover(applicationId)).status,'unconfirmed');assert.equal(reload.pending(applicationId),requestId);
+recoveryMode='switch';await assert.rejects(()=>reload.recover(applicationId));assert.equal(records.size,1);
+session=base;recoveryMode='recorded';assert.equal((await reload.recover(applicationId)).messageId,id(91));assert.equal(records.size,0);assert.equal(reload.pending(applicationId),null);assert.equal(requestCount,1);
+const broken=make({...recoveryConfig,recoveryStorage:{...storage,setItem(){throw Error('Unavailable');}}});
+await assert.rejects(()=>broken.send({applicationId,body:'No storage'}));assert.equal(requestCount,1);
+storage.setItem('pkaa:message-receipt:v1:'+owner+':candidate:'+applicationId,'bad');
+assert.equal(reload.pending(applicationId),'unavailable');await assert.rejects(()=>reload.send({applicationId,body:'Corrupt pending'}));assert.equal(requestCount,1);
+console.log('PASS tab-scoped recovery identifiers, reload, account isolation, unknown receipt and confirmed recovery without resend');
