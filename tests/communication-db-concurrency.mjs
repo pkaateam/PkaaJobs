@@ -96,3 +96,47 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
 await race(c+lock(cs,'candidate'),"begin;set local lock_timeout='12s';delete from auth.sessions where id='"+cs+"';");
 assert.throws(()=>sql(c+lock(cs,'candidate')+'commit;'));
 console.log('PASS concurrent session deletion waits for live lock; subsequent session denied');
+
+// Execute the actual router, client adapters and SQL on pinned connections.
+// Synthetic credentials and Auth rows; not real provider-issued authentication.
+sql("create or replace function auth.uid() returns uuid language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),nullif(current_setting('fixture.actor',true),''))::uuid$$;insert into auth.sessions(id,user_id,created_at) values('"+cs+"','"+candidate+"',now()-interval '1 day');delete from public.application_message_blocks;");
+const {connectFixturePsql}=await import('./communication-fixture-psql.mjs');
+const {createIntegratedCommunication}=await import('../server/proposals/integrated-communication.mjs');
+const {createApplicationMessagingClient}=await import('../client/proposals/application-messaging-client.mjs');
+const {createApplicationInboxClient}=await import('../client/proposals/application-inbox-client.mjs');
+const {createApplicationModerationClient}=await import('../client/proposals/application-moderation-dashboard.mjs');
+const origin='https://review.example.invalid',token='synthetic.fixture.token';
+let actor=employer,sid=es,role='employer',generation=1;
+const sessionScope=()=>({ownerId:actor,sessionId:sid,role,verified:true,anonymous:false});
+const router=createIntegratedCommunication({enabled:true,origin,features:{thread:true,submit:true,inbox:true,read:true,safety:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true},
+ connectParticipant:()=>connectFixturePsql(container,'participant'),connectModerator:()=>connectFixturePsql(container,'moderator'),
+ verifyCredential:async credential=>{assert.equal(credential,token);return {sub:actor,session_id:sid,role:'authenticated',is_anonymous:false,exp:Math.floor(Date.now()/1000)+60};},
+ verifySession:async credential=>{assert.equal(credential,token);return sessionScope();},admit:async()=>true});
+const request=(path,body)=>router(new Request(origin+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)}));
+const clientConfig={enabled:true,origin,getSession:()=>({owner:actor,generation,role,verified:true,verifiedAdmin:role==='admin',accessToken:token}),ensureSession:async()=>{},fetchImpl:(url,options)=>router(new Request(url,{...options,headers:{...options.headers,origin}}))};
+const chat=createApplicationMessagingClient({...clientConfig,newId:()=>id('7',generation)});
+const inbox=createApplicationInboxClient(clientConfig);
+const incoming=(await chat.send({applicationId:app,body:'Real fixture employer reply'})).message;
+assert.equal(incoming.sender_id,employer);
+actor=candidate;sid=cs;role='candidate';generation++;
+const history=await chat.thread({applicationId:app});
+assert.equal(history.participantId,employer);assert.ok(history.messages.some(m=>m.id===incoming.id));
+assert.equal((await inbox.list()).rows[0].unread_count,1);
+assert.equal((await inbox.markVisibleRead(history)).marked,1);
+assert.equal((await inbox.list()).rows[0].unread_count,0);
+const safety='/communication/application-safety';
+assert.equal((await request(safety,{applicationId:app,action:'block'})).status,200);
+assert.equal((await request('/communication/application-messages',{applicationId:app,requestId:id('7',9),body:'Blocked fixture send'})).status,403);
+assert.equal((await request(safety,{applicationId:app,action:'unblock'})).status,200);
+const reportResponse=await request(safety,{applicationId:app,action:'report',messageId:incoming.id,category:'spam',reason:'Synthetic report'});
+assert.equal(reportResponse.status,200);const reportId=(await reportResponse.json()).reportId;
+assert.equal((await request('/communication-admin/reports',{status:null,category:null,before:null,limit:25})).status,403);
+actor=admin;sid=as;role='admin';generation++;
+const mod=createApplicationModerationClient(clientConfig);
+assert.equal((await mod('list',{status:null,category:null,before:null,limit:25})).rows[0].id,reportId);
+assert.equal((await mod('evidence',{reportId})).message.body,incoming.body);
+assert.equal((await mod('resolve',{reportId,decision:'resolved',reason:'Synthetic review',confirmation:true})).event.decision,'resolved');
+assert.equal((await mod('audit',{reportId})).event.reviewer_id,admin);
+assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,403);
+assert.equal(sql("select count(*) from public.application_message_report_events where report_id='"+reportId+"';"),'1');
+console.log('PASS real PostgreSQL communication router/client integration with synthetic Auth and pinned capability connections');
