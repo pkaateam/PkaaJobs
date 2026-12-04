@@ -46,7 +46,14 @@ export function createLocalSupabaseAuthAdapter({env,createClient,database,transp
   },
   async createUser({email,password,email_confirm}){
    ready();assert.ok(emailPattern.test(email)&&typeof password==='string'&&password.length>=32&&Buffer.byteLength(password,'utf8')<=72&&email_confirm===true,'Synthetic identity required');
-   const u=data(await admin.createUser({email,password,email_confirm:true}),'Fixture creation').user;
+   const result=await admin.createUser({email,password,email_confirm:true});
+   // Preserve only a bounded HTTP status for failed synthetic provisioning.
+   // Never print provider messages, response bodies, identities or passwords.
+   if(result?.error||!result?.data){
+    const status=result?.error?.status;
+    console.error('Local synthetic Auth creation rejected status='+(Number.isInteger(status)&&status>=400&&status<=599?status:'unknown'));
+   }
+   const u=data(result,'Fixture creation').user;
    assert.ok(uuid.test(u?.id||'')&&u.email===email&&!created.has(u.id)&&u.is_anonymous===false,'Unexpected fixture identity');
    created.set(u.id,email);return u;
   },
