@@ -201,6 +201,16 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal((await row(employer,rejectedPath)).status,'rejected');
   await denied(await call(employer,companyPath,'PATCH',{name:name+' unauthorized verified change'}));
   assert.equal((await row(employer,companyPath)).name,name);
+  const approved=await row(employer,'/rest/v1/employer_verifications?id=eq.'+request);
+  assert.equal(approved.status,'approved');assert.equal(approved.reviewed_by,admin.id);assert.equal(approved.notes,review.p_notes);
+  for(const [id,path] of [[request,verificationPath],[rejectedRequest,rejectedVerificationPath]]){
+   await file(employer,'employer-verification',path);await file(admin,'employer-verification',path);
+   for(const actor of [null,candidate,other]){
+    await denied(await call(actor,'/rest/v1/employer_verifications?id=eq.'+id));
+    assert.ok([400,401,403,404].includes((await call(actor,'/storage/v1/object/authenticated/employer-verification/'+path)).status),'Reviewed verification PDF exposed to unrelated caller');
+   }
+  }
+  console.log('PASS approved and rejected verification records retain document confidentiality');
   console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
   stage='vacancy-draft-create';
   const draft=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString()});
