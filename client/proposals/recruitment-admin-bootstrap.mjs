@@ -24,7 +24,7 @@ export function startRecruitmentAdmin({enabled=false,features={},importRoot,mark
   if(imports)views.push(startVacancyImportAdmin({...deps,enabled:true,root:importRoot}));
   if(market)views.push(startVacancyMarket({...deps,enabled:true,root:marketRoot}));
   if(csv)views.push(startVacancyCsvWorkspace({...deps,enabled:true,root:csvRoot}));
-  if(sources)views.push(startVacancySourceAdmin({...deps,enabled:true,root:sourceRoot,allowRegister:sourceActions.register===true,allowEnable:sourceActions.enable===true,allowDisable:sourceActions.disable===true}));
+  if(sources)views.push(startVacancySourceAdmin({...deps,enabled:true,root:sourceRoot,allowRegister:sourceActions.register===true,allowEnable:sourceActions.enable===true,allowDisable:sourceActions.disable===true,allowRenewal:sourceActions.renew===true}));
   if(feeds)views.push(startVacancyFeedAdmin({...deps,enabled:true,root:feedRoot,allowRegister:feedActions.register===true,allowEnable:feedActions.enable===true,allowDisable:feedActions.disable===true,allowSync:feedActions.sync===true,allowReceipt:feedActions.receipt===true,allowRecovery:feedActions.recovery===true}));
   if(feedHistory)views.push(startVacancySyncHistory({...deps,enabled:true,root:historyRoot}));
   if(feedAttempts)views.push(startVacancySyncAttempts({...deps,enabled:true,root:attemptRoot,allowRecovery:allowAttemptRecovery===true}));

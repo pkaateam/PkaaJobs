@@ -1,4 +1,4 @@
-// Independently gated explicit sync renewy endpoint.
+// Independently gated explicit source permission renewal endpoint.
 import {createAdministratorRequestAuthorizer} from './administrator-request-authorizer.mjs';
 import {createVacancySourceRenewal,validateSourceRenewal} from './vacancy-source-renewal.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
