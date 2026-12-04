@@ -1040,6 +1040,17 @@ footer>.container{position:relative;z-index:1}
 #candidateDashboard button{min-height:44px;max-width:100%;white-space:normal}
 #candidateDashboardMetrics{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}
 #candidateNotificationPreferences{min-width:0;border:1px solid var(--line);border-radius:10px;padding:12px}
+.shared-notification-root[hidden]{display:none!important}
+.shared-notification-root{min-width:0;margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.shared-notification-root section{display:grid;gap:10px;min-width:0}
+.shared-notification-root ul{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.shared-notification-root li{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px}
+.shared-notification-root :is(button,select){min-height:44px;max-width:100%;white-space:normal}
+.shared-notification-root :is(button,input,select):focus-visible{outline:2px solid #7655d7;outline-offset:2px}
+.shared-notification-root label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:44px}
+.shared-notification-root p{white-space:pre-wrap}
+@media(max-width:600px){.shared-notification-root{padding:8px}.shared-notification-root :is(button,select){width:100%}}
+
 #candidateNotificationPreferences label{display:flex;align-items:center;gap:8px;min-height:44px}
 #applicationsList .app-item-info{min-width:0;overflow-wrap:anywhere}
 #applicationsList .app-item{flex-wrap:wrap}
@@ -6669,6 +6680,50 @@ commit;
  }
  el('candidateDashboard').addEventListener('toggle',()=>{if(el('candidateDashboard').open&&!el('candidateDashboard').hidden&&canApplyAsCandidate()){void refreshCandidateDashboard().catch(()=>{});void refreshCandidateNotifications();}});
  el('employerDashboard').addEventListener('toggle',()=>{if(el('employerDashboard').open&&!el('employerDashboard').hidden&&canPostAsEmployer())void refreshRecruitmentWorkspace().catch(()=>{});});
+// Shared notification dashboard remains an independent review gate.
+// Existing candidate inbox remains the fallback while the gate is closed.
+const sharedNotificationCenterReleased=false;
+if(sharedNotificationCenterReleased===true){
+  const candidateRoot=document.createElement('div'),employerRoot=document.createElement('div');
+  candidateRoot.id='sharedCandidateNotificationRoot';employerRoot.id='sharedEmployerNotificationRoot';
+  for(const root of [candidateRoot,employerRoot]){root.className='shared-notification-root';root.hidden=true;}
+  const candidatePanel=el('candidateDashboard'),employerPanel=el('employerDashboard');
+  const legacy=el('candidateNotificationRecords')?.closest('section');
+  candidatePanel.append(candidateRoot);employerPanel.append(employerRoot);
+  let dashboard=null,resetPending=false,syncRevision=0;
+  const getSession=()=>{
+    const owner=account?.user?.id;
+    if(resetPending||!owner||currentUser?.id!==owner)return null;
+    // The inbox is account-wide; dual-role users use the candidate panel.
+    const role=canApplyAsCandidate()?'candidate':canPostAsEmployer()?'employer':null;
+    return role?{owner,generation:sessionGeneration,role,verified:true}:null;
+  };
+  const reset=()=>{
+    syncRevision++;dashboard?.reset();
+    for(const root of [candidateRoot,employerRoot]){root.replaceChildren();root.hidden=true;}
+    if(legacy)legacy.hidden=false;
+  };
+  const sync=async(refresh=false)=>{
+    const rev=++syncRevision,session=getSession();
+    if(!dashboard||!session){reset();return;}
+    try{
+      const mounted=await dashboard.sync(locale);
+      if(rev!==syncRevision)return;
+      if(!mounted){reset();return;}
+      if(legacy)legacy.hidden=session.role==='candidate';
+      if(refresh)await dashboard.refresh();
+    }catch{if(rev===syncRevision)reset();}
+  };
+  window.addEventListener('pkaa-business-reset',()=>{resetPending=true;reset();});
+  window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;void sync();});
+  window.addEventListener('pkaa-auth-locale',()=>{void sync();});
+  for(const panel of [candidatePanel,employerPanel])panel.addEventListener('toggle',()=>{if(panel.open&&!panel.hidden)void sync(true);});
+  void import('./client/proposals/notification-dashboard.mjs').then(({createNotificationDashboard})=>{
+    dashboard=createNotificationDashboard({enabled:sharedNotificationCenterReleased,document,candidateRoot,employerRoot,getSession,request:api});
+    void sync();
+  }).catch(reset);
+}
+
  submitCloudVacancy=async function(data,destination='pending'){
    if(!['draft','pending'].includes(destination))throw Error('Invalid vacancy status.');
    const owner=account?.user?.id,generation=sessionGeneration;
