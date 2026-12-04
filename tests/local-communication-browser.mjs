@@ -10,19 +10,20 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const uuid=/^[0-9a-f-]{36}$/i;
 const routes=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety','/communication/application-read','/communication/application-messages','/communication/application-receipt','/communication-admin/reports','/communication-admin/evidence']);
-const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-cross-role-denial','participant-read-confirmation','administrator-cross-role-denial','anonymous-denial','active-employer-send','active-candidate-read','active-candidate-block','active-candidate-unblock','active-logout','complete']);
+const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-cross-role-denial','participant-read-confirmation','administrator-cross-role-denial','anonymous-denial','active-employer-send','active-employer-receipt','active-candidate-read','active-candidate-block','active-candidate-unblock','active-logout','complete']);
 const script=String.raw`
 import {mountApplicationCommunication} from '/client/proposals/application-communication-mount.mjs';
 import {mountApplicationInboxDashboard} from '/client/proposals/application-inbox-dashboard.mjs';
 import {createApplicationModerationClient,startApplicationModerationDashboard} from '/client/proposals/application-moderation-dashboard.mjs';
 const fixture=window.fixture;delete window.fixture;
 const root=document.getElementById('fixture'),origin='https://review.example.invalid';
-let session=null,stage='boot',readReceipt=null;
+let session=null,stage='boot',readReceipt=null,sendReceipt=null;
 const getSession=()=>session,ensureSession=async()=>{if(!session)throw Error('session absent');};
 const config={enabled:true,origin,document,root,getSession,ensureSession,getLocale:()=> 'en',fetchImpl:async(url,opts)=>{
  const u=new URL(url);if(u.origin!==origin||u.search||u.hash||opts.method!=='POST')throw Error('Invalid bridge request');
  const response=await fetch(u.pathname,{...opts,credentials:'omit',redirect:'error',cache:'no-store'});
  if(u.pathname==='/communication/application-read'&&response.status===200)readReceipt=await response.clone().json();
+ if(u.pathname==='/communication/application-messages'&&response.status===201)sendReceipt=await response.clone().json();
  return response;
 }};
 const btn=t=>[...root.querySelectorAll('button')].find(b=>b.textContent===t);
@@ -45,6 +46,13 @@ try{
   draft.value=fixture.sendBody;draft.dispatchEvent(new Event('input',{bubbles:true}));
   click('Record message');
   await until(()=>root.textContent.includes(fixture.sendBody)&&btn('Check block status')&&!btn('Check block status').disabled);
+  stage='active-employer-receipt';
+  check(sendReceipt?.status==='recorded'&&sendReceipt.message.body===fixture.sendBody);
+  const receiptResponse=await config.fetchImpl(origin+'/communication/application-receipt',{method:'POST',headers:{authorization:'Bearer '+fixture.employer.token,'content-type':'application/json'},body:JSON.stringify({applicationId:fixture.applicationId,requestId:sendReceipt.requestId})});
+  check(receiptResponse.status===200);
+  const reconciled=await receiptResponse.json();
+  check(reconciled.status==='recorded'&&reconciled.applicationId===fixture.applicationId&&reconciled.requestId===sendReceipt.requestId&&reconciled.messageId===sendReceipt.message.id&&reconciled.deliveryConfirmed===false&&reconciled.readConfirmed===false);
+  await deny('/communication/application-receipt',{applicationId:fixture.applicationId,requestId:sendReceipt.requestId},fixture.candidate.token);
   session=null;employerView.sync();check(root.childElementCount===0);employerView.destroy();
   stage='active-candidate-read';
   session={owner:fixture.candidate.id,accessToken:fixture.candidate.token,role:'candidate',verified:true,generation:2};
@@ -106,6 +114,7 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
  let resolveResult,rejectResult;const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});result.catch(()=>{});
  const config=JSON.stringify({candidate,employer,admin,applicationId,bodies,reportBody,report,width,interactive,sendBody}).replaceAll('<','\\u003c');
  const fixture='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; style-src \'unsafe-inline\'; connect-src \'self\'; frame-src \'self\'; form-action \'none\'; base-uri \'none\'"><style>*{box-sizing:border-box}body{margin:8px;font:16px system-ui}main{max-width:100%;overflow-wrap:anywhere}button,select,textarea{max-width:100%;min-height:44px;margin:4px}textarea{width:100%}button{white-space:normal}</style></head><body><main id="fixture"></main><script>window.fixture='+config+'</script><script type="module" src="/scenario.mjs"></script></body></html>';
+ let recordedRequest=null;
  const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
   try{
@@ -122,9 +131,10 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
    const input=JSON.parse(raw);
    if(req.url==='/communication/application-safety'&&(!['status',...(interactive?['block','unblock']:[])].includes(input.action)||input.applicationId!==applicationId)){res.statusCode=403;res.end();return;}
    if(req.url==='/communication/application-messages'&&(!interactive||auth!=='Bearer '+employer.token||input.applicationId!==applicationId||input.body!==sendBody)){res.statusCode=403;res.end();return;}
-   if(req.url==='/communication/application-receipt'){res.statusCode=403;res.end();return;}
+   if(req.url==='/communication/application-receipt'&&(!interactive||auth!=='Bearer '+employer.token||input.applicationId!==applicationId||recordedRequest===null||input.requestId!==recordedRequest)){res.statusCode=403;res.end();return;}
    if(req.url==='/communication/application-read'&&JSON.parse(raw).applicationId!==applicationId){res.statusCode=403;res.end();return;}
    const response=await communication(new Request('https://review.example.invalid'+req.url,{method:'POST',headers:{origin:'https://review.example.invalid',authorization:auth,'content-type':'application/json'},body:raw}));
+   if(req.url==='/communication/application-messages'&&response.status===201){assert.match(input.requestId,uuid);recordedRequest=input.requestId;}
    res.statusCode=response.status;res.setHeader('Content-Type','application/json');res.end(await response.text());
   }catch{if(!res.headersSent)res.statusCode=503;res.end();}
  });
