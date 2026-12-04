@@ -1166,6 +1166,30 @@ footer>.container{position:relative;z-index:1}
  .pkaa-skip-link:focus,#pkaa-main-content:focus{outline:3px solid Highlight}
 }
 </style>
+<style id="pkaajobs-shared-interface-refinement">
+/* UI-01: presentation only; preserve existing role gates and handlers. */
+.modalhead h2{min-width:0;overflow-wrap:anywhere}
+.modalhead .close{flex-shrink:0}
+:where(.modalbox,.candidate-panel) :where([role=status],[role=alert],[aria-live]){overflow-wrap:anywhere}
+:where(.modalbox,.candidate-panel,.workspace-tools,.navlinks) :is(a[href],button:not(:disabled),summary,input:not([type=hidden]),select,textarea):focus-visible{
+ outline:var(--pkaa-ui-focus-width,3px) solid var(--pkaa-ui-focus);
+ outline-offset:var(--pkaa-ui-focus-offset,2px);
+}
+:where(.modalbox,.candidate-panel) :is(button,input,select,textarea):disabled{cursor:not-allowed}
+:lang(km) :where(.modalbox,.candidate-panel){line-height:1.65;letter-spacing:normal}
+:lang(zh-Hans) :where(.modalbox,.candidate-panel){line-height:1.55;letter-spacing:normal}
+@media(max-width:600px){
+ :where(.modalbox,.candidate-panel) :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){font-size:16px;min-width:0;max-width:100%}
+ :where(.modalbox,.candidate-panel) .field{min-width:0}
+ :where(.modalbox,.candidate-panel) .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+}
+@media(pointer:coarse){
+ :where(.modalbox,.candidate-panel) .modalhead .close{min-width:var(--pkaa-ui-touch);min-height:var(--pkaa-ui-touch)}
+}
+@media(forced-colors:active){
+ :where(.modalbox,.candidate-panel,.workspace-tools,.navlinks) :is(a[href],button,summary,input,select,textarea):focus-visible{outline-color:Highlight}
+}
+</style>
 </head>
 <body>
 <a class="pkaa-skip-link" id="pkaaSkipLink" href="#pkaa-main-content" data-profile-en="Skip to main content" data-profile-km="រំលងទៅមាតិកាចម្បង" data-profile-zh="跳转到主要内容">Skip to main content</a>
