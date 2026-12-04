@@ -3,13 +3,15 @@ import {createIntegratedVacancyImportAdmin} from './vacancy-import-admin-http.mj
 import {createIntegratedVacancyMarket} from './vacancy-market-http.mjs';
 import {createIntegratedVacancyImportReview} from './vacancy-import-review-http.mjs';
 import {createIntegratedVacancyBatchReceipt} from './vacancy-batch-receipt-http.mjs';
+import {createIntegratedVacancySourceDirectory} from './vacancy-source-directory-http.mjs';
 const routes=new Map([
  ['/vacancy-import/history','history'],
  ['/vacancy-import/decisions','decisions'],
  ['/vacancy-import/batches','batches'],
  ['/vacancy-import/review-plan','plan'],
  ['/vacancy-import/market-intelligence','market'],
- ['/vacancy-import/batch-receipt','receipt']
+ ['/vacancy-import/batch-receipt','receipt'],
+ ['/vacancy-import/sources','sources']
 ]);
 const reply=(status,data)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 export function createRecruitmentAdminRouter({enabled=false,features={},origin,connect,verifyCredential,now=Date.now,loadContext}={}){
@@ -19,13 +21,14 @@ export function createRecruitmentAdminRouter({enabled=false,features={},origin,c
  const imports=['history','decisions','batches'].some(active)?createIntegratedVacancyImportAdmin(deps):null;
  const market=active('market')?createIntegratedVacancyMarket(deps):null;
  const receipt=active('receipt')?createIntegratedVacancyBatchReceipt(deps):null;
+ const sources=active('sources')?createIntegratedVacancySourceDirectory(deps):null;
  const plan=active('plan')?createIntegratedVacancyImportReview({...deps,loadContext}):null;
  return async request=>{
   const url=new URL(request.url),feature=routes.get(url.pathname);
   if(!feature)return reply(404,{status:'not_found'});
   if(!active(feature))return reply(503,{status:'unavailable'});
   if(url.origin!==origin||request.headers.get('origin')!==origin)return reply(403,{status:'denied'});
-  const handler=feature==='market'?market:feature==='plan'?plan:feature==='receipt'?receipt:imports;
+  const handler=feature==='market'?market:feature==='plan'?plan:feature==='receipt'?receipt:feature==='sources'?sources:imports;
   return handler(request);
  };
 }
