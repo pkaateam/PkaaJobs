@@ -52,3 +52,58 @@ assert.throws(()=>sql(begin+insertAttempt(thirdId,a)+insertSlot(thirdId)+'commit
 assert.equal(sql('select count(*) from private.vacancy_sync_attempts;'),'1');
 assert.equal(sql('select count(*) from private.vacancy_sync_daily_slots;'),'1');
 console.log('PASS concurrent conflict and terminal completion preserve permanent daily slot; no orphan journal row');
+
+// Actual server adapter over physical psql connections, with synthetic
+// credentials and injected DNS/HTTPS. No real external feed or hosted Auth.
+import {createIntegratedScheduledVacancySync} from '../server/proposals/vacancy-sync.mjs';
+import {createScheduledRecovery} from '../server/proposals/vacancy-scheduled-recovery.mjs';
+import {randomUUID} from 'node:crypto';
+const session=id(7),initialRevision=id(8),activeRevision=id(9);
+sql("create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id));insert into auth.sessions values('"+session+"','"+a+"');create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function private.account_access_allowed() returns boolean language sql stable as $$select auth.uid() is not null$$;create function private.is_admin() returns boolean language sql stable as $$select auth.uid()='"+a+"'::uuid$$;");
+function prepare(source){
+ sql("insert into private.vacancy_import_sources(source_id,origin,permission_reference,permission_through,import_allowed,recorded_by) values('"+source+"','https://jobs.example','synthetic','2026-12-31',true,'"+a+"');insert into private.vacancy_import_feed_configs(source_id,feed_url,retrieval_allowed) values('"+source+"','https://jobs.example/feed.json',true);");
+ const initial=randomUUID(),active=randomUUID();
+ sql("insert into private.vacancy_sync_schedules(source_id,revision,enabled,utc_minute) values('"+source+"','"+initial+"',false,600);insert into private.vacancy_sync_schedule_events(event_id,source_id,actor_id,next_enabled,next_utc_minute) values('"+initial+"','"+source+"','"+a+"',false,600);update private.vacancy_sync_schedules set revision='"+active+"',enabled=true where source_id='"+source+"';insert into private.vacancy_sync_schedule_events(event_id,source_id,actor_id,prior_revision,prior_enabled,prior_utc_minute,next_enabled,next_utc_minute) values('"+active+"','"+source+"','"+a+"','"+initial+"',false,600,true,600);");
+ return active;
+}
+const literal=v=>v===null?'NULL':typeof v==='string'&&!/[\u0000\r\n]/.test(v)?"'"+v.replaceAll("'","''")+"'":Number.isSafeInteger(v)?String(v):(()=>{throw Error('Unsupported fixture parameter');})();
+async function connectAdapter(){
+ const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']});
+ let pending=null,buffer='',closed=false;
+ const done=new Promise(resolve=>child.once('close',resolve));
+ const fail=()=>{closed=true;if(pending){const p=pending;pending=null;clearTimeout(p.timer);p.reject(Error('Fixture SQL failed'));}};
+ child.once('error',fail);child.once('close',fail);child.stdin.on('error',()=>{});child.stderr.resume();
+ child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{buffer+=chunk;let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).replace(/\r$/,'');buffer=buffer.slice(i+1);if(!pending)continue;if(line===pending.marker){const p=pending;pending=null;clearTimeout(p.timer);p.resolve(p.lines);}else pending.lines.push(line);}});
+ function run(q){
+  if(closed||pending)throw Error('Fixture connection unavailable');
+  return new Promise((resolve,reject)=>{const marker='DONE_'+randomUUID().replaceAll('-','');const timer=setTimeout(()=>{fail();child.kill();},12000);pending={marker,lines:[],resolve,reject,timer};child.stdin.write(q+';\n\\echo '+marker+'\n');});
+ }
+ try{await run("set standard_conforming_strings=on");await run("set lock_timeout='10s'");await run("set statement_timeout='12s'");}catch(e){child.kill();await done;throw e;}
+ return {async query(source,params=[]){
+  assert.ok(!source.includes(';'));const q=source.replace(/\$(\d+)/g,(_,n)=>{assert.ok(Number(n)<=params.length);return literal(params[Number(n)-1]);});
+  if(/^select set_config/i.test(q)){await run(q);return {rows:[]};}
+  if(/^select /i.test(q)){const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+q+") q");assert.equal(lines.length,1);return {rows:JSON.parse(lines[0])};}
+  if(/^(insert|update) /i.test(q)&&/ returning /i.test(q)){const lines=await run("with q as ("+q+") select coalesce(json_agg(row_to_json(q)),'[]'::json) from q");assert.equal(lines.length,1);return {rows:JSON.parse(lines[0])};}
+  assert.match(q,/^(begin|commit|rollback|lock table)/i);const lines=await run(q);return {rows:[],command:lines.at(-1)?.split(' ')[0]};
+ },async release(discard){if(discard)child.kill();else child.stdin.end();await done;}};
+}
+const now=()=>Date.parse(stamp);
+const verifyCredential=async credential=>{assert.equal(credential,'synthetic');return {sub:a,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600};};
+for(const scenario of ['recorded','empty','revoked-during-dns','revoked-during-fetch','concurrent']){
+ const sourceId='runtime-'+scenario,scheduleRevision=prepare(sourceId),batchId=randomUUID(),input={sourceId,scheduleRevision,batchId,confirmation:true};
+ let fetches=0;
+ const revoke=()=>sql("update private.vacancy_import_feed_configs set retrieval_allowed=false where source_id='"+sourceId+"';");
+ const sync=createIntegratedScheduledVacancySync({enabled:true,schedulerActorId:a,connect:connectAdapter,now,verifyCredential,verifyPermission:async()=>true,resolveHost:async()=>{if(scenario==='revoked-during-dns')revoke();return ['8.8.8.8'];},transport:async()=>{fetches++;if(scenario==='revoked-during-fetch')revoke();return JSON.stringify({vacancies:scenario==='empty'?[]:[{externalId:sourceId,sourceUrl:'https://jobs.example/'+sourceId,title:'Engineer',company:'Synthetic company',location:'Phnom Penh',closingDate:'2026-12-31'}]});}});
+ if(scenario==='concurrent'){
+  const outcomes=await Promise.allSettled([sync('synthetic',a,input),sync('synthetic',a,{...input,batchId:randomUUID()})]);assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);assert.equal(fetches,1);
+ }else if(['recorded','empty'].includes(scenario)){
+  const result=await sync('synthetic',a,input);assert.equal(result.status,scenario);assert.equal(result.publicationEnabled,false);assert.equal(fetches,1);await assert.rejects(sync('synthetic',a,input));assert.equal(fetches,1);
+  const recover=createScheduledRecovery({enabled:true,schedulerActorId:a,connect:connectAdapter,now,verifyCredential});const receipt=await recover('synthetic',a,{...input,slotDate:date});assert.equal(receipt.status,scenario);assert.equal(receipt.dailySlotConsumed,true);assert.equal(receipt.retryAuthorized,false);
+ }else{
+  await assert.rejects(sync('synthetic',a,input));assert.equal(fetches,scenario==='revoked-during-dns'?0:1);assert.equal(sql("select state from private.vacancy_sync_attempts where source_id='"+sourceId+"';"),'uncertain');
+  assert.equal(sql("select count(*) from private.vacancy_import_batches where feed_source_id='"+sourceId+"';"),'0');
+ }
+ assert.equal(sql("select count(*) from private.vacancy_sync_daily_slots where source_id='"+sourceId+"';"),'1');
+ assert.equal(sql("select count(*) from private.vacancy_sync_attempts where source_id='"+sourceId+"';"),'1');
+}
+console.log('PASS actual integrated scheduled server adapter: physical PostgreSQL, injected feed, concurrent execution, revocation and reconciliation');
