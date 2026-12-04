@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {startVacancySourceAdmin,validateSourcePage} from '../client/proposals/vacancy-source-admin-view.mjs';
+import {startVacancySourceAdmin,validateSourcePage,buildRenewalHistoryCsv} from '../client/proposals/vacancy-source-admin-view.mjs';
 const origin='https://fixture.invalid',owner='94000000-0000-4000-8000-000000000001',eventId='94000000-0000-4000-8000-000000000002';
 class El{constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';this.disabled=false;}append(...x){this.children.push(...x);}replaceChildren(...x){this.children=x;}setAttribute(){}addEventListener(k,f){this.events[k]=f;}click(){if(!this.disabled)this.events.click?.();}}
 const root=new El('main'),document={createElement:t=>new El(t)},nodes=(r=root)=>[r,...r.children.flatMap(nodes)],find=(tag,text)=>nodes().find(n=>n.tag===tag&&n.textContent===text),tick=()=>new Promise(r=>setImmediate(r));
@@ -59,9 +59,9 @@ storage.setItem(journalKey,'malformed');recoveryView=startVacancySourceAdmin(rec
 find('button','Load sources').click();await tick();await tick();assert.equal(find('button','Renew disabled source permission').disabled,true);assert.equal(writes,1);recoveryView.destroy();
 // History is owner-scoped, historical only, and never enables renewal or import.
 session={owner,generation:6,verifiedAdmin:true,accessToken:'fixture.test.token'};
-let historyCalls=0,historyHold=false,historyRelease;
+let historyCalls=0,historyHold=false,historyRelease,historyDownloads=[];
 const historyEvent={...saved,createdAt:'2026-12-04T00:00:00.123456Z',permissionReference:'PRIVATE_EVIDENCE'};
-const historyView=startVacancySourceAdmin({...opts,enabled:true,allowRenewalHistory:true,fetchImpl:async(url,o)=>{
+const historyView=startVacancySourceAdmin({...opts,enabled:true,allowRenewalHistory:true,allowRenewalExport:true,download:file=>historyDownloads.push(file),fetchImpl:async(url,o)=>{
  assert.ok(url.endsWith('/renewal-audit'));historyCalls++;const input=JSON.parse(o.body);
  assert.deepEqual(input,{mode:'history',sourceId:'fixture',cursor:null,limit:25});
  const response=json({status:'ok',audit:{mode:'history',sourceId:'fixture',scope:'own-source-renewal-audit',historicalOnly:true,publicationEnabled:false,retryAuthorized:false,activationAuthorized:false,records:[historyEvent],nextCursor:null}});
@@ -71,7 +71,11 @@ const historyInput=nodes().find(n=>n.tag==='input');historyInput.value='fixture'
 find('button','Load renewal history').click();await tick();await tick();assert.equal(historyCalls,1);
 assert.ok(find('p',eventId));assert.ok(!nodes().some(n=>n.textContent.includes('PRIVATE_EVIDENCE')));
 assert.equal(find('button','Renew disabled source permission'),undefined);
-const oldHistory=find('button','Load renewal history');locale='zh';historyView.sync();oldHistory.click();await tick();assert.equal(historyCalls,1);
-locale='en';historyView.sync();historyHold=true;find('button','Load renewal history').click();await tick();
-session={...session,generation:7,verifiedAdmin:false};historyView.sync();historyRelease();await tick();await tick();assert.equal(root.children.length,0);historyView.destroy();
+const exported=buildRenewalHistoryCsv({sourceId:'fixture',records:[historyEvent]});
+assert.ok(exported.csv.includes('historical-page-only'));assert.ok(!exported.csv.includes('PRIVATE_EVIDENCE'));
+assert.throws(()=>buildRenewalHistoryCsv({sourceId:null,records:[{...historyEvent,sourceId:'=unsafe'}]}));
+find('button','Export fresh audit page CSV').click();await tick();await tick();assert.equal(historyCalls,2);assert.deepEqual(historyDownloads,[exported]);
+const oldHistory=find('button','Load renewal history');locale='zh';historyView.sync();oldHistory.click();await tick();assert.equal(historyCalls,2);
+locale='en';historyView.sync();historyHold=true;find('button','Export fresh audit page CSV').click();await tick();
+session={...session,generation:7,verifiedAdmin:false};historyView.sync();historyRelease();await tick();await tick();assert.equal(root.children.length,0);assert.equal(historyDownloads.length,1);historyView.destroy();
 console.log('PASS source workspace: minimized records, independent action gates, explicit confirmation, uncertain change lock, localization and session cleanup');
