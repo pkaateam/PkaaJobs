@@ -18,7 +18,9 @@ export function createIntegratedCommunication({enabled=false,features={},origin,
  if([verifyCredential,verifySession,admit,now].some(f=>typeof f!=='function'))throw Error('Trusted communication verification and admission required');
  if(participantActive&&typeof connectParticipant!=='function'||moderationActive&&typeof connectModerator!=='function')throw Error('Dedicated communication connection required');
  if(participantActive&&moderationActive&&connectParticipant===connectModerator)throw Error('Separate participant and moderation connection factories required');
- const p={enabled:true,connect:connectParticipant,verifyCredential,now},m={enabled:true,connect:connectModerator,verifyCredential,now};
+ // Unified runtime always selects the scoped capability path. Legacy direct
+ // queries remain only for the pre-cutover review adapter fixtures.
+ const p={enabled:true,scopedLocks:true,connect:connectParticipant,verifyCredential,now},m={enabled:true,scopedLocks:true,connect:connectModerator,verifyCredential,now};
  const read=participant.some(k=>k!=='submit'&&selected[k])?createCommunicationReadStore(p):{};
  const submit=selected.submit?createApplicationMessageTransaction(p):undefined;
  const moderator=moderationActive?createCommunicationModerationStore(m):{};
