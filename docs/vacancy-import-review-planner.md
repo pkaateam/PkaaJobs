@@ -153,3 +153,6 @@ Complementary independently gated read-only own schedule audit history, includin
 
 ## Schedule history workspace
 Added independent disabled-by-default history control to existing schedule dashboard and bootstrap, source filtering and bounded chronological cursor pages. Client validates historical scope, prior and next configuration, order and flags. Text-only display; reading history never clears pending receipt or permits execution. Synthetic owner/session isolation regression registered. Native history feature activation and exact CI acceptance pending.
+
+## Atomic daily reservation adapter
+Disabled internal live-administrator adapter binds the existing durable attempt and daily-slot tables in a single transaction, preserves existing lock order, independently verifies permission and exact revision, observes all actors' attempts and enforces the UTC policy. No public route, worker, retrieval or execution authority. No retry or automatic release; actual simultaneous database acceptance remains outstanding. Mocked tests registered.
