@@ -20,6 +20,9 @@ const informational={
 function checkInventory(file,required,source){
  const lines=source.split(/\r?\n/),start=lines.indexOf('jobs:');
  assert.ok(start>=0,'Missing workflow jobs: '+file);
+ // Mandatory release evidence must never depend on a job or step whose failure
+ // is tolerated. This repository uses block-style YAML; reject any such key.
+ assert.ok(!lines.slice(start+1).some(line=>/^\s+(?:-\s+)?continue-on-error\s*:/.test(line)),'Failure tolerance forbidden in release workflow: '+file);
  const jobs=new Map();let job=null;
  for(const line of lines.slice(start+1)){
   if(/^[^\s#]/.test(line))break;
@@ -99,6 +102,9 @@ async function selfTest(){
   assert.throws(()=>checkInventory(file,required,source.replace(line,line+'\n      - name: Unclassified future test')),/inventory changed/);
   assert.throws(()=>checkInventory(file,required,source.replace(line,line+'\n'+line)),/inventory changed/);
   assert.throws(()=>checkInventory(file,required,source.replace(line,'      - name: Renamed test')),/inventory changed/);
+  assert.throws(()=>checkInventory(file,required,source.replace(line,line+'\n        continue-on-error: true')),/Failure tolerance forbidden/);
+  const firstJob=Object.keys(required)[0];
+  assert.throws(()=>checkInventory(file,required,source.replace('  '+firstJob+':','  '+firstJob+':\n    continue-on-error: true')),/Failure tolerance forbidden/);
  }
  const sha='a'.repeat(40),ok={status:'completed',conclusion:'success'};
  let mode='success',heads=0,skipStep=null;const selections=new Map();
