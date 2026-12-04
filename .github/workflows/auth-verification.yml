@@ -97,6 +97,9 @@ jobs:
       - name: Administrator communication moderation dashboard checks
         if: ${{ !cancelled() }}
         run: node tests/application-moderation-dashboard.mjs
+      - name: Communication router integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/communication-router-integration.mjs
       - name: Financial review audit checks
         if: ${{ !cancelled() }}
         run: node tests/financial-review-audit.mjs
