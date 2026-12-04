@@ -28,10 +28,9 @@ assert.match(html,/function refreshCandidateNotifications\(/,'legacy candidate n
 assert.match(html,/id="sharedNotificationShortcut"/,'notification shortcut remains present');
 assert.match(html,/id="sharedNotificationHeaderBadge" class="shared-notification-header-badge" hidden aria-live="polite"/);
 assert.match(html,/\.shared-notification-header-badge\[hidden\]\{display:none!important\}/);
-assert.match(block,/dashboard\.unreadCount\(\)/,'header badge uses the guarded account unread count');
-assert.match(block,/const unread=await dashboard\.unreadCount\(\)/);
-assert.match(block,/const latest=getSession\(\)/);
-assert.match(block,/updateHeaderBadge\(unread\)/);
+assert.doesNotMatch(block,/await dashboard\.unreadCount\(\)/,'avoid a second request competing with preference writes');
+assert.match(block,/onUnreadCount:\(total,scope\)=>\{/);
+assert.match(block,/updateHeaderBadge\(total\)/);
 assert.match(block,/hideHeaderBadge\(\)/,'badge is cleared on account reset');
 assert.match(block,/notificationShortcut\.onclick/);
 assert.match(block,/panel\.open=true;panel\.scrollIntoView/);
@@ -43,8 +42,7 @@ assert.match(block,/!Number\.isInteger\(unread\.count\)\|\|unread\.count<0\|\|un
 assert.match(block,/if\(unread\.count===0\)\{hideHeaderBadge\(\);return;\}/,"zero unread hides badge");
 assert.match(block,/if\(resetPending\|\|!owner\|\|currentUser\?\.id!==owner\)return null/,"session must be current");
 assert.match(block,/syncRevision\+\+;dashboard\?\.reset\(\);hideHeaderBadge\(\)/,"reset invalidates pending work");
-assert.match(block,/if\(rev!==syncRevision\|\|!latest\|\|latest\.owner!==session\.owner\|\|latest\.generation!==session\.generation\|\|latest\.role!==session\.role\)return;\s*updateHeaderBadge\(unread\)/,"late unread response cannot cross sessions");
-assert.match(block,/catch\{if\(rev===syncRevision\)hideHeaderBadge\(\);\}/,"failed stale request cannot clear newer badge");
+assert.match(block,/if\(!current\|\|current\.owner!==scope\.owner\|\|current\.generation!==scope\.generation\|\|current\.role!==scope\.role\)return;\s*updateHeaderBadge\(total\)/,"late unread response cannot cross sessions");
 assert.match(block,/pkaa-business-reset',\(\)=>\{resetPending=true;reset\(\);\}/,"reset blocks session before cleanup");
 assert.match(block,/headerBadge\.hidden=true;headerBadge\.textContent='';headerBadge\.removeAttribute\('aria-label'\);headerBadge\.removeAttribute\('title'\)/,"badge clears accessible metadata");
 console.log('PASS main application notification integration: closed release gate, verified candidate/employer role routing, authenticated API adapter, auth/locale/reset lifecycle, legacy fallback and responsive styles');
