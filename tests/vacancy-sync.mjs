@@ -14,3 +14,53 @@ feed={...feed,rows:[]};assert.equal((await sync('token',actor,input)).status,'em
 feed={...feed,rows:[{...row,sourceId:'other'}]};await assert.rejects(sync('token',actor,input));assert.equal(writes,1);
 feed={...feed,rows:[row]};fail=true;await assert.rejects(sync('token',actor,input));assert.equal(writes,2);
 console.log('PASS manual sync composition: disabled boundary, source binding, historical outcomes, empty feed and storage failure');
+
+import {createIntegratedScheduledVacancySync} from '../server/proposals/vacancy-sync.mjs';
+const session='94000000-0000-4000-8000-000000000003',revision='94000000-0000-4000-8000-000000000004',utc='2026-12-04T10:05:00.000Z';
+for(const scenario of ['recorded','empty','changed-during-dns','changed-during-fetch','changed-before-storage','transport-failure','replay']){
+ let attempt=null,slot=null,batch=null,rowsSaved=0,fetches=0,revisionNow=revision,checks=0;
+ const source={source_id:sourceId,origin:evidence.origin,permission_reference:evidence.permissionReference,permission_through:evidence.permissionThrough,import_allowed:true,feed_url:evidence.feedUrl,retrieval_allowed:true};
+ const connect=async()=>{let draft=null,locks=[];return {release:async()=>{},query:async(q,p)=>{
+  if(q==='begin'){draft={attempt,slot,batch,rowsSaved};return {command:'BEGIN'};}
+  if(q==='commit'){({attempt,slot,batch,rowsSaved}=draft);return {command:'COMMIT'};}
+  if(q==='rollback')return {command:'ROLLBACK'};
+  if(q.startsWith('select set_config'))return {rows:[]};
+  if(q.startsWith('lock table')){locks.push(q);return {rows:[]};}
+  if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+  if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+  if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+  if(q.startsWith('select s.source_id'))return {rows:[{...source,revision:revisionNow,enabled:true,utc_minute:600}]};
+  if(q.startsWith('select exists'))return {rows:[{unresolved:attempt!==null&&!['empty','recorded'].includes(attempt),last_started_at:attempt===null?null:utc}]};
+  if(q.startsWith('insert into private.vacancy_sync_attempts')){assert.equal(draft.attempt,null);draft.attempt='reserved';return {rows:[{batch_id:batchId,source_id:sourceId,state:'reserved'}]};}
+  if(q.startsWith('insert into private.vacancy_sync_daily_slots')){draft.slot=true;return {rows:[{source_id:sourceId,batch_id:batchId,schedule_revision:revision,slot_date:'2026-12-04'}]};}
+  if(q.startsWith('select d.source_id')){
+   assert.equal(draft.slot,true);checks++;
+   if(scenario==='changed-before-storage'&&checks===3)revisionNow=session;
+   if(checks===3&&scenario!=='changed-during-dns'&&scenario!=='changed-during-fetch')assert.ok(locks.includes('lock table private.vacancy_import_batches in share row exclusive mode'));
+   return {rows:[{...source,batch_id:batchId,schedule_revision:revision,slot_date:'2026-12-04',actor_id:actor,state:draft.attempt,started_at:utc,revision:revisionNow,enabled:true,utc_minute:600,batch_exists:draft.batch!==null}]};
+  }
+  if(q.startsWith('select s.origin'))return {rows:[source]};
+  if(q.startsWith('select source_id,origin'))return {rows:[source]};
+  if(q.startsWith('select source_id,external_id'))return {rows:[]};
+  if(q.startsWith('insert into private.vacancy_import_batches')){draft.batch=batchId;return {rows:[{batch_id:batchId}]};}
+  if(q.startsWith('insert into private.vacancy_import_review_rows')){draft.rowsSaved++;return {rows:[{row_index:p[1]}]};}
+  if(q.startsWith('select batch_id,actor_id,feed_source_id'))return {rows:draft.batch?[{batch_id:batchId,actor_id:actor,feed_source_id:sourceId}]:[]};
+  if(q.startsWith('update private.vacancy_sync_attempts')){draft.attempt=p[3];return {rows:[{batch_id:batchId,source_id:sourceId,state:p[3]}]};}
+  throw Error('Unexpected integrated SQL: '+q);
+ }};};
+ const run=createIntegratedScheduledVacancySync({enabled:true,schedulerActorId:actor,connect,now:()=>Date.parse(utc),
+  verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:Date.parse('2026-12-04T11:00:00Z')/1000}),
+  verifyPermission:async()=>true,resolveHost:async()=>{if(scenario==='changed-during-dns')revisionNow=session;return ['8.8.8.8'];},
+  transport:async()=>{fetches++;if(scenario==='transport-failure')throw Error('Transport failed');if(scenario==='changed-during-fetch')revisionNow=session;return JSON.stringify({vacancies:scenario==='empty'?[]:[{externalId:'one',sourceUrl:evidence.origin+'/one',title:'Engineer',company:'Fixture company',location:'Phnom Penh',closingDate:'2026-12-31'}]});}
+ });
+ const request={...input,scheduleRevision:revision};
+ if(['recorded','empty','replay'].includes(scenario)){
+  const result=await run('token',actor,request);assert.equal(result.status,scenario==='empty'?'empty':'recorded');assert.equal(result.publicationEnabled,false);
+  assert.equal(rowsSaved,scenario==='empty'?0:1);assert.equal(fetches,1);
+  if(scenario==='replay'){await assert.rejects(run('token',actor,request));assert.equal(fetches,1);}
+ }else{
+  await assert.rejects(run('token',actor,request));assert.equal(attempt,'uncertain');assert.equal(batch,null);assert.equal(rowsSaved,0);assert.equal(fetches,scenario==='changed-during-dns'?0:1);
+ }
+ assert.equal(slot,true);
+}
+console.log('PASS integrated scheduled synchronization: transport denial, locked persistence authorization, empty/recorded results and replay suppression');
