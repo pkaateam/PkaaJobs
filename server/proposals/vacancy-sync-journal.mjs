@@ -25,6 +25,7 @@ export function createVacancySyncJournal({enabled=false,connect,verifyCredential
     }
     q=await db.query("update private.vacancy_sync_attempts set state=$4,finished_at=case when $4 in ('recorded','empty') then now() else null end where batch_id=$1::uuid and source_id=$2 and actor_id=$3::uuid and state='reserved' returning batch_id,source_id,state",[batchId,sourceId,actorId,state]);
    }
+   if(state==='recorded'&&q?.rows?.length===0)q=await db.query("select batch_id,source_id,state from private.vacancy_sync_attempts where batch_id=$1::uuid and source_id=$2 and actor_id=$3::uuid and state='recorded'",[batchId,sourceId,actorId]);
    if(q?.rows?.length!==1||q.rows[0].batch_id!==batchId||q.rows[0].source_id!==sourceId||q.rows[0].state!==state)throw Error('Journal state unconfirmed');
    return {batchId,sourceId,state};
   });committed=true;return result;}finally{await client.release(!committed||isTransactionConnectionPoisoned(client));}

@@ -7,6 +7,7 @@ import {createIntegratedVacancySourceDirectory} from './vacancy-source-directory
 import {createIntegratedVacancySourceMutation} from './vacancy-source-mutation-http.mjs';
 import {createIntegratedVacancyFeedAdmin} from './vacancy-feed-admin-http.mjs';
 import {createIntegratedVacancySyncHistory} from './vacancy-sync-history-http.mjs';
+import {createIntegratedVacancySyncRecovery} from './vacancy-sync-recovery-http.mjs';
 const routes=new Map([
  ['/vacancy-import/history','history'],
  ['/vacancy-import/decisions','decisions'],
@@ -19,11 +20,12 @@ const routes=new Map([
  ['/vacancy-import/feed-configuration','feedAdmin'],
  ['/vacancy-import/synchronize','feedSync'],
  ['/vacancy-import/sync-receipt','feedReceipt'],
- ['/vacancy-import/sync-history','feedHistory']
+ ['/vacancy-import/sync-history','feedHistory'],
+ ['/vacancy-import/sync-recovery','feedRecovery']
 ]);
 const reply=(status,data)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 export function createRecruitmentAdminRouter({enabled=false,features={},origin,connect,verifyCredential,now=Date.now,loadContext,verifyPermission}={}){
- if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['history','decisions','batches','plan','market','receipt','sources','sourceRegister','sourceEnable','sourceDisable','feedRegister','feedEnable','feedDisable','feedSync','feedReceipt','feedHistory'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment configuration');
+ if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['history','decisions','batches','plan','market','receipt','sources','sourceRegister','sourceEnable','sourceDisable','feedRegister','feedEnable','feedDisable','feedSync','feedReceipt','feedHistory','feedRecovery'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment configuration');
  const active=k=>enabled===true&&Object.hasOwn(features,k)&&features[k]===true;
  const deps={enabled:true,origin,connect,verifyCredential,now};
  const imports=['history','decisions','batches'].some(active)?createIntegratedVacancyImportAdmin(deps):null;
@@ -33,13 +35,14 @@ export function createRecruitmentAdminRouter({enabled=false,features={},origin,c
  const sourceMutation=['sourceRegister','sourceEnable','sourceDisable'].some(active)?createIntegratedVacancySourceMutation({...deps,allowRegister:active('sourceRegister'),allowEnable:active('sourceEnable'),allowDisable:active('sourceDisable'),verifyPermission}):null;
  const feedAdmin=['feedRegister','feedEnable','feedDisable','feedSync','feedReceipt'].some(active)?createIntegratedVacancyFeedAdmin({...deps,allowRegister:active('feedRegister'),allowEnable:active('feedEnable'),allowDisable:active('feedDisable'),allowSync:active('feedSync'),allowReceipt:active('feedReceipt'),verifyPermission}):null;
  const feedHistory=active('feedHistory')?createIntegratedVacancySyncHistory(deps):null;
+ const feedRecovery=active('feedRecovery')?createIntegratedVacancySyncRecovery(deps):null;
  const plan=active('plan')?createIntegratedVacancyImportReview({...deps,loadContext}):null;
  return async request=>{
   const url=new URL(request.url),feature=routes.get(url.pathname);
   if(!feature)return reply(404,{status:'not_found'});
   if(feature==='sourceMutation'?!sourceMutation:feature==='feedAdmin'?!['feedRegister','feedEnable','feedDisable'].some(active):!active(feature))return reply(503,{status:'unavailable'});
   if(url.origin!==origin||request.headers.get('origin')!==origin)return reply(403,{status:'denied'});
-  const handler=feature==='market'?market:feature==='plan'?plan:feature==='receipt'?receipt:feature==='sources'?sources:feature==='sourceMutation'?sourceMutation:feature==='feedHistory'?feedHistory:['feedAdmin','feedSync','feedReceipt'].includes(feature)?feedAdmin:imports;
+  const handler=feature==='market'?market:feature==='plan'?plan:feature==='receipt'?receipt:feature==='sources'?sources:feature==='sourceMutation'?sourceMutation:feature==='feedHistory'?feedHistory:feature==='feedRecovery'?feedRecovery:['feedAdmin','feedSync','feedReceipt'].includes(feature)?feedAdmin:imports;
   return handler(request);
  };
 }

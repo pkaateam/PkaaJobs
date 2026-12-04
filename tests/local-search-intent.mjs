@@ -89,3 +89,5 @@ await import('./vacancy-sync-history.mjs');
 await import('./vacancy-sync-history-view.mjs');
 
 await import('./vacancy-sync-journal.mjs');
+
+await import('./vacancy-sync-recovery.mjs');
