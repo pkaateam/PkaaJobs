@@ -168,3 +168,31 @@ for(const scenario of ['valid','closed','wrong-actor','wrong-day','missing-slot'
  assert.ok(statements.every(q=>!/^(insert|update|delete)/i.test(q)));
 }
 console.log('PASS scheduled retrieval authorization: exact durable slot, live role/session, permission, UTC window and read-only checks');
+
+import {projectScheduledHistory,validateScheduledHistoryFilter,createScheduledExecutionHistory} from '../server/proposals/vacancy-scheduled-execution-history.mjs';
+import {createScheduledExecutionHistoryHandler} from '../server/proposals/vacancy-scheduled-execution-history-http.mjs';
+const historyFilter={from:'2026-12-01',through:'2026-12-04',limit:1};
+const historyRow={sourceId:'fixture',slotDate:'2026-12-04',batchId,scheduleRevision,state:'uncertain',startedAt:'2026-12-04T10:05:00.000001Z',finishedAt:null,actorId:actor,permissionReference:'SECRET'};
+const secondHistoryRow={...historyRow,sourceId:'other',batchId:session,state:'recorded',finishedAt:'2026-12-04T10:06:00.000001Z'};
+const historyPage=projectScheduledHistory([historyRow,secondHistoryRow],historyFilter);
+assert.deepEqual(historyPage.nextCursor,{slotDate:'2026-12-04',sourceId:'fixture'});
+assert.deepEqual(historyPage.pageCounts,{reserved:0,uncertain:1,recorded:0,empty:0});
+assert.equal(historyPage.records[0].reservationHeld,true);
+assert.equal(historyPage.records[0].dailySlotConsumed,true);
+assert.ok(!JSON.stringify(historyPage).includes('SECRET'));
+assert.ok(!Object.hasOwn(historyPage.records[0],'actorId'));
+const terminalHistory=projectScheduledHistory([secondHistoryRow],{...historyFilter,cursor:historyPage.nextCursor});
+assert.equal(terminalHistory.records[0].reservationHeld,false);assert.equal(terminalHistory.records[0].dailySlotConsumed,true);
+for(const invalid of [{...historyRow,finishedAt:historyRow.startedAt},{...historyRow,slotDate:'2026-12-03'},{...historyRow,state:'retrying'},{...historyRow,startedAt:'2026-12-04T10:05:00Z'}])assert.throws(()=>projectScheduledHistory([invalid],historyFilter));
+assert.throws(()=>projectScheduledHistory([secondHistoryRow,historyRow],historyFilter));
+assert.throws(()=>validateScheduledHistoryFilter({...historyFilter,actorId:actor}));
+assert.throws(()=>validateScheduledHistoryFilter({...historyFilter,from:'2025-01-01'}));
+assert.throws(()=>projectScheduledHistory([secondHistoryRow],{...historyFilter,state:'unresolved'}));
+const historyOrigin='https://fixture.invalid';
+const historyReq=(body,origin=historyOrigin)=>new Request(historyOrigin+'/vacancy-import/scheduled-executions',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(body)});
+for(const [result,status] of [[historyPage,200],[{...historyPage,retryAuthorized:true},503],[{...historyPage,recoveryAuthorized:true},503],[{...historyPage,records:[{...historyPage.records[0],dailySlotConsumed:false}]},503]]){
+ const handler=createScheduledExecutionHistoryHandler({enabled:true,origin:historyOrigin,authorizeRequest:async()=>({actorId:actor,allowed:true}),history:async()=>result});
+ const response=await handler(historyReq(historyFilter));assert.equal(response.status,status);if(status===200)assert.deepEqual((await response.json()).page,historyPage);
+ assert.equal((await handler(historyReq(historyFilter,'https://other.invalid'))).status,403);
+}
+console.log('PASS scheduled execution monitoring: bounded history, slot retention, minimized records, no retry and recovery authorization');
