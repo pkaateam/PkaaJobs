@@ -196,20 +196,28 @@ async function verifyRecruitment(env,fixtures,db){
   stage='verification-folder-isolation-owner-content';
   const visible=await ownerListing.json();assert.ok(Array.isArray(visible)&&visible.some(o=>o.name===request+'.pdf'),'Owner cannot enumerate own verification document');
   console.log('PASS verification folder isolation with positive owner control');
-  stage='pending-verification-document-integrity';
+  stage='pending-verification-record-baseline';
   const pendingBefore=await row(admin,'/rest/v1/employer_verifications?id=eq.'+request);
+  stage='pending-verification-altered-fixture';
   const pendingAltered=Buffer.from(pdf.replace('Synthetic release test','Unauthorized mutation!'),'ascii');
   assert.ok(!pendingAltered.equals(bytes));
   for(const actor of [null,candidate,other,employer]){
+   const actorKind=actor===null?'anonymous':actor===candidate?'candidate':actor===other?'unrelated':'owner';
+   stage='pending-verification-replacement-denial-'+actorKind;
    const replacement=await call(actor,'/storage/v1/object/employer-verification/'+verificationPath,'PUT',pendingAltered,{'Content-Type':'application/pdf','x-upsert':'true'});
    assert.ok([400,401,403,404,409].includes(replacement.status),'Pending verification PDF replacement admitted');
+   stage='pending-verification-bytes-after-replacement-'+actorKind;
    await file(admin,'employer-verification',verificationPath);
+   stage='pending-verification-deletion-denial-'+actorKind;
    const deletion=await call(actor,'/storage/v1/object/employer-verification','DELETE',{prefixes:[verificationPath]});
    if(deletion.ok)assert.deepEqual(await deletion.json(),[],'Pending verification PDF deletion admitted');
    else assert.ok([400,401,403,404].includes(deletion.status),'Unexpected pending verification deletion response');
+   stage='pending-verification-bytes-after-deletion-'+actorKind;
    await file(admin,'employer-verification',verificationPath);
+   stage='pending-verification-metadata-integrity-'+actorKind;
    assert.deepEqual(await row(admin,'/rest/v1/employer_verifications?id=eq.'+request),pendingBefore);
   }
+  stage='pending-verification-owner-read-after-mutation-attempts';
   await file(employer,'employer-verification',verificationPath);
   console.log('PASS pending verification evidence mutation denial and persisted review integrity');
 
@@ -218,7 +226,10 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(employer,'/rest/v1/rpc/review_employer_verification','POST',review));
   // Unauthorized callers must not be able to approve or reject a pending request.
   for(const actor of [null,candidate,other]){
-   for(const decision of ['approved','rejected'])await denied(await call(actor,reviewPath,'POST',{...review,p_decision:decision}));
+   for(const decision of ['approved','rejected']){
+    stage='verification-review-denial-'+(actor===null?'anonymous':actor===candidate?'candidate':'unrelated')+'-'+decision;
+    await denied(await call(actor,reviewPath,'POST',{...review,p_decision:decision}));
+   }
   }
   stage='verification-pending-record-integrity';
   assert.equal((await row(admin,'/rest/v1/employer_verifications?id=eq.'+request)).status,'pending','Unauthorized review changed pending status');
