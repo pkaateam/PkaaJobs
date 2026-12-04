@@ -209,4 +209,28 @@ console.log('PASS real PostgreSQL communication router/client integration with s
  actor=employer;sid=es;role='employer';generation++;
  assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,200);
  console.log('PASS real moderator-write quota boundary, independent read bucket, denied evidence, unchanged moderation audit and unaffected employer');
+ // Verify quota window transitions without changing system clocks or waiting.
+ // Only the existing synthetic account's private quota rows are adjusted.
+ const quotaRow=" where actor_id='"+admin+"' and bucket='moderator-read'";
+ const epoch="floor(extract(epoch from clock_timestamp()))::bigint";
+ const readCounts=()=>sql("select minute_count||':'||day_count from private.communication_admission"+quotaRow+";");
+ // A past minute resets the minute count but must not reset the daily count.
+ sql("update private.communication_admission set minute_slot=("+epoch+"/60)-2,day_slot="+epoch+"/86400,minute_count=60,day_count=500"+quotaRow+";");
+ assert.ok(sql(a+adminQuota('application-moderation-list')+'commit;').endsWith('t'));
+ assert.equal(readCounts(),'1:501');
+ // A prior UTC day resets both counters even when both were exhausted.
+ sql("update private.communication_admission set minute_slot=("+epoch+"/60)-2880,day_slot=("+epoch+"/86400)-2,minute_count=60,day_count=1000"+quotaRow+";");
+ assert.ok(sql(a+adminQuota('application-moderation-audit')+'commit;').endsWith('t'));
+ assert.equal(readCounts(),'1:1');
+ // A clock regression (stored slots ahead of the current clock) must not
+ // silently reset quotas or grant additional requests.
+ sql("update private.communication_admission set minute_slot=("+epoch+"/60)+2880,day_slot=("+epoch+"/86400)+2,minute_count=1,day_count=1"+quotaRow+";");
+ assert.ok(sql(a+adminQuota('application-moderation-evidence')+'commit;').endsWith('f'));
+ assert.equal(readCounts(),'1:1');
+ actor=admin;sid=as;role='admin';generation++;
+ const clockDenied=await request('/communication-admin/evidence',{reportId});
+ assert.equal(clockDenied.status,429);await clockDenied.body?.cancel();
+ assert.equal(readCounts(),'1:1');
+ console.log('PASS real quota rollover and backward clock refusal; minute/day counters reset independently and future slots fail closed');
+
 
