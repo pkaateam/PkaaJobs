@@ -106,6 +106,9 @@ jobs:
       - name: Communication participant database adapter checks
         if: ${{ !cancelled() }}
         run: node tests/communication-read-store.mjs
+      - name: Communication moderation database adapter checks
+        if: ${{ !cancelled() }}
+        run: node tests/communication-moderation-store.mjs
       - name: Financial review audit checks
         if: ${{ !cancelled() }}
         run: node tests/financial-review-audit.mjs
