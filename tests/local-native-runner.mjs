@@ -28,6 +28,32 @@ function database(env){
  let verified=false;
  return {
   async assertIsolated(url){assert.equal(url,origin.origin);sql('');verified=true;return true;},
+  async observeRecruitmentPlans({job,application}){
+   assert.ok(verified);for(const id of [job,application])assert.match(id,uuid);
+   const queries=[
+    ['public-vacancy-list',"SELECT j.id,j.published_at FROM public.jobs j JOIN public.companies c ON c.id=j.company_id AND c.owner_id=j.created_by WHERE j.status='approved' AND c.verification_status='verified' AND (j.expires_at IS NULL OR j.expires_at>statement_timestamp()) ORDER BY j.published_at DESC NULLS LAST,j.id ASC LIMIT 51"],
+    ['vacancy-point-read',"SELECT id,status FROM public.jobs WHERE id='"+job+"'::uuid"],
+    ['application-point-read',"SELECT id,status FROM public.applications WHERE id='"+application+"'::uuid"]
+   ];
+   // Planner estimates only, using privileged local catalog context, not
+   // PostgREST/RLS execution plans or production workload measurements.
+   for(const [name,query] of queries){
+    let result;
+    try{
+     const output=execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN READ ONLY; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+' END $fixture$; EXPLAIN (FORMAT JSON) '+query+'; ROLLBACK;',env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:15000,maxBuffer:1024*1024});
+     result=JSON.parse(output);
+    }catch{throw Error('Disposable query plan observation failed: '+name);}
+    assert.ok(Array.isArray(result)&&result.length===1&&result[0].Plan);
+    const nodes=[];
+    function visit(plan){
+     assert.ok(typeof plan['Node Type']==='string'&&Number.isFinite(plan['Total Cost'])&&Number.isFinite(plan['Plan Rows']));
+     nodes.push({node:plan['Node Type'],relation:plan['Relation Name']??null,index:plan['Index Name']??null,estimatedRows:plan['Plan Rows'],estimatedCost:plan['Total Cost']});
+     for(const child of plan.Plans??[])visit(child);
+    }
+    visit(result[0].Plan);
+    console.log('Local recruitment plan observation '+JSON.stringify({name,scope:'privileged-local-estimate-only',nodes}));
+   }
+  },
   async cleanupBrowserVerification({company,owner}){
    assert.ok(verified);for(const id of [company,owner])assert.match(id,uuid);
    const q=x=>"'"+x+"'::uuid";
@@ -647,6 +673,8 @@ async function verifyRecruitment(env,fixtures,db){
   for(const key of ['cohort','reviewing','shortlisted','interview','withdrawn'])delta(conversionAfter,conversionBefore,key,1);
   for(const key of ['hired','rejected'])delta(conversionAfter,conversionBefore,key,0);
   console.log('PASS real employer dashboard, activity, conversion analytics and non-employer access denial');
+  stage='recruitment-plan-observation';
+  await db.observeRecruitmentPlans({job,application});
   stage='bounded-read-load';
   // 100 real reads against the populated synthetic journey, five concurrent workers.
   // No hosted traffic, mutations, or production-scale performance claim.
