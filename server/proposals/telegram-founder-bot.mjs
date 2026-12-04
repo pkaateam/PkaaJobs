@@ -1,8 +1,8 @@
 // Inactive founder-only proposal. No outbound requests, AI execution or administrative writes.
 import {timingSafeEqual} from 'node:crypto';
+import {recognizeTelegramIntent} from './telegram-intent.mjs';
 const secretPattern=/^[A-Za-z0-9_-]{32,256}$/;
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&secretPattern.test(a)&&secretPattern.test(b)&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
-const intents=new Map([['/status','platform'],['overall development','development'],['/development','development'],['/security','security'],['/release','release'],['/help','help'],['/start','help']]);
 const clean=v=>typeof v==='string'?Array.from(v.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,' ')).slice(0,1000).join(''):'';
 export function createTelegramFounderBotProposal({enabled=false,webhookSecret,userBotWebhookSecret,founderId,admitUpdate,readSummary}={}){
  return async function handle({method,secretHeader,body}={}){
@@ -19,8 +19,8 @@ export function createTelegramFounderBotProposal({enabled=false,webhookSecret,us
   if(typeof admitUpdate!=='function')return response(503);
   try{if(await admitUpdate({namespace:'founder',updateId:u.update_id,chatId:founderId})!==true)return response(200);}catch{return response(503);}
   const reply=text=>response(200,{method:'sendMessage',chat_id:founderId,text,link_preview_options:{is_disabled:true}});
-  const intent=m.text.length<=128?intents.get(m.text.trim().toLowerCase()):null;
-  if(!intent||intent==='help')return reply('PkaaJobs Founder | /status /development /security /release. Read-only summaries. Changes require the authorized development workflow.');
+  const intent=m.text.length<=128?recognizeTelegramIntent({role:'founder',text:m.text}).intent:'unknown';
+  if(intent==='unknown'||intent==='help')return reply('PkaaJobs Founder | /status /development /security /release. Read-only summaries. Changes require the authorized development workflow.');
   if(typeof readSummary!=='function')return reply('Summary unavailable.');
   try{
    const s=await readSummary({intent});
