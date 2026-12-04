@@ -9,18 +9,20 @@ import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const uuid=/^[0-9a-f-]{36}$/i;
-const routes=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety','/communication-admin/reports','/communication-admin/evidence']);
-const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-cross-role-denial','administrator-cross-role-denial','anonymous-denial','complete']);
+const routes=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety','/communication/application-read','/communication-admin/reports','/communication-admin/evidence']);
+const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-cross-role-denial','participant-read-confirmation','administrator-cross-role-denial','anonymous-denial','complete']);
 const script=String.raw`
 import {mountApplicationInboxDashboard} from '/client/proposals/application-inbox-dashboard.mjs';
 import {createApplicationModerationClient,startApplicationModerationDashboard} from '/client/proposals/application-moderation-dashboard.mjs';
 const fixture=window.fixture;delete window.fixture;
 const root=document.getElementById('fixture'),origin='https://review.example.invalid';
-let session=null,stage='boot';
+let session=null,stage='boot',readReceipt=null;
 const getSession=()=>session,ensureSession=async()=>{if(!session)throw Error('session absent');};
 const config={enabled:true,origin,document,root,getSession,ensureSession,getLocale:()=> 'en',fetchImpl:async(url,opts)=>{
  const u=new URL(url);if(u.origin!==origin||u.search||u.hash||opts.method!=='POST')throw Error('Invalid bridge request');
- return fetch(u.pathname,{...opts,credentials:'omit',redirect:'error',cache:'no-store'});
+ const response=await fetch(u.pathname,{...opts,credentials:'omit',redirect:'error',cache:'no-store'});
+ if(u.pathname==='/communication/application-read'&&response.status===200)readReceipt=await response.clone().json();
+ return response;
 }};
 const btn=t=>[...root.querySelectorAll('button')].find(b=>b.textContent===t);
 const click=t=>{const b=btn(t);if(!b||b.disabled)throw Error('control unavailable');b.click();};
@@ -40,6 +42,13 @@ try{
   stage=role+'-inbox';check(view.sync());click('Load conversations');await until(()=>btn('Synthetic release vacancy'));
   stage=role+'-thread';click('Synthetic release vacancy');await until(()=>fixture.bodies.every(b=>root.textContent.includes(b)));
   stage='layout';check(document.documentElement.scrollWidth<=innerWidth+1);
+  stage='participant-read-confirmation';
+  const initialUnread=fixture.width===1440?1:0;
+  check(root.textContent.includes('Unread on this page: '+initialUnread));
+  readReceipt=null;click('Mark displayed messages as read');
+  await until(()=>readReceipt?.status==='recorded'&&root.textContent.includes('Unread on this page: 0')&&btn('Mark displayed messages as read')&&!btn('Mark displayed messages as read').disabled);
+  check(readReceipt.applicationId===fixture.applicationId&&readReceipt.marked===initialUnread);
+  check(fixture.bodies.every(b=>root.textContent.includes(b)));
   stage='participant-cross-role-denial';await deny('/communication-admin/reports',{status:null,category:null,before:null,limit:25},identity.token);
   stage=role+'-logout';session=null;view.sync();check(root.childElementCount===0);view.destroy();
  }
@@ -63,7 +72,7 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
  assert.equal(typeof communication,'function');
  const dir=mkdtempSync(join(tmpdir(),'pkaa-live-comm-')),report='/result/'+randomUUID();
  let resolveResult,rejectResult;const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});result.catch(()=>{});
- const config=JSON.stringify({candidate,employer,admin,applicationId,bodies,reportBody,report}).replaceAll('<','\\u003c');
+ const config=JSON.stringify({candidate,employer,admin,applicationId,bodies,reportBody,report,width}).replaceAll('<','\\u003c');
  const fixture='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; style-src \'unsafe-inline\'; connect-src \'self\'; frame-src \'self\'; form-action \'none\'; base-uri \'none\'"><style>*{box-sizing:border-box}body{margin:8px;font:16px system-ui}main{max-width:100%;overflow-wrap:anywhere}button,select,textarea{max-width:100%;min-height:44px;margin:4px}textarea{width:100%}button{white-space:normal}</style></head><body><main id="fixture"></main><script>window.fixture='+config+'</script><script type="module" src="/scenario.mjs"></script></body></html>';
  const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
@@ -79,6 +88,7 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
    }
    const auth=req.headers.authorization;if(!identities.some(x=>auth==='Bearer '+x.token)){res.statusCode=403;res.end();return;}
    if(req.url==='/communication/application-safety'&&JSON.parse(raw).action!=='status'){res.statusCode=403;res.end();return;}
+   if(req.url==='/communication/application-read'&&JSON.parse(raw).applicationId!==applicationId){res.statusCode=403;res.end();return;}
    const response=await communication(new Request('https://review.example.invalid'+req.url,{method:'POST',headers:{origin:'https://review.example.invalid',authorization:auth,'content-type':'application/json'},body:raw}));
    res.statusCode=response.status;res.setHeader('Content-Type','application/json');res.end(await response.text());
   }catch{if(!res.headersSent)res.statusCode=503;res.end();}
@@ -89,7 +99,7 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
   chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1440,900','http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',detached:true});
   chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited before report')));
   timer=setTimeout(()=>rejectResult(Error('Local communication browser timed out')),90000);
-  await result;console.log('PASS real provider-issued credentials through communication browser bridge '+width+'; participant inbox/thread, moderator evidence, logout DOM cleanup');
+  await result;console.log('PASS real provider-issued credentials through communication browser bridge '+width+'; participant inbox/thread, explicit read confirmation, moderator evidence, logout DOM cleanup');
  }finally{
   clearTimeout(timer);
   if(chrome?.pid){const exited=chrome.exitCode!==null||chrome.signalCode!==null?Promise.resolve():new Promise(r=>chrome.once('exit',r));try{process.kill(-chrome.pid,'SIGTERM');}catch(e){if(e.code!=='ESRCH')throw e;}await Promise.race([exited,new Promise(r=>setTimeout(r,2000))]);try{process.kill(-chrome.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}await exited;}
