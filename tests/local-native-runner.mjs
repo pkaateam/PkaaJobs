@@ -778,6 +778,12 @@ async function main(){
      const bytes=Buffer.from(await pdf.arrayBuffer());assert.ok(bytes.length<=10485760&&bytes.toString('utf8').startsWith('%PDF-1.4')&&bytes.toString('utf8').includes('Synthetic acceptance only'));
      const publicRead=await fetch(acceptanceURL(origin,'/storage/v1/object/public/employer-verification/'+pdfPath),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
      assert.ok([400,401,403,404].includes(publicRead.status),'Confidential verification PDF publicly accessible');
+     // The authenticated browser created a real pending record. Independently
+     // verify that the anonymous API cannot enumerate the confidential request.
+     const anonymousRequest=await fetch(acceptanceURL(origin,'/rest/v1/employer_verifications?id=eq.'+request.id+'&select=id,document_path'),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
+     if(anonymousRequest.status===200)assert.deepEqual(await anonymousRequest.json(),[],'Anonymous verification metadata exposed');
+     else assert.ok([401,403].includes(anonymousRequest.status),'Unexpected anonymous verification response');
+     console.log('PASS anonymous browser-created verification metadata denied');
      console.log('PASS browser-created pending verification, private PDF and duplicate suppression independently confirmed');
     }
    }finally{
