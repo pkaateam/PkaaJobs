@@ -5,7 +5,7 @@ const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
 const cursor=v=>v===null||v&&Object.keys(v).sort().join(',')==='created_at,id'&&id(v.id)&&stamp(v.created_at);
 const time=column=>"pg_catalog.to_char("+column+" at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
-export function createCommunicationReadStore({enabled=false,connect,verifyCredential,now=Date.now}={}){
+export function createCommunicationReadStore({enabled=false,scopedLocks=false,connect,verifyCredential,now=Date.now}={}){
  if([connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted communication store required');
  async function run(scope,applicationId,work){
   const {credential,ownerId,sessionId,role}=scope;
@@ -20,16 +20,30 @@ export function createCommunicationReadStore({enabled=false,connect,verifyCreden
    await client.query("set local statement_timeout = '5s'");
    await client.query("set local lock_timeout = '3s'");
    await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false}),ownerId,'authenticated']);
+   let participantId=null;
+   if(scopedLocks===true){
+    if((await one('select private.communication_lock_participant_session($1::uuid,$2::text) as active',[sessionId,role]))?.active!==true)throw Error('Session unavailable');
+    if(applicationId!==null){
+     const app=await one('select id,applicant_id,owner_id from private.communication_lock_application($1::uuid,$2::text)',[applicationId,role]);
+     participantId=role==='candidate'?app?.owner_id:app?.applicant_id;
+     if(app?.id!==applicationId||!id(participantId)||participantId===ownerId||(role==='candidate'?app.applicant_id!==ownerId:app.owner_id!==ownerId))throw Error('Conversation unavailable');
+    }
+   }else{
    if((await one('select id from auth.users where id=$1::uuid for update',[ownerId]))?.id!==ownerId)throw Error('Account unavailable');
    if((await one('select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share',[sessionId,ownerId]))?.id!==sessionId)throw Error('Session unavailable');
    if((await one('select user_id from public.user_roles where user_id=$1::uuid and role::text=$2 for share',[ownerId,role]))?.user_id!==ownerId)throw Error('Role unavailable');
-   let participantId=null;
    if(applicationId!==null){
     const a=await one("select a.id,a.applicant_id,c.owner_id from public.applications a join public.jobs j on j.id=a.job_id and j.company_id=a.company_id join public.companies c on c.id=j.company_id and c.owner_id=j.created_by where a.id=$1::uuid and a.status<>'draft' and c.verification_status='verified' and (($3='candidate' and a.applicant_id=$2::uuid) or ($3='employer' and c.owner_id=$2::uuid and a.applicant_id<>$2::uuid)) for share of a,j,c",[applicationId,ownerId,role]);
     participantId=role==='candidate'?a?.owner_id:a?.applicant_id;
     if(a?.id!==applicationId||!id(participantId)||participantId===ownerId)throw Error('Conversation unavailable');
    }
+   }
    const check=async()=>{
+    if(scopedLocks===true){
+     if((await one('select private.communication_lock_participant_session($1::uuid,$2::text) as active',[sessionId,role]))?.active!==true)throw Error('Session unavailable');
+     if(applicationId!==null&&(await one('select private.can_access_application_message($1::uuid,false) as permitted',[applicationId]))?.permitted!==true)throw Error('Participant authorization changed');
+     return;
+    }
     const r=await one("select auth.uid() as actor,private.account_access_allowed() as active,exists(select 1 from auth.sessions where id=$2::uuid and user_id=$1::uuid) as session,exists(select 1 from public.user_roles where user_id=$1::uuid and role::text=$3) as role_ok,case when $4::uuid is null then true else private.can_access_application_message($4::uuid,false) end as permitted",[ownerId,sessionId,role,applicationId]);
     if(r?.actor!==ownerId||r.active!==true||r.session!==true||r.role_ok!==true||r.permitted!==true)throw Error('Participant authorization changed');
    };
@@ -57,7 +71,12 @@ export function createCommunicationReadStore({enabled=false,connect,verifyCreden
    if(!Array.isArray(r?.rows)||r.rows.length>limit)throw Error('Invalid inbox result');
    const rows=r.rows.map(x=>{const n=Number(x.unread_count);if(typeof x.unread_count!=='string'||!/^(0|[1-9]\d*)$/.test(x.unread_count)||!Number.isSafeInteger(n))throw Error('Invalid unread count');return {application_id:x.application_id,last_message_id:x.last_message_id,last_message_at:x.last_message_at,unread_count:n};});
    // Recheck each returned thread against current authorization.
-   for(const row of rows){const a=await client.query("select private.can_access_application_message(a.id,false) and (($3='candidate' and a.applicant_id=$2::uuid and c.owner_id<>$2::uuid) or ($3='employer' and c.owner_id=$2::uuid and a.applicant_id<>$2::uuid)) as permitted from public.applications a join public.jobs j on j.id=a.job_id and j.company_id=a.company_id join public.companies c on c.id=j.company_id and c.owner_id=j.created_by where a.id=$1::uuid for share of a,j,c",[row.application_id,ownerId,scope.role]);if(a?.rows?.length!==1||a.rows[0].permitted!==true)throw Error('Inbox permission changed');}
+   for(const row of rows){if(scopedLocks===true){
+    const lock=await client.query('select id,applicant_id,owner_id from private.communication_lock_application($1::uuid,$2::text)',[row.application_id,scope.role]);
+    const app=lock?.rows?.[0];
+    if(lock?.rows?.length!==1||app?.id!==row.application_id||(scope.role==='candidate'?app.applicant_id!==ownerId:app.owner_id!==ownerId))throw Error('Inbox permission changed');
+    continue;
+   }const a=await client.query("select private.can_access_application_message(a.id,false) and (($3='candidate' and a.applicant_id=$2::uuid and c.owner_id<>$2::uuid) or ($3='employer' and c.owner_id=$2::uuid and a.applicant_id<>$2::uuid)) as permitted from public.applications a join public.jobs j on j.id=a.job_id and j.company_id=a.company_id join public.companies c on c.id=j.company_id and c.owner_id=j.created_by where a.id=$1::uuid for share of a,j,c",[row.application_id,ownerId,scope.role]);if(a?.rows?.length!==1||a.rows[0].permitted!==true)throw Error('Inbox permission changed');}
    return {ownerId,rows};
   });
  }
@@ -79,7 +98,7 @@ export function createCommunicationReadStore({enabled=false,connect,verifyCreden
    // blocks. Direct table mutations remain outside this lock contract.
    await client.query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pkaa-communication:'||$1::uuid::text,0))",[applicationId]);
    if(action==='report'){
-    const r=await client.query("select id from public.application_messages where id=$1::uuid and application_id=$2::uuid and sender_id=$3::uuid for share",[messageId,applicationId,participantId]);
+    const r=await client.query("select id from public.application_messages where id=$1::uuid and application_id=$2::uuid and sender_id=$3::uuid"+(scopedLocks===true?'':' for share'),[messageId,applicationId,participantId]);
     if(r?.rows?.length!==1||r.rows[0].id!==messageId)return {status:'denied'};
     const result=await client.query("insert into public.application_message_reports(message_id,reporter_id,category,reason) values($1::uuid,$2::uuid,$3::text,$4::text) on conflict(message_id,reporter_id) do nothing returning id",[messageId,ownerId,category,reason.trim()]);
     if(!Array.isArray(result?.rows)||result.rows.length>1)throw Error('Report unconfirmed');
