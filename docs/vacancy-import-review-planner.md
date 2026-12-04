@@ -75,3 +75,6 @@ Added browser-compatible strict UTF-8 CSV parsing and bounded batch construction
 
 ## CSV review workspace
 Added inactive local CSV file selection, safe text-only preview of all seven fields, explicit authorization confirmation, existing protected private batch submission and aggregate outcome receipt. Unconfirmed writes block further submissions in the mounted session and display the batch reference; no automatic retry. This lock is in memory, not durable; a reload/logout loses it, so manual reconciliation remains mandatory. CSV host gate added separately to recruitment composition. No native host mounting, export, source activation, or publication. Synthetic UI fixtures added; browser and exact CI acceptance remain required.
+
+## Manual batch recovery endpoint
+Added disabled read-only exact batch lookup using verified administrator identity, actor-scoped manual batch (feed_source_id null), writer-conflicting lock, complete contiguous rows and minimized aggregate receipt. Foreign, feed and absent batches are indistinguishable as not-observed; absence is not permission to retry. Added independent router gate and bounded same-origin API. No writes, automatic resubmission, persistent browser reference or UI yet. Synthetic regression tests added; exact CI and browser integration remain required.
