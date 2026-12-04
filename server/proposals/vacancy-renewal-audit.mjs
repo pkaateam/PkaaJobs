@@ -11,10 +11,12 @@ export function validateRenewalAuditFilter(v){
   if(!exact(v,['mode','sourceId','eventId','expectedThrough','permissionThrough'])||!source(v.sourceId)||!id(v.eventId)||!day(v.expectedThrough)||!day(v.permissionThrough)||v.permissionThrough<=v.expectedThrough)throw Error('Invalid receipt');
   return {...v};
  }
- if(v.mode!=='history'||Object.keys(v).some(k=>!['mode','sourceId','cursor','limit'].includes(k)))throw Error('Invalid history');
+ if(v.mode!=='history'||Object.keys(v).some(k=>!['mode','sourceId','cursor','limit','from','through'].includes(k)))throw Error('Invalid history');
  const {sourceId=null,cursor=null,limit=25}=v;
  if(sourceId!==null&&!source(sourceId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!exact(cursor,['createdAt','eventId'])||!instant(cursor.createdAt)||!id(cursor.eventId)))throw Error('Invalid history');
- return {mode:'history',sourceId,cursor,limit};
+ const bounded=Object.hasOwn(v,'from')||Object.hasOwn(v,'through');
+ if(bounded&&(!day(v.from)||!day(v.through)||v.from>v.through||(Date.parse(v.through)-Date.parse(v.from))/86400000>365))throw Error('Invalid history date range');
+ return {mode:'history',sourceId,cursor,limit,...(bounded?{from:v.from,through:v.through}:{})};
 }
 const flags={scope:'own-source-renewal-audit',historicalOnly:true,publicationEnabled:false,retryAuthorized:false,activationAuthorized:false};
 function record(r){
@@ -34,11 +36,11 @@ export function projectRenewalAudit(rows,input){
  let prev=f.cursor;
  const events=rows.map(value=>{
   const r=record(value);
-  if(f.sourceId!==null&&r.sourceId!==f.sourceId||prev&&(r.createdAt>prev.createdAt||r.createdAt===prev.createdAt&&r.eventId>=prev.eventId))throw Error('Invalid ordering');
+  if(f.sourceId!==null&&r.sourceId!==f.sourceId||f.from&&(r.createdAt.slice(0,10)<f.from||r.createdAt.slice(0,10)>f.through)||prev&&(r.createdAt>prev.createdAt||r.createdAt===prev.createdAt&&r.eventId>=prev.eventId))throw Error('Invalid ordering');
   prev=r;return r;
  });
  const records=events.slice(0,f.limit),last=records.at(-1);
- return {...flags,mode:f.mode,sourceId:f.sourceId,records,nextCursor:events.length>f.limit?{createdAt:last.createdAt,eventId:last.eventId}:null};
+ return {...flags,mode:f.mode,sourceId:f.sourceId,...(f.from?{from:f.from,through:f.through}:{}),records,nextCursor:events.length>f.limit?{createdAt:last.createdAt,eventId:last.eventId}:null};
 }
 export function createVacancyRenewalAudit({enabled=false,connect,verifyCredential,now=Date.now}={}){
  if([connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted dependencies required');
@@ -52,7 +54,7 @@ export function createVacancyRenewalAudit({enabled=false,connect,verifyCredentia
    if(f.mode==='receipt')await db.query('lock table private.vacancy_import_sources in share mode');
    const q=f.mode==='receipt'?
     await db.query('select '+columns+' from private.vacancy_source_renewal_events where actor_id=$1::uuid and source_id=$2 and event_id=$3::uuid',[actorId,f.sourceId,f.eventId]):
-    await db.query('select '+columns+' from private.vacancy_source_renewal_events where actor_id=$1::uuid and ($2::text is null or source_id=$2) and ($3::timestamptz is null or (created_at,event_id)<($3::timestamptz,$4::uuid)) order by created_at desc,event_id desc limit $5',[actorId,f.sourceId,f.cursor?.createdAt??null,f.cursor?.eventId??null,f.limit+1]);
+    await db.query('select '+columns+' from private.vacancy_source_renewal_events where actor_id=$1::uuid and ($2::text is null or source_id=$2) and ($3::timestamptz is null or (created_at,event_id)<($3::timestamptz,$4::uuid))'+(f.from?" and created_at>=($6::date::timestamp at time zone 'UTC') and created_at<(($7::date+1)::timestamp at time zone 'UTC')":'')+' order by created_at desc,event_id desc limit $5',[actorId,f.sourceId,f.cursor?.createdAt??null,f.cursor?.eventId??null,f.limit+1,...(f.from?[f.from,f.through]:[])]);
    return projectRenewalAudit(q?.rows,f);
   });committed=true;return result;}finally{await client.release(!committed||isTransactionConnectionPoisoned(client));}
  };
