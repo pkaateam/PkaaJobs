@@ -120,3 +120,6 @@ Added disabled multilingual owner-scoped dashboard with source/state filters, li
 
 ## Source health and quality report
 Added inactive owner-scoped administrator API for one source and up to 366 inclusive UTC days. Single SQL snapshot: own journal attempts by UTC start date, own committed feed batches by review date, verified row integrity and original import outcomes, nonrejected closing-date buckets as of UTC today, current source permission/configuration status. Cohorts differ and are not a reliability rate or public-job totals. No independent permission verification by report, no timeout unlock, scheduling, export, live retrieval or publication. Synthetic tests registered; real SQL and exact CI acceptance pending.
+
+## Source health analytics workspace
+Added disabled multilingual source/date-specific analytics view with current configured permission warning, separate attempt and committed row cohort counts, accessible native meters and nonrejected closing-date buckets. Validates exact scope, totals, permission flags and expiry status; strips extra fields, clears stale results on edit or auth change. No independent permission proof, uptime estimate, export, scheduler, live mounting or publication. Synthetic regression registered; exact CI and real browser acceptance outstanding.

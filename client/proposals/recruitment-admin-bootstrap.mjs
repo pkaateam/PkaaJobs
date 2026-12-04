@@ -6,16 +6,18 @@ import {startVacancySourceAdmin} from './vacancy-source-admin-view.mjs';
 import {startVacancyFeedAdmin} from './vacancy-feed-admin-view.mjs';
 import {startVacancySyncHistory} from './vacancy-sync-history-view.mjs';
 import {startVacancySyncAttempts} from './vacancy-sync-attempt-view.mjs';
-export function startRecruitmentAdmin({enabled=false,features={},importRoot,marketRoot,csvRoot,sourceRoot,sourceActions={},feedRoot,feedActions={},historyRoot,attemptRoot,allowAttemptRecovery=false,...deps}={}){
+import {startVacancySourceHealth} from './vacancy-source-health-view.mjs';
+export function startRecruitmentAdmin({enabled=false,features={},importRoot,marketRoot,csvRoot,sourceRoot,sourceActions={},feedRoot,feedActions={},historyRoot,attemptRoot,allowAttemptRecovery=false,healthRoot,...deps}={}){
  if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
- if(!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['imports','market','csv','sources','feeds','feedHistory','feedAttempts'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment features');
+ if(!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['imports','market','csv','sources','feeds','feedHistory','feedAttempts','sourceHealth'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment features');
  const imports=Object.hasOwn(features,'imports')&&features.imports===true,market=Object.hasOwn(features,'market')&&features.market===true;
  const csv=Object.hasOwn(features,'csv')&&features.csv===true;
  const sources=Object.hasOwn(features,'sources')&&features.sources===true;
  const feeds=Object.hasOwn(features,'feeds')&&features.feeds===true;
  const feedHistory=Object.hasOwn(features,'feedHistory')&&features.feedHistory===true;
  const feedAttempts=Object.hasOwn(features,'feedAttempts')&&features.feedAttempts===true;
- const roots=[...(imports?[importRoot]:[]),...(market?[marketRoot]:[]),...(csv?[csvRoot]:[]),...(sources?[sourceRoot]:[]),...(feeds?[feedRoot]:[]),...(feedHistory?[historyRoot]:[]),...(feedAttempts?[attemptRoot]:[])];
+ const sourceHealth=Object.hasOwn(features,'sourceHealth')&&features.sourceHealth===true;
+ const roots=[...(imports?[importRoot]:[]),...(market?[marketRoot]:[]),...(csv?[csvRoot]:[]),...(sources?[sourceRoot]:[]),...(feeds?[feedRoot]:[]),...(feedHistory?[historyRoot]:[]),...(feedAttempts?[attemptRoot]:[]),...(sourceHealth?[healthRoot]:[])];
  if(roots.some(r=>!r)||new Set(roots).size!==roots.length)throw Error('Distinct dashboard roots required');
  const views=[];
  try{
@@ -26,6 +28,7 @@ export function startRecruitmentAdmin({enabled=false,features={},importRoot,mark
   if(feeds)views.push(startVacancyFeedAdmin({...deps,enabled:true,root:feedRoot,allowRegister:feedActions.register===true,allowEnable:feedActions.enable===true,allowDisable:feedActions.disable===true,allowSync:feedActions.sync===true,allowReceipt:feedActions.receipt===true,allowRecovery:feedActions.recovery===true}));
   if(feedHistory)views.push(startVacancySyncHistory({...deps,enabled:true,root:historyRoot}));
   if(feedAttempts)views.push(startVacancySyncAttempts({...deps,enabled:true,root:attemptRoot,allowRecovery:allowAttemptRecovery===true}));
+  if(sourceHealth)views.push(startVacancySourceHealth({...deps,enabled:true,root:healthRoot}));
  }catch(e){for(const view of views)view.destroy();throw e;}
  let dead=false;
  return Object.freeze({sync:()=>!dead&&views.map(v=>v.sync()).some(Boolean),destroy:()=>{if(dead)return;dead=true;for(const v of views)v.destroy();}});

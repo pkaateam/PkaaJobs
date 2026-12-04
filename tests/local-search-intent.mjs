@@ -123,3 +123,5 @@ await import('./vacancy-sync-attempt-directory.mjs');
 await import('./vacancy-sync-attempt-view.mjs');
 
 await import('./vacancy-source-health.mjs');
+
+await import('./vacancy-source-health-view.mjs');
