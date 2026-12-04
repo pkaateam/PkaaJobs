@@ -114,3 +114,6 @@ Added separately gated same-origin recovery API with explicit confirmation. Live
 
 ## Durable attempt directory
 Added disabled owner-scoped administrator directory of durable synchronization attempts, default unresolved filter, optional source/state filters, bounded 25/50 page size, descending UTC microsecond timestamp/UUID keyset cursor. Page-only state counts and reservation indicators; no actor IDs, raw feeds, retries, unlocking, mutations or publication. Own attempts only to match recovery authorization. Independent API gate and synthetic tests registered. Browser directory and recovery integration remain pending; exact CI and real database acceptance required.
+
+## Durable attempt monitoring and recovery workspace
+Added disabled multilingual owner-scoped dashboard with source/state filters, live cursor pages, page-only counts, reservation status, validated minimal rows, explicit confirmation and independent recovery gate. Recovery only calls the exact existing batch/source API, never retries or releases unresolved work. Clears stale results on filter edits, auth changes and uncertain outcomes. No native host mounting or live activation. Browser-local feed receipt recovery remains separate; persistent reference reconciliation and actual authenticated browser acceptance still required. Synthetic workspace tests registered; exact CI pending.

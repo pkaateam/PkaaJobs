@@ -93,3 +93,5 @@ await import('./vacancy-sync-journal.mjs');
 await import('./vacancy-sync-recovery.mjs');
 
 await import('./vacancy-sync-attempt-directory.mjs');
+
+await import('./vacancy-sync-attempt-view.mjs');
