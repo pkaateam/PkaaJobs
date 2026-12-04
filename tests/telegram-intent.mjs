@@ -9,3 +9,7 @@ for(const text of ['/jobs','/search engineer','next development','deploy product
 assert.deepEqual(parse('admin','/status'),{intent:'unknown'});
 assert.deepEqual(parse('user','/alerts'),{intent:'deferred'});
 console.log('Telegram intent isolation and multilingual fixtures passed');
+
+assert.deepEqual(parse('user','find jobs for civil engineer in Phnom Penh full-time'),{intent:'search',query:'civil engineer',location:'Phnom Penh',employmentType:'Full-time'});
+assert.deepEqual(parse('user','/search engineer in Unknown City'),{intent:'unsupported'});
+assert.deepEqual(parse('user','/search engineer salary above 700'),{intent:'unsupported'});
