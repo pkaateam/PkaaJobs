@@ -26,6 +26,7 @@ function connection(kind){
   if(sql.includes('private.communication_admit_participant')){
    assert.equal(kind,'participant');assert.equal(args[0],sessionId);assert.equal(args[1],role);
    if(mode==='durableBackendFailure')throw Error('Synthetic admission failure');
+   if(mode==='durableRoleChange')role='employer';
    return {rows:[{admitted:mode!=='durableQuotaDenied'}]};
   }
   if(sql.includes('private.communication_admit_moderator')){
@@ -121,3 +122,28 @@ owner=admin;role='admin';generation++;
 assert.equal((await req('/communication-admin/reports',{status:null,category:null,before:null,limit:25},durableRouter)).status,200);
 assert.ok(queries.some(q=>q.sql.includes('communication_admit_moderator')));
 console.log('PASS durable admission composition: confirmed quota rejection, unavailable backend rollback, no downstream execution, separate moderator capability');
+ // The admission transaction must never authorize business execution on an
+ // ambiguous commit or on a role change observed after quota reservation.
+ owner=candidate;role='candidate';generation++;
+ for(const failure of ['commitFailure','durableRoleChange']){
+  mode=failure;startQueries=queries.length;const beforeConnections=connections.length;
+  assert.equal((await req('/communication/application-inbox',list,durableRouter)).status,503);
+  const operations=queries.slice(startQueries);
+  assert.ok(operations.some(q=>q.sql.includes('communication_admit_participant')));
+  assert.ok(operations.some(q=>q.sql==='rollback'));
+  assert.ok(!operations.some(q=>q.sql.includes('application_message_inbox_for_role')));
+  assert.equal(connections.length,beforeConnections+1);
+  assert.equal(releases.at(-1).destroy,true);
+  if(failure==='durableRoleChange')assert.ok(!operations.some(q=>q.sql==='commit'));
+  role='candidate';
+ }
+ mode='normal';startQueries=queries.length;
+ assert.equal((await req('/communication/application-inbox',list,durableRouter)).status,200);
+ const completed=queries.slice(startQueries);
+ const admissionIndex=completed.findIndex(q=>q.sql.includes('communication_admit_participant'));
+ const commitIndex=completed.findIndex(q=>q.sql==='commit');
+ const businessIndex=completed.findIndex(q=>q.sql.includes('application_message_inbox_for_role'));
+ assert.ok(admissionIndex>=0&&commitIndex>admissionIndex&&businessIndex>commitIndex,'Admission must commit before business execution');
+ assert.equal(connections.length,releases.length);
+ console.log('PASS durable admission role-change rollback, uncertain commit denial and confirmed commit-before-business ordering');
+
