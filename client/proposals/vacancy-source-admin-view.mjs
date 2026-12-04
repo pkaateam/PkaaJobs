@@ -6,6 +6,7 @@ const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite
 const active=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 const originValid=v=>{try{const u=new URL(v);return typeof v==='string'&&v.length<=253&&u.origin===v&&u.protocol==='https:';}catch{return false;}};
 const labels={
+ audit:['Check renewal receipt','ពិនិត្យបង្កាន់ដៃបន្តសិទ្ធិ','核对续期回执'],auditRecorded:['Historical renewal confirmed. Reload current source configuration before any change.','បានបញ្ជាក់ប្រវត្តិបន្តសិទ្ធិ។ សូមផ្ទុកការកំណត់ប្រភពបច្ចុប្បន្នមុនផ្លាស់ប្តូរ។','历史续期已确认，变更前请重新加载当前来源配置。'],
  renew:['Renew disabled source permission','បន្តសិទ្ធិប្រភពដែលបានបិទ','续期已停用来源的权限'],renewNote:['Both import and retrieval must remain disabled. New evidence will be independently verified. Renewal does not enable either gate.','ការនាំចូល និងការទាញយកត្រូវតែបិទ។ ភស្តុតាងថ្មីត្រូវផ្ទៀងផ្ទាត់ដោយឯករាជ្យ។ ការបន្តសិទ្ធិមិនបើកការនាំចូល ឬការទាញយកទេ។','导入和获取必须保持停用。新证据须独立核实，续期不会启用任一功能。'],expectedThrough:['Current permission through (UTC)','សិទ្ធិបច្ចុប្បន្នដល់ (UTC)','当前授权截止 (UTC)'],renewed:['Renewal recorded. Source and retrieval remain disabled at renewal; reload before any other action.','បានកត់ត្រាការបន្តសិទ្ធិ។ ប្រភព និងការទាញយកនៅតែបិទពេលបន្ត។ សូមផ្ទុកឡើងវិញ។','续期已记录，续期时来源和获取仍停用；其他操作前请刷新。'],
  title:['Recruitment sources','ប្រភពការងារ','招聘来源'],note:['Configured status is not independent proof of permission. Activation requires server verification; no feed retrieval or publication.','ស្ថានភាពកំណត់មិនមែនជាភស្តុតាងអនុញ្ញាតឯករាជ្យទេ។ ត្រូវផ្ទៀងផ្ទាត់មុនបើកប្រើ។ មិនទាញយក ឬផ្សព្វផ្សាយទេ។','配置状态并非独立授权证明。启用需要服务器验证；不抓取或发布职位。'],
  load:['Load sources','ផ្ទុកប្រភព','加载来源'],next:['Next page','ទំព័របន្ទាប់','下一页'],asOf:['As of (UTC)','គិតត្រឹម (UTC)','截至 (UTC)'],register:['Register disabled source','ចុះឈ្មោះប្រភពបិទ','登记停用来源'],enable:['Enable imports','បើកការនាំចូល','启用导入'],disable:['Disable imports','បិទការនាំចូល','停用导入'],
@@ -24,12 +25,12 @@ export function validateSourcePage(p,cursor=null,limit=25){
  if(p.nextCursor!==null&&(records.length!==limit||p.nextCursor!==prev))throw Error('Invalid cursor');
  return {asOf:p.asOf,records,nextCursor:p.nextCursor};
 }
-export function startVacancySourceAdmin({enabled=false,allowRegister=false,allowEnable=false,allowDisable=false,allowRenewal=false,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,makeId=()=>globalThis.crypto.randomUUID()}={}){
+export function startVacancySourceAdmin({enabled=false,allowRegister=false,allowEnable=false,allowDisable=false,allowRenewal=false,allowRenewalAudit=false,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,makeId=()=>globalThis.crypto.randomUUID()}={}){
  if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
  if(!root||typeof document?.createElement!=='function'||typeof makeId!=='function')throw Error('Source workspace unavailable');
  const request=createVacancyImportAdminClient({enabled:true,origin,getSession,ensureSession,fetchImpl});
- const gates={register:allowRegister===true,enable:allowEnable===true,disable:allowDisable===true,renew:allowRenewal===true};
- let dead=false,identity=null,pending=null,busy=false,page=null,selection=null,uncertain=null,receipt=null,status='';
+ const gates={register:allowRegister===true,enable:allowEnable===true,disable:allowDisable===true,renew:allowRenewal===true,audit:allowRenewalAudit===true};
+ let dead=false,identity=null,pending=null,busy=false,renderRevision=0,page=null,selection=null,uncertain=null,receipt=null,status='';
  const current=()=>{const s=getSession();return !dead&&active(s)?s.owner+':'+s.generation:null;};
  const tr=k=>labels[k]?.[getLocale()==='km'?1:['zh','zh-Hans','zh-CN'].includes(getLocale())?2:0]??k;
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
@@ -37,12 +38,18 @@ export function startVacancySourceAdmin({enabled=false,allowRegister=false,allow
  function clear(){pending?.abort();pending=null;busy=false;page=null;selection=null;uncertain=null;receipt=null;status='';}
  function sync(){const next=current();if(!next||next!==identity){clear();identity=next;}render();return Boolean(next);}
  function render(){
-  root.replaceChildren();if(!identity||current()!==identity)return;
+  const revision=++renderRevision;root.replaceChildren();if(!identity||current()!==identity)return;
+  const owner=identity,live=()=>!dead&&revision===renderRevision&&identity===owner&&current()===owner;
   root.append(node('h3',tr('title')),node('p',tr('note')),button('load',()=>load(null),busy),button('next',()=>load(page.nextCursor),busy||!page?.nextCursor));
   if(gates.register)root.append(button('register',()=>choose({action:'register',sourceId:'',origin:'',permissionReference:'',permissionThrough:''}),busy||Boolean(uncertain)));
   const message=node('p',status?tr(status):'');message.setAttribute('role','status');root.append(message);
   if(receipt)root.append(node('p',receipt.sourceId+' / '+receipt.eventId+' / '+receipt.permissionThrough));
-  if(uncertain)root.append(node('p',uncertain.sourceId+' / '+uncertain.eventId+' / '+tr(uncertain.action)));
+  if(uncertain){
+   root.append(node('p',uncertain.sourceId+' / '+uncertain.eventId+' / '+tr(uncertain.action)));
+   if(gates.audit&&uncertain.action==='renew'){
+    const target=uncertain;root.append(button('audit',()=>{if(live()&&!busy&&uncertain===target)reconcileRenewal(target);},busy));
+   }
+  }
   if(page){root.append(node('p',tr('asOf')+': '+page.asOf));if(!page.records.length)root.append(node('p',tr('empty')));
    for(const r of page.records){const card=node('section');card.append(node('h4',r.sourceId),node('p',r.origin),node('p',tr('permissionThrough')+': '+r.permissionThrough),node('p',tr(r.permissionStatus)),node('p',tr('feed')+': '+tr(r.feedConfigured?'yes':'no')),node('p',tr('retrieval')+': '+tr(r.retrievalConfigured?'yes':'no')));
     if(gates.enable&&!r.importAllowed&&r.permissionThrough>=page.asOf)card.append(button('enable',()=>choose({action:'enable',sourceId:r.sourceId}),busy||Boolean(uncertain)));
@@ -65,10 +72,17 @@ export function startVacancySourceAdmin({enabled=false,allowRegister=false,allow
  }
  function choose(v){if(!busy&&!uncertain&&current()===identity&&gates[v.action]){selection=v;status='';render();}}
  async function perform(kind,input,success){if(busy||!identity||current()!==identity)return;const before=identity,controller=new AbortController();pending=controller;busy=true;status='loading';render();const fresh=()=>pending===controller&&current()===before&&!controller.signal.aborted;
-  try{const result=await request(kind,input,controller.signal);if(fresh())success(result);}catch{if(fresh()){if(kind==='sourceMutation'||kind==='sourceRenewal'){uncertain={sourceId:input.sourceId,eventId:input.eventId,action:kind==='sourceRenewal'?'renew':input.action};status='uncertain';}else status='error';page=null;selection=null;}}
+  try{const result=await request(kind,input,controller.signal);if(fresh())success(result);}catch{if(fresh()){if(kind==='sourceMutation'||kind==='sourceRenewal'){uncertain={sourceId:input.sourceId,eventId:input.eventId,action:kind==='sourceRenewal'?'renew':input.action,...(kind==='sourceRenewal'?{expectedThrough:input.expectedThrough,permissionThrough:input.permissionThrough}:{})};status='uncertain';}else status='error';page=null;selection=null;}}
   finally{if(fresh()){pending=null;busy=false;render();}}
  }
  function load(cursor){selection=null;page=null;return perform('sources',{cursor,limit:25},p=>{page=validateSourcePage(p,cursor);status=uncertain?'uncertain':'';});}
+ function reconcileRenewal(target){
+  if(!gates.audit||busy||current()!==identity||target!==uncertain||target.action!=='renew')return;
+  const {sourceId,eventId,expectedThrough,permissionThrough}=target;
+  return perform('renewalAudit',{mode:'receipt',sourceId,eventId,expectedThrough,permissionThrough},r=>{
+   if(r.status==='recorded'){uncertain=null;receipt=r;page=null;selection=null;status='auditRecorded';}else status='uncertain';
+  });
+ }
  function mutate(input){
   if(uncertain||!gates[input.action]||busy||current()!==identity)return;
   const renewal=input.action==='renew';selection=null;page=null;receipt=null;
