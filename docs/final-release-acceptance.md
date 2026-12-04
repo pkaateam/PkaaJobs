@@ -204,3 +204,13 @@ Historical evidence revision: [0511008](https://github.com/pkaateam/PkaaJobs/com
 - [Authentication verification, 47336933789](https://github.com/pkaateam/PkaaJobs/actions/runs/47336933789): failed overall. Shared inbox/client/view/dashboard/main-application tests passed, as did the isolated account and Foundation database jobs. Exact release candidate evidence self-test rejected the newly added Foundation communication multi-connection step missing from its expected inventory. This is not an all-green checkpoint. The subsequent revision 27e38c054c4749909c691c3b2e4a7eabe1b7d34e includes that required step in the strict inventory; fresh CI is necessary.
 
 Disposition: notification-specific isolated browser and REST acceptance passed at the cited historical revision. Shared Notification Center release gate remains false in repository source; only the disposable in-memory browser fixture enabled it. These results do not certify hosted delivery, real-user account switching, external email/push, comprehensive accessibility, or a frozen release candidate. FRA dispositions and founder approval requirements remain unchanged. No production deployment, main merge, hosted SQL, protected account-control activation or additional infrastructure spend authorized.
+
+## Populated account and communication concurrency checkpoint — 4 December 2026
+
+Exact historical evidence revision: [285b9f9](https://github.com/pkaateam/PkaaJobs/commit/285b9f95c1c55078200ccc08c6bbeca2f6e4ab87).
+
+- [Authentication verification](https://github.com/pkaateam/PkaaJobs/actions/runs/47338029918): all three jobs passed, explicitly including Foundation multi-connection communication security acceptance and the strict release evidence self-test. This supersedes the missing-inventory failure at 0511008.
+- [Isolated Supabase runtime](https://github.com/pkaateam/PkaaJobs/actions/runs/47338019779): passed.
+- [Exact layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47338030143): passed.
+
+This is evidence for the cited revision only. Populated notification browser evidence and dedicated communication database concurrency acceptance do not establish hosted messaging delivery or complete populated recruitment browser acceptance. FRA dispositions remain unchanged; a frozen final candidate, hosted security and recovery evidence, privacy/legal and MDM approvals and founder release authorization are still required. No production changes, merge, deployment, protected controls or release gate activation. Fresh exact-revision CI is required for subsequent changes.
