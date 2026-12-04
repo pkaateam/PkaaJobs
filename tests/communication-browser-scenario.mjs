@@ -62,5 +62,5 @@ try{
  click('Search');await until(()=>btn('Review history'),'audit queue loaded');click('Review history');await until(()=>root.textContent.includes(eventId),'audit event displayed');
  check(![...root.querySelectorAll('button')].some(b=>/suspend|delete/i.test(b.textContent)),'protected actions absent');
  session=null;moderation.sync();check(root.childElementCount===0,'administrator logout cleanup');moderation.destroy();
- await window.reportFixture({ok:true});
+ location.replace('/recovery');
 }catch{await window.reportFixture({ok:false,stage});}
