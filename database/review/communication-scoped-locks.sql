@@ -68,11 +68,11 @@ alter function private.application_message_inbox_for_role(text,timestamptz,uuid,
 -- shared application lock in the server adapter before calling it.
 alter function private.record_application_message(uuid,uuid,text) security definer;
 revoke insert(application_id,body) on public.application_messages from pkaa_communication_participant;
-// Read markers follow the same narrow capability boundary as message recording.
-// The existing routine validates every incoming message ID, checks participant
-// access, derives reader_id from auth.uid(), and inserts only idempotent markers.
-// The integrated adapter holds the live session and scoped application locks.
-// Do not grant unrestricted writes to the participant or moderator role.
+-- Read markers follow the same narrow capability boundary as message recording.
+-- The existing routine validates every incoming message ID, checks participant
+-- access, derives reader_id from auth.uid(), and inserts only idempotent markers.
+-- The integrated adapter holds the live session and scoped application locks.
+-- Do not grant unrestricted writes to the participant or moderator role.
 alter function private.mark_application_messages_read(uuid,uuid[]) security definer;
 revoke insert on private.application_message_reads from pkaa_communication_participant;
 revoke all on function private.mark_application_messages_read(uuid,uuid[]) from public,anon,authenticated,service_role,pkaa_communication_moderator;
