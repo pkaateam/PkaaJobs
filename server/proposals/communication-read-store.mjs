@@ -1,0 +1,73 @@
+// Review-only participant read adapters; no connection credentials or grants.
+// Dedicated server role must be reviewed before enabling. Inbox pages are live
+// and do not guarantee a fixed snapshot across requests.
+const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
+const cursor=v=>v===null||v&&Object.keys(v).sort().join(',')==='created_at,id'&&id(v.id)&&stamp(v.created_at);
+const time=column=>"pg_catalog.to_char("+column+" at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
+export function createCommunicationReadStore({enabled=false,connect,verifyCredential,now=Date.now}={}){
+ if([connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted communication store required');
+ async function run(scope,applicationId,work){
+  const {credential,ownerId,sessionId,role}=scope;
+  if(enabled!==true||typeof credential!=='string'||credential.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(credential)||!id(ownerId)||!id(sessionId)||!['candidate','employer'].includes(role))throw Error('Communication store unavailable');
+  const valid=c=>c?.sub===ownerId&&c.session_id===sessionId&&c.role==='authenticated'&&c.is_anonymous===false&&Number.isSafeInteger(c.exp)&&c.exp>now()/1000;
+  if(!valid(await verifyCredential(credential)))throw Error('Participant identity unconfirmed');
+  const client=await connect();let started=false,committed=false;
+  const one=async(sql,args)=>{const r=await client.query(sql,args);return r?.rows?.length===1?r.rows[0]:null;};
+  try{
+   await client.query('begin');started=true;
+   await client.query("set local statement_timeout = '5s'");
+   await client.query("set local lock_timeout = '3s'");
+   await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false}),ownerId,'authenticated']);
+   if((await one('select id from auth.users where id=$1::uuid for update',[ownerId]))?.id!==ownerId)throw Error('Account unavailable');
+   if((await one('select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share',[sessionId,ownerId]))?.id!==sessionId)throw Error('Session unavailable');
+   if((await one('select user_id from public.user_roles where user_id=$1::uuid and role::text=$2 for share',[ownerId,role]))?.user_id!==ownerId)throw Error('Role unavailable');
+   let participantId=null;
+   if(applicationId!==null){
+    const a=await one("select a.id,a.applicant_id,c.owner_id from public.applications a join public.jobs j on j.id=a.job_id and j.company_id=a.company_id join public.companies c on c.id=j.company_id and c.owner_id=j.created_by where a.id=$1::uuid and a.status<>'draft' and c.verification_status='verified' and (($3='candidate' and a.applicant_id=$2::uuid) or ($3='employer' and c.owner_id=$2::uuid and a.applicant_id<>$2::uuid)) for share of a,j,c",[applicationId,ownerId,role]);
+    participantId=role==='candidate'?a?.owner_id:a?.applicant_id;
+    if(a?.id!==applicationId||!id(participantId)||participantId===ownerId)throw Error('Conversation unavailable');
+   }
+   const check=async()=>{
+    const r=await one("select auth.uid() as actor,private.account_access_allowed() as active,exists(select 1 from auth.sessions where id=$2::uuid and user_id=$1::uuid) as session,exists(select 1 from public.user_roles where user_id=$1::uuid and role::text=$3) as role_ok,case when $4::uuid is null then true else private.can_access_application_message($4::uuid,false) end as permitted",[ownerId,sessionId,role,applicationId]);
+    if(r?.actor!==ownerId||r.active!==true||r.session!==true||r.role_ok!==true||r.permitted!==true)throw Error('Participant authorization changed');
+   };
+   await check();const result=await work(client,participantId);
+   if(!valid(await verifyCredential(credential)))throw Error('Credential changed');
+   await check();
+   if((await client.query('commit'))?.command!=='COMMIT')throw Error('Commit unconfirmed');
+   started=false;committed=true;return result;
+  }catch{if(started){try{await client.query('rollback');}catch{}}throw Error('Communication operation unconfirmed');}
+  finally{await client.release(!committed);}
+ }
+ const pageInput=(before,limit,max)=>{if(!cursor(before)||!Number.isInteger(limit)||limit<1||limit>max)throw Error('Invalid page');};
+ async function readPage(scope){
+  const {applicationId,before,limit,ownerId}=scope;if(!id(applicationId))throw Error('Invalid application');pageInput(before,limit,51);
+  return run(scope,applicationId,async(client,participantId)=>{
+   const result=await client.query("select id,application_id,sender_id,body,"+time('created_at')+" as created_at from public.application_messages where application_id=$1::uuid and sender_id in ($2::uuid,$3::uuid) and ($4::timestamptz is null or (created_at,id)<($4::timestamptz,$5::uuid)) order by created_at desc,id desc limit $6",[applicationId,ownerId,participantId,before?.created_at??null,before?.id??null,limit]);
+   if(!Array.isArray(result?.rows)||result.rows.length>limit)throw Error('Invalid page result');
+   return {ownerId,applicationId,participantId,messages:result.rows};
+  });
+ }
+ async function readInbox(scope){
+  const {before,limit,ownerId}=scope;pageInput(before,limit,50);
+  return run(scope,null,async client=>{
+   const r=await client.query("select application_id,last_message_id,"+time('last_message_at')+" as last_message_at,unread_count::text from private.application_message_inbox($1::timestamptz,$2::uuid,$3::integer)",[before?.created_at??null,before?.id??null,limit]);
+   if(!Array.isArray(r?.rows)||r.rows.length>limit)throw Error('Invalid inbox result');
+   const rows=r.rows.map(x=>{const n=Number(x.unread_count);if(typeof x.unread_count!=='string'||!/^(0|[1-9]\d*)$/.test(x.unread_count)||!Number.isSafeInteger(n))throw Error('Invalid unread count');return {application_id:x.application_id,last_message_id:x.last_message_id,last_message_at:x.last_message_at,unread_count:n};});
+   // Recheck each returned thread against current authorization.
+   for(const row of rows){const a=await client.query('select private.can_access_application_message($1::uuid,false) as permitted',[row.application_id]);if(a?.rows?.length!==1||a.rows[0].permitted!==true)throw Error('Inbox permission changed');}
+   return {ownerId,rows};
+  });
+ }
+ async function markRead(scope){
+  const {applicationId,messageIds,ownerId}=scope;
+  if(!id(applicationId)||!Array.isArray(messageIds)||messageIds.length<1||messageIds.length>50||!messageIds.every(id)||new Set(messageIds).size!==messageIds.length)throw Error('Invalid read batch');
+  return run(scope,applicationId,async client=>{
+   const r=await client.query('select private.mark_application_messages_read($1::uuid,$2::uuid[]) as marked',[applicationId,messageIds]);
+   const marked=r?.rows?.[0]?.marked;if(r?.rows?.length!==1||!Number.isInteger(marked)||marked<0||marked>messageIds.length)throw Error('Read marker unconfirmed');
+   return {status:'recorded',ownerId,applicationId,marked};
+  });
+ }
+ return Object.freeze({readPage,readInbox,markRead});
+}
