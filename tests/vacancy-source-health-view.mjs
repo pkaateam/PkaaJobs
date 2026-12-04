@@ -22,8 +22,13 @@ find('button','Load source health').click();assert.equal(calls,0);
 const inputs=nodes().filter(n=>n.tag==='input');for(const [i,k] of ['sourceId','from','through'].entries()){inputs[i].value=f[k];inputs[i].events.input();}
 find('button','Load source health').click();await tick();await tick();assert.equal(calls,1);assert.ok(find('p','Permission expires within 30 days'));assert.equal(nodes().filter(n=>n.tag==='meter').length,12);assert.ok(!nodes().some(n=>n.textContent.includes('SECRET')));
 assert.equal(downloads.length,0);find('button','Export fresh CSV').click();await tick();await tick();assert.equal(calls,2);assert.deepEqual(downloads,[file]);assert.ok(find('p','CSV download requested. Keep this private report secure.'));
+const staleLoad=find('button','Load source health'),staleExport=find('button','Export fresh CSV'),staleInput=nodes().find(n=>n.tag==='input'),beforeStale=calls;
 locale='zh';view.sync();assert.ok(find('h3','来源健康与质量'));locale='en';view.sync();
+staleLoad.click();staleExport.click();staleInput.value='foreign';staleInput.events.input();await tick();
+assert.equal(calls,beforeStale);assert.equal(downloads.length,1);assert.equal(nodes().filter(n=>n.tag==='meter').length,12);
+const editedExport=find('button','Export fresh CSV');
 const edit=nodes().find(n=>n.tag==='input');edit.events.input();assert.equal(nodes().filter(n=>n.tag==='meter').length,0);
+editedExport.click();await tick();assert.equal(calls,beforeStale);assert.equal(downloads.length,1);
 find('button','Load source health').click();await tick();await tick();
 hold=true;find('button','Export fresh CSV').click();await tick();session={...session,generation:2,verifiedAdmin:false};view.sync();release(json());await tick();await tick();assert.equal(root.children.length,0);assert.equal(downloads.length,1);view.destroy();
 console.log('PASS source health dashboard: scoped counts, expiry warning, separate cohort meters, safe rendering and auth cleanup');
