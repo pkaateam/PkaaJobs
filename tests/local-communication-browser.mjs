@@ -1,0 +1,92 @@
+// Disposable real-provider communication browser bridge. Uses existing
+// provider-verified synthetic sessions, actual review clients and real handler.
+// Does not enable production website gates or simulate a browser login.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+const uuid=/^[0-9a-f-]{36}$/i;
+const routes=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety','/communication-admin/reports','/communication-admin/evidence']);
+const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','complete']);
+const script=String.raw`
+import {mountApplicationInboxDashboard} from '/client/proposals/application-inbox-dashboard.mjs';
+import {createApplicationModerationClient,startApplicationModerationDashboard} from '/client/proposals/application-moderation-dashboard.mjs';
+const fixture=window.fixture;delete window.fixture;
+const root=document.getElementById('fixture'),origin='https://review.example.invalid';
+let session=null,stage='boot';
+const getSession=()=>session,ensureSession=async()=>{if(!session)throw Error('session absent');};
+const config={enabled:true,origin,document,root,getSession,ensureSession,getLocale:()=> 'en',fetchImpl:async(url,opts)=>{
+ const u=new URL(url);if(u.origin!==origin||u.search||u.hash||opts.method!=='POST')throw Error('Invalid bridge request');
+ return fetch(u.pathname,{...opts,credentials:'omit',redirect:'error',cache:'no-store'});
+}};
+const btn=t=>[...root.querySelectorAll('button')].find(b=>b.textContent===t);
+const click=t=>{const b=btn(t);if(!b||b.disabled)throw Error('control unavailable');b.click();};
+const until=async(fn)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('condition unconfirmed');};
+const check=x=>{if(!x)throw Error('assertion failed');};
+try{
+ for(const role of ['candidate','employer']){
+  const identity=fixture[role];session={owner:identity.id,accessToken:identity.token,role,verified:true,generation:role==='candidate'?1:2};
+  const view=mountApplicationInboxDashboard({...config,loadDirectory:async scope=>{
+   check(scope.owner===identity.id&&scope.role===role&&scope.ids.length===1&&scope.ids[0]===fixture.applicationId);
+   return [{id:fixture.applicationId,title:'Synthetic release vacancy'}];
+  }});
+  stage=role+'-inbox';check(view.sync());click('Load conversations');await until(()=>btn('Synthetic release vacancy'));
+  stage=role+'-thread';click('Synthetic release vacancy');await until(()=>fixture.bodies.every(b=>root.textContent.includes(b)));
+  stage='layout';check(document.documentElement.scrollWidth<=innerWidth+1);
+  stage=role+'-logout';session=null;view.sync();check(root.childElementCount===0);view.destroy();
+ }
+ session={owner:fixture.admin.id,accessToken:fixture.admin.token,role:'admin',verifiedAdmin:true,generation:3};
+ const request=createApplicationModerationClient(config),view=startApplicationModerationDashboard({...config,request});
+ stage='admin-list';click('Search');await until(()=>btn('View reported message'));
+ stage='admin-evidence';click('View reported message');await until(()=>root.textContent.includes(fixture.reportBody));
+ stage='layout';check(document.documentElement.scrollWidth<=innerWidth+1);
+ stage='admin-logout';session=null;view.sync();check(root.childElementCount===0);view.destroy();stage='complete';
+ await fetch(fixture.report,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ok:true,stage})});
+}catch{await fetch(fixture.report,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ok:false,stage})});}
+`;
+export async function verifyLocalCommunicationBrowser({candidate,employer,admin,applicationId,bodies,reportBody,communication,width}){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.ok([1440,390].includes(width));assert.match(applicationId,uuid);
+ assert.ok(Array.isArray(bodies)&&bodies.length===2&&bodies.every(x=>typeof x==='string'&&x.startsWith('Synthetic ')));
+ assert.ok(bodies.includes(reportBody));
+ const identities=[candidate,employer,admin];for(const x of identities){assert.match(x.id,uuid);assert.match(x.token,/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);}
+ assert.equal(new Set(identities.map(x=>x.id)).size,3);
+ assert.equal(typeof communication,'function');
+ const dir=mkdtempSync(join(tmpdir(),'pkaa-live-comm-')),report='/result/'+randomUUID();
+ let resolveResult,rejectResult;const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});result.catch(()=>{});
+ const config=JSON.stringify({candidate,employer,admin,applicationId,bodies,reportBody,report}).replaceAll('<','\\u003c');
+ const fixture='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; style-src \'unsafe-inline\'; connect-src \'self\'; frame-src \'self\'; form-action \'none\'; base-uri \'none\'"><style>*{box-sizing:border-box}body{margin:8px;font:16px system-ui}main{max-width:100%;overflow-wrap:anywhere}button,select,textarea{max-width:100%;min-height:44px;margin:4px}textarea{width:100%}button{white-space:normal}</style></head><body><main id="fixture"></main><script>window.fixture='+config+'</script><script type="module" src="/scenario.mjs"></script></body></html>';
+ const server=createServer(async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
+  try{
+   if(req.method==='GET'&&req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body style="margin:0"><iframe title="Local communication" src="/fixture" style="border:0;width:'+width+'px;height:844px"></iframe></body></html>');return;}
+   if(req.method==='GET'&&req.url==='/fixture'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fixture);return;}
+   if(req.method==='GET'&&req.url==='/scenario.mjs'){res.setHeader('Content-Type','text/javascript');res.end(script);return;}
+   if(req.method==='GET'&&/^\/client\/proposals\/[a-z0-9-]+\.mjs$/.test(req.url)){res.setHeader('Content-Type','text/javascript');res.end(readFileSync(new URL('..'+req.url,import.meta.url),'utf8'));return;}
+   if(req.method!=='POST'||(req.url!==report&&!routes.has(req.url))){res.statusCode=404;res.end();return;}
+   let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>8192)throw Error('Request too large');}
+   if(req.url===report){
+    const r=JSON.parse(raw);res.end('ok');if(r.ok===true&&r.stage==='complete')resolveResult();else rejectResult(Error('Local communication browser stage '+(labels.has(r.stage)?r.stage:'unknown')));return;
+   }
+   const auth=req.headers.authorization;if(!identities.some(x=>auth==='Bearer '+x.token)){res.statusCode=403;res.end();return;}
+   if(req.url==='/communication/application-safety'&&JSON.parse(raw).action!=='status'){res.statusCode=403;res.end();return;}
+   const response=await communication(new Request('https://review.example.invalid'+req.url,{method:'POST',headers:{origin:'https://review.example.invalid',authorization:auth,'content-type':'application/json'},body:raw}));
+   res.statusCode=response.status;res.setHeader('Content-Type','application/json');res.end(await response.text());
+  }catch{if(!res.headersSent)res.statusCode=503;res.end();}
+ });
+ let chrome,timer;
+ try{
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1440,900','http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',detached:true});
+  chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited before report')));
+  timer=setTimeout(()=>rejectResult(Error('Local communication browser timed out')),90000);
+  await result;console.log('PASS real provider-issued credentials through communication browser bridge '+width+'; participant inbox/thread, moderator evidence, logout DOM cleanup');
+ }finally{
+  clearTimeout(timer);
+  if(chrome?.pid){const exited=chrome.exitCode!==null||chrome.signalCode!==null?Promise.resolve():new Promise(r=>chrome.once('exit',r));try{process.kill(-chrome.pid,'SIGTERM');}catch(e){if(e.code!=='ESRCH')throw e;}await Promise.race([exited,new Promise(r=>setTimeout(r,2000))]);try{process.kill(-chrome.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}await exited;}
+  server.closeAllConnections();await new Promise(r=>server.close(r));rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});
+ }
+}
