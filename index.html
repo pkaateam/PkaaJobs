@@ -4665,6 +4665,9 @@ commit;
  const recruitmentRecoveryReleased=false;
  const recruitmentSourceMutationReleased=false;
  const recruitmentFeedMutationReleased=false;
+ const recruitmentRenewalReleased=false;
+ const recruitmentRenewalAuditReleased=false;
+ const recruitmentHealthExportReleased=false;
  if(recruitmentAdministrationReleased===true){
    const panel=$('adminControlCenter'),container=document.createElement('section');
    container.id='adminRecruitmentControlRoot';container.hidden=true;
@@ -4689,9 +4692,9 @@ commit;
      recruitmentView=startRecruitmentAdmin({enabled:recruitmentAdministrationReleased,origin:window.location.origin,document,
        features:{imports:recruitmentImportReviewReleased,market:true,csv:recruitmentCsvIntakeReleased,sources:true,feeds:true,feedHistory:true,feedAttempts:true,sourceHealth:true},
        importRoot:roots.imports,marketRoot:roots.market,csvRoot:roots.csv,sourceRoot:roots.sources,feedRoot:roots.feeds,historyRoot:roots.feedHistory,attemptRoot:roots.feedAttempts,healthRoot:roots.sourceHealth,
-       sourceActions:{register:recruitmentSourceMutationReleased,enable:recruitmentSourceMutationReleased,disable:recruitmentSourceMutationReleased},
+       sourceActions:{register:recruitmentSourceMutationReleased,enable:recruitmentSourceMutationReleased,disable:recruitmentSourceMutationReleased,renew:recruitmentRenewalReleased&&recruitmentRenewalAuditReleased,renewalAudit:recruitmentRenewalAuditReleased,renewalHistory:recruitmentRenewalAuditReleased,persistentRenewalRecovery:recruitmentRenewalAuditReleased},
        feedActions:{register:recruitmentFeedMutationReleased,enable:recruitmentFeedMutationReleased,disable:recruitmentFeedMutationReleased,sync:recruitmentFeedMutationReleased,receipt:recruitmentFeedMutationReleased,recovery:recruitmentRecoveryReleased},
-       allowAttemptRecovery:recruitmentRecoveryReleased,getSession:recruitmentSession,ensureSession,getLocale:()=>locale});
+       allowHealthExport:recruitmentHealthExportReleased,allowAttemptRecovery:recruitmentRecoveryReleased,getSession:recruitmentSession,ensureSession,getLocale:()=>locale});
      syncRecruitment();
    }).catch(()=>{recruitmentView?.destroy();recruitmentView=null;container.replaceChildren();container.hidden=true;});
  }
