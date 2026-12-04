@@ -6,11 +6,11 @@ export function validateDailyReservation(v){
  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).sort().join(',')!=='batchId,confirmation,scheduleRevision,sourceId'||!id(v.batchId)||!id(v.scheduleRevision)||typeof v.sourceId!=='string'||!/^[a-z0-9][a-z0-9-]{0,99}$/.test(v.sourceId)||v.confirmation!==true)throw Error('Invalid reservation');
  return {...v};
 }
-export function createVacancyDailyReservation({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now}={}){
- if([connect,verifyCredential,verifyPermission,now].some(f=>typeof f!=='function'))throw Error('Trusted dependencies required');
+export function createVacancyDailyReservation({enabled=false,schedulerActorId=null,connect,verifyCredential,verifyPermission,now=Date.now}={}){
+ if([connect,verifyCredential,verifyPermission,now].some(f=>typeof f!=='function')||enabled===true&&!id(schedulerActorId))throw Error('Trusted dependencies required');
  const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  return async(credential,actorId,input)=>{
-  if(enabled!==true||!id(actorId))throw Error('Reservation unavailable');
+  if(enabled!==true||!id(actorId)||actorId!==schedulerActorId)throw Error('Reservation unavailable');
   const v=validateDailyReservation(input),client=await connect();let committed=false;
   try{const result=await run(client,credential,actorId,async db=>{
    // Shared lock order with manual journal and configuration writers.
