@@ -57,4 +57,21 @@ auditStatus='recorded';find('button','Check renewal receipt').click();await tick
 assert.ok(find('p','Historical renewal confirmed. Reload current source configuration before any change.'));recoveryView.destroy();
 storage.setItem(journalKey,'malformed');recoveryView=startVacancySourceAdmin(recoveryOpts);
 find('button','Load sources').click();await tick();await tick();assert.equal(find('button','Renew disabled source permission').disabled,true);assert.equal(writes,1);recoveryView.destroy();
+// History is owner-scoped, historical only, and never enables renewal or import.
+session={owner,generation:6,verifiedAdmin:true,accessToken:'fixture.test.token'};
+let historyCalls=0,historyHold=false,historyRelease;
+const historyEvent={...saved,createdAt:'2026-12-04T00:00:00.123456Z',permissionReference:'PRIVATE_EVIDENCE'};
+const historyView=startVacancySourceAdmin({...opts,enabled:true,allowRenewalHistory:true,fetchImpl:async(url,o)=>{
+ assert.ok(url.endsWith('/renewal-audit'));historyCalls++;const input=JSON.parse(o.body);
+ assert.deepEqual(input,{mode:'history',sourceId:'fixture',cursor:null,limit:25});
+ const response=json({status:'ok',audit:{mode:'history',sourceId:'fixture',scope:'own-source-renewal-audit',historicalOnly:true,publicationEnabled:false,retryAuthorized:false,activationAuthorized:false,records:[historyEvent],nextCursor:null}});
+ if(historyHold)return new Promise(resolve=>historyRelease=()=>resolve(response));return response;
+}});
+const historyInput=nodes().find(n=>n.tag==='input');historyInput.value='fixture';historyInput.events.input();
+find('button','Load renewal history').click();await tick();await tick();assert.equal(historyCalls,1);
+assert.ok(find('p',eventId));assert.ok(!nodes().some(n=>n.textContent.includes('PRIVATE_EVIDENCE')));
+assert.equal(find('button','Renew disabled source permission'),undefined);
+const oldHistory=find('button','Load renewal history');locale='zh';historyView.sync();oldHistory.click();await tick();assert.equal(historyCalls,1);
+locale='en';historyView.sync();historyHold=true;find('button','Load renewal history').click();await tick();
+session={...session,generation:7,verifiedAdmin:false};historyView.sync();historyRelease();await tick();await tick();assert.equal(root.children.length,0);historyView.destroy();
 console.log('PASS source workspace: minimized records, independent action gates, explicit confirmation, uncertain change lock, localization and session cleanup');
