@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {gzipSync,brotliCompressSync,constants as zlibConstants} from 'node:zlib';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
+import {observePreviewHeaders,previewHeadersPassed} from './check-host-boundaries.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const publicFiles=Object.freeze(['index.html','manifest.webmanifest','apple-touch-icon.png','pkaajobs-app-icon.svg','pkaajobs-maskable-icon.svg']);
 const protectedFlags=Object.freeze(["businessAdministrationReleased","sharedVacancyImportReleased","applicationMessagingReleased","privacyAdministrationReleased","userPrivacyReleased","founderPricingReleased","founderPublicationReleased","founderSubscriptionReleased","employerCommercialReleased","integratedCommunicationReleased","integratedInboxDashboardReleased","sharedNotificationCenterReleased","recruitmentAdministrationReleased","recruitmentCsvIntakeReleased","recruitmentFeedMutationReleased","recruitmentImportReviewReleased","recruitmentRecoveryReleased","recruitmentSourceMutationReleased","integratedMessageRecoveryReleased","recruitmentRenewalReleased","recruitmentRenewalAuditReleased","recruitmentHealthExportReleased","recruitmentRenewalExportReleased","recruitmentScheduleDirectoryReleased","recruitmentScheduleChangeReleased","recruitmentScheduleReceiptReleased","recruitmentScheduledExecutionsReleased","recruitmentScheduledRecoveryReleased"]);
@@ -91,12 +92,48 @@ function revisionAssets(source,revision){
 // packaged byte to the requested checked-out Git commit, with no network access.
 // Host configuration is reviewed separately from the five public assets.
 // Record its committed identity without copying it into the public package.
+// Deliberately accept only the reviewed static-host route/header convention.
+// Provider-specific merging and actual response enforcement still require live acceptance.
+function verifyHostConfiguration(bytes){
+ const expected=new Map([
+  ['/*',['x-content-type-options','x-frame-options','referrer-policy','permissions-policy','x-robots-tag']],
+  ['/',['cache-control']],
+  ['/index.html',['cache-control']],
+  ['/manifest.webmanifest',['content-type','cache-control']]
+ ]);
+ const routes=new Map();let route=null;
+ for(const line of new TextDecoder('utf-8',{fatal:true}).decode(bytes).split(/\r?\n/)){
+  if(!line.trim()||line.startsWith('#'))continue;
+  if(expected.has(line)){
+   if(routes.has(line))throw Error('Duplicate host configuration route');
+   route=line;routes.set(route,new Headers());continue;
+  }
+  const match=line.match(/^  ([A-Za-z][A-Za-z0-9-]*): ([^\r\n]+)$/);
+  if(!route||!match)throw Error('Unreviewed host configuration syntax or route');
+  const key=match[1].toLowerCase(),headers=routes.get(route);
+  if(!expected.get(route).includes(key)||headers.has(key))throw Error('Unreviewed or duplicate host configuration header');
+  headers.set(key,match[2]);
+ }
+ for(const [path,keys] of expected){
+  const headers=routes.get(path);
+  if(!headers||keys.some(key=>!headers.has(key)))throw Error('Incomplete host configuration baseline');
+ }
+ for(const path of ['/','/index.html']){
+  const headers=new Headers(routes.get('/*'));
+  for(const [key,value] of routes.get(path))headers.set(key,value);
+  if(!previewHeadersPassed(observePreviewHeaders(headers)))throw Error('Unsafe host configuration baseline');
+ }
+ const manifest=routes.get('/manifest.webmanifest');
+ if(manifest.get('content-type')!=='application/manifest+json'||manifest.get('cache-control')!=='no-cache')throw Error('Unsafe manifest host configuration');
+ return true;
+}
 function hostConfigurationEvidence(source,expectedAssets){
  const committed=expectedAssets.get('_headers'),file=join(source,'_headers');
  const info=lstatSync(file);
  if(!committed||!committed.length||committed.length>65536||!info.isFile()||info.isSymbolicLink()||info.size!==committed.length||!readFileSync(file).equals(committed))throw Error('Host configuration differs from requested revision');
  assertPublicCredentialBoundary('_headers',committed);
- return {name:'_headers',bytes:committed.length,sha256:digest(committed),scope:'committed-host-configuration-not-public-asset',hostedEnforcementVerified:false};
+ const reviewedBaselinePassed=verifyHostConfiguration(committed);
+ return {name:'_headers',bytes:committed.length,sha256:digest(committed),scope:'committed-host-configuration-not-public-asset',reviewedBaselinePassed,hostedEnforcementVerified:false};
 }
 export function verifyRevisionPreview(source,directory,manifest,revision){
  if(!/^[a-f0-9]{40}$/.test(revision))throw Error('Full lowercase commit SHA required');
@@ -197,8 +234,26 @@ if(process.argv[2]==='--self-test'){
   const boundVerification=verifyRevisionPreview(root,boundDir,boundResult,head);
   assert.equal(boundVerification.verifiedFiles,5);
   const headerBytes=readFileSync(join(root,'_headers'));
-  assert.deepEqual(boundVerification.hostConfiguration,{name:'_headers',bytes:headerBytes.length,sha256:digest(headerBytes),scope:'committed-host-configuration-not-public-asset',hostedEnforcementVerified:false});
+  assert.deepEqual(boundVerification.hostConfiguration,{name:'_headers',bytes:headerBytes.length,sha256:digest(headerBytes),scope:'committed-host-configuration-not-public-asset',reviewedBaselinePassed:true,hostedEnforcementVerified:false});
   assert.deepEqual(boundVerification.hostConfiguration,boundResult.hostConfiguration);
+  const headerText=headerBytes.toString('utf8');
+  assert.equal(verifyHostConfiguration(headerBytes),true);
+  for(const [from,to] of [
+   ['X-Frame-Options: DENY','X-Frame-Options: SAMEORIGIN'],
+   ['Cache-Control: no-store','Cache-Control: public, max-age=60'],
+   ['X-Robots-Tag: noindex','X-Robots-Tag: index'],
+   ['camera=()','camera=*'],
+   ['Content-Type: application/manifest+json','Content-Type: text/html'],
+   ['Cache-Control: no-cache','Cache-Control: public'],
+   ['  Referrer-Policy: no-referrer',''],
+   ['  X-Frame-Options: DENY','  X-Frame-Options: DENY\n  X-Frame-Options: DENY'],
+   ['/index.html','/unexpected-route']
+  ]){
+   assert.ok(headerText.includes(from),'Expected configuration fixture anchor');
+   assert.throws(()=>verifyHostConfiguration(Buffer.from(headerText.replace(from,to))),/host configuration/i);
+  }
+  assert.throws(()=>verifyHostConfiguration(Buffer.from(headerText+'\n/*\n  Set-Cookie: synthetic=fixture\n')),/host configuration/i);
+  assert.throws(()=>verifyHostConfiguration(Buffer.from(headerText+'\n  Strict-Transport-Security: max-age=3600\n')),/host configuration/i);
   assert.ok(!readdirSync(boundDir).includes('_headers'));
   for(const hostConfiguration of [undefined,{...boundResult.hostConfiguration,sha256:'0'.repeat(64)},{...boundResult.hostConfiguration,hostedEnforcementVerified:true}]){
    assert.throws(()=>verifyRevisionPreview(root,boundDir,{...boundResult,hostConfiguration},head),/Host configuration evidence mismatch/);
