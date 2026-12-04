@@ -29,10 +29,15 @@ jobs:
         run: |
           node --check tests/telegram-mini-app-browser.mjs
           node tests/telegram-mini-app-browser.mjs
+      - name: Offline communication Chromium acceptance
+        run: |
+          node --check tests/communication-browser-scenario.mjs
+          node --check tests/communication-browser-acceptance.mjs
+          node tests/communication-browser-acceptance.mjs
       - name: Scope summary
         if: ${{ always() }}
         run: |
           echo '## Exact guest layout acceptance' >> "$GITHUB_STEP_SUMMARY"
           echo 'Revision: ${{ github.sha }}' >> "$GITHUB_STEP_SUMMARY"
           echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Offline guest and synthetic Mini App iframe layout; not live Telegram, authenticated mobile-device or full accessibility certification.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Offline guest, synthetic Mini App and communication component iframe layout; not live Telegram, authenticated mobile-device or full accessibility certification.' >> "$GITHUB_STEP_SUMMARY"
