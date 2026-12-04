@@ -2250,7 +2250,8 @@ const adminId=sharedId(901),adminCompany=sharedId(902),adminEmployer=sharedId(90
 const adminVerifyRow={id:adminRequest,company_id:adminCompany,employer_id:adminEmployer,document_path:adminEmployer+'/'+adminCompany+'/'+adminRequest+'.pdf',status:'pending',created_at:'2026-12-01T00:00:00Z',companies:{name:'Fixture Employer'}};
 const adminVacancyRow={id:adminJob,created_at:'2026-12-01T00:00:00Z',title:'Fixture Vacancy',description:'Synthetic data',status:'pending',updated_at:'2026-12-01T00:00:00Z',expires_at:null,company_id:adminCompany,created_by:adminEmployer,companies:{id:adminCompany,name:'Fixture Employer',owner_id:adminEmployer,verification_status:'verified'}};
 let adminRole=true,adminDownloads=0,verifyQueue=[adminVerifyRow],vacancyQueue=[adminVacancyRow],adminPdf=goodCv;
-const adminSearch={value:''};const adminVerificationCompany={value:''};
+let changeVerificationCompany;
+const adminSearch={value:''};const adminVerificationCompany={value:'',addEventListener:(type,fn)=>{assert.equal(type,'input');changeVerificationCompany=fn;}};
 const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&adminRole,el:id=>id==='adminVerificationCompany'?adminVerificationCompany:id==='adminVacancySearch'?adminSearch:id==='adminVerificationRecords'?adminVerifyOutput:adminVacancyOutput,document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},handle:(id,fn)=>adminHandlers[id]=fn,status:x=>adminNotices.push(x),confirm:()=>true,downloadFile:()=>{adminDownloads++;},api:async(path,method,body)=>{
  adminRequests.push({path,method,body});
  if(path.startsWith('/rest/v1/employer_verifications?'))return verifyQueue;
@@ -2297,7 +2298,19 @@ assert.ok(decodeURIComponent(adminRequests.at(-1).path).includes('id.gt.'+shared
 await adminVerifyOutput.children.at(-1).children.find(x=>x.textContent==='Previous page').onclick();assert.ok(!adminRequests.at(-1).path.includes('&or='));
 adminVerificationCompany.value='invalid';const beforeInvalidVerification=adminRequests.length;await assert.rejects(adminHandlers.adminVerificationRefresh(),/valid company ID/);assert.equal(adminRequests.length,beforeInvalidVerification);
 adminVerificationCompany.value='';verifyQueue=[adminVerifyRow];
-console.log('PASS company verification queue pagination, company filter and invalid-filter protection');
+await adminHandlers.adminVerificationRefresh();
+const staleVerificationCard=adminVerifyOutput.children[0],staleVerificationDownload=staleVerificationCard.children.find(x=>x.textContent==='Download private verification PDF'),staleVerificationReject=staleVerificationCard.children.find(x=>x.textContent==='Reject');
+staleVerificationCard.children.find(x=>x.tag==='textarea').value='Synthetic stale review';
+adminVerificationCompany.value=adminCompany;changeVerificationCompany();assert.equal(adminVerifyOutput.children.length,0);
+adminVerificationCompany.value='';changeVerificationCompany();
+const staleVerificationCount=adminRequests.length;await staleVerificationDownload.onclick();await staleVerificationReject.onclick();assert.equal(adminRequests.length,staleVerificationCount);
+let resolveFilteredVerification;
+adminCtx.api=(path,method,body)=>path.startsWith('/rest/v1/employer_verifications?')?new Promise(resolve=>{resolveFilteredVerification=resolve;}):originalVerifyApi(path,method,body);
+const pendingFilteredVerification=adminHandlers.adminVerificationRefresh();
+adminVerificationCompany.value=adminCompany;changeVerificationCompany();adminVerificationCompany.value='';changeVerificationCompany();
+resolveFilteredVerification([adminVerifyRow]);await pendingFilteredVerification;assert.equal(adminVerifyOutput.children.length,0);
+adminCtx.api=originalVerifyApi;await adminHandlers.adminVerificationRefresh();assert.equal(adminVerifyOutput.children.length,1);
+console.log('PASS company verification queue pagination, company filter, invalid-filter protection and stale review invalidation');
 
 await adminHandlers.adminVacancyRefresh();
 const vacancyCard=adminVacancyOutput.children[0],vacancyApprove=vacancyCard.children.find(x=>x.textContent==='Approve and publish'),vacancyReject=vacancyCard.children.find(x=>x.textContent==='Reject');
