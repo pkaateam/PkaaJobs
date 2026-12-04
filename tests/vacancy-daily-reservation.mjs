@@ -380,3 +380,17 @@ const selector=createScheduledCandidateSelector({enabled:true,schedulerActorId:a
 await assert.rejects(selector('token',session));assert.equal(selectorConnections,0);
 assert.deepEqual(await selector('token',actor),{asOf:dispatchAt,candidates:dispatchCandidates,executionAuthorized:false});
 console.log('PASS scheduler dispatch: bounded candidate selection, exact receipts, overlap denial, no retries and stop on uncertainty');
+
+ // Invalid later identities must be detected before the first source executes.
+for(const identityFailure of ['duplicate','invalid','throw']){
+ let generated=0,executed=0;
+ const dispatch=createScheduledDispatcher({enabled:true,schedulerActorId:actor,maxPerTick:2,now:dispatchNow,
+  selectCandidates:async()=>({asOf:dispatchAt,candidates:dispatchCandidates,executionAuthorized:false}),
+  newBatchId:()=>{if(++generated===1)return batchId;if(identityFailure==='throw')throw Error('Identity unavailable');return identityFailure==='duplicate'?batchId:'invalid';},
+  execute:async(t,a,input)=>{executed++;return {...input,slotDate:'2026-12-04',status:'recorded',persisted:true,retryAuthorized:false,publicationEnabled:false};}
+ });
+ await assert.rejects(dispatch('token'));
+ assert.equal(generated,2);assert.equal(executed,0);
+}
+console.log('PASS dispatch batch identity preflight rejects invalid, duplicate or unavailable identities before execution');
+
