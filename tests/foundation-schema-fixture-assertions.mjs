@@ -947,7 +947,15 @@ begin
  if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Other block exposed';end if;
  if exists(select 1 from private.application_message_reads) then raise exception 'Other read marker exposed';end if;
  if exists(select 1 from public.application_message_reports) then raise exception 'Other report exposed';end if;
+ delete from public.application_message_blocks where application_id=app and blocker_id=candidate;
+ if found then raise exception 'Cross-actor block deletion';end if;
+ begin
+  insert into public.application_message_blocks(application_id,blocker_id) values(app,candidate);
+  raise exception 'Cross-actor block insertion';
+ exception when insufficient_privilege then null;end;
+ begin perform reason from public.application_message_reports;raise exception 'Participant raw reason privilege';exception when insufficient_privilege then null;end;
  perform set_config('fixture.actor',candidate::text,true);
+ if not exists(select 1 from public.application_message_blocks where application_id=app and blocker_id=candidate) then raise exception 'Candidate block was altered by another actor';end if;
  delete from public.application_message_blocks where application_id=app;
  begin perform private.application_message_report_evidence('ffffffff-ffff-4fff-8fff-ffffffffffff');raise exception 'Participant evidence privilege';exception when insufficient_privilege then null;end;
  begin perform count(*) from public.application_message_report_events;raise exception 'Participant audit privilege';exception when insufficient_privilege then null;end;
@@ -968,9 +976,13 @@ begin
  if not exists(select 1 from public.application_message_report_events where report_id=report and decision='resolved') then raise exception 'Audit metadata unavailable';end if;
  begin perform body from public.application_messages;raise exception 'Moderator unrestricted message privilege';exception when insufficient_privilege then null;end;
  begin perform reason from public.application_message_reports;raise exception 'Moderator raw reason privilege';exception when insufficient_privilege then null;end;
+ begin perform reporter_id from public.application_message_reports;raise exception 'Moderator reporter identity privilege';exception when insufficient_privilege then null;end;
+ begin perform count(*) from private.application_message_reads;raise exception 'Moderator private read marker privilege';exception when insufficient_privilege then null;end;
+ begin perform count(*) from private.application_message_requests;raise exception 'Moderator private request privilege';exception when insufficient_privilege then null;end;
  begin perform private.record_application_message('86000000-0000-4000-8000-000000000001','ffffffff-ffff-4fff-8fff-ffffffffffff','Forbidden');raise exception 'Moderator send privilege';exception when insufficient_privilege then null;end;
  perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
  if exists(select id from public.application_message_reports) then raise exception 'Non-admin sees moderation queue';end if;
+ if exists(select id from public.application_message_report_events) then raise exception 'Non-admin sees moderation audit';end if;
  begin perform private.application_message_report_evidence(report);raise exception 'Non-admin reads evidence';exception when insufficient_privilege then null;end;
 end $moderator_capability$;
 reset role;
