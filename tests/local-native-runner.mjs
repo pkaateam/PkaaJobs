@@ -239,6 +239,23 @@ async function verifyRecruitment(env,fixtures,db){
    const objects=await listing.json();assert.ok(Array.isArray(objects)&&[request,rejectedRequest].every(id=>objects.some(o=>o.name===id+'.pdf')),'Authorized reviewed verification history missing');
   }
   console.log('PASS reviewed verification folder isolation and authorized history visibility');
+  stage='reviewed-verification-record-integrity';
+  for(const id of [request,rejectedRequest]){
+   const target='/rest/v1/employer_verifications?id=eq.'+id;
+   const before=await row(admin,target);
+   for(const actor of [null,candidate,other,employer]){
+    const patch=await call(actor,target,'PATCH',{notes:'Unauthorized synthetic review overwrite'});
+    if(patch.status===200)assert.deepEqual(await patch.json(),[],'Unauthorized verification update returned rows');
+    else assert.ok([400,401,403,404].includes(patch.status),'Unexpected verification update response');
+    assert.deepEqual(await row(admin,target),before,'Unauthorized verification update altered history');
+    const deletion=await call(actor,target,'DELETE',undefined,{Prefer:'return=representation'});
+    if(deletion.status===200)assert.deepEqual(await deletion.json(),[],'Unauthorized verification deletion returned rows');
+    else assert.ok([204,400,401,403,404].includes(deletion.status),'Unexpected verification deletion response');
+    assert.deepEqual(await row(admin,target),before,'Unauthorized verification deletion altered history');
+   }
+  }
+  assert.equal((await row(employer,companyPath)).verification_status,'verified');
+  console.log('PASS reviewed verification record mutation and deletion denial with persisted history checks');
   console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
   stage='vacancy-draft-create';
   const draft=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString()});
