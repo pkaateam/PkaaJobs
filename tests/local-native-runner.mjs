@@ -765,10 +765,14 @@ async function verifyRecruitment(env,fixtures,db){
    await rpc(actor,'submit_application_with_cv_verified',{...submission,p_application_id:id},id);
    if(status==='hired'){
     const requestId=randomUUID(),body='Synthetic restricted employer message';
+    stage='hiring-restricted-message-send';
     const sent=await comm(employer,'/communication/application-messages',{applicationId:id,requestId,body});assert.equal(sent.status,201);
     const result=await sent.json();assert.equal(result.message.sender_id,employer.id);assert.equal(result.message.body,body);
+    stage='hiring-restricted-message-receipt';
     const receipt=await comm(employer,'/communication/application-receipt',{applicationId:id,requestId});assert.equal(receipt.status,200);assert.equal((await receipt.json()).messageId,result.message.id);
+    stage='hiring-restricted-message-thread';
     const page=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});assert.equal(page.status,200);assert.ok((await page.json()).messages.some(m=>m.id===result.message.id));
+    stage='hiring-restricted-message-read';
     const read=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});assert.equal(read.status,200);assert.equal((await read.json()).marked,1);
     console.log('PASS real provider Auth to restricted message recording, receipt, thread and explicit read marker');
     stage='restricted-communication-session-expiry';
