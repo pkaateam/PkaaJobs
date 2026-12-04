@@ -102,3 +102,6 @@ Added inactive multilingual browser composition, source directory selection, fee
 
 ## Committed feed synchronization history
 Added disabled administrator-only, source-scoped history of committed private feed batches. Date range at most 366 inclusive days, 25 default/50 max rows, descending date/UUID cursor, single statement bounded page aggregation, verified contiguous row counts and source consistency. Outcome totals are page-only; no actor IDs, raw feed content or evidence returned. Empty feeds, failed attempts and unfinished operations are not recorded by this history and cannot be inferred. No automatic retry, schedule, publication or live changes. Independent router gate and regression tests added; browser history view and exact CI remain outstanding.
+
+## Committed synchronization dashboard
+Added inactive multilingual read-only workspace for source/date filters, bounded live keyset pages, page-only outcome totals and batch detail counts. Validates response scope, source, range, ordering, row sums, cursor and page totals; clears stale results on filter edits and auth change. No attempt history, retry, export, scheduling, native host or publication. Synthetic regression registered; exact CI and browser acceptance remain required.

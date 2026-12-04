@@ -85,3 +85,5 @@ await import('./vacancy-feed-admin-http.mjs');
 await import('./vacancy-feed-admin-view.mjs');
 
 await import('./vacancy-sync-history.mjs');
+
+await import('./vacancy-sync-history-view.mjs');
