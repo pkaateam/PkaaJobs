@@ -171,6 +171,9 @@ jobs:
       - name: Founder GitHub summary acceptance
         if: ${{ !cancelled() }}
         run: node tests/telegram-founder-github-summary.mjs
+      - name: Telegram role-scoped intent acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-intent.mjs
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
