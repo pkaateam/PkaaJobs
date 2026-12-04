@@ -2,7 +2,7 @@
 // Role must be supplied by the trusted bot handler after authentication.
 const founder=new Map(Object.entries({
  '/start':'help','/help':'help','/status':'platform','platform status':'platform',
- '/development':'development','overall development':'development','github status':'development','ci status':'development',
+ '/development':'development','overall development':'development','github status':'development','ci status':'development','next development':'advice','/next':'advice','下一步开发':'advice','ការអភិវឌ្ឍបន្ទាប់':'advice',
  '/security':'security','security status':'security','/release':'release','release readiness':'release',
  'ស្ថានភាពប្រព័ន្ធ':'platform','ស្ថានភាពអភិវឌ្ឍន៍':'development','ស្ថានភាពសុវត្ថិភាព':'security','ភាពរួចរាល់សម្រាប់ចេញផ្សាយ':'release',
  '平台状态':'platform','开发进度':'development','安全状态':'security','发布准备情况':'release'
