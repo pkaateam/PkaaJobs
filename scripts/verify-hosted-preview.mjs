@@ -53,13 +53,17 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
 }
 // Read-only post-rollback observation: both manifests must be independently
 // trusted. This never initiates a rollback or verifies database compatibility.
-export async function verifyRestoredPreview(origin,prior,current,fetchImpl=fetch){
+function distinctSnapshots(prior,current){
  const oldFiles=validateManifest(prior),newFiles=validateManifest(current);
  const changedAssets=oldFiles.filter(old=>{
   const next=newFiles.find(x=>x.name===old.name);
   return old.sha256!==next.sha256||old.bytes!==next.bytes;
  }).map(x=>x.name).sort();
  if(!changedAssets.length)throw Error('Snapshots are indistinguishable; rollback cannot be assessed');
+ return changedAssets;
+}
+export async function verifyRestoredPreview(origin,prior,current,fetchImpl=fetch){
+ const changedAssets=distinctSnapshots(prior,current);
  const report=await verifyHostedPreview(origin,prior,fetchImpl);
  return {...report,changedAssets,priorSnapshotVerified:true,rollbackPerformed:false,
   limitations:'Observed prior public asset bytes only. No rollback action, deployment history, private paths, database compatibility, security-header policy or production approval verified.'};
@@ -79,6 +83,15 @@ export async function observePreviewHealth(origin,manifest,fetchImpl=fetch){
  return {origin:base.origin,scope:'one-shot-combined-preview-health',status:Object.values(checks).every(x=>x==='passed')?'baseline-passed':'attention-required',
   checks,integrity,boundaries,productionApproved:false,continuousMonitoring:false,
   limitations:'Separate sequential observations, not an atomic snapshot, hosted authentication test, capacity forecast or production approval. Raw exceptions and response contents are not reported.'};
+}
+// Combine prior snapshot evidence with the restricted hosting baseline.
+export async function observeRecoveryHealth(origin,prior,current,fetchImpl=fetch){
+ const changedAssets=distinctSnapshots(prior,current);
+ const report=await observePreviewHealth(origin,prior,fetchImpl);
+ return {...report,scope:'one-shot-post-recovery-preview-health',changedAssets,
+  priorSnapshotVerified:report.checks.assetIntegrity==='passed',
+  recoveryBaselinePassed:report.status==='baseline-passed',rollbackPerformed:false,
+  limitations:'Separate sequential observations of prior public asset bytes and hosting boundaries; no rollback action, deployment history, database compatibility, hosted authentication, continuous monitoring or production approval verified.'};
 }
 async function selfTest(){
  const assets=Object.fromEntries(Object.keys(types).map(name=>[name,Buffer.from('fixture:'+name)]));
@@ -131,6 +144,24 @@ async function selfTest(){
  const beforeInvalidHealth=calls;
  await assert.rejects(()=>observePreviewHealth(origin,{...manifest,files:[]},healthMock));
  assert.equal(calls,beforeInvalidHealth);
+ const recovered=await observeRecoveryHealth(origin,manifest,next,healthMock);
+ assert.equal(recovered.recoveryBaselinePassed,true);assert.equal(recovered.priorSnapshotVerified,true);
+ assert.equal(recovered.rollbackPerformed,false);assert.equal(recovered.productionApproved,false);
+ assert.deepEqual(recovered.changedAssets,['index.html']);
+ const unsafeRecovery=await observeRecoveryHealth(origin,manifest,next,async(url,opts)=>{
+  const response=await healthMock(url,opts);
+  if(new URL(url).pathname!=='/')return response;
+  const headers=new Headers(response.headers);headers.set('cache-control','public, max-age=60');
+  return new Response(response.body,{status:response.status,headers});
+ });
+ assert.equal(unsafeRecovery.priorSnapshotVerified,true);assert.equal(unsafeRecovery.recoveryBaselinePassed,false);
+ assert.equal(unsafeRecovery.checks.securityHeaders,'failed');
+ const wrongRecovery=await observeRecoveryHealth(origin,manifest,next,async(url,opts)=>new URL(url).pathname==='/index.html'?new Response(replacement,{headers:{'content-type':'text/html'}}):healthMock(url,opts));
+ assert.equal(wrongRecovery.priorSnapshotVerified,false);assert.equal(wrongRecovery.recoveryBaselinePassed,false);
+ const beforeRecovery=calls;
+ await assert.rejects(()=>observeRecoveryHealth(origin,manifest,manifest,healthMock),/indistinguishable/);
+ await assert.rejects(()=>observeRecoveryHealth(origin,manifest,{...next,files:[]},healthMock),/Invalid trusted manifest/);
+ assert.equal(calls,beforeRecovery);
  const beforeRollback=calls;
  await assert.rejects(()=>verifyRestoredPreview(origin,manifest,manifest,mock),/indistinguishable/);
  await assert.rejects(()=>verifyRestoredPreview(origin,manifest,{...next,files:[]},mock),/Invalid trusted manifest/);
@@ -151,10 +182,14 @@ else if(process.argv[2]==='--health'&&process.argv.length===5){
  try{const report=await observePreviewHealth(process.argv[3],loadTrustedManifest(process.argv[4]));console.log(JSON.stringify(report,null,2));if(report.status!=='baseline-passed')process.exitCode=1;}
  catch{console.error('Combined preview health verification failed');process.exitCode=1;}
 }
+else if(process.argv[2]==='--health-restored'&&process.argv.length===6){
+ try{const report=await observeRecoveryHealth(process.argv[3],loadTrustedManifest(process.argv[4]),loadTrustedManifest(process.argv[5]));console.log(JSON.stringify(report,null,2));if(!report.recoveryBaselinePassed)process.exitCode=1;}
+ catch{console.error('Combined recovery health verification failed');process.exitCode=1;}
+}
 else if(process.argv[2]==='--check-restored'&&process.argv.length===6){
  try{console.log(JSON.stringify(await verifyRestoredPreview(process.argv[3],loadTrustedManifest(process.argv[4]),loadTrustedManifest(process.argv[5])),null,2));}
  catch{console.error('Prior snapshot verification failed');process.exitCode=1;}
 }
 else if(process.argv[2]==='--check'&&process.argv.length===5){
  try{console.log(JSON.stringify(await verifyHostedPreview(process.argv[3],loadTrustedManifest(process.argv[4])),null,2));}catch(e){console.error('Hosted preview verification failed: '+e.message);process.exitCode=1;}
-}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --health <https-origin> <trusted-manifest> | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');
+}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --health <https-origin> <trusted-manifest> | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest> | --health-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');
