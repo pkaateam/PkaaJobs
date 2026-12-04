@@ -719,8 +719,24 @@ begin
     or has_function_privilege('anon','private.application_message_inbox(timestamptz,uuid,integer)','EXECUTE')
     or has_table_privilege('authenticated','private.application_message_reads','SELECT') then raise exception 'Private inbox exposed';end if;
    if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Own message counted unread';end if;
+   if has_function_privilege('authenticated','private.application_message_inbox_for_role(text,timestamptz,uuid,integer)','EXECUTE')
+    or has_function_privilege('anon','private.application_message_inbox_for_role(text,timestamptz,uuid,integer)','EXECUTE')
+    or has_function_privilege('service_role','private.application_message_inbox_for_role(text,timestamptz,uuid,integer)','EXECUTE') then raise exception 'Role inbox exposed';end if;
+   if not exists(select 1 from private.application_message_inbox_for_role('candidate',null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Candidate role inbox missing thread';end if;
+   begin perform private.application_message_inbox_for_role('admin',null,null,25);raise exception 'Invalid inbox role accepted';exception when insufficient_privilege then null;end;
+   -- Add a second role within this rollback-only fixture; the opposite
+   -- role must not see a conversation in which this actor is the applicant.
+   insert into public.user_roles(user_id,role) values(candidate,'employer') on conflict do nothing;
+   if exists(select 1 from private.application_message_inbox_for_role('employer',null,null,25) where application_id=app) then raise exception 'Dual-role candidate thread leaked into employer inbox';end if;
+   delete from public.user_roles where user_id=candidate and role='employer';
+
    perform set_config('fixture.actor',employer::text,true);
    if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=1) then raise exception 'Incoming message not counted';end if;
+   if not exists(select 1 from private.application_message_inbox_for_role('employer',null,null,25) i where i.application_id=app and i.unread_count=1) then raise exception 'Employer role inbox missing thread';end if;
+   insert into public.user_roles(user_id,role) values(employer,'candidate') on conflict do nothing;
+   if exists(select 1 from private.application_message_inbox_for_role('candidate',null,null,25) where application_id=app) then raise exception 'Dual-role employer thread leaked into candidate inbox';end if;
+   delete from public.user_roles where user_id=employer and role='candidate';
+
    if private.mark_application_messages_read(app,array[(first_result->'message'->>'id')::uuid])<>1 then raise exception 'Read marker not recorded';end if;
    if private.mark_application_messages_read(app,array[(first_result->'message'->>'id')::uuid])<>0 then raise exception 'Duplicate read marker';end if;
    if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Read marker did not clear unread';end if;
