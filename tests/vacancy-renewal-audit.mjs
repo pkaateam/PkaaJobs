@@ -92,4 +92,42 @@ for(const result of [
  assert.equal(response.status,503);
  assert.deepEqual(await response.json(),{status:'unavailable'});
 }
+// Exercise transaction-level history scoping and live-session revalidation.
+for(const scenario of ['valid','missing-session','lost-role','changed-credential']){
+ let sessionChecks=0,roleChecks=0,credentialChecks=0,historyQueries=0;
+ const transactions=[],releases=[];
+ const historyClient={release:async discard=>{releases.push(discard);},query:async(q,p)=>{
+  if(['begin','commit','rollback'].includes(q)){transactions.push(q);return {command:q.toUpperCase()};}
+  if(q.startsWith('select set_config'))return {rows:[]};
+  if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+  if(q.includes('from auth.sessions')){
+   assert.deepEqual(p,[session,actor]);sessionChecks++;
+   return {rows:scenario==='missing-session'?[]:[{id:session}]};
+  }
+  if(q.includes('private.is_admin()')){
+   roleChecks++;return {rows:[{actor,active:true,administrator:!(scenario==='lost-role'&&roleChecks===2)}]};
+  }
+  if(q.includes('from private.vacancy_source_renewal_events')){
+   historyQueries++;
+   assert.ok(q.includes('actor_id=$1::uuid')&&q.includes('(created_at,event_id)<($3::timestamptz,$4::uuid)'));
+   assert.ok(q.includes('order by created_at desc,event_id desc limit $5')&&!q.includes('prior_reference'));
+   assert.deepEqual(p,[actor,'fixture',r.createdAt,r.eventId,2]);
+   return {rows:[tied]};
+  }
+  throw Error('Unexpected history SQL');
+ }};
+ const historyAudit=createVacancyRenewalAudit({enabled:true,now,connect:async()=>historyClient,verifyCredential:async()=>{
+  credentialChecks++;
+  return {sub:actor,session_id:scenario==='changed-credential'&&credentialChecks===2?eventId:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600};
+ }});
+ if(scenario==='valid'){
+  assert.deepEqual(await historyAudit('token',actor,nextFilter),nextPage);
+  assert.deepEqual(transactions,['begin','commit']);assert.deepEqual(releases,[false]);
+  assert.equal(sessionChecks,2);assert.equal(roleChecks,2);
+ }else{
+  await assert.rejects(historyAudit('token',actor,nextFilter));
+  assert.deepEqual(transactions,['begin','rollback']);assert.deepEqual(releases,[true]);
+ }
+ assert.equal(historyQueries,scenario==='missing-session'?0:1);
+}
 console.log('PASS renewal audit: own historical events, exact receipt, no absence retry, safe cursor and minimized projection');
