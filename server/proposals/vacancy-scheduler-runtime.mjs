@@ -1,11 +1,13 @@
 // Inactive internal scheduler invocation contract. No timer, public route,
 // environment-secret reader, provider provisioning, or automatic retry.
 import {createIntegratedScheduledDispatcher} from './vacancy-scheduler-dispatch.mjs';
+import {createSchedulerCoordination} from './vacancy-scheduler-coordination.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v);
-export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxPerTick=1,minimumIntervalMs=60000,acquireCredential,verifyCredential,dispatch,now=Date.now}={}){
+export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxPerTick=1,minimumIntervalMs=60000,acquireCredential,verifyCredential,dispatch,coordination=null,now=Date.now}={}){
  if(typeof enabled!=='boolean'||!Number.isInteger(maxPerTick)||maxPerTick<1||maxPerTick>5||!Number.isInteger(minimumIntervalMs)||minimumIntervalMs<60000||minimumIntervalMs>900000||[acquireCredential,verifyCredential,dispatch,now].some(f=>typeof f!=='function')||enabled&&!id(schedulerActorId))throw Error('Trusted runtime configuration required');
+ if(coordination!==null&&[coordination.admit,coordination.finish].some(f=>typeof f!=='function'))throw Error('Trusted coordination required');
  let running=false,lastStarted=null,lastFinished=null,lastStatus='never-invoked',lastCounts=null;
  // In-memory operational telemetry, not a durable execution receipt.
  const health=()=>({configured:enabled&&id(schedulerActorId),running,lastStarted,lastFinished,lastStatus,lastCounts:lastCounts===null?null:{...lastCounts},scope:'process-local-scheduler-health',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false});
@@ -13,14 +15,20 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
   if(!enabled||running)throw Error('Scheduler unavailable');
   const start=now();if(!Number.isSafeInteger(start)||start<0||lastStarted!==null&&start-Date.parse(lastStarted)<minimumIntervalMs)throw Error('Invocation interval unavailable');
   running=true;lastStarted=new Date(start).toISOString();lastFinished=null;lastStatus='running';lastCounts=null;
+  let credential,admission=null,finishing=false;
   try{
    // Credential acquisition is server-owned; callers supply no identity,
    // credentials, source IDs, batch IDs or scheduling parameters.
-   const credential=await acquireCredential();
+   credential=await acquireCredential();
    if(typeof credential!=='string'||credential.length<1||credential.length>16384)throw Error('Scheduler credential unavailable');
    const claims=await verifyCredential(credential);
    const current=now();
    if(claims?.sub!==schedulerActorId||!id(claims.session_id)||claims.role!=='authenticated'||claims.is_anonymous!==false||!Number.isSafeInteger(claims.exp)||claims.exp<=current/1000||current<start||current-start>60000)throw Error('Scheduler identity unconfirmed');
+   if(coordination){
+    const a=await coordination.admit(credential,schedulerActorId);
+    if(!id(a?.invocationId)||!stamp(a.startedAt)||a.state!=='running'||a.maxSources!==maxPerTick||Date.parse(a.startedAt)<start||Date.parse(a.startedAt)>now())throw Error('Unconfirmed global admission');
+    admission=a;
+   }
    // Dispatch independently revalidates the live session and database role.
    const r=await dispatch(credential);
    if(!stamp(r?.asOf)||Date.parse(r.asOf)<start||Date.parse(r.asOf)>now()||typeof r.stopped!=='boolean'||!Array.isArray(r.records)||r.records.length>maxPerTick||['executionAuthorized','retryAuthorized','publicationEnabled'].some(k=>r[k]!==false))throw Error('Unconfirmed dispatch');
@@ -29,9 +37,15 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
     if(!source(row?.sourceId)||!id(row.batchId)||seenSources.has(row.sourceId)||seenBatches.has(row.batchId)||!Object.hasOwn(counts,row.status)||row.status==='unconfirmed'&&(!r.stopped||i!==r.records.length-1))throw Error('Invalid dispatch evidence');
     seenSources.add(row.sourceId);seenBatches.add(row.batchId);counts[row.status]++;
    }
-   lastCounts=counts;lastStatus=counts.unconfirmed?'unconfirmed':r.stopped?'stopped':'completed';
+   lastStatus=counts.unconfirmed?'unconfirmed':r.stopped?'stopped':'completed';
+   if(admission){finishing=true;const receipt=await coordination.finish(credential,schedulerActorId,admission,lastStatus,counts);if(receipt?.invocationId!==admission.invocationId||receipt.state!==lastStatus)throw Error('Unconfirmed global outcome');}
+   lastCounts=counts;
    return healthResult();
-  }catch{lastStatus='unconfirmed';lastCounts=null;throw Error('Scheduler invocation unconfirmed; inspect durable execution history');}
+  }catch{
+   lastStatus='unconfirmed';lastCounts=null;
+   if(admission&&!finishing){try{await coordination.finish(credential,schedulerActorId,admission,'unconfirmed',null);}catch{}}
+   throw Error('Scheduler invocation unconfirmed; inspect durable execution history');
+  }
   finally{lastFinished=new Date(now()).toISOString();running=false;}
  }
  function healthResult(){return {status:lastStatus,counts:{...lastCounts},executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};}
@@ -39,5 +53,6 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
 }
 export function createIntegratedSchedulerRuntime({enabled=false,schedulerActorId=null,maxPerTick=1,minimumIntervalMs=60000,acquireCredential,verifyCredential,connect,verifyPermission,now=Date.now,resolveHost,transport}={}){
  const dispatch=createIntegratedScheduledDispatcher({enabled,schedulerActorId,maxPerTick,connect,verifyCredential,verifyPermission,now,resolveHost,transport});
- return createSchedulerRuntime({enabled,schedulerActorId,maxPerTick,minimumIntervalMs,acquireCredential,verifyCredential,dispatch,now});
+ const coordination=createSchedulerCoordination({enabled,schedulerActorId,maxPerTick,minimumIntervalMs,connect,verifyCredential,now});
+ return createSchedulerRuntime({enabled,schedulerActorId,maxPerTick,minimumIntervalMs,acquireCredential,verifyCredential,dispatch,coordination,now});
 }
