@@ -3,6 +3,7 @@ const recruitmentNotificationReview=readFileSync(new URL('../database/review/rec
 const applicationMessagingReview=readFileSync(new URL('../database/review/application-messaging.sql',import.meta.url),'utf8');
 const communicationBarrierReview=readFileSync(new URL('../database/review/communication-direct-access-barrier.sql',import.meta.url),'utf8');
 const communicationCapabilitiesReview=readFileSync(new URL('../database/review/communication-server-capabilities.sql',import.meta.url),'utf8');
+const communicationLocksReview=readFileSync(new URL('../database/review/communication-scoped-locks.sql',import.meta.url),'utf8');
 // Assertions run after the actual recovered schema candidate has compiled.
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
@@ -985,6 +986,36 @@ begin
  if exists(select id from public.application_message_report_events) then raise exception 'Non-admin sees moderation audit';end if;
  begin perform private.application_message_report_evidence(report);raise exception 'Non-admin reads evidence';exception when insufficient_privilege then null;end;
 end $moderator_capability$;
+reset role;
+${communicationLocksReview}
+set local role pkaa_communication_participant;
+do $scoped_participant_lock$
+declare app constant uuid:='86000000-0000-4000-8000-000000000001';
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ if not exists(select 1 from private.communication_lock_application(app,'candidate') a where a.id=app and a.applicant_id=candidate and a.owner_id=employer) then raise exception 'Scoped candidate lock missing';end if;
+ if not exists(select 1 from private.application_message_inbox_for_role('candidate',null,null,25) i where i.application_id=app) then raise exception 'Scoped participant inbox unavailable';end if;
+ begin perform private.communication_lock_application(app,'employer');raise exception 'Wrong role lock allowed';exception when insufficient_privilege then null;end;
+ begin insert into public.application_messages(application_id,body) values(app,'Direct server bypass');raise exception 'Direct server send accepted';exception when insufficient_privilege then null;end;
+ if private.record_application_message(app,'ffffffff-ffff-4fff-8fff-ffffffffffff','Terminal send')->>'status' is distinct from 'denied' then raise exception 'Terminal message bypass';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ if not exists(select 1 from private.communication_lock_application(app,'employer') a where a.owner_id=employer) then raise exception 'Scoped employer lock missing';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ begin perform private.communication_lock_application(app,'candidate');raise exception 'Unrelated application lock accepted';exception when insufficient_privilege then null;end;
+end $scoped_participant_lock$;
+reset role;
+set local role pkaa_communication_moderator;
+do $scoped_moderator_lock$
+declare report uuid;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ select id into report from public.application_message_reports where status='resolved';
+ if report is null or not exists(select 1 from private.communication_lock_report(report) r where r.id=report and r.status='resolved') then raise exception 'Scoped moderator lock missing';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ begin perform private.communication_lock_report(report);raise exception 'Non-admin report lock allowed';exception when insufficient_privilege then null;end;
+end $scoped_moderator_lock$;
 reset role;
 rollback;
 select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility, expiration/renewal and recruitment notification and participant messaging review checks' as result;
