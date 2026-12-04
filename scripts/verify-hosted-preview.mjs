@@ -17,13 +17,16 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
  const base=new URL(origin);
  if(base.protocol!=='https:'||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('Explicit HTTPS site origin required');
  validateManifest(manifest);
- const verified=[];
+ const verified=[],observations=[];
+ const verificationStarted=performance.now();
  // The root route must serve the exact same trusted HTML as /index.html.
  const rootEntry=manifest.files.find(x=>x.name==='index.html');
  let rootVerified=false;
  for(const {entry,route} of [...manifest.files.map(entry=>({entry,route:'/'+entry.name})),{entry:rootEntry,route:'/'}]){
   const url=new URL(route,base);
+  const started=performance.now();
   const response=await fetchImpl(url.href,{method:'GET',redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
+  const responseHeaderMs=Math.max(0,Math.round(performance.now()-started));
   const target=route;
   const mime=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
   if(response.status!==200||response.redirected||!response.body||response.url&&response.url!==url.href||!types[entry.name].includes(mime)){
@@ -35,9 +38,17 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>entry.bytes){await reader.cancel();throw Error('Asset size exceeded: '+entry.name);}hash.update(value);}
   }catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
   if(bytes!==entry.bytes||hash.digest('hex')!==entry.sha256)throw Error('Asset integrity mismatch: '+target);
+  const verifiedElapsedMs=Math.max(responseHeaderMs,Math.round(performance.now()-started));
+  observations.push({route,decodedBytes:bytes,responseHeaderMs,verifiedElapsedMs});
   if(route==='/')rootVerified=true;else verified.push({name:entry.name,bytes,mime});
  }
- return {origin:base.origin,scope:manifest.scope,verified,rootVerified,productionApproved:false,limitations:'Exact public asset bytes only; no private paths, authentication, security-header policy, hosting rollback or production approval verified.'};
+ return {origin:base.origin,scope:manifest.scope,verified,rootVerified,productionApproved:false,
+  performance:{scope:'single-sequential-read-only-integrity-check',requests:observations.length,
+   decodedBytes:observations.reduce((n,x)=>n+x.decodedBytes,0),
+   elapsedMs:Math.max(0,Math.round(performance.now()-verificationStarted)),
+   routes:observations,
+   limitations:'Includes decoded response bytes (HTML counted twice), transfer, hashing and local processing; not network wire bytes, browser load time, uptime or a production SLA.'},
+  limitations:'Exact public asset bytes only; no private paths, authentication, security-header policy, hosting rollback or production approval verified.'};
 }
 // Read-only post-rollback observation: both manifests must be independently
 // trusted. This never initiates a rollback or verifies database compatibility.
@@ -57,12 +68,21 @@ async function selfTest(){
  const manifest={scope:'development-preview-only',files:Object.entries(assets).map(([name,b])=>({name,bytes:b.length,sha256:createHash('sha256').update(b).digest('hex')}))};
  let mode='normal',calls=0;
  const mock=async(url,options)=>{
-  calls++;assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');
+  calls++;assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');assert.equal(options.cache,'no-store');
   const pathname=new URL(url).pathname,name=pathname==='/'?'index.html':pathname.slice(1),bytes=assets[name];
   return new Response(mode==='tampered'||(mode==='root-stale'&&pathname==='/')?Buffer.alloc(bytes.length):mode==='oversize'?Buffer.concat([bytes,bytes]):bytes,{status:mode==='missing'||(mode==='root-missing'&&pathname==='/')?404:200,headers:{'content-type':mode==='mime'||(mode==='root-mime'&&pathname==='/')?'text/plain':types[name][0]}});
  };
  const origin='https://preview.example.invalid';
  const result=await verifyHostedPreview(origin,manifest,mock);assert.equal(result.verified.length,5);assert.equal(result.rootVerified,true);assert.equal(calls,6);assert.equal(result.productionApproved,false);
+ assert.equal(result.performance.requests,6);
+ assert.equal(result.performance.decodedBytes,manifest.files.reduce((n,x)=>n+x.bytes,0)+assets['index.html'].length);
+ assert.equal(result.performance.scope,'single-sequential-read-only-integrity-check');
+ assert.deepEqual(result.performance.routes.map(x=>x.route).sort(),['/',...Object.keys(assets).map(x=>'/'+x)].sort());
+ assert.ok(Number.isFinite(result.performance.elapsedMs)&&result.performance.elapsedMs>=0);
+ for(const observation of result.performance.routes){
+  assert.ok(Number.isFinite(observation.responseHeaderMs)&&observation.responseHeaderMs>=0);
+  assert.ok(Number.isFinite(observation.verifiedElapsedMs)&&observation.verifiedElapsedMs>=observation.responseHeaderMs);
+ }
  for(const failure of ['tampered','oversize','missing','mime','root-stale','root-missing','root-mime']){mode=failure;await assert.rejects(()=>verifyHostedPreview(origin,manifest,mock));}
  mode='normal';const before=calls;
  for(const bad of ['http://preview.example.invalid','https://user@preview.example.invalid','https://preview.example.invalid/private','https://preview.example.invalid/?x=1'])await assert.rejects(()=>verifyHostedPreview(bad,manifest,mock));
@@ -83,7 +103,7 @@ async function selfTest(){
   await assert.rejects(()=>verifyRestoredPreview(origin,manifest,next,async(url,opts)=>
    new URL(url).pathname===stalePath?new Response(replacement,{headers:{'content-type':'text/html'}}):mock(url,opts)));
  }
- console.log('PASS hosted preview verifier: trusted asset hashes, MIME, bounded reads, HTTPS origin, no redirects or credentials, invalid path rejection and prior snapshot observation');
+ console.log('PASS hosted preview verifier: trusted asset hashes, MIME, bounded reads, HTTPS origin, no redirects or credentials, invalid path rejection prior snapshot observation and bounded-scope response performance metrics');
 }
 function loadTrustedManifest(file){
  const info=lstatSync(file);
