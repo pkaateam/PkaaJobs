@@ -1,6 +1,6 @@
 // Disposable CI runner. No npm dependencies, remote database connections or hosted credentials.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
@@ -101,6 +101,57 @@ function database(env){
    assert.ok(verified);for(const id of [job,company,owner])assert.match(id,uuid);
    const q=x=>"'"+x+"'::uuid";
    sql("UPDATE public.jobs SET expires_at=now()-interval '1 day' WHERE id="+q(job)+" AND company_id="+q(company)+" AND created_by="+q(owner)+" AND title='Synthetic release vacancy' AND status='approved'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic vacancy unavailable for expiry'; END IF;");
+  },
+  async verifyDailySlotConcurrency(actor){
+   assert.ok(verified);assert.match(actor,uuid);
+   // Separate committed scratch schema, because independent connections cannot
+   // see the uncommitted review schema in verifyDailySlotSchema.
+   const schema='pkaa_slot_fixture_'+randomUUID().replaceAll('-','');
+   const review=readFileSync(new URL('../database/review/vacancy-import-review.sql',import.meta.url),'utf8');
+   assert.ok(review.startsWith('-- REVIEW ONLY.')&&review.includes('create table private.vacancy_sync_daily_slots'));
+   const ddl=review.replace(/^begin;$/m,'').replace(/^commit;\s*$/m,'').replaceAll('private.',schema+'.');
+   const args=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'];
+   const prefix='BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+' END $fixture$;\n';
+   const runSync=body=>execFileSync('docker',args,{input:prefix+body+'\nCOMMIT;',env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:15000,maxBuffer:65536});
+   const revision=randomUUID(),batchA=randomUUID(),batchB=randomUUID(),stamp="'2026-12-04 10:05:00+00'::timestamptz";
+   const setup=`
+   CREATE SCHEMA ${schema};
+   REVOKE ALL ON SCHEMA ${schema} FROM public,anon,authenticated,service_role;
+   ${ddl}
+   DO $actor$ BEGIN IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id='${actor}'::uuid AND email ~ '^pkaajobs-admin-test-admin-[0-9a-f-]{36}@example[.]invalid$') THEN RAISE EXCEPTION 'Synthetic actor missing'; END IF; END $actor$;
+   INSERT INTO ${schema}.vacancy_import_sources(source_id,origin,permission_reference,permission_through,recorded_by) VALUES ('fixture-race','https://example.invalid','synthetic','2026-12-04','${actor}');
+   INSERT INTO ${schema}.vacancy_import_feed_configs(source_id,feed_url) VALUES ('fixture-race','https://example.invalid/feed');
+   INSERT INTO ${schema}.vacancy_sync_schedules(source_id,revision,utc_minute) VALUES ('fixture-race','${revision}',600);
+   INSERT INTO ${schema}.vacancy_sync_schedule_events(event_id,source_id,actor_id,next_enabled,next_utc_minute) VALUES ('${revision}','fixture-race','${actor}',false,600);
+   `;
+   function compete(batch){
+    const body=`INSERT INTO ${schema}.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at) VALUES ('${batch}','fixture-race','${actor}',${stamp});
+    INSERT INTO ${schema}.vacancy_sync_daily_slots VALUES ('fixture-race','2026-12-04','${batch}','${revision}',${stamp});
+    SELECT pg_sleep(1);`;
+    return new Promise(resolve=>{
+     const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:15000,maxBuffer:65536},(error,stdout,stderr)=>{
+      const state=String(stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+      resolve({ok:!error,state});
+     });
+     child.stdin.on('error',()=>{});child.stdin.end(prefix+body+'\nCOMMIT;');
+    });
+   }
+   try{
+    runSync(setup);
+    const results=await Promise.all([compete(batchA),compete(batchB)]);
+    assert.equal(results.filter(r=>r.ok).length,1,'Exactly one reservation must commit');
+    assert.equal(results.find(r=>!r.ok)?.state,'23505','Expected unique constraint conflict');
+    runSync(`DO $race$ BEGIN
+     IF (SELECT count(*) FROM ${schema}.vacancy_sync_attempts)<>1 OR (SELECT count(*) FROM ${schema}.vacancy_sync_daily_slots)<>1
+     OR NOT EXISTS(SELECT 1 FROM ${schema}.vacancy_sync_daily_slots d JOIN ${schema}.vacancy_sync_attempts a ON (a.batch_id,a.source_id,a.started_at)=(d.batch_id,d.source_id,d.attempt_started_at))
+     THEN RAISE EXCEPTION 'Concurrent reservation persistence mismatch'; END IF;
+     END $race$;`);
+   }finally{
+    // Only this randomly named, marker-verified scratch schema is removed.
+    runSync('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
+    sql("IF to_regnamespace('"+schema+"') IS NOT NULL THEN RAISE EXCEPTION 'Scratch cleanup unconfirmed'; END IF;");
+   }
+   console.log('PASS independent PostgreSQL connections: one durable reservation, unique conflict, atomic persistence and scratch cleanup');
   },
   async verifyDailySlotSchema(actor){
    assert.ok(verified);assert.match(actor,uuid);
@@ -304,6 +355,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
  let stage='analytics-baseline';
  try{
   stage='scheduled-daily-slot-schema';await db.verifyDailySlotSchema(admin.id);
+  stage='scheduled-daily-slot-concurrency';await db.verifyDailySlotConcurrency(admin.id);
   stage='analytics-baseline';
   for(const path of analyticsPaths)for(const actor of [null,candidate,other,admin])await denied(await call(actor,path,'POST',{}));
   const [dashboardBefore,activityBefore,conversionBefore]=await readAnalytics();
