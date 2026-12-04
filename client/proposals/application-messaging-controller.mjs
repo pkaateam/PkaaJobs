@@ -22,7 +22,7 @@ export function createApplicationMessagingController({enabled=false,client,getSe
    const p=Boolean(client.pending(state.applicationId));
    if(p!==state.pending){
     if(p)emit({...state,pending:true,canSend:false});
-    else emit({...blank(),applicationId:state.applicationId,status:'recorded_refresh_required'});
+    else emit({...blank(),applicationId:state.applicationId,status:'error'});
    }
   }
   return true;
