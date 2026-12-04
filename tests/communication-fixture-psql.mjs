@@ -52,7 +52,21 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   while((i=diagnostics.indexOf('\n'))>=0){
    const line=diagnostics.slice(0,i);diagnostics=diagnostics.slice(i+1);
    const match=line.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/);
-   if(match&&local)console.error('Local communication database failure kind='+kind+' operation='+lastOperation+' sqlstate='+match[1]);
+   if(match&&local){
+    // Classify only allowlisted error categories; never echo raw database text.
+    let category='unclassified';
+    if(match[1]==='42501'){
+     if(/new row violates row-level security policy/i.test(line))category='row-policy';
+     else if(/permission denied for (table|relation) application_message_reads\b/i.test(line))category='read-marker-table';
+     else if(/permission denied for (table|relation) application_messages\b/i.test(line))category='message-table';
+     else if(/permission denied for function mark_application_messages_read\b/i.test(line))category='read-marker-function';
+     else if(/permission denied for schema\b/i.test(line))category='schema';
+     else if(/permission denied for (function|table|relation)\b/i.test(line))category='other-object';
+     else if(/:\s+Conversation unavailable\s*$/i.test(line))category='conversation-authorization';
+     else if(/:\s+Messages unavailable\s*$/i.test(line))category='message-authorization';
+    }
+    console.error('Local communication database failure kind='+kind+' operation='+lastOperation+' sqlstate='+match[1]+' category='+category);
+   }
   }
   if(diagnostics.length>4096)diagnostics='';
  });
