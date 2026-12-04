@@ -118,6 +118,27 @@ for(const outcomePatch of [
 }
 console.log('PASS invalid scheduled outcomes preserve uncertainty without successful finalization or retry');
 
+ // A successful retrieval does not prove journal finalization succeeded.
+for(const badJournal of [null,{batchId:session},{sourceId:'other'},{state:'empty'},{state:'uncertain'},{state:undefined}]){
+ const operations=[];
+ const execute=createScheduledVacancyExecution({enabled:true,schedulerActorId:actor,now:()=>Date.parse('2026-12-04T10:05:00Z'),
+  reserve:async()=>{operations.push('reserve');return {...receiptBaseline};},
+  verifyBeforeRetrieval:async()=>{operations.push('verify');return true;},
+  synchronize:async()=>{operations.push('retrieve');return {...outcomeBaseline};},
+  finalize:async(t,a,input,state)=>{
+   assert.equal(t,'token');assert.equal(a,actor);
+   assert.deepEqual(input,{batchId,sourceId:v.sourceId,confirmation:true});
+   operations.push(state);
+   const confirmed={batchId,sourceId:v.sourceId,state};
+   return state==='recorded'?(badJournal===null?null:{...confirmed,...badJournal}):confirmed;
+  }
+ });
+ await assert.rejects(execute('token',actor,v),/Unconfirmed journal outcome/);
+ assert.deepEqual(operations,['reserve','verify','retrieve','recorded','uncertain']);
+}
+console.log('PASS mismatched journal confirmations deny success and preserve uncertainty without retrieval replay');
+
+
 
 
 import {createScheduledRetrievalVerifier,validateScheduledReference} from '../server/proposals/vacancy-scheduled-authorization.mjs';
