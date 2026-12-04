@@ -28,6 +28,13 @@ function database(env){
  let verified=false;
  return {
   async assertIsolated(url){assert.equal(url,origin.origin);sql('');verified=true;return true;},
+  async cleanupBrowserVerification({company,owner}){
+   assert.ok(verified);for(const id of [company,owner])assert.match(id,uuid);
+   const q=x=>"'"+x+"'::uuid";
+   sql("IF NOT EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND owner_id="+q(owner)+" AND name='Synthetic browser company "+owner+"') THEN RAISE EXCEPTION 'Unexpected browser company'; END IF; "+
+    "IF EXISTS (SELECT 1 FROM public.employer_verifications WHERE company_id="+q(company)+" AND (employer_id<>"+q(owner)+" OR status<>'pending' OR document_path<>employer_id::text||'/'||company_id::text||'/'||id::text||'.pdf')) THEN RAISE EXCEPTION 'Unexpected browser verification'; END IF; "+
+    "DELETE FROM public.employer_verifications WHERE company_id="+q(company)+" AND employer_id="+q(owner)+" AND status='pending'; IF EXISTS (SELECT 1 FROM public.employer_verifications WHERE company_id="+q(company)+") THEN RAISE EXCEPTION 'Browser verification cleanup incomplete'; END IF;");
+  },
   async cleanupBusiness({company,job,owner,candidate,application,request,rejectedRequest,additionalApplications=[]}){
    assert.ok(verified);
    for(const id of [company,job,owner,candidate,application,request,rejectedRequest])assert.match(id,uuid);
@@ -763,12 +770,31 @@ async function main(){
      const result=await call(companyPath,'GET');assert.ok(result.ok);const companies=await result.json();assert.equal(companies.length,1);
      const company=companies[0];assert.match(company.id,uuid);assert.equal(company.owner_id,identity.id);assert.equal(company.name,companyName);assert.equal(company.description,'Disposable employer profile updated');assert.equal(company.industry,'Engineering');assert.equal(company.address,'Phnom Penh');assert.equal(company.website,'https://example.invalid');
      console.log('PASS browser-created employer company and edited fields independently confirmed');
+     const verification=await call('/rest/v1/employer_verifications?company_id=eq.'+company.id+'&employer_id=eq.'+identity.id,'GET');
+     assert.ok(verification.ok);const requests=await verification.json();assert.equal(requests.length,1);
+     const request=requests[0];assert.match(request.id,uuid);assert.equal(request.status,'pending');assert.equal(request.company_id,company.id);assert.equal(request.employer_id,identity.id);
+     const pdfPath=identity.id+'/'+company.id+'/'+request.id+'.pdf';assert.equal(request.document_path,pdfPath);
+     const pdf=await call('/storage/v1/object/authenticated/employer-verification/'+pdfPath,'GET');assert.equal(pdf.status,200);
+     const bytes=Buffer.from(await pdf.arrayBuffer());assert.ok(bytes.length<=10485760&&bytes.toString('utf8').startsWith('%PDF-1.4')&&bytes.toString('utf8').includes('Synthetic acceptance only'));
+     const publicRead=await fetch(acceptanceURL(origin,'/storage/v1/object/public/employer-verification/'+pdfPath),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
+     assert.ok([400,401,403,404].includes(publicRead.status),'Confidential verification PDF publicly accessible');
+     console.log('PASS browser-created pending verification, private PDF and duplicate suppression independently confirmed');
     }
    }finally{
     try{
      if(identity.role==='employer'){
       const result=await call(companyPath,'GET');assert.ok(result.ok);const companies=await result.json();assert.ok(companies.length<=1&&companies.every(c=>uuid.test(c.id)&&c.owner_id===identity.id&&c.name===companyName),'Unexpected browser company cleanup scope');
-      if(companies.length){const removed=await call(companyPath+'&id=eq.'+companies[0].id,'DELETE');assert.ok(removed.ok,'Browser company cleanup failed');}
+      if(companies.length){
+       const company=companies[0],prefix=identity.id+'/'+company.id;
+       // Enumerate only the fresh synthetic company's exact folder, including
+       // any orphan left by an interrupted upload; do not delete arbitrary files.
+       const list=async()=>{const response=await call('/storage/v1/object/list/employer-verification','POST',{prefix,limit:10,offset:0});assert.ok(response.ok,'Browser verification listing failed');const objects=await response.json();assert.ok(Array.isArray(objects)&&objects.length<10&&objects.every(o=>typeof o.name==='string'&&uuid.test(o.name.slice(0,-4))&&o.name.endsWith('.pdf')),'Unexpected browser verification objects');return objects;};
+       const objects=await list();
+       if(objects.length){const deleted=await call('/storage/v1/object/employer-verification','DELETE',{prefixes:objects.map(o=>prefix+'/'+o.name)});assert.ok(deleted.ok,'Browser verification file cleanup failed');}
+       assert.deepEqual(await list(),[],'Browser verification file cleanup unconfirmed');
+       await dbAdapter.cleanupBrowserVerification({company:company.id,owner:identity.id});
+       const removed=await call(companyPath+'&id=eq.'+company.id,'DELETE');assert.ok(removed.ok,'Browser company cleanup failed');
+      }
       const remaining=await call(companyPath,'GET');assert.ok(remaining.ok);assert.deepEqual(await remaining.json(),[],'Browser company cleanup unconfirmed');
      }
     }finally{
