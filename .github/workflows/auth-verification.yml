@@ -165,6 +165,9 @@ jobs:
       - name: Telegram bot proposal fixture checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-bot.mjs
+      - name: Founder Telegram bot security acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-bot.mjs
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
