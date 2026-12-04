@@ -20,7 +20,10 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   assert.equal(localMarker,process.env.PK_LOCAL_DB_MARKER);
  }
  assert.ok(['participant','moderator'].includes(kind));
- const direct=local&&localPassword!==null;
+ // Local Supabase must use a dedicated login, never privileged impersonation.
+ if(local)assert.match(localPassword??'',/^[a-f0-9]{64}$/,'Dedicated disposable login required');
+ else assert.equal(localPassword,null,'Local credentials not permitted for standalone fixture');
+ const direct=local;
  if(direct){
   assert.match(localPassword,/^[a-f0-9]{64}$/);
   // Marker verification runs on a separate privileged fixture connection,
@@ -65,11 +68,9 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   });
  }
  try{
-  if(local&&!direct){
-   const rows=await run("select count(*) from private.pkaajobs_local_acceptance_marker where singleton and marker="+literal(localMarker)+"::uuid");
-   assert.deepEqual(rows,['1'],'Local communication database marker mismatch');
-  }
-  await run((direct?"":"set session authorization pkaa_fixture_comm_"+kind+";")+"set role pkaa_communication_"+kind+";set standard_conforming_strings=on");
+  if(!direct){lastOperation='fixture-session-authorization';await run("set session authorization pkaa_fixture_comm_"+kind);}
+  lastOperation='capability-role';await run("set role pkaa_communication_"+kind);
+  lastOperation='connection-configuration';await run("set standard_conforming_strings=on");
  }catch(e){child.kill();throw e;}
  return {
   async query(source,params=[]){
