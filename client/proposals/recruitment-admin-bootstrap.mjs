@@ -9,7 +9,7 @@ import {startVacancySyncAttempts} from './vacancy-sync-attempt-view.mjs';
 import {startVacancySourceHealth} from './vacancy-source-health-view.mjs';
 import {startVacancyScheduleDirectory} from './vacancy-schedule-directory-view.mjs';
 import {startVacancyScheduledExecutions} from './vacancy-scheduled-execution-history-view.mjs';
-export function startRecruitmentAdmin({enabled=false,features={},importRoot,marketRoot,csvRoot,sourceRoot,sourceActions={},feedRoot,feedActions={},historyRoot,attemptRoot,allowAttemptRecovery=false,healthRoot,allowHealthExport=false,scheduleRoot,allowScheduleChange=false,allowScheduleReceipt=false,allowScheduleHistory=false,persistentScheduleRecovery=false,scheduledExecutionsRoot,...deps}={}){
+export function startRecruitmentAdmin({enabled=false,features={},importRoot,marketRoot,csvRoot,sourceRoot,sourceActions={},feedRoot,feedActions={},historyRoot,attemptRoot,allowAttemptRecovery=false,healthRoot,allowHealthExport=false,scheduleRoot,allowScheduleChange=false,allowScheduleReceipt=false,allowScheduleHistory=false,persistentScheduleRecovery=false,scheduledExecutionsRoot,allowScheduledRecovery=false,schedulerActorId=null,...deps}={}){
  if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
  if(!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['imports','market','csv','sources','feeds','feedHistory','feedAttempts','sourceHealth','schedules','scheduledExecutions'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment features');
  const imports=Object.hasOwn(features,'imports')&&features.imports===true,market=Object.hasOwn(features,'market')&&features.market===true;
@@ -34,7 +34,7 @@ export function startRecruitmentAdmin({enabled=false,features={},importRoot,mark
   if(feedAttempts)views.push(startVacancySyncAttempts({...deps,enabled:true,root:attemptRoot,allowRecovery:allowAttemptRecovery===true}));
   if(sourceHealth)views.push(startVacancySourceHealth({...deps,enabled:true,root:healthRoot,allowExport:allowHealthExport===true}));
   if(schedules)views.push(startVacancyScheduleDirectory({...deps,enabled:true,root:scheduleRoot,allowChange:allowScheduleChange===true,allowReceipt:allowScheduleReceipt===true,allowHistory:allowScheduleHistory===true,persistentRecovery:persistentScheduleRecovery===true}));
-  if(executions)views.push(startVacancyScheduledExecutions({...deps,enabled:true,root:scheduledExecutionsRoot}));
+  if(executions)views.push(startVacancyScheduledExecutions({...deps,enabled:true,root:scheduledExecutionsRoot,allowRecovery:allowScheduledRecovery===true,schedulerActorId}));
  }catch(e){for(const view of views)view.destroy();throw e;}
  let dead=false;
  return Object.freeze({sync:()=>!dead&&views.map(v=>v.sync()).some(Boolean),destroy:()=>{if(dead)return;dead=true;for(const v of views)v.destroy();}});
