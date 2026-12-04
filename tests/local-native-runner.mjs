@@ -810,6 +810,24 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
     stage='hiring-restricted-message-receipt';
     stage='restricted-communication-receipt';
     const receipt=await comm(employer,'/communication/application-receipt',{applicationId:id,requestId});if(receipt.status!==200)console.error('Restricted communication receipt HTTP status: '+receipt.status);assert.equal(receipt.status,200);assert.equal((await receipt.json()).messageId,result.message.id);
+    // The receiver may see the conversation but cannot reconcile the sender's
+    // request ID. Exercise the actual handler, not the browser bridge filter.
+    stage='restricted-communication-receipt-owner-isolation';
+    const receiverReceipt=await comm(actor,'/communication/application-receipt',{applicationId:id,requestId});
+    assert.equal(receiverReceipt.status,200);
+    assert.deepEqual(await receiverReceipt.json(),{status:'unconfirmed',applicationId:id,requestId,messageId:null,deliveryConfirmed:false,readConfirmed:false});
+    const absentRequest=randomUUID();
+    const absentReceipt=await comm(actor,'/communication/application-receipt',{applicationId:id,requestId:absentRequest});
+    assert.equal(absentReceipt.status,200);
+    assert.deepEqual(await absentReceipt.json(),{status:'unconfirmed',applicationId:id,requestId:absentRequest,messageId:null,deliveryConfirmed:false,readConfirmed:false});
+    for(const unrelated of [candidate,admin]){
+     const forbidden=await comm(unrelated,'/communication/application-receipt',{applicationId:id,requestId});
+     assert.ok([403,503].includes(forbidden.status),'Unrelated receipt lookup accepted');await forbidden.body?.cancel();
+    }
+    const ownerAgain=await comm(employer,'/communication/application-receipt',{applicationId:id,requestId});
+    assert.equal(ownerAgain.status,200);
+    assert.deepEqual(await ownerAgain.json(),{status:'recorded',applicationId:id,requestId,messageId:result.message.id,deliveryConfirmed:false,readConfirmed:false});
+    console.log('PASS real receipt owner isolation, indistinguishable absent request and preserved original receipt');
     stage='hiring-restricted-message-thread';
     stage='restricted-communication-outcome-thread';
     const page=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});if(page.status!==200)console.error('Restricted communication outcome-thread HTTP status: '+page.status);assert.equal(page.status,200);assert.ok((await page.json()).messages.some(m=>m.id===result.message.id));
