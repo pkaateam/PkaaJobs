@@ -9,7 +9,8 @@ const config={now:()=>now,verifyCredential:async()=>({sub:mode==='foreign'?id(9)
  calls.push({sql,params});
  if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
  if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
- if(sql.startsWith('set local')||sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql==='set transaction isolation level read committed'||sql.startsWith('set local')||sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.includes('pg_advisory_xact_lock')){assert.deepEqual(params,[applicationId]);return {rows:[{}]};}
  if(sql.startsWith('select id from auth.users'))return {rows:mode==='missingUser'?[]:[{id:ownerId}]};
  if(sql.startsWith('select id from auth.sessions'))return {rows:mode==='missingSession'?[]:[{id:sessionId}]};
  if(sql.startsWith('select user_id'))return {rows:mode==='missingRole'?[]:[{user_id:ownerId}]};
@@ -26,7 +27,7 @@ const config={now:()=>now,verifyCredential:async()=>({sub:mode==='foreign'?id(9)
 const reset=m=>{mode=m;calls=[];released=[];checks=0;now=clock;};
 const run=make({...config,enabled:true});
 await assert.rejects(()=>make(config)(input));assert.equal(connects,0);
-assert.deepEqual(await run(input),result);assert.equal(checks,2);assert.equal(calls.at(-1).sql,'commit');assert.deepEqual(released,[false]);
+assert.deepEqual(await run(input),result);assert.equal(checks,2);assert.ok(calls.findIndex(c=>c.sql.includes('pg_advisory_xact_lock'))<calls.findIndex(c=>c.sql.startsWith('select auth.uid()')));assert.equal(calls.at(-1).sql,'commit');assert.deepEqual(released,[false]);
 reset('blocked');assert.deepEqual(await run(input),{status:'denied'});assert.equal(calls.some(c=>c.sql.startsWith('select private.record_application_message')),false);
 for(const m of ['missingUser','missingSession','missingRole','foreignApplication','inactive','revoked','lateBlock','expired','writeFailure','wrongResult','commitFailure']){
  reset(m);await assert.rejects(()=>run(input),/Communication transaction unconfirmed/);
