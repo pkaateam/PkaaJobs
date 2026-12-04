@@ -3,6 +3,9 @@ import {createVerifiedTransaction,isTransactionConnectionPoisoned} from './verif
 import {createVacancySyncJournal,withVacancySyncJournal} from './vacancy-sync-journal.mjs';
 import {createVacancyFeedReader} from './vacancy-feed-reader.mjs';
 import {createVacancyImportStore} from './vacancy-import-store.mjs';
+import {createVacancyDailyReservation} from './vacancy-daily-reservation.mjs';
+import {createScheduledRetrievalVerifier} from './vacancy-scheduled-authorization.mjs';
+import {createScheduledVacancyExecution} from './vacancy-scheduled-execution.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v);
 const outcomes=['pending-review','duplicate','conflict-review','possible-duplicate-review','rejected'];
@@ -22,7 +25,7 @@ export function createVacancySync({enabled=false,readFeed,saveBatch}={}){
   return {batchId,sourceId,status:'recorded',persisted:true,publicationEnabled:false,counts};
  };
 }
-export function createIntegratedVacancySync({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport}={}){
+function createIntegratedSyncCore({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport,beforeTransport,verifyBeforeSave}={}){
  const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  const readFeed=async (credential,actorId,sourceId)=>{
   const loadAuthorizedSource=async requested=>{
@@ -36,7 +39,35 @@ export function createIntegratedVacancySync({enabled=false,connect,verifyCredent
     });committed=true;return result;
    }finally{await client.release(!committed||isTransactionConnectionPoisoned(client));}
   };
-  return createVacancyFeedReader({enabled,loadAuthorizedSource,verifyPermission,now,resolveHost,transport})(sourceId);
+  return createVacancyFeedReader({enabled,loadAuthorizedSource,verifyPermission,now,resolveHost,transport,beforeTransport})(sourceId);
  };
- return withVacancySyncJournal({enabled,journal:createVacancySyncJournal({enabled,connect,verifyCredential,now}),synchronize:createVacancySync({enabled,readFeed,saveBatch:createVacancyImportStore({enabled,connect,verifyCredential,now})})});
+ const store=createVacancyImportStore({enabled,connect,verifyCredential,now});
+ const saveBatch=async(credential,actorId,input)=>{
+  if(verifyBeforeSave&&await verifyBeforeSave(input.feedEvidence)!==true)throw Error('Scheduled batch authorization unconfirmed');
+  return store(credential,actorId,input);
+ };
+ return createVacancySync({enabled,readFeed,saveBatch});
+}
+
+export function createIntegratedVacancySync({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport}={}){
+ return withVacancySyncJournal({enabled,journal:createVacancySyncJournal({enabled,connect,verifyCredential,now}),synchronize:createIntegratedSyncCore({enabled,connect,verifyCredential,verifyPermission,now,resolveHost,transport})});
+}
+// Internal composition only. No worker, route, timer or public activation.
+// Only a fresh atomic reservation in this invocation reaches the core.
+export function createIntegratedScheduledVacancySync({enabled=false,schedulerActorId=null,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport}={}){
+ const deps={enabled,schedulerActorId,connect,verifyCredential,verifyPermission,now};
+ const reserve=createVacancyDailyReservation(deps),verifyBeforeRetrieval=createScheduledRetrievalVerifier(deps);
+ const finalize=createVacancySyncJournal(deps);
+ return createScheduledVacancyExecution({enabled,schedulerActorId,reserve,verifyBeforeRetrieval,finalize,now,
+  synchronize:async(credential,actorId,input,ref)=>{
+   let transportChecked=false;
+   const beforeTransport=async evidence=>{
+    if(transportChecked)throw Error('Repeated transport authorization');
+    transportChecked=true;
+    return verifyBeforeRetrieval(credential,actorId,ref,evidence);
+   };
+   const verifyBeforeSave=evidence=>transportChecked===true?verifyBeforeRetrieval(credential,actorId,ref,evidence):false;
+   return createIntegratedSyncCore({...deps,resolveHost,transport,beforeTransport,verifyBeforeSave})(credential,actorId,input);
+  }
+ });
 }
