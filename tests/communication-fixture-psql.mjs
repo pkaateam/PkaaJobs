@@ -1,0 +1,60 @@
+// Disposable CI psql adapter only. Never use for production queries or credentials.
+// One physical connection per checkout; executes actual SQL, not mock rows.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+const literal=v=>{
+ if(v===null)return 'NULL';
+ if(Number.isSafeInteger(v))return String(v);
+ if(Array.isArray(v))return 'ARRAY['+v.map(literal).join(',')+']';
+ if(typeof v==='string'&&!/[\u0000\r\n]/.test(v))return "'"+v.replaceAll("'","''")+"'";
+ throw Error('Invalid synthetic fixture parameter');
+};
+export async function connectFixturePsql(container,kind){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.match(container,/^[a-f0-9]{64}$/);
+ assert.ok(['participant','moderator'].includes(kind));
+ const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d','pkaa_communication_fixture','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']});
+ let pending=null,buffer='',closed=false;
+ const done=new Promise(resolve=>child.once('close',resolve));
+ child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{
+  buffer+=chunk;
+  let i;while((i=buffer.indexOf('\n'))>=0){
+   const line=buffer.slice(0,i).replace(/\r$/,'');buffer=buffer.slice(i+1);
+   if(!pending)continue;
+   if(line===pending.marker){const p=pending;pending=null;clearTimeout(p.timer);p.resolve(p.lines);}
+   else pending.lines.push(line);
+  }
+ });
+ child.stderr.resume();child.stdin.on('error',()=>{});
+ const fail=()=>{closed=true;if(pending){const p=pending;pending=null;clearTimeout(p.timer);p.reject(Error('Fixture database operation failed'));}};
+ child.once('error',fail);child.once('close',fail);
+ function run(statement){
+  if(closed||pending)throw Error('Fixture connection unavailable');
+  return new Promise((resolve,reject)=>{
+   const marker='DONE_'+randomUUID().replaceAll('-','');
+   const timer=setTimeout(()=>{fail();child.kill();},12000);
+   pending={marker,lines:[],resolve,reject,timer};child.stdin.write(statement+';\n\\echo '+marker+'\n');
+  });
+ }
+ try{
+  await run("set session authorization pkaa_fixture_comm_"+kind+";set role pkaa_communication_"+kind+";set standard_conforming_strings=on");
+ }catch(e){child.kill();throw e;}
+ return {
+  async query(source,params=[]){
+   if(typeof source!=='string'||source.includes(';')||source.includes('\n')&&params.length)throw Error('Unsupported fixture SQL');
+   const text=source.replace(/\$(\d+)/g,(_,n)=>{assert.ok(Number(n)<=params.length);return literal(params[Number(n)-1]);});
+   if(/^select /i.test(text)){
+    const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+text+") q");
+    assert.equal(lines.length,1);return {rows:JSON.parse(lines[0])};
+   }
+   if(/^insert /i.test(text)&&/ returning /i.test(text)){
+    const lines=await run("with q as ("+text+") select coalesce(json_agg(row_to_json(q)),'[]'::json) from q");
+    assert.equal(lines.length,1);return {rows:JSON.parse(lines[0])};
+   }
+   assert.match(text,/^(begin|commit|rollback|set |insert |delete )/i);
+   const lines=await run(text);assert.equal(lines.length,1);
+   return {rows:[],command:lines[0].split(' ')[0]};
+  },
+  async release(discard){if(discard)child.kill();else child.stdin.end();await done;}
+ };
+}
