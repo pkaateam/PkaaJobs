@@ -130,4 +130,36 @@ for(const scenario of ['valid','missing-session','lost-role','changed-credential
  }
  assert.equal(historyQueries,scenario==='missing-session'?0:1);
 }
+// A different valid administrator must not inherit another administrator's receipt.
+const secondAdmin='94000000-0000-4000-8000-000000000004';
+const secondSession='94000000-0000-4000-8000-000000000005';
+for(const requestedActor of [secondAdmin,actor]){
+ const statements=[],released=[];
+ const scopedClient={release:async discard=>released.push(discard),query:async(q,p)=>{
+  statements.push(q);
+  if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};
+  if(q.startsWith('select set_config')){assert.equal(p[1],secondAdmin);return {rows:[]};}
+  if(q.includes('from auth.users')){assert.deepEqual(p,[secondAdmin]);return {rows:[{id:secondAdmin}]};}
+  if(q.includes('from auth.sessions')){assert.deepEqual(p,[secondSession,secondAdmin]);return {rows:[{id:secondSession}]};}
+  if(q.includes('private.is_admin()'))return {rows:[{actor:secondAdmin,active:true,administrator:true}]};
+  if(q.startsWith('lock table'))return {rows:[]};
+  if(q.includes('from private.vacancy_source_renewal_events')){
+   assert.ok(q.includes('actor_id=$1::uuid'));
+   assert.deepEqual(p,[secondAdmin,'fixture',eventId]);
+   return {rows:[]};
+  }
+  throw Error('Unexpected second-administrator SQL');
+ }};
+ const scopedAudit=createVacancyRenewalAudit({enabled:true,now,connect:async()=>scopedClient,verifyCredential:async()=>({sub:secondAdmin,session_id:secondSession,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})});
+ if(requestedActor===secondAdmin){
+  const absent=await scopedAudit('second-admin-token',requestedActor,f);
+  assert.deepEqual(absent,projectRenewalAudit([],f));
+  assert.equal(absent.retryAuthorized,false);assert.equal(absent.activationAuthorized,false);
+  assert.equal(statements.filter(q=>q.includes('from private.vacancy_source_renewal_events')).length,1);
+  assert.deepEqual(released,[false]);
+ }else{
+  await assert.rejects(scopedAudit('second-admin-token',requestedActor,f));
+  assert.deepEqual(statements,[]);assert.deepEqual(released,[true]);
+ }
+}
 console.log('PASS renewal audit: own historical events, exact receipt, no absence retry, safe cursor and minimized projection');
