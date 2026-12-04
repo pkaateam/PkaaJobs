@@ -48,7 +48,17 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    assert.ok(Array.isArray(actual)&&actual.length===1&&actual[0]===role);
    fixtures[kind]={id:user.id,token:entry.token};
   }
-  fixtureKind='all';stage='integrated-work';await work(fixtures);
+  // Only the designated disposable storage-owner identity can be logged out
+  // early by integrated communication acceptance. Confirmed logout consumes
+  // its cleanup token; account deletion remains mandatory.
+  const revokeStorageOwnerSession=async()=>{
+   const fixture=fixtures['storage-owner'];
+   const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
+   assert.ok(entry&&entry.email.startsWith('pkaajobs-storage-test-storage-owner-'),'Unexpected revocation fixture');
+   await adapter.signOut(entry.token);
+   delete entry.token;
+  };
+  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession});
  }catch{failed=true;diagnostic('failed');}
  finally{
   for(const entry of created.reverse()){
