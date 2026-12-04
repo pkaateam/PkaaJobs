@@ -54,7 +54,7 @@ export function measurePreviewAssets(assets){
 }
 // Manifest must come from a separately trusted build record; hashes alone do not
 // authenticate a manifest supplied by the same untrusted hosting location.
-export function verifyPreview(directory,manifest,{measureBudget=false}={}){
+export function verifyPreview(directory,manifest,{measureBudget=false,expectedAssets=null}={}){
  const dirInfo=lstatSync(directory);
  if(!dirInfo.isDirectory()||dirInfo.isSymbolicLink())throw Error('Invalid preview directory');
  if(manifest?.scope!=='development-preview-only'||!Array.isArray(manifest.files)||manifest.files.length!==publicFiles.length)throw Error('Invalid preview manifest');
@@ -69,6 +69,7 @@ export function verifyPreview(directory,manifest,{measureBudget=false}={}){
   assert.equal(bytes.length,entry.bytes,'Preview byte count mismatch: '+entry.name);
   assert.equal(digest(bytes),entry.sha256,'Preview checksum mismatch: '+entry.name);
   assertPublicCredentialBoundary(entry.name,bytes);
+  if(expectedAssets&&(!expectedAssets.has(entry.name)||!bytes.equals(expectedAssets.get(entry.name))))throw Error('Public asset differs from requested revision: '+entry.name);
   if(measureBudget)assets.set(entry.name,bytes);
  }
  return {scope:manifest.scope,verifiedFiles:names.size,...(measureBudget?{performance:measurePreviewAssets(assets)}:{})};
@@ -85,6 +86,14 @@ function revisionAssets(source,revision){
   if(!new RegExp('^100644 blob [a-f0-9]{40}\\t'+name.replaceAll('.','\\.')+'$').test(entry))throw Error('Unexpected revision asset type: '+name);
   return [name,git('show',revision+':'+name)];
  }));
+}
+// Manifest revision labels alone are not proof. Independently compare every
+// packaged byte to the requested checked-out Git commit, with no network access.
+export function verifyRevisionPreview(source,directory,manifest,revision){
+ if(!/^[a-f0-9]{40}$/.test(revision))throw Error('Full lowercase commit SHA required');
+ if(manifest?.revision!==revision||manifest.revisionScope!=='five-public-assets-match-commit-tree'||manifest.productionApproved!==false)throw Error('Invalid revision-bound manifest identity');
+ const expectedAssets=revisionAssets(source,revision);
+ return {...verifyPreview(directory,manifest,{expectedAssets}),revision,revisionScope:'five-public-assets-match-commit-tree',productionApproved:false};
 }
 export function packageRevisionPreview(source,destination,revision){
  const expectedAssets=revisionAssets(source,revision);
@@ -172,6 +181,18 @@ if(process.argv[2]==='--self-test'){
   assert.equal(boundResult.revision,head);
   assert.equal(boundResult.productionApproved,false);
   assert.deepEqual(boundResult.files,result.files);
+  const boundDir=join(temp,'commit-bound');
+  assert.equal(verifyRevisionPreview(root,boundDir,boundResult,head).verifiedFiles,5);
+  for(const forged of [{...boundResult,revision:'0'.repeat(40)},{...boundResult,productionApproved:true},{...boundResult,revisionScope:'production'},result]){
+   assert.throws(()=>verifyRevisionPreview(root,boundDir,forged,head),/Invalid revision-bound manifest identity/);
+  }
+  const boundOriginal=readFileSync(join(boundDir,'index.html'));
+  const replaced=Buffer.concat([boundOriginal,Buffer.from('\n<!-- different revision fixture -->')]);
+  writeFileSync(join(boundDir,'index.html'),replaced);
+  const relabelled={...boundResult,files:boundResult.files.map(x=>x.name==='index.html'?{...x,bytes:replaced.length,sha256:digest(replaced)}:x)};
+  assert.equal(verifyPreview(boundDir,relabelled).verifiedFiles,5);
+  assert.throws(()=>verifyRevisionPreview(root,boundDir,relabelled,head),/differs from requested revision/);
+  writeFileSync(join(boundDir,'index.html'),boundOriginal);
   assert.deepEqual(readdirSync(isolated).sort(),[...publicFiles].sort());
   const html=readFileSync(join(synthetic,'index.html'),'utf8');
   // Deliberately invalid synthetic credentials only; never use real keys in fixtures.
@@ -246,6 +267,10 @@ if(process.argv[2]==='--self-test'){
  console.log(JSON.stringify(packageRevisionPreview(root,process.argv[4],process.argv[3]),null,2));
 }else if(process.argv[2]==='--output'&&process.argv.length===4){
  console.log(JSON.stringify(packagePreview(root,process.argv[3]),null,2));
+}else if(process.argv[2]==='--verify-revision'&&process.argv.length===6){
+ const manifestPath=process.argv[5],info=lstatSync(manifestPath);
+ if(!info.isFile()||info.isSymbolicLink()||info.size>65536)throw Error('Invalid trusted manifest file');
+ console.log(JSON.stringify(verifyRevisionPreview(root,process.argv[4],JSON.parse(readFileSync(manifestPath,'utf8')),process.argv[3]),null,2));
 }else if(['--verify','--check-budget'].includes(process.argv[2])&&process.argv.length===5){
  const manifestPath=process.argv[4],info=lstatSync(manifestPath);
  if(!info.isFile()||info.isSymbolicLink()||info.size>65536)throw Error('Invalid trusted manifest file');
@@ -254,4 +279,4 @@ if(process.argv[2]==='--self-test'){
  console.log(JSON.stringify(report,null,2));
  // Explicit opt-in budget gate; normal preview packaging and CI remain unchanged.
  if(measureBudget&&!report.performance.withinProposedBudgets)process.exitCode=1;
-}else{throw Error('Usage: node scripts/package-preview.mjs --self-test | --output-revision <full-commit-sha> <new-directory-outside-checkout> | --output <new-directory-outside-checkout> | --verify <directory> <trusted-manifest> | --check-budget <directory> <trusted-manifest>');}
+}else{throw Error('Usage: node scripts/package-preview.mjs --self-test | --output-revision <full-commit-sha> <new-directory-outside-checkout> | --output <new-directory-outside-checkout> | --verify <directory> <trusted-manifest> | --verify-revision <full-commit-sha> <directory> <trusted-manifest> | --check-budget <directory> <trusted-manifest>');}
