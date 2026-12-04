@@ -61,4 +61,22 @@ session={owner:other,generation:5,role:'candidate',verified:true};
 assert.equal(await dashboard.sync('en'),true);deferCount();assert.equal(await pendingCount,null);
 dashboard.reset();assert.equal(await dashboard.unreadCount(),null);
 session={owner,generation:6,role:'admin',verified:true};const deniedCalls=calls.length;assert.equal(await dashboard.sync(),false);assert.equal(calls.length,deniedCalls);
+// Confirmed user actions update the host count; failed or stale results cannot
+// publish a fabricated unread total or expose another account's metadata.
+session={owner,generation:7,role:'candidate',verified:true};
+let readAt=null,failWrite=false;
+const published=[];
+const countDashboard=createNotificationDashboard({...config,enabled:true,onUnreadCount:(total,scope)=>published.push({total,scope}),request:async(path,method,body)=>{
+ const q=new URLSearchParams(path.split('?')[1]);assert.equal(q.get('user_id'),'eq.'+owner);
+ if(method==='PATCH'){if(failWrite)throw Error('Synthetic write failure');readAt=body.read_at;return [{...notice(owner),read_at:readAt}];}
+ if(q.get('limit')==='101')return readAt?[]:[{id,user_id:owner,read_at:null}];
+ return [{...notice(owner),read_at:readAt}];
+}});
+assert.equal(await countDashboard.sync(),true);
+assert.deepEqual(published.at(-1),{total:{count:1,hasMore:false},scope:{owner,generation:7,role:'candidate'}});
+failWrite=true;await find(candidateRoot,'button','Mark as read').events.click();
+assert.equal(published.at(-1).total,null);
+failWrite=false;await countDashboard.refresh();await find(candidateRoot,'button','Mark as read').events.click();
+assert.deepEqual(published.at(-1),{total:{count:0,hasMore:false},scope:{owner,generation:7,role:'candidate'}});
+countDashboard.reset();
 console.log('PASS composed notification dashboard: role-scoped initial loading, refresh, locales, stale control denial, delayed account switch and logout cleanup (synthetic DOM and REST)');
