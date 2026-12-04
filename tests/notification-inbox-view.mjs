@@ -110,4 +110,31 @@ settingsView.mount('zh-Hans');assert.ok(node('h3','通知偏好'));settingsView.
 settingsView.mount('en');await node('button','Load preferences').events.click();await node('button','Review preference changes').events.click();
 const outdated=node('button','Confirm preference changes');session={owner:other,generation:6,role:'employer',verified:true};await outdated.events.click();assert.equal(saveCalls,2);assert.equal(root.children.length,0);
 console.log('PASS notification preference view: locale, explicit confirmation, cancel, conflict recovery and stale-session denial');
+// Only exact recognized server templates are localized; original data is preserved.
+const {localizeNotification}=await import('../client/proposals/notification-localization.mjs');
+const vacancy='Site Engineer: Phnom Penh <example>';
+const messageTemplates=[
+ ['recruitment_submission','Application submitted','your application was submitted.'],
+ ['recruitment_submission','New application received','review the application in your employer dashboard.'],
+ ['vacancy_review','Vacancy approved','Your vacancy was approved.'],
+ ['vacancy_review','Vacancy rejected','Review the decision in your employer dashboard.'],
+ ['vacancy_review','Vacancy resubmitted','Your vacancy is pending fresh administrator review.'],
+ ['vacancy_expiry','Vacancy expired','your vacancy has expired. Review renewal options in your employer dashboard.'],
+ ...['Under review','Shortlisted','Interview','Hired','Not selected'].map(status=>['recruitment_status','Application status updated',status+'. View your application history for details.'])
+];
+for(const [type,title,body] of messageTemplates){
+ const original=Object.freeze({type,title,message:vacancy+': '+body});
+ assert.deepEqual(localizeNotification(original,'en'),{title,message:original.message});
+ for(const lang of ['km','zh','zh-Hans']){
+  const translated=localizeNotification(original,lang);
+  assert.notEqual(translated.title,title);assert.notEqual(translated.message,original.message);
+  assert.ok(translated.message.startsWith(vacancy+': '));
+  assert.deepEqual(localizeNotification({...original,type:'unknown'},lang),{title,message:original.message});
+  assert.deepEqual(localizeNotification({...original,message:original.message+' extra'},lang),{title,message:original.message+' extra'});
+ }
+}
+assert.deepEqual(localizeNotification({title:'Legacy',message:'Original private text',type:null},'km'),{title:'Legacy',message:'Original private text'});
+const hired=localizeNotification({type:'recruitment_status',title:'Application status updated',message:'Engineer: Hired. View your application history for details.'},'zh-Hans');
+assert.match(hired.message,/已录用/);
+console.log('PASS notification message localization: eleven exact templates, original vacancy title preservation and unknown message fallback');
 console.log('PASS notification inbox view: localized filters, accessible status, literal text, read reconciliation, stale responses and logout cleanup (synthetic DOM)');
