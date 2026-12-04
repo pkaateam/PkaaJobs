@@ -42,7 +42,9 @@ export function createNotificationDashboard({enabled=false,document,candidateRoo
  async function unreadCount(){
   const prior=mounted,rev=revision;
   if(!prior||identity(getSession())!==prior.key)return null;
-  const result=await inbox.unreadCount();
+  let result;
+  try{result=await inbox.unreadCount();}
+  catch(error){if(revision!==rev||mounted!==prior||identity(getSession())!==prior.key)return null;throw error;}
   if(revision!==rev||mounted!==prior||identity(getSession())!==prior.key)return null;
   if(!Number.isInteger(result?.count)||result.count<0||result.count>100||typeof result.hasMore!=='boolean'||(result.hasMore&&result.count!==100))throw Error('Invalid unread count');
   return result;
