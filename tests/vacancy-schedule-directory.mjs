@@ -34,3 +34,26 @@ find('button','Load schedules').click();await tick();await tick();assert.equal(r
 const detached=find('button','Load schedules');locale='zh';view.sync();detached.click();await tick();assert.equal(requests,1);assert.ok(find('h3','每日同步计划'));
 locale='en';view.sync();hold=true;find('button','Load schedules').click();await tick();user={...user,generation:2,verifiedAdmin:false};view.sync();release();await tick();await tick();assert.equal(root.children.length,0);view.destroy();
 console.log('PASS schedule dashboard read-only display, localization, minimized data and stale session denial');
+
+user={owner:actor,generation:3,verifiedAdmin:true,accessToken:'a.b.c'};hold=false;
+const eventId='94000000-0000-4000-8000-000000000004';let changes=0,fail=false;
+const editView=startVacancyScheduleDirectory({...config,enabled:true,allowChange:true,makeId:()=>eventId,fetchImpl:async(url,o)=>{
+ if(url.endsWith('/schedules'))return config.fetchImpl(url,o);
+ assert.equal(url,origin+'/vacancy-import/schedule-change');const v=JSON.parse(o.body);changes++;
+ assert.deepEqual(v,{sourceId:'other',eventId,expectedRevision:null,enabled:false,utcMinute:615,confirmation:true});
+ if(fail)throw Error('Unconfirmed');return new Response(JSON.stringify({sourceId:v.sourceId,revision:v.eventId,enabled:false,utcMinute:v.utcMinute,status:'recorded',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false}),{headers:{'content-type':'application/json'}});
+}});
+const settle=async()=>{await tick();await tick();};
+find('button','Load schedules').click();await settle();
+function edit(){
+ find('button','Register disabled schedule').click();
+ const time=nodes().find(n=>n.type==='time'),checks=nodes().filter(n=>n.type==='checkbox'),save=find('button','Record schedule');
+ assert.equal(checks[0].disabled,true);assert.equal(save.disabled,true);
+ checks[1].checked=true;checks[1].events.change();time.value='10:15';time.events.input();assert.equal(save.disabled,true);
+ checks[1].checked=true;checks[1].events.change();save.click();
+}
+edit();await settle();assert.equal(changes,1);assert.ok(find('p','Configuration recorded. Reload before further changes. No execution authorized.'));
+find('button','Load schedules').click();await settle();fail=true;edit();await settle();assert.equal(changes,2);
+find('button','Load schedules').click();await settle();assert.equal(find('button','Register disabled schedule').disabled,true);assert.equal(find('button','Edit schedule').disabled,true);
+editView.destroy();
+console.log('PASS schedule configuration controls: explicit confirmation, disabled initial registration, uncertain write lock');
