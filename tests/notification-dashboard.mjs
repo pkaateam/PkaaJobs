@@ -54,9 +54,11 @@ assert.equal(employerRoot.hidden,true);assert.equal(employerRoot.children.length
 delay=true;const logoutPending=dashboard.refresh();dashboard.reset();session=null;defer();assert.equal(await logoutPending,false);
 for(const root of [candidateRoot,employerRoot]){assert.equal(root.hidden,true);assert.equal(root.children.length,0);}
 assert.equal(await dashboard.refresh(),false);
+session={owner,generation:4,role:'candidate',verified:true};
+assert.equal(await dashboard.sync('en'),true);
 delayCount=true;const pendingCount=dashboard.unreadCount();assert.equal(typeof deferCount,'function');
 session={owner:other,generation:5,role:'candidate',verified:true};
 assert.equal(await dashboard.sync('en'),true);deferCount();assert.equal(await pendingCount,null);
 dashboard.reset();assert.equal(await dashboard.unreadCount(),null);
-session={owner,generation:4,role:'admin',verified:true};const deniedCalls=calls.length;assert.equal(await dashboard.sync(),false);assert.equal(calls.length,deniedCalls);
+session={owner,generation:6,role:'admin',verified:true};const deniedCalls=calls.length;assert.equal(await dashboard.sync(),false);assert.equal(calls.length,deniedCalls);
 console.log('PASS composed notification dashboard: role-scoped initial loading, refresh, locales, stale control denial, delayed account switch and logout cleanup (synthetic DOM and REST)');
