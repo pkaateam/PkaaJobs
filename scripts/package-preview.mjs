@@ -3,6 +3,7 @@ import {readFileSync,writeFileSync,mkdirSync,lstatSync,readdirSync,realpathSync,
 import {resolve,join,dirname,basename,relative,isAbsolute,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {gzipSync,brotliCompressSync,constants as zlibConstants} from 'node:zlib';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
@@ -72,7 +73,24 @@ export function verifyPreview(directory,manifest,{measureBudget=false}={}){
  }
  return {scope:manifest.scope,verifiedFiles:names.size,...(measureBudget?{performance:measurePreviewAssets(assets)}:{})};
 }
-export function packagePreview(source,destination){
+// Bind the five public assets to a reviewed commit without staging, modifying
+// or publishing anything. This verifies public bytes, not the whole worktree.
+function revisionAssets(source,revision){
+ if(!/^[a-f0-9]{40}$/.test(revision))throw Error('Full lowercase commit SHA required');
+ const git=(...args)=>execFileSync('git',args,{cwd:source,maxBuffer:21*1024*1024,stdio:['ignore','pipe','pipe']});
+ const head=git('rev-parse','--verify','HEAD').toString('ascii').trim();
+ if(head!==revision||git('rev-parse','--verify',revision+'^{commit}').toString('ascii').trim()!==revision)throw Error('Checkout does not match requested revision');
+ return new Map(publicFiles.map(name=>{
+  const entry=git('ls-tree',revision,'--',name).toString('ascii').trim();
+  if(!new RegExp('^100644 blob [a-f0-9]{40}\\t'+name.replaceAll('.','\\.')+'$').test(entry))throw Error('Unexpected revision asset type: '+name);
+  return [name,git('show',revision+':'+name)];
+ }));
+}
+export function packageRevisionPreview(source,destination,revision){
+ const expectedAssets=revisionAssets(source,revision);
+ return {...packagePreview(source,destination,{expectedAssets}),revision,revisionScope:'five-public-assets-match-commit-tree',productionApproved:false};
+}
+export function packagePreview(source,destination,{expectedAssets=null}={}){
  source=realpathSync(source);
  destination=resolve(destination);
  const parent=realpathSync(dirname(destination));
@@ -84,6 +102,7 @@ export function packagePreview(source,destination){
   if(!info.isFile()||info.isSymbolicLink()||info.size===0||info.size>20*1024*1024)throw Error('Invalid public asset: '+name);
   const bytes=readFileSync(file);
   assertPublicCredentialBoundary(name,bytes);
+  if(expectedAssets&&(!expectedAssets.has(name)||!bytes.equals(expectedAssets.get(name))))throw Error('Public asset differs from requested revision: '+name);
   return [name,bytes];
  }));
  const html=assets.get('index.html').toString('utf8');
@@ -139,6 +158,20 @@ if(process.argv[2]==='--self-test'){
   for(const name of publicFiles)writeFileSync(join(synthetic,name),readFileSync(join(root,name)));
   mkdirSync(join(synthetic,'database'));writeFileSync(join(synthetic,'database','private.sql'),'PRIVATE');
   const isolated=join(temp,'isolated');packagePreview(synthetic,isolated);
+  const expectedAssets=new Map(publicFiles.map(name=>[name,readFileSync(join(root,name))]));
+  const bound=packagePreview(synthetic,join(temp,'bound'),{expectedAssets});
+  assert.deepEqual(bound.files,result.files);
+  const wrongAssets=new Map(expectedAssets);wrongAssets.set('index.html',Buffer.from('different revision'));
+  assert.throws(()=>packagePreview(synthetic,join(temp,'wrong-revision'),{expectedAssets:wrongAssets}),/differs from requested revision/);
+  assert.ok(!readdirSync(temp).includes('wrong-revision'));
+  assert.throws(()=>revisionAssets(root,'main'),/Full lowercase commit SHA/);
+  assert.throws(()=>revisionAssets(root,'0'.repeat(40)),/Checkout does not match/);
+  // CI checkout is a real Git revision; compare every public asset with its blob.
+  const head=execFileSync('git',['rev-parse','--verify','HEAD'],{cwd:root,encoding:'utf8'}).trim();
+  const boundResult=packageRevisionPreview(root,join(temp,'commit-bound'),head);
+  assert.equal(boundResult.revision,head);
+  assert.equal(boundResult.productionApproved,false);
+  assert.deepEqual(boundResult.files,result.files);
   assert.deepEqual(readdirSync(isolated).sort(),[...publicFiles].sort());
   const html=readFileSync(join(synthetic,'index.html'),'utf8');
   // Deliberately invalid synthetic credentials only; never use real keys in fixtures.
@@ -209,6 +242,8 @@ if(process.argv[2]==='--self-test'){
   assert.ok(checked.performance.exceeded.includes('htmlRawBytes'));
   console.log('PASS preview package allowlist, integrity, release gates, tamper and symlink rejection, and prior snapshot verification');
  }finally{rmSync(temp,{recursive:true,force:true});}
+}else if(process.argv[2]==='--output-revision'&&process.argv.length===5){
+ console.log(JSON.stringify(packageRevisionPreview(root,process.argv[4],process.argv[3]),null,2));
 }else if(process.argv[2]==='--output'&&process.argv.length===4){
  console.log(JSON.stringify(packagePreview(root,process.argv[3]),null,2));
 }else if(['--verify','--check-budget'].includes(process.argv[2])&&process.argv.length===5){
@@ -219,4 +254,4 @@ if(process.argv[2]==='--self-test'){
  console.log(JSON.stringify(report,null,2));
  // Explicit opt-in budget gate; normal preview packaging and CI remain unchanged.
  if(measureBudget&&!report.performance.withinProposedBudgets)process.exitCode=1;
-}else{throw Error('Usage: node scripts/package-preview.mjs --self-test | --output <new-directory-outside-checkout> | --verify <directory> <trusted-manifest> | --check-budget <directory> <trusted-manifest>');}
+}else{throw Error('Usage: node scripts/package-preview.mjs --self-test | --output-revision <full-commit-sha> <new-directory-outside-checkout> | --output <new-directory-outside-checkout> | --verify <directory> <trusted-manifest> | --check-budget <directory> <trusted-manifest>');}
