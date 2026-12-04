@@ -91,3 +91,30 @@ assert.equal(receiptCount,3);
 storage.removeItem(scopedKey);
 console.log('PASS recovery role, verification and application scope isolation without transport');
 
+
+// Same-tab workspace notifications must be scoped and contain no private payload.
+const sharedRecords=new Map(),sharedStorage={getItem:k=>sharedRecords.get(k)??null,setItem:(k,v)=>sharedRecords.set(k,v),removeItem:k=>sharedRecords.delete(k)};
+let sharedSession=base,foreignSession={...base,owner:id(99)},sharedRequest,sharedSends=0;
+const sharedConfig={...config,enabled:true,recoveryStorage:sharedStorage,getSession:()=>sharedSession,fetchImpl:async(url,opts)=>{
+ const input=JSON.parse(opts.body);
+ if(url.endsWith('/application-messages')){sharedSends++;sharedRequest=input.requestId;throw Error('Synthetic lost response');}
+ assert.ok(url.endsWith('/application-receipt'));assert.equal(input.requestId,sharedRequest);
+ return reply({status:'recorded',applicationId,requestId:sharedRequest,messageId:id(92),deliveryConfirmed:false,readConfirmed:false});
+}};
+const sender=make(sharedConfig),observer=make(sharedConfig),foreignObserver=make({...sharedConfig,getSession:()=>foreignSession});
+const signals=[],foreignSignals=[],otherSignals=[];
+const unsubscribe=observer.subscribe(applicationId,(...args)=>signals.push({args,pending:observer.pending(applicationId)}));
+const offForeign=foreignObserver.subscribe(applicationId,(...args)=>foreignSignals.push(args));
+const offOther=observer.subscribe(id(77),(...args)=>otherSignals.push(args));
+await assert.rejects(()=>sender.send({applicationId,body:'Private observer fixture'}));
+assert.equal(sharedSends,1);assert.deepEqual(signals,[{args:[],pending:sharedRequest}]);
+assert.deepEqual(foreignSignals,[]);assert.deepEqual(otherSignals,[]);
+await assert.rejects(()=>observer.send({applicationId,body:'Duplicate'}));assert.equal(sharedSends,1);
+assert.equal((await observer.recover(applicationId)).status,'recorded');
+assert.deepEqual(signals,[{args:[],pending:sharedRequest},{args:[],pending:null}]);
+assert.equal(sender.pending(applicationId),null);assert.equal(sharedRecords.size,0);
+unsubscribe();offForeign();offOther();
+await assert.rejects(()=>sender.send({applicationId,body:'After unsubscribe'}));
+assert.equal(signals.length,2);assert.deepEqual(foreignSignals,[]);assert.deepEqual(otherSignals,[]);
+assert.equal(sharedSends,2);
+console.log('PASS same-tab receipt observer isolation, duplicate blocking, shared recovery and unsubscribe');
