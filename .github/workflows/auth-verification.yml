@@ -124,6 +124,9 @@ jobs:
       - name: Communication participant safety controls checks
         if: ${{ !cancelled() }}
         run: node tests/application-safety-client-controls.mjs
+      - name: Communication participant inbox dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-inbox-dashboard.mjs
       - name: Financial review audit checks
         if: ${{ !cancelled() }}
         run: node tests/financial-review-audit.mjs
