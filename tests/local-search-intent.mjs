@@ -45,8 +45,8 @@ const hostContext={
 };
 runInNewContext(recruitmentHost.replace('const recruitmentAdministrationReleased=false;','const recruitmentAdministrationReleased=true;').replace("import('./client/proposals/recruitment-admin-bootstrap.mjs')","mountFixture()"),hostContext);
 await new Promise(resolve=>setImmediate(resolve));
-assert.equal(rootsMade.length,1);assert.equal(rootsMade[0].children.length,7);assert.equal(rootsMade[0].hidden,false);
-assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.features.csv,false);assert.equal(hostOptions.features.feedAttempts,true);
+assert.equal(rootsMade.length,1);assert.equal(rootsMade[0].children.length,8);assert.equal(rootsMade[0].hidden,false);
+assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.features.csv,false);assert.equal(hostOptions.features.feedAttempts,true);assert.equal(hostOptions.features.sourceHealth,true);assert.equal(hostOptions.healthRoot.id,'adminRecruitment-sourceHealth');assert.equal(new Set(rootsMade[0].children.map(n=>n.id)).size,8);
 assert.ok(Object.values(hostOptions.sourceActions).every(v=>v===false));assert.ok(Object.values(hostOptions.feedActions).every(v=>v===false));assert.equal(hostOptions.allowAttemptRecovery,false);
 assert.equal(hostOptions.getSession().verifiedAdmin,true);
 listeners['pkaa-business-reset']();assert.equal(rootsMade[0].hidden,true);assert.equal(hostOptions.getSession().accessToken,undefined);
