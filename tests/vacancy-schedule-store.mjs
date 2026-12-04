@@ -20,3 +20,22 @@ await assert.rejects(run('token',actor,enable));verified=true;allowed=false;awai
 assert.equal((await run('token',actor,enable)).enabled,true);await assert.rejects(run('token',actor,enable));
 allowed=false;verified=false;assert.equal((await run('token',actor,{...enable,eventId:disableId,expectedRevision:nextId,enabled:false})).enabled,false);
 assert.equal(writes,3);assert.equal(audits,3);console.log('PASS daily schedule configuration: disabled initial state, exact revision, verified enable, disable despite expiry and transactional audit');
+
+import {createVacancyScheduleChangeHandler} from '../server/proposals/vacancy-schedule-http.mjs';
+import {createRecruitmentAdminRouter} from '../server/proposals/recruitment-admin-router.mjs';
+const origin='https://fixture.invalid',headers={origin,authorization:'Bearer a.b.c','content-type':'application/json'};
+const request=(body=v,overrides={})=>new Request(origin+'/vacancy-import/schedule-change',{method:'POST',headers,body:JSON.stringify(body),...overrides});
+const recorded={sourceId:v.sourceId,revision:v.eventId,enabled:v.enabled,utcMinute:v.utcMinute,status:'recorded',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};
+let changes=0;
+const handler=createVacancyScheduleChangeHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),change:async(token,a,input)=>{changes++;assert.equal(a,actor);assert.deepEqual(input,v);return {...recorded,private:'SECRET'};}});
+assert.equal((await createRecruitmentAdminRouter({origin,features:{scheduleChange:true}})(request())).status,503);
+assert.equal((await handler(request({...v,enabled:true}))).status,400);
+assert.equal((await handler(request(v,{headers:{...headers,origin:'https://other.invalid'}}))).status,403);
+assert.equal((await handler(request(v,{headers:{...headers,authorization:'Bearer invalid'}}))).status,401);
+assert.equal(changes,0);
+const result=await handler(request());assert.equal(result.status,200);assert.equal(result.headers.get('cache-control'),'no-store, private');assert.deepEqual(await result.json(),recorded);
+for(const bad of [{...recorded,executionAuthorized:true},{...recorded,revision:nextId},{...recorded,retryAuthorized:true},{...recorded,publicationEnabled:true}]){
+ const guarded=createVacancyScheduleChangeHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),change:async()=>bad});
+ assert.equal((await guarded(request())).status,503);
+}
+console.log('PASS protected schedule HTTP contract and closed route');
