@@ -1401,15 +1401,19 @@ async function main(){
      const reviewerEmail='pkaajobs-admin-test-admin-'+randomUUID()+'@example.invalid';
      const reviewerPassword=randomUUID()+randomUUID()+'Aa1!';
      console.log('Browser reviewer fixture stage create');
+     console.log('Browser reviewer acceptance stage: create synthetic reviewer');
      const reviewer=await adapter.createUser({email:reviewerEmail,password:reviewerPassword,email_confirm:true});
      console.log('Browser reviewer fixture stage identity');
      assert.match(reviewer.id,uuid);assert.equal(reviewer.email,reviewerEmail);assert.notEqual(reviewer.id,identity.id);
      try{
       console.log('Browser reviewer fixture stage assign-role');
+      console.log('Browser reviewer acceptance stage: assign exact administrator role');
       await adapter.assignRole(reviewer.id,'admin',reviewerEmail);
       console.log('Browser reviewer fixture stage browser-review');
+      console.log('Browser reviewer acceptance stage: run isolated administrator browser');
       await runAuthenticatedBrowser({env:browserEnv,identity:{id:reviewer.id,email:reviewerEmail,password:reviewerPassword,role:'admin'},viewport,reviewFixture:{company:company.id,owner:identity.id,request:request.id,approveCompany:true}});
       console.log('Browser reviewer fixture stage independent-request-check');
+      console.log('Browser reviewer acceptance stage: independent verification of persisted decision');
       const unchanged=await call('/rest/v1/employer_verifications?id=eq.'+request.id,'GET');assert.ok(unchanged.ok);const reviewed=await unchanged.json();assert.equal(reviewed.length,1);assert.equal(reviewed[0].status,'approved');assert.equal(reviewed[0].reviewed_by,reviewer.id);assert.equal(reviewed[0].notes,'Synthetic browser company approval');assert.ok(Number.isFinite(Date.parse(reviewed[0].reviewed_at)));
       console.log('Browser reviewer fixture stage independent-company-check');
       const verifiedCompany=await call(companyPath,'GET');assert.ok(verifiedCompany.ok);const verifiedRows=await verifiedCompany.json();assert.equal(verifiedRows.length,1);assert.equal(verifiedRows[0].id,company.id);assert.equal(verifiedRows[0].verification_status,'verified');
