@@ -28,3 +28,15 @@ assert.equal((await make({admitUpdate:async()=>{throw Error('private');}})(reque
 assert.equal((await make({readSummary:async()=>{throw Error('private');}})(request(4))).body.text,'Summary unavailable.');
 assert.equal((await make({readSummary:async()=>({status:'invalid'})})(request(5))).body.text,'Summary unavailable.');
 console.log('Founder Telegram bot synthetic security acceptance passed');
+
+const fullRevision='a'.repeat(40);
+for(const [summary,expected] of [
+ [{status:'pending',revision:fullRevision,passed:1,failed:1,pending:1},/repair confirmed defects/],
+ [{status:'pending',revision:fullRevision,passed:2,failed:0,pending:1},/pending CI checks/],
+ [{status:'verified',revision:fullRevision,passed:3,failed:0,pending:0},/Production release is not authorized/],
+ [{status:'verified',revision:fullRevision,passed:2,failed:0,pending:1},/evidence unavailable/],
+ [{status:'unavailable'},/evidence unavailable/]
+]){
+ const bot=make({admitUpdate:async()=>true,readSummary:async({intent})=>{assert.equal(intent,'development');return summary;}});
+ assert.match((await bot(request(10,'next development'))).body.text,expected);
+}
