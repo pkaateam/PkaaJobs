@@ -41,7 +41,12 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
           framePolicyPresent: Boolean(response.headers.get('x-frame-options') ||
             /(?:^|;)\s*frame-ancestors\s+/i.test(response.headers.get('content-security-policy') || '')),
           referrerPolicyPresent: Boolean(response.headers.get('referrer-policy')),
-          denyFraming: response.headers.get('x-frame-options')?.trim().toLowerCase() === 'deny',
+          // An enforced CSP frame-ancestors directive can take precedence over XFO.
+          // Conservatively require every declared directive to deny all ancestors.
+          denyFraming: response.headers.get('x-frame-options')?.trim().toLowerCase() === 'deny' &&
+            (response.headers.get('content-security-policy') || '').split(/[;,]/)
+              .map(x=>x.trim()).filter(x=>/^frame-ancestors(?:\s|$)/i.test(x))
+              .every(x=>/^frame-ancestors\s+'none'$/i.test(x)),
           noReferrer: response.headers.get('referrer-policy')?.trim().toLowerCase() === 'no-referrer',
           noStore: /(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get('cache-control') || ''),
           noIndex: /(?:^|,)\s*noindex\s*(?:,|$)/i.test(response.headers.get('x-robots-tag') || ''),
@@ -132,6 +137,25 @@ async function selfTest() {
       });
       assert.equal(result.previewHeaderBaselinePassed,false,key+' '+path);
       assert.equal(result.boundaryPassed,true);
+    }
+  }
+  for(const [policy,expected] of [
+    ["default-src 'self'; frame-ancestors 'none'",true],
+    ["default-src 'self'; frame-ancestors 'self'",false],
+    ["frame-ancestors *",false],
+    ["frame-ancestors 'none'; frame-ancestors *",false],
+    ["frame-ancestors 'none', frame-ancestors https://other.example",false],
+    ["frame-ancestors",false],
+    ["default-src 'self'",true]
+  ]){
+    for(const path of ['/','/index.html']){
+      const result=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
+        const res=await fake(url,opts);
+        if(new URL(url).pathname!==path)return res;
+        const headers=new Headers(res.headers);headers.set('content-security-policy',policy);
+        return new Response(null,{status:res.status,headers});
+      });
+      assert.equal(result.previewHeaderBaselinePassed,expected,policy+' '+path);
     }
   }
   await assert.rejects(()=>checkHostBoundaries('https://preview.example',async(url,opts)=>
