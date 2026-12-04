@@ -14,7 +14,7 @@ begin
  end if;
  perform 1 from auth.users u where u.id=actor and not u.is_anonymous for update;
  if not found then raise exception 'Communication actor unavailable' using errcode='42501';end if;
- perform 1 from public.user_roles r where r.user_id=actor and r.role=p_role for share;
+ perform 1 from public.user_roles r where r.user_id=actor and r.role::text=p_role for share;
  if not found then raise exception 'Communication role unavailable' using errcode='42501';end if;
  return true;
 end;
