@@ -17,4 +17,19 @@ function confirm(){find('button','Reconcile attempt').click();const check=nodes(
 confirm();await tick();await tick();assert.ok(find('p','Completion not confirmed. Reservation may remain held; no retry authorized.'));assert.equal(find('button','Reconcile attempt'),undefined);
 find('button','Load attempts').click();await tick();await tick();resolved=true;confirm();await tick();await tick();assert.ok(find('p','Completion confirmed. Refresh the attempt directory.'));
 locale='km';view.sync();assert.ok(find('h3','ការសាកល្បងសមកាលកម្ម'));locale='en';view.sync();hold=true;find('button','Load attempts').click();await tick();session={...session,generation:2,verifiedAdmin:false};view.sync();release(json({status:'ok',page}));await tick();await tick();assert.equal(root.children.length,0);view.destroy();
+// Detached controls must not issue requests as a newly verified account.
+hold=false;session={owner,generation:3,verifiedAdmin:true,accessToken:'fixture.test.token'};
+view=startVacancySyncAttempts({...opts,enabled:true,allowRecovery:true});
+const detachedLoad=find('button','Load attempts');
+session={...session,generation:4};view.sync();
+const beforeDetached=calls.length;detachedLoad.click();await tick();assert.equal(calls.length,beforeDetached);
+find('button','Load attempts').click();await tick();await tick();
+find('button','Reconcile attempt').click();
+const detachedCancel=find('button','Cancel'),detachedConfirm=find('button','Confirm reconciliation'),detachedCheck=nodes().find(n=>n.type==='checkbox');
+detachedCheck.checked=true;detachedCheck.events.change();
+locale='zh-Hans';view.sync();assert.ok(find('h3','同步尝试'));
+detachedCancel.click();detachedConfirm.click();await tick();
+assert.equal(calls.length,beforeDetached+1);
+assert.ok(find('button','确认核对'));assert.equal(find('button','确认核对').disabled,true);
+view.destroy();
 console.log('PASS attempt monitoring dashboard: minimized rows, explicit recovery gate, unresolved lock, terminal confirmation and session isolation');
