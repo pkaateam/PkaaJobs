@@ -23,6 +23,14 @@ function connection(kind){
   if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
   if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
   if(sql.startsWith('set ')||sql.startsWith('select set_config')||sql.includes('pg_advisory_xact_lock'))return {rows:[{}]};
+  if(sql.includes('private.communication_admit_participant')){
+   assert.equal(kind,'participant');assert.equal(args[0],sessionId);assert.equal(args[1],role);
+   if(mode==='durableBackendFailure')throw Error('Synthetic admission failure');
+   return {rows:[{admitted:mode!=='durableQuotaDenied'}]};
+  }
+  if(sql.includes('private.communication_admit_moderator')){
+   assert.equal(kind,'moderator');assert.equal(args[0],sessionId);return {rows:[{admitted:mode!=='durableQuotaDenied'}]};
+  }
   if(sql.includes('private.communication_lock_participant_session')){assert.equal(kind,'participant');assert.deepEqual(args,[sessionId,role]);return {rows:[{active:mode!=='missingSession'}]};}
   if(sql.includes('private.communication_lock_moderator_session')){assert.equal(kind,'moderator');assert.deepEqual(args,[sessionId]);return {rows:[{active:mode!=='missingSession'}]};}
   if(sql.includes('private.communication_lock_application')){assert.equal(kind,'participant');assert.deepEqual(args,[applicationId,role]);return {rows:mode==='foreignApplication'?[]:[{id:applicationId,applicant_id:candidate,owner_id:employer}]};}
@@ -93,3 +101,23 @@ assert.ok(queries.some(q=>q.sql.includes('private.communication_lock_report')));
 assert.ok(!queries.some(q=>/from auth\.(users|sessions)|from public\.user_roles/.test(q.sql)));
 assert.ok(!queries.some(q=>q.sql.includes('for update')||q.sql.includes('for share')));
 console.log('PASS review integrated communication: real clients, router and stores against synthetic SQL connections; role separation and fail-closed gates');
+
+const {admit:unusedAdmission,...durableConfig}=config;
+assert.throws(()=>make({...config,enabled:true,features,durableAdmission:true}),/one communication admission/);
+const durableRouter=make({...durableConfig,enabled:true,features,durableAdmission:true});
+owner=candidate;role='candidate';generation++;mode='durableQuotaDenied';
+let startQueries=queries.length;
+assert.equal((await req('/communication/application-inbox',list,durableRouter)).status,429);
+assert.ok(queries.slice(startQueries).some(q=>q.sql.includes('communication_admit_participant')));
+assert.ok(!queries.slice(startQueries).some(q=>q.sql.includes('application_message_inbox_for_role')));
+assert.equal(releases.at(-1).destroy,false);
+mode='durableBackendFailure';startQueries=queries.length;
+assert.equal((await req('/communication/application-inbox',list,durableRouter)).status,503);
+assert.ok(queries.slice(startQueries).some(q=>q.sql==='rollback'));
+assert.equal(releases.at(-1).destroy,true);
+mode='normal';
+assert.equal((await req('/communication/application-inbox',list,durableRouter)).status,200);
+owner=admin;role='admin';generation++;
+assert.equal((await req('/communication-admin/reports',{status:null,category:null,before:null,limit:25},durableRouter)).status,200);
+assert.ok(queries.some(q=>q.sql.includes('communication_admit_moderator')));
+console.log('PASS durable admission composition: confirmed quota rejection, unavailable backend rollback, no downstream execution, separate moderator capability');
