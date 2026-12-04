@@ -57,3 +57,25 @@ find('button','Load schedules').click();await settle();fail=true;edit();await se
 find('button','Load schedules').click();await settle();assert.equal(find('button','Register disabled schedule').disabled,true);assert.equal(find('button','Edit schedule').disabled,true);
 editView.destroy();
 console.log('PASS schedule configuration controls: explicit confirmation, disabled initial registration, uncertain write lock');
+
+user={owner:actor,generation:4,verifiedAdmin:true,accessToken:'a.b.c'};
+const journal=new Map(),storage={getItem:k=>journal.get(k)??null,setItem:(k,v)=>journal.set(k,v),removeItem:k=>journal.delete(k)},journalKey='pkaajobs:schedule-pending:v1:'+actor;
+const savedRef={sourceId:'other',eventId,expectedRevision:null,enabled:false,utcMinute:615};
+let writes=0,receipts=0,observed=false;
+const recoveryOpts={...config,enabled:true,allowChange:true,allowReceipt:true,persistentRecovery:true,getStorage:()=>storage,makeId:()=>eventId,fetchImpl:async(url,o)=>{
+ if(url.endsWith('/schedules'))return config.fetchImpl(url,o);
+ const v=JSON.parse(o.body);
+ if(url.endsWith('/schedule-change')){writes++;assert.deepEqual(JSON.parse(storage.getItem(journalKey)),savedRef);assert.deepEqual(v,{...savedRef,confirmation:true});throw Error('Unconfirmed');}
+ assert.equal(url,origin+'/vacancy-import/schedule-receipt');receipts++;assert.deepEqual(v,savedRef);
+ return new Response(JSON.stringify({...savedRef,scope:'own-schedule-change-receipt',historicalOnly:true,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false,status:observed?'recorded':'not-observed',...(observed?{createdAt:'2026-12-04T00:00:00.123456Z'}:{})}),{headers:{'content-type':'application/json'}});
+}};
+let recoveryView=startVacancyScheduleDirectory(recoveryOpts);
+find('button','Load schedules').click();await settle();edit();await settle();assert.equal(writes,1);assert.equal(journal.size,1);
+recoveryView.destroy();user={...user,generation:5};recoveryView=startVacancyScheduleDirectory(recoveryOpts);
+find('button','Check schedule receipt').click();await settle();assert.equal(receipts,1);assert.equal(journal.size,1);
+find('button','Load schedules').click();await settle();assert.equal(find('button','Edit schedule').disabled,true);
+observed=true;find('button','Check schedule receipt').click();await settle();assert.equal(receipts,2);assert.equal(writes,1);assert.equal(journal.size,0);
+assert.ok(find('p','Historical change confirmed. Reload current configuration. No execution authorized.'));recoveryView.destroy();
+storage.setItem(journalKey,'malformed');recoveryView=startVacancyScheduleDirectory(recoveryOpts);
+find('button','Load schedules').click();await settle();assert.equal(find('button','Register disabled schedule').disabled,true);assert.equal(writes,1);recoveryView.destroy();
+console.log('PASS persistent schedule recovery: pre-write reservation, missing receipt lock, exact reconciliation and malformed storage denial');
