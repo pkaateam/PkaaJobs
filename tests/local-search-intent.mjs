@@ -125,3 +125,5 @@ await import('./vacancy-sync-attempt-view.mjs');
 await import('./vacancy-source-health.mjs');
 
 await import('./vacancy-source-health-view.mjs');
+
+await import('./vacancy-source-renewal.mjs');

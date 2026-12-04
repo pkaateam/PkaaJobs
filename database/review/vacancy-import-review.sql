@@ -118,4 +118,20 @@ create unique index vacancy_sync_one_unresolved_source on private.vacancy_sync_a
 alter table private.vacancy_sync_attempts enable row level security;
 revoke all on private.vacancy_sync_attempts from public,anon,authenticated,service_role;
 
+
+-- Private renewal evidence trail. Renewal never enables a source or feed.
+create table private.vacancy_source_renewal_events (
+ event_id uuid primary key,
+ source_id text not null references private.vacancy_import_sources(source_id) on delete restrict,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ prior_reference text not null check(prior_reference ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$'),
+ next_reference text not null check(next_reference ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$'),
+ prior_through date not null,
+ next_through date not null,
+ created_at timestamptz not null default now(),
+ check(next_through>prior_through and next_reference<>prior_reference)
+);
+alter table private.vacancy_source_renewal_events enable row level security;
+revoke all on private.vacancy_source_renewal_events from public,anon,authenticated,service_role;
+
 commit;

@@ -68,4 +68,17 @@ begin
  exception when unique_violation then null; end;
 end $$;
 
+
+do $$
+declare a uuid:='94000000-0000-4000-8000-000000000001';
+begin
+ if not (select relrowsecurity from pg_class where oid='private.vacancy_source_renewal_events'::regclass) then raise exception 'renewal RLS missing'; end if;
+ if has_table_privilege('anon','private.vacancy_source_renewal_events','SELECT') or has_table_privilege('authenticated','private.vacancy_source_renewal_events','INSERT') or has_table_privilege('service_role','private.vacancy_source_renewal_events','SELECT') then raise exception 'renewal grant'; end if;
+ begin
+  insert into private.vacancy_source_renewal_events(event_id,source_id,actor_id,prior_reference,next_reference,prior_through,next_through) values('94000000-0000-4000-8000-000000000020','fixture',a,'old','new','2026-12-31','2026-12-31');
+  raise exception 'Non-extending renewal accepted';
+ exception when check_violation then null; end;
+ insert into private.vacancy_source_renewal_events(event_id,source_id,actor_id,prior_reference,next_reference,prior_through,next_through) values('94000000-0000-4000-8000-000000000020','fixture',a,'old','new','2026-12-31','2027-12-31');
+end $$;
+
 rollback;
