@@ -14,6 +14,7 @@ import {createIntegratedVacancySourceRenewal} from './vacancy-source-renewal-htt
 import {createIntegratedVacancyRenewalAudit} from './vacancy-renewal-audit-http.mjs';
 import {createIntegratedVacancyScheduleChange} from './vacancy-schedule-http.mjs';
 import {createIntegratedVacancyScheduleDirectory} from './vacancy-schedule-directory-http.mjs';
+import {createIntegratedVacancyScheduleReceipt} from './vacancy-schedule-receipt-http.mjs';
 const routes=new Map([
  ['/vacancy-import/history','history'],
  ['/vacancy-import/decisions','decisions'],
@@ -33,11 +34,12 @@ const routes=new Map([
  ['/vacancy-import/source-renewal','sourceRenewal'],
  ['/vacancy-import/renewal-audit','renewalAudit'],
  ['/vacancy-import/schedule-change','scheduleChange'],
- ['/vacancy-import/schedules','scheduleDirectory']
+ ['/vacancy-import/schedules','scheduleDirectory'],
+ ['/vacancy-import/schedule-receipt','scheduleReceipt']
 ]);
 const reply=(status,data)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
 export function createRecruitmentAdminRouter({enabled=false,features={},origin,connect,verifyCredential,now=Date.now,loadContext,verifyPermission}={}){
- if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['history','decisions','batches','plan','market','receipt','sources','sourceRegister','sourceEnable','sourceDisable','feedRegister','feedEnable','feedDisable','feedSync','feedReceipt','feedHistory','feedRecovery','feedAttempts','sourceHealth','sourceRenewal','renewalAudit','scheduleChange','scheduleDirectory'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment configuration');
+ if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['history','decisions','batches','plan','market','receipt','sources','sourceRegister','sourceEnable','sourceDisable','feedRegister','feedEnable','feedDisable','feedSync','feedReceipt','feedHistory','feedRecovery','feedAttempts','sourceHealth','sourceRenewal','renewalAudit','scheduleChange','scheduleDirectory','scheduleReceipt'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment configuration');
  const active=k=>enabled===true&&Object.hasOwn(features,k)&&features[k]===true;
  const deps={enabled:true,origin,connect,verifyCredential,now};
  const imports=['history','decisions','batches'].some(active)?createIntegratedVacancyImportAdmin(deps):null;
@@ -54,13 +56,14 @@ export function createRecruitmentAdminRouter({enabled=false,features={},origin,c
  const renewalAudit=active('renewalAudit')?createIntegratedVacancyRenewalAudit(deps):null;
  const scheduleChange=active('scheduleChange')?createIntegratedVacancyScheduleChange({...deps,verifyPermission}):null;
  const scheduleDirectory=active('scheduleDirectory')?createIntegratedVacancyScheduleDirectory(deps):null;
+ const scheduleReceipt=active('scheduleReceipt')?createIntegratedVacancyScheduleReceipt(deps):null;
  const plan=active('plan')?createIntegratedVacancyImportReview({...deps,loadContext}):null;
  return async request=>{
   const url=new URL(request.url),feature=routes.get(url.pathname);
   if(!feature)return reply(404,{status:'not_found'});
   if(feature==='sourceMutation'?!sourceMutation:feature==='feedAdmin'?!['feedRegister','feedEnable','feedDisable'].some(active):!active(feature))return reply(503,{status:'unavailable'});
   if(url.origin!==origin||request.headers.get('origin')!==origin)return reply(403,{status:'denied'});
-  const handler=feature==='market'?market:feature==='plan'?plan:feature==='receipt'?receipt:feature==='sources'?sources:feature==='sourceMutation'?sourceMutation:feature==='feedHistory'?feedHistory:feature==='feedRecovery'?feedRecovery:feature==='feedAttempts'?feedAttempts:feature==='sourceHealth'?sourceHealth:feature==='sourceRenewal'?sourceRenewal:feature==='renewalAudit'?renewalAudit:feature==='scheduleChange'?scheduleChange:feature==='scheduleDirectory'?scheduleDirectory:['feedAdmin','feedSync','feedReceipt'].includes(feature)?feedAdmin:imports;
+  const handler=feature==='market'?market:feature==='plan'?plan:feature==='receipt'?receipt:feature==='sources'?sources:feature==='sourceMutation'?sourceMutation:feature==='feedHistory'?feedHistory:feature==='feedRecovery'?feedRecovery:feature==='feedAttempts'?feedAttempts:feature==='sourceHealth'?sourceHealth:feature==='sourceRenewal'?sourceRenewal:feature==='renewalAudit'?renewalAudit:feature==='scheduleChange'?scheduleChange:feature==='scheduleDirectory'?scheduleDirectory:feature==='scheduleReceipt'?scheduleReceipt:['feedAdmin','feedSync','feedReceipt'].includes(feature)?feedAdmin:imports;
   return handler(request);
  };
 }
