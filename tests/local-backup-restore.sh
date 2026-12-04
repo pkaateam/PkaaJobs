@@ -100,10 +100,11 @@ ROLLBACK;
 -- Temporary grants and a permissive positive control are rolled back together.
 BEGIN;
 GRANT USAGE ON SCHEMA pkaa_recovery_fixture TO authenticated;
-GRANT SELECT, INSERT ON pkaa_recovery_fixture.applications TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON pkaa_recovery_fixture.applications TO authenticated;
 CREATE POLICY recovery_positive_control ON pkaa_recovery_fixture.applications AS PERMISSIVE FOR ALL TO authenticated USING (true) WITH CHECK (true);
 SET LOCAL ROLE authenticated;
 DO $rls$
+DECLARE affected integer;
 BEGIN
  IF (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>0 THEN
   RAISE EXCEPTION 'Restored restrictive policy exposed rows';
@@ -114,19 +115,45 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN
   IF SQLERRM NOT LIKE '%row-level security%' THEN RAISE; END IF;
  END;
+ UPDATE pkaa_recovery_fixture.applications SET status='withdrawn' WHERE id=1;
+ GET DIAGNOSTICS affected = ROW_COUNT;
+ IF affected<>0 THEN RAISE EXCEPTION 'Restored restrictive policy permitted update'; END IF;
+ DELETE FROM pkaa_recovery_fixture.applications WHERE id=2;
+ GET DIAGNOSTICS affected = ROW_COUNT;
+ IF affected<>0 THEN RAISE EXCEPTION 'Restored restrictive policy permitted delete'; END IF;
 END $rls$;
+RESET ROLE;
+-- Prove that the temporary grants and permissive control really allow access
+-- when the restored restrictive policy is absent. Roll back all changes.
+DROP POLICY recovery_deny_authenticated ON pkaa_recovery_fixture.applications;
+SET LOCAL ROLE authenticated;
+DO $positive$
+DECLARE affected integer;
+BEGIN
+ IF (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>2 THEN
+  RAISE EXCEPTION 'Recovery RLS positive control failed'; END IF;
+ UPDATE pkaa_recovery_fixture.applications SET status='withdrawn' WHERE id=1;
+ GET DIAGNOSTICS affected = ROW_COUNT;
+ IF affected<>1 THEN RAISE EXCEPTION 'Recovery update positive control failed'; END IF;
+ DELETE FROM pkaa_recovery_fixture.applications WHERE id=2;
+ GET DIAGNOSTICS affected = ROW_COUNT;
+ IF affected<>1 THEN RAISE EXCEPTION 'Recovery delete positive control failed'; END IF;
+END $positive$;
 RESET ROLE;
 ROLLBACK;
 DO $cleanup_guard$
 BEGIN
  IF has_schema_privilege('authenticated','pkaa_recovery_fixture','USAGE')
- OR has_table_privilege('authenticated','pkaa_recovery_fixture.applications','SELECT,INSERT')
+ OR has_table_privilege('authenticated','pkaa_recovery_fixture.applications','SELECT,INSERT,UPDATE,DELETE')
  OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='pkaa_recovery_fixture' AND policyname='recovery_positive_control')
- OR (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>2 THEN
+ OR NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='pkaa_recovery_fixture' AND tablename='applications' AND policyname='recovery_deny_authenticated' AND permissive='RESTRICTIVE' AND roles=ARRAY['authenticated']::name[] AND qual='false' AND with_check='false')
+ OR (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>2
+ OR NOT EXISTS (SELECT 1 FROM pkaa_recovery_fixture.applications WHERE id=1 AND vacancy_id=1 AND status='submitted')
+ OR NOT EXISTS (SELECT 1 FROM pkaa_recovery_fixture.applications WHERE id=2 AND vacancy_id=2 AND status='withdrawn') THEN
   RAISE EXCEPTION 'Recovery behavior test rollback incomplete';
  END IF;
 END $cleanup_guard$;
 DROP SCHEMA pkaa_recovery_fixture CASCADE;
 DO $verify$ BEGIN IF to_regnamespace('pkaa_recovery_fixture') IS NOT NULL THEN RAISE EXCEPTION 'Recovery cleanup incomplete'; END IF; END $verify$;
 SQL
-echo 'PASS synthetic database dump, corruption detection, restore, related data, RLS policy, identity sequence, constraints, effective RLS denial, access isolation and cleanup'
+echo 'PASS synthetic database dump, corruption detection, restore, related data, RLS policy, identity sequence, constraints, effective RLS read/write denial with positive controls, access isolation and cleanup'
