@@ -19,8 +19,11 @@ export function mountApplicationCommunication({enabled=false,safetyEnabled=false
  const safetyRequest=createApplicationSafetyClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
  const inbox=createApplicationInboxClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
  const safetyControls=createApplicationSafetyControls({document,root:safetyRoot,getSession:session,request:safetyRequest,markRead:inbox.markVisibleRead,onBlockChange:value=>{
+   // Read marking, reporting and repeated status checks must not discard an
+   // unsent message unless the confirmed permission to compose actually changes.
+   const previous=ownBlocked;
    ownBlocked=value;
-   if(visible&&key&&identity(session())===key&&state)workspace.render({...state,canSend:state.canSend&&ownBlocked===false},lang());
+   if(visible&&key&&identity(session())===key&&state&&(state.canSend&&previous===false)!==(state.canSend&&ownBlocked===false))workspace.render({...state,canSend:state.canSend&&ownBlocked===false},lang());
  }});
  const paint=()=>{
   if(visible&&key&&identity(session())===key&&state){
