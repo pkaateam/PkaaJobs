@@ -35,6 +35,38 @@ function restrictedCacheControl(value){
  return directives.filter(x=>x==='no-store').length===1 &&
   directives.every(x=>/^(?:no-store|no-cache|private|must-revalidate|proxy-revalidate|max-age\s*=\s*0|s-maxage\s*=\s*0)$/.test(x));
 }
+export function observePreviewHeaders(headers){
+ return {
+          nosniff: headers.get('x-content-type-options')?.toLowerCase() === 'nosniff',
+          hsts: /(?:^|;)\s*max-age\s*=\s*[1-9]\d*/i.test(headers.get('strict-transport-security') || ''),
+          framePolicyPresent: Boolean(headers.get('x-frame-options') ||
+            /(?:^|;)\s*frame-ancestors\s+/i.test(headers.get('content-security-policy') || '')),
+          referrerPolicyPresent: Boolean(headers.get('referrer-policy')),
+          // An enforced CSP frame-ancestors directive can take precedence over XFO.
+          // Conservatively require every declared directive to deny all ancestors.
+          denyFraming: headers.get('x-frame-options')?.trim().toLowerCase() === 'deny' &&
+            (headers.get('content-security-policy') || '').split(/[;,]/)
+              .map(x=>x.trim()).filter(x=>/^frame-ancestors(?:\s|$)/i.test(x))
+              .every(x=>/^frame-ancestors\s+'none'$/i.test(x)),
+          noReferrer: headers.get('referrer-policy')?.trim().toLowerCase() === 'no-referrer',
+          noStore: restrictedCacheControl(headers.get('cache-control')),
+          // The restricted static preview must not issue cookies or report a
+          // positive cache age on either HTML route. Record booleans only.
+          noResponseCookie: !headers.has('set-cookie'),
+          noPositiveCacheAge: !headers.has('age') ||
+            /^0+$/.test(headers.get('age').trim()),
+          // Reject conflicting indexing directives even when noindex is present.
+          noIndex: (()=>{const directives=(headers.get('x-robots-tag')||'').toLowerCase().split(',').map(x=>x.trim());return directives.includes('noindex')&&directives.every(x=>['noindex','nofollow','noarchive','nosnippet','noimageindex','notranslate','none'].includes(x));})(),
+          restrictedPermissions: ['camera','microphone','geolocation','payment','usb'].every(feature => {
+            const directives = (headers.get('permissions-policy') || '').split(',').map(x=>x.trim());
+            const matches = directives.filter(x=>x.split('=')[0].trim()===feature);
+            return matches.length===1 && matches[0].replace(/\s/g,'')===feature+'=()';
+          })
+        };
+}
+export function previewHeadersPassed(observation){
+ return ['nosniff','denyFraming','noReferrer','noStore','noIndex','restrictedPermissions','noResponseCookie','noPositiveCacheAge'].every(key=>observation[key]===true);
+}
 export async function checkHostBoundaries(origin, fetcher = fetch) {
   const base = validateOrigin(origin);
   async function probe(path) {
@@ -50,33 +82,7 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
         status: response.status,
         responseHeaderMs: Math.max(0,Math.round(performance.now()-started)),
         html: /^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') || ''),
-        headers: {
-          nosniff: response.headers.get('x-content-type-options')?.toLowerCase() === 'nosniff',
-          hsts: /(?:^|;)\s*max-age\s*=\s*[1-9]\d*/i.test(response.headers.get('strict-transport-security') || ''),
-          framePolicyPresent: Boolean(response.headers.get('x-frame-options') ||
-            /(?:^|;)\s*frame-ancestors\s+/i.test(response.headers.get('content-security-policy') || '')),
-          referrerPolicyPresent: Boolean(response.headers.get('referrer-policy')),
-          // An enforced CSP frame-ancestors directive can take precedence over XFO.
-          // Conservatively require every declared directive to deny all ancestors.
-          denyFraming: response.headers.get('x-frame-options')?.trim().toLowerCase() === 'deny' &&
-            (response.headers.get('content-security-policy') || '').split(/[;,]/)
-              .map(x=>x.trim()).filter(x=>/^frame-ancestors(?:\s|$)/i.test(x))
-              .every(x=>/^frame-ancestors\s+'none'$/i.test(x)),
-          noReferrer: response.headers.get('referrer-policy')?.trim().toLowerCase() === 'no-referrer',
-          noStore: restrictedCacheControl(response.headers.get('cache-control')),
-          // The restricted static preview must not issue cookies or report a
-          // positive cache age on either HTML route. Record booleans only.
-          noResponseCookie: !response.headers.has('set-cookie'),
-          noPositiveCacheAge: !response.headers.has('age') ||
-            /^0+$/.test(response.headers.get('age').trim()),
-          // Reject conflicting indexing directives even when noindex is present.
-          noIndex: (()=>{const directives=(response.headers.get('x-robots-tag')||'').toLowerCase().split(',').map(x=>x.trim());return directives.includes('noindex')&&directives.every(x=>['noindex','nofollow','noarchive','nosnippet','noimageindex','notranslate','none'].includes(x));})(),
-          restrictedPermissions: ['camera','microphone','geolocation','payment','usb'].every(feature => {
-            const directives = (response.headers.get('permissions-policy') || '').split(',').map(x=>x.trim());
-            const matches = directives.filter(x=>x.split('=')[0].trim()===feature);
-            return matches.length===1 && matches[0].replace(/\s/g,'')===feature+'=()';
-          })
-        }
+        headers: observePreviewHeaders(response.headers)
       };
     } finally {
       await response.body?.cancel();
@@ -88,8 +94,7 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
   // not a claim of CSP, HSTS, hosted authentication or production certification.
   const entry = await probe('/index.html');
   if (entry.status !== 200 || !entry.html) throw new Error('Public index check failed');
-  const required = ['nosniff','denyFraming','noReferrer','noStore','noIndex','restrictedPermissions','noResponseCookie','noPositiveCacheAge'];
-  const previewHeaderBaselinePassed = [root,entry].every(x=>required.every(key=>x.headers[key]===true));
+  const previewHeaderBaselinePassed = [root,entry].every(x=>previewHeadersPassed(x.headers));
   const internal = [];
   for (const path of paths) {
     try {

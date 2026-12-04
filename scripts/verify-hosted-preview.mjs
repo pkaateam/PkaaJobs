@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,lstatSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {checkHostBoundaries} from './check-host-boundaries.mjs';
+import {checkHostBoundaries,observePreviewHeaders,previewHeadersPassed} from './check-host-boundaries.mjs';
 const types={'index.html':['text/html'],'manifest.webmanifest':['application/manifest+json','application/json'],'apple-touch-icon.png':['image/png'],'pkaajobs-app-icon.svg':['image/svg+xml'],'pkaajobs-maskable-icon.svg':['image/svg+xml']};
 const max=20*1024*1024;
 function validateManifest(manifest){
@@ -18,7 +18,7 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
  const base=new URL(origin);
  if(base.protocol!=='https:'||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('Explicit HTTPS site origin required');
  validateManifest(manifest);
- const verified=[],observations=[];
+ const verified=[],observations=[],htmlHeaders=[];
  const verificationStarted=performance.now();
  // The root route must serve the exact same trusted HTML as /index.html.
  const rootEntry=manifest.files.find(x=>x.name==='index.html');
@@ -34,6 +34,8 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
    await response.body?.cancel();
    throw Error('Unexpected asset response or MIME: '+target);
   }
+  // Observe the headers on the exact HTML response whose bytes are hashed.
+  if(entry.name==='index.html')htmlHeaders.push({route,headers:observePreviewHeaders(response.headers)});
   const hash=createHash('sha256'),reader=response.body.getReader();let bytes=0;
   try{
    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>entry.bytes){await reader.cancel();throw Error('Asset size exceeded: '+entry.name);}hash.update(value);}
@@ -44,12 +46,13 @@ export async function verifyHostedPreview(origin,manifest,fetchImpl=fetch){
   if(route==='/')rootVerified=true;else verified.push({name:entry.name,bytes,mime});
  }
  return {origin:base.origin,scope:manifest.scope,verified,rootVerified,productionApproved:false,
+  htmlHeaders,htmlHeaderBaselinePassed:htmlHeaders.length===2&&htmlHeaders.every(x=>previewHeadersPassed(x.headers)),
   performance:{scope:'single-sequential-read-only-integrity-check',requests:observations.length,
    decodedBytes:observations.reduce((n,x)=>n+x.decodedBytes,0),
    elapsedMs:Math.max(0,Math.round(performance.now()-verificationStarted)),
    routes:observations,
    limitations:'Includes decoded response bytes (HTML counted twice), transfer, hashing and local processing; not network wire bytes, browser load time, uptime or a production SLA.'},
-  limitations:'Exact public asset bytes only; no private paths, authentication, security-header policy, hosting rollback or production approval verified.'};
+  limitations:'Exact public asset bytes and restricted HTML header observations; no private paths, hosted authentication, full security policy, hosting rollback or production approval verified.'};
 }
 // Read-only post-rollback observation: both manifests must be independently
 // trusted. This never initiates a rollback or verifies database compatibility.
@@ -79,7 +82,7 @@ export async function observePreviewHealth(origin,manifest,fetchImpl=fetch){
  try{boundaries=await checkHostBoundaries(base.origin,fetchImpl);}catch{}
  const checks={assetIntegrity:integrity?'passed':'failed-or-unknown',
   hostingBoundary:boundaries?(boundaries.boundaryPassed?'passed':'failed'):'failed-or-unknown',
-  securityHeaders:boundaries?(boundaries.previewHeaderBaselinePassed?'passed':'failed'):'failed-or-unknown'};
+  securityHeaders:integrity&&boundaries?(integrity.htmlHeaderBaselinePassed&&boundaries.previewHeaderBaselinePassed?'passed':'failed'):'failed-or-unknown'};
  return {origin:base.origin,scope:'one-shot-combined-preview-health',status:Object.values(checks).every(x=>x==='passed')?'baseline-passed':'attention-required',
   checks,integrity,boundaries,productionApproved:false,continuousMonitoring:false,
   limitations:'Separate sequential observations, not an atomic snapshot, hosted authentication test, capacity forecast or production approval. Raw exceptions and response contents are not reported.'};
@@ -135,6 +138,19 @@ async function selfTest(){
  };
  const healthy=await observePreviewHealth(origin,manifest,healthMock);
  assert.equal(healthy.status,'baseline-passed');assert.equal(healthy.productionApproved,false);
+ // A later safe header probe must not mask an unsafe integrity response.
+ let rootReads=0;
+ const inconsistent=await observePreviewHealth(origin,manifest,async(url,opts)=>{
+  const response=await healthMock(url,opts);
+  if(new URL(url).pathname!=='/'||++rootReads!==1)return response;
+  const headers=new Headers(response.headers);headers.set('cache-control','public, max-age=60');
+  return new Response(response.body,{status:response.status,headers});
+ });
+ assert.equal(inconsistent.checks.assetIntegrity,'passed');
+ assert.equal(inconsistent.boundaries.previewHeaderBaselinePassed,true);
+ assert.equal(inconsistent.integrity.htmlHeaderBaselinePassed,false);
+ assert.equal(inconsistent.checks.securityHeaders,'failed');
+ assert.equal(inconsistent.status,'attention-required');
  const exposed=await observePreviewHealth(origin,manifest,async(url,opts)=>new URL(url).pathname==='/.env'?new Response(null,{status:200}):healthMock(url,opts));
  assert.equal(exposed.status,'attention-required');assert.equal(exposed.checks.hostingBoundary,'failed');assert.equal(exposed.checks.assetIntegrity,'passed');
  const stale=await observePreviewHealth(origin,manifest,async(url,opts)=>new URL(url).pathname==='/apple-touch-icon.png'?new Response('stale',{headers:{'content-type':'image/png'}}):healthMock(url,opts));
