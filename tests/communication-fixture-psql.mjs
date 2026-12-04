@@ -10,10 +10,17 @@ const literal=v=>{
  if(typeof v==='string'&&!/[\u0000\r\n]/.test(v))return "'"+v.replaceAll("'","''")+"'";
  throw Error('Invalid synthetic fixture parameter');
 };
-export async function connectFixturePsql(container,kind){
- assert.equal(process.env.GITHUB_ACTIONS,'true');assert.match(container,/^[a-f0-9]{64}$/);
+export async function connectFixturePsql(container,kind,{localMarker=null}={}){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ const local=localMarker!==null;
+ assert.match(container,local?/^[a-f0-9]{12}$/:/^[a-f0-9]{64}$/);
+ if(local){
+  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+  assert.match(localMarker,/^[0-9a-f-]{36}$/);
+  assert.equal(localMarker,process.env.PK_LOCAL_DB_MARKER);
+ }
  assert.ok(['participant','moderator'].includes(kind));
- const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d','pkaa_communication_fixture','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']});
+ const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d',local?'postgres':'pkaa_communication_fixture','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']});
  let pending=null,buffer='',closed=false;
  const done=new Promise(resolve=>child.once('close',resolve));
  child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{
@@ -37,6 +44,10 @@ export async function connectFixturePsql(container,kind){
   });
  }
  try{
+  if(local){
+   const rows=await run("select count(*) from private.pkaajobs_local_acceptance_marker where singleton and marker="+literal(localMarker)+"::uuid");
+   assert.deepEqual(rows,['1'],'Local communication database marker mismatch');
+  }
   await run("set session authorization pkaa_fixture_comm_"+kind+";set role pkaa_communication_"+kind+";set standard_conforming_strings=on");
  }catch(e){child.kill();throw e;}
  return {
