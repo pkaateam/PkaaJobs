@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFile,execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,randomBytes} from 'node:crypto';
 import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
 import {nativeAuthClient} from './local-native-auth.mjs';
 import {createLocalSupabaseAuthAdapter} from './local-supabase-auth-adapter.mjs';
@@ -1399,7 +1399,9 @@ async function main(){
      console.log('PASS browser-created pending verification, private PDF and duplicate suppression independently confirmed');
      // Separate synthetic reviewer: never revoke the primary administrator's API session.
      const reviewerEmail='pkaajobs-admin-test-admin-'+randomUUID()+'@example.invalid';
-     const reviewerPassword=randomUUID()+randomUUID()+'Aa1!';
+     // Match the established fixture password format and stay below bcrypt's 72-byte limit.
+     const reviewerPassword=randomBytes(32).toString('base64url')+'Aa1!';
+     assert.ok(Buffer.byteLength(reviewerPassword)>=32&&Buffer.byteLength(reviewerPassword)<=72);
      console.log('Browser reviewer fixture stage create');
      console.log('Browser reviewer acceptance stage: create synthetic reviewer');
      const reviewer=await adapter.createUser({email:reviewerEmail,password:reviewerPassword,email_confirm:true});
