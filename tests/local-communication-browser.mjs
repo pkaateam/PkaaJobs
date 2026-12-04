@@ -10,7 +10,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const uuid=/^[0-9a-f-]{36}$/i;
 const routes=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety','/communication-admin/reports','/communication-admin/evidence']);
-const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','complete']);
+const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-cross-role-denial','administrator-cross-role-denial','anonymous-denial','complete']);
 const script=String.raw`
 import {mountApplicationInboxDashboard} from '/client/proposals/application-inbox-dashboard.mjs';
 import {createApplicationModerationClient,startApplicationModerationDashboard} from '/client/proposals/application-moderation-dashboard.mjs';
@@ -26,6 +26,10 @@ const btn=t=>[...root.querySelectorAll('button')].find(b=>b.textContent===t);
 const click=t=>{const b=btn(t);if(!b||b.disabled)throw Error('control unavailable');b.click();};
 const until=async(fn)=>{for(let i=0;i<240;i++){if(fn())return;await new Promise(r=>setTimeout(r,50));}throw Error('condition unconfirmed');};
 const check=x=>{if(!x)throw Error('assertion failed');};
+const deny=async(path,input,token)=>{
+ const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},credentials:'omit',redirect:'error',cache:'no-store',body:JSON.stringify(input)});
+ check(response.status===403);await response.body?.cancel();
+};
 try{
  for(const role of ['candidate','employer']){
   const identity=fixture[role];session={owner:identity.id,accessToken:identity.token,role,verified:true,generation:role==='candidate'?1:2};
@@ -36,6 +40,7 @@ try{
   stage=role+'-inbox';check(view.sync());click('Load conversations');await until(()=>btn('Synthetic release vacancy'));
   stage=role+'-thread';click('Synthetic release vacancy');await until(()=>fixture.bodies.every(b=>root.textContent.includes(b)));
   stage='layout';check(document.documentElement.scrollWidth<=innerWidth+1);
+  stage='participant-cross-role-denial';await deny('/communication-admin/reports',{status:null,category:null,before:null,limit:25},identity.token);
   stage=role+'-logout';session=null;view.sync();check(root.childElementCount===0);view.destroy();
  }
  session={owner:fixture.admin.id,accessToken:fixture.admin.token,role:'admin',verifiedAdmin:true,generation:3};
@@ -43,7 +48,8 @@ try{
  stage='admin-list';click('Search');await until(()=>btn('View reported message'));
  stage='admin-evidence';click('View reported message');await until(()=>root.textContent.includes(fixture.reportBody));
  stage='layout';check(document.documentElement.scrollWidth<=innerWidth+1);
- stage='admin-logout';session=null;view.sync();check(root.childElementCount===0);view.destroy();stage='complete';
+ stage='administrator-cross-role-denial';await deny('/communication/application-inbox',{before:null,limit:25},fixture.admin.token);
+ stage='admin-logout';session=null;view.sync();check(root.childElementCount===0);view.destroy();stage='anonymous-denial';await deny('/communication/application-thread',{applicationId:fixture.applicationId,before:null,limit:25},null);stage='complete';
  await fetch(fixture.report,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ok:true,stage})});
 }catch{await fetch(fixture.report,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ok:false,stage})});}
 `;
