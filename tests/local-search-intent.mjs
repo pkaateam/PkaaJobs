@@ -147,3 +147,5 @@ await import('./vacancy-source-health-view.mjs');
 await import('./vacancy-source-renewal.mjs');
 
 await import('./vacancy-renewal-audit.mjs');
+
+await import('./vacancy-daily-schedule-policy.mjs');
