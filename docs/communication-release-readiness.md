@@ -3,6 +3,16 @@
 Status: REVIEW ONLY / NOT READY. Branch: develop/build-006-authentication.
 No hosted changes, paid infrastructure, merge, deployment, or protected account actions authorized.
 
+## Durable admission evidence update — 5 December 2026 (Cambodia time)
+
+Exact revision `ce9080ed319226c76a962b8d3f920bb4040b2f7a`:
+- Isolated Supabase runtime: https://github.com/pkaateam/PkaaJobs/actions/runs/47392103557 — success.
+- Authentication verification and exact layout acceptance were cancelled for this revision; CR-01 is not satisfied on this SHA.
+
+The tested local runner installs the communication-admission review SQL after the session-lock fragment and explicitly selects durableAdmission: true instead of the permissive callback. The runtime log confirms authenticated desktop/mobile conversation retrieval and read confirmation, receipt owner isolation, interrupted-response recovery across a real document reload, candidate block/unblock/report, moderator review/audit and independent persisted state verification. These real-provider journeys therefore passed through durable admission in the isolated environment. This does not certify the separate synthetic admission transaction regressions, the concurrent quota boundary tests, minute/day rollover, hosted rate limits or production capacity; each requires its own completed evidence.
+
+The proposed fixed UTC quotas remain unapproved for production. No automatic deletion, notification delivery, release gate activation or hosted migration is authorized. CR-04 and CR-06 remain open for full quota/operations acceptance and hosted configuration, and CR-05 remains open for full native website Auth plus communication integration.
+
 ## Latest verified communication acceptance — 4 December 2026
 
 Exact tested revision `f355d0eabf10b7b889e29ccda8efe5576f952e5b`:
@@ -39,7 +49,7 @@ Exact revision 1d37c74fb72991cf3c6dd8d07a8e272f1618e20a:
 | CR-01 source and CI | Exact SHA, authentication, isolated runtime and layout including communication Chromium scenarios | Passed for recorded SHA; open for any new SHA |
 | CR-02 account gate | Approved active-session/account predicate, verified credential issuer/audience/signature/expiry and actual session revocation, no activation of protected suspension | Isolated expiry/logout passed; hosted approval/configuration open |
 | CR-03 database cutover | Review-only SQL compiled and tested; dependency order, permissions inventory and provider compatibility verified; dedicated roles, no broad grants or API membership | Isolated cutover passed; open for hosted |
-| CR-04 connection and admission | Separate server-only login identities, pinned physical connections, least privilege, role guard, durable rate admission, verified role selection and secret management | Isolated connection guard passed; durable admission and hosted role/secret configuration open |
+| CR-04 connection and admission | Separate server-only login identities, pinned physical connections, least privilege, role guard, durable rate admission, verified role selection and secret management | Isolated connection guard and real-provider durable admission journey passed; quota boundaries, hosted role/secret configuration and capacity verification open |
 | CR-05 real end-to-end | Real isolated Auth + real communication HTTP + database roles + website mounted with explicit fixture-only gates; all three roles, cross-role denial and logout cleanup; browser mobile/desktop | Isolated bridge passed; full website authentication and gated mounting open |
 | CR-06 safety and privacy | Explicit approved retention, reporting and incident handling, uncertain-send reconciliation across reloads, block/send races, session revocation, audit privacy, limits and abuse monitoring | Isolated recovery, moderation and revocation passed; retention/incident policy and monitoring open |
 | CR-07 operations | Restore drill, measured recovery time, rollback rehearsal, availability and quota verification, incident contact | Open |
@@ -48,7 +58,7 @@ Exact revision 1d37c74fb72991cf3c6dd8d07a8e272f1618e20a:
 ## Proposed sequencing (not executable deployment instructions)
 
 1. Freeze the exact candidate and record the required workflow results and scope. Verify that all communication and protected suspension gates are closed in the checked source.
-2. Rehearse the complete sequence on an isolated environment only: application-messaging.sql, communication-direct-access-barrier.sql, communication-server-capabilities.sql, communication-scoped-locks.sql, communication-session-locks.sql. The approved account-gate dependency must be independently verified before the last step; the review proposal is not a hosted migration. Do not restore browser grants to resolve a failed adapter.
+2. Rehearse the complete sequence on an isolated environment only: application-messaging.sql, communication-direct-access-barrier.sql, communication-server-capabilities.sql, communication-scoped-locks.sql, communication-session-locks.sql, communication-admission.sql. The approved account-gate dependency must be independently verified before the last step; the review proposal is not a hosted migration. Do not restore browser grants to resolve a failed adapter.
 3. Review privilege and function ownership inventories and explicit deny tests. Dedicated login roles must be distinct and limited to their assigned NOLOGIN capability. Do not use a service-role key or database owner connection. No credentials in source, logs or browser configuration.
 4. Verify that the same physical connection carries verified role, transaction-local claims, locks, query results, and confirmed commit. Failed/uncertain connection operations must discard the connection. Verify role separation, admission and concurrency using actual server wiring, not a mocked transport.
 5. Validate all user journeys in the isolated environment with generated synthetic identities. Dual-role users remain excluded from the website until server-side role selection is reviewed. No actual user data, paid services or external notifications in acceptance fixtures.
