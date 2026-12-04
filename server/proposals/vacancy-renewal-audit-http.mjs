@@ -26,7 +26,7 @@ export function createVacancyRenewalAuditHandler({enabled=false,origin,authorize
   let f;try{f=await read(request);}catch{return reply(400,{status:'invalid_request'});}
   try{
    const p=await audit(token,a.actorId,f);
-   if(p?.scope!=='own-source-renewal-audit'||p.historicalOnly!==true||p.publicationEnabled!==false||p.retryAuthorized!==false||p.activationAuthorized!==false||p.mode!==f.mode||p.sourceId!==f.sourceId)throw Error('Unconfirmed audit');
+   if(p?.scope!=='own-source-renewal-audit'||p.historicalOnly!==true||p.publicationEnabled!==false||p.retryAuthorized!==false||p.activationAuthorized!==false||p.mode!==f.mode||p.sourceId!==f.sourceId||p.from!==f.from||p.through!==f.through)throw Error('Unconfirmed audit');
    if(f.mode==='receipt'){
     if(!['recorded','not-observed'].includes(p.status)||['eventId','expectedThrough','permissionThrough'].some(k=>p[k]!==f[k]))throw Error('Unconfirmed receipt');
     return reply(200,{status:'ok',audit:projectRenewalAudit(p.status==='recorded'?[p]:[],f)});
