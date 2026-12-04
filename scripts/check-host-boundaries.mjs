@@ -49,6 +49,11 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
               .every(x=>/^frame-ancestors\s+'none'$/i.test(x)),
           noReferrer: response.headers.get('referrer-policy')?.trim().toLowerCase() === 'no-referrer',
           noStore: /(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get('cache-control') || ''),
+          // The restricted static preview must not issue cookies or report a
+          // positive cache age on either HTML route. Record booleans only.
+          noResponseCookie: !response.headers.has('set-cookie'),
+          noPositiveCacheAge: !response.headers.has('age') ||
+            /^0+$/.test(response.headers.get('age').trim()),
           noIndex: /(?:^|,)\s*noindex\s*(?:,|$)/i.test(response.headers.get('x-robots-tag') || ''),
           restrictedPermissions: ['camera','microphone','geolocation','payment','usb'].every(feature => {
             const directives = (response.headers.get('permissions-policy') || '').split(',').map(x=>x.trim());
@@ -67,7 +72,7 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
   // not a claim of CSP, HSTS, hosted authentication or production certification.
   const entry = await probe('/index.html');
   if (entry.status !== 200 || !entry.html) throw new Error('Public index check failed');
-  const required = ['nosniff','denyFraming','noReferrer','noStore','noIndex','restrictedPermissions'];
+  const required = ['nosniff','denyFraming','noReferrer','noStore','noIndex','restrictedPermissions','noResponseCookie','noPositiveCacheAge'];
   const previewHeaderBaselinePassed = [root,entry].every(x=>required.every(key=>x.headers[key]===true));
   const internal = [];
   for (const path of paths) {
@@ -89,7 +94,7 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
     internal, boundaryPassed:internal.every(x=>x.denied),
     indexHeaderObservations:entry.headers, previewHeaderBaselinePassed,
     productionApproved:false,
-    limitation:'Fixed-path checks only. A 200 SPA fallback requires manual review; response-header timings are one-shot observations, not uptime, end-to-end latency or an SLA; the preview header baseline is not full hosted security certification.'};
+    limitation:'Fixed-path checks only. A 200 SPA fallback requires manual review; response-header timings are one-shot observations, not uptime, end-to-end latency or an SLA; cookie and cache-age observations are limited to these responses and do not prove cache isolation or session security; the preview header baseline is not full hosted security certification.'};
 }
 async function selfTest() {
   const assert = (await import('node:assert/strict')).default;
@@ -108,6 +113,8 @@ async function selfTest() {
   assert.equal(report.boundaryPassed,true);
   assert.equal(report.productionApproved,false);
   assert.equal(report.headerObservations.nosniff,true);
+  assert.equal(report.headerObservations.noResponseCookie,true);
+  assert.equal(report.headerObservations.noPositiveCacheAge,true);
   assert.equal(responses.length,paths.length+2);
   assert.equal(report.previewHeaderBaselinePassed,true);
   assert.equal(report.availability.complete,true);
@@ -137,6 +144,24 @@ async function selfTest() {
       });
       assert.equal(result.previewHeaderBaselinePassed,false,key+' '+path);
       assert.equal(result.boundaryPassed,true);
+    }
+  }
+  for(const [key,value,expected] of [
+    ['set-cookie','synthetic_fixture=private-value; Secure; HttpOnly',false],
+    ['age','60',false],
+    ['age','invalid',false],
+    ['age','0, 60',false],
+    ['age','0',true]
+  ]){
+    for(const path of ['/','/index.html']){
+      const result=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
+        const res=await fake(url,opts);
+        if(new URL(url).pathname!==path)return res;
+        const headers=new Headers(res.headers);headers.set(key,value);
+        return new Response(null,{status:res.status,headers});
+      });
+      assert.equal(result.previewHeaderBaselinePassed,expected,key+' '+path);
+      assert.ok(!JSON.stringify(result).includes('private-value'));
     }
   }
   for(const [policy,expected] of [
