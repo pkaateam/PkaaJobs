@@ -1,3 +1,4 @@
+import {localizeNotification} from './notification-localization.mjs';
 // Review-only DOM view; host must call reset on logout/role changes.
 // No innerHTML, persistent storage, hosted activation or external delivery.
 const labels={
@@ -58,7 +59,8 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
     for(const row of page.items){
      if(!uuid(row?.id)||seen.has(row.id)||typeof row.title!=='string'||typeof row.message!=='string'||!Number.isFinite(Date.parse(row.created_at))||!(row.read_at===null||Number.isFinite(Date.parse(row.read_at))))throw Error('Invalid notification');
      seen.add(row.id);
-     const item=el('li'),heading=el('strong',row.title),message=el('p',row.message),time=el('time',new Date(row.created_at).toLocaleString(lang==='zh'?'zh-Hans':lang));
+     const display=localizeNotification(row,lang);
+     const item=el('li'),heading=el('strong',display.title),message=el('p',display.message),time=el('time',new Date(row.created_at).toLocaleString(lang==='zh'?'zh-Hans':lang));
      time.setAttribute('datetime',row.created_at);item.append(heading,message,time,el('p',row.read_at===null?t.new:t.seen));
      if(row.read_at===null){
       const read=el('button',t.read);read.type='button';
