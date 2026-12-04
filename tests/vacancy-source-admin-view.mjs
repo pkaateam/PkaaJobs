@@ -34,4 +34,27 @@ function renew(){find('button','Renew disabled source permission').click();const
  fields[0].value='renewal-001';fields[0].events.input();fields[1].value='2027-12-31';fields[1].events.input();assert.equal(submit.disabled,true);check.checked=true;check.events.change();submit.click();}
 renew();await tick();await tick();assert.equal(renewalCalls,1);assert.ok(find('p','Renewal recorded. Source and retrieval remain disabled at renewal; reload before any other action.'));assert.ok(!nodes().some(n=>n.textContent.includes('PRIVATE')));
 find('button','Load sources').click();await tick();await tick();renewFail=true;renew();await tick();await tick();find('button','Load sources').click();await tick();await tick();assert.equal(find('button','Renew disabled source permission').disabled,true);renewalView.destroy();
+// Persistent recovery is independently enabled and stores only a minimized reference.
+const stored=new Map(),storage={getItem:k=>stored.get(k)??null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)};
+const saved={sourceId:'fixture',eventId,expectedThrough:'2026-12-31',permissionThrough:'2027-12-31'};
+const journalKey='pkaajobs:source-renewal-pending:v1:'+owner;
+let writes=0,audits=0,auditStatus='not-observed';
+session={owner,generation:4,verifiedAdmin:true,accessToken:'fixture.test.token'};
+const recoveryOpts={...opts,enabled:true,allowRenewal:true,allowRenewalAudit:true,persistentRenewalRecovery:true,getStorage:()=>storage,fetchImpl:async(url,o)=>{
+ const v=JSON.parse(o.body);
+ if(url.endsWith('/sources'))return json({status:'ok',page});
+ if(url.endsWith('/source-renewal')){writes++;assert.deepEqual(JSON.parse(storage.getItem(journalKey)),saved);throw Error('Unconfirmed');}
+ assert.ok(url.endsWith('/renewal-audit'));audits++;assert.deepEqual(v,{mode:'receipt',...saved});
+ return json({status:'ok',audit:{...saved,mode:'receipt',scope:'own-source-renewal-audit',historicalOnly:true,publicationEnabled:false,retryAuthorized:false,activationAuthorized:false,status:auditStatus,...(auditStatus==='recorded'?{createdAt:'2026-12-04T00:00:00.123456Z'}:{})}});
+}};
+let recoveryView=startVacancySourceAdmin(recoveryOpts);
+find('button','Load sources').click();await tick();await tick();renew();await tick();await tick();
+assert.equal(writes,1);assert.equal(stored.size,1);assert.ok(!storage.getItem(journalKey).includes('renewal-001'));
+recoveryView.destroy();session={...session,generation:5};recoveryView=startVacancySourceAdmin(recoveryOpts);
+find('button','Check renewal receipt').click();await tick();await tick();assert.equal(audits,1);assert.equal(stored.size,1);
+find('button','Load sources').click();await tick();await tick();assert.equal(find('button','Renew disabled source permission').disabled,true);
+auditStatus='recorded';find('button','Check renewal receipt').click();await tick();await tick();assert.equal(audits,2);assert.equal(stored.size,0);assert.equal(writes,1);
+assert.ok(find('p','Historical renewal confirmed. Reload current source configuration before any change.'));recoveryView.destroy();
+storage.setItem(journalKey,'malformed');recoveryView=startVacancySourceAdmin(recoveryOpts);
+find('button','Load sources').click();await tick();await tick();assert.equal(find('button','Renew disabled source permission').disabled,true);assert.equal(writes,1);recoveryView.destroy();
 console.log('PASS source workspace: minimized records, independent action gates, explicit confirmation, uncertain change lock, localization and session cleanup');
