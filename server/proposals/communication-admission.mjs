@@ -34,7 +34,9 @@ export function createCommunicationAdmission({enabled=false,connectParticipant,c
    started=false;committed=true;return result.rows[0].admitted;
   }catch{
    if(started)try{await client.query('rollback');}catch{}
-   return false;
+   // Backend/auth failures are not quota exhaustion. The HTTP handler
+   // returns unavailable/denied; only a confirmed false is a rate limit.
+   throw Error('Communication admission unavailable');
   }finally{
    if(client)await client.release(!committed);
   }
