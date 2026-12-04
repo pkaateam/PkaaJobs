@@ -20,6 +20,10 @@ assert.equal(await view.refresh(),true);assert.ok(all().some(n=>n.textContent===
 button(title).events.click();await tick();assert.ok(all().some(n=>n.textContent==='Synthetic incoming'));
 button('Check block status').events.click();await tick();
 const draft=all().find(n=>n.tag==='textarea'&&n.attributes['aria-label']==='Write a message');assert.ok(draft);draft.value='Unsent draft';
+const inboxBar=root.children[0],threadContainer=root.children[2];
+assert.equal(view.sync(),true);assert.equal(view.sync(),true);
+assert.equal(root.children[0],inboxBar);assert.equal(root.children[2],threadContainer);
+assert.ok(all().includes(draft));assert.equal(draft.value,'Unsent draft');
 mode='readFailure';let before=calls.filter(url=>url.endsWith('/application-inbox')).length;
 button('Mark displayed messages as read').events.click();await tick();
 assert.equal(calls.filter(url=>url.endsWith('/application-inbox')).length,before);assert.ok(all().some(n=>n.textContent==='Unread on this page: 3'));
