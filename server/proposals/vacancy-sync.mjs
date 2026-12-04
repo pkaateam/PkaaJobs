@@ -4,7 +4,7 @@ import {createVacancySyncJournal,withVacancySyncJournal} from './vacancy-sync-jo
 import {createVacancyFeedReader} from './vacancy-feed-reader.mjs';
 import {createVacancyImportStore} from './vacancy-import-store.mjs';
 import {createVacancyDailyReservation} from './vacancy-daily-reservation.mjs';
-import {createScheduledRetrievalVerifier} from './vacancy-scheduled-authorization.mjs';
+import {createScheduledRetrievalVerifier,verifyScheduledReservationInTransaction} from './vacancy-scheduled-authorization.mjs';
 import {createScheduledVacancyExecution} from './vacancy-scheduled-execution.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v);
@@ -25,7 +25,7 @@ export function createVacancySync({enabled=false,readFeed,saveBatch}={}){
   return {batchId,sourceId,status:'recorded',persisted:true,publicationEnabled:false,counts};
  };
 }
-function createIntegratedSyncCore({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport,beforeTransport,verifyBeforeSave}={}){
+function createIntegratedSyncCore({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport,beforeTransport,authorizeFeedBatch}={}){
  const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  const readFeed=async (credential,actorId,sourceId)=>{
   const loadAuthorizedSource=async requested=>{
@@ -41,11 +41,7 @@ function createIntegratedSyncCore({enabled=false,connect,verifyCredential,verify
   };
   return createVacancyFeedReader({enabled,loadAuthorizedSource,verifyPermission,now,resolveHost,transport,beforeTransport})(sourceId);
  };
- const store=createVacancyImportStore({enabled,connect,verifyCredential,now});
- const saveBatch=async(credential,actorId,input)=>{
-  if(verifyBeforeSave&&await verifyBeforeSave(input.feedEvidence)!==true)throw Error('Scheduled batch authorization unconfirmed');
-  return store(credential,actorId,input);
- };
+ const saveBatch=createVacancyImportStore({enabled,connect,verifyCredential,now,authorizeFeedBatch});
  return createVacancySync({enabled,readFeed,saveBatch});
 }
 
@@ -66,8 +62,13 @@ export function createIntegratedScheduledVacancySync({enabled=false,schedulerAct
     transportChecked=true;
     return verifyBeforeRetrieval(credential,actorId,ref,evidence);
    };
-   const verifyBeforeSave=evidence=>transportChecked===true?verifyBeforeRetrieval(credential,actorId,ref,evidence):false;
-   return createIntegratedSyncCore({...deps,resolveHost,transport,beforeTransport,verifyBeforeSave})(credential,actorId,input);
+   const authorizeFeedBatch=async(db,owner,batch)=>{
+    if(!transportChecked||owner!==actorId||batch.batchId!==ref.batchId||batch.feedEvidence?.sourceId!==ref.sourceId)throw Error('Scheduled batch scope mismatch');
+    const boundary=await verifyScheduledReservationInTransaction(db,owner,ref,{expectedSource:batch.feedEvidence,verifyPermission,now});
+    if(now()>=boundary.end)throw Error('Scheduled batch window closed');
+    return true;
+   };
+   return createIntegratedSyncCore({...deps,resolveHost,transport,beforeTransport,authorizeFeedBatch})(credential,actorId,input);
   }
  });
 }
