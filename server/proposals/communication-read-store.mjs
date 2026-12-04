@@ -114,5 +114,15 @@ export function createCommunicationReadStore({enabled=false,scopedLocks=false,co
    return {status:'ok',ownerId,applicationId,ownBlocked};
   });
  }
- return Object.freeze({readPage,readInbox,markRead,applySafety});
+ async function lookupReceipt(scope){
+  const {applicationId,requestId,ownerId,sessionId,role}=scope;
+  if(scopedLocks!==true||!id(applicationId)||!id(requestId))throw Error('Receipt unavailable');
+  return run(scope,applicationId,async client=>{
+   const r=await client.query('select private.communication_message_receipt($1::uuid,$2::text,$3::uuid,$4::uuid) as receipt',[sessionId,role,applicationId,requestId]);
+   const x=r?.rows?.[0]?.receipt;
+   if(r?.rows?.length!==1||x?.applicationId!==applicationId||x.requestId!==requestId||!['recorded','unconfirmed'].includes(x.status)||(x.status==='recorded'?!id(x.messageId):x.messageId!==null)||x.deliveryConfirmed!==false||x.readConfirmed!==false)throw Error('Receipt unavailable');
+   return {ownerId,applicationId,requestId,status:x.status,messageId:x.messageId,deliveryConfirmed:false,readConfirmed:false};
+  });
+ }
+ return Object.freeze({readPage,readInbox,markRead,applySafety,lookupReceipt});
 }
