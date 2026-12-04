@@ -434,7 +434,7 @@ export function fixtureHtml(html,{key,identity,report}){
  stage="logout";await notify(stage);
  // Plant disposable DOM markers to exercise account cleanup independently of fixture row counts.
  const privateRecords=["applicationsList",...({
-  admin:["adminAuditRecords","adminVerificationRecords","adminVacancyRecords","adminOverviewMetrics","adminRoleRecords","adminIntegratedRecords","adminMessageReportRecords","adminMessageReportStatus"],
+  admin:["adminAuditRecords","adminVerificationRecords","adminVacancyRecords","adminOverviewMetrics","adminRoleRecords","adminIntegratedRecords","adminMessageReportRecords","adminMessageReportStatus","adminRoleTargetRecords","adminRoleEvents","adminIncidentRecords","adminIncidentStatus","adminIncidentSummaryMetrics","adminIncidentSummaryStatus","adminActivityMetrics","adminActivityStatus","adminEvidenceRecords","adminIntegrityMetrics","adminIntegrityStatus","adminVacancyHealthMetrics","adminVacancyHealthStatus","adminCompanyHistoryRecords","adminRevocationCompanies","adminRevocationEvents","adminRevocationStatus","adminOverviewStatus"],
   candidate:["candidateDashboardMetrics","candidateNotificationRecords","candidateNotificationStatus","candidateNotificationPreferenceStatus"],
   employer:["employerVacanciesRecords","employerDashboardMetrics","recruitmentActivityMetrics","recruitmentConversionMetrics","companyVerificationResults"]
  })[fixture.role]];
@@ -447,7 +447,8 @@ export function fixtureHtml(html,{key,identity,report}){
   el("smartPreparation").hidden=false;el("smartPreparation").open=true;
  }
  if(fixture.role==="admin"){
-  for(const id of ["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"])el(id).value="synthetic logout marker";
+  for(const id of ["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget","adminRoleUser","adminRoleTarget","adminIncidentTitle","adminIncidentReason","adminIncidentIdFilter","adminEvidenceEvent","adminIntegratedActor","adminIntegratedSubject","adminVacancySearch"])el(id).value="synthetic logout marker";
+  for(const [id,value] of Object.entries({"adminRoleFilter":"admin","adminIncidentFilter":"open","adminIncidentSeverityFilter":"high","adminIncidentCategoryFilter":"authorization","adminEvidenceSource":"vacancy","adminEvidenceState":"matched","adminIntegratedSource":"vacancy","adminIntegratedAction":"approved","adminAuditAction":"approved","adminCompanyHistoryStatus":"approved","adminAuditFrom":"2026-12-01","adminAuditTo":"2026-12-02","adminIntegratedFrom":"2026-12-01","adminIntegratedTo":"2026-12-02"})){el(id).value=value;check(el(id).value===value,"logout private records cleared");}
   el("adminMessageReportFilter").value="resolved";
   el("adminMessageModeration").open=true;
  }
@@ -459,7 +460,8 @@ export function fixtureHtml(html,{key,identity,report}){
  check(privateRecords.every(id=>!el(id).querySelector("[data-acceptance-private]")),"logout private records cleared");
  if(fixture.role==="candidate")check(el("candidateNotificationPreferences").disabled&&["candidateNotifyEmail","candidateNotifyPush","candidateNotifyInApp"].every(id=>!el(id).checked),"logout private records cleared");
  if(fixture.role==="candidate")check(el("smartResume").value===""&&el("smartDraft").value===""&&el("smartPreparationText").textContent===""&&el("smartPreparation").hidden&&!el("smartPreparation").open,"logout private records cleared");
- if(fixture.role==="admin")check(["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"].every(id=>el(id).value===""),"logout private records cleared");
+ if(fixture.role==="admin")check(["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget","adminRoleUser","adminRoleTarget","adminIncidentTitle","adminIncidentReason","adminIncidentIdFilter","adminEvidenceEvent","adminIntegratedActor","adminIntegratedSubject","adminVacancySearch"].every(id=>el(id).value===""),"logout private records cleared");
+ if(fixture.role==="admin")check(["adminRoleFilter","adminIncidentFilter","adminIncidentSeverityFilter","adminIncidentCategoryFilter","adminEvidenceSource","adminEvidenceState","adminIntegratedSource","adminIntegratedAction","adminAuditAction","adminCompanyHistoryStatus","adminAuditFrom","adminAuditTo","adminIntegratedFrom","adminIntegratedTo"].every(id=>el(id).value===""),"logout private records cleared");
  if(fixture.role==="admin")check(el("adminMessageReportFilter").value==="pending"&&!el("adminMessageModeration").open&&el("adminMessageModeration").hidden&&el("adminMessageReportStatus").textContent==="","logout private records cleared");
  if(fixture.role==="employer")check(el("companyName").value===""&&el("companySelect").value===""&&!el("companyLogoPreview").hasAttribute("src"),"logout private records cleared");
  check(["profileModal","applicationsModal","applyModal","postModal"].every(id=>!el(id).classList.contains("open")),"logout private dialogs closed");
