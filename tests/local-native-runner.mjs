@@ -177,6 +177,12 @@ async function verifyRecruitment(env,fixtures,db){
   stage='verification';await upload(employer,'employer-verification',verificationPath);await file(employer,'employer-verification',verificationPath);await file(admin,'employer-verification',verificationPath);
   assert.ok([400,401,403,404].includes((await call(candidate,'/storage/v1/object/authenticated/employer-verification/'+verificationPath)).status),'Verification document exposed');
   assert.equal((await row(employer,'/rest/v1/employer_verifications','POST',{id:request,company_id:company,employer_id:employer.id,document_path:verificationPath})).id,request);
+  // Check the persisted pending request as well as the document before review.
+  for(const actor of [null,candidate,other]){
+   await denied(await call(actor,'/rest/v1/employer_verifications?id=eq.'+request));
+   assert.ok([400,401,403,404].includes((await call(actor,'/storage/v1/object/authenticated/employer-verification/'+verificationPath)).status),'Pending verification PDF exposed to unrelated caller');
+  }
+  console.log('PASS pending verification metadata and PDF denied to anonymous and unrelated candidate accounts');
   const review={p_request_id:request,p_decision:'approved',p_notes:'Synthetic release review'};
   await denied(await call(employer,'/rest/v1/rpc/review_employer_verification','POST',review));
   await rpc(admin,'review_employer_verification',review,request);
