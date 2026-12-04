@@ -16,6 +16,7 @@ export function createCommunicationReadStore({enabled=false,connect,verifyCreden
   const one=async(sql,args)=>{const r=await client.query(sql,args);return r?.rows?.length===1?r.rows[0]:null;};
   try{
    await client.query('begin');started=true;
+   await client.query('set transaction isolation level read committed');
    await client.query("set local statement_timeout = '5s'");
    await client.query("set local lock_timeout = '3s'");
    await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false}),ownerId,'authenticated']);
@@ -69,5 +70,30 @@ export function createCommunicationReadStore({enabled=false,connect,verifyCreden
    return {status:'recorded',ownerId,applicationId,marked};
   });
  }
- return Object.freeze({readPage,readInbox,markRead});
+ async function applySafety(scope){
+  const {applicationId,ownerId,action,messageId,category,reason}=scope;
+  if(!id(applicationId)||!['status','block','unblock','report'].includes(action))throw Error('Invalid safety action');
+  if(action==='report'&&(!id(messageId)||!['spam','harassment','fraud','inappropriate','other'].includes(category)||typeof reason!=='string'||!reason.trim()||[...reason].length>1000||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\uD800-\uDFFF]/u.test(reason)))throw Error('Invalid report');
+  return run(scope,applicationId,async(client,participantId)=>{
+   // Coordinate with the message submission adapter before checking/writing
+   // blocks. Direct table mutations remain outside this lock contract.
+   await client.query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pkaa-communication:'||$1::uuid::text,0))",[applicationId]);
+   if(action==='report'){
+    const r=await client.query("select id from public.application_messages where id=$1::uuid and application_id=$2::uuid and sender_id=$3::uuid for share",[messageId,applicationId,participantId]);
+    if(r?.rows?.length!==1||r.rows[0].id!==messageId)return {status:'denied'};
+    const result=await client.query("insert into public.application_message_reports(message_id,reporter_id,category,reason) values($1::uuid,$2::uuid,$3::text,$4::text) on conflict(message_id,reporter_id) do nothing returning id",[messageId,ownerId,category,reason.trim()]);
+    if(!Array.isArray(result?.rows)||result.rows.length>1)throw Error('Report unconfirmed');
+    if(!result.rows.length)return {status:'conflict'};
+    if(!id(result.rows[0].id))throw Error('Invalid report receipt');
+    return {status:'recorded',ownerId,applicationId,messageId,reportId:result.rows[0].id};
+   }
+   if(action==='block')await client.query("insert into public.application_message_blocks(application_id,blocker_id) values($1::uuid,$2::uuid) on conflict(application_id,blocker_id) do nothing",[applicationId,ownerId]);
+   if(action==='unblock')await client.query("delete from public.application_message_blocks where application_id=$1::uuid and blocker_id=$2::uuid",[applicationId,ownerId]);
+   const state=await client.query("select exists(select 1 from public.application_message_blocks where application_id=$1::uuid and blocker_id=$2::uuid) as own_blocked",[applicationId,ownerId]);
+   const ownBlocked=state?.rows?.[0]?.own_blocked;
+   if(state?.rows?.length!==1||typeof ownBlocked!=='boolean'||action==='block'&&!ownBlocked||action==='unblock'&&ownBlocked)throw Error('Block state unconfirmed');
+   return {status:'ok',ownerId,applicationId,ownBlocked};
+  });
+ }
+ return Object.freeze({readPage,readInbox,markRead,applySafety});
 }
