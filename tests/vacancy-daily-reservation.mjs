@@ -426,3 +426,27 @@ for(const laterFailure of ['throw','bad-receipt','expired-window','stale-snapsho
 console.log('PASS dispatch preserves earlier confirmed results and stops after later uncertainty or freshness loss');
 
 
+
+import {createSchedulerRuntime} from '../server/proposals/vacancy-scheduler-runtime.mjs';
+for(const scenario of ['closed','wrong-identity','expired','anonymous','credential-failure','dispatch-failure','bad-receipt','completed','uncertain','overlap','interval']){
+ let clock=dispatchNow(),acquisitions=0,dispatches=0,unblock;
+ const runtime=createSchedulerRuntime({enabled:scenario!=='closed',schedulerActorId:actor,maxPerTick:1,now:()=>clock,
+  acquireCredential:async()=>{acquisitions++;if(scenario==='credential-failure')throw Error('Synthetic private provider error');if(scenario==='overlap')await new Promise(resolve=>unblock=resolve);return 'synthetic-secret';},
+  verifyCredential:async()=>({sub:scenario==='wrong-identity'?session:actor,session_id:session,role:'authenticated',is_anonymous:scenario==='anonymous',exp:clock/1000+(scenario==='expired'?-1:3600)}),
+  dispatch:async t=>{dispatches++;assert.equal(t,'synthetic-secret');if(scenario==='dispatch-failure')throw Error('Synthetic private database error');return {asOf:new Date(clock).toISOString(),records:[{sourceId:'fixture',batchId,status:scenario==='uncertain'?'unconfirmed':'recorded'}],stopped:scenario==='uncertain',executionAuthorized:false,retryAuthorized:scenario==='bad-receipt',publicationEnabled:false};}
+ });
+ assert.equal(runtime.health().lastStatus,'never-invoked');
+ if(['closed','wrong-identity','expired','anonymous','credential-failure','dispatch-failure','bad-receipt'].includes(scenario)){
+  await assert.rejects(runtime.tick(),e=>!e.message.includes('private')&&!e.message.includes('synthetic-secret'));
+  assert.equal(runtime.health().lastStatus,scenario==='closed'?'never-invoked':'unconfirmed');
+  assert.equal(dispatches,['dispatch-failure','bad-receipt'].includes(scenario)?1:0);
+  assert.equal(acquisitions,scenario==='closed'?0:1);
+ }else if(scenario==='overlap'){
+  const first=runtime.tick();assert.equal(runtime.health().running,true);await assert.rejects(runtime.tick());unblock();assert.equal((await first).status,'completed');assert.equal(acquisitions,1);
+ }else{
+  const result=await runtime.tick();assert.equal(result.status,scenario==='uncertain'?'unconfirmed':'completed');assert.equal(result.retryAuthorized,false);
+  if(scenario==='interval'){await assert.rejects(runtime.tick());clock+=60000;assert.equal((await runtime.tick()).status,'completed');assert.equal(dispatches,2);}
+ }
+ const health=runtime.health();assert.equal(health.running,false);assert.equal(health.publicationEnabled,false);assert.ok(!JSON.stringify(health).includes('synthetic-secret'));assert.ok(!JSON.stringify(health).includes(actor));assert.ok(!JSON.stringify(health).includes(batchId));
+}
+console.log('PASS scheduler runtime: disabled boundary, credential identity, interval, overlap, minimized health and uncertainty');
