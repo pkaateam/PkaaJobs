@@ -16,14 +16,18 @@ function connection(kind){
   if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
   if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
   if(sql.startsWith('set ')||sql.startsWith('select set_config')||sql.includes('pg_advisory_xact_lock'))return {rows:[{}]};
+  if(sql.includes('private.communication_lock_participant_session')){assert.equal(kind,'participant');assert.deepEqual(args,[sessionId,role]);return {rows:[{active:mode!=='missingSession'}]};}
+  if(sql.includes('private.communication_lock_moderator_session')){assert.equal(kind,'moderator');assert.deepEqual(args,[sessionId]);return {rows:[{active:mode!=='missingSession'}]};}
+  if(sql.includes('private.communication_lock_application')){assert.equal(kind,'participant');assert.deepEqual(args,[applicationId,role]);return {rows:mode==='foreignApplication'?[]:[{id:applicationId,applicant_id:candidate,owner_id:employer}]};}
+  if(sql.includes('private.communication_lock_report')){assert.equal(kind,'moderator');assert.deepEqual(args,[reportId]);return {rows:[{id:reportId,status:report.status}]};}
   if(sql.startsWith('select id from auth.users'))return {rows:[{id:actor}]};
   if(sql.startsWith('select id from auth.sessions'))return {rows:mode==='missingSession'?[]:[{id:sessionId}]};
   if(sql.startsWith('select user_id'))return {rows:[{user_id:actor}]};
   if(sql.startsWith('select a.id'))return {rows:mode==='foreignApplication'?[]:[{id:applicationId,applicant_id:candidate,owner_id:employer}]};
   if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,session:true,role_ok:true,permitted:true,can_send:!blocked,administrator:role==='admin'}]};
   if(sql.startsWith('select id,application_id'))return {rows:[...messages].reverse()};
-  if(sql.includes('from private.application_message_inbox'))return {rows:[{application_id:applicationId,last_message_id:messages.at(-1).id,last_message_at:created_at,unread_count:read?'0':'1'}]};
-  if(sql.startsWith('select private.can_access_application_message'))return {rows:[{permitted:true}]};
+  if(sql.includes('from private.application_message_inbox')){assert.deepEqual(args,[role,null,null,26]);return {rows:[{application_id:applicationId,last_message_id:messages.at(-1).id,last_message_at:created_at,unread_count:read?'0':'1'}]};}
+  if(sql.startsWith('select private.can_access_application_message'))return {rows:[{permitted:true,can_send:!blocked}]};
   if(sql.startsWith('select private.mark_application_messages_read')){assert.deepEqual(args,[applicationId,[id(10)]]);read=true;return {rows:[{marked:1}]};}
   if(sql.startsWith('select private.record_application_message')){assert.equal(args[0],applicationId);const m={id:id(11),application_id:applicationId,sender_id:actor,body:args[2],created_at};messages.push(m);return {rows:[{result:{status:'recorded',requestId:args[1],message:m}}]};}
   if(sql.startsWith('insert into public.application_message_blocks')){blocked=true;return {rows:[]};}
@@ -72,4 +76,9 @@ assert.equal((await mod('audit',{reportId})).event.reviewer_id,admin);
 assert.equal((await req('/communication-admin/suspend',{})).status,404);
 assert.ok(connections.includes('participant')&&connections.includes('moderator'));assert.ok(admissions.length>0);
 assert.ok(queries.some(q=>q.sql.includes('pg_advisory_xact_lock')));assert.equal(connections.length,releases.length);
+assert.ok(queries.some(q=>q.sql.includes('private.communication_lock_participant_session')));
+assert.ok(queries.some(q=>q.sql.includes('private.communication_lock_moderator_session')));
+assert.ok(queries.some(q=>q.sql.includes('private.communication_lock_report')));
+assert.ok(!queries.some(q=>/from auth\.(users|sessions)|from public\.user_roles/.test(q.sql)));
+assert.ok(!queries.some(q=>q.sql.includes('for update')||q.sql.includes('for share')));
 console.log('PASS review integrated communication: real clients, router and stores against synthetic SQL connections; role separation and fail-closed gates');
