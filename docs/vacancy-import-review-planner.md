@@ -150,3 +150,6 @@ Integrated the existing multilingual schedule directory and configuration contro
 
 ## Schedule configuration history
 Complementary independently gated read-only own schedule audit history, including prior and next configuration, source filter and UTC microsecond/event keyset pagination. Excludes administrator identifiers and private evidence. History does not authorize execution or retries. Existing exact receipt endpoint preserved. Synthetic regression registered; browser history and persistent recovery remain pending.
+
+## Schedule history workspace
+Added independent disabled-by-default history control to existing schedule dashboard and bootstrap, source filtering and bounded chronological cursor pages. Client validates historical scope, prior and next configuration, order and flags. Text-only display; reading history never clears pending receipt or permits execution. Synthetic owner/session isolation regression registered. Native history feature activation and exact CI acceptance pending.
