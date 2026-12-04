@@ -492,3 +492,39 @@ for(const scenario of ['admission-failure','success','dispatch-failure','finish-
  assert.equal(calls,scenario==='admission-failure'?0:1);assert.equal(finishes,scenario==='admission-failure'?0:1);
 }
 console.log('PASS durable global scheduler coordination: admission and interval denial, exact completion, no retry after uncertainty');
+
+import {projectSchedulerHistory,createSchedulerHistory,validateSchedulerHistoryFilter} from '../server/proposals/vacancy-scheduler-history.mjs';
+import {createSchedulerHistoryHandler} from '../server/proposals/vacancy-scheduler-history-http.mjs';
+const invocationFilter={from:'2026-12-01',through:'2026-12-04',limit:1};
+const invocationBlocker={invocationId:session,state:'unconfirmed',startedAt:'2026-11-30T10:05:00.000Z',finishedAt:'2026-11-30T10:06:00.000Z',maxSources:1,counts:null,actorId:actor};
+const invocationRow={invocationId:batchId,state:'completed',startedAt:'2026-12-04T10:05:00.000Z',finishedAt:'2026-12-04T10:06:00.000Z',maxSources:2,counts:{recorded:1,empty:1,unconfirmed:0},actorId:actor};
+const invocationOlder={...invocationRow,invocationId:scheduleRevision,startedAt:'2026-12-03T10:05:00.000Z',finishedAt:'2026-12-03T10:06:00.000Z'};
+const invocationPage=projectSchedulerHistory([invocationRow,invocationOlder],[invocationBlocker],invocationFilter);
+assert.equal(invocationPage.globalAdmissionHeld,true);assert.equal(invocationPage.blocker.invocationId,session);assert.equal(invocationPage.blocker.counts,null);
+assert.equal(invocationPage.pageCounts.completed,1);assert.deepEqual(invocationPage.nextCursor,{startedAt:invocationRow.startedAt,invocationId:batchId});
+assert.ok(!JSON.stringify(invocationPage).includes(actor));assert.equal(invocationPage.recoveryAuthorized,false);
+assert.equal(projectSchedulerHistory([], [invocationBlocker], {...invocationFilter,state:'running'}).globalAdmissionHeld,true);
+assert.throws(()=>projectSchedulerHistory([invocationRow],[invocationBlocker,invocationBlocker],invocationFilter));
+assert.throws(()=>projectSchedulerHistory([{...invocationRow,counts:null}],[],invocationFilter));
+assert.throws(()=>projectSchedulerHistory([{...invocationRow,counts:{recorded:3,empty:0,unconfirmed:0}}],[],invocationFilter));
+assert.throws(()=>projectSchedulerHistory([{...invocationRow,state:'running',finishedAt:null,counts:null}],[],invocationFilter));
+assert.throws(()=>projectSchedulerHistory([invocationOlder,invocationRow],[],invocationFilter));
+assert.throws(()=>validateSchedulerHistoryFilter({...invocationFilter,actorId:actor}));
+let historyCheckouts=0;
+const invocationHistory=createSchedulerHistory({enabled:true,now:()=>Date.parse('2026-12-05T10:00:00Z'),verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:Date.parse('2026-12-05T11:00:00Z')/1000}),connect:async()=>{historyCheckouts++;return {release:async()=>{},query:async(q,p)=>{
+ if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};
+ if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+ if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+ if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+ if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(q.includes("where state in ('running','unconfirmed') limit 2"))return {rows:[invocationBlocker]};
+ assert.ok(q.includes('order by started_at desc,invocation_id desc'));assert.deepEqual(p,['2026-12-01','2026-12-04','all',null,null,2]);return {rows:[invocationRow,invocationOlder]};
+ }};}});
+assert.deepEqual(await invocationHistory('token',actor,invocationFilter),invocationPage);assert.equal(historyCheckouts,1);
+for(const patch of [{},{globalAdmissionHeld:false},{recoveryAuthorized:true},{pageCounts:{...invocationPage.pageCounts,completed:2}}]){
+ const handler=createSchedulerHistoryHandler({enabled:true,origin:'https://fixture.invalid',authorizeRequest:async()=>({actorId:actor,allowed:true}),history:async()=>({...invocationPage,...patch})});
+ const response=await handler(new Request('https://fixture.invalid/vacancy-import/scheduler-history',{method:'POST',headers:{origin:'https://fixture.invalid',authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(invocationFilter)}));
+ assert.equal(response.status,Object.keys(patch).length?503:200);
+ if(!Object.keys(patch).length)assert.deepEqual((await response.json()).page,invocationPage);
+}
+console.log('PASS durable scheduler history: bounded pages, globally held admission, private projection and protected read-only API');
