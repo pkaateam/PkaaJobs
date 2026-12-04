@@ -1344,10 +1344,10 @@ async function main(){
      const draftPath='/rest/v1/jobs?company_id=eq.'+company.id+'&created_by=eq.'+identity.id;
      const draftResponse=await call(draftPath,'GET');assert.ok(draftResponse.ok);const drafts=await draftResponse.json();assert.equal(drafts.length,1,'Browser draft persistence not confirmed');
      for(const draft of drafts){
-      assert.match(draft.id,uuid);assert.equal(draft.company_id,company.id);assert.equal(draft.created_by,identity.id);assert.equal(draft.title,'Synthetic browser vacancy '+identity.id);assert.ok(['draft','pending'].includes(draft.status),'Unexpected private browser vacancy status');assert.equal(draft.location,'Phnom Penh');assert.ok(draft.description.startsWith('Disposable vacancy form acceptance only'));assert.ok(draft.description.endsWith(' — edited in authenticated browser'),'Browser vacancy edit persistence not confirmed');
+      assert.match(draft.id,uuid);assert.equal(draft.company_id,company.id);assert.equal(draft.created_by,identity.id);assert.equal(draft.title,'Synthetic browser vacancy '+identity.id);assert.equal(draft.status,'pending','Browser vacancy submission persistence not confirmed');assert.equal(draft.location,'Phnom Penh');assert.ok(draft.description.startsWith('Disposable vacancy form acceptance only'));assert.ok(draft.description.endsWith(' — edited in authenticated browser'),'Browser vacancy edit persistence not confirmed');
       const publicDraft=await fetch(acceptanceURL(origin,'/rest/v1/jobs?id=eq.'+draft.id+'&select=id'),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
       assert.equal(publicDraft.status,200);assert.deepEqual(await publicDraft.json(),[],'Browser draft exposed to anonymous search');
-      console.log('PASS browser-created vacancy draft independently confirmed and public visibility denied');
+      console.log('PASS browser-created pending vacancy and edited content independently confirmed; public visibility denied');
      }
      const verification=await call('/rest/v1/employer_verifications?company_id=eq.'+company.id+'&employer_id=eq.'+identity.id,'GET');
      assert.ok(verification.ok);const requests=await verification.json();assert.equal(requests.length,1);
