@@ -160,4 +160,23 @@ alter table private.vacancy_sync_schedules enable row level security;
 alter table private.vacancy_sync_schedule_events enable row level security;
 revoke all on private.vacancy_sync_schedules,private.vacancy_sync_schedule_events from public,anon,authenticated,service_role;
 
+-- Review-only durable daily slots. A terminal attempt does not free its UTC day.
+-- Exact source and start timestamp are bound to the existing journal; the
+-- schedule revision points to its historical change, not the mutable current row.
+alter table private.vacancy_sync_attempts add constraint vacancy_sync_attempt_slot_identity unique(batch_id,source_id,started_at);
+alter table private.vacancy_sync_schedule_events add constraint vacancy_schedule_event_source_identity unique(event_id,source_id);
+create table private.vacancy_sync_daily_slots (
+ source_id text not null,
+ slot_date date not null,
+ batch_id uuid not null unique,
+ schedule_revision uuid not null,
+ attempt_started_at timestamptz not null,
+ primary key(source_id,slot_date),
+ foreign key(batch_id,source_id,attempt_started_at) references private.vacancy_sync_attempts(batch_id,source_id,started_at) on delete restrict,
+ foreign key(schedule_revision,source_id) references private.vacancy_sync_schedule_events(event_id,source_id) on delete restrict,
+ check(slot_date=(attempt_started_at at time zone 'UTC')::date)
+);
+alter table private.vacancy_sync_daily_slots enable row level security;
+revoke all on private.vacancy_sync_daily_slots from public,anon,authenticated,service_role;
+-- No scheduler principal, public API, cleanup, expiry or execution grants.
 commit;
