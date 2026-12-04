@@ -100,6 +100,24 @@ async function selfTest(){
  const wrongIdentity={...adapter,getUser:async token=>({...await adapter.getUser(token),is_anonymous:true})};
  await assert.rejects(withLocalFixtures({env,adapter:wrongIdentity,work}),/acceptance failed/);
  assert.equal(users.size,0);assert.equal(tokens.size,0);
+ // Confirmed early revocation consumes only the designated fixture session.
+ const logoutCounts=new Map();let revokedToken;
+ const tracked={...adapter,signOut:async token=>{
+  logoutCounts.set(token,(logoutCounts.get(token)||0)+1);
+  assert.ok(tokens.has(token),'Duplicate synthetic logout');
+  await adapter.signOut(token);
+ }};
+ await withLocalFixtures({env,adapter:tracked,work:async(f,lifecycle)=>{
+  revokedToken=f['storage-owner'].token;
+  await lifecycle.revokeStorageOwnerSession();
+  assert.equal(tokens.has(revokedToken),false);
+  for(const [kind,fixture] of Object.entries(f))if(kind!=='storage-owner')assert.equal(tokens.get(fixture.token),fixture.id);
+  await assert.rejects(lifecycle.revokeStorageOwnerSession());
+  assert.equal(logoutCounts.get(revokedToken),1);
+ }});
+ assert.equal(logoutCounts.size,5);assert.ok([...logoutCounts.values()].every(n=>n===1));
+ assert.equal(users.size,0);assert.equal(tokens.size,0);
+ console.log('PASS early logout consumed exactly once, other fixture sessions preserved and all identities cleaned');
  badDelete=true;await assert.rejects(withLocalFixtures({env,adapter,work}),/cleanup unconfirmed/);assert.equal(tokens.size,0);
  console.log('PASS local fixture lifecycle, hosted refusal, role checks, failure cleanup and uncertain creation handling (mock only)');
 }
