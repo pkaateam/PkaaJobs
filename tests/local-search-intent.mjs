@@ -63,3 +63,5 @@ await import('./vacancy-trend-report.mjs');
 await import('./vacancy-market-http.mjs');
 
 await import('./vacancy-market-view.mjs');
+
+await import('./recruitment-admin-composition.mjs');

@@ -334,7 +334,7 @@ export function fixtureHtml(html,{key,identity,report}){
  stage="logout";await notify(stage);
  // Plant disposable DOM markers to exercise account cleanup independently of fixture row counts.
  const privateRecords=["applicationsList",...({
-  admin:["adminAuditRecords","adminVerificationRecords","adminVacancyRecords","adminOverviewMetrics","adminRoleRecords","adminIntegratedRecords","adminMessageReportRecords"],
+  admin:["adminAuditRecords","adminVerificationRecords","adminVacancyRecords","adminOverviewMetrics","adminRoleRecords","adminIntegratedRecords","adminMessageReportRecords","adminMessageReportStatus"],
   candidate:["candidateDashboardMetrics","candidateNotificationRecords","candidateNotificationStatus","candidateNotificationPreferenceStatus"],
   employer:["employerVacanciesRecords","employerDashboardMetrics","recruitmentActivityMetrics","recruitmentConversionMetrics","companyVerificationResults"]
  })[fixture.role]];
@@ -348,6 +348,8 @@ export function fixtureHtml(html,{key,identity,report}){
  }
  if(fixture.role==="admin"){
   for(const id of ["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"])el(id).value="synthetic logout marker";
+  el("adminMessageReportFilter").value="resolved";
+  el("adminMessageModeration").open=true;
  }
  if(fixture.role==="employer")el("companyName").value="synthetic logout marker";
  for(const id of privateRecords){const marker=document.createElement("span");marker.dataset.acceptancePrivate="true";el(id).append(marker);}
@@ -358,6 +360,7 @@ export function fixtureHtml(html,{key,identity,report}){
  if(fixture.role==="candidate")check(el("candidateNotificationPreferences").disabled&&["candidateNotifyEmail","candidateNotifyPush","candidateNotifyInApp"].every(id=>!el(id).checked),"logout private records cleared");
  if(fixture.role==="candidate")check(el("smartResume").value===""&&el("smartDraft").value===""&&el("smartPreparationText").textContent===""&&el("smartPreparation").hidden&&!el("smartPreparation").open,"logout private records cleared");
  if(fixture.role==="admin")check(["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"].every(id=>el(id).value===""),"logout private records cleared");
+ if(fixture.role==="admin")check(el("adminMessageReportFilter").value==="pending"&&!el("adminMessageModeration").open&&el("adminMessageModeration").hidden&&el("adminMessageReportStatus").textContent==="","logout private records cleared");
  if(fixture.role==="employer")check(el("companyName").value===""&&el("companySelect").value===""&&!el("companyLogoPreview").hasAttribute("src"),"logout private records cleared");
  check(["profileModal","applicationsModal","applyModal","postModal"].every(id=>!el(id).classList.contains("open")),"logout private dialogs closed");
  openProfileModal();openApplicationsModal();
