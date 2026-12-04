@@ -221,6 +221,13 @@ async function verifyRecruitment(env,fixtures,db){
   await file(employer,'employer-verification',verificationPath);
   console.log('PASS pending verification evidence mutation denial and persisted review integrity');
 
+  // A new pending request does not change the last reviewed company status.
+  // Verify the exact baseline and retain the complete company and request records.
+  stage='verification-resubmission-baseline';
+  const beforeUnauthorizedCompany=await row(employer,companyPath);
+  const beforeUnauthorizedRequest=await row(admin,'/rest/v1/employer_verifications?id=eq.'+request);
+  assert.equal(beforeUnauthorizedCompany.verification_status,'rejected');
+  assert.equal(beforeUnauthorizedRequest.status,'pending');
   stage='verification-approval-authorization';
   const review={p_request_id:request,p_decision:'approved',p_notes:'Synthetic release review'};
   await denied(await call(employer,'/rest/v1/rpc/review_employer_verification','POST',review));
@@ -232,9 +239,9 @@ async function verifyRecruitment(env,fixtures,db){
    }
   }
   stage='verification-pending-record-integrity';
-  assert.equal((await row(admin,'/rest/v1/employer_verifications?id=eq.'+request)).status,'pending','Unauthorized review changed pending status');
+  assert.deepEqual(await row(admin,'/rest/v1/employer_verifications?id=eq.'+request),beforeUnauthorizedRequest,'Unauthorized review changed pending request');
   stage='verification-pending-company-integrity';
-  assert.equal((await row(employer,companyPath)).verification_status,'pending','Unauthorized review changed company status');
+  assert.deepEqual(await row(employer,companyPath),beforeUnauthorizedCompany,'Unauthorized review changed company record');
   console.log('PASS unauthorized verification decisions denied and pending state preserved');
   await rpc(admin,'review_employer_verification',review,request);
   assert.equal((await row(employer,companyPath)).verification_status,'verified');
