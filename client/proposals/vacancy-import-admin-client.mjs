@@ -1,5 +1,5 @@
 // Inactive same-origin administrator client. No publication capability.
-const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches',receipt:'/vacancy-import/batch-receipt',sources:'/vacancy-import/sources',sourceMutation:'/vacancy-import/source-mutations'};
+const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches',receipt:'/vacancy-import/batch-receipt',sources:'/vacancy-import/sources',sourceMutation:'/vacancy-import/source-mutations',feedConfig:'/vacancy-import/feed-configuration',feedSync:'/vacancy-import/synchronize',feedReceipt:'/vacancy-import/sync-receipt'};
 const active=s=>typeof s?.owner==='string'&&s.owner.length>0&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 export function createVacancyImportAdminClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[getSession,ensureSession,fetchImpl].some(f=>typeof f!=='function'))throw Error('Trusted configuration required');
@@ -8,17 +8,33 @@ export function createVacancyImportAdminClient({enabled=false,origin,getSession,
   const start=getSession();if(!active(start))throw Error('Administrator required');
   const {owner,generation}=start;
   const guard=()=>{const s=getSession();if(signal?.aborted||!active(s)||s.owner!==owner||s.generation!==generation)throw Error('Session changed');return s;};
-  const body=JSON.stringify(input);if(typeof body!=='string'||new TextEncoder().encode(body).length>(kind==='batch'?65536:kind==='sourceMutation'?4096:2048))throw Error('Invalid request');
+  const body=JSON.stringify(input);if(typeof body!=='string'||new TextEncoder().encode(body).length>(kind==='batch'?65536:['sourceMutation','feedConfig'].includes(kind)?4096:2048))throw Error('Invalid request');
   await ensureSession();const token=guard().accessToken;
   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Credential unavailable');
   const response=await fetchImpl(origin+routes[kind],{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
-  guard();if(!(['list','receipt','sources'].includes(kind)?[200]:['decision','sourceMutation'].includes(kind)?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
+  guard();if(!(['list','receipt','sources','feedReceipt'].includes(kind)?[200]:['decision','sourceMutation','feedConfig','feedSync'].includes(kind)?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;
   try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>262144)throw Error('Response too large');raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}catch(e){try{await reader.cancel();}catch{}throw e;}finally{reader.releaseLock();}
   const r=JSON.parse(raw);guard();
   if(kind==='list'){if(r?.status!=='ok'||r.page?.publicationEnabled!==false||r.page.statisticsScope!=='private-import-rows-date-range'||!Array.isArray(r.page.records)||r.page.records.length>(input.limit??25))throw Error('Unconfirmed directory');return r.page;}
   if(kind==='sources'){if(r?.status!=='ok'||r.page?.scope!=='private-source-configuration'||r.page.publicationEnabled!==false||!Array.isArray(r.page.records)||r.page.records.length>(input.limit??25))throw Error('Unconfirmed sources');return r.page;}
   if(kind==='sourceMutation'){if(r?.status!=='recorded'||['sourceId','eventId','action'].some(k=>r[k]!==input[k])||r.importAllowed!==(input.action==='enable')||r.publicationEnabled!==false||r.retrievalEnabled!==false||r.retryAuthorized!==false)throw Error('Unconfirmed source change');return {sourceId:r.sourceId,eventId:r.eventId,action:r.action,importAllowed:r.importAllowed};}
+  if(['feedConfig','feedSync','feedReceipt'].includes(kind)){
+   if(r?.sourceId!==input.sourceId||r.publicationEnabled!==false||r.retryAuthorized!==false)throw Error('Unconfirmed feed response');
+   if(kind==='feedConfig'){
+    if(r.status!=='recorded'||r.eventId!==input.eventId||r.action!==input.action||r.retrievalConfigured!==(input.action==='enable')||r.fetched!==false)throw Error('Unconfirmed feed configuration');
+    return {sourceId:r.sourceId,eventId:r.eventId,action:r.action,retrievalConfigured:r.retrievalConfigured};
+   }
+   if(r.batchId!==input.batchId)throw Error('Unconfirmed feed batch');
+   const base={sourceId:r.sourceId,batchId:r.batchId,status:r.status};
+   if(kind==='feedSync'&&r.status==='empty'&&r.persisted===false&&r.counts&&Object.keys(r.counts).length===0)return {...base,persisted:false};
+   if(kind==='feedReceipt'&&r.status==='not-observed'&&r.persisted===false)return {...base,persisted:false};
+   if(r.status!=='recorded'||r.persisted!==true)throw Error('Unconfirmed feed batch');
+   const keys=['pending-review','duplicate','conflict-review','possible-duplicate-review','rejected'];
+   const counts=Object.fromEntries(keys.map(k=>{const n=r.counts?.[k];if(!Number.isSafeInteger(n)||n<0||n>200)throw Error('Invalid count');return [k,n];}));
+   const total=Object.values(counts).reduce((a,b)=>a+b,0);if(total<1||total>200)throw Error('Invalid total');
+   return {...base,persisted:true,counts};
+  }
   if(kind==='receipt'){
    if(r?.batchId!==input.batchId||r.publicationEnabled!==false||r.retryAuthorized!==false)throw Error('Unconfirmed recovery');
    if(r.status==='not-observed'&&r.persisted===false)return {batchId:r.batchId,status:r.status,persisted:false};

@@ -81,3 +81,5 @@ await import('./vacancy-source-admin-view.mjs');
 await import('./vacancy-feed-config-store.mjs');
 
 await import('./vacancy-feed-admin-http.mjs');
+
+await import('./vacancy-feed-admin-view.mjs');
