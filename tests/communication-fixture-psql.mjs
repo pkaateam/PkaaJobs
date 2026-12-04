@@ -20,7 +20,7 @@ export async function connectFixturePsql(container,kind,{localMarker=null}={}){
   assert.equal(localMarker,process.env.PK_LOCAL_DB_MARKER);
  }
  assert.ok(['participant','moderator'].includes(kind));
- const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d',local?'postgres':'pkaa_communication_fixture','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']});
+ const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d',local?'postgres':'pkaa_communication_fixture','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{stdio:['pipe','pipe','pipe']});
  let pending=null,buffer='',closed=false;
  const done=new Promise(resolve=>child.once('close',resolve));
  child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{
@@ -32,7 +32,20 @@ export async function connectFixturePsql(container,kind,{localMarker=null}={}){
    else pending.lines.push(line);
   }
  });
- child.stderr.resume();child.stdin.on('error',()=>{});
+ // Emit only fixed operation names and SQLSTATEs; never raw provider text,
+ // SQL statements, parameters, credentials, identities or message contents.
+ let diagnostics='',lastOperation='checkout';
+ child.stderr.setEncoding('utf8');
+ child.stderr.on('data',chunk=>{
+  diagnostics+=chunk;let i;
+  while((i=diagnostics.indexOf('\n'))>=0){
+   const line=diagnostics.slice(0,i);diagnostics=diagnostics.slice(i+1);
+   const match=line.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/);
+   if(match&&local)console.error('Local communication database failure kind='+kind+' operation='+lastOperation+' sqlstate='+match[1]);
+  }
+  if(diagnostics.length>4096)diagnostics='';
+ });
+ child.stdin.on('error',()=>{});
  const fail=()=>{closed=true;if(pending){const p=pending;pending=null;clearTimeout(p.timer);p.reject(Error('Fixture database operation failed'));}};
  child.once('error',fail);child.once('close',fail);
  function run(statement){
@@ -53,6 +66,7 @@ export async function connectFixturePsql(container,kind,{localMarker=null}={}){
  return {
   async query(source,params=[]){
    if(typeof source!=='string'||source.includes(';')||source.includes('\n')&&params.length)throw Error('Unsupported fixture SQL');
+   lastOperation=/^select /i.test(source)?'select':/^insert /i.test(source)?'insert':/^delete /i.test(source)?'delete':/^begin$/i.test(source)?'begin':/^commit$/i.test(source)?'commit':/^rollback$/i.test(source)?'rollback':/^set /i.test(source)?'configuration':'other';
    const text=source.replace(/\$(\d+)/g,(_,n)=>{assert.ok(Number(n)<=params.length);return literal(params[Number(n)-1]);});
    if(/^select /i.test(text)){
     const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+text+") q");
