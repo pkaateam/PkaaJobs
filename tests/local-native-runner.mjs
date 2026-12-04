@@ -865,6 +865,22 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
      const safe=await comm(actor,'/communication/application-safety',{applicationId:id,action:'status'});
      assert.equal(safe.status,200);assert.equal((await safe.json()).ownBlocked,false);
      console.log('PASS active browser message independently persisted, unread zero and candidate block removed');
+     stage='restricted-communication-active-browser-audit';
+     const moderationQueue=await comm(admin,'/communication-admin/reports',{status:'resolved',category:'spam',before:null,limit:25});
+     assert.equal(moderationQueue.status,200);
+     const browserReports=(await moderationQueue.json()).rows.filter(r=>r.message_id===persisted[1].id);
+     assert.equal(browserReports.length,1);
+     const browserReportId=browserReports[0].id;
+     const reviewAudit=await comm(admin,'/communication-admin/audit',{reportId:browserReportId});
+     assert.equal(reviewAudit.status,200);const auditBody=await reviewAudit.json();
+     assert.equal(auditBody.event.reviewer_id,admin.id);assert.equal(auditBody.event.decision,'resolved');
+     assert.equal(auditBody.suspensionEnabled,false);assert.equal(auditBody.accountChanged,false);assert.equal(auditBody.messageDeleted,false);
+     const reportEvidence=await comm(admin,'/communication-admin/evidence',{reportId:browserReportId});
+     assert.equal(reportEvidence.status,200);assert.equal((await reportEvidence.json()).message.body,persisted[1].body);
+     const foreignAudit=await comm(actor,'/communication-admin/audit',{reportId:browserReportId});
+     assert.equal(foreignAudit.status,403);await foreignAudit.body?.cancel();
+     console.log('PASS browser report and moderation audit independently verified, no protected action or participant audit access');
+
     }
 
    }
