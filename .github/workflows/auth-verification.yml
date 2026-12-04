@@ -177,6 +177,9 @@ jobs:
       - name: Telegram AI orchestration boundary acceptance
         if: ${{ !cancelled() }}
         run: node tests/telegram-ai-orchestrator.mjs
+      - name: Telegram account association acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-account-link.mjs
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
