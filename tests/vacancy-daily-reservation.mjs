@@ -22,3 +22,32 @@ failSlot=true;calls=[];await assert.rejects(run('token',actor,v));assert.ok(call
 calls=[];const receipt=await run('token',actor,v);assert.equal(receipt.executionAuthorized,false);assert.equal(receipt.state,'reserved');assert.equal(slots,1);assert.ok(calls.indexOf('lock table private.vacancy_sync_attempts in share row exclusive mode')<calls.findIndex(q=>q.startsWith('select exists')));
 await assert.rejects(run('token',actor,v));assert.equal(writes,2);
 console.log('PASS atomic daily reservation: live admin, exact revision, permission, UTC window, shared journal and slot transaction');
+
+// Simulate a transactional store, distinguishing attempted writes from durable commits.
+for(const scenario of ['success','slot-conflict','final-role-loss','final-session-loss','changed-credential','ambiguous-commit']){
+ let draft=[],durable=[],tx=[],released=[],roles=0,sessions=0,checks=0;
+ const db={release:async discard=>released.push(discard),query:async(q,p)=>{
+  if(q==='begin'){tx.push(q);return {command:'BEGIN'};}
+  if(q==='rollback'){tx.push(q);draft=[];return {command:'ROLLBACK'};}
+  if(q==='commit'){tx.push(q);durable.push(...draft);draft=[];if(scenario==='ambiguous-commit')throw Error('Transport interrupted');return {command:'COMMIT'};}
+  if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+  if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+  if(q.includes('from auth.sessions')){sessions++;return {rows:scenario==='final-session-loss'&&sessions===2?[]:[{id:session}]};}
+  if(q.includes('private.is_admin()')){roles++;return {rows:[{actor,active:true,administrator:!(scenario==='final-role-loss'&&roles===2)}]};}
+  if(q.startsWith('select s.source_id'))return {rows:[{source_id:'fixture',origin:'https://jobs.example',feed_url:'https://jobs.example/feed.json',permission_reference:'fixture',permission_through:'2026-12-04',import_allowed:true,retrieval_allowed:true,revision:scheduleRevision,enabled:true,utc_minute:600}]};
+  if(q.startsWith('select exists'))return {rows:[{unresolved:false,last_started_at:null}]};
+  if(q.startsWith('insert into private.vacancy_sync_attempts')){draft.push('attempt');return {rows:[{batch_id:batchId,source_id:'fixture',state:'reserved'}]};}
+  if(q.startsWith('insert into private.vacancy_sync_daily_slots')){if(scenario==='slot-conflict')throw Error('Unique constraint');draft.push('slot');return {rows:[{batch_id:batchId,source_id:'fixture',slot_date:'2026-12-04',schedule_revision:scheduleRevision}]};}
+  throw Error('Unexpected statement');
+ }};
+ const attempt=createVacancyDailyReservation({enabled:true,connect:async()=>db,now:()=>Date.parse('2026-12-04T10:05:00Z'),verifyPermission:async()=>true,verifyCredential:async()=>({sub:actor,session_id:scenario==='changed-credential'&&++checks===2?batchId:session,role:'authenticated',is_anonymous:false,exp:Date.parse('2026-12-04T11:00:00Z')/1000})});
+ if(scenario==='success'){
+  assert.deepEqual(await attempt('token',actor,v),{batchId,sourceId:'fixture',scheduleRevision,slotDate:'2026-12-04',state:'reserved',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false});
+  assert.deepEqual(tx,['begin','commit']);assert.deepEqual(durable,['attempt','slot']);assert.deepEqual(released,[false]);
+ }else{
+  await assert.rejects(attempt('token',actor,v));assert.deepEqual(released,[true]);assert.deepEqual(draft,[]);
+  if(scenario==='ambiguous-commit'){assert.deepEqual(tx,['begin','commit','rollback']);assert.deepEqual(durable,['attempt','slot']);}
+  else{assert.deepEqual(tx,['begin','rollback']);assert.deepEqual(durable,[]);}
+ }
+}
+console.log('PASS daily reservation transaction outcomes: atomic pair, final authorization checks and ambiguous commit denial');
