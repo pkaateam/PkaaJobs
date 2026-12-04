@@ -39,3 +39,18 @@ for(const bad of [{...recorded,executionAuthorized:true},{...recorded,revision:n
  assert.equal((await guarded(request())).status,503);
 }
 console.log('PASS protected schedule HTTP contract and closed route');
+
+import {createVacancyImportAdminClient} from '../client/proposals/vacancy-import-admin-client.mjs';
+let browserSession={owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'},browserCalls=0,browserReceipt={...recorded,private:'SECRET'},held=null,releaseHeld;
+const browser=createVacancyImportAdminClient({enabled:true,origin,getSession:()=>browserSession,ensureSession:async()=>{},fetchImpl:async(url,o)=>{
+ browserCalls++;assert.equal(url,origin+'/vacancy-import/schedule-change');assert.equal(o.credentials,'omit');assert.equal(o.cache,'no-store');assert.deepEqual(JSON.parse(o.body),v);
+ if(held)return new Promise(resolve=>releaseHeld=()=>resolve(new Response(JSON.stringify(browserReceipt),{headers:{'content-type':'application/json'}})));
+ return new Response(JSON.stringify(browserReceipt),{headers:{'content-type':'application/json'}});
+}});
+assert.deepEqual(await browser('scheduleChange',v),recorded);
+for(const bad of [{...recorded,enabled:true},{...recorded,utcMinute:601},{...recorded,revision:nextId},{...recorded,executionAuthorized:true},{...recorded,publicationEnabled:true},{...recorded,retryAuthorized:true}]){
+ browserReceipt=bad;await assert.rejects(browser('scheduleChange',v));
+}
+browserReceipt=recorded;held=true;const pending=browser('scheduleChange',v);await new Promise(resolve=>setImmediate(resolve));browserSession={...browserSession,generation:2,verifiedAdmin:false};releaseHeld();await assert.rejects(pending);
+const beforeDenied=browserCalls;await assert.rejects(browser('scheduleChange',v));assert.equal(browserCalls,beforeDenied);
+console.log('PASS schedule client receipt validation, redaction and expired administrator scope');
