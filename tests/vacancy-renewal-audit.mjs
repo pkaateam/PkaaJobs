@@ -162,4 +162,16 @@ for(const requestedActor of [secondAdmin,actor]){
   assert.deepEqual(statements,[]);assert.deepEqual(released,[true]);
  }
 }
+// Inclusive UTC range, exact response scope and bounded input.
+const dated={...history,from:'2026-12-04',through:'2026-12-04'};
+const datedPage=projectRenewalAudit([r,older],dated);
+assert.equal(datedPage.from,dated.from);assert.equal(datedPage.through,dated.through);
+assert.deepEqual(datedPage.records,page.records);
+for(const bad of [{...history,from:'2026-12-04'},{...dated,through:'2026-12-03'},{...dated,from:'2025-12-03'},{...dated,from:'2026-11-31'}])assert.throws(()=>validateRenewalAuditFilter(bad));
+assert.throws(()=>projectRenewalAudit([{...r,createdAt:'2026-12-05T00:00:00.000000Z'}],dated));
+assert.throws(()=>projectRenewalAudit([{...r,createdAt:'2026-12-03T23:59:59.999999Z'}],dated));
+for(const [result,status] of [[datedPage,200],[page,503],[{...datedPage,through:'2026-12-05'},503]]){
+ const handler=createVacancyRenewalAuditHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),audit:async()=>result});
+ assert.equal((await handler(req(dated))).status,status);
+}
 console.log('PASS renewal audit: own historical events, exact receipt, no absence retry, safe cursor and minimized projection');
