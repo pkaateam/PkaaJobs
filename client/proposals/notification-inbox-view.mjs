@@ -19,8 +19,8 @@ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const identity=s=>uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
 export function createNotificationInboxView({enabled=false,document,root,getSession,inbox}={}){
  if(!document?.createElement||!root?.replaceChildren||typeof getSession!=='function'||['list','markRead','clear'].some(k=>typeof inbox?.[k]!=='function'))throw Error('Trusted notification view required');
- let revision=0;
- function reset(){revision++;inbox.clear();root.replaceChildren();}
+ let revision=0,refreshCurrent=null;
+ function reset(){revision++;refreshCurrent=null;inbox.clear();root.replaceChildren();}
  function mount(locale='en'){
   reset();
   const rev=revision,key=identity(getSession()),lang=locale==='zh-Hans'?'zh':Object.hasOwn(labels,locale)?locale:'en',t=labels[lang];
@@ -133,9 +133,10 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
    });
    preferencesPanel.append(fetchPrefs,actions,prefStatus);idle();
   }
+  refreshCurrent=load;
   refresh.addEventListener('click',load);category.addEventListener('change',load);unread.addEventListener('change',load);
   section.append(categoryLabel,unreadLabel,refresh);if(advanced)section.append(badge);section.append(status,results);if(preferencesPanel)section.append(preferencesPanel);root.replaceChildren(section);
   return true;
  }
- return Object.freeze({mount,reset});
+ return Object.freeze({mount,reset,refresh:()=>refreshCurrent?refreshCurrent():Promise.resolve(false)});
 }
