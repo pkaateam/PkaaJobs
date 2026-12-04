@@ -86,6 +86,22 @@ await race(c+lock(cs,'candidate')+thread('candidate')+send(req),c+lock(cs,'candi
 assert.equal(sql("select count(*) from public.application_messages;"),'1');
 assert.equal(sql("select count(*) from private.application_message_requests;"),'1');
 console.log('PASS concurrent identical sends: one message and replay receipt');
+
+const receipt=(sid,role,request)=>"select private.communication_message_receipt('"+sid+"','"+role+"','"+app+"','"+request+"');";
+const recordedReceipt=JSON.parse(sql(c+receipt(cs,'candidate',req)+'commit;').split('\n').at(-1));
+assert.deepEqual(Object.keys(recordedReceipt).sort(),['applicationId','deliveryConfirmed','messageId','readConfirmed','requestId','status'].sort());
+assert.equal(recordedReceipt.status,'recorded');assert.equal(recordedReceipt.applicationId,app);assert.equal(recordedReceipt.requestId,req);
+assert.equal(recordedReceipt.deliveryConfirmed,false);assert.equal(recordedReceipt.readConfirmed,false);
+assert.equal(recordedReceipt.messageId,sql("select message_id from private.application_message_requests where request_id='"+req+"';"));
+for(const result of [sql(c+receipt(cs,'candidate',req2)+'commit;'),sql(e+receipt(es,'employer',req)+'commit;')]){
+ const unknown=JSON.parse(result.split('\n').at(-1));assert.equal(unknown.status,'unconfirmed');assert.equal(unknown.messageId,null);
+}
+assert.throws(()=>sql(c+receipt(es,'candidate',req)+'commit;'));
+assert.throws(()=>sql(a+receipt(as,'admin',req)+'commit;'));
+assert.equal(sql("select count(*) from public.application_messages;"),'1');
+assert.equal(sql("select count(*) from private.application_message_requests;"),'1');
+console.log('PASS scoped receipt reconciliation: confirmed record, unknown request, cross-sender denial, no new message');
+
 await race(e+lock(es,'employer')+thread('employer')+block,c+lock(cs,'candidate')+thread('candidate')+send(req2),'denied');
 assert.equal(sql("select count(*) from public.application_messages;"),'1');
 sql(e+lock(es,'employer')+thread('employer')+unblock+'commit;');
