@@ -71,3 +71,23 @@ await assert.rejects(()=>broken.send({applicationId,body:'No storage'}));assert.
 storage.setItem('pkaa:message-receipt:v1:'+owner+':candidate:'+applicationId,'bad');
 assert.equal(reload.pending(applicationId),'unavailable');await assert.rejects(()=>reload.send({applicationId,body:'Corrupt pending'}));assert.equal(requestCount,1);
 console.log('PASS tab-scoped recovery identifiers, reload, account isolation, unknown receipt and confirmed recovery without resend');
+
+ // A receipt belongs to the account, role and application, not merely the tab.
+const scopedKey='pkaa:message-receipt:v1:'+owner+':candidate:'+applicationId;
+storage.setItem(scopedKey,id(98));
+session={...base,role:'employer'};
+assert.equal(reload.pending(applicationId),null);
+await assert.rejects(()=>reload.recover(applicationId));
+session={...base,verified:false};
+assert.equal(reload.pending(applicationId),null);
+await assert.rejects(()=>reload.recover(applicationId));
+session=base;
+assert.equal(reload.pending(id(77)),null);
+await assert.rejects(()=>reload.recover(id(77)));
+assert.equal(reload.pending(applicationId),id(98));
+assert.equal(storage.getItem(scopedKey),id(98));
+assert.equal(requestCount,1);
+assert.equal(receiptCount,3);
+storage.removeItem(scopedKey);
+console.log('PASS recovery role, verification and application scope isolation without transport');
+
