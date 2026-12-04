@@ -136,6 +136,12 @@ function database(env){
    const {connectFixturePsql}=await import('./communication-fixture-psql.mjs');
    return {connectParticipant:()=>connectFixturePsql(container,'participant',{localMarker:env.PK_LOCAL_DB_MARKER,localPassword:participantPassword}),connectModerator:()=>connectFixturePsql(container,'moderator',{localMarker:env.PK_LOCAL_DB_MARKER,localPassword:moderatorPassword})};
   },
+  async assertCommunicationSessionRevoked({id,sessionId,applicationId=null}){
+   assert.ok(verified);assert.match(id,uuid);assert.match(sessionId,uuid);
+   const q=x=>"'"+x+"'::uuid";
+   if(applicationId!==null)assert.match(applicationId,uuid);
+   sql("IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id="+q(id)+" AND email ~ '^pkaajobs-storage-test-storage-owner-[0-9a-f-]{36}@example[.]invalid$' AND is_anonymous=false) THEN RAISE EXCEPTION 'Synthetic revocation identity missing'; END IF; IF EXISTS (SELECT 1 FROM auth.sessions WHERE id="+q(sessionId)+" AND user_id="+q(id)+") THEN RAISE EXCEPTION 'Provider session remains active'; END IF; "+(applicationId===null?"":"IF EXISTS (SELECT 1 FROM public.application_message_blocks WHERE application_id="+q(applicationId)+" AND blocker_id="+q(id)+") THEN RAISE EXCEPTION 'Revoked session created block'; END IF;"));
+  },
   async withExpiredCommunicationSession({id,sessionId,work}){
    assert.ok(verified);assert.match(id,uuid);assert.match(sessionId,uuid);assert.equal(typeof work,'function');
    const u="'"+id+"'::uuid",s="'"+sessionId+"'::uuid";
@@ -201,7 +207,7 @@ async function verifyPopulatedProfiles(env,fixtures){
  console.log('PASS populated candidate profile HTTP save/read, cross-account and anonymous denial');
 }
 // Actual Auth tokens and Storage bytes; no production or persistent fixture data.
-async function verifyRecruitment(env,fixtures,db){
+async function verifyRecruitment(env,fixtures,db,lifecycle){
  const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
  const {admin,candidate,employer}=fixtures,other=fixtures['storage-other'];
  for(const f of [admin,candidate,employer,other])assert.match(f.id,uuid);
@@ -886,6 +892,12 @@ async function verifyRecruitment(env,fixtures,db){
    delta(outcomeConversion,conversionAfter,status,1);
   }
   console.log('PASS real hiring and rejection outcomes, participant history, candidate terminal withdrawal denial and employer analytics');
+  stage='restricted-communication-provider-logout';
+  const {verifyCommunicationSessionRevocation}=await import('./local-communication-session-revocation.mjs');
+  const hired=outcomes.find(o=>o.status==='hired');
+  assert.equal(hired.actor.id,fixtures['storage-owner'].id);
+  await verifyCommunicationSessionRevocation({actor:hired.actor,employer,applicationId:hired.id,comm,verifyCredential,db,revokeStorageOwnerSession:lifecycle.revokeStorageOwnerSession});
+
   stage='vacancy-notification-baseline';
   const vacancyNotices=async actor=>{
    const response=await call(actor,'/rest/v1/notifications?type=eq.vacancy_review&select=id,user_id,title,message,read_at');
@@ -1197,7 +1209,7 @@ async function main(){
   }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);await verifyNotificationPrivacy(env,fixtures);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle);await verifyNotificationPrivacy(env,fixtures);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
