@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs';
 const recruitmentNotificationReview=readFileSync(new URL('../database/review/recruitment-status-notifications.sql',import.meta.url),'utf8');
 const applicationMessagingReview=readFileSync(new URL('../database/review/application-messaging.sql',import.meta.url),'utf8');
 const communicationBarrierReview=readFileSync(new URL('../database/review/communication-direct-access-barrier.sql',import.meta.url),'utf8');
+const communicationCapabilitiesReview=readFileSync(new URL('../database/review/communication-server-capabilities.sql',import.meta.url),'utf8');
 // Assertions run after the actual recovered schema candidate has compiled.
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
@@ -926,6 +927,52 @@ begin
   begin perform public.resolve_application_message_report('ffffffff-ffff-4fff-8fff-ffffffffffff','resolved','Direct bypass');raise exception 'Direct moderation accepted';exception when insufficient_privilege then null;end;
  end loop;
 end $communication_direct_denial$;
+reset role;
+${communicationCapabilitiesReview}
+set local role pkaa_communication_participant;
+do $participant_capability$
+declare app constant uuid:='86000000-0000-4000-8000-000000000001';
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+ incoming uuid;
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ if (select count(*) from public.application_messages where application_id=app)<>12 then raise exception 'Participant role cannot see own conversation';end if;
+ select id into incoming from public.application_messages where application_id=app and sender_id=employer order by id limit 1;
+ if private.mark_application_messages_read(app,array[incoming])<>1 then raise exception 'Participant read marker unavailable';end if;
+ if private.mark_application_messages_read(app,array[incoming])<>0 then raise exception 'Participant marker not idempotent';end if;
+ insert into public.application_message_blocks(application_id,blocker_id) values(app,candidate);
+ if not exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Participant block unavailable';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Other block exposed';end if;
+ if exists(select 1 from private.application_message_reads) then raise exception 'Other read marker exposed';end if;
+ if exists(select 1 from public.application_message_reports) then raise exception 'Other report exposed';end if;
+ perform set_config('fixture.actor',candidate::text,true);
+ delete from public.application_message_blocks where application_id=app;
+ begin perform private.application_message_report_evidence('ffffffff-ffff-4fff-8fff-ffffffffffff');raise exception 'Participant evidence privilege';exception when insufficient_privilege then null;end;
+ begin perform count(*) from public.application_message_report_events;raise exception 'Participant audit privilege';exception when insufficient_privilege then null;end;
+ begin update public.application_messages set body='Changed' where application_id=app;raise exception 'Participant message update privilege';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ if exists(select 1 from public.application_messages where application_id=app) then raise exception 'Unrelated participant capability read';end if;
+end $participant_capability$;
+reset role;
+set local role pkaa_communication_moderator;
+do $moderator_capability$
+declare report uuid; evidence jsonb;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ select id into report from public.application_message_reports where status='resolved';
+ if report is null then raise exception 'Moderation queue unavailable';end if;
+ evidence:=private.application_message_report_evidence(report);
+ if evidence->>'body'<>'Synthetic employer reply' then raise exception 'Restricted evidence mismatch';end if;
+ if not exists(select 1 from public.application_message_report_events where report_id=report and decision='resolved') then raise exception 'Audit metadata unavailable';end if;
+ begin perform body from public.application_messages;raise exception 'Moderator unrestricted message privilege';exception when insufficient_privilege then null;end;
+ begin perform reason from public.application_message_reports;raise exception 'Moderator raw reason privilege';exception when insufficient_privilege then null;end;
+ begin perform private.record_application_message('86000000-0000-4000-8000-000000000001','ffffffff-ffff-4fff-8fff-ffffffffffff','Forbidden');raise exception 'Moderator send privilege';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ if exists(select id from public.application_message_reports) then raise exception 'Non-admin sees moderation queue';end if;
+ begin perform private.application_message_report_evidence(report);raise exception 'Non-admin reads evidence';exception when insufficient_privilege then null;end;
+end $moderator_capability$;
 reset role;
 rollback;
 select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility, expiration/renewal and recruitment notification and participant messaging review checks' as result;
