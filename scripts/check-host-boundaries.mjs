@@ -11,7 +11,14 @@ const paths = Object.freeze([
   '/.env.local',
   '/database/reference/foundation-current-environment.json',
   '/server/proposals/supabase-credential-verifier.mjs',
-  '/tests/local-fixture-provisioning.mjs'
+  '/tests/local-fixture-provisioning.mjs',
+  '/server/proposals/recruitment-admin-router.mjs',
+  '/server/proposals/integrated-communication.mjs',
+  '/server/proposals/vacancy-sync-recovery.mjs',
+  '/client/proposals/recruitment-admin-bootstrap.mjs',
+  '/client/proposals/application-communication-mount.mjs',
+  '/client/proposals/vacancy-source-health-view.mjs',
+  '/tests/communication-db-concurrency.mjs'
 ]);
 function validateOrigin(value) {
   const url = new URL(value);
@@ -208,6 +215,14 @@ async function selfTest() {
     url.endsWith('/index.html')?new Response(null,{status:404}):fake(url,opts)));
   assert.equal((await checkHostBoundaries('https://preview.example',async(url,opts)=>
     url.endsWith('/.git/config')?new Response(null,{status:200}):fake(url,opts))).boundaryPassed,false);
+  // Restricted preview contains only the static asset allowlist, not review modules.
+  for(const exposed of ["/server/proposals/recruitment-admin-router.mjs","/server/proposals/integrated-communication.mjs","/server/proposals/vacancy-sync-recovery.mjs","/client/proposals/recruitment-admin-bootstrap.mjs","/client/proposals/application-communication-mount.mjs","/client/proposals/vacancy-source-health-view.mjs","/tests/communication-db-concurrency.mjs"]){
+    const result=await checkHostBoundaries('https://preview.example',async(url,opts)=>
+      new URL(url).pathname===exposed?new Response(null,{status:200,headers:{'content-type':'text/javascript'}}):fake(url,opts));
+    assert.equal(result.boundaryPassed,false,exposed);
+    assert.equal(result.internal.find(x=>x.path===exposed)?.denied,false);
+    assert.equal(result.previewHeaderBaselinePassed,true);
+  }
   for (const origin of ['http://preview.example','https://u:p@preview.example','https://preview.example/private','https://preview.example/?q=1'])
     await assert.rejects(()=>checkHostBoundaries(origin,fake));
   await assert.rejects(()=>checkHostBoundaries('https://preview.example',async()=>new Response(null,{status:503})));
