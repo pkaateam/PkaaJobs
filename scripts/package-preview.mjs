@@ -10,6 +10,25 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const publicFiles=Object.freeze(['index.html','manifest.webmanifest','apple-touch-icon.png','pkaajobs-app-icon.svg','pkaajobs-maskable-icon.svg']);
 const protectedFlags=Object.freeze(["businessAdministrationReleased","sharedVacancyImportReleased","applicationMessagingReleased","privacyAdministrationReleased","userPrivacyReleased","founderPricingReleased","founderPublicationReleased","founderSubscriptionReleased","employerCommercialReleased","integratedCommunicationReleased","integratedInboxDashboardReleased","sharedNotificationCenterReleased","recruitmentAdministrationReleased","recruitmentCsvIntakeReleased","recruitmentFeedMutationReleased","recruitmentImportReviewReleased","recruitmentRecoveryReleased","recruitmentSourceMutationReleased","integratedMessageRecoveryReleased","recruitmentRenewalReleased","recruitmentRenewalAuditReleased","recruitmentHealthExportReleased","recruitmentRenewalExportReleased","recruitmentScheduleDirectoryReleased","recruitmentScheduleChangeReleased","recruitmentScheduleReceiptReleased"]);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+// Targeted literal scan of public text assets, not a comprehensive secret scanner.
+// Never include matched values, surrounding source or decoded claims in diagnostics.
+function assertPublicCredentialBoundary(name,bytes){
+ if(name==='apple-touch-icon.png')return; // Binary metadata and embedded payloads require separate review.
+ let source;
+ try{source=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw Error('Invalid public text encoding: '+name);}
+ const patterns=[
+  ['private-key',/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/],
+  ['supabase-secret',/sb_secret_[A-Za-z0-9_-]{15,}/],
+  ['github-token',/(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/],
+  ['aws-access-key',/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/]
+ ];
+ for(const [category,pattern] of patterns)if(pattern.test(source))throw Error('Public credential boundary: '+name+' ('+category+')');
+ for(const match of source.matchAll(/eyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{10,}/g)){
+  let claims;
+  try{claims=JSON.parse(Buffer.from(match[1],'base64url').toString('utf8'));}catch{continue;}
+  if(['service_role','supabase_admin','postgres'].includes(claims?.role))throw Error('Public credential boundary: '+name+' (privileged-jwt)');
+ }
+}
 // Report deterministic build-side size estimates, not hosted transfer or timing.
 // These provisional budgets are regression signals, not a production SLA.
 const budgets=Object.freeze({htmlRawBytes:2*1024*1024,htmlGzipBytes:512*1024,totalRawBytes:4*1024*1024});
@@ -48,6 +67,7 @@ export function verifyPreview(directory,manifest,{measureBudget=false}={}){
   const bytes=readFileSync(file);
   assert.equal(bytes.length,entry.bytes,'Preview byte count mismatch: '+entry.name);
   assert.equal(digest(bytes),entry.sha256,'Preview checksum mismatch: '+entry.name);
+  assertPublicCredentialBoundary(entry.name,bytes);
   if(measureBudget)assets.set(entry.name,bytes);
  }
  return {scope:manifest.scope,verifiedFiles:names.size,...(measureBudget?{performance:measurePreviewAssets(assets)}:{})};
@@ -62,7 +82,9 @@ export function packagePreview(source,destination){
  const assets=new Map(publicFiles.map(name=>{
   const file=join(source,name),info=lstatSync(file);
   if(!info.isFile()||info.isSymbolicLink()||info.size===0||info.size>20*1024*1024)throw Error('Invalid public asset: '+name);
-  return [name,readFileSync(file)];
+  const bytes=readFileSync(file);
+  assertPublicCredentialBoundary(name,bytes);
+  return [name,bytes];
  }));
  const html=assets.get('index.html').toString('utf8');
  assert.match(html,/<meta name="robots" content="noindex">/);
@@ -119,6 +141,31 @@ if(process.argv[2]==='--self-test'){
   const isolated=join(temp,'isolated');packagePreview(synthetic,isolated);
   assert.deepEqual(readdirSync(isolated).sort(),[...publicFiles].sort());
   const html=readFileSync(join(synthetic,'index.html'),'utf8');
+  // Deliberately invalid synthetic credentials only; never use real keys in fixtures.
+  const token=role=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({role})).toString('base64url'),'synthetic-invalid-signature'].join('.');
+  const forbidden=[
+   ['private-key','-----BEGIN '+'RSA PRIVATE KEY-----'],
+   ['supabase-secret','sb_'+'secret_'+'x'.repeat(24)],
+   ['github-token','gh'+'p_'+'x'.repeat(36)],
+   ['aws-access-key','AK'+'IA'+'X'.repeat(16)],
+   ['privileged-jwt',token('service_role')]
+  ];
+  for(const [category,fixture] of forbidden){
+   for(const name of publicFiles.filter(x=>x!=='apple-touch-icon.png')){
+    const original=readFileSync(join(synthetic,name));
+    writeFileSync(join(synthetic,name),Buffer.concat([original,Buffer.from('\n'+fixture)]));
+    assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe-credential')),error=>error.message.includes(category)&&error.message.includes(name)&&!error.message.includes(fixture));
+    writeFileSync(join(synthetic,name),original);
+   }
+  }
+  assertPublicCredentialBoundary('index.html',Buffer.from('sb_'+'publishable_'+'x'.repeat(24)+' '+token('anon')));
+  assert.throws(()=>assertPublicCredentialBoundary('index.html',Buffer.from([255])),/Invalid public text encoding/);
+  // Even a self-consistent manifest cannot override the targeted boundary.
+  const fixture=Buffer.from(html+'\n'+forbidden[1][1]);
+  writeFileSync(join(target,'index.html'),fixture);
+  const forged={...result,files:result.files.map(x=>x.name==='index.html'?{...x,bytes:fixture.length,sha256:digest(fixture)}:x)};
+  assert.throws(()=>verifyPreview(target,forged),/Public credential boundary/);
+  writeFileSync(join(target,'index.html'),html);
   for(const flag of protectedFlags){
    const declaration='const '+flag+'=false;';
    assert.ok(html.includes(declaration),'Fixture declaration missing: '+flag);
