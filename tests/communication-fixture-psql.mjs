@@ -69,9 +69,15 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
  }
  try{
   if(!direct){lastOperation='fixture-session-authorization';await run("set session authorization pkaa_fixture_comm_"+kind);}
+  lastOperation='login-identity';
+  const login=await run("select session_user::text,current_user::text");
+  assert.deepEqual(login,['pkaa_fixture_comm_'+kind+'|pkaa_fixture_comm_'+kind],'Dedicated database login identity unconfirmed');
   lastOperation='capability-role';await run("set role pkaa_communication_"+kind);
+  lastOperation='capability-identity';
+  const capability=await run("select session_user::text,current_user::text");
+  assert.deepEqual(capability,['pkaa_fixture_comm_'+kind+'|pkaa_communication_'+kind],'Dedicated database capability identity unconfirmed');
   lastOperation='connection-configuration';await run("set standard_conforming_strings=on");
- }catch(e){child.kill();throw e;}
+ }catch{if(local)console.error('Local communication checkout unconfirmed kind='+kind+' stage='+lastOperation);child.kill();await done;throw Error('Fixture communication checkout unavailable');}
  return {
   async query(source,params=[]){
    if(typeof source!=='string'||source.includes(';')||source.includes('\n')&&params.length)throw Error('Unsupported fixture SQL');
