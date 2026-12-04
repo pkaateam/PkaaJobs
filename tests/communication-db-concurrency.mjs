@@ -1,0 +1,81 @@
+// Real PostgreSQL multi-connection acceptance, synthetic Auth only.
+// Never connect to a hosted database. Run in the dedicated CI service container.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {execFileSync,spawn} from 'node:child_process';
+import {setTimeout as delay} from 'node:timers/promises';
+const container=process.env.FIXTURE_CONTAINER||'';
+assert.match(container,/^[a-f0-9]{64}$/);assert.equal(process.env.GITHUB_ACTIONS,'true');
+const db='pkaa_communication_fixture',args=['psql','-X','-qAt','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'];
+const sql=input=>execFileSync('docker',['exec','-i',container,...args],{input,encoding:'utf8',timeout:15000}).trim();
+execFileSync('docker',['exec',container,'createdb','-U','postgres',db],{timeout:15000});
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const gate=read('database/proposals/account-access-gate.sql'),start=gate.indexOf('create table private.account_access_state'),end=gate.indexOf('-- Restrictive policies intersect',start);
+assert.ok(start>=0&&end>start);
+const id=(prefix,n)=>prefix+'000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const candidate=id('1',1),employer=id('1',2),admin=id('1',3),cs=id('2',1),es=id('2',2),as=id('2',3),company=id('3',1),job=id('4',1),app=id('5',1),req=id('6',1),req2=id('6',2),req3=id('6',3);
+sql(
+"do $$begin if current_database()<>'pkaa_communication_fixture' or to_regnamespace('auth') is not null then raise exception 'Not fresh fixture';end if;end$$;\n"+
+"create schema auth;create schema private;\n"+
+"create table auth.users(id uuid primary key,is_anonymous boolean not null default false,banned_until timestamptz);\n"+
+"create table auth.sessions(id uuid primary key,user_id uuid references auth.users(id),created_at timestamptz,not_after timestamptz);\n"+
+"create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('fixture.actor',true),'')::uuid$$;\n"+
+"create function auth.jwt() returns jsonb language sql stable as $$select nullif(current_setting('request.jwt.claims',true),'')::jsonb$$;\n"+
+"create table public.user_roles(user_id uuid,role text,primary key(user_id,role));\n"+
+"create function private.is_admin() returns boolean language sql stable security definer set search_path='' as $$select exists(select 1 from public.user_roles where user_id=auth.uid() and role='admin')$$;\n"+
+"create table public.companies(id uuid primary key,owner_id uuid,verification_status text);\n"+
+"create table public.jobs(id uuid primary key,company_id uuid,created_by uuid);\n"+
+"create table public.applications(id uuid primary key,job_id uuid,company_id uuid,applicant_id uuid,status text);\n"+
+"insert into auth.users(id) values('"+candidate+"'),('"+employer+"'),('"+admin+"');\n"+
+"insert into auth.sessions(id,user_id,created_at) values('"+cs+"','"+candidate+"',now()-interval '1 day'),('"+es+"','"+employer+"',now()-interval '1 day'),('"+as+"','"+admin+"',now()-interval '1 day');\n"+
+"insert into public.user_roles values('"+candidate+"','candidate'),('"+employer+"','employer'),('"+admin+"','admin');\n"+
+"insert into public.companies values('"+company+"','"+employer+"','verified');insert into public.jobs values('"+job+"','"+company+"','"+employer+"');insert into public.applications values('"+app+"','"+job+"','"+company+"','"+candidate+"','submitted');\n"+
+gate.slice(start,end)+
+['application-messaging','communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
+const session=(actor,sid,role)=>{
+ const claims=JSON.stringify({sub:actor,session_id:sid,role:'authenticated',is_anonymous:false});
+ return "begin;set local lock_timeout='12s';set local statement_timeout='15s';set local role "+(role==='admin'?'pkaa_communication_moderator':'pkaa_communication_participant')+";select set_config('fixture.actor','"+actor+"',true);select set_config('request.jwt.claims','"+claims+"',true);";
+};
+const lock=(sid,role)=>"select private.communication_lock_participant_session('"+sid+"','"+role+"');";
+const thread=role=>"select id from private.communication_lock_application('"+app+"','"+role+"');select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pkaa-communication:"+app+"',0));";
+const send=(request)=>"select private.record_application_message('"+app+"','"+request+"','Synthetic message')->>'status';";
+const c=session(candidate,cs,'candidate'),e=session(employer,es,'employer'),a=session(admin,as,'admin');
+const block="insert into public.application_message_blocks(application_id,blocker_id) values('"+app+"','"+employer+"');";
+const unblock="delete from public.application_message_blocks where application_id='"+app+"' and blocker_id='"+employer+"';";
+function connection(name){
+ const child=spawn('docker',['exec','-i','-e','PGAPPNAME='+name,container,...args],{stdio:['pipe','pipe','pipe']});
+ let out='',err='';child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
+ child.stdout.on('data',d=>out+=d);child.stderr.on('data',d=>err+=d);child.stdin.on('error',()=>{});
+ const done=new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',code=>resolve({code,out,err}));});
+ return {child,done,output:()=>out,send:s=>child.stdin.write(s+'\n'),end:()=>child.stdin.end()};
+}
+async function until(check,label){for(let i=0;i<100;i++){if(check())return;await delay(80);}throw Error(label);}
+async function race(firstSql,secondSql,expected){
+ const first=connection('pkaa_comm_first'),second=connection('pkaa_comm_second');
+ try{
+  first.send(firstSql+"select 'FIRST_HELD';");await until(()=>first.output().includes('FIRST_HELD'),'First transaction did not reach barrier');
+  second.send(secondSql+'commit;');second.end();
+  await until(()=>sql("select count(*) from pg_stat_activity where application_name='pkaa_comm_second' and wait_event_type='Lock';")==='1','Second transaction did not wait');
+  first.send('commit;');first.end();
+  const x=await first.done,y=await second.done;assert.equal(x.code,0,x.err);assert.equal(y.code,0,y.err);
+  if(expected)assert.ok(y.out.split('\n').includes(expected),'Unexpected second result');
+  return x.out;
+ }finally{first.child.kill();second.child.kill();}
+}
+assert.ok(sql(c+lock(cs,'candidate')+'commit;').endsWith('t'));
+assert.ok(sql(a+"select private.communication_lock_moderator_session('"+as+"');commit;").endsWith('t'));
+assert.throws(()=>sql(c+lock(es,'candidate')+'commit;'));
+await race(c+lock(cs,'candidate')+thread('candidate')+send(req),c+lock(cs,'candidate')+thread('candidate')+send(req),'replayed');
+assert.equal(sql("select count(*) from public.application_messages;"),'1');
+assert.equal(sql("select count(*) from private.application_message_requests;"),'1');
+console.log('PASS concurrent identical sends: one message and replay receipt');
+await race(e+lock(es,'employer')+thread('employer')+block,c+lock(cs,'candidate')+thread('candidate')+send(req2),'denied');
+assert.equal(sql("select count(*) from public.application_messages;"),'1');
+sql(e+lock(es,'employer')+thread('employer')+unblock+'commit;');
+await race(c+lock(cs,'candidate')+thread('candidate')+send(req3),e+lock(es,'employer')+thread('employer')+block);
+assert.equal(sql("select count(*) from public.application_messages;"),'2');
+assert.equal(sql("select count(*) from public.application_message_blocks;"),'1');
+console.log('PASS block-before-send and send-before-block serialized by shared transaction lock');
+await race(c+lock(cs,'candidate'),"begin;set local lock_timeout='12s';delete from auth.sessions where id='"+cs+"';");
+assert.throws(()=>sql(c+lock(cs,'candidate')+'commit;'));
+console.log('PASS concurrent session deletion waits for live lock; subsequent session denied');
