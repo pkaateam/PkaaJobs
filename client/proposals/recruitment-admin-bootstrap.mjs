@@ -7,7 +7,7 @@ import {startVacancyFeedAdmin} from './vacancy-feed-admin-view.mjs';
 import {startVacancySyncHistory} from './vacancy-sync-history-view.mjs';
 import {startVacancySyncAttempts} from './vacancy-sync-attempt-view.mjs';
 import {startVacancySourceHealth} from './vacancy-source-health-view.mjs';
-export function startRecruitmentAdmin({enabled=false,features={},importRoot,marketRoot,csvRoot,sourceRoot,sourceActions={},feedRoot,feedActions={},historyRoot,attemptRoot,allowAttemptRecovery=false,healthRoot,...deps}={}){
+export function startRecruitmentAdmin({enabled=false,features={},importRoot,marketRoot,csvRoot,sourceRoot,sourceActions={},feedRoot,feedActions={},historyRoot,attemptRoot,allowAttemptRecovery=false,healthRoot,allowHealthExport=false,...deps}={}){
  if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
  if(!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['imports','market','csv','sources','feeds','feedHistory','feedAttempts','sourceHealth'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment features');
  const imports=Object.hasOwn(features,'imports')&&features.imports===true,market=Object.hasOwn(features,'market')&&features.market===true;
@@ -28,7 +28,7 @@ export function startRecruitmentAdmin({enabled=false,features={},importRoot,mark
   if(feeds)views.push(startVacancyFeedAdmin({...deps,enabled:true,root:feedRoot,allowRegister:feedActions.register===true,allowEnable:feedActions.enable===true,allowDisable:feedActions.disable===true,allowSync:feedActions.sync===true,allowReceipt:feedActions.receipt===true,allowRecovery:feedActions.recovery===true}));
   if(feedHistory)views.push(startVacancySyncHistory({...deps,enabled:true,root:historyRoot}));
   if(feedAttempts)views.push(startVacancySyncAttempts({...deps,enabled:true,root:attemptRoot,allowRecovery:allowAttemptRecovery===true}));
-  if(sourceHealth)views.push(startVacancySourceHealth({...deps,enabled:true,root:healthRoot}));
+  if(sourceHealth)views.push(startVacancySourceHealth({...deps,enabled:true,root:healthRoot,allowExport:allowHealthExport===true}));
  }catch(e){for(const view of views)view.destroy();throw e;}
  let dead=false;
  return Object.freeze({sync:()=>!dead&&views.map(v=>v.sync()).some(Boolean),destroy:()=>{if(dead)return;dead=true;for(const v of views)v.destroy();}});
