@@ -48,7 +48,12 @@ function generate(){
  '-- Fresh, isolated local Supabase only; verify platform ownership, role membership, default ACLs, event triggers, storage grants and extension compatibility independently.',
  '-- No historical migrations, scheduled jobs, provider event trigger, managed Auth table definitions or user data included.',
  '-- Do not run until reviewed. Transaction fails if prerequisites or existing application tables conflict.',
- 'BEGIN;','SET LOCAL search_path = public, extensions, pg_catalog;','SET LOCAL check_function_bodies = off;',
+ 'BEGIN;','SET LOCAL statement_timeout = 60000;','SET LOCAL lock_timeout = 5000;',
+// Fail before any schema changes unless the local fixture prerequisites hold.
+// This is a secondary guard, not proof of locality; CI still verifies the
+// disposable container and never supplies hosted credentials.
+"DO $review_guard$ BEGIN IF current_user <> 'postgres' OR current_database() NOT IN ('postgres','pkaa_foundation_fixture') OR to_regclass('auth.users') IS NULL OR to_regclass('storage.objects') IS NULL OR to_regclass('storage.buckets') IS NULL OR to_regclass('public.profiles') IS NOT NULL OR to_regclass('public.jobs') IS NOT NULL OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Foundation review environment'; END IF; END $review_guard$;",
+ 'SET LOCAL search_path = public, extensions, pg_catalog;','SET LOCAL check_function_bodies = off;',
  'CREATE SCHEMA IF NOT EXISTS private;','REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated, service_role;','GRANT USAGE ON SCHEMA private TO authenticated;'];
  const add=s=>out.push(s+';');
  for(const t of tables){
@@ -90,6 +95,22 @@ function generate(){
 }
 verify();
 const candidate=generate();
+assert.ok(candidate.indexOf('DO $review_guard
+assert.equal((candidate.match(/^CREATE POLICY /gm)||[]).length,77);
+assert.equal((candidate.match(/^CREATE TRIGGER /gm)||[]).length,22);
+assert.equal((candidate.match(/^INSERT INTO storage\.buckets/gm)||[]).length,4);
+assert.ok(!/cron\.schedule|CREATE EVENT TRIGGER|https:\/\/[a-z0-9]+\.supabase\.co/i.test(candidate));
+if(process.argv.includes('--emit-review-sql'))process.stdout.write(candidate);
+else console.log('PASS offline review candidate generation (not executed or approved)');
+)>candidate.indexOf('BEGIN;')&&candidate.indexOf('DO $review_guard
+assert.equal((candidate.match(/^CREATE POLICY /gm)||[]).length,77);
+assert.equal((candidate.match(/^CREATE TRIGGER /gm)||[]).length,22);
+assert.equal((candidate.match(/^INSERT INTO storage\.buckets/gm)||[]).length,4);
+assert.ok(!/cron\.schedule|CREATE EVENT TRIGGER|https:\/\/[a-z0-9]+\.supabase\.co/i.test(candidate));
+if(process.argv.includes('--emit-review-sql'))process.stdout.write(candidate);
+else console.log('PASS offline review candidate generation (not executed or approved)');
+)<candidate.indexOf('CREATE SCHEMA IF NOT EXISTS private;'),'Review environment guard must precede schema changes');
+assert.ok(candidate.includes('SET LOCAL statement_timeout = 60000;')&&candidate.includes('SET LOCAL lock_timeout = 5000;'));
 assert.equal((candidate.match(/^CREATE TABLE /gm)||[]).length,25);
 assert.equal((candidate.match(/^CREATE POLICY /gm)||[]).length,77);
 assert.equal((candidate.match(/^CREATE TRIGGER /gm)||[]).length,22);
