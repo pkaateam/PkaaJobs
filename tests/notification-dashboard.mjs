@@ -13,13 +13,14 @@ class Element{
 const candidateRoot=new Element('candidate'),employerRoot=new Element('employer'),document={createElement:t=>new Element(t)};
 const all=n=>[n,...n.children.flatMap(all)];
 const find=(root,tag,label)=>all(root).find(n=>n.tag===tag&&n.textContent===label);
-let session={owner,generation:1,role:'candidate',verified:true},calls=[],defer=null,delay=false;
+let session={owner,generation:1,role:'candidate',verified:true},calls=[],defer=null,delay=false,deferCount=null,delayCount=false;
 const notice=user_id=>({id,user_id,title:'Private '+user_id,message:'Synthetic only',type:'recruitment_status',read_at:null,created_at:time});
 const request=async(path,method,body)=>{
  const q=new URLSearchParams(path.split('?')[1]);const user_id=q.get('user_id').slice(3);
  calls.push({path,method,body,user_id});
  assert.equal(user_id,session.owner);
  assert.equal(method,'GET');
+ if(q.get('limit')==='101'&&delayCount){delayCount=false;return new Promise(resolve=>{deferCount=()=>resolve([{id,user_id,read_at:null}]);});}
  if(q.get('select')==='id,user_id,read_at')return [{id,user_id,read_at:null}];
  if(delay){delay=false;return new Promise(resolve=>{defer=()=>resolve([notice(user_id)]);});}
  return [notice(user_id)];
@@ -34,8 +35,8 @@ assert.equal(await dashboard.sync(),true);
 assert.equal(candidateRoot.hidden,false);assert.equal(employerRoot.hidden,true);
 assert.ok(find(candidateRoot,'strong','Private '+owner));assert.ok(find(candidateRoot,'p','Unread in account: 1'));
 assert.equal(employerRoot.children.length,0);
-assert.equal(calls.length,2);assert.equal(await dashboard.sync(),true);assert.equal(calls.length,2);
-await dashboard.refresh();assert.equal(calls.length,4);
+assert.equal(calls.length,2);assert.deepEqual(await dashboard.unreadCount(),{count:1,hasMore:false});assert.equal(calls.length,3);assert.equal(await dashboard.sync(),true);assert.equal(calls.length,3);
+await dashboard.refresh();assert.equal(calls.length,5);
 const staleRead=find(candidateRoot,'button','Mark as read');
 session={owner:other,generation:2,role:'employer',verified:true};
 assert.equal(await dashboard.sync('km'),true);
@@ -53,5 +54,9 @@ assert.equal(employerRoot.hidden,true);assert.equal(employerRoot.children.length
 delay=true;const logoutPending=dashboard.refresh();dashboard.reset();session=null;defer();assert.equal(await logoutPending,false);
 for(const root of [candidateRoot,employerRoot]){assert.equal(root.hidden,true);assert.equal(root.children.length,0);}
 assert.equal(await dashboard.refresh(),false);
+delayCount=true;const pendingCount=dashboard.unreadCount();assert.equal(typeof deferCount,'function');
+session={owner:other,generation:5,role:'candidate',verified:true};
+assert.equal(await dashboard.sync('en'),true);deferCount();assert.equal(await pendingCount,null);
+dashboard.reset();assert.equal(await dashboard.unreadCount(),null);
 session={owner,generation:4,role:'admin',verified:true};const deniedCalls=calls.length;assert.equal(await dashboard.sync(),false);assert.equal(calls.length,deniedCalls);
 console.log('PASS composed notification dashboard: role-scoped initial loading, refresh, locales, stale control denial, delayed account switch and logout cleanup (synthetic DOM and REST)');
