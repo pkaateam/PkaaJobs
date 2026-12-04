@@ -1,5 +1,5 @@
 // Inactive same-origin administrator client. No publication capability.
-const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches',receipt:'/vacancy-import/batch-receipt',sources:'/vacancy-import/sources',sourceMutation:'/vacancy-import/source-mutations',feedConfig:'/vacancy-import/feed-configuration',feedSync:'/vacancy-import/synchronize',feedReceipt:'/vacancy-import/sync-receipt',feedHistory:'/vacancy-import/sync-history',feedAttempts:'/vacancy-import/sync-attempts',feedRecovery:'/vacancy-import/sync-recovery',sourceHealth:'/vacancy-import/source-health',sourceRenewal:'/vacancy-import/source-renewal',renewalAudit:'/vacancy-import/renewal-audit',scheduleChange:'/vacancy-import/schedule-change',scheduleDirectory:'/vacancy-import/schedules'};
+const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches',receipt:'/vacancy-import/batch-receipt',sources:'/vacancy-import/sources',sourceMutation:'/vacancy-import/source-mutations',feedConfig:'/vacancy-import/feed-configuration',feedSync:'/vacancy-import/synchronize',feedReceipt:'/vacancy-import/sync-receipt',feedHistory:'/vacancy-import/sync-history',feedAttempts:'/vacancy-import/sync-attempts',feedRecovery:'/vacancy-import/sync-recovery',sourceHealth:'/vacancy-import/source-health',sourceRenewal:'/vacancy-import/source-renewal',renewalAudit:'/vacancy-import/renewal-audit',scheduleChange:'/vacancy-import/schedule-change',scheduleDirectory:'/vacancy-import/schedules',scheduleReceipt:'/vacancy-import/schedule-receipt'};
 const active=s=>typeof s?.owner==='string'&&s.owner.length>0&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 export function createVacancyImportAdminClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[getSession,ensureSession,fetchImpl].some(f=>typeof f!=='function'))throw Error('Trusted configuration required');
@@ -12,7 +12,7 @@ export function createVacancyImportAdminClient({enabled=false,origin,getSession,
   await ensureSession();const token=guard().accessToken;
   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Credential unavailable');
   const response=await fetchImpl(origin+routes[kind],{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
-  guard();if(!(['list','receipt','sources','feedReceipt','feedHistory','feedAttempts','feedRecovery','sourceHealth','sourceRenewal','renewalAudit','scheduleChange','scheduleDirectory'].includes(kind)?[200]:['decision','sourceMutation','feedConfig','feedSync'].includes(kind)?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
+  guard();if(!(['list','receipt','sources','feedReceipt','feedHistory','feedAttempts','feedRecovery','sourceHealth','sourceRenewal','renewalAudit','scheduleChange','scheduleDirectory','scheduleReceipt'].includes(kind)?[200]:['decision','sourceMutation','feedConfig','feedSync'].includes(kind)?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;
   try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>262144)throw Error('Response too large');raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}catch(e){try{await reader.cancel();}catch{}throw e;}finally{reader.releaseLock();}
   const r=JSON.parse(raw);guard();
@@ -31,6 +31,13 @@ export function createVacancyImportAdminClient({enabled=false,origin,getSession,
    });
    if(p.nextCursor!==null&&(records.length!==limit||p.nextCursor!==prev))throw Error('Invalid schedule cursor');
    return {asOf:p.asOf,scope:'private-schedule-configuration',records,nextCursor:p.nextCursor,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};
+  }
+  if(kind==='scheduleReceipt'){
+   const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v),instant=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
+   if(r?.scope!=='own-schedule-change-receipt'||r.historicalOnly!==true||r.executionAuthorized!==false||r.retryAuthorized!==false||r.publicationEnabled!==false||!['recorded','not-observed'].includes(r.status)||['sourceId','eventId','expectedRevision','enabled','utcMinute'].some(k=>r[k]!==input[k])||!id(r.eventId)||!(r.expectedRevision===null||id(r.expectedRevision))||r.eventId===r.expectedRevision||typeof r.sourceId!=='string'||!/^[a-z0-9][a-z0-9-]{0,99}$/.test(r.sourceId)||typeof r.enabled!=='boolean'||r.expectedRevision===null&&r.enabled||!Number.isInteger(r.utcMinute)||r.utcMinute<0||r.utcMinute>=1440)throw Error('Unconfirmed schedule receipt');
+   const ref={sourceId:r.sourceId,eventId:r.eventId,expectedRevision:r.expectedRevision,enabled:r.enabled,utcMinute:r.utcMinute,status:r.status};
+   if(r.status==='recorded'){if(!instant(r.createdAt))throw Error('Invalid receipt timestamp');return {...ref,createdAt:r.createdAt};}
+   return ref;
   }
   if(kind==='scheduleChange'){
    const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
