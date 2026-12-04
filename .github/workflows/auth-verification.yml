@@ -174,6 +174,9 @@ jobs:
       - name: Telegram role-scoped intent acceptance
         if: ${{ !cancelled() }}
         run: node tests/telegram-intent.mjs
+      - name: Telegram AI orchestration boundary acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-ai-orchestrator.mjs
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
