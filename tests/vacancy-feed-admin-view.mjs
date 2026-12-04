@@ -19,4 +19,26 @@ find('button','Check synchronization receipt').click();await tick();await tick()
 missing=false;find('button','Check synchronization receipt').click();await tick();await tick();assert.equal(journal.size,0);assert.ok(find('p','Operation confirmed. Reload sources.'));
 find('button','Load sources').click();await tick();await tick();fail=false;submit();await tick();await tick();assert.equal(journal.size,0);assert.ok(find('p','Feed returned no vacancies. No batch recorded.'));
 session={...session,generation:2,verifiedAdmin:false};view.sync();assert.equal(root.children.length,0);view.destroy();
+// Durable recovery can clear an exact terminal empty reference, but not absence.
+session={owner,generation:3,verifiedAdmin:true,accessToken:'fixture.test.token'};
+const journalKey='pkaajobs:feed-sync-pending:v1:'+owner;
+storage.setItem(journalKey,JSON.stringify({sourceId,batchId}));
+let durableStatus='unresolved',durableCalls=0;
+const durableOpts={...opts,enabled:true,allowSync:true,allowReceipt:true,fetchImpl:async(url,o)=>{
+ assert.ok(url.endsWith('/sync-recovery'));assert.deepEqual(JSON.parse(o.body),{sourceId,batchId,confirmation:true});durableCalls++;
+ return json({sourceId,batchId,status:durableStatus,reservationResolved:['empty','recorded'].includes(durableStatus),publicationEnabled:false,retryAuthorized:false,...(durableStatus==='recorded'?{counts}:{})});
+}};
+view=startVacancyFeedAdmin(durableOpts);assert.equal(find('button','Reconcile saved reference'),undefined);view.destroy();
+view=startVacancyFeedAdmin({...durableOpts,allowRecovery:true});
+function recoverSaved(){find('button','Reconcile saved reference').click();const checkbox=nodes().find(n=>n.type==='checkbox'),submit=find('button','Execute confirmed operation');assert.equal(submit.disabled,true);submit.click();checkbox.checked=true;checkbox.events.change();submit.click();}
+recoverSaved();await tick();await tick();assert.equal(durableCalls,1);assert.equal(journal.size,1);
+durableStatus='not-observed';recoverSaved();await tick();await tick();assert.equal(journal.size,1);
+durableStatus='empty';recoverSaved();await tick();await tick();assert.equal(durableCalls,3);assert.equal(journal.size,0);assert.ok(find('p','Feed returned no vacancies. No batch recorded.'));
+view.destroy();
+storage.setItem(journalKey,JSON.stringify({sourceId,batchId}));durableStatus='recorded';
+view=startVacancyFeedAdmin({...durableOpts,allowRecovery:true});
+find('button','Reconcile saved reference').click();
+const staleCheck=nodes().find(n=>n.type==='checkbox'),staleSubmit=find('button','Execute confirmed operation');staleCheck.checked=true;staleCheck.events.change();
+session={...session,generation:4};view.sync();staleSubmit.click();await tick();assert.equal(durableCalls,3);assert.equal(journal.size,1);
+recoverSaved();await tick();await tick();assert.equal(durableCalls,4);assert.equal(journal.size,0);view.destroy();
 console.log('PASS feed workspace: explicit confirmation, persistent recovery, missing receipt lock, confirmed empty feed, session cleanup');
