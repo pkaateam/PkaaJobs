@@ -67,3 +67,5 @@ await import('./vacancy-market-view.mjs');
 await import('./recruitment-admin-composition.mjs');
 
 await import('./vacancy-csv-intake.mjs');
+
+await import('./vacancy-csv-workspace.mjs');
