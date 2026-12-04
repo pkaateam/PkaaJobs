@@ -699,6 +699,9 @@ async function verifyRecruitment(env,fixtures,db){
     const page=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});assert.equal(page.status,200);assert.ok((await page.json()).messages.some(m=>m.id===result.message.id));
     const read=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});assert.equal(read.status,200);assert.equal((await read.json()).marked,1);
     console.log('PASS real provider Auth to restricted message recording, receipt, thread and explicit read marker');
+    stage='restricted-communication-session-expiry';
+    const {verifyCommunicationSessionExpiry}=await import('./local-communication-session-expiry.mjs');
+    await verifyCommunicationSessionExpiry({db,employer,applicationId:id,requestId,messageId:result.message.id,comm,verifyCredential});
    }
    for(const step of ['reviewing','shortlisted','interview',status]){
     assert.equal((await row(employer,record,'PATCH',{status:step})).status,step);
