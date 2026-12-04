@@ -72,5 +72,32 @@ export function createApplicationMessagingController({enabled=false,client,getSe
    return false;
   }finally{if(operation===op)operation=null;}
  }
- return Object.freeze({open:applicationId=>load(applicationId),latest:()=>load(state.applicationId),older:()=>state.status==='ready'&&state.thread?.hasEarlier?load(state.applicationId,state.thread.nextCursor,false):false,send,reset,sync});
+ async function recover(){
+  if(!sync()||operation||!state.applicationId||!pending(state.applicationId)||typeof client.recover!=='function')return false;
+  const applicationId=state.applicationId,op=begin();
+  emit({...blank(),status:'loading',applicationId,pending:true});
+  let recorded=false;
+  try{
+   const receipt=await client.recover(applicationId);
+   if(!valid(op)){stale(op);return false;}
+   if(receipt?.applicationId!==applicationId||!id(receipt.requestId)||!['recorded','unconfirmed'].includes(receipt.status)||receipt.deliveryConfirmed!==false||receipt.readConfirmed!==false)throw Error('Receipt unavailable');
+   if(receipt.status==='unconfirmed'){
+    emit({...blank(),applicationId,status:'outcome_unconfirmed',pending:true});return false;
+   }
+   if(!id(receipt.messageId)||pending(applicationId))throw Error('Receipt unavailable');
+   recorded=true;
+   const page=await client.thread({applicationId,before:null,limit:pageSize});
+   if(!valid(op)){stale(op);return false;}
+   checkPage(page,applicationId,op);
+   if(!page.messages.some(m=>m.id===receipt.messageId&&m.sender_id===getSession().owner)){
+    emit({...blank(),applicationId,status:'recorded_refresh_required',pending:false});return false;
+   }
+   ready(page,true);return true;
+  }catch{
+   if(valid(op))emit({...blank(),applicationId,status:recorded?'recorded_refresh_required':'outcome_unconfirmed',pending:pending(applicationId)});
+   else stale(op);
+   return false;
+  }finally{if(operation===op)operation=null;}
+ }
+ return Object.freeze({open:applicationId=>load(applicationId),latest:()=>load(state.applicationId),older:()=>state.status==='ready'&&state.thread?.hasEarlier?load(state.applicationId,state.thread.nextCursor,false):false,send,recover,reset,sync});
 }
