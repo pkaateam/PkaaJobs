@@ -60,7 +60,10 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
      else if(/permission denied for (table|relation) application_message_reads\b/i.test(line))category='read-marker-table';
      else if(/permission denied for (table|relation) application_messages\b/i.test(line))category='message-table';
      else if(/permission denied for function mark_application_messages_read\b/i.test(line))category='read-marker-function';
-     else if(/permission denied for schema\b/i.test(line))category='schema';
+     else if(/permission denied for schema\b/i.test(line)){
+      const known=line.match(/permission denied for schema (public|private|auth|extensions|pg_catalog|storage|vault)\s*$/i)?.[1]?.toLowerCase();
+      category=known?'schema-'+known:'schema-other';
+     }
      else if(/permission denied for (function|table|relation)\b/i.test(line))category='other-object';
      else if(/:\s+Conversation unavailable\s*$/i.test(line))category='conversation-authorization';
      else if(/:\s+Messages unavailable\s*$/i.test(line))category='message-authorization';
