@@ -41,4 +41,12 @@ begin
  exception when unique_violation then null; end;
  raise notice 'PASS private import review schema: no direct grants, disabled sources, bounded review records, no publication';
 end $$;
+
+-- New feed event table stays inaccessible to client roles.
+do $$
+begin
+ if not (select relrowsecurity from pg_class where oid='private.vacancy_import_feed_events'::regclass) then raise exception 'feed audit RLS disabled'; end if;
+ if has_table_privilege('anon','private.vacancy_import_feed_events','SELECT') or has_table_privilege('authenticated','private.vacancy_import_feed_events','INSERT') or has_table_privilege('service_role','private.vacancy_import_feed_events','SELECT') then raise exception 'feed audit client grant'; end if;
+end $$;
+
 rollback;

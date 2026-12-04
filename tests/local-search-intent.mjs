@@ -77,3 +77,5 @@ await import('./vacancy-source-directory.mjs');
 await import('./vacancy-source-mutation-http.mjs');
 
 await import('./vacancy-source-admin-view.mjs');
+
+await import('./vacancy-feed-config-store.mjs');

@@ -13,7 +13,7 @@ export function publicFeedIPv4(ip){
  return !(a===0||a===10||a===127||a>=224||a===100&&b>=64&&b<=127||a===169&&b===254||a===172&&b>=16&&b<=31||a===192&&(b===0||b===168||b===88&&c===99)||a===198&&(b===18||b===19||b===51&&c===100)||a===203&&b===0&&c===113);
 }
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
-function feedURL(source){
+export function feedURL(source){
  if(typeof source?.feedUrl!=='string'||source.feedUrl.length>2048||/[\s\\]/u.test(source.feedUrl))throw Error('Invalid feed URL');
  const u=new URL(source.feedUrl);
  if(u.protocol!=='https:'||u.origin!==source.origin||u.username||u.password||u.port||u.hash||u.search||!u.hostname.includes('.')||!/^[a-z0-9.-]+$/.test(u.hostname)||u.hostname.endsWith('.')||/^\d+(?:\.\d+)*$/.test(u.hostname)||/\.(?:localhost|local|internal|invalid|test)$/.test(u.hostname))throw Error('Invalid feed URL');
