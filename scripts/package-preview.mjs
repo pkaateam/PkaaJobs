@@ -21,20 +21,23 @@ export function measurePreviewAssets(assets){
 }
 // Manifest must come from a separately trusted build record; hashes alone do not
 // authenticate a manifest supplied by the same untrusted hosting location.
-export function verifyPreview(directory,manifest){
+export function verifyPreview(directory,manifest,{measureBudget=false}={}){
  const dirInfo=lstatSync(directory);
  if(!dirInfo.isDirectory()||dirInfo.isSymbolicLink())throw Error('Invalid preview directory');
  if(manifest?.scope!=='development-preview-only'||!Array.isArray(manifest.files)||manifest.files.length!==publicFiles.length)throw Error('Invalid preview manifest');
  assert.deepEqual(readdirSync(directory).sort(),[...publicFiles].sort());
- const names=new Set();
+ const names=new Set(),assets=new Map();
  for(const entry of manifest.files){
   if(!entry||!publicFiles.includes(entry.name)||names.has(entry.name)||!Number.isSafeInteger(entry.bytes)||entry.bytes<=0||entry.bytes>20*1024*1024||typeof entry.sha256!=='string'||! /^[0-9a-f]{64}$/.test(entry.sha256))throw Error('Invalid manifest entry');
   names.add(entry.name);
   const file=join(directory,entry.name),info=lstatSync(file);
   if(!info.isFile()||info.isSymbolicLink()||info.size!==entry.bytes)throw Error('Preview asset mismatch: '+entry.name);
-  assert.equal(digest(readFileSync(file)),entry.sha256,'Preview checksum mismatch: '+entry.name);
+  const bytes=readFileSync(file);
+  assert.equal(bytes.length,entry.bytes,'Preview byte count mismatch: '+entry.name);
+  assert.equal(digest(bytes),entry.sha256,'Preview checksum mismatch: '+entry.name);
+  if(measureBudget)assets.set(entry.name,bytes);
  }
- return {scope:manifest.scope,verifiedFiles:names.size};
+ return {scope:manifest.scope,verifiedFiles:names.size,...(measureBudget?{performance:measurePreviewAssets(assets)}:{})};
 }
 export function packagePreview(source,destination){
  source=realpathSync(source);
@@ -91,6 +94,9 @@ if(process.argv[2]==='--self-test'){
   writeFileSync(join(synthetic,'index.html'),html.replace('<meta name="robots" content="noindex">',''));
   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe-index')));
   assert.equal(verifyPreview(target,result).verifiedFiles,5);
+  // Recompute from checksum-verified bytes, never trust reported budget fields.
+  const recomputed=verifyPreview(target,{...result,performance:{withinProposedBudgets:true,totals:{rawBytes:0}}},{measureBudget:true});
+  assert.deepEqual(recomputed.performance,result.performance);
   const original=readFileSync(join(target,'index.html'));
   writeFileSync(join(target,'index.html'),Buffer.concat([original,Buffer.from('tampered')]));
   assert.throws(()=>verifyPreview(target,result));
@@ -107,12 +113,21 @@ if(process.argv[2]==='--self-test'){
   assert.equal(verifyPreview(next,nextManifest).verifiedFiles,5);
   assert.throws(()=>verifyPreview(next,result));
   assert.equal(verifyPreview(target,result).verifiedFiles,5);
+  writeFileSync(join(synthetic,'index.html'),html+'\n<!--'+ 'x'.repeat(budgets.htmlRawBytes)+'-->');
+  const large=join(temp,'oversized');const largeManifest=packagePreview(synthetic,large);
+  const checked=verifyPreview(large,{...largeManifest,performance:{withinProposedBudgets:true}},{measureBudget:true});
+  assert.equal(checked.performance.withinProposedBudgets,false);
+  assert.ok(checked.performance.exceeded.includes('htmlRawBytes'));
   console.log('PASS preview package allowlist, integrity, release gates, tamper and symlink rejection, and prior snapshot verification');
  }finally{rmSync(temp,{recursive:true,force:true});}
 }else if(process.argv[2]==='--output'&&process.argv.length===4){
  console.log(JSON.stringify(packagePreview(root,process.argv[3]),null,2));
-}else if(process.argv[2]==='--verify'&&process.argv.length===5){
+}else if(['--verify','--check-budget'].includes(process.argv[2])&&process.argv.length===5){
  const manifestPath=process.argv[4],info=lstatSync(manifestPath);
  if(!info.isFile()||info.isSymbolicLink()||info.size>65536)throw Error('Invalid trusted manifest file');
- console.log(JSON.stringify(verifyPreview(process.argv[3],JSON.parse(readFileSync(manifestPath,'utf8'))),null,2));
-}else{throw Error('Usage: node scripts/package-preview.mjs --self-test | --output <new-directory-outside-checkout> | --verify <directory> <trusted-manifest>');}
+ const measureBudget=process.argv[2]==='--check-budget';
+ const report=verifyPreview(process.argv[3],JSON.parse(readFileSync(manifestPath,'utf8')),{measureBudget});
+ console.log(JSON.stringify(report,null,2));
+ // Explicit opt-in budget gate; normal preview packaging and CI remain unchanged.
+ if(measureBudget&&!report.performance.withinProposedBudgets)process.exitCode=1;
+}else{throw Error('Usage: node scripts/package-preview.mjs --self-test | --output <new-directory-outside-checkout> | --verify <directory> <trusted-manifest> | --check-budget <directory> <trusted-manifest>');}
