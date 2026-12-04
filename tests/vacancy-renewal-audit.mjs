@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {createVacancyRenewalAudit,projectRenewalAudit,validateRenewalAuditFilter} from '../server/proposals/vacancy-renewal-audit.mjs';
+import {createVacancyRenewalAuditHandler} from '../server/proposals/vacancy-renewal-audit-http.mjs';
+import {createRecruitmentAdminRouter} from '../server/proposals/recruitment-admin-router.mjs';
+const actor='94000000-0000-4000-8000-000000000001',session='94000000-0000-4000-8000-000000000002',eventId='94000000-0000-4000-8000-000000000003',now=()=>Date.parse('2026-12-04T00:00:00Z');
+const f={mode:'receipt',sourceId:'fixture',eventId,expectedThrough:'2026-12-31',permissionThrough:'2027-12-31'},r={...f,createdAt:'2026-12-04T00:00:00.123456Z',priorReference:'SECRET',actorId:actor};
+const receipt=projectRenewalAudit([r],f);assert.equal(receipt.status,'recorded');assert.equal(receipt.activationAuthorized,false);assert.ok(!JSON.stringify(receipt).includes('SECRET'));assert.equal(projectRenewalAudit([],f).retryAuthorized,false);
+assert.throws(()=>projectRenewalAudit([{...r,permissionThrough:'2028-12-31'}],f));assert.throws(()=>validateRenewalAuditFilter({...f,actorId:actor}));
+const history={mode:'history',sourceId:'fixture',limit:1},older={...r,eventId:session,createdAt:'2026-12-04T00:00:00.123455Z'},page=projectRenewalAudit([r,older],history);
+assert.deepEqual(page.nextCursor,{createdAt:r.createdAt,eventId});assert.throws(()=>projectRenewalAudit([older,r],history));assert.ok(!JSON.stringify(page).includes('SECRET'));
+const calls=[],client={release:async()=>{},query:async(q,p)=>{
+ calls.push(q);if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};if(q.includes('from auth.users'))return {rows:[{id:actor}]};if(q.includes('from auth.sessions'))return {rows:[{id:session}]};if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+ if(q.includes('from private.vacancy_source_renewal_events')){assert.ok(q.includes('actor_id=$1::uuid'));assert.ok(!q.includes('prior_reference'));assert.deepEqual(p,[actor,'fixture',eventId]);return {rows:[r]};}throw Error('Unexpected SQL');
+}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancyRenewalAudit(deps)('token',actor,f));assert.deepEqual(await createVacancyRenewalAudit({...deps,enabled:true})('token',actor,f),receipt);
+assert.ok(calls.every(q=>!/^(insert|update|delete)/i.test(q)));
+const origin='https://fixture.invalid',req=v=>new Request(origin+'/vacancy-import/renewal-audit',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(v)});
+const handler=createVacancyRenewalAuditHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),audit:async(t,a,v)=>v.mode==='receipt'?{...receipt,private:'SECRET'}:page});
+assert.deepEqual(await (await handler(req(f))).json(),{status:'ok',audit:receipt});assert.deepEqual(await (await handler(req(history))).json(),{status:'ok',audit:page});
+assert.equal((await handler(req({...f,actorId:actor}))).status,400);assert.equal((await createRecruitmentAdminRouter({origin,features:{renewalAudit:true}})(req(f))).status,503);
+console.log('PASS renewal audit: own historical events, exact receipt, no absence retry, safe cursor and minimized projection');
