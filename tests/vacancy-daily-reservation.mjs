@@ -310,3 +310,33 @@ const recoveryOrigin='https://fixture.invalid',recoveryRequest=new Request(recov
 const recoveryHandler=createScheduledRecoveryHandler({enabled:true,origin:recoveryOrigin,authorizeRequest:async()=>({actorId:actor,allowed:true}),recover:async()=>({...scheduledRef,status:'unresolved',dailySlotConsumed:true,reservationResolved:false,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false,actorId:actor})});
 const recoveryResponse=await recoveryHandler(recoveryRequest);assert.equal(recoveryResponse.status,200);assert.ok(!Object.hasOwn(await recoveryResponse.json(),'actorId'));
 console.log('PASS scheduled recovery: exact slot, dedicated identity, committed evidence, immutable daily slot and no retry');
+
+for(const scenario of ['closed','wrong-identity','cancel','stale-confirm','unresolved','recorded','role-loss']){
+ monitorSession={owner:scenario==='wrong-identity'?session:actor,generation:10,verifiedAdmin:true,accessToken:'a.b.c'};monitorLocale='en';
+ let calls=0,release;
+ const dashboard=startVacancyScheduledExecutions({...monitorDeps,enabled:true,allowRecovery:scenario!=='closed',schedulerActorId:actor,fetchImpl:async(url,o)=>{
+  if(url.endsWith('/scheduled-executions'))return new Response(JSON.stringify({status:'ok',page:monitorPage}),{headers:{'content-type':'application/json'}});
+  assert.equal(url,historyOrigin+'/vacancy-import/scheduled-recovery');assert.deepEqual(JSON.parse(o.body),recoveryInput);calls++;
+  const status=scenario==='recorded'?'recorded':'unresolved';
+  const r={...scheduledRef,status,dailySlotConsumed:true,reservationResolved:status==='recorded',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false,...(status==='recorded'?{counts:{'pending-review':1,duplicate:0,'conflict-review':0,'possible-duplicate-review':0,rejected:0}}:{})};
+  const response=new Response(JSON.stringify(r),{headers:{'content-type':'application/json'}});
+  if(scenario==='role-loss')return new Promise(resolve=>release=()=>resolve(response));
+  return response;
+ }});
+ fillMonitor();monitorFind('button','Load executions').click();await monitorTick();await monitorTick();
+ if(['closed','wrong-identity'].includes(scenario)){assert.equal(monitorFind('button','Reconcile execution'),undefined);assert.equal(calls,0);dashboard.destroy();continue;}
+ assert.equal(monitorNodes().filter(n=>n.tag==='button'&&n.textContent==='Reconcile execution').length,1);
+ monitorFind('button','Reconcile execution').click();
+ const submit=monitorFind('button','Confirm reconciliation'),check=monitorNodes().find(n=>n.type==='checkbox');
+ assert.equal(submit.disabled,true);submit.click();assert.equal(calls,0);
+ check.checked=true;check.events.change();assert.equal(submit.disabled,false);
+ if(scenario==='cancel'){monitorFind('button','Cancel').click();submit.click();assert.equal(calls,0);}
+ else if(scenario==='stale-confirm'){monitorLocale='zh';dashboard.sync();submit.click();assert.equal(calls,0);}
+ else{
+  submit.click();await monitorTick();await monitorTick();assert.equal(calls,1);
+  if(scenario==='role-loss'){monitorSession={...monitorSession,generation:11,verifiedAdmin:false};dashboard.sync();release();await monitorTick();await monitorTick();assert.equal(monitorRoot.children.length,0);}
+  else{assert.ok(monitorFind('p',scenario==='recorded'?'Committed evidence confirmed. Daily slot remains consumed. Reload history.':'Completion not confirmed. Do not retry retrieval. Reload history.'));assert.equal(monitorFind('button','Reconcile execution'),undefined);}
+ }
+ dashboard.destroy();
+}
+console.log('PASS scheduled recovery dashboard: independent gate, exact scheduler identity, confirmation, stale controls and historical evidence only');
