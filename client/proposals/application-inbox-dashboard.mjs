@@ -9,13 +9,13 @@ const identity=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation
 const words={en:['Load conversations','Loading…','Inbox unavailable. Refresh to retry.','Unread on this page','Close conversation'],km:['ផ្ទុកការសន្ទនា','កំពុងផ្ទុក…','មិនអាចផ្ទុកការសន្ទនា។ សូមព្យាយាមម្តងទៀត។','មិនទាន់អាននៅទំព័រនេះ','បិទការសន្ទនា'],zh:['加载对话','正在加载…','收件箱暂不可用，请刷新重试。','本页未读','关闭对话']};
 export function mountApplicationInboxDashboard({enabled=false,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',loadDirectory,fetchImpl}={}){
  if(!root?.replaceChildren||!document?.createElement||[getSession,ensureSession,getLocale,loadDirectory].some(f=>typeof f!=='function'))throw Error('Trusted inbox host required');
- let destroyed=false,active=false,key=null,op=null,page=null,directory=[],mount=null,selected=null,revision=0,paintRevision=0,error=false;
+ let destroyed=false,active=false,key=null,op=null,page=null,directory=[],mount=null,selected=null,revision=0,paintRevision=0,error=false,pageBefore=null;
  const session=()=>active&&!destroyed?getSession():null;
  const client=createApplicationInboxClient({enabled,origin,getSession:session,ensureSession,fetchImpl});
  const lang=()=>getLocale()==='km'?'km':['zh','zh-Hans','zh-CN'].includes(getLocale())?'zh':'en';
  const listRoot=document.createElement('div'),threadRoot=document.createElement('div');
  function close(){mount?.destroy();mount=null;selected=null;threadRoot.replaceChildren();}
- function clear(){revision++;paintRevision++;op?.abort();op=null;page=null;directory=[];error=false;close();view.reset();root.replaceChildren();}
+ function clear(){revision++;paintRevision++;op?.abort();op=null;page=null;pageBefore=null;directory=[];error=false;close();view.reset();root.replaceChildren();}
  function reset(){active=false;key=null;clear();client.sync();}
  function sync(){
   const next=enabled===true&&!destroyed?identity(getSession()):null;
@@ -32,22 +32,27 @@ export function mountApplicationInboxDashboard({enabled=false,origin,document,ro
   root.replaceChildren(bar,listRoot,threadRoot);
   if(page)view.render(page,directory,lang());else view.reset();
  }
- async function load(before=null){
+ async function load(before=null,preserve=false){
   if(!sync()||op)return false;
-  const current=key,controller=new AbortController(),rev=++revision;op=controller;page=null;directory=[];error=false;close();paint();
+  const current=key,controller=new AbortController(),rev=++revision;op=controller;page=null;directory=[];error=false;if(!preserve)close();paint();
   const valid=()=>op===controller&&revision===rev&&identity(session())===current&&!controller.signal.aborted;
   try{
    const result=await client.list({before,limit:25});if(!valid())return false;
    const ids=result.rows.map(r=>r.application_id),records=await loadDirectory({owner:result.owner,generation:result.generation,role:result.role,ids,signal:controller.signal});
    if(!valid())return false;
    if(!Array.isArray(records)||records.length!==ids.length||new Set(records.map(r=>r?.id)).size!==ids.length||records.some(r=>!ids.includes(r.id)||typeof r.title!=='string'||!r.title.trim()||r.title.length>300))throw Error('Directory mismatch');
-   page=result;directory=records.map(r=>({id:r.id,title:r.title}));return true;
-  }catch{if(valid()){page=null;directory=[];error=true;}return false;}
+   page=result;pageBefore=before;directory=records.map(r=>({id:r.id,title:r.title}));if(selected&&!ids.includes(selected))close();return true;
+  }catch{if(valid()){page=null;directory=[];error=true;close();}return false;}
   finally{if(valid()){op=null;paint();}else if(op===controller)reset();}
  }
  async function open(applicationId){
   if(!active||op||identity(session())!==key||!page?.rows.some(r=>r.application_id===applicationId)||!directory.some(r=>r.id===applicationId))return false;
-  close();selected=applicationId;mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,origin,document,root:threadRoot,applicationId,getSession:session,ensureSession,getLocale,fetchImpl});paint();
+  close();selected=applicationId;mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,origin,document,root:threadRoot,applicationId,getSession:session,ensureSession,getLocale,fetchImpl,onReadConfirmed:async receipt=>{
+   if(mount!==instance||identity(session())!==key||receipt.applicationId!==selected||receipt.owner!==session()?.owner||receipt.generation!==session()?.generation)return;
+   // Refresh authoritative metadata, not an optimistic decrement. Preserve
+   // the selected conversation and draft if it is still on this page.
+   await load(pageBefore,true);
+  }});paint();
   const instance=mount;const result=await instance.show();return mount===instance&&identity(session())===key&&result;
  }
  const refresh=()=>load(null),next=()=>page?.nextCursor?load(page.nextCursor):false;
