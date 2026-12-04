@@ -1387,6 +1387,19 @@ async function main(){
      else assert.ok([400,401,403,404].includes(anonymousListing.status),'Unexpected anonymous verification listing response');
      console.log('PASS anonymous verification folder enumeration denied');
      console.log('PASS browser-created pending verification, private PDF and duplicate suppression independently confirmed');
+     // Separate synthetic reviewer: never revoke the primary administrator's API session.
+     const reviewerEmail='pkaajobs-admin-test-admin-'+randomUUID()+'@example.invalid';
+     const reviewerPassword=randomUUID()+randomUUID()+'Aa1!';
+     const reviewer=await adapter.createUser({email:reviewerEmail,password:reviewerPassword,email_confirm:true});
+     assert.match(reviewer.id,uuid);assert.equal(reviewer.email,reviewerEmail);assert.notEqual(reviewer.id,identity.id);
+     try{
+      await adapter.assignRole(reviewer.id,'admin',reviewerEmail);
+      await runAuthenticatedBrowser({env:browserEnv,identity:{id:reviewer.id,email:reviewerEmail,password:reviewerPassword,role:'admin'},viewport,reviewFixture:{company:company.id,owner:identity.id,request:request.id}});
+      const unchanged=await call('/rest/v1/employer_verifications?id=eq.'+request.id,'GET');assert.ok(unchanged.ok);const reviewed=await unchanged.json();assert.equal(reviewed.length,1);assert.equal(reviewed[0].status,'pending');
+      const unchangedJobs=await call(draftPath,'GET');assert.ok(unchangedJobs.ok);const pendingJobs=await unchangedJobs.json();assert.equal(pendingJobs.length,1);assert.equal(pendingJobs[0].status,'pending');
+      console.log('PASS populated administrator review queue and predecision controls; private pending records unchanged');
+     }finally{await adapter.deleteUser(reviewer.id,reviewerEmail);}
+
     }
    }finally{
     try{
