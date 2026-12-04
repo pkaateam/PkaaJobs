@@ -141,3 +141,6 @@ Added pure inactive policy for one source, explicit enable flag and UTC minute o
 
 ## Persistent daily synchronization configuration
 Private schedule configuration and immutable event history with RLS and no direct client grants. Verified live administrator transaction, exact prior revision, disabled initial registration, bounded UTC minute, independent source/feed permission required for enabling; disable remains possible after expiry. Every update and audit commit together. Desired enabled state does not authorize execution; no HTTP route, slot reservation, scheduler principal, hosted migration or automatic retrieval. Synthetic and disposable schema tests added; exact CI and real SQL acceptance pending.
+
+## Schedule configuration directory
+Independently gated read-only live administrator API for configured and unconfigured feed schedules. Bounded source-ID keyset pages, desired schedule revision/time, current permission date, configured source gates, unresolved reservation indicator across all actors; no actor identities, evidence references or URLs. Status is informational, never verification of permission or authority to execute. Synthetic regression registered. Native scheduling controls, atomic slot reservation and real database acceptance remain pending.
