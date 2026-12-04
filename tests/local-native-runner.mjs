@@ -102,6 +102,55 @@ function database(env){
    const q=x=>"'"+x+"'::uuid";
    sql("UPDATE public.jobs SET expires_at=now()-interval '1 day' WHERE id="+q(job)+" AND company_id="+q(company)+" AND created_by="+q(owner)+" AND title='Synthetic release vacancy' AND status='approved'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic vacancy unavailable for expiry'; END IF;");
   },
+  async verifyDailySlotSchema(actor){
+   assert.ok(verified);assert.match(actor,uuid);
+   const review=readFileSync(new URL('../database/review/vacancy-import-review.sql',import.meta.url),'utf8');
+   assert.ok(review.startsWith('-- REVIEW ONLY.')&&review.includes('create table private.vacancy_sync_daily_slots'));
+   // Install the exact review schema inside a single rolled-back transaction.
+   const ddl=review.replace(/^begin;$/m,'').replace(/^commit;\s*$/m,'');
+   assert.notEqual(ddl,review);
+   const test=`
+   DO $slots$
+   DECLARE owner_id uuid:='${actor}'; rev uuid:='10000000-0000-4000-8000-000000000091';
+    first_id uuid:='10000000-0000-4000-8000-000000000092'; second_id uuid:='10000000-0000-4000-8000-000000000093';
+    stamp timestamptz:='2026-12-04 10:05:00+00'; r text;
+   BEGIN
+    IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id=owner_id AND email ~ '^pkaajobs-admin-test-admin-[0-9a-f-]{36}@example[.]invalid$') THEN RAISE EXCEPTION 'Synthetic actor missing'; END IF;
+    INSERT INTO private.vacancy_import_sources(source_id,origin,permission_reference,permission_through,recorded_by) VALUES ('fixture-slot','https://example.invalid','synthetic','2026-12-04',owner_id);
+    INSERT INTO private.vacancy_import_feed_configs(source_id,feed_url) VALUES ('fixture-slot','https://example.invalid/feed');
+    INSERT INTO private.vacancy_sync_schedules(source_id,revision,utc_minute) VALUES ('fixture-slot',rev,600);
+    INSERT INTO private.vacancy_sync_schedule_events(event_id,source_id,actor_id,next_enabled,next_utc_minute) VALUES (rev,'fixture-slot',owner_id,false,600);
+    INSERT INTO private.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at) VALUES (first_id,'fixture-slot',owner_id,stamp);
+    INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-04',first_id,rev,stamp);
+    BEGIN
+     INSERT INTO private.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at) VALUES (second_id,'fixture-slot',owner_id,stamp);
+     RAISE EXCEPTION 'Duplicate unresolved attempt accepted';
+    EXCEPTION WHEN unique_violation THEN NULL; END;
+    UPDATE private.vacancy_sync_attempts SET state='empty',finished_at=stamp WHERE batch_id=first_id;
+    BEGIN
+     INSERT INTO private.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at) VALUES (second_id,'fixture-slot',owner_id,stamp);
+     INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-04',second_id,rev,stamp);
+     RAISE EXCEPTION 'Terminal attempt freed daily slot';
+    EXCEPTION WHEN unique_violation THEN NULL; END;
+    IF EXISTS (SELECT 1 FROM private.vacancy_sync_attempts WHERE batch_id=second_id) THEN RAISE EXCEPTION 'Failed reservation was not atomic'; END IF;
+    INSERT INTO private.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at) VALUES (second_id,'fixture-slot',owner_id,stamp+interval '1 day');
+    BEGIN
+     INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-06',second_id,rev,stamp+interval '1 day');
+     RAISE EXCEPTION 'Mismatched UTC date accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    INSERT INTO private.vacancy_sync_daily_slots VALUES ('fixture-slot','2026-12-05',second_id,rev,stamp+interval '1 day');
+    IF (SELECT count(*) FROM private.vacancy_sync_daily_slots)<>2 THEN RAISE EXCEPTION 'Daily slot count mismatch'; END IF;
+    FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+     IF has_table_privilege(r,'private.vacancy_sync_daily_slots','SELECT') OR has_table_privilege(r,'private.vacancy_sync_daily_slots','INSERT') OR has_table_privilege(r,'private.vacancy_sync_daily_slots','UPDATE') OR has_table_privilege(r,'private.vacancy_sync_daily_slots','DELETE') THEN RAISE EXCEPTION 'Unexpected API slot privilege'; END IF;
+    END LOOP;
+   END $slots$;
+   `;
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+"IF to_regclass('private.vacancy_sync_daily_slots') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected existing review schema'; END IF;"+' END $fixture$;\n'+ddl+'\n'+test+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});
+   }catch{throw Error('Disposable daily slot schema acceptance failed');}
+   sql("IF to_regclass('private.vacancy_sync_daily_slots') IS NOT NULL THEN RAISE EXCEPTION 'Review rollback unconfirmed'; END IF;");
+   console.log('PASS real PostgreSQL daily slot constraints, atomic conflict rollback, terminal retention, UTC identity, API denial and schema rollback');
+  },
   async installRecruitmentNotificationReview(){
    assert.ok(verified);
    const review=readFileSync(new URL('../database/review/recruitment-status-notifications.sql',import.meta.url),'utf8');
@@ -232,6 +281,8 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
  const readAnalytics=async()=>{const results=[];for(const path of analyticsPaths){const response=await call(employer,path,'POST',{});assert.equal(response.status,200,'Employer analytics unavailable');const result=await response.json();assert.ok(result&&typeof result==='object'&&!Array.isArray(result));results.push(result);}return results;};
  let stage='analytics-baseline';
  try{
+  stage='scheduled-daily-slot-schema';await db.verifyDailySlotSchema(admin.id);
+  stage='analytics-baseline';
   for(const path of analyticsPaths)for(const actor of [null,candidate,other,admin])await denied(await call(actor,path,'POST',{}));
   const [dashboardBefore,activityBefore,conversionBefore]=await readAnalytics();
   stage='candidate-dashboard-baseline';
