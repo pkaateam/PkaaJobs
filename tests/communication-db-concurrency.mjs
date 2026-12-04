@@ -12,7 +12,7 @@ execFileSync('docker',['exec',container,'createdb','-U','postgres',db],{timeout:
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const gate=read('database/proposals/account-access-gate.sql'),start=gate.indexOf('create table private.account_access_state'),end=gate.indexOf('-- Restrictive policies intersect',start);
 assert.ok(start>=0&&end>start);
-const id=(prefix,n)=>prefix+'000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const id=(prefix,n)=>prefix+'0000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const candidate=id('1',1),employer=id('1',2),admin=id('1',3),cs=id('2',1),es=id('2',2),as=id('2',3),company=id('3',1),job=id('4',1),app=id('5',1),req=id('6',1),req2=id('6',2),req3=id('6',3);
 sql(
 "do $$begin if current_database()<>'pkaa_communication_fixture' or to_regnamespace('auth') is not null then raise exception 'Not fresh fixture';end if;end$$;\n"+
