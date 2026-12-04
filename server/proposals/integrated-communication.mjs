@@ -7,6 +7,7 @@ import {createCommunicationRouter} from './communication-router.mjs';
 import {createCommunicationReadStore} from './communication-read-store.mjs';
 import {createApplicationMessageTransaction} from './application-message-transaction.mjs';
 import {createCommunicationModerationStore} from './communication-moderation-store.mjs';
+import {guardCommunicationConnection} from './communication-connection-guard.mjs';
 const participant=['thread','submit','inbox','read','safety'];
 const moderation=['moderationList','moderationEvidence','moderationResolve','moderationAudit'];
 const keys=[...participant,...moderation];
@@ -20,7 +21,7 @@ export function createIntegratedCommunication({enabled=false,features={},origin,
  if(participantActive&&moderationActive&&connectParticipant===connectModerator)throw Error('Separate participant and moderation connection factories required');
  // Unified runtime always selects the scoped capability path. Legacy direct
  // queries remain only for the pre-cutover review adapter fixtures.
- const p={enabled:true,scopedLocks:true,connect:connectParticipant,verifyCredential,now},m={enabled:true,scopedLocks:true,connect:connectModerator,verifyCredential,now};
+ const p={enabled:true,scopedLocks:true,connect:participantActive?guardCommunicationConnection(connectParticipant,'participant'):undefined,verifyCredential,now},m={enabled:true,scopedLocks:true,connect:moderationActive?guardCommunicationConnection(connectModerator,'moderator'):undefined,verifyCredential,now};
  const read=participant.some(k=>k!=='submit'&&selected[k])?createCommunicationReadStore(p):{};
  const submit=selected.submit?createApplicationMessageTransaction(p):undefined;
  const moderator=moderationActive?createCommunicationModerationStore(m):{};
