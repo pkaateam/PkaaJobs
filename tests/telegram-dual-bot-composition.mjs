@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {createTelegramDualBotReview as create} from '../server/proposals/telegram-dual-bot-composition.mjs';
+const userSecret='u'.repeat(32),founderSecret='f'.repeat(32),branch='develop/build-006-authentication',revision='a'.repeat(40);
+const now=()=>1796256000000;
+let reads=0,github=0,models=0;
+const seen=new Set();
+const admitUpdate=async ({namespace,updateId})=>{const key=namespace+':'+updateId;if(seen.has(key))return false;seen.add(key);return true;};
+const request=(secret,id,chat,text)=>({method:'POST',secretHeader:secret,body:JSON.stringify({update_id:id,message:{chat:{id:chat,type:'private'},from:{id:chat,is_bot:false,language_code:'en'},text}})});
+const row={id:'00000000-0000-4000-8000-000000000001',title:'Site Engineer',location:'Phnom Penh',employment_type:'Full-time',status:'approved',expires_at:null,companies:{name:'Fixture',verification_status:'verified'}};
+const config={reviewEnabled:true,gates:{userWebhook:true,founderWebhook:true,publicVacancies:true,githubSummary:true},user:{webhookSecret:userSecret,publishableKey:'sb_publishable_fixture',now,admitUpdate,fetchImpl:async()=>{reads++;return new Response(JSON.stringify([row]));}},founder:{id:42,webhookSecret:founderSecret,githubToken:'synthetic_github_token_fixture',admitUpdate,fetchImpl:async url=>{github++;const names=['Authentication verification','Exact layout acceptance','Isolated Supabase runtime smoke'];return new Response(JSON.stringify(url.includes('/branches/')?{name:branch,commit:{sha:revision}}:{total_count:3,workflow_runs:names.map((name,i)=>({name,head_sha:revision,head_branch:branch,event:'push',run_number:i+1,run_attempt:1,status:'completed',conclusion:'success'}))}));}},ai:{user:{enabled:true,provider:async()=>{models++;return {index:1};},admitRequest:async()=>true}}};
+for(const variant of [{...config,reviewEnabled:false},{...config,founder:{...config.founder,webhookSecret:userSecret}}]){
+ const service=create(variant);
+ assert.equal((await service.userWebhook(request(userSecret,1,7,'/jobs'))).status,503);
+ assert.equal((await service.founderWebhook(request(founderSecret,1,42,'/development'))).status,503);
+ assert.equal((await service.accountLink({})).status,'unavailable');
+}
+assert.equal(reads+github+models,0);
+const service=create(config);
+assert.equal((await service.userWebhook(request(founderSecret,1,7,'/jobs'))).status,403);
+assert.equal((await service.founderWebhook(request(userSecret,1,42,'/development'))).status,403);
+assert.equal((await service.founderWebhook(request(founderSecret,1,7,'/development'))).body,null);
+assert.equal(reads+github,0);
+assert.match((await service.userWebhook(request(userSecret,1,7,'/search Engineer'))).body.text,/Site Engineer/);
+assert.match((await service.founderWebhook(request(founderSecret,1,42,'next development'))).body.text,/Production release is not authorized/);
+assert.equal(reads,1);assert.equal(github,3);
+assert.equal((await service.userWebhook(request(userSecret,1,7,'/jobs'))).body,null);
+assert.equal((await service.founderWebhook(request(founderSecret,1,42,'/development'))).body,null);
+assert.equal((await service.userNotification({})).status,'unavailable');
+assert.equal((await service.founderNotification({})).status,'unavailable');
+assert.equal((await service.accountLink({})).status,'unavailable');
+assert.equal((await service.userPresentation({intent:'help',locale:'en'})).source,'offline');
+assert.equal(models,0);
+assert.equal((await create({...config,gates:{...config.gates,ai:true}}).userPresentation({intent:'help',locale:'en'})).source,'model-selection');
+assert.equal(models,1);
+assert.equal((await service.userPresentation({intent:'deploy',role:'founder'})).source,'unavailable');
+console.log('PASS dual Telegram bot synthetic composition and independent release gates');
