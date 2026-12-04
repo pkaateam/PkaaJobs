@@ -764,6 +764,22 @@ async function verifyRecruitment(env,fixtures,db){
    await upload(actor,'application-documents',path);
    await rpc(actor,'submit_application_with_cv_verified',{...submission,p_application_id:id},id);
    if(status==='hired'){
+    // A newly submitted application must have a readable, empty thread for
+    // both participants before any restricted message is recorded.
+    stage='restricted-communication-new-thread-baseline';
+    for(const participant of [actor,employer]){
+     const baseline=await comm(participant,'/communication/application-thread',{applicationId:id,before:null,limit:25});
+     if(baseline.status!==200)console.error('Restricted new thread HTTP status: '+baseline.status);
+     assert.equal(baseline.status,200);
+     const data=await baseline.json();
+     assert.equal(data.applicationId,id);
+     assert.equal(data.participantId,participant.id===employer.id?actor.id:employer.id);
+     assert.deepEqual(data.messages,[]);
+     assert.equal(data.hasEarlier,false);assert.equal(data.nextCursor,null);
+    }
+    stage='restricted-communication-new-thread-foreign-denial';
+    const deniedThread=await comm(candidate,'/communication/application-thread',{applicationId:id,before:null,limit:25});
+    assert.notEqual(deniedThread.status,200);await deniedThread.body?.cancel();
     const requestId=randomUUID(),body='Synthetic restricted employer message';
     stage='hiring-restricted-message-send';
     stage='restricted-communication-send';
