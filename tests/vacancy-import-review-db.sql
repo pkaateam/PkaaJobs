@@ -81,4 +81,23 @@ begin
  insert into private.vacancy_source_renewal_events(event_id,source_id,actor_id,prior_reference,next_reference,prior_through,next_through) values('94000000-0000-4000-8000-000000000020','fixture',a,'old','new','2026-12-31','2027-12-31');
 end $$;
 
+
+do $$
+declare a uuid:='94000000-0000-4000-8000-000000000001'; e uuid:='94000000-0000-4000-8000-000000000030';
+begin
+ if not (select relrowsecurity from pg_class where oid='private.vacancy_sync_schedules'::regclass) or not (select relrowsecurity from pg_class where oid='private.vacancy_sync_schedule_events'::regclass) then raise exception 'schedule RLS missing'; end if;
+ if has_table_privilege('authenticated','private.vacancy_sync_schedules','UPDATE') or has_table_privilege('anon','private.vacancy_sync_schedule_events','SELECT') or has_table_privilege('service_role','private.vacancy_sync_schedule_events','INSERT') then raise exception 'schedule grants'; end if;
+ begin
+  insert into private.vacancy_sync_schedules(source_id,revision,utc_minute) values('fixture',e,1440);
+  raise exception 'Invalid minute accepted';
+ exception when check_violation then null; end;
+ insert into private.vacancy_sync_schedules(source_id,revision,utc_minute) values('fixture',e,600);
+ if (select enabled from private.vacancy_sync_schedules where source_id='fixture') is distinct from false then raise exception 'Schedule enabled by default'; end if;
+ begin
+  insert into private.vacancy_sync_schedule_events(event_id,source_id,actor_id,next_enabled,next_utc_minute) values(e,'fixture',a,true,600);
+  raise exception 'Enabled initial audit accepted';
+ exception when check_violation then null; end;
+ insert into private.vacancy_sync_schedule_events(event_id,source_id,actor_id,next_enabled,next_utc_minute) values(e,'fixture',a,false,600);
+end $$;
+
 rollback;

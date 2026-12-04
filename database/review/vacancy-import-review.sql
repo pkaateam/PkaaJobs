@@ -134,4 +134,30 @@ create table private.vacancy_source_renewal_events (
 alter table private.vacancy_source_renewal_events enable row level security;
 revoke all on private.vacancy_source_renewal_events from public,anon,authenticated,service_role;
 
+
+-- Desired daily configuration only. No scheduler, job, grant or execution lease.
+create table private.vacancy_sync_schedules (
+ source_id text primary key references private.vacancy_import_feed_configs(source_id) on delete restrict,
+ revision uuid not null unique,
+ enabled boolean not null default false,
+ utc_minute integer not null check(utc_minute between 0 and 1439),
+ updated_at timestamptz not null default now()
+);
+create table private.vacancy_sync_schedule_events (
+ event_id uuid primary key,
+ source_id text not null references private.vacancy_sync_schedules(source_id) on delete restrict,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ prior_revision uuid,
+ prior_enabled boolean,
+ prior_utc_minute integer check(prior_utc_minute between 0 and 1439),
+ next_enabled boolean not null,
+ next_utc_minute integer not null check(next_utc_minute between 0 and 1439),
+ created_at timestamptz not null default now(),
+ check ((prior_revision is null and prior_enabled is null and prior_utc_minute is null and not next_enabled)
+ or (prior_revision is not null and prior_revision<>event_id and prior_enabled is not null and prior_utc_minute is not null and (prior_enabled<>next_enabled or prior_utc_minute<>next_utc_minute)))
+);
+alter table private.vacancy_sync_schedules enable row level security;
+alter table private.vacancy_sync_schedule_events enable row level security;
+revoke all on private.vacancy_sync_schedules,private.vacancy_sync_schedule_events from public,anon,authenticated,service_role;
+
 commit;
