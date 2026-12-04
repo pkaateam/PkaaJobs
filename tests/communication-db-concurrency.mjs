@@ -124,7 +124,7 @@ const {createApplicationModerationClient}=await import('../client/proposals/appl
 const origin='https://review.example.invalid',token='synthetic.fixture.token';
 let actor=employer,sid=es,role='employer',generation=1;
 const sessionScope=()=>({ownerId:actor,sessionId:sid,role,verified:true,anonymous:false});
-const router=createIntegratedCommunication({enabled:true,origin,features:{thread:true,submit:true,inbox:true,read:true,safety:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true},
+const router=createIntegratedCommunication({enabled:true,origin,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true},
  connectParticipant:()=>connectFixturePsql(container,'participant'),connectModerator:()=>connectFixturePsql(container,'moderator'),
  verifyCredential:async credential=>{assert.equal(credential,token);return {sub:actor,session_id:sid,role:'authenticated',is_anonymous:false,exp:Math.floor(Date.now()/1000)+60};},
  verifySession:async credential=>{assert.equal(credential,token);return sessionScope();},admit:async()=>true});
@@ -132,9 +132,14 @@ const request=(path,body)=>router(new Request(origin+path,{method:'POST',headers
 const clientConfig={enabled:true,origin,getSession:()=>({owner:actor,generation,role,verified:true,verifiedAdmin:role==='admin',accessToken:token}),ensureSession:async()=>{},fetchImpl:(url,options)=>router(new Request(url,{...options,headers:{...options.headers,origin}}))};
 const chat=createApplicationMessagingClient({...clientConfig,newId:()=>id('7',generation)});
 const inbox=createApplicationInboxClient(clientConfig);
-const incoming=(await chat.send({applicationId:app,body:'Real fixture employer reply'})).message;
+const sent=await chat.send({applicationId:app,body:'Real fixture employer reply'}),incoming=sent.message;
+const receiptPath='/communication/application-receipt',receiptInput={applicationId:app,requestId:sent.requestId};
+const receiptResult=await request(receiptPath,receiptInput);assert.equal(receiptResult.status,200);
+assert.deepEqual(await receiptResult.json(),{status:'recorded',...receiptInput,messageId:incoming.id,deliveryConfirmed:false,readConfirmed:false});
+assert.equal((await request(receiptPath,{...receiptInput,body:'unexpected'})).status,400);
 assert.equal(incoming.sender_id,employer);
 actor=candidate;sid=cs;role='candidate';generation++;
+const otherReceipt=await request(receiptPath,receiptInput);assert.equal(otherReceipt.status,200);assert.deepEqual(await otherReceipt.json(),{status:'unconfirmed',...receiptInput,messageId:null,deliveryConfirmed:false,readConfirmed:false});
 const history=await chat.thread({applicationId:app});
 assert.equal(history.participantId,employer);assert.ok(history.messages.some(m=>m.id===incoming.id));
 assert.equal((await inbox.list()).rows[0].unread_count,1);
@@ -148,6 +153,7 @@ const reportResponse=await request(safety,{applicationId:app,action:'report',mes
 assert.equal(reportResponse.status,200);const reportId=(await reportResponse.json()).reportId;
 assert.equal((await request('/communication-admin/reports',{status:null,category:null,before:null,limit:25})).status,403);
 actor=admin;sid=as;role='admin';generation++;
+assert.equal((await request(receiptPath,receiptInput)).status,403);
 const mod=createApplicationModerationClient(clientConfig);
 assert.equal((await mod('list',{status:null,category:null,before:null,limit:25})).rows[0].id,reportId);
 assert.equal((await mod('evidence',{reportId})).message.body,incoming.body);
