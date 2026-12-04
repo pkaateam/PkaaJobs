@@ -68,6 +68,21 @@ function database(env){
    catch{throw Error('Disposable recruitment notification review install failed');}
    console.log('PASS review-only recruitment notification trigger installed in marker-verified disposable stack with API execute denied');
   },
+  async installRestrictedCommunication(){
+   assert.ok(verified);
+   const gate=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
+   const start=gate.indexOf('create table private.account_access_state'),end=gate.indexOf('-- Restrictive policies intersect',start);
+   assert.ok(start>=0&&end>start);
+   const fragments=['communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8'));
+   const check="IF to_regclass('public.application_messages') IS NULL OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected communication prerequisite'; END IF;";
+   const roles="create role pkaa_fixture_comm_participant login noinherit;create role pkaa_fixture_comm_moderator login noinherit;grant pkaa_communication_participant to pkaa_fixture_comm_participant;grant pkaa_communication_moderator to pkaa_fixture_comm_moderator;";
+   // Only the predicate/state prerequisite, not suspension operations or
+   // restrictive Foundation policies. Disposable stack is destroyed by CI.
+   try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+gate.slice(start,end)+'\n'+fragments.join('\n')+'\n'+roles+'\nCOMMIT;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
+   catch{throw Error('Disposable restricted communication install failed');}
+   const {connectFixturePsql}=await import('./communication-fixture-psql.mjs');
+   return {connectParticipant:()=>connectFixturePsql(container,'participant',{localMarker:env.PK_LOCAL_DB_MARKER}),connectModerator:()=>connectFixturePsql(container,'moderator',{localMarker:env.PK_LOCAL_DB_MARKER})};
+  },
   async saturateSyntheticMessageQuota({id}){
    assert.ok(verified);assert.match(id,uuid);
    const u="'"+id+"'::uuid";
@@ -562,6 +577,19 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await send(candidate,'Terminal synthetic send'));await denied(await send(employer,'Terminal synthetic send'));
   const historicalThread=await call(candidate,thread);assert.equal(historicalThread.status,200);assert.equal((await historicalThread.json()).length,2);
   console.log('PASS withdrawn application messaging is read-only');
+  stage='restricted-communication-cutover';
+  const connections=await db.installRestrictedCommunication();
+  const {verifyCredential,readRoles}=localCommunicationAuthDependencies(env);
+  const {createIntegratedCommunication}=await import('../server/proposals/integrated-communication.mjs');
+  const communicationOrigin='https://review.example.invalid';
+  const communication=createIntegratedCommunication({enabled:true,origin:communicationOrigin,...connections,verifyCredential,readRoles,admit:async()=>true,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true}});
+  const comm=(actor,path,input)=>communication(new Request(communicationOrigin+path,{method:'POST',headers:{origin:communicationOrigin,authorization:'Bearer '+actor.token,'content-type':'application/json'},body:JSON.stringify(input)}));
+  const historical=await comm(candidate,'/communication/application-thread',{applicationId:application,before:null,limit:25});assert.equal(historical.status,200);assert.equal((await historical.json()).messages.length,2);
+  assert.notEqual((await comm(other,'/communication/application-thread',{applicationId:application,before:null,limit:25})).status,200);
+  assert.equal((await comm(admin,'/communication/application-inbox',{before:null,limit:25})).status,403);
+  await denied(await call(candidate,thread));
+  const moderation=await comm(admin,'/communication-admin/evidence',{reportId:report.id});assert.equal(moderation.status,200);assert.equal((await moderation.json()).message.body,reply.body);
+  console.log('PASS provider-issued Auth to restricted historical thread and moderator evidence; direct REST denied');
   stage='recruitment-notifications';
   const candidateNotices=await notices(candidate);
   assert.equal(candidateNotices.length,3);
@@ -641,6 +669,15 @@ async function verifyRecruitment(env,fixtures,db){
    const unrelatedBefore=await readCandidateDashboard(candidate);
    await upload(actor,'application-documents',path);
    await rpc(actor,'submit_application_with_cv_verified',{...submission,p_application_id:id},id);
+   if(status==='hired'){
+    const requestId=randomUUID(),body='Synthetic restricted employer message';
+    const sent=await comm(employer,'/communication/application-messages',{applicationId:id,requestId,body});assert.equal(sent.status,201);
+    const result=await sent.json();assert.equal(result.message.sender_id,employer.id);assert.equal(result.message.body,body);
+    const receipt=await comm(employer,'/communication/application-receipt',{applicationId:id,requestId});assert.equal(receipt.status,200);assert.equal((await receipt.json()).messageId,result.message.id);
+    const page=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});assert.equal(page.status,200);assert.ok((await page.json()).messages.some(m=>m.id===result.message.id));
+    const read=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});assert.equal(read.status,200);assert.equal((await read.json()).marked,1);
+    console.log('PASS real provider Auth to restricted message recording, receipt, thread and explicit read marker');
+   }
    for(const step of ['reviewing','shortlisted','interview',status]){
     assert.equal((await row(employer,record,'PATCH',{status:step})).status,step);
     assert.equal((await row(actor,record)).status,step);
@@ -793,8 +830,7 @@ async function verifyRecruitment(env,fixtures,db){
 // Use actual loopback provider-issued tokens and owner-scoped REST roles.
 // The fixture-only verifier decodes claims ONLY after Auth accepts the exact
 // token. Production must use the existing project-pinned getClaims verifier.
-async function verifyCommunicationAuthContext(env,fixtures){
- const {createCommunicationAuthContext}=await import('../server/proposals/communication-auth-context.mjs');
+function localCommunicationAuthDependencies(env){
  const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
  const call=(token,path)=>fetch(acceptanceURL(origin,path),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)});
  const verifyCredential=async token=>{
@@ -808,6 +844,11 @@ async function verifyCommunicationAuthContext(env,fixtures){
   assert.equal(r.status,200);const rows=await r.json();assert.ok(Array.isArray(rows)&&rows.every(x=>x.user_id===ownerId));
   return {ownerId,roles:rows.map(x=>x.role)};
  };
+ return {verifyCredential,readRoles};
+}
+async function verifyCommunicationAuthContext(env,fixtures){
+ const {createCommunicationAuthContext}=await import('../server/proposals/communication-auth-context.mjs');
+ const {verifyCredential,readRoles}=localCommunicationAuthDependencies(env);
  const context=createCommunicationAuthContext({enabled:true,verifyCredential,readRoles});
  for(const role of ['candidate','employer','admin']){
   const identity=fixtures[role],s=await context(identity.token);
