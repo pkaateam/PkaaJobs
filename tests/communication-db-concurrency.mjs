@@ -1,6 +1,7 @@
 // Real PostgreSQL multi-connection acceptance, synthetic Auth only.
 // Never connect to a hosted database. Run in the dedicated CI service container.
 import assert from 'node:assert/strict';
+import {guardCommunicationConnection} from '../server/proposals/communication-connection-guard.mjs';
 import {readFileSync} from 'node:fs';
 import {execFileSync,spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -32,6 +33,22 @@ sql(
 "insert into public.companies values('"+company+"','"+employer+"','verified');insert into public.jobs values('"+job+"','"+company+"','"+employer+"');insert into public.applications values('"+app+"','"+job+"','"+company+"','"+candidate+"','submitted');\n"+
 gate.slice(start,end)+
 ['application-messaging','communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
+// Execute the actual connection identity query under disposable login roles.
+// SET SESSION AUTHORIZATION is used only by the superuser-owned fixture.
+sql("create role pkaa_fixture_comm_participant login noinherit;create role pkaa_fixture_comm_moderator login noinherit;grant pkaa_communication_participant to pkaa_fixture_comm_participant;grant pkaa_communication_moderator to pkaa_fixture_comm_moderator;");
+async function checkout(kind,login,capability){
+ let destroyed=false;
+ const client={query:async query=>({rows:[JSON.parse(sql("set session authorization "+login+";set role "+capability+";select row_to_json(q) from ("+query+") q;"))]}),release:async discard=>{destroyed=discard;}};
+ try{await guardCommunicationConnection(async()=>client,kind)();return {accepted:true,destroyed};}
+ catch{return {accepted:false,destroyed};}
+}
+assert.deepEqual(await checkout('participant','pkaa_fixture_comm_participant','pkaa_communication_participant'),{accepted:true,destroyed:false});
+assert.deepEqual(await checkout('moderator','pkaa_fixture_comm_moderator','pkaa_communication_moderator'),{accepted:true,destroyed:false});
+assert.deepEqual(await checkout('participant','pkaa_fixture_comm_moderator','pkaa_communication_moderator'),{accepted:false,destroyed:true});
+sql("grant pkaa_communication_moderator to pkaa_fixture_comm_participant;");
+assert.deepEqual(await checkout('participant','pkaa_fixture_comm_participant','pkaa_communication_participant'),{accepted:false,destroyed:true});
+sql("revoke pkaa_communication_moderator from pkaa_fixture_comm_participant;");
+console.log('PASS dedicated connection identity checks against real PostgreSQL login and capability roles');
 const session=(actor,sid,role)=>{
  const claims=JSON.stringify({sub:actor,session_id:sid,role:'authenticated',is_anonymous:false});
  return "begin;set local lock_timeout='12s';set local statement_timeout='15s';set local role "+(role==='admin'?'pkaa_communication_moderator':'pkaa_communication_participant')+";select set_config('fixture.actor','"+actor+"',true);select set_config('request.jwt.claims','"+claims+"',true);";
