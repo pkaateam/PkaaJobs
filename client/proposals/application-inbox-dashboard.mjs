@@ -10,22 +10,26 @@ const words={en:['Load conversations','Loading…','Inbox unavailable. Refresh t
 export function mountApplicationInboxDashboard({enabled=false,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',loadDirectory,fetchImpl}={}){
  if(!root?.replaceChildren||!document?.createElement||[getSession,ensureSession,getLocale,loadDirectory].some(f=>typeof f!=='function'))throw Error('Trusted inbox host required');
  let destroyed=false,active=false,key=null,op=null,page=null,directory=[],mount=null,selected=null,revision=0,paintRevision=0,error=false,pageBefore=null;
+ let paintedLocale=null;
  const session=()=>active&&!destroyed?getSession():null;
  const client=createApplicationInboxClient({enabled,origin,getSession:session,ensureSession,fetchImpl});
  const lang=()=>getLocale()==='km'?'km':['zh','zh-Hans','zh-CN'].includes(getLocale())?'zh':'en';
  const listRoot=document.createElement('div'),threadRoot=document.createElement('div');
  function close(){mount?.destroy();mount=null;selected=null;threadRoot.replaceChildren();}
  function clear(){revision++;paintRevision++;op?.abort();op=null;page=null;pageBefore=null;directory=[];error=false;close();view.reset();root.replaceChildren();}
- function reset(){active=false;key=null;clear();client.sync();}
+ function reset(){active=false;key=null;paintedLocale=null;clear();client.sync();}
  function sync(){
   const next=enabled===true&&!destroyed?identity(getSession()):null;
   if(!next){reset();return false;}
   if(key!==next){reset();key=next;active=true;client.sync();}
-  paint();mount?.sync();return true;
+  // Unchanged host sync must not detach the focused conversation or inbox controls.
+  if(paintedLocale!==lang())paint();
+  mount?.sync();return true;
  }
  function paint(){
   if(!active||identity(session())!==key)return;
-  const t=words[lang()],rev=++paintRevision,el=(tag,value)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;return n;};
+  paintedLocale=lang();
+  const t=words[paintedLocale],rev=++paintRevision,el=(tag,value)=>{const n=document.createElement(tag);if(value!==undefined)n.textContent=value;return n;};
   const button=(label,fn)=>{const b=el('button',label);b.type='button';b.disabled=Boolean(op);b.addEventListener('click',()=>{if(rev===paintRevision&&identity(session())===key&&!b.disabled)void fn();});return b;};
   const bar=el('div'),status=el('p',op?t[1]:error?t[2]:page?t[3]+': '+page.rows.reduce((sum,r)=>sum+BigInt(r.unread_count),0n).toString():'');status.setAttribute('role','status');
   bar.append(button(t[0],refresh),status);if(selected)bar.append(button(t[4],async()=>{close();paint();await refresh();}));
