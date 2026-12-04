@@ -34,6 +34,8 @@ assert.match(block,/updateHeaderBadge\(total\)/);
 assert.match(block,/hideHeaderBadge\(\)/,'badge is cleared on account reset');
 assert.match(block,/notificationShortcut\.onclick/);
 assert.match(block,/panel\.open=true;panel\.scrollIntoView/);
+assert.match(block,/const wasOpen=panel\.open;/,'opening a closed panel relies on its toggle event');
+assert.match(block,/if\(wasOpen\)void sync\(true\);/,'already open shortcut requests a refresh');
 assert.match(block,/if\(!session\)\{showInbox\(\);return;\}/,'legacy inbox remains the unauthenticated fallback');
 assert.match(html,/\.shared-notification-root\[hidden\]\{display:none!important\}/);
 assert.match(html,/@media\(max-width:600px\)\{\.shared-notification-root/);
