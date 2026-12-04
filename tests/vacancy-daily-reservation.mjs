@@ -340,3 +340,43 @@ for(const scenario of ['closed','wrong-identity','cancel','stale-confirm','unres
  dashboard.destroy();
 }
 console.log('PASS scheduled recovery dashboard: independent gate, exact scheduler identity, confirmation, stale controls and historical evidence only');
+
+import {projectDispatchCandidates,createScheduledDispatcher,createScheduledCandidateSelector} from '../server/proposals/vacancy-scheduler-dispatch.mjs';
+const dispatchAt='2026-12-04T10:05:00.000Z',dispatchEnd='2026-12-04T10:15:00.000Z',dispatchNow=()=>Date.parse(dispatchAt);
+const dispatchRows=[{source_id:'fixture',revision:scheduleRevision,utc_minute:600},{source_id:'other',revision:session,utc_minute:600}];
+const dispatchCandidates=projectDispatchCandidates(dispatchRows,dispatchAt,2);
+assert.equal(dispatchCandidates[0].windowEnd,dispatchEnd);
+assert.throws(()=>projectDispatchCandidates(dispatchRows,dispatchAt,1));
+assert.throws(()=>projectDispatchCandidates([...dispatchRows].reverse(),dispatchAt,2));
+assert.throws(()=>projectDispatchCandidates([{...dispatchRows[0],utc_minute:585}],dispatchAt,1));
+assert.equal(projectDispatchCandidates([{...dispatchRows[0],utc_minute:1439}],'2026-12-04T23:59:30.000Z',1)[0].windowEnd,'2026-12-05T00:00:00.000Z');
+for(const scenario of ['closed','valid','stale','duplicate','oversized','failure','wrong-receipt','window-closed','overlap']){
+ let calls=0,selections=0,clock=dispatchNow(),release,ids=0;
+ const snapshots={asOf:dispatchAt,candidates:dispatchCandidates,executionAuthorized:false};
+ const dispatch=createScheduledDispatcher({enabled:scenario!=='closed',schedulerActorId:actor,maxPerTick:2,now:()=>clock,newBatchId:()=>[batchId,session][ids++],selectCandidates:async(t,a)=>{
+  selections++;assert.equal(a,actor);
+  if(scenario==='overlap')await new Promise(resolve=>release=resolve);
+  if(scenario==='stale')clock+=61000;
+  return scenario==='duplicate'?{...snapshots,candidates:[dispatchCandidates[0],dispatchCandidates[0]]}:scenario==='oversized'?{...snapshots,candidates:[...dispatchCandidates,dispatchCandidates[0]]}:snapshots;
+ },execute:async(t,a,input)=>{
+  calls++;assert.equal(a,actor);assert.equal(input.confirmation,true);
+  if(scenario==='failure')throw Error('Uncertain');
+  if(scenario==='window-closed')clock=Date.parse(dispatchEnd);
+  return {...input,slotDate:'2026-12-04',status:'recorded',persisted:true,retryAuthorized:scenario==='wrong-receipt',publicationEnabled:false};
+ }});
+ if(['closed','stale','duplicate','oversized'].includes(scenario)){await assert.rejects(dispatch('token'));assert.equal(calls,0);if(scenario==='closed')assert.equal(selections,0);}
+ else if(scenario==='overlap'){const first=dispatch('token');await assert.rejects(dispatch('token'));release();assert.equal((await first).records.length,2);assert.equal(selections,1);}
+ else{const result=await dispatch('token');assert.equal(result.stopped,scenario!=='valid');assert.equal(result.records.length,scenario==='valid'?2:1);assert.equal(calls,scenario==='valid'?2:1);assert.equal(result.records[0].status,['failure','wrong-receipt'].includes(scenario)?'unconfirmed':'recorded');assert.equal(result.retryAuthorized,false);}
+}
+let selectorConnections=0;
+const selector=createScheduledCandidateSelector({enabled:true,schedulerActorId:actor,maxPerTick:2,now:dispatchNow,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>{selectorConnections++;return {release:async()=>{},query:async(q,p)=>{
+ if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};
+ if(q.startsWith('select set_config'))return {rows:[]};
+ if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+ if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+ if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+ assert.ok(q.includes('not exists(select 1 from private.vacancy_sync_daily_slots'));assert.ok(q.includes("a.state in ('reserved','uncertain')"));assert.deepEqual(p,['2026-12-04',605,2]);return {rows:dispatchRows};
+ }};}});
+await assert.rejects(selector('token',session));assert.equal(selectorConnections,0);
+assert.deepEqual(await selector('token',actor),{asOf:dispatchAt,candidates:dispatchCandidates,executionAuthorized:false});
+console.log('PASS scheduler dispatch: bounded candidate selection, exact receipts, overlap denial, no retries and stop on uncertainty');
