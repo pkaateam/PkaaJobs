@@ -4,6 +4,11 @@ import {mountApplicationCommunication as mount} from '../client/proposals/applic
 const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 assert.match(source,/const applicationMessagingReleased=false;/);
 assert.match(source,/const integratedCommunicationReleased=false;/);
+assert.match(source,/const integratedMessageRecoveryReleased=false;/);
+const recoveryMounts=[...source.matchAll(/recoveryStorage:integratedMessageRecoveryReleased===true\?window\.sessionStorage:null/g)];
+assert.equal(recoveryMounts.length,2,'Both native conversation and inbox mounts must use the independent recovery gate');
+assert.match(source,/mountApplicationCommunication\(\{[^\n]*recoveryStorage:integratedMessageRecoveryReleased===true\?window\.sessionStorage:null/);
+assert.match(source,/mountApplicationInboxDashboard\(\{[^\n]*recoveryStorage:integratedMessageRecoveryReleased===true\?window\.sessionStorage:null/);
 assert.ok(source.includes("integratedCommunicationReleased===true?integratedApplicationConversation(row,userId,same):applicationConversation(row,userId,same)"));
 assert.ok(source.includes("integratedCommunicationReleased===true&&applicationMessagingReleased!==true"));
 class Node{constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.attrs={};this.events={};}append(...n){this.children.push(...n);}replaceChildren(...n){this.children=n;}setAttribute(k,v){this.attrs[k]=v;}addEventListener(k,f){this.events[k]=f;}set innerHTML(_){throw Error('Unsafe HTML');}}
