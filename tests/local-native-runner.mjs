@@ -801,6 +801,19 @@ async function verifyRecruitment(env,fixtures,db){
     stage='hiring-restricted-message-thread';
     stage='restricted-communication-outcome-thread';
     const page=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});if(page.status!==200)console.error('Restricted communication outcome-thread HTTP status: '+page.status);assert.equal(page.status,200);assert.ok((await page.json()).messages.some(m=>m.id===result.message.id));
+    // Check all-or-nothing marker validation while the valid message is still unread.
+    stage='restricted-communication-atomic-read-batch';
+    const assertUnread=async expected=>{
+     const response=await comm(actor,'/communication/application-inbox',{before:null,limit:25});
+     assert.equal(response.status,200);
+     const rows=(await response.json()).rows.filter(r=>r.application_id===id);
+     assert.equal(rows.length,1);assert.equal(rows[0].unread_count,expected);
+    };
+    await assertUnread(1);
+    const invalidBatch=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id,randomUUID()]});
+    assert.ok([403,503].includes(invalidBatch.status),'Mixed valid and nonexistent message batch accepted');
+    await invalidBatch.body?.cancel();
+    await assertUnread(1);
     stage='hiring-restricted-message-read';
     stage='restricted-communication-mark-read';
     const read=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});if(read.status!==200)console.error('Restricted communication mark-read HTTP status: '+read.status);assert.equal(read.status,200);assert.equal((await read.json()).marked,1);
