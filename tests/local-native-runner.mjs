@@ -746,15 +746,35 @@ async function main(){
    const rows=Array.from({length:3},(_,i)=>({id:randomUUID(),user_id:identity.id,title:'Synthetic browser notice '+(i+1),message:'Disposable browser acceptance only',type:'acceptance'}));
    const path='/rest/v1/notifications?user_id=eq.'+identity.id+'&id=in.('+rows.map(r=>r.id).join(',')+')';
    const call=(target,method,body)=>fetch(acceptanceURL(origin,target),{method,headers:{apikey:key,Authorization:'Bearer '+key,Prefer:'return=representation',...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+   // The employer browser creates one marked company through authenticated UI.
+   // The service key never enters the browser; cleanup is owner + exact name scoped.
+   const companyName='Synthetic browser company '+identity.id;
+   const companyPath='/rest/v1/companies?'+new URLSearchParams({owner_id:'eq.'+identity.id,name:'eq.'+companyName}).toString();
+   if(identity.role==='employer'){
+    const baseline=await call('/rest/v1/companies?owner_id=eq.'+identity.id,'GET');assert.ok(baseline.ok);assert.deepEqual(await baseline.json(),[],'Employer browser fixture must start without companies');
+   }
    try{
     const inserted=await call('/rest/v1/notifications','POST',rows);assert.ok(inserted.ok,'Browser notification fixture insert failed');
     const records=await inserted.json();assert.equal(records.length,3);assert.ok(records.every(record=>rows.some(row=>row.id===record.id&&row.user_id===record.user_id)&&record.read_at===null));
     await runAuthenticatedBrowser({env:browserEnv,identity,viewport,populated:true});
     const result=await call(path,'GET');assert.ok(result.ok);const read=await result.json();assert.equal(read.length,3);assert.ok(read.every(record=>record.user_id===identity.id&&Number.isFinite(Date.parse(record.read_at))));
     console.log('PASS browser-created read state confirmed by disposable fixture verification');
+    if(identity.role==='employer'){
+     const result=await call(companyPath,'GET');assert.ok(result.ok);const companies=await result.json();assert.equal(companies.length,1);
+     const company=companies[0];assert.match(company.id,uuid);assert.equal(company.owner_id,identity.id);assert.equal(company.name,companyName);assert.equal(company.description,'Disposable employer profile updated');assert.equal(company.industry,'Engineering');assert.equal(company.address,'Phnom Penh');assert.equal(company.website,'https://example.invalid');
+     console.log('PASS browser-created employer company and edited fields independently confirmed');
+    }
    }finally{
-    const removed=await call(path,'DELETE');assert.ok(removed.ok,'Browser notification cleanup failed');
-    const remaining=await call(path,'GET');assert.ok(remaining.ok);assert.deepEqual(await remaining.json(),[],'Browser notification cleanup unconfirmed');
+    try{
+     if(identity.role==='employer'){
+      const result=await call(companyPath,'GET');assert.ok(result.ok);const companies=await result.json();assert.ok(companies.length<=1&&companies.every(c=>uuid.test(c.id)&&c.owner_id===identity.id&&c.name===companyName),'Unexpected browser company cleanup scope');
+      if(companies.length){const removed=await call(companyPath+'&id=eq.'+companies[0].id,'DELETE');assert.ok(removed.ok,'Browser company cleanup failed');}
+      const remaining=await call(companyPath,'GET');assert.ok(remaining.ok);assert.deepEqual(await remaining.json(),[],'Browser company cleanup unconfirmed');
+     }
+    }finally{
+     const removed=await call(path,'DELETE');assert.ok(removed.ok,'Browser notification cleanup failed');
+     const remaining=await call(path,'GET');assert.ok(remaining.ok);assert.deepEqual(await remaining.json(),[],'Browser notification cleanup unconfirmed');
+    }
    }
   }
  }:undefined;
