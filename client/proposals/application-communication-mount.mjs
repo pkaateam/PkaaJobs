@@ -1,0 +1,28 @@
+// Review-only application card mount. Host provides a scoped live session.
+// No automatic sends or read markers. Closing a card clears visible history.
+import {createApplicationMessagingClient} from './application-messaging-client.mjs';
+import {createApplicationMessagingController} from './application-messaging-controller.mjs';
+import {createApplicationMessagingWorkspace} from './application-messaging-workspace.mjs';
+const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const identity=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
+export function mountApplicationCommunication({enabled=false,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl}={}){
+ if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
+ let destroyed=false,visible=false,key=null,state=null;
+ const session=()=>destroyed?null:getSession();
+ const client=createApplicationMessagingClient({enabled,origin,getSession:session,ensureSession,fetchImpl});
+ const lang=()=>getLocale()==='km'?'km':['zh','zh-Hans','zh-CN'].includes(getLocale())?'zh':'en';
+ const paint=()=>{if(visible&&key&&identity(session())===key&&state)workspace.render(state,lang());else workspace.reset();};
+ const controller=createApplicationMessagingController({enabled,client,getSession:session,render:value=>{state=value;paint();}});
+ const workspace=createApplicationMessagingWorkspace({enabled,document,root,getSession:session,actions:{latest:controller.latest,older:controller.older,send:controller.send}});
+ async function show(){
+  const next=enabled===true?identity(session()):null;
+  if(!next){hide();return false;}
+  if(next!==key){controller.reset();key=next;}
+  visible=true;controller.sync();paint();
+  return controller.open(applicationId);
+ }
+ function hide(){visible=false;controller.reset();workspace.reset();}
+ function sync(){const next=enabled===true?identity(session()):null;if(next!==key||!next){hide();key=next;client.sync();return false;}controller.sync();paint();return true;}
+ function destroy(){destroyed=true;hide();client.sync();key=null;}
+ return Object.freeze({show,hide,sync,destroy});
+}
