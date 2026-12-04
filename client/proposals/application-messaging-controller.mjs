@@ -16,6 +16,15 @@ export function createApplicationMessagingController({enabled=false,client,getSe
   const usable=client.sync();
   if(!usable||next===null){if(identity!==null||state.applicationId!==null)reset();return false;}
   if(next!==identity){reset();identity=next;}
+  // External receipt changes invalidate a stale composer immediately.
+  // After confirmation, require explicit authoritative history refresh.
+  if(!operation&&state.applicationId){
+   const p=Boolean(client.pending(state.applicationId));
+   if(p!==state.pending){
+    if(p)emit({...state,pending:true,canSend:false});
+    else emit({...blank(),applicationId:state.applicationId,status:'recorded_refresh_required'});
+   }
+  }
   return true;
  }
  const valid=op=>operation===op&&identity===op.identity&&current()===op.identity;
