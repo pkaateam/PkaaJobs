@@ -178,5 +178,26 @@ create table private.vacancy_sync_daily_slots (
 );
 alter table private.vacancy_sync_daily_slots enable row level security;
 revoke all on private.vacancy_sync_daily_slots from public,anon,authenticated,service_role;
+-- Durable global dispatch admission; interrupted invocations are never expired.
+create table private.vacancy_scheduler_invocations (
+ invocation_id uuid primary key,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ started_at timestamptz not null,
+ finished_at timestamptz,
+ state text not null default 'running' check(state in ('running','unconfirmed','completed','stopped')),
+ max_sources integer not null check(max_sources between 1 and 5),
+ recorded_count integer,
+ empty_count integer,
+ unconfirmed_count integer,
+ check ((state='running' and finished_at is null) or (state<>'running' and finished_at is not null and finished_at>=started_at)),
+ check ((recorded_count is null and empty_count is null and unconfirmed_count is null and state in ('running','unconfirmed'))
+ or (recorded_count is not null and empty_count is not null and unconfirmed_count is not null and state<>'running'
+ and recorded_count>=0 and empty_count>=0 and unconfirmed_count between 0 and 1
+ and recorded_count+empty_count+unconfirmed_count<=max_sources
+ and ((state='unconfirmed' and unconfirmed_count=1) or (state in ('completed','stopped') and unconfirmed_count=0))))
+);
+create unique index vacancy_scheduler_one_unresolved_invocation on private.vacancy_scheduler_invocations ((1)) where state in ('running','unconfirmed');
+alter table private.vacancy_scheduler_invocations enable row level security;
+revoke all on private.vacancy_scheduler_invocations from public,anon,authenticated,service_role;
 -- No scheduler principal, public API, cleanup, expiry or execution grants.
 commit;
