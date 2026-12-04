@@ -61,7 +61,8 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
           noResponseCookie: !response.headers.has('set-cookie'),
           noPositiveCacheAge: !response.headers.has('age') ||
             /^0+$/.test(response.headers.get('age').trim()),
-          noIndex: /(?:^|,)\s*noindex\s*(?:,|$)/i.test(response.headers.get('x-robots-tag') || ''),
+          // Reject conflicting indexing directives even when noindex is present.
+          noIndex: (()=>{const directives=(response.headers.get('x-robots-tag')||'').toLowerCase().split(',').map(x=>x.trim());return directives.includes('noindex')&&directives.every(x=>['noindex','nofollow','noarchive','nosnippet','noimageindex','notranslate','none'].includes(x));})(),
           restrictedPermissions: ['camera','microphone','geolocation','payment','usb'].every(feature => {
             const directives = (response.headers.get('permissions-policy') || '').split(',').map(x=>x.trim());
             const matches = directives.filter(x=>x.split('=')[0].trim()===feature);
@@ -159,6 +160,10 @@ async function selfTest() {
     ['age','invalid',false],
     ['age','0, 60',false],
     ['age','0',true],
+    ['x-robots-tag','noindex, nofollow',true],
+    ['x-robots-tag','noindex, index',false],
+    ['x-robots-tag','noindex, all',false],
+    ['x-robots-tag','noindex, googlebot: index',false],
     ['cache-control','no-store, private, max-age=0, must-revalidate',true],
     ['cache-control','NO-STORE, no-cache, s-maxage=0',true],
     ['cache-control','no-store, public',false],
