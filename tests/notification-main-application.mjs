@@ -19,7 +19,7 @@ assert.match(block,/pkaa-business-auth-change/);
 assert.match(block,/pkaa-auth-locale/);
 assert.match(block,/dashboard\?\.reset\(\)/);
 assert.match(block,/root\.replaceChildren\(\);root\.hidden=true/);
-assert.match(block,/if\(legacy\)legacy\.hidden=true/);
+assert.match(block,/if\(legacy\)legacy\.hidden=session\.role==='candidate'/);
 assert.match(block,/if\(legacy\)legacy\.hidden=false/);
 assert.match(block,/if\(refresh\)await dashboard\.refresh\(\)/);
 assert.match(block,/panel\.addEventListener\('toggle'/);
