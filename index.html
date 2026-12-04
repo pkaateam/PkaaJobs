@@ -6123,10 +6123,14 @@ commit;
    if(same())el('companyWorkspaceStatus').textContent=tr('Company profile saved.','បានរក្សាទុកប្រវត្តិក្រុមហ៊ុន។','公司资料已保存。');
  });
  let adminVerificationRevision=0;
+ el('adminVerificationCompany').addEventListener('input',()=>{
+   adminVerificationRevision++;
+   el('adminVerificationRecords').replaceChildren();
+ });
  handle('adminVerificationRefresh',async()=>loadAdminVerificationPage(String(el('adminVerificationCompany')?.value||'').trim(),[null]));
  async function loadAdminVerificationPage(company,cursors){
    const owner=account?.user?.id,generation=sessionGeneration,revision=++adminVerificationRevision;
-   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===adminVerificationRevision&&hasVerifiedRole('admin');
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===adminVerificationRevision&&String(el('adminVerificationCompany')?.value||'').trim()===company&&hasVerifiedRole('admin');
    if(!same())throw Error(tr('Administrator required.','ត្រូវការអ្នកគ្រប់គ្រង។','需要管理员权限。'));
    const out=el('adminVerificationRecords');out.replaceChildren();
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
