@@ -241,7 +241,7 @@ function database(env){
    const gate=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
    const start=gate.indexOf('create table private.account_access_state'),end=gate.indexOf('-- Restrictive policies intersect',start);
    assert.ok(start>=0&&end>start);
-   const fragments=['communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8'));
+   const fragments=['communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks','communication-admission'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8'));
    const check="IF to_regclass('public.application_messages') IS NULL OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected communication prerequisite'; END IF;";
    // Random, per-disposable-stack login credentials; never print or persist them.
    const password=()=>randomUUID().replaceAll('-','')+randomUUID().replaceAll('-','');
@@ -781,7 +781,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   const {createIntegratedCommunication}=await import('../server/proposals/integrated-communication.mjs');
   const communicationOrigin='https://review.example.invalid';
   stage='restricted-communication-router-construction';
-  const communication=createIntegratedCommunication({enabled:true,origin:communicationOrigin,...connections,verifyCredential,readRoles,admit:async()=>true,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true}});
+  const communication=createIntegratedCommunication({enabled:true,origin:communicationOrigin,...connections,verifyCredential,readRoles,durableAdmission:true,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true}});
   const comm=(actor,path,input)=>communication(new Request(communicationOrigin+path,{method:'POST',headers:{origin:communicationOrigin,authorization:'Bearer '+actor.token,'content-type':'application/json'},body:JSON.stringify(input)}));
   stage='restricted-communication-historical-thread';
   const historical=await comm(candidate,'/communication/application-thread',{applicationId:application,before:null,limit:25});
