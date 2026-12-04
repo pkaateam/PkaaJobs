@@ -3,6 +3,16 @@
 Status: REVIEW ONLY / NOT READY. Branch: develop/build-006-authentication.
 No hosted changes, paid infrastructure, merge, deployment, or protected account actions authorized.
 
+## Verified integrated acceptance — 4 December 2026
+
+Exact tested revision `d6b0577d0435a2b4150c0694be29ab4e2b6e0f77`:
+- Authentication verification: https://github.com/pkaateam/PkaaJobs/actions/runs/47374943778 — success.
+- Isolated Supabase runtime: https://github.com/pkaateam/PkaaJobs/actions/runs/47374943629 — success. Actual provider-issued synthetic credentials, separate dedicated database logins, historical conversation and moderator evidence, denied direct REST access, message recording, receipt lookup, thread retrieval, explicit read markers, read replay, invalid and foreign marker denial, unread count and message history preservation. Expired session denied six restricted requests; no message or block recorded and fixture expiry restored.
+- Exact layout acceptance: https://github.com/pkaateam/PkaaJobs/actions/runs/47374943612 — success.
+
+The read-marker permission issue is resolved in this tested revision through the narrow existing private routine; direct marker INSERT is revoked for participant capability and API roles retain no execution path. SQLSTATE 42501 in the negative tests is expected denial, not a failed acceptance.
+These results satisfy the exact-revision CI portion of CR-01 for this SHA only. They are not a deployment approval. The real Auth/communication HTTP-handler/database integration is proven in the isolated runner, not yet a real authenticated communication browser session with a hosted-like transport. Expiry testing is not proof of actual communication-route denial after provider logout/revocation. CR-02 through CR-08 remain open as specified below. Re-run all required checks on any later candidate SHA, including documentation changes.
+
 ## Evidence baseline
 Exact revision 1d37c74fb72991cf3c6dd8d07a8e272f1618e20a:
 - Authentication verification: https://github.com/pkaateam/PkaaJobs/actions/runs/47358070132 — success, including PostgreSQL communication multi-connection and capability checkout checks.
@@ -15,9 +25,9 @@ Exact revision 1d37c74fb72991cf3c6dd8d07a8e272f1618e20a:
 
 | Gate | Required evidence | Disposition |
 | --- | --- | --- |
-| CR-01 source and CI | Exact SHA, authentication, isolated runtime and layout including communication Chromium scenarios | Open for current SHA |
+| CR-01 source and CI | Exact SHA, authentication, isolated runtime and layout including communication Chromium scenarios | Passed for recorded SHA; open for any new SHA |
 | CR-02 account gate | Approved active-session/account predicate, verified credential issuer/audience/signature/expiry and actual session revocation, no activation of protected suspension | Open |
-| CR-03 database cutover | Review-only SQL compiled and tested; dependency order, permissions inventory and provider compatibility verified; dedicated roles, no broad grants or API membership | Open for hosted |
+| CR-03 database cutover | Review-only SQL compiled and tested; dependency order, permissions inventory and provider compatibility verified; dedicated roles, no broad grants or API membership | Isolated cutover passed; open for hosted |
 | CR-04 connection and admission | Separate server-only login identities, pinned physical connections, least privilege, role guard, durable rate admission, verified role selection and secret management | Open |
 | CR-05 real end-to-end | Real isolated Auth + real communication HTTP + database roles + website mounted with explicit fixture-only gates; all three roles, cross-role denial and logout cleanup; browser mobile/desktop | Open |
 | CR-06 safety and privacy | Explicit approved retention, reporting and incident handling, uncertain-send reconciliation across reloads, block/send races, session revocation, audit privacy, limits and abuse monitoring | Open |
@@ -44,4 +54,4 @@ Exact revision 1d37c74fb72991cf3c6dd8d07a8e272f1618e20a:
 
 ## Acceptance interpretation
 
-The offline Chromium scenario uses real DOM and synthetic API responses. The multi-connection PostgreSQL fixture executes review SQL against synthetic Auth records. Existing isolated Supabase runtime tests exercise real local Auth/REST/Storage and browser workflows with separate communication gates disabled. These complementary results are useful but not a substitute for CR-05. No production readiness, formal MDM certification, external email/Telegram delivery, actual interview scheduling, or business/revenue acceptance is asserted.
+The offline Chromium scenario uses real DOM and synthetic API responses. The multi-connection PostgreSQL fixture executes review SQL against synthetic Auth records. The verified integrated runtime additionally uses real local provider Auth, restricted communication HTTP handlers and dedicated database connections; existing authenticated browser workflows still use separate communication gates disabled, while communication-specific Chromium scenarios use synthetic API transport. These complementary results do not yet substitute for the real integrated browser path in CR-05. No production readiness, formal MDM certification, external email/Telegram delivery, actual interview scheduling, or business/revenue acceptance is asserted.
