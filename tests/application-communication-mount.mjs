@@ -56,3 +56,33 @@ findButton('Block conversation').events.click();await settle();assert.equal(comp
 findButton('Unblock conversation').events.click();await settle();assert.ok(composer());assert.notEqual(composer(),safeDraft);
 safe.destroy();assert.equal(root.children.length,0);
 console.log('PASS gated main website integration and application card lifecycle');
+
+ // Two simultaneous surfaces share one tab-scoped recovery store. A send
+ // attempted from one surface must immediately invalidate the other composer.
+const records=new Map(),storage={getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v),removeItem:k=>records.delete(k)};
+const cardRoot=new Node('card'),inboxRoot=new Node('inbox');
+let sendCount=0,receiptCount=0,recordedMessage=null,recordedRequest=null;
+const common={...config,enabled:true,recoveryStorage:storage,fetchImpl:async(url,opts)=>{
+ const input=JSON.parse(opts.body);
+ const json=x=>new Response(JSON.stringify(x),{status:200,headers:{'content-type':'application/json'}});
+ if(url.endsWith('/application-thread'))return json({status:'ok',applicationId,participantId,messages:recordedMessage?[row,recordedMessage]:[row],hasEarlier:false,nextCursor:null});
+ if(url.endsWith('/application-messages')){sendCount++;recordedRequest=input.requestId;recordedMessage={...row,id:id(8),sender_id:owner,body:input.body};throw Error('Synthetic interrupted response');}
+ if(url.endsWith('/application-receipt')){receiptCount++;assert.equal(input.requestId,recordedRequest);return json({status:'recorded',applicationId,requestId:recordedRequest,messageId:recordedMessage.id,deliveryConfirmed:false,readConfirmed:false});}
+ throw Error('Unexpected fixture route');
+}};
+const card=mount({...common,root:cardRoot}),inboxView=mount({...common,root:inboxRoot});
+const formAt=n=>all(n).find(x=>x.tag==='form'),buttonAt=(n,label)=>all(n).find(x=>x.tag==='button'&&x.textContent===label);
+assert.equal(await card.show(),true);assert.equal(await inboxView.show(),true);
+const oldForm=formAt(inboxRoot),cardForm=formAt(cardRoot);
+cardForm.children[0].children[0].value='Synthetic pending shared receipt';
+cardForm.events.submit({preventDefault(){}});await settle();
+assert.equal(sendCount,1);assert.equal(formAt(inboxRoot),undefined);assert.equal(formAt(cardRoot),undefined);
+assert.ok(buttonAt(inboxRoot,'Verify message receipt'));assert.ok(buttonAt(cardRoot,'Verify message receipt'));
+oldForm.children[0].children[0].value='Stale duplicate';oldForm.events.submit({preventDefault(){}});await settle();assert.equal(sendCount,1);
+buttonAt(inboxRoot,'Verify message receipt').events.click();await settle();
+assert.equal(receiptCount,1);assert.equal(records.size,0);assert.equal(sendCount,1);
+assert.ok(formAt(inboxRoot));assert.equal(formAt(cardRoot),undefined);
+buttonAt(cardRoot,'Latest messages').events.click();await settle();
+assert.ok(formAt(cardRoot));assert.ok(all(cardRoot).some(n=>n.textContent===recordedMessage.body));
+card.destroy();inboxView.destroy();assert.equal(cardRoot.children.length,0);assert.equal(inboxRoot.children.length,0);
+console.log('PASS shared tab receipt state invalidates stale conversation controls and requires explicit refresh');
