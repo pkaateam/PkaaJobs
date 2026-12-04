@@ -6793,7 +6793,11 @@ if(sharedNotificationCenterReleased===true){
     panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'start'});void sync(true);
   };
   void import('./client/proposals/notification-dashboard.mjs').then(({createNotificationDashboard})=>{
-    dashboard=createNotificationDashboard({enabled:sharedNotificationCenterReleased,document,candidateRoot,employerRoot,getSession,request:api});
+    dashboard=createNotificationDashboard({enabled:sharedNotificationCenterReleased,document,candidateRoot,employerRoot,getSession,request:api,onUnreadCount:(total,scope)=>{
+      const current=getSession();
+      if(!current||current.owner!==scope.owner||current.generation!==scope.generation||current.role!==scope.role)return;
+      updateHeaderBadge(total);
+    }});
     void sync();
   }).catch(reset);
 }
