@@ -8,7 +8,7 @@ import {createCommunicationReadStore} from './communication-read-store.mjs';
 import {createApplicationMessageTransaction} from './application-message-transaction.mjs';
 import {createCommunicationModerationStore} from './communication-moderation-store.mjs';
 import {guardCommunicationConnection} from './communication-connection-guard.mjs';
-const participant=['thread','submit','inbox','read','safety'];
+const participant=['thread','submit','inbox','read','safety','receipt'];
 const moderation=['moderationList','moderationEvidence','moderationResolve','moderationAudit'];
 const keys=[...participant,...moderation];
 export function createIntegratedCommunication({enabled=false,features={},origin,connectParticipant,connectModerator,verifyCredential,verifySession,admit,now=Date.now}={}){
