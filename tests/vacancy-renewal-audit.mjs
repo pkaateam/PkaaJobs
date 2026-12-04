@@ -38,4 +38,34 @@ for(const [url,method,h,body,status] of [
 }
 assert.equal(auditCalls,0);
 assert.equal((await guarded(req(f))).status,200);assert.equal(auditCalls,1);
+// Authorization failures and throttled sessions must never query private audit data.
+let deniedAuditCalls=0;
+for(const [authorizeRequest,status] of [
+ [async()=>{throw Error('Synthetic private authorization failure');},403],
+ [async()=>null,403],
+ [async()=>({actorId:'invalid',allowed:true}),403],
+ [async()=>({actorId:actor,allowed:'true'}),403],
+ [async()=>({actorId:actor,allowed:false}),429]
+]){
+ const protectedHandler=createVacancyRenewalAuditHandler({enabled:true,origin,authorizeRequest,audit:async()=>{deniedAuditCalls++;return receipt;}});
+ const response=await protectedHandler(req(f));
+ assert.equal(response.status,status);
+ assert.ok(!JSON.stringify(await response.json()).includes('Synthetic private authorization failure'));
+ assert.equal(response.headers.get('cache-control'),'no-store, private');
+}
+assert.equal(deniedAuditCalls,0);
+// Untrusted adapter output cannot grant activation, authorize retries or disclose a mismatched receipt.
+for(const result of [
+ {...receipt,activationAuthorized:true},
+ {...receipt,retryAuthorized:true},
+ {...receipt,historicalOnly:false},
+ {...receipt,sourceId:'another-source'},
+ {...receipt,eventId:session},
+ {...receipt,permissionThrough:'2028-12-31'}
+]){
+ const protectedHandler=createVacancyRenewalAuditHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),audit:async()=>result});
+ const response=await protectedHandler(req(f));
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{status:'unavailable'});
+}
 console.log('PASS renewal audit: own historical events, exact receipt, no absence retry, safe cursor and minimized projection');
