@@ -138,6 +138,44 @@ for(const badJournal of [null,{batchId:session},{sourceId:'other'},{state:'empty
 }
 console.log('PASS mismatched journal confirmations deny success and preserve uncertainty without retrieval replay');
 
+ // Distinct workers must respect the shared reservation boundary, including
+ // after an unconfirmed retrieval. The synthetic store models an atomic slot.
+for(const firstOutcome of ['recorded','uncertain']){
+ const slots=new Set(),operations=[];
+ let entered,release;
+ const retrievalEntered=new Promise(resolve=>{entered=resolve;});
+ const retrievalGate=new Promise(resolve=>{release=resolve;});
+ const deps={
+  enabled:true,schedulerActorId:actor,now:()=>Date.parse('2026-12-04T10:05:00Z'),
+  reserve:async(t,a,input)=>{
+   operations.push('reserve');
+   const key=input.sourceId+':2026-12-04';
+   if(slots.has(key))throw Error('Daily slot already consumed');
+   slots.add(key);
+   return {...receiptBaseline,batchId:input.batchId};
+  },
+  verifyBeforeRetrieval:async()=>{operations.push('verify');return true;},
+  synchronize:async()=>{operations.push('retrieve');entered();await retrievalGate;if(firstOutcome==='uncertain')throw Error('Retrieval unconfirmed');return {...outcomeBaseline};},
+  finalize:async(t,a,input,state)=>{operations.push(state);return {batchId:input.batchId,sourceId:input.sourceId,state};}
+ };
+ const workerA=createScheduledVacancyExecution(deps),workerB=createScheduledVacancyExecution(deps);
+ const first=workerA('token',actor,v);
+ // Observe both resolution paths immediately, avoiding unhandled rejection.
+ const settled=first.then(value=>({value}),error=>({error}));
+ await Promise.race([retrievalEntered,settled.then(()=>{throw Error('First retrieval never entered');})]);
+ try{
+  await assert.rejects(workerB('token',actor,{...v,batchId:session}),/Daily slot already consumed/);
+ }finally{release();}
+ const result=await settled;
+ if(firstOutcome==='recorded')assert.equal(result.value?.status,'recorded');
+ else assert.match(result.error?.message??'',/Retrieval unconfirmed/);
+ await assert.rejects(workerB('token',actor,v),/Daily slot already consumed/);
+ assert.deepEqual(operations,['reserve','verify','retrieve','reserve',firstOutcome,'reserve']);
+ assert.equal(slots.size,1);
+}
+console.log('PASS concurrent scheduled workers honor shared slot and deny replay after recorded or uncertain outcomes');
+
+
 
 
 
