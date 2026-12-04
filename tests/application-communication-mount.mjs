@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {mountApplicationCommunication as mount} from '../client/proposals/application-communication-mount.mjs';
 const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 assert.match(source,/const applicationMessagingReleased=false;/);
@@ -15,6 +16,40 @@ class Node{constructor(tag){this.tag=tag;this.children=[];this.textContent='';th
 const document={createElement:t=>new Node(t)},root=new Node('root');
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const owner=id(1),applicationId=id(2),participantId=id(3),origin='https://review.example.invalid';
+// Native card authorization regression: execute the exact gated website
+// function, with synthetic state and DOM. No hosted calls or imports on denial.
+const nativeStart=source.indexOf(' function integratedApplicationConversation(');
+const nativeEnd=source.indexOf(' function applicationConversation(',nativeStart);
+assert.ok(nativeStart>=0&&nativeEnd>nativeStart);
+const nativeState={integratedCommunicationReleased:false,applicationMessagingReleased:false,
+ account:{user:{id:owner},access_token:'synthetic.fixture.token'},currentUser:{id:owner},
+ sessionGeneration:1,document,tr:x=>x,candidate:true,employer:false};
+nativeState.canApplyAsCandidate=()=>nativeState.candidate;
+nativeState.canPostAsEmployer=()=>nativeState.employer;
+const nativeCard=runInNewContext(source.slice(nativeStart,nativeEnd)+'\nintegratedApplicationConversation;',nativeState);
+const validRow={id:applicationId,applicant_id:owner,status:'submitted',jobs:{companies:{owner_id:participantId}}};
+const active=()=>true;
+assert.equal(nativeCard(validRow,owner,active),null,'Closed gate must deny native card');
+nativeState.integratedCommunicationReleased=true;
+assert.ok(nativeCard(validRow,owner,active),'Verified candidate must be admitted');
+for(const invalid of [{...validRow,id:'invalid'},{...validRow,applicant_id:'invalid'},{...validRow,jobs:null},{...validRow,jobs:{companies:{owner_id:owner}}},{...validRow,status:'draft'}])assert.equal(nativeCard(invalid,owner,active),null);
+assert.equal(nativeCard(validRow,owner,()=>false),null);
+assert.equal(nativeCard(validRow,participantId,active),null);
+nativeState.employer=true;
+assert.equal(nativeCard(validRow,owner,active),null,'Dual role must be denied');
+nativeState.candidate=false;
+assert.equal(nativeCard(validRow,owner,active),null,'Wrong verified role must be denied');
+const employerRow={...validRow,applicant_id:participantId,jobs:{companies:{owner_id:owner}}};
+const nativePanel=nativeCard(employerRow,owner,active);
+assert.ok(nativePanel,'Verified employer must be admitted');
+nativeState.sessionGeneration=2;nativePanel.isConnected=true;nativePanel.open=true;
+await nativePanel.events.toggle();
+assert.equal(nativePanel.children[1].children.length,0,'Stale generation must not mount a conversation');
+nativeState.currentUser={id:participantId};
+assert.equal(nativeCard(employerRow,owner,active),null,'Account identity mismatch must be denied');
+nativeState.currentUser={id:owner};nativeState.applicationMessagingReleased=true;
+assert.equal(nativeCard(employerRow,owner,active),null,'Legacy and unified gates must not coexist');
+console.log('PASS exact native conversation gate, participant identities, single-role scope and stale generation denial');
 const base={owner,generation:1,role:'candidate',verified:true,accessToken:'synthetic.fixture.token'};
 let session=base,requests=0,locale='en',deferred=null;
 const row={id:id(4),application_id:applicationId,sender_id:participantId,body:'<img onerror=alert(1)>',created_at:'2026-12-03T00:00:00.123456Z'};
