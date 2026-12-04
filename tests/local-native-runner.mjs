@@ -1430,6 +1430,11 @@ async function main(){
       console.log('PASS browser company approval audit evidence independently confirmed');
       console.log('Browser reviewer fixture stage independent-vacancy-check');
       const unchangedJobs=await call(draftPath,'GET');assert.ok(unchangedJobs.ok);const pendingJobs=await unchangedJobs.json();assert.equal(pendingJobs.length,1);assert.equal(pendingJobs[0].status,'pending');
+      // Positive company approval must not automatically publish a pending vacancy.
+      const pendingId=pendingJobs[0].id;assert.match(pendingId,uuid);
+      const publicAfterCompanyApproval=await fetch(acceptanceURL(origin,'/rest/v1/jobs?id=eq.'+pendingId+'&select=id'),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
+      assert.equal(publicAfterCompanyApproval.status,200);assert.deepEqual(await publicAfterCompanyApproval.json(),[],'Approved company must not publish pending vacancy');
+      console.log('PASS company approval alone does not expose pending vacancy to public search');
       console.log('PASS populated administrator PDF review, company approval and independent verified state; vacancy remains pending');
      }finally{
       try{console.log('Browser reviewer fixture stage review-cleanup');await dbAdapter.cleanupBrowserApprovedVerification({company:company.id,owner:identity.id,request:request.id,reviewer:reviewer.id});}
