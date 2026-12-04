@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 const recruitmentNotificationReview=readFileSync(new URL('../database/review/recruitment-status-notifications.sql',import.meta.url),'utf8');
 const applicationMessagingReview=readFileSync(new URL('../database/review/application-messaging.sql',import.meta.url),'utf8');
+const communicationBarrierReview=readFileSync(new URL('../database/review/communication-direct-access-barrier.sql',import.meta.url),'utf8');
 // Assertions run after the actual recovered schema candidate has compiled.
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
@@ -906,6 +907,26 @@ begin
  if (select count(*) from private.application_message_quota)<>2 then raise exception 'Unauthorized quota records';end if;
  if has_table_privilege('authenticated','private.application_message_quota','SELECT') or has_table_privilege('authenticated','private.application_message_quota','UPDATE') or has_function_privilege('authenticated','private.enforce_application_message_quota()','EXECUTE') then raise exception 'Quota implementation exposed';end if;
 end $messaging_quota$;
+${communicationBarrierReview}
+set local role authenticated;
+do $communication_direct_denial$
+declare actor uuid;
+begin
+ foreach actor in array array['10000000-0000-4000-8000-000000000002'::uuid,
+ '10000000-0000-4000-8000-000000000003'::uuid,
+ '10000000-0000-4000-8000-000000000001'::uuid] loop
+  perform set_config('fixture.actor',actor::text,true);
+  begin perform id from public.application_messages limit 1;raise exception 'Direct message read accepted';exception when insufficient_privilege then null;end;
+  begin insert into public.application_messages(application_id,body) values('86000000-0000-4000-8000-000000000001','Direct bypass');raise exception 'Direct send accepted';exception when insufficient_privilege then null;end;
+  begin insert into public.application_message_blocks(application_id) values('86000000-0000-4000-8000-000000000001');raise exception 'Direct block accepted';exception when insufficient_privilege then null;end;
+  begin delete from public.application_message_blocks where blocker_id=actor;raise exception 'Direct unblock accepted';exception when insufficient_privilege then null;end;
+  begin insert into public.application_message_reports(message_id,category,reason) values('ffffffff-ffff-4fff-8fff-ffffffffffff','spam','Direct bypass');raise exception 'Direct report accepted';exception when insufficient_privilege then null;end;
+  begin perform count(*) from public.application_message_report_events;raise exception 'Direct audit read accepted';exception when insufficient_privilege then null;end;
+  begin perform public.application_message_report_evidence('ffffffff-ffff-4fff-8fff-ffffffffffff');raise exception 'Direct evidence accepted';exception when insufficient_privilege then null;end;
+  begin perform public.resolve_application_message_report('ffffffff-ffff-4fff-8fff-ffffffffffff','resolved','Direct bypass');raise exception 'Direct moderation accepted';exception when insufficient_privilege then null;end;
+ end loop;
+end $communication_direct_denial$;
+reset role;
 rollback;
 select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility, expiration/renewal and recruitment notification and participant messaging review checks' as result;
 `);
