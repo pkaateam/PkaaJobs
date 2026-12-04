@@ -74,6 +74,16 @@ function database(env){
     console.log('Local recruitment plan observation '+JSON.stringify({name,scope:'privileged-local-estimate-only',nodes}));
    }
   },
+  // Future populated approval scenario: only the exact synthetic review may
+  // be removed. This never changes the hosted schema or review permissions.
+  async cleanupBrowserApprovedVerification({company,owner,request,reviewer}){
+   assert.ok(verified);for(const id of [company,owner,request,reviewer])assert.match(id,uuid);
+   const q=x=>"'"+x+"'::uuid";
+   sql("IF NOT EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND owner_id="+q(owner)+" AND name='Synthetic browser company "+owner+"') OR NOT EXISTS (SELECT 1 FROM auth.users WHERE id="+q(reviewer)+" AND email ~ '^pkaajobs-admin-test-admin-[0-9a-f-]{36}@example[.]invalid$') THEN RAISE EXCEPTION 'Unexpected browser review scope'; END IF; "+
+    "IF EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(request)+" AND (company_id<>"+q(company)+" OR employer_id<>"+q(owner)+" OR document_path IS DISTINCT FROM employer_id::text||'/'||company_id::text||'/'||id::text||'.pdf' OR NOT (status='pending' OR (status='approved' AND reviewed_by IS NOT DISTINCT FROM "+q(reviewer)+" AND notes IS NOT DISTINCT FROM 'Synthetic browser company approval')))) THEN RAISE EXCEPTION 'Unexpected browser review record'; END IF; "+
+    "DELETE FROM public.audit_evidence_register e WHERE e.source='company_review' AND e.event_id="+q(request)+" AND e.action='approved' AND EXISTS (SELECT 1 FROM public.employer_verifications v WHERE v.id=e.event_id AND v.company_id="+q(company)+" AND v.employer_id="+q(owner)+" AND v.status='approved' AND v.reviewed_by="+q(reviewer)+" AND v.notes='Synthetic browser company approval' AND v.reviewed_at=e.event_at); "+
+    "DELETE FROM public.employer_verifications WHERE id="+q(request)+" AND company_id="+q(company)+" AND employer_id="+q(owner)+" AND status='approved' AND reviewed_by="+q(reviewer)+" AND notes='Synthetic browser company approval'; IF EXISTS (SELECT 1 FROM public.employer_verifications WHERE id="+q(request)+" AND status<>'pending') OR EXISTS (SELECT 1 FROM public.audit_evidence_register WHERE source='company_review' AND event_id="+q(request)+") THEN RAISE EXCEPTION 'Browser review cleanup incomplete'; END IF;");
+  },
   async cleanupBrowserVerification({company,owner}){
    assert.ok(verified);for(const id of [company,owner])assert.match(id,uuid);
    const q=x=>"'"+x+"'::uuid";
