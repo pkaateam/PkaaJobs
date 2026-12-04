@@ -5686,6 +5686,31 @@ commit;
  }
  // Review feature: enable only after messaging schema, abuse controls and provider acceptance.
  const applicationMessagingReleased=false;
+ // Unified review runtime uses same-origin verified services, not the legacy
+ // direct table writes. Both gates must never be enabled together.
+ const integratedCommunicationReleased=false;
+ function integratedApplicationConversation(row,userId,accountCurrent){
+   if(integratedCommunicationReleased!==true||applicationMessagingReleased===true||!row||row.status==='draft')return null;
+   const owner=account?.user?.id,generation=sessionGeneration,role=row.applicant_id===userId?'candidate':row.jobs?.companies?.owner_id===userId?'employer':null;
+   const scoped=()=>accountCurrent()&&account?.user?.id===owner&&currentUser?.id===owner&&userId===owner&&sessionGeneration===generation&&(role==='candidate'?canApplyAsCandidate():role==='employer'&&canPostAsEmployer());
+   if(!scoped())return null;
+   const panel=document.createElement('details'),summary=document.createElement('summary'),root=document.createElement('div');
+   summary.textContent=tr('Application conversation','ការសន្ទនាអំពីពាក្យសុំ','申请会话');panel.append(summary,root);
+   let mount=null,loading=null;
+   const getSession=()=>scoped()&&panel.isConnected?{owner,generation,role,verified:true,accessToken:account?.access_token}:null;
+   panel.addEventListener('toggle',async()=>{
+     if(!panel.open){mount?.hide();root.replaceChildren();return;}
+     if(!getSession())return;
+     try{
+       loading??=import('./client/proposals/application-communication-mount.mjs');
+       const {mountApplicationCommunication}=await loading;
+       if(!panel.open||!getSession())return;
+       mount??=mountApplicationCommunication({enabled:true,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale});
+       await mount.show();
+     }catch{if(panel.open&&getSession())root.textContent=tr('Conversation unavailable.','មិនអាចបើកការសន្ទនា។','对话暂不可用。');}
+   });
+   return panel;
+ }
  function applicationConversation(row,userId,accountCurrent,enabled=applicationMessagingReleased){
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    if(!enabled||!row||!uuid.test(row.id)||!uuid.test(row.applicant_id)||!uuid.test(row.jobs?.companies?.owner_id)||row.applicant_id===row.jobs.companies.owner_id||row.status==='draft')return null;
@@ -5849,7 +5874,7 @@ commit;
      }catch(error){if(active())historyContent.textContent=tr('Status history unavailable. Close and reopen to retry.','មិនអាចបង្ហាញប្រវត្តិស្ថានភាពទេ។ បិទហើយបើកម្ដងទៀត។','状态历史暂不可用，请关闭后重新打开。');}
    }
    historyPanel.ontoggle=refreshStatusHistory;
-   const conversation=applicationConversation(row,userId,same);if(conversation)card.append(conversation);
+   const conversation=integratedCommunicationReleased===true?integratedApplicationConversation(row,userId,same):applicationConversation(row,userId,same);if(conversation)card.append(conversation);
    for(const doc of Array.isArray(row.application_documents)?row.application_documents:[]){
      const expected=row.applicant_id+'/'+row.id+'/cv.pdf';
      if(doc.owner_id!==row.applicant_id||doc.storage_path!==expected||doc.content_type!=='application/pdf')continue;
@@ -7884,6 +7909,20 @@ commit;
    }catch{if(same()){out.replaceChildren();notice.textContent=tr("Reports unavailable. Refresh to retry.","មិនអាចផ្ទុករបាយការណ៍បាន។ សូមធ្វើបច្ចុប្បន្នភាពដើម្បីព្យាយាមម្តងទៀត។","举报不可用。请刷新后重试。");}return false;}
  }
  el('adminMessageModeration').hidden=!applicationMessagingReleased;
+ // Review-only replacement panel, mounted only with the separate unified gate.
+ if(integratedCommunicationReleased===true&&applicationMessagingReleased!==true){
+   const root=document.createElement('section');root.hidden=true;el('adminControlCenter').append(root);
+   let moderationView=null,reset=false;
+   const getSession=()=>{const s=businessAdminSession();return {...s,verifiedAdmin:!reset&&s.verifiedAdmin};};
+   const sync=()=>{root.hidden=!getSession().verifiedAdmin;moderationView?.sync();};
+   window.addEventListener('pkaa-business-reset',()=>{reset=true;sync();});
+   window.addEventListener('pkaa-business-auth-change',()=>{reset=false;sync();});
+   window.addEventListener('pkaa-auth-locale',sync);
+   void import('./client/proposals/application-moderation-dashboard.mjs').then(({createApplicationModerationClient,startApplicationModerationDashboard})=>{
+     const request=createApplicationModerationClient({enabled:true,origin:window.location.origin,getSession,ensureSession});
+     moderationView=startApplicationModerationDashboard({enabled:true,document,root,getSession,getLocale:()=>locale,request});sync();
+   }).catch(()=>{moderationView?.destroy();root.replaceChildren();root.hidden=true;});
+ }
  handle('adminMessageReportRefresh',()=>loadAdminMessageReports(el('adminMessageReportFilter').value));
  document.querySelector('a[href="#pkaiTools"]').onclick=e=>{
    e.preventDefault();choose('smartFeed');el('pkaiTools').showModal();
