@@ -1,5 +1,6 @@
 // Inactive founder-only proposal. No outbound requests, AI execution or administrative writes.
 import {timingSafeEqual} from 'node:crypto';
+import {adviseFounderDevelopment} from './telegram-founder-development-advice.mjs';
 import {recognizeTelegramIntent} from './telegram-intent.mjs';
 const secretPattern=/^[A-Za-z0-9_-]{32,256}$/;
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&secretPattern.test(a)&&secretPattern.test(b)&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
@@ -20,10 +21,11 @@ export function createTelegramFounderBotProposal({enabled=false,webhookSecret,us
   try{if(await admitUpdate({namespace:'founder',updateId:u.update_id,chatId:founderId})!==true)return response(200);}catch{return response(503);}
   const reply=text=>response(200,{method:'sendMessage',chat_id:founderId,text,link_preview_options:{is_disabled:true}});
   const intent=m.text.length<=128?recognizeTelegramIntent({role:'founder',text:m.text}).intent:'unknown';
-  if(intent==='unknown'||intent==='help')return reply('PkaaJobs Founder | /status /development /security /release. Read-only summaries. Changes require the authorized development workflow.');
+  if(intent==='unknown'||intent==='help')return reply('PkaaJobs Founder | /status /development /security /release /next. Read-only summaries. Changes require the authorized development workflow.');
   if(typeof readSummary!=='function')return reply('Summary unavailable.');
   try{
-   const s=await readSummary({intent});
+   const s=await readSummary({intent:intent==='advice'?'development':intent});
+   if(intent==='advice'){const a=adviseFounderDevelopment(s);return reply(clean(a.priority+' | '+a.message));}
    // Only explicitly shaped aggregate data, not arbitrary model output or logs.
    if(!s||!['verified','pending','unavailable'].includes(s.status))throw Error('Invalid summary');
    const fields=['passed','failed','pending'].filter(k=>Number.isSafeInteger(s[k])&&s[k]>=0).map(k=>k+': '+s[k]);
