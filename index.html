@@ -5471,7 +5471,9 @@ commit;
          const extra=await api(base+cutoff+')&id=in.('+ids.join(',')+')&order=id.asc&limit=50');
          if(!same())return;
          if(!Array.isArray(extra)||extra.length>ids.length||extra.some(row=>!validRow(row)||!requested.has(row.id))||new Set(extra.map(row=>row.id)).size!==extra.length)throw Error('Invalid saved vacancy response.');
-         for(const row of extra)if(!loaded.has(row.id)&&savedJobIds.includes('cloud:'+row.id)){loaded.add(row.id);rows.push(row);}
+         // Snapshot current bookmarks after the await, preserving concurrent removals.
+         const currentSaved=new Set(savedJobIds);
+         for(const row of extra)if(!loaded.has(row.id)&&currentSaved.has('cloud:'+row.id)){loaded.add(row.id);rows.push(row);}
        }catch(error){if(!same())return;savedLookupIncomplete=true;break;}
      }
    }
@@ -5517,18 +5519,20 @@ commit;
    const browse=sharedJobs,search=serverSearchRows,browseRevision=sharedRefreshRevision,searchRevision=serverSearchRevision;
    const current=()=>generation===sessionGeneration&&owner===account?.user?.id&&browse===sharedJobs&&search===serverSearchRows&&browseRevision===sharedRefreshRevision&&searchRevision===serverSearchRevision;
    const priority=search.map(j=>j.id).filter(id=>uuid.test(id));
-   const other=[...new Set(browse.map(j=>j.id).filter(id=>uuid.test(id)&&!priority.includes(id)))];
+   const priorityIds=new Set(priority);
+   const other=[...new Set(browse.map(j=>j.id).filter(id=>uuid.test(id)&&!priorityIds.has(id)))];
    const offset=remoteCatalogOffset%Math.max(1,other.length);
    const ids=[...new Set([...priority,...other.slice(offset),...other.slice(0,offset)])].slice(0,100);
    if(!ids.length)return false;
-   remoteCatalogOffset=offset+Math.max(1,ids.length-new Set(priority).size);
+   remoteCatalogOffset=offset+Math.max(1,ids.length-priorityIds.size);
    const token={generation,owner};remoteCatalogCheck=token;remoteCatalogLast={generation,owner,at:now};
    try{
      const params=new URLSearchParams({select:'id,status,expires_at,company_id,created_by,companies!inner(id,name,owner_id,verification_status)',id:'in.('+ids.join(',')+')',status:'eq.approved','companies.verification_status':'eq.verified',or:'(expires_at.is.null,expires_at.gt.'+new Date(now).toISOString()+')',limit:'100'});
      const rows=await api('/rest/v1/jobs?'+params.toString());
      if(!current())return false;
-     if(!Array.isArray(rows)||rows.length>ids.length||new Set(rows.map(j=>j?.id)).size!==rows.length||rows.some(j=>!j||!ids.includes(j.id)||j.status!=='approved'||!uuid.test(j.company_id)||!uuid.test(j.created_by)||j.companies?.id!==j.company_id||j.companies?.owner_id!==j.created_by||j.companies?.verification_status!=='verified'||typeof j.companies?.name!=='string'||!(j.expires_at===null||Number.isFinite(Date.parse(j.expires_at)))))throw Error('Invalid catalog check');
-     const byId=new Map(rows.map(j=>[j.id,j])),requested=new Set(ids);
+     const requested=new Set(ids);
+     if(!Array.isArray(rows)||rows.length>ids.length||new Set(rows.map(j=>j?.id)).size!==rows.length||rows.some(j=>!j||!requested.has(j.id)||j.status!=='approved'||!uuid.test(j.company_id)||!uuid.test(j.created_by)||j.companies?.id!==j.company_id||j.companies?.owner_id!==j.created_by||j.companies?.verification_status!=='verified'||typeof j.companies?.name!=='string'||!(j.expires_at===null||Number.isFinite(Date.parse(j.expires_at)))))throw Error('Invalid catalog check');
+     const byId=new Map(rows.map(j=>[j.id,j]));
      const retain=j=>{
        if(!requested.has(j.id))return true;
        const live=byId.get(j.id);
