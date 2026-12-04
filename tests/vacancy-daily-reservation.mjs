@@ -394,3 +394,35 @@ for(const identityFailure of ['duplicate','invalid','throw']){
 }
 console.log('PASS dispatch batch identity preflight rejects invalid, duplicate or unavailable identities before execution');
 
+ // If a later source becomes uncertain, retain earlier confirmed outcomes
+ // and never advance to another source or replay a request within the tick.
+for(const laterFailure of ['throw','bad-receipt','expired-window','stale-snapshot','clock-regression']){
+ let clock=dispatchNow(),generated=0;
+ const calls=[],thirdBatch='94000000-0000-4000-8000-000000000099';
+ const candidates=[...dispatchCandidates,{sourceId:'third',scheduleRevision:thirdBatch,windowEnd:dispatchEnd}];
+ const dispatch=createScheduledDispatcher({enabled:true,schedulerActorId:actor,maxPerTick:3,now:()=>clock,
+  selectCandidates:async()=>({asOf:dispatchAt,candidates,executionAuthorized:false}),
+  newBatchId:()=>[batchId,session,thirdBatch][generated++],
+  execute:async(t,a,input)=>{
+   calls.push(input.sourceId);
+   const receipt={...input,slotDate:'2026-12-04',status:'recorded',persisted:true,retryAuthorized:false,publicationEnabled:false};
+   if(calls.length===1){
+    if(laterFailure==='expired-window')clock=Date.parse(dispatchEnd);
+    if(laterFailure==='stale-snapshot')clock+=60001;
+    if(laterFailure==='clock-regression')clock-=1;
+    return receipt;
+   }
+   if(laterFailure==='throw')throw Error('Second retrieval unconfirmed');
+   if(laterFailure==='bad-receipt')return {...receipt,batchId:thirdBatch};
+   throw Error('Unexpected additional execution');
+  }
+ });
+ const result=await dispatch('token');
+ const attemptedSecond=['throw','bad-receipt'].includes(laterFailure);
+ assert.deepEqual(calls,attemptedSecond?['fixture','other']:['fixture']);
+ assert.deepEqual(result.records,[{sourceId:'fixture',batchId,status:'recorded'},...(attemptedSecond?[{sourceId:'other',batchId:session,status:'unconfirmed'}]:[])]);
+ assert.equal(result.stopped,true);assert.equal(result.retryAuthorized,false);assert.equal(result.publicationEnabled,false);assert.equal(result.executionAuthorized,false);
+}
+console.log('PASS dispatch preserves earlier confirmed results and stops after later uncertainty or freshness loss');
+
+
