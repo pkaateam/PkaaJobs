@@ -95,21 +95,8 @@ function generate(){
 }
 verify();
 const candidate=generate();
-assert.ok(candidate.indexOf('DO $review_guard
-assert.equal((candidate.match(/^CREATE POLICY /gm)||[]).length,77);
-assert.equal((candidate.match(/^CREATE TRIGGER /gm)||[]).length,22);
-assert.equal((candidate.match(/^INSERT INTO storage\.buckets/gm)||[]).length,4);
-assert.ok(!/cron\.schedule|CREATE EVENT TRIGGER|https:\/\/[a-z0-9]+\.supabase\.co/i.test(candidate));
-if(process.argv.includes('--emit-review-sql'))process.stdout.write(candidate);
-else console.log('PASS offline review candidate generation (not executed or approved)');
-)>candidate.indexOf('BEGIN;')&&candidate.indexOf('DO $review_guard
-assert.equal((candidate.match(/^CREATE POLICY /gm)||[]).length,77);
-assert.equal((candidate.match(/^CREATE TRIGGER /gm)||[]).length,22);
-assert.equal((candidate.match(/^INSERT INTO storage\.buckets/gm)||[]).length,4);
-assert.ok(!/cron\.schedule|CREATE EVENT TRIGGER|https:\/\/[a-z0-9]+\.supabase\.co/i.test(candidate));
-if(process.argv.includes('--emit-review-sql'))process.stdout.write(candidate);
-else console.log('PASS offline review candidate generation (not executed or approved)');
-)<candidate.indexOf('CREATE SCHEMA IF NOT EXISTS private;'),'Review environment guard must precede schema changes');
+const guardIndex=candidate.indexOf('DO $review_guard$');
+assert.ok(guardIndex>candidate.indexOf('BEGIN;')&&guardIndex<candidate.indexOf('CREATE SCHEMA IF NOT EXISTS private;'),'Review environment guard must precede schema changes');
 assert.ok(candidate.includes('SET LOCAL statement_timeout = 60000;')&&candidate.includes('SET LOCAL lock_timeout = 5000;'));
 assert.equal((candidate.match(/^CREATE TABLE /gm)||[]).length,25);
 assert.equal((candidate.match(/^CREATE POLICY /gm)||[]).length,77);
