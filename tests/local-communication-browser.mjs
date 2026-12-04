@@ -179,13 +179,18 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
  let recordedRequest=null,sendRequests=0,reloadDocuments=0,confirmedRecoveryRequests=0;
  let scopedReportId=null,scopedMessageId=null;
  const server=createServer(async(req,res)=>{
-  res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
+  res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
   try{
+   const host='127.0.0.1:'+server.address().port;
+   if(req.headers.host!==host){res.statusCode=403;res.end();return;}
    if(req.method==='GET'&&req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><body style="margin:0"><iframe title="Local communication" src="/fixture" style="border:0;width:'+width+'px;height:844px"></iframe></body></html>');return;}
    if(req.method==='GET'&&req.url==='/fixture'){res.setHeader('Content-Type','text/html; charset=utf-8');const resume=interactive&&recordedRequest&&scopedMessageId?{requestId:recordedRequest,messageId:scopedMessageId}:null;if(resume)reloadDocuments++;res.end(makeFixture(resume));return;}
    if(req.method==='GET'&&req.url==='/scenario.mjs'){res.setHeader('Content-Type','text/javascript');res.end(script);return;}
    if(req.method==='GET'&&/^\/client\/proposals\/[a-z0-9-]+\.mjs$/.test(req.url)){res.setHeader('Content-Type','text/javascript');res.end(readFileSync(new URL('..'+req.url,import.meta.url),'utf8'));return;}
    if(req.method!=='POST'||(req.url!==report&&!routes.has(req.url))){res.statusCode=404;res.end();return;}
+   // Never synthesize a trusted review Origin for a cross-origin request.
+   if(req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+   if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')){res.statusCode=400;res.end();return;}
    let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>8192)throw Error('Request too large');}
    if(req.url===report){
     const r=JSON.parse(raw);res.end('ok');if(r.ok===true&&r.stage==='complete'&&(!interactive||sendRequests===1&&reloadDocuments===1&&confirmedRecoveryRequests>=1))resolveResult();else rejectResult(Error('Local communication browser stage '+(labels.has(r.stage)?r.stage:'unknown')));return;
@@ -211,6 +216,16 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
  let chrome,timer;
  try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  // Prove the fixture origin boundary before loading any synthetic credentials.
+  const localOrigin='http://127.0.0.1:'+server.address().port;
+  for(const headers of [{origin:'https://foreign.example.invalid','content-type':'application/json'},{'content-type':'application/json'}]){
+   const rejected=await fetch(localOrigin+report,{method:'POST',headers,body:JSON.stringify({ok:true,stage:'complete'}),redirect:'error'});
+   assert.equal(rejected.status,403);await rejected.body?.cancel();
+  }
+  const wrongType=await fetch(localOrigin+report,{method:'POST',headers:{origin:localOrigin,'content-type':'text/plain'},body:'{}',redirect:'error'});
+  assert.equal(wrongType.status,400);await wrongType.body?.cancel();
+  console.log('PASS disposable communication fixture origin boundary and malformed content-type refusal');
+
   chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1440,900','http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',detached:true});
   chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited before report')));
   timer=setTimeout(()=>rejectResult(Error('Local communication browser timed out')),90000);
