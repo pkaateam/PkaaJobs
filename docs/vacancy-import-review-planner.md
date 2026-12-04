@@ -87,3 +87,6 @@ Added disabled administrator-only read directory with stable source-ID keyset pa
 
 ## Protected source registration and permission mutation
 Added inactive same-origin source-mutations endpoint reusing the verified transactional source store and existing atomic source audit. Independent registration, enable and disable gates; enabling a source requires an independently configured permission verifier. Exact confirmation and event UUID, strict bounded request, minimized receipt, no retry authorization, no feed retrieval or publication. No hosted verifier, source registration, browser activation, renewal, feed configuration or event reconciliation performed. Synthetic API/router tests registered; exact CI pending.
+
+## Source administration workspace
+Added inactive same-origin source client and text-only directory/registration/enable/disable workspace, stable pagination, UTC expiry indicators, distinct host action gates, explicit confirmation, minimal receipts, and session cleanup. Registration uses opaque permission evidence reference, not actual evidence upload. Unconfirmed changes block mutation in the mounted session; durable event reconciliation is not yet implemented. No feed activation, renewal, real permission verifier, native host mounting or publication. Synthetic tests added; actual browser acceptance and exact CI pending.

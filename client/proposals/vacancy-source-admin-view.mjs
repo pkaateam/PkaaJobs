@@ -1,0 +1,71 @@
+// Inactive source workspace. Explicit host action gates; no feed retrieval.
+import {createVacancyImportAdminClient} from './vacancy-import-admin-client.mjs';
+const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v);
+const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+const active=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
+const originValid=v=>{try{const u=new URL(v);return typeof v==='string'&&v.length<=253&&u.origin===v&&u.protocol==='https:';}catch{return false;}};
+const labels={
+ title:['Recruitment sources','ប្រភពការងារ','招聘来源'],note:['Configured status is not independent proof of permission. Activation requires server verification; no feed retrieval or publication.','ស្ថានភាពកំណត់មិនមែនជាភស្តុតាងអនុញ្ញាតឯករាជ្យទេ។ ត្រូវផ្ទៀងផ្ទាត់មុនបើកប្រើ។ មិនទាញយក ឬផ្សព្វផ្សាយទេ។','配置状态并非独立授权证明。启用需要服务器验证；不抓取或发布职位。'],
+ load:['Load sources','ផ្ទុកប្រភព','加载来源'],next:['Next page','ទំព័របន្ទាប់','下一页'],asOf:['As of (UTC)','គិតត្រឹម (UTC)','截至 (UTC)'],register:['Register disabled source','ចុះឈ្មោះប្រភពបិទ','登记停用来源'],enable:['Enable imports','បើកការនាំចូល','启用导入'],disable:['Disable imports','បិទការនាំចូល','停用导入'],
+ sourceId:['Source ID','លេខសម្គាល់ប្រភព','来源编号'],origin:['HTTPS origin','ប្រភព HTTPS','HTTPS 来源'],permissionReference:['Permission evidence reference','លេខយោងភស្តុតាងអនុញ្ញាត','授权证据编号'],permissionThrough:['Permission through (UTC)','អនុញ្ញាតដល់ (UTC)','授权截止 (UTC)'],confirm:['Confirm this source change','បញ្ជាក់ការផ្លាស់ប្តូរប្រភព','确认来源变更'],record:['Record change','កត់ត្រាការផ្លាស់ប្តូរ','记录变更'],cancel:['Cancel','បោះបង់','取消'],
+ 'configured-enabled':['Configured enabled','បានកំណត់ឱ្យបើក','已配置启用'],'expiring-soon':['Expires within 30 days','ផុតកំណត់ក្នុង ៣០ ថ្ងៃ','30 天内到期'],expired:['Expired','ផុតកំណត់','已过期'],disabled:['Disabled','បិទ','已停用'],
+ feed:['Feed configured','បានកំណត់ប្រភពទិន្នន័យ','已配置数据源'],retrieval:['Retrieval configured','បានកំណត់ការទាញយក','已配置获取'],yes:['Yes','បាទ/ចាស','是'],no:['No','ទេ','否'],loading:['Loading…','កំពុងផ្ទុក…','正在加载…'],error:['Source request unavailable.','មិនអាចស្នើប្រភព។','来源请求不可用。'],recorded:['Change recorded. Reload source directory.','បានកត់ត្រា។ សូមផ្ទុកបញ្ជីប្រភពឡើងវិញ។','变更已记录，请重新加载目录。'],uncertain:['Change unconfirmed. Do not retry; reconcile the event reference. Further changes blocked in this session.','ការផ្លាស់ប្តូរមិនទាន់បញ្ជាក់។ កុំសាកល្បងម្តងទៀត។ សូមផ្ទៀងផ្ទាត់លេខយោង។','变更未确认，请勿重试；核对事件编号。本会话阻止进一步变更。'],empty:['No sources recorded.','មិនមានប្រភព។','没有来源记录。']
+};
+export function validateSourcePage(p,cursor=null,limit=25){
+ if(p?.scope!=='private-source-configuration'||p.publicationEnabled!==false||p.expiryWarningDays!==30||!day(p.asOf)||!Array.isArray(p.records)||p.records.length>limit)throw Error('Invalid directory');
+ const cutoff=new Date(Date.parse(p.asOf)+30*86400000).toISOString().slice(0,10);let prev=cursor;
+ const records=p.records.map(r=>{
+  if(!source(r?.sourceId)||prev!==null&&r.sourceId<=prev||!originValid(r.origin)||!day(r.permissionThrough)||typeof r.importAllowed!=='boolean'||typeof r.feedConfigured!=='boolean'||typeof r.retrievalConfigured!=='boolean'||!r.feedConfigured&&r.retrievalConfigured||r.permissionIndependentlyVerified!==false)throw Error('Invalid source');
+  const status=r.permissionThrough<p.asOf?'expired':!r.importAllowed?'disabled':r.permissionThrough<=cutoff?'expiring-soon':'configured-enabled';if(r.permissionStatus!==status)throw Error('Invalid status');prev=r.sourceId;
+  return {sourceId:r.sourceId,origin:r.origin,permissionThrough:r.permissionThrough,importAllowed:r.importAllowed,permissionStatus:status,feedConfigured:r.feedConfigured,retrievalConfigured:r.retrievalConfigured};
+ });
+ if(p.nextCursor!==null&&(records.length!==limit||p.nextCursor!==prev))throw Error('Invalid cursor');
+ return {asOf:p.asOf,records,nextCursor:p.nextCursor};
+}
+export function startVacancySourceAdmin({enabled=false,allowRegister=false,allowEnable=false,allowDisable=false,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,makeId=()=>globalThis.crypto.randomUUID()}={}){
+ if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
+ if(!root||typeof document?.createElement!=='function'||typeof makeId!=='function')throw Error('Source workspace unavailable');
+ const request=createVacancyImportAdminClient({enabled:true,origin,getSession,ensureSession,fetchImpl});
+ const gates={register:allowRegister===true,enable:allowEnable===true,disable:allowDisable===true};
+ let dead=false,identity=null,pending=null,busy=false,page=null,selection=null,uncertain=null,status='';
+ const current=()=>{const s=getSession();return !dead&&active(s)?s.owner+':'+s.generation:null;};
+ const tr=k=>labels[k]?.[getLocale()==='km'?1:['zh','zh-Hans','zh-CN'].includes(getLocale())?2:0]??k;
+ const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
+ const button=(key,fn,disabled=false)=>{const b=node('button',tr(key));b.type='button';b.disabled=disabled;b.addEventListener('click',fn);return b;};
+ function clear(){pending?.abort();pending=null;busy=false;page=null;selection=null;uncertain=null;status='';}
+ function sync(){const next=current();if(!next||next!==identity){clear();identity=next;}render();return Boolean(next);}
+ function render(){
+  root.replaceChildren();if(!identity||current()!==identity)return;
+  root.append(node('h3',tr('title')),node('p',tr('note')),button('load',()=>load(null),busy),button('next',()=>load(page.nextCursor),busy||!page?.nextCursor));
+  if(gates.register)root.append(button('register',()=>choose({action:'register',sourceId:'',origin:'',permissionReference:'',permissionThrough:''}),busy||Boolean(uncertain)));
+  const message=node('p',status?tr(status):'');message.setAttribute('role','status');root.append(message);
+  if(uncertain)root.append(node('p',uncertain.sourceId+' / '+uncertain.eventId+' / '+tr(uncertain.action)));
+  if(page){root.append(node('p',tr('asOf')+': '+page.asOf));if(!page.records.length)root.append(node('p',tr('empty')));
+   for(const r of page.records){const card=node('section');card.append(node('h4',r.sourceId),node('p',r.origin),node('p',tr('permissionThrough')+': '+r.permissionThrough),node('p',tr(r.permissionStatus)),node('p',tr('feed')+': '+tr(r.feedConfigured?'yes':'no')),node('p',tr('retrieval')+': '+tr(r.retrievalConfigured?'yes':'no')));
+    if(gates.enable&&!r.importAllowed&&r.permissionThrough>=page.asOf)card.append(button('enable',()=>choose({action:'enable',sourceId:r.sourceId}),busy||Boolean(uncertain)));
+    if(gates.disable&&r.importAllowed)card.append(button('disable',()=>choose({action:'disable',sourceId:r.sourceId}),busy||Boolean(uncertain)));
+    root.append(card);
+   }
+  }
+  if(selection){const selected=selection,form=node('section');form.append(node('h4',tr(selected.action)));
+   const fields=selected.action==='register'?['sourceId','origin','permissionReference','permissionThrough']:[];
+   const inputs={};for(const k of fields){const input=node('input');input.type=k==='permissionThrough'?'date':'text';input.value=selected[k];input.disabled=busy;inputs[k]=input;const label=node('label',tr(k)+' ');label.append(input);form.append(label);}
+   if(!fields.length)form.append(node('p',selected.sourceId));
+   const check=node('input');check.type='checkbox';check.disabled=busy;const label=node('label',tr('confirm'));label.append(check);
+   const submit=button('record',()=>{if(!check.checked||selection!==selected||busy||uncertain||current()!==identity)return;const values=Object.fromEntries(fields.map(k=>[k,inputs[k].value]));const data={...selected,...values,eventId:makeId(),confirmation:true};if(!id(data.eventId)||!source(data.sourceId)||data.action==='register'&&(!originValid(data.origin)||!day(data.permissionThrough)||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(data.permissionReference))){status='error';render();return;}mutate(data);},true);
+   check.addEventListener('change',()=>{submit.disabled=!check.checked||busy;});
+   for(const input of Object.values(inputs))input.addEventListener('input',()=>{check.checked=false;submit.disabled=true;});
+   form.append(label,submit,button('cancel',()=>{selection=null;render();},busy));root.append(form);
+  }
+ }
+ function choose(v){if(!busy&&!uncertain&&current()===identity&&gates[v.action]){selection=v;status='';render();}}
+ async function perform(kind,input,success){if(busy||!identity||current()!==identity)return;const before=identity,controller=new AbortController();pending=controller;busy=true;status='loading';render();const fresh=()=>pending===controller&&current()===before&&!controller.signal.aborted;
+  try{const result=await request(kind,input,controller.signal);if(fresh())success(result);}catch{if(fresh()){if(kind==='sourceMutation'){uncertain={sourceId:input.sourceId,eventId:input.eventId,action:input.action};status='uncertain';}else status='error';page=null;selection=null;}}
+  finally{if(fresh()){pending=null;busy=false;render();}}
+ }
+ function load(cursor){selection=null;page=null;return perform('sources',{cursor,limit:25},p=>{page=validateSourcePage(p,cursor);status=uncertain?'uncertain':'';});}
+ function mutate(input){if(uncertain||!gates[input.action])return;selection=null;page=null;return perform('sourceMutation',input,()=>{status='recorded';});}
+ function destroy(){dead=true;clear();identity=null;render();}
+ sync();return Object.freeze({sync,destroy});
+}
