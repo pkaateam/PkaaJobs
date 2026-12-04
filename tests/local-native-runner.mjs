@@ -677,6 +677,12 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   stage='restricted-communication-moderator-evidence';
   const moderationEvidence=await comm(admin,'/communication-admin/evidence',{reportId:report.id});assert.equal(moderationEvidence.status,200);assert.equal((await moderationEvidence.json()).message.body,reply.body);
   console.log('PASS provider-issued Auth to restricted historical thread and moderator evidence; direct REST denied');
+  if(process.env.PK_LOCAL_BROWSER_OPT_IN==='real-disposable-browser-only'){
+   stage='restricted-communication-authenticated-browser';
+   const {verifyLocalCommunicationBrowser}=await import('./local-communication-browser.mjs');
+   for(const width of [1440,390])await verifyLocalCommunicationBrowser({candidate,employer,admin,applicationId:application,bodies:historicalBody.messages.map(m=>m.body),reportBody:reply.body,communication,width});
+  }
+
   stage='recruitment-notifications';
   const candidateNotices=await notices(candidate);
   assert.equal(candidateNotices.length,3);
