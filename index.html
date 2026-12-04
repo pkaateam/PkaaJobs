@@ -5716,7 +5716,7 @@ commit;
        loading??=import('./client/proposals/application-communication-mount.mjs');
        const {mountApplicationCommunication}=await loading;
        if(!panel.open||!getSession())return;
-       mount??=mountApplicationCommunication({enabled:true,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale});
+       mount??=mountApplicationCommunication({enabled:true,safetyEnabled:true,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale});
        await mount.show();
      }catch{if(panel.open&&getSession())root.textContent=tr('Conversation unavailable.','មិនអាចបើកការសន្ទនា។','对话暂不可用。');}
    });
