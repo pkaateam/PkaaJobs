@@ -185,3 +185,28 @@ console.log('PASS real PostgreSQL communication router/client integration with s
  assert.equal(sql("select count(*) from public.application_message_blocks;"),'0');
  assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,200);
  console.log('PASS durable communication quota: concurrent final daily reservation, cross-session and cross-operation enforcement, private storage, HTTP 429 and unchanged block state');
+ // Administrator quotas are separate from participant quotas and from
+ // each other. Use the disposable fixture only, never a hosted account.
+ actor=admin;sid=as;role='admin';generation++;
+ const adminSeed=(bucket,count)=>"insert into private.communication_admission(actor_id,bucket,minute_slot,day_slot,minute_count,day_count) values('"+admin+"','"+bucket+"',floor(extract(epoch from clock_timestamp()))::bigint/60,floor(extract(epoch from clock_timestamp()))::bigint/86400,1,"+count+") on conflict(actor_id,bucket) do update set minute_slot=excluded.minute_slot,day_slot=excluded.day_slot,minute_count=1,day_count=excluded.day_count;";
+ sql(adminSeed('moderator-write',99));
+ const adminQuota=op=>"select private.communication_admit_moderator('"+as+"','"+op+"');";
+ assert.ok(sql(a+adminQuota('application-moderation-resolve')+'commit;').endsWith('t'));
+ const reviewPath='/communication-admin/decisions',reviewInput={reportId,decision:'dismissed',reason:'Synthetic quota denial',confirmation:true};
+ const deniedReview=await request(reviewPath,reviewInput);
+ assert.equal(deniedReview.status,429);await deniedReview.body?.cancel();
+ assert.equal(sql("select status from public.application_message_reports where id='"+reportId+"';"),'resolved');
+ assert.equal(sql("select count(*) from public.application_message_report_events where report_id='"+reportId+"';"),'1');
+ assert.equal(sql("select day_count from private.communication_admission where actor_id='"+admin+"' and bucket='moderator-write';"),'100');
+ assert.equal((await request('/communication-admin/evidence',{reportId})).status,200);
+ sql(adminSeed('moderator-read',999));
+ assert.ok(sql(a+adminQuota('application-moderation-audit')+'commit;').endsWith('t'));
+ const deniedEvidence=await request('/communication-admin/evidence',{reportId});
+ assert.equal(deniedEvidence.status,429);await deniedEvidence.body?.cancel();
+ assert.equal(sql("select day_count from private.communication_admission where actor_id='"+admin+"' and bucket='moderator-read';"),'1000');
+ assert.throws(()=>sql(a+adminQuota('application-message-submit')+'commit;'));
+ assert.throws(()=>sql(a+"select count(*) from private.communication_admission;commit;"));
+ actor=employer;sid=es;role='employer';generation++;
+ assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,200);
+ console.log('PASS real moderator-write quota boundary, independent read bucket, denied evidence, unchanged moderation audit and unaffected employer');
+
