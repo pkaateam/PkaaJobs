@@ -6771,15 +6771,9 @@ if(sharedNotificationCenterReleased===true){
       if(!mounted){reset();return;}
       if(legacy)legacy.hidden=session.role==='candidate';
       if(refresh)await dashboard.refresh();
+      // The view publishes its validated unread count on refresh and read changes.
+      // Do not start a second request after its controls have been unlocked.
       if(rev!==syncRevision)return;
-      const current=getSession();
-      if(!current||current.owner!==session.owner||current.generation!==session.generation||current.role!==session.role)return;
-      try{
-        const unread=await dashboard.unreadCount();
-        const latest=getSession();
-        if(rev!==syncRevision||!latest||latest.owner!==session.owner||latest.generation!==session.generation||latest.role!==session.role)return;
-        updateHeaderBadge(unread);
-      }catch{if(rev===syncRevision)hideHeaderBadge();}
     }catch{if(rev===syncRevision)reset();}
   };
   window.addEventListener('pkaa-business-reset',()=>{resetPending=true;reset();});
