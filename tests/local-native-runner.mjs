@@ -1404,11 +1404,15 @@ async function main(){
      assert.match(reviewer.id,uuid);assert.equal(reviewer.email,reviewerEmail);assert.notEqual(reviewer.id,identity.id);
      try{
       await adapter.assignRole(reviewer.id,'admin',reviewerEmail);
-      await runAuthenticatedBrowser({env:browserEnv,identity:{id:reviewer.id,email:reviewerEmail,password:reviewerPassword,role:'admin'},viewport,reviewFixture:{company:company.id,owner:identity.id,request:request.id}});
-      const unchanged=await call('/rest/v1/employer_verifications?id=eq.'+request.id,'GET');assert.ok(unchanged.ok);const reviewed=await unchanged.json();assert.equal(reviewed.length,1);assert.equal(reviewed[0].status,'pending');
+      await runAuthenticatedBrowser({env:browserEnv,identity:{id:reviewer.id,email:reviewerEmail,password:reviewerPassword,role:'admin'},viewport,reviewFixture:{company:company.id,owner:identity.id,request:request.id,approveCompany:true}});
+      const unchanged=await call('/rest/v1/employer_verifications?id=eq.'+request.id,'GET');assert.ok(unchanged.ok);const reviewed=await unchanged.json();assert.equal(reviewed.length,1);assert.equal(reviewed[0].status,'approved');assert.equal(reviewed[0].reviewed_by,reviewer.id);assert.equal(reviewed[0].notes,'Synthetic browser company approval');assert.ok(Number.isFinite(Date.parse(reviewed[0].reviewed_at)));
+      const verifiedCompany=await call(companyPath,'GET');assert.ok(verifiedCompany.ok);const verifiedRows=await verifiedCompany.json();assert.equal(verifiedRows.length,1);assert.equal(verifiedRows[0].id,company.id);assert.equal(verifiedRows[0].verification_status,'verified');
       const unchangedJobs=await call(draftPath,'GET');assert.ok(unchangedJobs.ok);const pendingJobs=await unchangedJobs.json();assert.equal(pendingJobs.length,1);assert.equal(pendingJobs[0].status,'pending');
-      console.log('PASS populated administrator review queue and predecision controls; private pending records unchanged');
-     }finally{await adapter.deleteUser(reviewer.id,reviewerEmail);}
+      console.log('PASS populated administrator PDF review, company approval and independent verified state; vacancy remains pending');
+     }finally{
+      try{await dbAdapter.cleanupBrowserApprovedVerification({company:company.id,owner:identity.id,request:request.id,reviewer:reviewer.id});}
+      finally{await adapter.deleteUser(reviewer.id,reviewerEmail);}
+     }
 
     }
    }finally{
