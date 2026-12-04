@@ -79,6 +79,27 @@ jobs:
           docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-fingerprints.sql"
           rm -f "$RUNNER_TEMP/pkaa-fingerprints.sql"
           echo 'All 16 required local function fingerprints verified.'
+          # Read-only index inventory on the same disposable provider. No DDL,
+          # user data, query-plan claims or production optimization approval.
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ ONLY;
+          SET LOCAL statement_timeout = '10s';
+          SELECT t.relname AS relation, idx.relname AS index_name,
+                 am.amname AS access_method, i.indisvalid AS valid,
+                 i.indisready AS ready, i.indisunique AS unique_index,
+                 i.indnkeyatts AS key_columns, pg_relation_size(idx.oid) AS index_bytes,
+                 pg_get_indexdef(idx.oid) AS index_definition
+          FROM pg_index i
+          JOIN pg_class t ON t.oid = i.indrelid
+          JOIN pg_class idx ON idx.oid = i.indexrelid
+          JOIN pg_namespace ns ON ns.oid = t.relnamespace
+          JOIN pg_am am ON am.oid = idx.relam
+          WHERE ns.nspname = 'public'
+            AND t.relname IN ('jobs','companies','applications','saved_jobs','user_roles','application_documents')
+          ORDER BY t.relname, idx.relname;
+          ROLLBACK;
+          SQL
+          echo 'Local index inventory recorded; sizes reflect disposable schema before populated workload, not production usage.'
       - name: Verify RLS inventory and create disposable acceptance marker
         shell: bash
         run: |
