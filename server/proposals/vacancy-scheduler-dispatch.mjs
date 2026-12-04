@@ -48,10 +48,15 @@ export function createScheduledDispatcher({enabled=false,schedulerActorId=null,m
     if(!source(c?.sourceId)||!id(c.scheduleRevision)||!stamp(c.windowEnd)||c.windowEnd.slice(0,10)!==snapshot.asOf.slice(0,10)&&Date.parse(c.windowEnd)!==Date.parse(snapshot.asOf.slice(0,10)+'T00:00:00.000Z')+86400000||Date.parse(c.windowEnd)<=Date.parse(snapshot.asOf)||Date.parse(c.windowEnd)-Date.parse(snapshot.asOf)>900000||seen.has(c.sourceId))throw Error('Invalid dispatch candidate');
     seen.add(c.sourceId);
    }
-   const records=[];let stopped=false;
-   for(const c of snapshot.candidates){
-    if(now()>=Date.parse(c.windowEnd)||now()-Date.parse(snapshot.asOf)>60000||now()<Date.parse(snapshot.asOf)){stopped=true;break;}
+   // Validate all batch identities before any execution can commit. A faulty
+   // identity generator must not discard evidence of an earlier successful job.
+   const planned=snapshot.candidates.map(c=>{
     const batchId=newBatchId();if(!id(batchId)||batches.has(batchId))throw Error('Invalid batch identity');batches.add(batchId);
+    return {c,batchId};
+   });
+   const records=[];let stopped=false;
+   for(const {c,batchId} of planned){
+    if(now()>=Date.parse(c.windowEnd)||now()-Date.parse(snapshot.asOf)>60000||now()<Date.parse(snapshot.asOf)){stopped=true;break;}
     try{
      const r=await execute(credential,schedulerActorId,{sourceId:c.sourceId,scheduleRevision:c.scheduleRevision,batchId,confirmation:true});
      if(r?.sourceId!==c.sourceId||r.scheduleRevision!==c.scheduleRevision||r.batchId!==batchId||r.slotDate!==snapshot.asOf.slice(0,10)||!['recorded','empty'].includes(r.status)||r.persisted!==(r.status==='recorded')||r.retryAuthorized!==false||r.publicationEnabled!==false)throw Error('Unconfirmed execution');
