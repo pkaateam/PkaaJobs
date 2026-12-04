@@ -60,3 +60,6 @@ Added a bounded vacancy-specific local checklist for truthful CV examples, skill
 
 ## Historical import analytics
 Added disabled verified administrator trend report with up to 366 calendar days, single-query historical private candidate counts, zero-record dates, occupation and province classification, unknown buckets and explicit unavailable metrics. Current review decisions can change retrospective results; zero is not zero labour demand. No salary/industry/employment/skill-demand fields in the private schema and no forecasting model. Concurrent career fixture repair preserved. No production change. Exact CI and database-backed trend query acceptance remain required.
+
+## Integrated market intelligence API
+Added inactive same-origin administrator endpoint combining existing historical (province/occupation/day) and freshness reports, one request authorization/quota debit and separate verified read transactions. Bounded date filter and request, allowlisted aggregate fields, complete daily series and count reconciliation. Distinct report populations and separate snapshots explicitly labeled; no false cross-report equality or forecasts. No industry, employment, salary or skills demand data claimed; no publication, live mounting, browser dashboard or hosted changes. Synthetic contract tests enter regression suite. Exact CI remains required.
