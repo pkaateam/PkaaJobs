@@ -3,25 +3,41 @@
 import {createApplicationMessagingClient} from './application-messaging-client.mjs';
 import {createApplicationMessagingController} from './application-messaging-controller.mjs';
 import {createApplicationMessagingWorkspace} from './application-messaging-workspace.mjs';
+import {createApplicationSafetyClient} from './application-safety-client.mjs';
+import {createApplicationSafetyControls} from './application-safety-controls.mjs';
+import {createApplicationInboxClient} from './application-inbox-client.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const identity=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
-export function mountApplicationCommunication({enabled=false,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl}={}){
+export function mountApplicationCommunication({enabled=false,safetyEnabled=false,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl}={}){
  if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
  let destroyed=false,visible=false,key=null,state=null;
- let paintedState=null,paintedLocale=null;
+ let paintedState=null,paintedLocale=null,ownBlocked=null;
+ const chatRoot=safetyEnabled?document.createElement('div'):root,safetyRoot=document.createElement('div');
  const session=()=>destroyed?null:getSession();
  const client=createApplicationMessagingClient({enabled,origin,getSession:session,ensureSession,fetchImpl});
  const lang=()=>getLocale()==='km'?'km':['zh','zh-Hans','zh-CN'].includes(getLocale())?'zh':'en';
+ const safetyRequest=createApplicationSafetyClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
+ const inbox=createApplicationInboxClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
+ const safetyControls=createApplicationSafetyControls({document,root:safetyRoot,getSession:session,request:safetyRequest,markRead:inbox.markVisibleRead,onBlockChange:value=>{
+   ownBlocked=value;
+   if(visible&&key&&identity(session())===key&&state)workspace.render({...state,canSend:state.canSend&&ownBlocked===false},lang());
+ }});
  const paint=()=>{
   if(visible&&key&&identity(session())===key&&state){
    const locale=lang();
    // A no-op host sync must not replace an active textarea or its unsent draft.
    if(paintedState===state&&paintedLocale===locale)return;
-   workspace.render(state,locale);paintedState=state;paintedLocale=locale;
-  }else{paintedState=null;paintedLocale=null;workspace.reset();}
+   if(safetyEnabled){
+    if(paintedState!==state){safetyControls.reset();ownBlocked=null;}
+    root.replaceChildren(chatRoot,safetyRoot);
+    workspace.render({...state,canSend:state.canSend&&ownBlocked===false},locale);
+    if(state.status==='ready'&&state.thread)safetyControls.render(state.thread,locale);else safetyControls.reset();
+   }else workspace.render(state,locale);
+   paintedState=state;paintedLocale=locale;
+  }else{paintedState=null;paintedLocale=null;ownBlocked=null;safetyControls.reset();workspace.reset();root.replaceChildren();}
  };
  const controller=createApplicationMessagingController({enabled,client,getSession:session,render:value=>{state=value;paint();}});
- const workspace=createApplicationMessagingWorkspace({enabled,document,root,getSession:session,actions:{latest:controller.latest,older:controller.older,send:controller.send}});
+ const workspace=createApplicationMessagingWorkspace({enabled,document,root:chatRoot,getSession:session,actions:{latest:controller.latest,older:controller.older,send:controller.send}});
  async function show(){
   const next=enabled===true?identity(session()):null;
   if(!next){hide();return false;}
@@ -29,8 +45,8 @@ export function mountApplicationCommunication({enabled=false,origin,document,roo
   visible=true;controller.sync();paint();
   return controller.open(applicationId);
  }
- function hide(){visible=false;controller.reset();workspace.reset();}
- function sync(){const next=enabled===true?identity(session()):null;if(next!==key||!next){hide();key=next;client.sync();return false;}controller.sync();paint();return true;}
- function destroy(){destroyed=true;hide();client.sync();key=null;}
+ function hide(){visible=false;controller.reset();workspace.reset();safetyControls.reset();root.replaceChildren();}
+ function sync(){const next=enabled===true?identity(session()):null;if(next!==key||!next){hide();key=next;client.sync();inbox.sync();return false;}controller.sync();paint();return true;}
+ function destroy(){destroyed=true;hide();client.sync();inbox.sync();key=null;}
  return Object.freeze({show,hide,sync,destroy});
 }
