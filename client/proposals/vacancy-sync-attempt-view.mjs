@@ -30,15 +30,18 @@ export function startVacancySyncAttempts({enabled=false,allowRecovery=false,orig
  if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
  if(!root||typeof document?.createElement!=='function')throw Error('Attempt workspace unavailable');
  const request=createVacancyImportAdminClient({enabled:true,origin,getSession,ensureSession,fetchImpl});
- let dead=false,identity=null,pending=null,busy=false,filter={sourceId:null,state:'unresolved',cursor:null,limit:25},page=null,chosen=null,result=null,status='';
+ let dead=false,identity=null,pending=null,busy=false,renderRevision=0,filter={sourceId:null,state:'unresolved',cursor:null,limit:25},page=null,chosen=null,result=null,status='';
  const current=()=>{const s=getSession();return !dead&&id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true?s.owner+':'+s.generation:null;};
  const tr=k=>labels[k]?.[getLocale()==='km'?1:['zh','zh-Hans','zh-CN'].includes(getLocale())?2:0]??k;
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
- const button=(k,fn,disabled=false)=>{const b=node('button',tr(k));b.type='button';b.disabled=disabled;b.addEventListener('click',fn);return b;};
+
  function clear(){pending?.abort();pending=null;busy=false;filter={sourceId:null,state:'unresolved',cursor:null,limit:25};page=null;chosen=null;result=null;status='';}
  function sync(){const next=current();if(next!==identity||!next){clear();identity=next;}render();return Boolean(next);}
  function render(){
+  const revision=++renderRevision;
   root.replaceChildren();if(!identity||current()!==identity)return;
+  const owner=identity,live=()=>!dead&&revision===renderRevision&&identity===owner&&current()===owner;
+  const button=(k,fn,disabled=false)=>{const b=node('button',tr(k));b.type='button';b.disabled=disabled;b.addEventListener('click',()=>{if(live()&&!b.disabled)fn();});return b;};
   root.append(node('h3',tr('title')),node('p',tr('note')));
   const src=node('input');src.type='text';src.value=filter.sourceId??'';src.disabled=busy;src.maxLength=100;
   const sl=node('label',tr('source')+' ');sl.append(src);
@@ -48,7 +51,7 @@ export function startVacancySyncAttempts({enabled=false,allowRecovery=false,orig
   const next=button('next',()=>{if(page?.nextCursor)load({...filter,cursor:page.nextCursor});},busy||!page?.nextCursor);
   root.append(sl,st,button('load',()=>load(capture()),busy),next);
   const results=node('section');root.append(results);
-  const changed=()=>{if(busy||current()!==identity)return;filter=capture();page=null;chosen=null;result=null;status='';results.replaceChildren();next.disabled=true;};
+  const changed=()=>{if(!live()||busy)return;filter=capture();page=null;chosen=null;result=null;status='';results.replaceChildren();next.disabled=true;};
   src.addEventListener('input',changed);select.addEventListener('change',changed);
   const msg=node('p',status?tr(status):'');msg.setAttribute('role','status');results.append(msg);
   if(result){results.append(node('p',result.sourceId+' / '+result.batchId));if(result.counts){const dl=node('dl');for(const k of outcomes)dl.append(node('dt',tr(k)),node('dd',result.counts[k]));results.append(dl);}}
@@ -62,7 +65,7 @@ export function startVacancySyncAttempts({enabled=false,allowRecovery=false,orig
   }
   if(chosen){const target=chosen,form=node('section'),check=node('input');check.type='checkbox';const label=node('label',tr('confirm'));label.append(check);
    const submit=button('execute',()=>{if(check.checked&&chosen===target&&!busy&&current()===identity)recover(target);},true);
-   check.addEventListener('change',()=>{submit.disabled=!check.checked;});
+   check.addEventListener('change',()=>{if(live())submit.disabled=!check.checked;});
    form.append(node('p',target.sourceId+' / '+target.batchId),label,submit,button('cancel',()=>{chosen=null;render();}));results.append(form);
   }
  }
