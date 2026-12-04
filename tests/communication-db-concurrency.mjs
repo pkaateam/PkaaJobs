@@ -32,7 +32,7 @@ sql(
 "insert into public.user_roles values('"+candidate+"','candidate'),('"+employer+"','employer'),('"+admin+"','admin');\n"+
 "insert into public.companies values('"+company+"','"+employer+"','verified');insert into public.jobs values('"+job+"','"+company+"','"+employer+"');insert into public.applications values('"+app+"','"+job+"','"+company+"','"+candidate+"','submitted');\n"+
 gate.slice(start,end)+
-['application-messaging','communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
+['application-messaging','communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks','communication-admission'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
 // Execute the actual connection identity query under disposable login roles.
 // SET SESSION AUTHORIZATION is used only by the superuser-owned fixture.
 sql("create role pkaa_fixture_comm_participant login noinherit;create role pkaa_fixture_comm_moderator login noinherit;grant pkaa_communication_participant to pkaa_fixture_comm_participant;grant pkaa_communication_moderator to pkaa_fixture_comm_moderator;");
@@ -127,7 +127,7 @@ const sessionScope=()=>({ownerId:actor,sessionId:sid,role,verified:true,anonymou
 const router=createIntegratedCommunication({enabled:true,origin,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true},
  connectParticipant:()=>connectFixturePsql(container,'participant'),connectModerator:()=>connectFixturePsql(container,'moderator'),
  verifyCredential:async credential=>{assert.equal(credential,token);return {sub:actor,session_id:sid,role:'authenticated',is_anonymous:false,exp:Math.floor(Date.now()/1000)+60};},
- verifySession:async credential=>{assert.equal(credential,token);return sessionScope();},admit:async()=>true});
+ verifySession:async credential=>{assert.equal(credential,token);return sessionScope();},durableAdmission:true});
 const request=(path,body)=>router(new Request(origin+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)}));
 const clientConfig={enabled:true,origin,getSession:()=>({owner:actor,generation,role,verified:true,verifiedAdmin:role==='admin',accessToken:token}),ensureSession:async()=>{},fetchImpl:(url,options)=>router(new Request(url,{...options,headers:{...options.headers,origin}}))};
 const chat=createApplicationMessagingClient({...clientConfig,newId:()=>id('7',generation)});
@@ -162,3 +162,26 @@ assert.equal((await mod('audit',{reportId})).event.reviewer_id,admin);
 assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,403);
 assert.equal(sql("select count(*) from public.application_message_report_events where report_id='"+reportId+"';"),'1');
 console.log('PASS real PostgreSQL communication router/client integration with synthetic Auth and pinned capability connections');
+
+ // Exercise quota boundary and concurrency with real separate transactions.
+ // Seed only this disposable fixture, not a provider database.
+ const anotherSession=id('2',9);
+ sql("insert into auth.sessions(id,user_id,created_at) values('"+anotherSession+"','"+candidate+"',now()-interval '1 day');");
+ const seed="insert into private.communication_admission(actor_id,bucket,minute_slot,day_slot,minute_count,day_count) values('"+candidate+"','participant-write',floor(extract(epoch from clock_timestamp()))::bigint/60,floor(extract(epoch from clock_timestamp()))::bigint/86400,1,199) on conflict(actor_id,bucket) do update set minute_slot=excluded.minute_slot,day_slot=excluded.day_slot,minute_count=1,day_count=199;";
+ sql(seed);
+ const quota=(sessionId,op)=>"select private.communication_admit_participant('"+sessionId+"','candidate','"+op+"');";
+ const first=await race(c+quota(cs,'application-message-submit'),session(candidate,anotherSession,'candidate')+quota(anotherSession,'application-safety-report'),'f');
+ assert.ok(first.split('\n').includes('t'));
+ assert.equal(sql("select day_count from private.communication_admission where actor_id='"+candidate+"' and bucket='participant-write';"),'200');
+ assert.ok(sql(c+quota(cs,'application-read-mark')+'commit;').endsWith('f'));
+ assert.ok(sql(c+quota(cs,'application-thread-read')+'commit;').endsWith('t'));
+ assert.throws(()=>sql(c+quota(es,'application-message-submit')+'commit;'));
+ assert.throws(()=>sql(c+quota(cs,'application-moderation-list')+'commit;'));
+ assert.throws(()=>sql(c+"select count(*) from private.communication_admission;commit;"));
+ assert.throws(()=>sql(a+quota(cs,'application-message-submit')+'commit;'));
+ actor=candidate;sid=cs;role='candidate';generation++;
+ const deniedQuota=await request('/communication/application-safety',{applicationId:app,action:'block'});
+ assert.equal(deniedQuota.status,429);await deniedQuota.body?.cancel();
+ assert.equal(sql("select count(*) from public.application_message_blocks;"),'0');
+ assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,200);
+ console.log('PASS durable communication quota: concurrent final daily reservation, cross-session and cross-operation enforcement, private storage, HTTP 429 and unchanged block state');
