@@ -8,10 +8,18 @@ const identity=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation
 export function mountApplicationCommunication({enabled=false,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl}={}){
  if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
  let destroyed=false,visible=false,key=null,state=null;
+ let paintedState=null,paintedLocale=null;
  const session=()=>destroyed?null:getSession();
  const client=createApplicationMessagingClient({enabled,origin,getSession:session,ensureSession,fetchImpl});
  const lang=()=>getLocale()==='km'?'km':['zh','zh-Hans','zh-CN'].includes(getLocale())?'zh':'en';
- const paint=()=>{if(visible&&key&&identity(session())===key&&state)workspace.render(state,lang());else workspace.reset();};
+ const paint=()=>{
+  if(visible&&key&&identity(session())===key&&state){
+   const locale=lang();
+   // A no-op host sync must not replace an active textarea or its unsent draft.
+   if(paintedState===state&&paintedLocale===locale)return;
+   workspace.render(state,locale);paintedState=state;paintedLocale=locale;
+  }else{paintedState=null;paintedLocale=null;workspace.reset();}
+ };
  const controller=createApplicationMessagingController({enabled,client,getSession:session,render:value=>{state=value;paint();}});
  const workspace=createApplicationMessagingWorkspace({enabled,document,root,getSession:session,actions:{latest:controller.latest,older:controller.older,send:controller.send}});
  async function show(){
