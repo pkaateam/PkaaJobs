@@ -58,22 +58,24 @@ export function startVacancySourceHealth({enabled=false,allowExport=false,origin
  if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
  if(!root||typeof document?.createElement!=='function')throw Error('Source health unavailable');
  const request=createVacancyImportAdminClient({enabled:true,origin,getSession,ensureSession,fetchImpl});
- let dead=false,identity=null,pending=null,busy=false,filter={sourceId:'',from:'',through:''},report=null,status='';
+ let dead=false,identity=null,pending=null,busy=false,renderRevision=0,filter={sourceId:'',from:'',through:''},report=null,status='';
  const current=()=>{const s=getSession();return !dead&&id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true?s.owner+':'+s.generation:null;};
  const tr=k=>labels[k]?.[getLocale()==='km'?1:['zh','zh-Hans','zh-CN'].includes(getLocale())?2:0]??k;
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
  function clear(){pending?.abort();pending=null;busy=false;filter={sourceId:'',from:'',through:''};report=null;status='';}
  function sync(){const next=current();if(next!==identity||!next){clear();identity=next;}render();return Boolean(next);}
  function render(){
+  const revision=++renderRevision;
   root.replaceChildren();if(!identity||current()!==identity)return;
+  const owner=identity,live=()=>!dead&&revision===renderRevision&&identity===owner&&current()===owner;
   root.append(node('h3',tr('title')),node('p',tr('note')));
   const inputs={};for(const [k,l] of [['sourceId','source'],['from','from'],['through','through']]){const input=node('input');input.type=k==='sourceId'?'text':'date';input.value=filter[k];input.disabled=busy;if(k==='sourceId')input.maxLength=100;inputs[k]=input;const label=node('label',tr(l)+' ');label.append(input);root.append(label);}
   const capture=()=>Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]));
-  const b=node('button',tr('load'));b.type='button';b.disabled=busy;b.addEventListener('click',()=>load(capture()));root.append(b);
+  const b=node('button',tr('load'));b.type='button';b.disabled=busy;b.addEventListener('click',()=>{if(live()&&!b.disabled)load(capture());});root.append(b);
   const results=node('section');root.append(results);const msg=node('p',status?tr(status):'');msg.setAttribute('role','status');results.append(msg);
-  for(const input of Object.values(inputs))input.addEventListener('input',()=>{if(busy||current()!==identity)return;filter=capture();report=null;status='';results.replaceChildren();});
+  for(const input of Object.values(inputs))input.addEventListener('input',()=>{if(!live()||busy)return;filter=capture();report=null;status='';results.replaceChildren();});
   if(!report)return;
-  if(allowExport===true){const e=node('button',tr('export'));e.type='button';e.disabled=busy;e.addEventListener('click',()=>load({...filter},true));results.append(e);}
+  if(allowExport===true){const shown=report,e=node('button',tr('export'));e.type='button';e.disabled=busy;e.addEventListener('click',()=>{if(live()&&!e.disabled&&report===shown)load({...filter},true);});results.append(e);}
   results.append(node('h4',report.sourceId),node('p',report.from+' — '+report.through),node('p',tr('asOf')+': '+report.asOf),node('h4',tr('permission')),node('p',tr(report.permissionStatus)),node('p',tr('permissionThrough')+': '+report.permissionThrough),node('p',tr('warning')));
   const flags=node('dl');for(const k of ['importAllowed','feedConfigured','retrievalConfigured'])flags.append(node('dt',tr(k)),node('dd',tr(report[k]?'yes':'no')));results.append(flags);
   function metrics(title,values,total,extras={}){
