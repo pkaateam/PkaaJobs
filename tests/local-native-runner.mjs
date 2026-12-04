@@ -778,6 +778,10 @@ async function main(){
      const bytes=Buffer.from(await pdf.arrayBuffer());assert.ok(bytes.length<=10485760&&bytes.toString('utf8').startsWith('%PDF-1.4')&&bytes.toString('utf8').includes('Synthetic acceptance only'));
      const publicRead=await fetch(acceptanceURL(origin,'/storage/v1/object/public/employer-verification/'+pdfPath),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
      assert.ok([400,401,403,404].includes(publicRead.status),'Confidential verification PDF publicly accessible');
+     // Also probe the private authenticated route without a user session.
+     const anonymousPrivateRead=await fetch(acceptanceURL(origin,'/storage/v1/object/authenticated/employer-verification/'+pdfPath),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
+     assert.ok([400,401,403,404].includes(anonymousPrivateRead.status),'Anonymous caller accessed confidential verification PDF through authenticated route');
+     console.log('PASS anonymous private verification document access denied');
      // The authenticated browser created a real pending record. Independently
      // verify that the anonymous API cannot enumerate the confidential request.
      const anonymousRequest=await fetch(acceptanceURL(origin,'/rest/v1/employer_verifications?id=eq.'+request.id+'&select=id,document_path'),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
