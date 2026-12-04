@@ -28,6 +28,26 @@ function database(env){
  let verified=false;
  return {
   async assertIsolated(url){assert.equal(url,origin.origin);sql('');verified=true;return true;},
+  async observeRecruitmentCapacity(){
+   assert.ok(verified);
+   // Fixed allowlist, aggregate physical sizes only; never inspect row contents.
+   const tables=['jobs','companies','applications','saved_jobs','user_roles','application_documents'];
+   const query="SELECT coalesce(json_agg(row_to_json(s) ORDER BY s.relation),'[]'::json) FROM (SELECT c.relname AS relation,pg_table_size(c.oid) AS table_bytes,pg_indexes_size(c.oid) AS index_bytes,pg_total_relation_size(c.oid) AS total_bytes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p') AND c.relname IN ("+tables.map(n=>"'"+n+"'").join(',')+")) s";
+   let rows;
+   try{
+    const output=execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN READ ONLY; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+' END $fixture$; '+query+'; ROLLBACK;',env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:15000,maxBuffer:65536});
+    rows=JSON.parse(output);
+   }catch{throw Error('Disposable recruitment capacity observation failed');}
+   assert.ok(Array.isArray(rows));
+   assert.deepEqual(rows.map(row=>row.relation).sort(),[...tables].sort(),'Capacity inventory mismatch');
+   const totals={table_bytes:0,index_bytes:0,total_bytes:0};
+   for(const row of rows)for(const key of Object.keys(totals)){
+    assert.ok(Number.isSafeInteger(row[key])&&row[key]>=0,'Invalid capacity observation');
+    totals[key]+=row[key];
+    assert.ok(Number.isSafeInteger(totals[key]),'Capacity total overflow');
+   }
+   console.log('Local recruitment capacity observation '+JSON.stringify({scope:'populated-disposable-relations-only',relations:rows,totals,limitations:'Excludes other relations, WAL, provider backups, file contents, bandwidth and hosted quotas; not a capacity forecast.'}));
+  },
   async observeRecruitmentPlans({job,application}){
    assert.ok(verified);for(const id of [job,application])assert.match(id,uuid);
    const queries=[
@@ -687,6 +707,8 @@ async function verifyRecruitment(env,fixtures,db){
   console.log('PASS real employer dashboard, activity, conversion analytics and non-employer access denial');
   stage='recruitment-plan-observation';
   await db.observeRecruitmentPlans({job,application});
+  stage='recruitment-capacity-observation';
+  await db.observeRecruitmentCapacity();
   stage='bounded-read-load';
   // 100 real reads against the populated synthetic journey, five concurrent workers.
   // No hosted traffic, mutations, or production-scale performance claim.
