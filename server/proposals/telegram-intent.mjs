@@ -23,5 +23,14 @@ export function recognizeTelegramIntent({role,text}={}){
  if(!match)return unknown;
  const query=match[1].trim();
  if(query.length<1||query.length>80||!safeTitle.test(query))return unknown;
- return {intent:'search',query};
+ // Explicit bounded English filters; do not silently ignore unsupported constraints.
+ if(/(?:\b(?:salary|usd|above|below|at least|experience|years?|or)\b|[$€¥]|ប្រាក់ខែ|薪资|工资)/iu.test(query))return {intent:'unsupported'};
+ let title=query,employmentType='',location='';
+ const type=title.match(/(?:^| )(full-time|part-time|internship|contract|freelance)$/iu);
+ if(type){employmentType=({'full-time':'Full-time','part-time':'Part-time',internship:'Internship',contract:'Contract',freelance:'Freelance'})[type[1].toLowerCase()];title=title.slice(0,type.index).trim();}
+ const place=title.match(/^(.*?) in (Phnom Penh|Siem Reap|Battambang|Sen Sok|Chamkar Mon|Kandal|Sihanoukville)$/iu);
+ if(place){title=place[1].trim();location=place[2];}
+ else if(/\s+in\s+/iu.test(title))return {intent:'unsupported'};
+ if(!title||!safeTitle.test(title))return unknown;
+ return {intent:'search',query:title,...(location?{location}:{}),...(employmentType?{employmentType}:{})};
 }
