@@ -104,8 +104,12 @@ function database(env){
    const roles="create role pkaa_fixture_comm_participant login noinherit;create role pkaa_fixture_comm_moderator login noinherit;grant pkaa_communication_participant to pkaa_fixture_comm_participant;grant pkaa_communication_moderator to pkaa_fixture_comm_moderator;";
    // Only the predicate/state prerequisite, not suspension operations or
    // restrictive Foundation policies. Disposable stack is destroyed by CI.
-   try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+gate.slice(start,end)+'\n'+fragments.join('\n')+'\n'+roles+'\nCOMMIT;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
-   catch{throw Error('Disposable restricted communication install failed');}
+   try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:'BEGIN; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+gate.slice(start,end)+'\n'+fragments.join('\n')+'\n'+roles+'\nCOMMIT;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
+   catch(error){
+    const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+    if(state)console.error('Local restricted communication install sqlstate='+state);
+    throw Error('Disposable restricted communication install failed');
+   }
    const {connectFixturePsql}=await import('./communication-fixture-psql.mjs');
    return {connectParticipant:()=>connectFixturePsql(container,'participant',{localMarker:env.PK_LOCAL_DB_MARKER}),connectModerator:()=>connectFixturePsql(container,'moderator',{localMarker:env.PK_LOCAL_DB_MARKER})};
   },
