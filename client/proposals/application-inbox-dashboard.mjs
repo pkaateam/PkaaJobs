@@ -7,7 +7,7 @@ import {mountApplicationCommunication} from './application-communication-mount.m
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const identity=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
 const words={en:['Load conversations','Loading…','Inbox unavailable. Refresh to retry.','Unread on this page','Close conversation'],km:['ផ្ទុកការសន្ទនា','កំពុងផ្ទុក…','មិនអាចផ្ទុកការសន្ទនា។ សូមព្យាយាមម្តងទៀត។','មិនទាន់អាននៅទំព័រនេះ','បិទការសន្ទនា'],zh:['加载对话','正在加载…','收件箱暂不可用，请刷新重试。','本页未读','关闭对话']};
-export function mountApplicationInboxDashboard({enabled=false,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',loadDirectory,fetchImpl}={}){
+export function mountApplicationInboxDashboard({enabled=false,recoveryStorage=null,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',loadDirectory,fetchImpl}={}){
  if(!root?.replaceChildren||!document?.createElement||[getSession,ensureSession,getLocale,loadDirectory].some(f=>typeof f!=='function'))throw Error('Trusted inbox host required');
  let destroyed=false,active=false,key=null,op=null,page=null,directory=[],mount=null,selected=null,revision=0,paintRevision=0,error=false,pageBefore=null;
  let paintedLocale=null;
@@ -51,7 +51,7 @@ export function mountApplicationInboxDashboard({enabled=false,origin,document,ro
  }
  async function open(applicationId){
   if(!active||op||identity(session())!==key||!page?.rows.some(r=>r.application_id===applicationId)||!directory.some(r=>r.id===applicationId))return false;
-  close();selected=applicationId;mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,origin,document,root:threadRoot,applicationId,getSession:session,ensureSession,getLocale,fetchImpl,onReadConfirmed:async receipt=>{
+  close();selected=applicationId;mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,recoveryStorage,origin,document,root:threadRoot,applicationId,getSession:session,ensureSession,getLocale,fetchImpl,onReadConfirmed:async receipt=>{
    if(mount!==instance||identity(session())!==key||receipt.applicationId!==selected||receipt.owner!==session()?.owner||receipt.generation!==session()?.generation)return;
    // Refresh authoritative metadata, not an optimistic decrement. Preserve
    // the selected conversation and draft if it is still on this page.
