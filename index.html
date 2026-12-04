@@ -5781,9 +5781,15 @@ commit;
  const integratedCommunicationReleased=false;
  const integratedMessageRecoveryReleased=false;
  function integratedApplicationConversation(row,userId,accountCurrent){
-   if(integratedCommunicationReleased!==true||applicationMessagingReleased===true||!row||row.status==='draft')return null;
-   const owner=account?.user?.id,generation=sessionGeneration,role=row.applicant_id===userId?'candidate':row.jobs?.companies?.owner_id===userId?'employer':null;
-   const scoped=()=>accountCurrent()&&account?.user?.id===owner&&currentUser?.id===owner&&userId===owner&&sessionGeneration===generation&&(role==='candidate'?canApplyAsCandidate():role==='employer'&&canPostAsEmployer());
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+   if(integratedCommunicationReleased!==true||applicationMessagingReleased===true||!row||row.status==='draft'||!uuid.test(row.id)||!uuid.test(row.applicant_id)||!uuid.test(row.jobs?.companies?.owner_id)||row.applicant_id===row.jobs.companies.owner_id)return null;
+   const owner=account?.user?.id,generation=sessionGeneration,role=row.applicant_id===userId?'candidate':row.jobs.companies.owner_id===userId?'employer':null;
+   // Match the native inbox's single-role boundary, including after role changes.
+   const scoped=()=>{
+     if(!uuid.test(owner)||!accountCurrent()||account?.user?.id!==owner||currentUser?.id!==owner||userId!==owner||sessionGeneration!==generation)return false;
+     const candidate=canApplyAsCandidate(),employer=canPostAsEmployer();
+     return candidate!==employer&&(role==='candidate'?candidate:role==='employer'&&employer);
+   };
    if(!scoped())return null;
    const panel=document.createElement('details'),summary=document.createElement('summary'),root=document.createElement('div');
    summary.textContent=tr('Application conversation','ការសន្ទនាអំពីពាក្យសុំ','申请会话');panel.append(summary,root);
