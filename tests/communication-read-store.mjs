@@ -6,7 +6,7 @@ const scope={credential:'synthetic.fixture.token',ownerId,sessionId,role:'candid
 let blocked=false,reported=false;
 let mode='normal',calls=[],checks=0,verifies=0,released=[],connections=0;
 const row={id:messageId,application_id:applicationId,sender_id:participant,body:'Synthetic',created_at:'2026-12-03T00:00:00.123456Z'};
-const config={now:()=>clock,verifyCredential:async()=>({sub:mode==='foreign'?id(9):ownerId,session_id:mode==='lateCredential'&&++verifies===2?id(9):sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+60}),connect:async()=>{connections++;return {query:async(sql,args)=>{
+const config={now:()=>clock,verifyCredential:async()=>({sub:mode==='foreign'?id(9):ownerId,session_id:mode==='lateCredential'&&++verifies===2?id(9):sessionId,role:'authenticated',is_anonymous:false,exp:mode==='expiredCredential'?clock/1000:clock/1000+60}),connect:async()=>{connections++;return {query:async(sql,args)=>{
  calls.push({sql,args});
  if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
  if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
@@ -55,4 +55,21 @@ reset('foreignMessage');assert.deepEqual(await store.applySafety(report),{status
 assert.equal(calls.some(c=>c.sql.startsWith('insert into public.application_message_reports')),false);
 reset('foreignApplication');await assert.rejects(()=>store.applySafety({...safety,action:'block'}));assert.equal(calls.some(c=>c.sql.startsWith('insert into public.application_message_blocks')),false);
 await assert.rejects(()=>store.applySafety({...report,reason:' '}));
+// Invalid inputs and expired tokens must fail before opening a database connection.
+reset('expiredCredential');
+const beforeExpired=connections;
+await assert.rejects(()=>store.readPage(query),/Participant identity unconfirmed/);
+assert.equal(connections,beforeExpired);
+reset('normal');
+const beforeInvalid=connections;
+for(const limit of [0,52,1.5,NaN])await assert.rejects(()=>store.readPage({...query,limit}),/Invalid page/);
+for(const limit of [0,51,1.5,NaN])await assert.rejects(()=>store.readInbox({...scope,before:null,limit}),/Invalid page/);
+for(const before of [{created_at:row.created_at,id:'invalid'},{created_at:'2026-02-30T00:00:00.123456Z',id:messageId},{created_at:row.created_at,id:messageId,unexpected:true}]){
+ await assert.rejects(()=>store.readPage({...query,before}),/Invalid page/);
+ await assert.rejects(()=>store.readInbox({...scope,before,limit:26}),/Invalid page/);
+}
+await assert.rejects(()=>store.markRead({...batch,messageIds:[]}),/Invalid read batch/);
+await assert.rejects(()=>store.markRead({...batch,messageIds:[id(9),'invalid']}),/Invalid read batch/);
+assert.equal(connections,beforeInvalid);
+assert.equal(calls.length,0);
 console.log('PASS review communication read store: verified session, scoped query parameters, read batches, bigint and rollback');
