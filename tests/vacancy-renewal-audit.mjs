@@ -19,4 +19,23 @@ const origin='https://fixture.invalid',req=v=>new Request(origin+'/vacancy-impor
 const handler=createVacancyRenewalAuditHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),audit:async(t,a,v)=>v.mode==='receipt'?{...receipt,private:'SECRET'}:page});
 assert.deepEqual(await (await handler(req(f))).json(),{status:'ok',audit:receipt});assert.deepEqual(await (await handler(req(history))).json(),{status:'ok',audit:page});
 assert.equal((await handler(req({...f,actorId:actor}))).status,400);assert.equal((await createRecruitmentAdminRouter({origin,features:{renewalAudit:true}})(req(f))).status,503);
+// Rejected requests must never reach the audit adapter.
+let auditCalls=0;
+const guarded=createVacancyRenewalAuditHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),audit:async()=>{auditCalls++;return receipt;}});
+const headers={origin,authorization:'Bearer a.b.c','content-type':'application/json'};
+for(const [url,method,h,body,status] of [
+ [origin+'/vacancy-import/renewal-audit','GET',headers,undefined,405],
+ [origin+'/vacancy-import/renewal-audit','POST',{...headers,origin:'https://other.invalid'},JSON.stringify(f),403],
+ [origin+'/vacancy-import/renewal-audit?extra=1','POST',headers,JSON.stringify(f),400],
+ [origin+'/vacancy-import/renewal-audit','POST',{...headers,authorization:'Bearer invalid'},JSON.stringify(f),401],
+ [origin+'/vacancy-import/renewal-audit','POST',{...headers,'content-type':'text/plain'},JSON.stringify(f),400],
+ [origin+'/vacancy-import/renewal-audit','POST',headers,' '.repeat(2049),400]
+]){
+ const response=await guarded(new Request(url,{method,headers:h,body}));
+ assert.equal(response.status,status);
+ assert.equal(response.headers.get('cache-control'),'no-store, private');
+ assert.equal(response.headers.get('vary'),'Origin, Authorization');
+}
+assert.equal(auditCalls,0);
+assert.equal((await guarded(req(f))).status,200);assert.equal(auditCalls,1);
 console.log('PASS renewal audit: own historical events, exact receipt, no absence retry, safe cursor and minimized projection');
