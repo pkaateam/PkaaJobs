@@ -211,6 +211,18 @@ async function verifyRecruitment(env,fixtures,db){
    }
   }
   console.log('PASS approved and rejected verification records retain document confidentiality');
+  stage='reviewed-verification-folder-isolation';
+  for(const actor of [null,candidate,other]){
+   const listing=await call(actor,'/storage/v1/object/list/employer-verification','POST',{prefix:employer.id+'/'+company,limit:10,offset:0});
+   if(listing.status===200)assert.deepEqual(await listing.json(),[],'Reviewed verification folder exposed');
+   else assert.ok([400,401,403,404].includes(listing.status),'Unexpected reviewed verification listing response');
+  }
+  for(const actor of [employer,admin]){
+   const listing=await call(actor,'/storage/v1/object/list/employer-verification','POST',{prefix:employer.id+'/'+company,limit:10,offset:0});
+   assert.equal(listing.status,200);
+   const objects=await listing.json();assert.ok(Array.isArray(objects)&&[request,rejectedRequest].every(id=>objects.some(o=>o.name===id+'.pdf')),'Authorized reviewed verification history missing');
+  }
+  console.log('PASS reviewed verification folder isolation and authorized history visibility');
   console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
   stage='vacancy-draft-create';
   const draft=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString()});
