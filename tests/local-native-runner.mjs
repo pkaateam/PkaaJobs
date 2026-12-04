@@ -630,7 +630,15 @@ async function verifyRecruitment(env,fixtures,db){
   const communication=createIntegratedCommunication({enabled:true,origin:communicationOrigin,...connections,verifyCredential,readRoles,admit:async()=>true,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true}});
   const comm=(actor,path,input)=>communication(new Request(communicationOrigin+path,{method:'POST',headers:{origin:communicationOrigin,authorization:'Bearer '+actor.token,'content-type':'application/json'},body:JSON.stringify(input)}));
   stage='restricted-communication-historical-thread';
-  const historical=await comm(candidate,'/communication/application-thread',{applicationId:application,before:null,limit:25});assert.equal(historical.status,200);assert.equal((await historical.json()).messages.length,2);
+  const historical=await comm(candidate,'/communication/application-thread',{applicationId:application,before:null,limit:25});
+  // Report only fixed stage labels and numeric status, never private response bodies.
+  if(historical.status!==200)console.error('Restricted historical thread HTTP status: '+historical.status);
+  assert.equal(historical.status,200);
+  stage='restricted-communication-historical-thread-shape';
+  const historicalBody=await historical.json();
+  assert.ok(Array.isArray(historicalBody?.messages));
+  stage='restricted-communication-historical-thread-count';
+  assert.equal(historicalBody.messages.length,2);
   stage='restricted-communication-foreign-thread-denial';
   assert.notEqual((await comm(other,'/communication/application-thread',{applicationId:application,before:null,limit:25})).status,200);
   stage='restricted-communication-admin-inbox-denial';
