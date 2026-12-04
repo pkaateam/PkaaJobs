@@ -9,24 +9,27 @@ import {createApplicationMessageTransaction} from './application-message-transac
 import {createCommunicationModerationStore} from './communication-moderation-store.mjs';
 import {guardCommunicationConnection} from './communication-connection-guard.mjs';
 import {createCommunicationAuthContext} from './communication-auth-context.mjs';
+import {createCommunicationAdmission} from './communication-admission.mjs';
 const participant=['thread','submit','inbox','read','safety','receipt'];
 const moderation=['moderationList','moderationEvidence','moderationResolve','moderationAudit'];
 const keys=[...participant,...moderation];
-export function createIntegratedCommunication({enabled=false,features={},origin,connectParticipant,connectModerator,verifyCredential,verifySession,readRoles,admit,now=Date.now}={}){
- if(typeof enabled!=='boolean'||!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!keys.includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid communication release gates');
+export function createIntegratedCommunication({enabled=false,features={},origin,connectParticipant,connectModerator,verifyCredential,verifySession,readRoles,admit,durableAdmission=false,now=Date.now}={}){
+ if(typeof enabled!=='boolean'||typeof durableAdmission!=='boolean'||!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!keys.includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid communication release gates');
  const selected=Object.freeze(Object.fromEntries(keys.map(k=>[k,enabled===true&&Object.hasOwn(features,k)&&features[k]===true])));
  const participantActive=participant.some(k=>selected[k]),moderationActive=moderation.some(k=>selected[k]);
  if(!participantActive&&!moderationActive)return createCommunicationRouter({enabled:false,features:selected,origin});
  if(readRoles!==undefined&&verifySession!==undefined)throw Error('Select one trusted Auth context');
  const sessionVerifier=readRoles===undefined?verifySession:createCommunicationAuthContext({enabled:true,verifyCredential,readRoles,now});
- if([verifyCredential,sessionVerifier,admit,now].some(f=>typeof f!=='function'))throw Error('Trusted communication verification and admission required');
+ if(durableAdmission&&admit!==undefined)throw Error('Choose one communication admission mechanism');
+ if([verifyCredential,sessionVerifier,now].some(f=>typeof f!=='function')||!durableAdmission&&typeof admit!=='function')throw Error('Trusted communication verification and admission required');
  if(participantActive&&typeof connectParticipant!=='function'||moderationActive&&typeof connectModerator!=='function')throw Error('Dedicated communication connection required');
  if(participantActive&&moderationActive&&connectParticipant===connectModerator)throw Error('Separate participant and moderation connection factories required');
  // Unified runtime always selects the scoped capability path. Legacy direct
  // queries remain only for the pre-cutover review adapter fixtures.
  const p={enabled:true,scopedLocks:true,connect:participantActive?guardCommunicationConnection(connectParticipant,'participant'):undefined,verifyCredential,now},m={enabled:true,scopedLocks:true,connect:moderationActive?guardCommunicationConnection(connectModerator,'moderator'):undefined,verifyCredential,now};
+ const admission=durableAdmission?createCommunicationAdmission({enabled:true,connectParticipant:participantActive?connectParticipant:undefined,connectModerator:moderationActive?connectModerator:undefined,verifyCredential,verifySession:sessionVerifier,now}):admit;
  const read=participant.some(k=>k!=='submit'&&selected[k])?createCommunicationReadStore(p):{};
  const submit=selected.submit?createApplicationMessageTransaction(p):undefined;
  const moderator=moderationActive?createCommunicationModerationStore(m):{};
- return createCommunicationRouter({enabled:true,features:selected,origin,verifySession:sessionVerifier,admit,...read,submit,...moderator});
+ return createCommunicationRouter({enabled:true,features:selected,origin,verifySession:sessionVerifier,admit:admission,...read,submit,...moderator});
 }
