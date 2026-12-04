@@ -24,15 +24,15 @@ export function createVacancyImportAdminClient({enabled=false,origin,getSession,
    if(r?.status!=='ok'||p?.scope!=='own-source-renewal-audit'||p.historicalOnly!==true||p.publicationEnabled!==false||p.retryAuthorized!==false||p.activationAuthorized!==false||p.mode!==input.mode)throw Error('Unconfirmed renewal audit');
    if(input.mode==='history'){
     const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v),limit=input.limit??25,sourceId=input.sourceId??null;
-    if(p.sourceId!==sourceId||!Number.isInteger(limit)||limit<1||limit>50||!Array.isArray(p.records)||p.records.length>limit)throw Error('Invalid history');
+    if(p.sourceId!==sourceId||p.from!==input.from||p.through!==input.through||(input.from!==undefined||input.through!==undefined)&&(!day(input.from)||!day(input.through)||input.from>input.through||(Date.parse(input.through)-Date.parse(input.from))/86400000>365)||!Number.isInteger(limit)||limit<1||limit>50||!Array.isArray(p.records)||p.records.length>limit)throw Error('Invalid history');
     let prev=input.cursor??null;
     const records=p.records.map(v=>{
-     if(!id(v?.eventId)||!source(v.sourceId)||sourceId!==null&&v.sourceId!==sourceId||!day(v.expectedThrough)||!day(v.permissionThrough)||v.permissionThrough<=v.expectedThrough||!instant(v.createdAt)||prev&&(v.createdAt>prev.createdAt||v.createdAt===prev.createdAt&&v.eventId>=prev.eventId))throw Error('Invalid history record');
+     if(!id(v?.eventId)||!source(v.sourceId)||sourceId!==null&&v.sourceId!==sourceId||!day(v.expectedThrough)||!day(v.permissionThrough)||v.permissionThrough<=v.expectedThrough||!instant(v.createdAt)||input.from&&(v.createdAt.slice(0,10)<input.from||v.createdAt.slice(0,10)>input.through)||prev&&(v.createdAt>prev.createdAt||v.createdAt===prev.createdAt&&v.eventId>=prev.eventId))throw Error('Invalid history record');
      prev={createdAt:v.createdAt,eventId:v.eventId};
      return {sourceId:v.sourceId,eventId:v.eventId,expectedThrough:v.expectedThrough,permissionThrough:v.permissionThrough,createdAt:v.createdAt};
     });
     if(p.nextCursor!==null&&(records.length!==limit||p.nextCursor?.createdAt!==prev?.createdAt||p.nextCursor?.eventId!==prev?.eventId))throw Error('Invalid history cursor');
-    return {sourceId,records,nextCursor:p.nextCursor===null?null:prev};
+    return {sourceId,...(input.from?{from:input.from,through:input.through}:{}),records,nextCursor:p.nextCursor===null?null:prev};
    }
    if(p.mode!=='receipt'||input.mode!=='receipt'||['sourceId','eventId','expectedThrough','permissionThrough'].some(k=>p[k]!==input[k])||!id(p.eventId)||!day(p.expectedThrough)||!day(p.permissionThrough)||p.permissionThrough<=p.expectedThrough||!['recorded','not-observed'].includes(p.status))throw Error('Unconfirmed renewal receipt');
    const result={sourceId:p.sourceId,eventId:p.eventId,expectedThrough:p.expectedThrough,permissionThrough:p.permissionThrough,status:p.status};
