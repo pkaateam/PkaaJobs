@@ -17,6 +17,11 @@ export function assertPublishableKey(key){
 }
 export function acceptanceURL(origin,path){
  assert.ok(typeof path==='string'&&/^\/(?:auth|rest|storage)\/v1\//.test(path)&&!path.includes('\\')&&!/[\r\n]/.test(path),'Only scoped acceptance API paths permitted');
+ // Reject raw controls and dot segments before URL normalization can hide
+ // them, including traversal that remains inside an otherwise allowed prefix.
+ const pathname=path.split(/[?#]/,1)[0];
+ assert.ok(!/[\x00-\x20\x7f]/.test(pathname),'Raw path controls or spaces refused');
+ assert.ok(!pathname.split('/').some(segment=>/^(?:\.|%2e){1,2}$/i.test(segment)),'Dot path segments refused');
  const target=new URL(path,origin);
  assert.equal(target.origin,origin.origin,'Cross-origin request refused');
  assert.equal(target.hash,'','URL fragments refused');
@@ -39,6 +44,9 @@ export function originSelfTest(){
  for(const path of ['//evil.test','/auth/v1/../../outside','/auth/v1/%2e%2e/%2e%2e/outside','https://evil.test/auth/v1/user','/auth/v1/\\evil','/auth/v1/\nuser'])assert.throws(()=>acceptanceURL(origin,path));
  for(const path of ['/auth/v1/user#fragment','/rest/v1/%2fadmin','/storage/v1/%5cadmin','/auth/v1/%00user','/auth/v1/%0auser','/auth/v1/%252e%252e/outside'])assert.throws(()=>acceptanceURL(origin,path));
  assert.equal(acceptanceURL(origin,'/rest/v1/profiles?select=id'),origin.origin+'/rest/v1/profiles?select=id');
+ for(const path of ['/auth/v1/a/../user','/auth/v1/./user','/rest/v1/a/%2e%2e/profiles','/storage/v1/a/.%2E/object','/auth/v1/a/\tuser','/auth/v1/a/ user','/auth/v1/a/\x00user'])assert.throws(()=>acceptanceURL(origin,path),/Dot path segments|Raw path controls/);
+ assert.equal(acceptanceURL(origin,'/rest/v1/profiles?select=id&name=eq.a%20b'),origin.origin+'/rest/v1/profiles?select=id&name=eq.a%20b');
+ assert.equal(acceptanceURL(origin,'/storage/v1/object/example.invalid/file.pdf'),origin.origin+'/storage/v1/object/example.invalid/file.pdf');
  assertPublishableKey('sb_publishable_fixture');
  assert.throws(()=>assertPublishableKey('sb_secret_fixture'));
  const jwt=role=>'x.'+Buffer.from(JSON.stringify({role})).toString('base64url')+'.x';
