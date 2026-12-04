@@ -8,9 +8,10 @@ import {startVacancySyncHistory} from './vacancy-sync-history-view.mjs';
 import {startVacancySyncAttempts} from './vacancy-sync-attempt-view.mjs';
 import {startVacancySourceHealth} from './vacancy-source-health-view.mjs';
 import {startVacancyScheduleDirectory} from './vacancy-schedule-directory-view.mjs';
-export function startRecruitmentAdmin({enabled=false,features={},importRoot,marketRoot,csvRoot,sourceRoot,sourceActions={},feedRoot,feedActions={},historyRoot,attemptRoot,allowAttemptRecovery=false,healthRoot,allowHealthExport=false,scheduleRoot,allowScheduleChange=false,allowScheduleReceipt=false,allowScheduleHistory=false,persistentScheduleRecovery=false,...deps}={}){
+import {startVacancyScheduledExecutions} from './vacancy-scheduled-execution-history-view.mjs';
+export function startRecruitmentAdmin({enabled=false,features={},importRoot,marketRoot,csvRoot,sourceRoot,sourceActions={},feedRoot,feedActions={},historyRoot,attemptRoot,allowAttemptRecovery=false,healthRoot,allowHealthExport=false,scheduleRoot,allowScheduleChange=false,allowScheduleReceipt=false,allowScheduleHistory=false,persistentScheduleRecovery=false,scheduledExecutionsRoot,...deps}={}){
  if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
- if(!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['imports','market','csv','sources','feeds','feedHistory','feedAttempts','sourceHealth','schedules'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment features');
+ if(!features||typeof features!=='object'||Array.isArray(features)||Object.keys(features).some(k=>!['imports','market','csv','sources','feeds','feedHistory','feedAttempts','sourceHealth','schedules','scheduledExecutions'].includes(k)||typeof features[k]!=='boolean'))throw Error('Invalid recruitment features');
  const imports=Object.hasOwn(features,'imports')&&features.imports===true,market=Object.hasOwn(features,'market')&&features.market===true;
  const csv=Object.hasOwn(features,'csv')&&features.csv===true;
  const sources=Object.hasOwn(features,'sources')&&features.sources===true;
@@ -19,7 +20,8 @@ export function startRecruitmentAdmin({enabled=false,features={},importRoot,mark
  const feedAttempts=Object.hasOwn(features,'feedAttempts')&&features.feedAttempts===true;
  const sourceHealth=Object.hasOwn(features,'sourceHealth')&&features.sourceHealth===true;
  const schedules=Object.hasOwn(features,'schedules')&&features.schedules===true;
- const roots=[...(imports?[importRoot]:[]),...(market?[marketRoot]:[]),...(csv?[csvRoot]:[]),...(sources?[sourceRoot]:[]),...(feeds?[feedRoot]:[]),...(feedHistory?[historyRoot]:[]),...(feedAttempts?[attemptRoot]:[]),...(sourceHealth?[healthRoot]:[]),...(schedules?[scheduleRoot]:[])];
+ const executions=Object.hasOwn(features,'scheduledExecutions')&&features.scheduledExecutions===true;
+ const roots=[...(imports?[importRoot]:[]),...(market?[marketRoot]:[]),...(csv?[csvRoot]:[]),...(sources?[sourceRoot]:[]),...(feeds?[feedRoot]:[]),...(feedHistory?[historyRoot]:[]),...(feedAttempts?[attemptRoot]:[]),...(sourceHealth?[healthRoot]:[]),...(schedules?[scheduleRoot]:[]),...(executions?[scheduledExecutionsRoot]:[])];
  if(roots.some(r=>!r)||new Set(roots).size!==roots.length)throw Error('Distinct dashboard roots required');
  const views=[];
  try{
@@ -32,6 +34,7 @@ export function startRecruitmentAdmin({enabled=false,features={},importRoot,mark
   if(feedAttempts)views.push(startVacancySyncAttempts({...deps,enabled:true,root:attemptRoot,allowRecovery:allowAttemptRecovery===true}));
   if(sourceHealth)views.push(startVacancySourceHealth({...deps,enabled:true,root:healthRoot,allowExport:allowHealthExport===true}));
   if(schedules)views.push(startVacancyScheduleDirectory({...deps,enabled:true,root:scheduleRoot,allowChange:allowScheduleChange===true,allowReceipt:allowScheduleReceipt===true,allowHistory:allowScheduleHistory===true,persistentRecovery:persistentScheduleRecovery===true}));
+  if(executions)views.push(startVacancyScheduledExecutions({...deps,enabled:true,root:scheduledExecutionsRoot}));
  }catch(e){for(const view of views)view.destroy();throw e;}
  let dead=false;
  return Object.freeze({sync:()=>!dead&&views.map(v=>v.sync()).some(Boolean),destroy:()=>{if(dead)return;dead=true;for(const v of views)v.destroy();}});
