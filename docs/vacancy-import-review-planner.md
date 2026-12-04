@@ -105,3 +105,6 @@ Added disabled administrator-only, source-scoped history of committed private fe
 
 ## Committed synchronization dashboard
 Added inactive multilingual read-only workspace for source/date filters, bounded live keyset pages, page-only outcome totals and batch detail counts. Validates response scope, source, range, ordering, row sums, cursor and page totals; clears stale results on filter edits and auth change. No attempt history, retry, export, scheduling, native host or publication. Synthetic regression registered; exact CI and browser acceptance remain required.
+
+## Durable synchronization attempt reservations
+Private review schema adds batch-ID primary key and partial unique source reservation across reserved/uncertain states, with RLS and revoked direct client grants. Integrated manual sync must commit a verified reservation before external retrieval; only verified recorded/empty completion clears the reservation. Failure/ambiguous outcome retains a blocked source, with best-effort uncertain marker. No automatic expiry/retry, release override, scheduler or live migration. Reconciliation of committed batch with unresolved journal, read directory and safe administrator resolution are still required. Synthetic composition/transaction and disposable database constraints added; exact CI pending.

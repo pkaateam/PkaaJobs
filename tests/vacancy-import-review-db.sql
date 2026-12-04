@@ -49,4 +49,23 @@ begin
  if has_table_privilege('anon','private.vacancy_import_feed_events','SELECT') or has_table_privilege('authenticated','private.vacancy_import_feed_events','INSERT') or has_table_privilege('service_role','private.vacancy_import_feed_events','SELECT') then raise exception 'feed audit client grant'; end if;
 end $$;
 
+
+do $$
+declare a uuid:='94000000-0000-4000-8000-000000000001';
+begin
+ if not (select relrowsecurity from pg_class where oid='private.vacancy_sync_attempts'::regclass) then raise exception 'attempt RLS missing'; end if;
+ if has_table_privilege('authenticated','private.vacancy_sync_attempts','SELECT') or has_table_privilege('anon','private.vacancy_sync_attempts','INSERT') or has_table_privilege('service_role','private.vacancy_sync_attempts','UPDATE') then raise exception 'attempt grant'; end if;
+ insert into private.vacancy_import_feed_configs(source_id,feed_url) values('fixture','https://jobs.example/feed.json');
+ insert into private.vacancy_sync_attempts(batch_id,source_id,actor_id) values('94000000-0000-4000-8000-000000000010','fixture',a);
+ begin
+  insert into private.vacancy_sync_attempts(batch_id,source_id,actor_id) values('94000000-0000-4000-8000-000000000011','fixture',a);
+  raise exception 'Concurrent source reservation accepted';
+ exception when unique_violation then null; end;
+ update private.vacancy_sync_attempts set state='uncertain' where source_id='fixture';
+ begin
+  insert into private.vacancy_sync_attempts(batch_id,source_id,actor_id) values('94000000-0000-4000-8000-000000000012','fixture',a);
+  raise exception 'Uncertain source reservation bypassed';
+ exception when unique_violation then null; end;
+end $$;
+
 rollback;

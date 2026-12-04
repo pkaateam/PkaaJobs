@@ -103,4 +103,19 @@ create table private.vacancy_import_feed_events (
 alter table private.vacancy_import_feed_events enable row level security;
 revoke all on private.vacancy_import_feed_events from public,anon,authenticated,service_role;
 
+
+-- Durable reservation before outbound retrieval. Never expire a lock automatically.
+create table private.vacancy_sync_attempts (
+ batch_id uuid primary key,
+ source_id text not null references private.vacancy_import_feed_configs(source_id) on delete restrict,
+ actor_id uuid not null references auth.users(id) on delete restrict,
+ state text not null default 'reserved' check(state in ('reserved','uncertain','recorded','empty')),
+ started_at timestamptz not null default now(),
+ finished_at timestamptz,
+ check ((state in ('reserved','uncertain') and finished_at is null) or (state in ('recorded','empty') and finished_at is not null))
+);
+create unique index vacancy_sync_one_unresolved_source on private.vacancy_sync_attempts(source_id) where state in ('reserved','uncertain');
+alter table private.vacancy_sync_attempts enable row level security;
+revoke all on private.vacancy_sync_attempts from public,anon,authenticated,service_role;
+
 commit;

@@ -1,5 +1,6 @@
 // Inactive manual synchronization composition. No scheduler or publication.
 import {createVerifiedTransaction,isTransactionConnectionPoisoned} from './verified-admin-transaction.mjs';
+import {createVacancySyncJournal,withVacancySyncJournal} from './vacancy-sync-journal.mjs';
 import {createVacancyFeedReader} from './vacancy-feed-reader.mjs';
 import {createVacancyImportStore} from './vacancy-import-store.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -37,5 +38,5 @@ export function createIntegratedVacancySync({enabled=false,connect,verifyCredent
   };
   return createVacancyFeedReader({enabled,loadAuthorizedSource,verifyPermission,now,resolveHost,transport})(sourceId);
  };
- return createVacancySync({enabled,readFeed,saveBatch:createVacancyImportStore({enabled,connect,verifyCredential,now})});
+ return withVacancySyncJournal({enabled,journal:createVacancySyncJournal({enabled,connect,verifyCredential,now}),synchronize:createVacancySync({enabled,readFeed,saveBatch:createVacancyImportStore({enabled,connect,verifyCredential,now})})});
 }
