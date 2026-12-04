@@ -184,5 +184,42 @@ assert.equal(raceClient.pending(applicationId),id(94));
 assert.equal(raceCalls,1);
 console.log('PASS concurrent recovery and stale receipt cannot clear newer request');
 
+ // Malformed or mismatched receipts cannot unlock an unconfirmed message.
+const invalidReceiptRecords=new Map([[scopedKey,id(90)]]);
+const invalidReceiptStorage={getItem:k=>invalidReceiptRecords.get(k)??null,setItem:(k,v)=>invalidReceiptRecords.set(k,v),removeItem:k=>invalidReceiptRecords.delete(k)};
+const validReceipt={status:'recorded',applicationId,requestId:id(90),messageId:id(89),deliveryConfirmed:false,readConfirmed:false};
+let invalidReceiptResponse,invalidReceiptCalls=0;
+const invalidReceiptClient=make({...failureConfig,recoveryStorage:invalidReceiptStorage,fetchImpl:async(url,opts)=>{
+ assert.ok(url.endsWith('/application-receipt'));invalidReceiptCalls++;
+ assert.deepEqual(JSON.parse(opts.body),{applicationId,requestId:id(90)});
+ return invalidReceiptResponse();
+}});
+const invalidReceipts=[
+ ()=>reply({...validReceipt,applicationId:id(77)}),
+ ()=>reply({...validReceipt,requestId:id(91)}),
+ ()=>reply({...validReceipt,messageId:null}),
+ ()=>reply({...validReceipt,status:'unconfirmed'}),
+ ()=>reply({...validReceipt,deliveryConfirmed:true}),
+ ()=>reply({...validReceipt,readConfirmed:true}),
+ ()=>reply({...validReceipt,status:'unknown'}),
+ ()=>reply(validReceipt,503),
+ ()=>new Response('not JSON',{headers:{'content-type':'application/json'}}),
+ ()=>new Response(JSON.stringify(validReceipt),{headers:{'content-type':'text/plain'}}),
+ ()=>reply({...validReceipt,extra:'x'.repeat(8193)})
+];
+for(const response of invalidReceipts){
+ invalidReceiptResponse=response;
+ await assert.rejects(()=>invalidReceiptClient.recover(applicationId));
+ assert.equal(invalidReceiptClient.pending(applicationId),id(90));
+ await assert.rejects(()=>invalidReceiptClient.send({applicationId,body:'Blocked unsafe resend'}));
+}
+assert.equal(invalidReceiptCalls,invalidReceipts.length);
+invalidReceiptResponse=()=>reply(validReceipt);
+assert.equal((await invalidReceiptClient.recover(applicationId)).messageId,id(89));
+assert.equal(invalidReceiptRecords.size,0);
+assert.equal(invalidReceiptCalls,invalidReceipts.length+1);
+console.log('PASS invalid recovery response matrix preserves pending receipt until valid confirmation');
+
+
 
 
