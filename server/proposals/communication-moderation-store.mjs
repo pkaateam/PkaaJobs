@@ -7,11 +7,32 @@ const time=c=>"pg_catalog.to_char("+c+" at time zone 'UTC','YYYY-MM-DD\"T\"HH24:
 const states=['pending','resolved','dismissed'],categories=['spam','harassment','fraud','inappropriate','other'];
 const cursor=v=>v===null||v&&Object.keys(v).sort().join(',')==='created_at,id'&&id(v.id)&&stamp(v.created_at);
 const reason=v=>typeof v==='string'&&v.trim().length>0&&[...v].length<=1000&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\uD800-\uDFFF]/u.test(v);
-export function createCommunicationModerationStore({enabled=false,connect,verifyCredential,now=Date.now}={}){
+export function createCommunicationModerationStore({enabled=false,scopedLocks=false,connect,verifyCredential,now=Date.now}={}){
  if([connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted moderation store required');
  async function run(scope,work){
   const {credential,ownerId,sessionId}=scope;
   if(enabled!==true||!id(ownerId)||!id(sessionId)||typeof credential!=='string'||credential.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(credential))throw Error('Moderation unavailable');
+  if(scopedLocks===true){
+   const verify=async()=>{
+    const c=await verifyCredential(credential);
+    if(c?.sub!==ownerId||c.session_id!==sessionId||c.role!=='authenticated'||c.is_anonymous!==false||!Number.isSafeInteger(c.exp)||c.exp<=now()/1000)throw Error('Moderator identity unconfirmed');
+   };
+   await verify();const client=await connect();let started=false,committed=false;
+   try{
+    await client.query('begin');started=true;
+    await client.query("set local statement_timeout = '5s'");
+    await client.query("set local lock_timeout = '3s'");
+    await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false}),ownerId,'authenticated']);
+    const check=async()=>{
+     const r=await client.query('select private.communication_lock_moderator_session($1::uuid) as active',[sessionId]);
+     if(r?.rows?.length!==1||r.rows[0].active!==true)throw Error('Moderator session unavailable');
+    };
+    await check();const result=await work(client);await verify();await check();
+    if((await client.query('commit'))?.command!=='COMMIT')throw Error('Commit unconfirmed');
+    started=false;committed=true;return result;
+   }catch{if(started){try{await client.query('rollback');}catch{}}throw Error('Moderation operation unconfirmed');}
+   finally{await client.release(!committed);}
+  }
   const verify=async token=>{const c=await verifyCredential(token);if(c?.session_id!==sessionId)throw Error('Session changed');return c;};
   const execute=createVerifiedTransaction({verifyCredential:verify,now,requireLiveSession:true});
   const client=await connect();let committed=false;
@@ -58,7 +79,7 @@ export function createCommunicationModerationStore({enabled=false,connect,verify
   const {ownerId,reportId,decision,reason:why}=scope;
   if(!id(reportId)||!['resolved','dismissed'].includes(decision)||!reason(why))throw Error('Invalid review decision');
   return run(scope,async c=>{
-   const lock=await c.query("select id,status from public.application_message_reports where id=$1::uuid for update",[reportId]);
+   const lock=await c.query(scopedLocks===true?'select id,status from private.communication_lock_report($1::uuid)':"select id,status from public.application_message_reports where id=$1::uuid for update",[reportId]);
    if(lock?.rows?.length!==1)return {status:'not_found'};
    if(lock.rows[0].id!==reportId||lock.rows[0].status!=='pending')return {status:'conflict'};
    const r=await c.query("select private.resolve_application_message_report($1::uuid,$2::text,$3::text) as report_id",[reportId,decision,why.trim()]);
