@@ -50,6 +50,58 @@ assert.equal(nativeCard(employerRow,owner,active),null,'Account identity mismatc
 nativeState.currentUser={id:owner};nativeState.applicationMessagingReleased=true;
 assert.equal(nativeCard(employerRow,owner,active),null,'Legacy and unified gates must not coexist');
 console.log('PASS exact native conversation gate, participant identities, single-role scope and stale generation denial');
+// Native card lifecycle regression. Execute the website function with only its
+// dynamic import replaced by a controlled deferred module. Exercise real event
+// delivery and abortable listeners without loading a hosted page.
+const lifecycleSource=source.slice(nativeStart,nativeEnd);
+const importAnchor="import('./client/proposals/application-communication-mount.mjs')";
+assert.equal(lifecycleSource.split(importAnchor).length,2);
+const lifecycleWindow=new EventTarget(),observers=[];
+let resolveModule,modulePromise,mountCount=0,destroyCount=0,syncCount=0,showCount=0;
+const lifecycleState={...nativeState,applicationMessagingReleased:false,integratedCommunicationReleased:true,
+ integratedMessageRecoveryReleased:false,sessionGeneration:1,candidate:true,employer:false,
+ window:lifecycleWindow,AbortController,locale:'en',ensureSession:async()=>{},
+ document:{...document,body:new Node('body')},
+ MutationObserver:class{
+  constructor(callback){this.callback=callback;this.active=false;observers.push(this);}
+  observe(){this.active=true;}
+  disconnect(){this.active=false;}
+ },
+ loadFixtureModule:()=>modulePromise};
+lifecycleWindow.location={origin};
+lifecycleState.canApplyAsCandidate=()=>lifecycleState.candidate;
+lifecycleState.canPostAsEmployer=()=>lifecycleState.employer;
+const lifecycleCard=runInNewContext(lifecycleSource.replace(importAnchor,'loadFixtureModule()')+'\nintegratedApplicationConversation;',lifecycleState);
+const fixtureModule={mountApplicationCommunication:opts=>{
+ mountCount++;assert.ok(opts.getSession());return {
+  async show(){showCount++;opts.root.append(new Node('private-message'));return true;},
+  sync(){syncCount++;},
+  destroy(){destroyCount++;opts.root.replaceChildren();}
+ };
+}};
+const openCard=()=>{const panel=lifecycleCard(validRow,owner,active);assert.ok(panel);panel.isConnected=true;panel.open=true;return panel;};
+modulePromise=new Promise(resolve=>{resolveModule=resolve;});
+const pendingCard=openCard(),pendingImport=pendingCard.events.toggle();
+lifecycleWindow.dispatchEvent(new Event('pkaa-business-reset'));
+assert.equal(pendingCard.open,false);assert.equal(pendingCard.children[1].children.length,0);
+resolveModule(fixtureModule);await pendingImport;assert.equal(mountCount,0,'Late module must not mount after reset');
+pendingCard.open=true;await pendingCard.events.toggle();assert.equal(mountCount,0,'Revoked card must not reopen');
+const roleCard=openCard();await roleCard.events.toggle();
+assert.equal(showCount,1);assert.equal(roleCard.children[1].children.length,1);
+lifecycleWindow.dispatchEvent(new Event('pkaa-auth-locale'));assert.equal(syncCount,1);
+lifecycleState.employer=true;lifecycleWindow.dispatchEvent(new Event('pkaa-business-auth-change'));
+assert.equal(roleCard.open,false);assert.equal(roleCard.children[1].children.length,0);assert.equal(destroyCount,1);
+lifecycleState.employer=false;
+const detached=openCard();await detached.events.toggle();assert.equal(showCount,2);
+detached.isConnected=false;observers.at(-1).callback();
+assert.equal(detached.children[1].children.length,0);assert.equal(destroyCount,2);
+const closed=openCard();await closed.events.toggle();assert.equal(showCount,3);
+closed.open=false;await closed.events.toggle();assert.equal(closed.children[1].children.length,0);assert.equal(destroyCount,3);
+closed.open=true;await closed.events.toggle();assert.equal(showCount,4);
+lifecycleWindow.dispatchEvent(new Event('pkaa-business-reset'));assert.equal(destroyCount,4);
+assert.equal(closed.children[1].children.length,0);assert.ok(observers.every(o=>!o.active));
+assert.equal(mountCount,4);
+console.log('PASS native card pending import reset, role loss, detachment, close/reopen and lifecycle cleanup');
 const base={owner,generation:1,role:'candidate',verified:true,accessToken:'synthetic.fixture.token'};
 let session=base,requests=0,locale='en',deferred=null;
 const row={id:id(4),application_id:applicationId,sender_id:participantId,body:'<img onerror=alert(1)>',created_at:'2026-12-03T00:00:00.123456Z'};
