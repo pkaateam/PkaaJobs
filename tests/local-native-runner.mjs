@@ -809,7 +809,7 @@ async function verifyRecruitment(env,fixtures,db){
     const markReplay=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});
     assert.equal(markReplay.status,200);assert.equal((await markReplay.json()).marked,0);
     stage='restricted-communication-foreign-read-marker';
-    for(const [reader,ids] of [[candidate,[result.message.id]],[employer,[result.message.id]],[actor,[result.message.id,randomUUID()]]]){
+    for(const [reader,ids] of [[candidate,[result.message.id]],[employer,[result.message.id]],[admin,[result.message.id]],[actor,[result.message.id,randomUUID()]]]){
      const response=await comm(reader,'/communication/application-read',{applicationId:id,messageIds:ids});
      assert.ok([403,503].includes(response.status),'Unauthorized read marker accepted');await response.body?.cancel();
     }
