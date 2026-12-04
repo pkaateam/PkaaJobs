@@ -33,6 +33,7 @@ export function createApplicationMessagingWorkspace({enabled=false,document,root
   const button=(label,fn)=>{const b=el('button',label);b.type='button';b.disabled=busy;b.addEventListener('click',()=>{if(!b.disabled)void call(fn).catch(()=>{});});return b;};
   if(state.applicationId){
    section.append(button(t.latest,actions.latest));
+   if(state.pending&&typeof actions.recover==='function')section.append(button({en:'Verify message receipt',km:'ផ្ទៀងផ្ទាត់បង្កាន់ដៃសារ',zh:'核实消息回执'}[lang],actions.recover));
    if(state.status==='ready'&&state.thread?.hasEarlier)section.append(button(t.older,actions.older));
   }
   if(state.status==='ready'&&state.thread&&state.latest===true&&state.canSend===true&&state.pending===false){
