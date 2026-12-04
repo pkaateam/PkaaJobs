@@ -99,6 +99,26 @@ for(const receiptPatch of [
 }
 console.log('PASS scheduled execution rejects malformed, stale and unsafe reservation receipts before retrieval');
 
+ // Invalid synchronization outcomes cannot be finalized as successful or retried.
+const outcomeBaseline={batchId,sourceId:v.sourceId,status:'recorded',persisted:true,publicationEnabled:false};
+for(const outcomePatch of [
+ {batchId:session},{sourceId:'other'},{status:'uncertain'},{status:'reserved'},
+ {status:'empty',persisted:true},{status:'recorded',persisted:false},
+ {persisted:undefined},{publicationEnabled:true},{publicationEnabled:undefined}
+]){
+ const operations=[];
+ const guarded=createScheduledVacancyExecution({enabled:true,schedulerActorId:actor,now:()=>Date.parse('2026-12-04T10:05:00Z'),
+  reserve:async()=>{operations.push('reserve');return {...receiptBaseline};},
+  verifyBeforeRetrieval:async()=>{operations.push('verify');return true;},
+  synchronize:async()=>{operations.push('retrieve');return {...outcomeBaseline,...outcomePatch};},
+  finalize:async(t,a,input,state)=>{operations.push(state);assert.equal(state,'uncertain');assert.deepEqual(input,{batchId,sourceId:v.sourceId,confirmation:true});return {batchId,sourceId:v.sourceId,state};}
+ });
+ await assert.rejects(guarded('token',actor,v));
+ assert.deepEqual(operations,['reserve','verify','retrieve','uncertain']);
+}
+console.log('PASS invalid scheduled outcomes preserve uncertainty without successful finalization or retry');
+
+
 
 import {createScheduledRetrievalVerifier,validateScheduledReference} from '../server/proposals/vacancy-scheduled-authorization.mjs';
 const scheduledRef={batchId,sourceId:'fixture',scheduleRevision,slotDate:'2026-12-04'};
