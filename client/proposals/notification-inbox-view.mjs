@@ -18,7 +18,7 @@ const preferenceLabels={
 };
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const identity=s=>uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
-export function createNotificationInboxView({enabled=false,document,root,getSession,inbox}={}){
+export function createNotificationInboxView({enabled=false,document,root,getSession,inbox,onUnreadCount=()=>{}}={}){
  if(!document?.createElement||!root?.replaceChildren||typeof getSession!=='function'||['list','markRead','clear'].some(k=>typeof inbox?.[k]!=='function'))throw Error('Trusted notification view required');
  let revision=0,refreshCurrent=null;
  function reset(){revision++;refreshCurrent=null;inbox.clear();root.replaceChildren();}
@@ -40,6 +40,7 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
   let syncPreferences=()=>{};
   const lock=value=>{busy=value;refresh.disabled=value;category.disabled=value;unread.disabled=value;syncPreferences();};
   const current=()=>{if(same())return true;if(revision===rev)reset();return false;};
+  const publishCount=total=>{if(same()){try{onUnreadCount(total);}catch{}}};
   async function load(){
    if(!current()||busy)return;
    lock(true);results.replaceChildren();status.textContent=t.loading;badge.textContent='';
@@ -53,7 +54,8 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
       if(!current())return;
       if(!Number.isInteger(total?.count)||total.count<0||total.count>100||typeof total.hasMore!=='boolean'||(total.hasMore&&total.count!==100))throw Error('Invalid count');
       badge.textContent=a.account+': '+total.count+(total.hasMore?'+':'');
-     }catch{if(!current())return;badge.textContent=a.unknown;}
+      publishCount(total);
+     }catch{if(!current())return;badge.textContent=a.unknown;publishCount(null);}
     }
     const list=el('ul'),seen=new Set();
     for(const row of page.items){
@@ -68,7 +70,7 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
        if(!current()||busy||!read.isConnected||read.disabled)return;
        lock(true);read.disabled=true;
        try{await inbox.markRead(row.id);if(!current())return;lock(false);await load();}
-       catch{if(current()){results.replaceChildren();badge.textContent='';status.textContent=t.unconfirmed;}}
+       catch{if(current()){results.replaceChildren();badge.textContent='';status.textContent=t.unconfirmed;publishCount(null);}}
        finally{if(current())lock(false);}
       });item.append(read);
      }
@@ -90,13 +92,13 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
        if(!current())return;
        if(changed?.marked!==page.visibleUnread)throw Error('Read batch not confirmed');
        lock(false);await load();
-      }catch{if(current()){results.replaceChildren();badge.textContent='';status.textContent=t.unconfirmed;}}
+      }catch{if(current()){results.replaceChildren();badge.textContent='';status.textContent=t.unconfirmed;publishCount(null);}}
       finally{if(current())lock(false);}
      });
     }
     results.replaceChildren(actions,list);
     status.textContent=page.items.length?t.count+': '+page.visibleUnread+(page.hasMore?' · '+t.more:''):t.empty;
-   }catch{if(current()){results.replaceChildren();status.textContent=t.error;}}
+   }catch{if(current()){results.replaceChildren();status.textContent=t.error;publishCount(null);}}
    finally{if(current())lock(false);}
   }
   let preferencesPanel=null;
