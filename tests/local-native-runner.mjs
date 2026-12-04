@@ -805,6 +805,24 @@ async function verifyRecruitment(env,fixtures,db){
     stage='restricted-communication-mark-read';
     const read=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});if(read.status!==200)console.error('Restricted communication mark-read HTTP status: '+read.status);assert.equal(read.status,200);assert.equal((await read.json()).marked,1);
     console.log('PASS real provider Auth to restricted message recording, receipt, thread and explicit read marker');
+    stage='restricted-communication-read-marker-replay';
+    const markReplay=await comm(actor,'/communication/application-read',{applicationId:id,messageIds:[result.message.id]});
+    assert.equal(markReplay.status,200);assert.equal((await markReplay.json()).marked,0);
+    stage='restricted-communication-foreign-read-marker';
+    for(const [reader,ids] of [[candidate,[result.message.id]],[employer,[result.message.id]],[actor,[result.message.id,randomUUID()]]]){
+     const response=await comm(reader,'/communication/application-read',{applicationId:id,messageIds:ids});
+     assert.ok([403,503].includes(response.status),'Unauthorized read marker accepted');await response.body?.cancel();
+    }
+    stage='restricted-communication-read-marker-state';
+    const inboxAfterRead=await comm(actor,'/communication/application-inbox',{before:null,limit:25});
+    assert.equal(inboxAfterRead.status,200);
+    const inboxRows=(await inboxAfterRead.json()).rows;
+    const matched=inboxRows.filter(r=>r.application_id===id);
+    assert.equal(matched.length,1);assert.equal(matched[0].unread_count,0);
+    const readThread=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});
+    assert.equal(readThread.status,200);assert.deepEqual((await readThread.json()).messages,[result.message]);
+    console.log('PASS real Auth read-marker replay, own-message and foreign-marker denial, unread count and history preservation');
+
     stage='restricted-communication-session-expiry';
     const {verifyCommunicationSessionExpiry}=await import('./local-communication-session-expiry.mjs');
     await verifyCommunicationSessionExpiry({db,employer,applicationId:id,requestId,messageId:result.message.id,comm,verifyCredential});
