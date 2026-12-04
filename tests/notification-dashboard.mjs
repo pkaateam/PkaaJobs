@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import {createNotificationDashboard} from '../client/proposals/notification-dashboard.mjs';
+const owner='10000000-0000-4000-8000-000000000001',other='10000000-0000-4000-8000-000000000002',id='20000000-0000-4000-8000-000000000001',time='2026-12-04T00:00:00.000Z';
+class Element{
+ constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.events={};this.textContent='';this.value='';this.checked=false;this.disabled=false;}
+ append(...nodes){this.children.push(...nodes);}
+ replaceChildren(...nodes){this.children=nodes;}
+ setAttribute(k,v){this.attributes[k]=v;}
+ addEventListener(k,f){this.events[k]=f;}
+ get isConnected(){return [...all(candidateRoot),...all(employerRoot)].includes(this);}
+ set innerHTML(_){throw Error('Unsafe HTML');}
+}
+const candidateRoot=new Element('candidate'),employerRoot=new Element('employer'),document={createElement:t=>new Element(t)};
+const all=n=>[n,...n.children.flatMap(all)];
+const find=(root,tag,label)=>all(root).find(n=>n.tag===tag&&n.textContent===label);
+let session={owner,generation:1,role:'candidate',verified:true},calls=[],defer=null,delay=false;
+const notice=user_id=>({id,user_id,title:'Private '+user_id,message:'Synthetic only',type:'recruitment_status',read_at:null,created_at:time});
+const request=async(path,method,body)=>{
+ const q=new URLSearchParams(path.split('?')[1]);const user_id=q.get('user_id').slice(3);
+ calls.push({path,method,body,user_id});
+ assert.equal(user_id,session.owner);
+ assert.equal(method,'GET');
+ if(q.get('select')==='id,user_id,read_at')return [{id,user_id,read_at:null}];
+ if(delay){delay=false;return new Promise(resolve=>{defer=()=>resolve([notice(user_id)]);});}
+ return [notice(user_id)];
+};
+const config={document,candidateRoot,employerRoot,getSession:()=>session,request,now:()=>time};
+assert.throws(()=>createNotificationDashboard({...config,employerRoot:candidateRoot}),/Trusted dashboard/);
+const disabled=createNotificationDashboard(config);
+assert.equal(await disabled.sync(),false);assert.equal(calls.length,0);
+const dashboard=createNotificationDashboard({...config,enabled:true});
+assert.equal(candidateRoot.hidden,true);assert.equal(employerRoot.hidden,true);
+assert.equal(await dashboard.sync(),true);
+assert.equal(candidateRoot.hidden,false);assert.equal(employerRoot.hidden,true);
+assert.ok(find(candidateRoot,'strong','Private '+owner));assert.ok(find(candidateRoot,'p','Unread in account: 1'));
+assert.equal(employerRoot.children.length,0);
+assert.equal(calls.length,2);assert.equal(await dashboard.sync(),true);assert.equal(calls.length,2);
+await dashboard.refresh();assert.equal(calls.length,4);
+const staleRead=find(candidateRoot,'button','Mark as read');
+session={owner:other,generation:2,role:'employer',verified:true};
+assert.equal(await dashboard.sync('km'),true);
+assert.equal(candidateRoot.hidden,true);assert.equal(candidateRoot.children.length,0);
+assert.equal(employerRoot.hidden,false);assert.equal(employerRoot.children[0].attributes.lang,'km');
+assert.ok(find(employerRoot,'strong','Private '+other));
+const prior=calls.length;await staleRead.events.click();assert.equal(calls.length,prior);
+assert.equal(await dashboard.sync('zh-Hans'),true);assert.equal(employerRoot.children[0].attributes.lang,'zh-Hans');assert.ok(find(employerRoot,'h2','通知'));
+delay=true;const pending=dashboard.refresh();assert.equal(typeof defer,'function');
+session={owner,generation:3,role:'candidate',verified:true};
+assert.equal(await dashboard.sync('en'),true);
+defer();assert.equal(await pending,false);
+assert.equal(candidateRoot.hidden,false);assert.ok(find(candidateRoot,'strong','Private '+owner));
+assert.equal(employerRoot.hidden,true);assert.equal(employerRoot.children.length,0);
+delay=true;const logoutPending=dashboard.refresh();dashboard.reset();session=null;defer();assert.equal(await logoutPending,false);
+for(const root of [candidateRoot,employerRoot]){assert.equal(root.hidden,true);assert.equal(root.children.length,0);}
+assert.equal(await dashboard.refresh(),false);
+session={owner,generation:4,role:'admin',verified:true};const deniedCalls=calls.length;assert.equal(await dashboard.sync(),false);assert.equal(calls.length,deniedCalls);
+console.log('PASS composed notification dashboard: role-scoped initial loading, refresh, locales, stale control denial, delayed account switch and logout cleanup (synthetic DOM and REST)');
