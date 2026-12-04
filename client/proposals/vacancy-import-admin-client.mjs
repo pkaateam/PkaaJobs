@@ -21,7 +21,20 @@ export function createVacancyImportAdminClient({enabled=false,origin,getSession,
    const p=r?.audit,day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
    const instant=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
    const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
-   if(r?.status!=='ok'||p?.scope!=='own-source-renewal-audit'||p.historicalOnly!==true||p.publicationEnabled!==false||p.retryAuthorized!==false||p.activationAuthorized!==false||p.mode!=='receipt'||input.mode!=='receipt'||['sourceId','eventId','expectedThrough','permissionThrough'].some(k=>p[k]!==input[k])||!id(p.eventId)||!day(p.expectedThrough)||!day(p.permissionThrough)||p.permissionThrough<=p.expectedThrough||!['recorded','not-observed'].includes(p.status))throw Error('Unconfirmed renewal receipt');
+   if(r?.status!=='ok'||p?.scope!=='own-source-renewal-audit'||p.historicalOnly!==true||p.publicationEnabled!==false||p.retryAuthorized!==false||p.activationAuthorized!==false||p.mode!==input.mode)throw Error('Unconfirmed renewal audit');
+   if(input.mode==='history'){
+    const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v),limit=input.limit??25,sourceId=input.sourceId??null;
+    if(p.sourceId!==sourceId||!Number.isInteger(limit)||limit<1||limit>50||!Array.isArray(p.records)||p.records.length>limit)throw Error('Invalid history');
+    let prev=input.cursor??null;
+    const records=p.records.map(v=>{
+     if(!id(v?.eventId)||!source(v.sourceId)||sourceId!==null&&v.sourceId!==sourceId||!day(v.expectedThrough)||!day(v.permissionThrough)||v.permissionThrough<=v.expectedThrough||!instant(v.createdAt)||prev&&(v.createdAt>prev.createdAt||v.createdAt===prev.createdAt&&v.eventId>=prev.eventId))throw Error('Invalid history record');
+     prev={createdAt:v.createdAt,eventId:v.eventId};
+     return {sourceId:v.sourceId,eventId:v.eventId,expectedThrough:v.expectedThrough,permissionThrough:v.permissionThrough,createdAt:v.createdAt};
+    });
+    if(p.nextCursor!==null&&(records.length!==limit||p.nextCursor?.createdAt!==prev?.createdAt||p.nextCursor?.eventId!==prev?.eventId))throw Error('Invalid history cursor');
+    return {sourceId,records,nextCursor:p.nextCursor===null?null:prev};
+   }
+   if(p.mode!=='receipt'||input.mode!=='receipt'||['sourceId','eventId','expectedThrough','permissionThrough'].some(k=>p[k]!==input[k])||!id(p.eventId)||!day(p.expectedThrough)||!day(p.permissionThrough)||p.permissionThrough<=p.expectedThrough||!['recorded','not-observed'].includes(p.status))throw Error('Unconfirmed renewal receipt');
    const result={sourceId:p.sourceId,eventId:p.eventId,expectedThrough:p.expectedThrough,permissionThrough:p.permissionThrough,status:p.status};
    if(p.status==='recorded'){if(!instant(p.createdAt))throw Error('Invalid audit timestamp');return {...result,createdAt:p.createdAt};}
    return result;
