@@ -27,4 +27,27 @@ assert.equal(await view.show(),true);locale='km';view.sync();assert.ok(all().som
 session={...base,generation:2};view.sync();assert.equal(root.children.length,0);
 session=base;let release;deferred=new Promise(r=>{release=r;});const pending=view.show();await new Promise(r=>setImmediate(r));view.hide();release(response());await pending;assert.equal(root.children.length,0);
 view.destroy();assert.equal(await view.show(),false);
+// Explicit safety refresh must only redraw the composer when permission changes.
+deferred=null;locale='en';session=base;
+let blocked=false,safetyRequests=0;
+const safe=mount({...config,enabled:true,safetyEnabled:true,fetchImpl:async(url,opts)=>{
+ if(url===origin+'/communication/application-thread')return response();
+ assert.equal(url,origin+'/communication/application-safety');
+ const input=JSON.parse(opts.body);assert.equal(input.applicationId,applicationId);
+ safetyRequests++;
+ if(input.action==='block')blocked=true;
+ if(input.action==='unblock')blocked=false;
+ return new Response(JSON.stringify({status:'ok',applicationId,ownBlocked:blocked}),{status:200,headers:{'content-type':'application/json'}});
+}});
+const findButton=label=>all().find(n=>n.tag==='button'&&n.textContent===label);
+const composer=()=>all().find(n=>n.tag==='form')?.children[0].children[0];
+const settle=()=>new Promise(r=>setImmediate(r));
+assert.equal(await safe.show(),true);assert.equal(composer(),undefined);
+findButton('Check block status').events.click();await settle();
+const safeDraft=composer();assert.ok(safeDraft);safeDraft.value='Unsent safety fixture';
+findButton('Check block status').events.click();await settle();
+assert.equal(composer(),safeDraft);assert.equal(safeDraft.value,'Unsent safety fixture');assert.equal(safetyRequests,2);
+findButton('Block conversation').events.click();await settle();assert.equal(composer(),undefined);
+findButton('Unblock conversation').events.click();await settle();assert.ok(composer());assert.notEqual(composer(),safeDraft);
+safe.destroy();assert.equal(root.children.length,0);
 console.log('PASS gated main website integration and application card lifecycle');
