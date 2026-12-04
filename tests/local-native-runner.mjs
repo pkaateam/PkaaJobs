@@ -785,6 +785,16 @@ async function verifyRecruitment(env,fixtures,db){
     stage='restricted-communication-send';
     const sent=await comm(employer,'/communication/application-messages',{applicationId:id,requestId,body});if(sent.status!==201)console.error('Restricted communication send HTTP status: '+sent.status);assert.equal(sent.status,201);
     const result=await sent.json();assert.equal(result.message.sender_id,employer.id);assert.equal(result.message.body,body);
+    // Deliberate synthetic replay, not an automatic client retry.
+    stage='restricted-communication-idempotent-replay';
+    const replay=await comm(employer,'/communication/application-messages',{applicationId:id,requestId,body});
+    assert.equal(replay.status,200);assert.deepEqual(await replay.json(),result);
+    const conflict=await comm(employer,'/communication/application-messages',{applicationId:id,requestId,body:body+' changed'});
+    assert.equal(conflict.status,409);await conflict.body?.cancel();
+    const replayThread=await comm(actor,'/communication/application-thread',{applicationId:id,before:null,limit:25});
+    assert.equal(replayThread.status,200);
+    const replayMessages=(await replayThread.json()).messages;
+    assert.equal(replayMessages.length,1);assert.equal(replayMessages[0].id,result.message.id);
     stage='hiring-restricted-message-receipt';
     stage='restricted-communication-receipt';
     const receipt=await comm(employer,'/communication/application-receipt',{applicationId:id,requestId});if(receipt.status!==200)console.error('Restricted communication receipt HTTP status: '+receipt.status);assert.equal(receipt.status,200);assert.equal((await receipt.json()).messageId,result.message.id);
