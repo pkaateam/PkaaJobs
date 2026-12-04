@@ -68,12 +68,27 @@ alter function private.application_message_inbox_for_role(text,timestamptz,uuid,
 -- shared application lock in the server adapter before calling it.
 alter function private.record_application_message(uuid,uuid,text) security definer;
 revoke insert(application_id,body) on public.application_messages from pkaa_communication_participant;
+// Read markers follow the same narrow capability boundary as message recording.
+// The existing routine validates every incoming message ID, checks participant
+// access, derives reader_id from auth.uid(), and inserts only idempotent markers.
+// The integrated adapter holds the live session and scoped application locks.
+// Do not grant unrestricted writes to the participant or moderator role.
+alter function private.mark_application_messages_read(uuid,uuid[]) security definer;
+revoke insert on private.application_message_reads from pkaa_communication_participant;
+revoke all on function private.mark_application_messages_read(uuid,uuid[]) from public,anon,authenticated,service_role,pkaa_communication_moderator;
+grant execute on function private.mark_application_messages_read(uuid,uuid[]) to pkaa_communication_participant;
 -- Do not activate yet: session locking, account gate, role-scoped adapter
 -- binding, mandatory shared locking of all write paths and concurrency testing
 -- remain independent release requirements.
 do $lock_capability_guard$
 begin
  if has_any_column_privilege('pkaa_communication_participant','public.application_messages','INSERT')
+ or has_any_column_privilege('pkaa_communication_participant','private.application_message_reads','INSERT')
+ or has_any_column_privilege('pkaa_communication_moderator','private.application_message_reads','INSERT')
+ or has_function_privilege('pkaa_communication_moderator','private.mark_application_messages_read(uuid,uuid[])','EXECUTE')
+ or has_function_privilege('authenticated','private.mark_application_messages_read(uuid,uuid[])','EXECUTE')
+ or has_function_privilege('anon','private.mark_application_messages_read(uuid,uuid[])','EXECUTE')
+ or has_function_privilege('service_role','private.mark_application_messages_read(uuid,uuid[])','EXECUTE')
  or has_any_column_privilege('pkaa_communication_participant','public.applications','UPDATE')
  or has_any_column_privilege('pkaa_communication_moderator','public.application_message_reports','UPDATE')
  or has_function_privilege('pkaa_communication_participant','private.communication_lock_report(uuid)','EXECUTE')
