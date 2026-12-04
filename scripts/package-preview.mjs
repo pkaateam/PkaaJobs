@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const publicFiles=Object.freeze(['index.html','manifest.webmanifest','apple-touch-icon.png','pkaajobs-app-icon.svg','pkaajobs-maskable-icon.svg']);
+const protectedFlags=Object.freeze(["businessAdministrationReleased","sharedVacancyImportReleased","applicationMessagingReleased","privacyAdministrationReleased","userPrivacyReleased","founderPricingReleased","founderPublicationReleased","founderSubscriptionReleased","employerCommercialReleased","integratedCommunicationReleased","integratedInboxDashboardReleased","sharedNotificationCenterReleased"]);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 // Report deterministic build-side size estimates, not hosted transfer or timing.
 // These provisional budgets are regression signals, not a production SLA.
@@ -53,8 +54,13 @@ export function packagePreview(source,destination){
  }));
  const html=assets.get('index.html').toString('utf8');
  assert.match(html,/<meta name="robots" content="noindex">/);
- for(const flag of ['businessAdministrationReleased','sharedVacancyImportReleased','applicationMessagingReleased','privacyAdministrationReleased','userPrivacyReleased'])
-  assert.match(html,new RegExp('const '+flag+'=false;'));
+ // Check the current single-file declaration convention; not a JS parser or
+ // proof of runtime authorization. Reject missing, active or duplicate declarations.
+ for(const flag of protectedFlags){
+  const matches=[...html.matchAll(new RegExp('^[\\t ]*(?:const|let|var)[\\t ]+'+flag+'[\\t ]*=([^;\\r\\n]+);','gm'))];
+  assert.equal(matches.length,1,'Expected one protected release declaration: '+flag);
+  assert.equal(matches[0][1].trim(),'false','Protected release flag must remain inactive: '+flag);
+ }
  const manifest=JSON.parse(assets.get('manifest.webmanifest'));
  assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');
  assert.deepEqual(manifest.icons.map(x=>x.src).sort(),['./pkaajobs-app-icon.svg','./pkaajobs-maskable-icon.svg']);
@@ -89,8 +95,16 @@ if(process.argv[2]==='--self-test'){
   const isolated=join(temp,'isolated');packagePreview(synthetic,isolated);
   assert.deepEqual(readdirSync(isolated).sort(),[...publicFiles].sort());
   const html=readFileSync(join(synthetic,'index.html'),'utf8');
-  writeFileSync(join(synthetic,'index.html'),html.replace('const businessAdministrationReleased=false;','const businessAdministrationReleased=true;'));
-  assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe')));
+  for(const flag of protectedFlags){
+   const declaration='const '+flag+'=false;';
+   assert.ok(html.includes(declaration),'Fixture declaration missing: '+flag);
+   writeFileSync(join(synthetic,'index.html'),html.replace(declaration,'const '+flag+'=true;'));
+   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe')),/must remain inactive/);
+   writeFileSync(join(synthetic,'index.html'),html.replace(declaration,'// '+declaration));
+   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe')),/Expected one protected release declaration/);
+   writeFileSync(join(synthetic,'index.html'),html.replace(declaration,declaration+'\n'+declaration));
+   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe')),/Expected one protected release declaration/);
+  }
   writeFileSync(join(synthetic,'index.html'),html.replace('<meta name="robots" content="noindex">',''));
   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe-index')));
   assert.equal(verifyPreview(target,result).verifiedFiles,5);
