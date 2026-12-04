@@ -84,3 +84,6 @@ CSV workspace reserves an owner-scoped localStorage batch UUID before sending, v
 
 ## Authorized source directory
 Added disabled administrator-only read directory with stable source-ID keyset paging (25 default, 50 max), UTC permission expiration and 30-day warning for enabled sources, configured import/feed flags, minimized origin and date fields, and explicit independent permission verification unavailable. No evidence references, actor IDs, feed URLs, credentials, live fetch, source mutations or publication are returned or performed. Router has independent sources gate. Reports are live pages, not snapshots. Synthetic adapter/API tests added; exact CI and actual database/browser acceptance outstanding.
+
+## Protected source registration and permission mutation
+Added inactive same-origin source-mutations endpoint reusing the verified transactional source store and existing atomic source audit. Independent registration, enable and disable gates; enabling a source requires an independently configured permission verifier. Exact confirmation and event UUID, strict bounded request, minimized receipt, no retry authorization, no feed retrieval or publication. No hosted verifier, source registration, browser activation, renewal, feed configuration or event reconciliation performed. Synthetic API/router tests registered; exact CI pending.
