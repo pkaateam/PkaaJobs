@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,lstatSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {checkHostBoundaries} from './check-host-boundaries.mjs';
 const types={'index.html':['text/html'],'manifest.webmanifest':['application/manifest+json','application/json'],'apple-touch-icon.png':['image/png'],'pkaajobs-app-icon.svg':['image/svg+xml'],'pkaajobs-maskable-icon.svg':['image/svg+xml']};
 const max=20*1024*1024;
 function validateManifest(manifest){
@@ -63,6 +64,22 @@ export async function verifyRestoredPreview(origin,prior,current,fetchImpl=fetch
  return {...report,changedAssets,priorSnapshotVerified:true,rollbackPerformed:false,
   limitations:'Observed prior public asset bytes only. No rollback action, deployment history, private paths, database compatibility, security-header policy or production approval verified.'};
 }
+// Combined read-only operational observation against one explicitly authorized
+// HTTPS origin. Asset manifest is validated before any network requests.
+export async function observePreviewHealth(origin,manifest,fetchImpl=fetch){
+ validateManifest(manifest);
+ const base=new URL(origin);
+ if(base.protocol!=='https:'||base.username||base.password||base.pathname!=='/'||base.search||base.hash)throw Error('Explicit HTTPS site origin required');
+ let integrity=null,boundaries=null;
+ try{integrity=await verifyHostedPreview(base.origin,manifest,fetchImpl);}catch{}
+ try{boundaries=await checkHostBoundaries(base.origin,fetchImpl);}catch{}
+ const checks={assetIntegrity:integrity?'passed':'failed-or-unknown',
+  hostingBoundary:boundaries?(boundaries.boundaryPassed?'passed':'failed'):'failed-or-unknown',
+  securityHeaders:boundaries?(boundaries.previewHeaderBaselinePassed?'passed':'failed'):'failed-or-unknown'};
+ return {origin:base.origin,scope:'one-shot-combined-preview-health',status:Object.values(checks).every(x=>x==='passed')?'baseline-passed':'attention-required',
+  checks,integrity,boundaries,productionApproved:false,continuousMonitoring:false,
+  limitations:'Separate sequential observations, not an atomic snapshot, hosted authentication test, capacity forecast or production approval. Raw exceptions and response contents are not reported.'};
+}
 async function selfTest(){
  const assets=Object.fromEntries(Object.keys(types).map(name=>[name,Buffer.from('fixture:'+name)]));
  const manifest={scope:'development-preview-only',files:Object.entries(assets).map(([name,b])=>({name,bytes:b.length,sha256:createHash('sha256').update(b).digest('hex')}))};
@@ -95,6 +112,25 @@ async function selfTest(){
  const oldReport=await verifyRestoredPreview(origin,manifest,next,mock);
  assert.equal(oldReport.priorSnapshotVerified,true);assert.equal(oldReport.rollbackPerformed,false);
  assert.deepEqual(oldReport.changedAssets,['index.html']);assert.equal(oldReport.productionApproved,false);
+ const healthMock=async(url,options)=>{
+  const path=new URL(url).pathname;
+  if(path!=='/'&&!Object.hasOwn(assets,path.slice(1)))return new Response(null,{status:404});
+  const response=await mock(url,options);
+  const headers=new Headers(response.headers);
+  for(const [key,value] of Object.entries({'x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','cache-control':'no-store','x-robots-tag':'noindex','permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()'}))headers.set(key,value);
+  return new Response(response.body,{status:response.status,headers});
+ };
+ const healthy=await observePreviewHealth(origin,manifest,healthMock);
+ assert.equal(healthy.status,'baseline-passed');assert.equal(healthy.productionApproved,false);
+ const exposed=await observePreviewHealth(origin,manifest,async(url,opts)=>new URL(url).pathname==='/.env'?new Response(null,{status:200}):healthMock(url,opts));
+ assert.equal(exposed.status,'attention-required');assert.equal(exposed.checks.hostingBoundary,'failed');assert.equal(exposed.checks.assetIntegrity,'passed');
+ const stale=await observePreviewHealth(origin,manifest,async(url,opts)=>new URL(url).pathname==='/apple-touch-icon.png'?new Response('stale',{headers:{'content-type':'image/png'}}):healthMock(url,opts));
+ assert.equal(stale.checks.assetIntegrity,'failed-or-unknown');assert.equal(stale.checks.hostingBoundary,'passed');
+ const unavailable=await observePreviewHealth(origin,manifest,async()=>{throw Error('private fixture diagnostic');});
+ assert.equal(unavailable.status,'attention-required');assert.equal(unavailable.boundaries,null);assert.ok(!JSON.stringify(unavailable).includes('private fixture diagnostic'));
+ const beforeInvalidHealth=calls;
+ await assert.rejects(()=>observePreviewHealth(origin,{...manifest,files:[]},healthMock));
+ assert.equal(calls,beforeInvalidHealth);
  const beforeRollback=calls;
  await assert.rejects(()=>verifyRestoredPreview(origin,manifest,manifest,mock),/indistinguishable/);
  await assert.rejects(()=>verifyRestoredPreview(origin,manifest,{...next,files:[]},mock),/Invalid trusted manifest/);
@@ -111,10 +147,14 @@ function loadTrustedManifest(file){
  return JSON.parse(readFileSync(file,'utf8'));
 }
 if(process.argv[2]==='--self-test'&&process.argv.length===3)await selfTest();
+else if(process.argv[2]==='--health'&&process.argv.length===5){
+ try{const report=await observePreviewHealth(process.argv[3],loadTrustedManifest(process.argv[4]));console.log(JSON.stringify(report,null,2));if(report.status!=='baseline-passed')process.exitCode=1;}
+ catch{console.error('Combined preview health verification failed');process.exitCode=1;}
+}
 else if(process.argv[2]==='--check-restored'&&process.argv.length===6){
  try{console.log(JSON.stringify(await verifyRestoredPreview(process.argv[3],loadTrustedManifest(process.argv[4]),loadTrustedManifest(process.argv[5])),null,2));}
  catch{console.error('Prior snapshot verification failed');process.exitCode=1;}
 }
 else if(process.argv[2]==='--check'&&process.argv.length===5){
  try{console.log(JSON.stringify(await verifyHostedPreview(process.argv[3],loadTrustedManifest(process.argv[4])),null,2));}catch(e){console.error('Hosted preview verification failed: '+e.message);process.exitCode=1;}
-}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');
+}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --health <https-origin> <trusted-manifest> | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');

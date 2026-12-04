@@ -1,4 +1,5 @@
 // Read-only hosting checks. Run only against an authorized PkaaJobs origin.
+import {pathToFileURL} from 'node:url';
 const paths = Object.freeze([
   '/database/review/business-administration.sql',
   '/tests/local-backup-restore.sh',
@@ -252,6 +253,7 @@ async function selfTest() {
   await assert.rejects(()=>checkHostBoundaries('https://preview.example',async()=>{throw new Error('network failure')}));
   console.log('Hosted boundary monitoring synthetic tests passed');
 }
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
 if (process.argv[2] === '--self-test' && process.argv.length === 3) await selfTest();
 else if (process.argv[2] === '--check' && process.argv.length === 4) {
   try {
@@ -265,4 +267,5 @@ else if (process.argv[2] === '--check' && process.argv.length === 4) {
 } else {
   console.error('Usage: node scripts/check-host-boundaries.mjs --self-test | --check https://authorized-origin');
   process.exitCode=1;
+}
 }
