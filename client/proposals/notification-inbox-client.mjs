@@ -12,10 +12,10 @@ function checkedRow(row,owner){
 }
 export function createNotificationInbox({enabled=false,getSession,request,now=()=>new Date().toISOString()}={}){
  if([getSession,request,now].some(f=>typeof f!=='function'))throw Error('Trusted dependencies required');
- let identity=null,revision=0,visible=new Map(),busy=false,uncertain=false;
+ let identity=null,revision=0,visible=new Map(),busy=false,uncertain=false,preferenceSnapshot=null;
  function sync(){
   const s=getSession(),key=enabled===true&&active(s)?s.owner+':'+s.generation+':'+s.role:null;
-  if(key!==identity){identity=key;revision++;visible.clear();busy=false;uncertain=false;}
+  if(key!==identity){identity=key;revision++;visible.clear();busy=false;uncertain=false;preferenceSnapshot=null;}
   return key? s:null;
  }
  function begin(){
@@ -87,6 +87,43 @@ export function createNotificationInbox({enabled=false,getSession,request,now=()
    uncertain=false;return Object.freeze({marked:checked.length});
   }finally{op.finish();}
  }
- function clear(){revision++;visible.clear();busy=false;uncertain=true;identity=null;}
- return Object.freeze({list,markRead,unreadCount,markVisibleRead,clear});
+ // Preserve existing email/push preferences without promising or activating those channels.
+ const preferenceKeys=['in_app_enabled','email_enabled','push_enabled'];
+ const preferenceFields='user_id,'+preferenceKeys.join(',');
+ const checkedPreferences=(row,owner)=>{
+  if(row?.user_id!==owner||preferenceKeys.some(key=>typeof row[key]!=='boolean'))throw Error('Invalid notification preferences');
+  return Object.freeze(Object.fromEntries(preferenceKeys.map(key=>[key,row[key]])));
+ };
+ async function loadPreferences(){
+  const op=begin();preferenceSnapshot=null;
+  try{
+   const q=new URLSearchParams({user_id:'eq.'+op.owner,select:preferenceFields,limit:'2'});
+   const rows=await request('/rest/v1/notification_preferences?'+q.toString(),'GET');op.guard();
+   if(!Array.isArray(rows)||rows.length!==1)throw Error('Preferences not confirmed');
+   const values=checkedPreferences(rows[0],op.owner);
+   preferenceSnapshot=values;return values;
+  }finally{op.finish();}
+ }
+ // Compare-and-set the loaded state. A conflict or ambiguous response invalidates
+ // the snapshot and requires an explicit reload rather than another write.
+ async function savePreferences({confirmed=false,values}={}){
+  if(confirmed!==true||!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).length!==3||preferenceKeys.some(key=>!Object.hasOwn(values,key)||typeof values[key]!=='boolean'))throw Error('Explicit confirmed preferences required');
+  const desired=Object.fromEntries(preferenceKeys.map(key=>[key,values[key]]));
+  const op=begin();
+  try{
+   const prior=preferenceSnapshot;
+   if(!prior)throw Error('Load saved preferences first');
+   if(preferenceKeys.every(key=>prior[key]===desired[key]))return prior;
+   preferenceSnapshot=null;
+   const q=new URLSearchParams({user_id:'eq.'+op.owner,select:preferenceFields});
+   for(const key of preferenceKeys)q.set(key,'eq.'+prior[key]);
+   const rows=await request('/rest/v1/notification_preferences?'+q.toString(),'PATCH',desired,'return=representation');op.guard();
+   if(!Array.isArray(rows)||rows.length!==1)throw Error('Preferences not confirmed');
+   const saved=checkedPreferences(rows[0],op.owner);
+   if(preferenceKeys.some(key=>saved[key]!==desired[key]))throw Error('Preferences not confirmed');
+   preferenceSnapshot=saved;return saved;
+  }finally{op.finish();}
+ }
+ function clear(){revision++;visible.clear();busy=false;uncertain=true;identity=null;preferenceSnapshot=null;}
+ return Object.freeze({list,markRead,unreadCount,markVisibleRead,loadPreferences,savePreferences,clear});
 }
