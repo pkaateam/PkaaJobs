@@ -38,8 +38,8 @@ function pinnedJSON({url,ip,signal}){
   req.on('error',reject);req.end();
  });
 }
-export function createVacancyFeedReader({enabled=false,loadAuthorizedSource,verifyPermission,resolveHost=resolve4,transport=pinnedJSON,now=Date.now}={}){
- if([loadAuthorizedSource,verifyPermission,resolveHost,transport,now].some(f=>typeof f!=='function'))throw Error('Trusted feed dependencies required');
+export function createVacancyFeedReader({enabled=false,loadAuthorizedSource,verifyPermission,resolveHost=resolve4,transport=pinnedJSON,beforeTransport=async()=>true,now=Date.now}={}){
+ if([loadAuthorizedSource,verifyPermission,resolveHost,transport,beforeTransport,now].some(f=>typeof f!=='function'))throw Error('Trusted feed dependencies required');
  return async sourceId=>{
   if(enabled!==true)throw Error('Feed retrieval unavailable');
   if(typeof sourceId!=='string'||!/^[a-z0-9][a-z0-9-]{0,99}$/.test(sourceId))throw Error('Invalid source');
@@ -54,6 +54,8 @@ export function createVacancyFeedReader({enabled=false,loadAuthorizedSource,veri
   const initial=await checked();
   const addresses=await deadline(()=>resolveHost(initial.url.hostname),timeoutMs);
   if(!Array.isArray(addresses)||addresses.length<1||addresses.length>32||!addresses.every(publicFeedIPv4))throw Error('Feed DNS rejected');
+  // Server-owned guard runs after DNS, immediately before outbound transport.
+  if(await deadline(()=>beforeTransport(Object.freeze({...initial.s})),timeoutMs)!==true)throw Error('Feed transport authorization unconfirmed');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   let raw;try{raw=await deadline(()=>transport({url:initial.url,ip:addresses[0],signal:controller.signal}),timeoutMs);}finally{clearTimeout(timer);controller.abort();}
   if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>maxBytes)throw Error('Invalid feed body');
