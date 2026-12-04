@@ -19,7 +19,7 @@ export function createScheduledVacancyExecution({enabled=false,schedulerActorId=
    // slot, live session, current schedule revision/window and permission.
    const ref={batchId:v.batchId,sourceId:v.sourceId,scheduleRevision:v.scheduleRevision,slotDate:r.slotDate};
    if(await verifyBeforeRetrieval(credential,actorId,ref)!==true||new Date(now()).toISOString().slice(0,10)!==r.slotDate)throw Error('Scheduled retrieval unconfirmed');
-   const result=await synchronize(credential,actorId,manual);
+   const result=await synchronize(credential,actorId,manual,ref);
    if(result?.batchId!==v.batchId||result.sourceId!==v.sourceId||result.publicationEnabled!==false||!['recorded','empty'].includes(result.status)||result.persisted!==(result.status==='recorded'))throw Error('Unconfirmed synchronization');
    check(await finalize(credential,actorId,manual,result.status),result.status);
    return {...ref,status:result.status,persisted:result.persisted,retryAuthorized:false,publicationEnabled:false};
