@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {createRecruitmentAdminRouter} from '../server/proposals/recruitment-admin-router.mjs';
+import {startRecruitmentAdmin} from '../client/proposals/recruitment-admin-bootstrap.mjs';
+const origin='https://fixture.invalid';
+const request=(path,otherOrigin=origin)=>new Request(origin+path,{method:'POST',headers:{origin:otherOrigin,'content-type':'application/json'},body:'{}'});
+const disabled=createRecruitmentAdminRouter({origin,features:{market:true}});
+assert.equal((await disabled(request('/vacancy-import/market-intelligence'))).status,503);
+assert.equal((await disabled(request('/vacancy-import/publish'))).status,404);
+assert.throws(()=>createRecruitmentAdminRouter({origin,features:{publish:true}}));
+let connections=0;
+const router=createRecruitmentAdminRouter({origin,enabled:true,features:{market:true},connect:async()=>{connections++;throw Error('Unexpected connection');},verifyCredential:async()=>{throw Error('Unexpected credential verification');}});
+assert.equal((await router(request('/vacancy-import/history'))).status,503);
+assert.equal((await router(request('/vacancy-import/market-intelligence','https://foreign.invalid'))).status,403);
+assert.equal((await router(request('/vacancy-import/market-intelligence'))).status,401);assert.equal(connections,0);
+class El{constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';}append(...x){this.children.push(...x);}replaceChildren(...x){this.children=x;}setAttribute(){}addEventListener(k,f){this.events[k]=f;}}
+const document={createElement:t=>new El(t)},importRoot=new El('main'),marketRoot=new El('main');
+let session={owner:'94000000-0000-4000-8000-000000000001',generation:1,verifiedAdmin:true,accessToken:'fixture.test.token'};
+const deps={origin,document,importRoot,marketRoot,getSession:()=>session,ensureSession:async()=>{},fetchImpl:async()=>{throw Error('Unexpected request');},makeId:()=>session.owner,features:{imports:true,market:true}};
+assert.equal(startRecruitmentAdmin(deps).sync(),false);
+assert.throws(()=>startRecruitmentAdmin({...deps,enabled:true,marketRoot:importRoot}));
+const view=startRecruitmentAdmin({...deps,enabled:true});assert.equal(view.sync(),true);assert.ok(importRoot.children.length&&marketRoot.children.length);
+session={...session,verifiedAdmin:false,generation:2};assert.equal(view.sync(),false);assert.equal(importRoot.children.length,0);assert.equal(marketRoot.children.length,0);view.destroy();assert.equal(view.sync(),false);
+console.log('PASS inactive recruitment composition, independent feature gates, no publication and shared lifecycle cleanup');
