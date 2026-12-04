@@ -788,6 +788,11 @@ async function main(){
      if(anonymousRequest.status===200)assert.deepEqual(await anonymousRequest.json(),[],'Anonymous verification metadata exposed');
      else assert.ok([401,403].includes(anonymousRequest.status),'Unexpected anonymous verification response');
      console.log('PASS anonymous browser-created verification metadata denied');
+     // A private object must also be absent from anonymous folder enumeration.
+     const anonymousListing=await fetch(acceptanceURL(origin,'/storage/v1/object/list/employer-verification'),{method:'POST',headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,'Content-Type':'application/json'},body:JSON.stringify({prefix:identity.id+'/'+company.id,limit:10,offset:0}),redirect:'error',signal:AbortSignal.timeout(20000)});
+     if(anonymousListing.status===200)assert.deepEqual(await anonymousListing.json(),[],'Anonymous verification folder listing exposed');
+     else assert.ok([400,401,403,404].includes(anonymousListing.status),'Unexpected anonymous verification listing response');
+     console.log('PASS anonymous verification folder enumeration denied');
      console.log('PASS browser-created pending verification, private PDF and duplicate suppression independently confirmed');
     }
    }finally{
