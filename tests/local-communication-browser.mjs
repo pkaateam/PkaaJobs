@@ -10,20 +10,29 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const uuid=/^[0-9a-f-]{36}$/i;
 const routes=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety','/communication/application-read','/communication/application-messages','/communication/application-receipt','/communication-admin/reports','/communication-admin/evidence','/communication-admin/decisions','/communication-admin/audit']);
-const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-cross-role-denial','participant-read-confirmation','administrator-cross-role-denial','anonymous-denial','active-employer-send','active-employer-receipt','active-candidate-read','active-candidate-block','active-candidate-unblock','active-logout','active-candidate-report','active-admin-review','active-admin-audit','complete']);
+const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-cross-role-denial','participant-read-confirmation','administrator-cross-role-denial','anonymous-denial','active-employer-send','active-employer-receipt','active-recovery-remount','active-recovery-confirmation','active-candidate-read','active-candidate-block','active-candidate-unblock','active-logout','active-candidate-report','active-admin-review','active-admin-audit','complete']);
 const script=String.raw`
 import {mountApplicationCommunication} from '/client/proposals/application-communication-mount.mjs';
 import {mountApplicationInboxDashboard} from '/client/proposals/application-inbox-dashboard.mjs';
 import {createApplicationModerationClient,startApplicationModerationDashboard} from '/client/proposals/application-moderation-dashboard.mjs';
 const fixture=window.fixture;delete window.fixture;
 const root=document.getElementById('fixture'),origin='https://review.example.invalid';
-let session=null,stage='boot',readReceipt=null,sendReceipt=null;
+let session=null,stage='boot',readReceipt=null,sendReceipt=null,reportReceipt=null,decisionReceipt=null,recoveryReceipt=null,sendAttempts=0;
 const getSession=()=>session,ensureSession=async()=>{if(!session)throw Error('session absent');};
 const config={enabled:true,origin,document,root,getSession,ensureSession,getLocale:()=> 'en',fetchImpl:async(url,opts)=>{
  const u=new URL(url);if(u.origin!==origin||u.search||u.hash||opts.method!=='POST')throw Error('Invalid bridge request');
  const response=await fetch(u.pathname,{...opts,credentials:'omit',redirect:'error',cache:'no-store'});
  if(u.pathname==='/communication/application-read'&&response.status===200)readReceipt=await response.clone().json();
- if(u.pathname==='/communication/application-messages'&&response.status===201)sendReceipt=await response.clone().json();
+ if(u.pathname==='/communication/application-messages'){
+  sendAttempts++;
+  if(response.status===201){
+   sendReceipt=await response.clone().json();
+   // The real handler has committed; simulate loss before the client sees
+   // the response. No fabricated success, resend, or database mutation.
+   await response.body?.cancel();throw Error('Synthetic interrupted response');
+  }
+ }
+ if(u.pathname==='/communication/application-receipt'&&response.status===200)recoveryReceipt=await response.clone().json();
  if(u.pathname==='/communication/application-safety'&&JSON.parse(opts.body).action==='report'&&response.status===200)reportReceipt=await response.clone().json();
  if(u.pathname==='/communication-admin/decisions'&&response.status===200)decisionReceipt=await response.clone().json();
  return response;
@@ -47,7 +56,21 @@ try{
   const draft=root.querySelector('textarea[aria-label="Write a message"]');
   draft.value=fixture.sendBody;draft.dispatchEvent(new Event('input',{bubbles:true}));
   click('Record message');
-  await until(()=>root.textContent.includes(fixture.sendBody)&&btn('Check block status')&&!btn('Check block status').disabled);
+  await until(()=>btn('Verify message receipt')&&!btn('Verify message receipt').disabled);
+  check(sendAttempts===1&&sendReceipt?.status==='recorded');
+  const recoveryKey='pkaa:message-receipt:v1:'+fixture.employer.id+':employer:'+fixture.applicationId;
+  check(sessionStorage.getItem(recoveryKey)===sendReceipt.requestId);
+  check(!root.querySelector('textarea[aria-label="Write a message"]'));
+  stage='active-recovery-remount';
+  employerView.destroy();check(root.childElementCount===0);
+  session={...session,generation:4};
+  const recoveredView=mountApplicationCommunication(configFor(fixture.employer));
+  check(await recoveredView.show());
+  check(!root.querySelector('textarea[aria-label="Write a message"]'));
+  stage='active-recovery-confirmation';
+  click('Verify message receipt');
+  await until(()=>recoveryReceipt?.status==='recorded'&&root.textContent.includes(fixture.sendBody)&&btn('Check block status')&&!btn('Check block status').disabled);
+  check(recoveryReceipt.messageId===sendReceipt.message.id&&sessionStorage.getItem(recoveryKey)===null&&sendAttempts===1);
   stage='active-employer-receipt';
   check(sendReceipt?.status==='recorded'&&sendReceipt.message.body===fixture.sendBody);
   const receiptResponse=await config.fetchImpl(origin+'/communication/application-receipt',{method:'POST',headers:{authorization:'Bearer '+fixture.employer.token,'content-type':'application/json'},body:JSON.stringify({applicationId:fixture.applicationId,requestId:sendReceipt.requestId})});
@@ -55,7 +78,7 @@ try{
   const reconciled=await receiptResponse.json();
   check(reconciled.status==='recorded'&&reconciled.applicationId===fixture.applicationId&&reconciled.requestId===sendReceipt.requestId&&reconciled.messageId===sendReceipt.message.id&&reconciled.deliveryConfirmed===false&&reconciled.readConfirmed===false);
   await deny('/communication/application-receipt',{applicationId:fixture.applicationId,requestId:sendReceipt.requestId},fixture.candidate.token);
-  session=null;employerView.sync();check(root.childElementCount===0);employerView.destroy();
+  session=null;recoveredView.sync();check(root.childElementCount===0);recoveredView.destroy();
   stage='active-candidate-read';
   session={owner:fixture.candidate.id,accessToken:fixture.candidate.token,role:'candidate',verified:true,generation:2};
   const candidateView=mountApplicationCommunication(configFor(fixture.candidate));
@@ -158,8 +181,10 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
    const auth=req.headers.authorization;if(!identities.some(x=>auth==='Bearer '+x.token)){res.statusCode=403;res.end();return;}
    const input=JSON.parse(raw);
    if(req.url==='/communication/application-safety'&&(!['status',...(interactive?['block','unblock','report']:[])].includes(input.action)||input.applicationId!==applicationId)){res.statusCode=403;res.end();return;}
-   if(req.url==='/communication/application-messages'&&(!interactive||auth!=='Bearer '+employer.token||input.applicationId!==applicationId||input.body!==sendBody)){res.statusCode=403;res.end();return;}
+   if(req.url==='/communication/application-messages'&&(!interactive||recordedRequest!==null||auth!=='Bearer '+employer.token||input.applicationId!==applicationId||input.body!==sendBody)){res.statusCode=403;res.end();return;}
    if(req.url==='/communication/application-receipt'&&(!interactive||auth!=='Bearer '+employer.token||input.applicationId!==applicationId||recordedRequest===null||input.requestId!==recordedRequest)){res.statusCode=403;res.end();return;}
+   if(req.url==='/communication/application-safety'&&input.action==='report'&&(!interactive||auth!=='Bearer '+candidate.token||!scopedMessageId||input.messageId!==scopedMessageId||input.category!=='spam'||input.reason!=='Synthetic browser report')){res.statusCode=403;res.end();return;}
+   if(['/communication-admin/decisions','/communication-admin/audit'].includes(req.url)&&(!interactive||auth!=='Bearer '+admin.token||!scopedReportId||input.reportId!==scopedReportId||req.url.endsWith('/decisions')&&(input.decision!=='resolved'||input.confirmation!==true||input.reason!=='Synthetic browser review'))){res.statusCode=403;res.end();return;}
    if(req.url==='/communication/application-read'&&JSON.parse(raw).applicationId!==applicationId){res.statusCode=403;res.end();return;}
    const response=await communication(new Request('https://review.example.invalid'+req.url,{method:'POST',headers:{origin:'https://review.example.invalid',authorization:auth,'content-type':'application/json'},body:raw}));
    if(req.url==='/communication/application-messages'&&response.status===201){assert.match(input.requestId,uuid);recordedRequest=input.requestId;}
@@ -175,7 +200,7 @@ export async function verifyLocalCommunicationBrowser({candidate,employer,admin,
   chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1440,900','http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',detached:true});
   chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited before report')));
   timer=setTimeout(()=>rejectResult(Error('Local communication browser timed out')),90000);
-  await result;console.log('PASS real provider-issued credentials through communication browser bridge '+width+(interactive?'; active employer message, candidate read/block/unblock/report, administrator review/audit and logout DOM cleanup':'; participant inbox/thread, explicit read confirmation, moderator evidence, logout DOM cleanup'));
+  await result;console.log('PASS real provider-issued credentials through communication browser bridge '+width+(interactive?'; active employer message with interrupted response recovery, candidate read/block/unblock/report, administrator review/audit and logout DOM cleanup':'; participant inbox/thread, explicit read confirmation, moderator evidence, logout DOM cleanup'));
  }finally{
   clearTimeout(timer);
   if(chrome?.pid){const exited=chrome.exitCode!==null||chrome.signalCode!==null?Promise.resolve():new Promise(r=>chrome.once('exit',r));try{process.kill(-chrome.pid,'SIGTERM');}catch(e){if(e.code!=='ESRCH')throw e;}await Promise.race([exited,new Promise(r=>setTimeout(r,2000))]);try{process.kill(-chrome.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}await exited;}
