@@ -231,7 +231,29 @@ jobs:
         run: node tests/employer-subscription-http.mjs
       - name: Restricted preview deployment package checks
         if: ${{ !cancelled() }}
-        run: node scripts/package-preview.mjs --self-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/package-preview.mjs --self-test
+          evidence_dir="$(mktemp -d "${RUNNER_TEMP}/pkaa-preview-evidence.XXXXXX")"
+          trap 'rm -rf -- "$evidence_dir"' EXIT
+          node scripts/package-preview.mjs --output-revision "$GITHUB_SHA" "$evidence_dir/public" > "$evidence_dir/manifest.json"
+          node scripts/package-preview.mjs --verify-revision "$GITHUB_SHA" "$evidence_dir/public" "$evidence_dir/manifest.json" > "$evidence_dir/verification.json"
+          echo "Revision-bound restricted preview manifest (no deployment):"
+          cat "$evidence_dir/manifest.json"
+          echo "Independent committed-byte verification:"
+          cat "$evidence_dir/verification.json"
+          {
+            echo '## Restricted preview package evidence'
+            echo 'Development-only; no deployment or production approval.'
+            echo '```json'
+            cat "$evidence_dir/manifest.json"
+            echo '```'
+            echo 'Independent verification:'
+            echo '```json'
+            cat "$evidence_dir/verification.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Employer service HTTP checks
         if: ${{ !cancelled() }}
         run: node tests/employer-service-http.mjs
