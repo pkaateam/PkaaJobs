@@ -393,6 +393,10 @@ footer{background:linear-gradient(118deg,#24245f 0%,#343477 58%,#5146a7 100%);co
 .workspace-bar{background:#fff;border-bottom:1px solid var(--line)}
 .workspace-tools{display:flex;justify-content:flex-end;flex-wrap:wrap;align-items:center;gap:4px;min-height:51px;padding-block:4px}
 .workspace-action{min-height:40px;padding:6px 11px;background:transparent;border:0;border-radius:7px;color:#404662;font-size:14px;font-weight:700;text-align:left}
+.shared-notification-header-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:4px;padding:0 5px;border-radius:999px;background:#d84b62;color:#fff;font-size:11px;font-weight:800;line-height:1;vertical-align:middle}
+.shared-notification-header-badge[hidden]{display:none!important}
+.shared-notification-header-badge:empty{display:none}
+
 
 .candidate-shortcuts{display:flex;align-items:center;flex-wrap:wrap;gap:2px;margin-inline-end:auto}
 .candidate-shortcuts a{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 8px;color:var(--blue);font-size:13px;font-weight:600;text-decoration:none;border-radius:7px}
@@ -1258,7 +1262,7 @@ footer>.container{position:relative;z-index:1}
     <a href="#pkaiJobAlerts" aria-haspopup="dialog"><span data-km="ការជូនដំណឹងការងារ">Smart Job Alerts</span><span aria-hidden="true">🎯</span></a>
   </div>
   <button class="workspace-action" data-km="ពាក្យសុំការងាររបស់ខ្ញុំ" type="button" onclick="openApplicationsModal()">My applications</button>
-  <button class="workspace-action" data-km="ការជូនដំណឹង" type="button" onclick="showInbox()">Notifications</button>
+  <button class="workspace-action" id="sharedNotificationShortcut" data-km="ការជូនដំណឹង" type="button" onclick="showInbox()">Notifications <span id="sharedNotificationHeaderBadge" class="shared-notification-header-badge" hidden aria-live="polite" aria-atomic="true"></span></button>
   <button class="workspace-action" data-km="ជំនួយ" type="button" onclick="openModal('supportModal')">Support</button>
   <button class="workspace-action staff-action" data-km="ក្រុម PkaaChaan" type="button" onclick="showAdmin()">PkaaChaan Team</button>
 </nav>
@@ -6734,8 +6738,18 @@ if(sharedNotificationCenterReleased===true){
   for(const root of [candidateRoot,employerRoot]){root.className='shared-notification-root';root.hidden=true;}
   const candidatePanel=el('candidateDashboard'),employerPanel=el('employerDashboard');
   const legacy=el('candidateNotificationRecords')?.closest('section');
+  const notificationShortcut=el('sharedNotificationShortcut'),headerBadge=el('sharedNotificationHeaderBadge');
   candidatePanel.append(candidateRoot);employerPanel.append(employerRoot);
   let dashboard=null,resetPending=false,syncRevision=0;
+  const hideHeaderBadge=()=>{if(headerBadge){headerBadge.hidden=true;headerBadge.textContent='';headerBadge.removeAttribute('aria-label');headerBadge.removeAttribute('title');}};
+  const updateHeaderBadge=unread=>{
+    if(!headerBadge||!unread||!Number.isInteger(unread.count)||unread.count<0||unread.count>100||typeof unread.hasMore!=='boolean'){hideHeaderBadge();return;}
+    if(unread.count===0){hideHeaderBadge();return;}
+    const count=unread.count+(unread.hasMore?'+':'');
+    headerBadge.textContent=count;headerBadge.hidden=false;
+    const label=tr('Unread notifications: '+count,'ការជូនដំណឹងមិនទាន់អាន៖ '+count,'未读通知：'+count);
+    headerBadge.setAttribute('aria-label',label);headerBadge.title=label;
+  };
   const getSession=()=>{
     const owner=account?.user?.id;
     if(resetPending||!owner||currentUser?.id!==owner)return null;
@@ -6744,7 +6758,7 @@ if(sharedNotificationCenterReleased===true){
     return role?{owner,generation:sessionGeneration,role,verified:true}:null;
   };
   const reset=()=>{
-    syncRevision++;dashboard?.reset();
+    syncRevision++;dashboard?.reset();hideHeaderBadge();
     for(const root of [candidateRoot,employerRoot]){root.replaceChildren();root.hidden=true;}
     if(legacy)legacy.hidden=false;
   };
@@ -6757,12 +6771,23 @@ if(sharedNotificationCenterReleased===true){
       if(!mounted){reset();return;}
       if(legacy)legacy.hidden=session.role==='candidate';
       if(refresh)await dashboard.refresh();
+      if(rev!==syncRevision)return;
+      const current=getSession();
+      if(!current||current.owner!==session.owner||current.generation!==session.generation||current.role!==session.role)return;
+      try{updateHeaderBadge(await dashboard.unreadCount());}
+      catch{if(rev===syncRevision)hideHeaderBadge();}
     }catch{if(rev===syncRevision)reset();}
   };
   window.addEventListener('pkaa-business-reset',()=>{resetPending=true;reset();});
   window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;void sync();});
   window.addEventListener('pkaa-auth-locale',()=>{void sync();});
   for(const panel of [candidatePanel,employerPanel])panel.addEventListener('toggle',()=>{if(panel.open&&!panel.hidden)void sync(true);});
+  if(notificationShortcut)notificationShortcut.onclick=()=>{
+    const session=getSession();
+    if(!session){showInbox();return;}
+    const panel=session.role==='candidate'?candidatePanel:employerPanel;
+    panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'start'});void sync(true);
+  };
   void import('./client/proposals/notification-dashboard.mjs').then(({createNotificationDashboard})=>{
     dashboard=createNotificationDashboard({enabled:sharedNotificationCenterReleased,document,candidateRoot,employerRoot,getSession,request:api});
     void sync();
