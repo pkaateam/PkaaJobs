@@ -101,7 +101,7 @@ begin
 end $$;
 
 -- A completed scheduled attempt must not release the daily slot.
-do $
+do $$
 declare a uuid:='94000000-0000-4000-8000-000000000001';
  b uuid:='94000000-0000-4000-8000-000000000010';
  b2 uuid:='94000000-0000-4000-8000-000000000040';
@@ -133,6 +133,6 @@ begin
  exception when unique_violation then null; end;
  if (select count(*) from private.vacancy_sync_daily_slots where source_id='fixture' and slot_date=d)<>1 then raise exception 'Daily slot lost'; end if;
  raise notice 'PASS daily slot: private, exact journal binding, UTC date and durable uniqueness';
-end $;
+end $$;
 
 rollback;
