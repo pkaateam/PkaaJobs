@@ -16,7 +16,21 @@ do $counts$ begin
  if (select count(*) from pg_policies where schemaname='public' or (schemaname='storage' and tablename='objects'))<>77 then raise exception 'Policy mismatch';end if;
  if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private') and p.prokind='f')<>51 then raise exception 'Function mismatch';end if;
  if (select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname in ('auth','public'))<>22 then raise exception 'Trigger mismatch';end if;
- if (select count(*) from storage.buckets)<>4 or (select public from storage.buckets where id='candidate-cvs') then raise exception 'Bucket mismatch';end if;
+ if (select count(*) from storage.buckets)<>4 then raise exception 'Bucket count mismatch';end if;
+ -- Compare every storage boundary, not only candidate CV visibility.
+ if exists (
+  select 1 from (values
+   ('application-documents',false,10485760::bigint,array['application/pdf']),
+   ('candidate-cvs',false,10485760::bigint,array['application/pdf']),
+   ('company-logos',true,5242880::bigint,array['image/png','image/jpeg','image/webp']),
+   ('employer-verification',false,10485760::bigint,array['application/pdf','image/jpeg','image/png'])
+  ) as expected(id,is_public,max_bytes,mimes)
+  left join storage.buckets b on b.id=expected.id
+  where b.id is null or b.name is distinct from expected.id
+   or b.public is distinct from expected.is_public
+   or b.file_size_limit is distinct from expected.max_bytes
+   or b.allowed_mime_types is distinct from expected.mimes
+ ) then raise exception 'Storage visibility, size or MIME configuration mismatch';end if;
 end $counts$;
 insert into auth.users(id,raw_user_meta_data) values
  ('10000000-0000-4000-8000-000000000001','{"full_name":"Synthetic Admin"}'),
