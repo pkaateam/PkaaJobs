@@ -17,3 +17,20 @@ const handler=createVacancyScheduleDirectoryHandler({enabled:true,origin,authori
 assert.deepEqual(await (await handler(req(f))).json(),{status:'ok',page:p});assert.equal((await handler(req({actorId:actor}))).status,400);
 assert.equal((await createRecruitmentAdminRouter({origin,features:{scheduleDirectory:true}})(req(f))).status,503);
 console.log('PASS schedule directory: disabled gate, configured/unconfigured feeds, cross-actor reservation indicator, bounded cursor, no execution or evidence exposure');
+
+import {startVacancyScheduleDirectory} from '../client/proposals/vacancy-schedule-directory-view.mjs';
+class El{constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';}append(...x){this.children.push(...x);}replaceChildren(...x){this.children=x;}setAttribute(){}addEventListener(k,f){this.events[k]=f;}click(){if(!this.disabled)this.events.click?.();}}
+const root=new El('main'),document={createElement:t=>new El(t)},nodes=(n=root)=>[n,...n.children.flatMap(nodes)],find=(tag,t)=>nodes().find(n=>n.tag===tag&&n.textContent===t),tick=()=>new Promise(resolve=>setImmediate(resolve));
+let user={owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'},locale='en',requests=0,hold=false,release;
+const fixture=projectSchedulePage(rows,{limit:25},asOf);
+const config={root,document,origin,getLocale:()=>locale,getSession:()=>user,ensureSession:async()=>{},fetchImpl:async(url,o)=>{
+ assert.equal(url,origin+'/vacancy-import/schedules');assert.deepEqual(JSON.parse(o.body),{cursor:null,limit:25});requests++;
+ const response=new Response(JSON.stringify({status:'ok',page:{...fixture,records:fixture.records.map(v=>({...v,permissionReference:'SECRET'}))}}),{headers:{'content-type':'application/json'}});
+ if(hold)return new Promise(resolve=>release=()=>resolve(response));return response;
+}};
+assert.equal(startVacancyScheduleDirectory(config).sync(),false);assert.equal(requests,0);
+const view=startVacancyScheduleDirectory({...config,enabled:true});
+find('button','Load schedules').click();await tick();await tick();assert.equal(requests,1);assert.ok(find('p','Scheduled UTC time: 10:00'));assert.ok(find('p','Verification required'));assert.ok(find('p','Not configured'));assert.ok(!nodes().some(n=>n.textContent.includes('SECRET')));
+const detached=find('button','Load schedules');locale='zh';view.sync();detached.click();await tick();assert.equal(requests,1);assert.ok(find('h3','每日同步计划'));
+locale='en';view.sync();hold=true;find('button','Load schedules').click();await tick();user={...user,generation:2,verifiedAdmin:false};view.sync();release();await tick();await tick();assert.equal(root.children.length,0);view.destroy();
+console.log('PASS schedule dashboard read-only display, localization, minimized data and stale session denial');
