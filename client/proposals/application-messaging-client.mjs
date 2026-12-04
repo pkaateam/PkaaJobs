@@ -1,6 +1,6 @@
-// Review-only client; no hosted route registration, local storage or automatic retries.
-// Server and database authorization remain mandatory. Unconfirmed sends are
-// locked in memory for this identity until separately reconciled; reload is not durable.
+// Review-only client; no hosted route registration or automatic retries.
+// Optional tab-scoped recovery storage preserves only request identifiers.
+// Server and database authorization remain mandatory.
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
 const cursor=v=>v&&Object.keys(v).sort().join(',')==='created_at,id'&&uuid(v.id)&&stamp(v.created_at);
@@ -18,9 +18,42 @@ async function json(response,guard,max){
  try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>max)throw Error('Response too large');text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode());}
  catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
 }
-export function createApplicationMessagingClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch,newId=()=>globalThis.crypto.randomUUID()}={}){
+export function createApplicationMessagingClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch,newId=()=>globalThis.crypto.randomUUID(),recoveryStorage=null}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[getSession,ensureSession,fetchImpl,newId].some(f=>typeof f!=='function'))throw Error('Trusted communication client required');
+ // Optional tab-scoped storage contains UUIDs only, never message text or JWT.
+ // Pending identifiers survive reload and are not displayed to other accounts.
+ // A broken or corrupted storage implementation fails closed.
+ const durable=recoveryStorage!==null;
+ if(durable&&['getItem','setItem','removeItem'].some(k=>typeof recoveryStorage?.[k]!=='function'))throw Error('Invalid recovery storage');
  let identity=null,operation=null;const uncertain=new Map();
+ const storageKey=(s,applicationId)=>'pkaa:message-receipt:v1:'+s.owner+':'+s.role+':'+applicationId;
+ function lookup(applicationId){
+  const memory=uncertain.get(applicationId)||null;
+  if(!durable)return memory;
+  const s=getSession();if(!active(s))throw Error('Recovery scope unavailable');
+  const stored=recoveryStorage.getItem(storageKey(s,applicationId));
+  if(stored!==null&&!uuid(stored))throw Error('Invalid pending receipt');
+  if(memory&&stored&&memory!==stored)throw Error('Pending receipt conflict');
+  return memory||stored;
+ }
+ function remember(applicationId,requestId,s){
+  if(durable){
+   const key=storageKey(s,applicationId);
+   if(recoveryStorage.getItem(key)!==null)throw Error('Pending receipt exists');
+   recoveryStorage.setItem(key,requestId);
+   if(recoveryStorage.getItem(key)!==requestId)throw Error('Pending receipt not retained');
+  }
+  uncertain.set(applicationId,requestId);
+ }
+ function clearReceipt(applicationId,requestId,s){
+  if(durable){
+   const key=storageKey(s,applicationId);
+   if(recoveryStorage.getItem(key)!==requestId)throw Error('Pending receipt changed');
+   recoveryStorage.removeItem(key);
+   if(recoveryStorage.getItem(key)!==null)throw Error('Pending receipt not cleared');
+  }
+  uncertain.delete(applicationId);
+ }
  function sync(){
   const s=getSession(),next=enabled===true&&active(s)?s.owner+':'+s.generation+':'+s.role:null;
   if(next!==identity){operation?.abort();operation=null;uncertain.clear();identity=next;}
@@ -58,19 +91,32 @@ export function createApplicationMessagingClient({enabled=false,origin,getSessio
  }
  async function send({applicationId,body}={}){
   if(!uuid(applicationId)||!bodyValid(body))throw Error('Invalid message');
-  if(!sync()||uncertain.has(applicationId)||uncertain.size>=50)throw Error('Review unconfirmed message before sending again');
+  if(!sync()||lookup(applicationId)||uncertain.size>=50)throw Error('Review unconfirmed message before sending again');
   const requestId=newId();if(!uuid(requestId))throw Error('Request identity unavailable');
   const op=begin();let attempted=false;
   try{
-   const response=await transport('/communication/application-messages',{applicationId,requestId,body},op,()=>{uncertain.set(applicationId,requestId);attempted=true;});
+   const response=await transport('/communication/application-messages',{applicationId,requestId,body},op,()=>{remember(applicationId,requestId,op.guard());attempted=true;});
    if(response.status!==200&&response.status!==201)throw Error('Message outcome unconfirmed');
    const data=await json(response,op.guard,32768),s=op.guard();
    if(data?.status!=='recorded'||data.requestId!==requestId||data.deliveryConfirmed!==false||data.readConfirmed!==false)throw Error('Message outcome unconfirmed');
    const row=message(data.message,applicationId,[s.owner]);if(row.body!==body)throw Error('Message outcome unconfirmed');
-   uncertain.delete(applicationId);
+   clearReceipt(applicationId,requestId,s);
    return Object.freeze({requestId,message:row,deliveryConfirmed:false,readConfirmed:false});
   }catch{throw Error(attempted?'Message outcome unconfirmed; review conversation before further sends':'Message unavailable');}finally{op.finish();}
  }
- function pending(applicationId){if(!uuid(applicationId)||!sync())return null;return uncertain.get(applicationId)||null;}
- return Object.freeze({thread,send,pending,sync});
+ async function recover(applicationId){
+  if(!uuid(applicationId)||!sync())throw Error('Recovery unavailable');
+  const requestId=lookup(applicationId);if(!uuid(requestId))throw Error('No pending receipt');
+  const op=begin();
+  try{
+   const response=await transport('/communication/application-receipt',{applicationId,requestId},op);
+   if(response.status!==200)throw Error('Receipt unavailable');
+   const data=await json(response,op.guard,8192),s=op.guard();
+   if(data?.applicationId!==applicationId||data.requestId!==requestId||!['recorded','unconfirmed'].includes(data.status)||(data.status==='recorded'?!uuid(data.messageId):data.messageId!==null)||data.deliveryConfirmed!==false||data.readConfirmed!==false)throw Error('Receipt unavailable');
+   if(data.status==='recorded')clearReceipt(applicationId,requestId,s);
+   return Object.freeze({status:data.status,applicationId,requestId,messageId:data.messageId,deliveryConfirmed:false,readConfirmed:false});
+  }catch{throw Error('Receipt unconfirmed; do not resend');}finally{op.finish();}
+ }
+ function pending(applicationId){if(!uuid(applicationId)||!sync())return null;try{return lookup(applicationId);}catch{return 'unavailable';}}
+ return Object.freeze({thread,send,pending,sync,recover});
 }
