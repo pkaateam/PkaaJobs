@@ -61,6 +61,9 @@ export function packagePreview(source,destination){
   assert.equal(matches.length,1,'Expected one protected release declaration: '+flag);
   assert.equal(matches[0][1].trim(),'false','Protected release flag must remain inactive: '+flag);
  }
+ // Every conventional release flag must be inventoried, even when false.
+ const discovered=[...html.matchAll(/^[\t ]*(?:const|let|var)[\t ]+([A-Za-z_$][\w$]*Released)[\t ]*=/gm)].map(x=>x[1]);
+ assert.deepEqual(discovered.sort(),[...protectedFlags].sort(),'Unclassified protected release flag inventory');
  const manifest=JSON.parse(assets.get('manifest.webmanifest'));
  assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');
  assert.deepEqual(manifest.icons.map(x=>x.src).sort(),['./pkaajobs-app-icon.svg','./pkaajobs-maskable-icon.svg']);
@@ -104,6 +107,10 @@ if(process.argv[2]==='--self-test'){
    assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe')),/Expected one protected release declaration/);
    writeFileSync(join(synthetic,'index.html'),html.replace(declaration,declaration+'\n'+declaration));
    assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe')),/Expected one protected release declaration/);
+  }
+  for(const value of ['false','true']){
+   writeFileSync(join(synthetic,'index.html'),html.replace('const businessAdministrationReleased=false;','const businessAdministrationReleased=false;\nconst futureFeatureReleased='+value+';'));
+   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe')),/Unclassified protected release flag inventory/);
   }
   writeFileSync(join(synthetic,'index.html'),html.replace('<meta name="robots" content="noindex">',''));
   assert.throws(()=>packagePreview(synthetic,join(temp,'unsafe-index')));
