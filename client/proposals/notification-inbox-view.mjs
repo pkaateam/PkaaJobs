@@ -10,6 +10,11 @@ const advancedLabels={
  km:{account:'មិនទាន់អានក្នុងគណនី',unknown:'មិនអាចរាប់ការជូនដំណឹងមិនទាន់អានក្នុងគណនី',bulk:'សម្គាល់ការជូនដំណឹងដែលបង្ហាញថាបានអាន',confirm:'បញ្ជាក់ការសម្គាល់ថាបានអាន',cancel:'បោះបង់'},
  zh:{account:'账户未读',unknown:'无法获取账户未读数量',bulk:'将当前显示的通知标为已读',confirm:'确认将当前显示的通知标为已读',cancel:'取消'}
 };
+const preferenceLabels={
+ en:{title:'Notification preferences',in_app_enabled:'In-app notifications',email_enabled:'Email preference',push_enabled:'Push preference',note:'Saving preferences does not activate email or push delivery.',load:'Load preferences',save:'Review preference changes',confirm:'Confirm preference changes',cancel:'Cancel changes',saved:'Preferences saved.',loaded:'Preferences loaded.',error:'Preferences not confirmed. Load again before saving.'},
+ km:{title:'ចំណូលចិត្តការជូនដំណឹង',in_app_enabled:'ការជូនដំណឹងក្នុងកម្មវិធី',email_enabled:'ចំណូលចិត្តអ៊ីមែល',push_enabled:'ចំណូលចិត្តការជូនដំណឹងលើឧបករណ៍',note:'ការរក្សាទុកចំណូលចិត្តមិនបើកសេវាផ្ញើអ៊ីមែល ឬការជូនដំណឹងលើឧបករណ៍ទេ។',load:'ផ្ទុកចំណូលចិត្ត',save:'ពិនិត្យការផ្លាស់ប្តូរ',confirm:'បញ្ជាក់ការផ្លាស់ប្តូរ',cancel:'បោះបង់ការផ្លាស់ប្តូរ',saved:'បានរក្សាទុកចំណូលចិត្ត។',loaded:'បានផ្ទុកចំណូលចិត្ត។',error:'មិនទាន់បញ្ជាក់ចំណូលចិត្ត។ សូមផ្ទុកម្តងទៀត។'},
+ zh:{title:'通知偏好',in_app_enabled:'应用内通知',email_enabled:'电子邮件偏好',push_enabled:'推送偏好',note:'保存偏好不会启用电子邮件或推送服务。',load:'加载偏好',save:'检查偏好更改',confirm:'确认偏好更改',cancel:'取消更改',saved:'偏好已保存。',loaded:'偏好已加载。',error:'偏好未确认，请重新加载后再保存。'}
+};
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const identity=s=>uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
 export function createNotificationInboxView({enabled=false,document,root,getSession,inbox}={}){
@@ -31,7 +36,8 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
   const unread=el('input');unread.type='checkbox';const unreadLabel=el('label');unreadLabel.append(unread,el('span',t.unread));
   const refresh=el('button',t.refresh);refresh.type='button';const results=el('div'),badge=el('p');let busy=false;
   badge.setAttribute('aria-live','polite');
-  const lock=value=>{busy=value;refresh.disabled=value;category.disabled=value;unread.disabled=value;};
+  let syncPreferences=()=>{};
+  const lock=value=>{busy=value;refresh.disabled=value;category.disabled=value;unread.disabled=value;syncPreferences();};
   const current=()=>{if(same())return true;if(revision===rev)reset();return false;};
   async function load(){
    if(!current()||busy)return;
@@ -91,8 +97,44 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
    }catch{if(current()){results.replaceChildren();status.textContent=t.error;}}
    finally{if(current())lock(false);}
   }
+  let preferencesPanel=null;
+  if(typeof inbox.loadPreferences==='function'&&typeof inbox.savePreferences==='function'){
+   const p=preferenceLabels[lang],keys=['in_app_enabled','email_enabled','push_enabled'];
+   preferencesPanel=el('section');preferencesPanel.append(el('h3',p.title),el('p',p.note));
+   const prefStatus=el('p');prefStatus.setAttribute('role','status');prefStatus.setAttribute('aria-live','polite');
+   const inputs=Object.fromEntries(keys.map(k=>{const input=el('input');input.type='checkbox';const label=el('label');label.append(input,el('span',p[k]));preferencesPanel.append(label);return [k,input];}));
+   const fetchPrefs=el('button',p.load),review=el('button',p.save),confirm=el('button',p.confirm),cancel=el('button',p.cancel),actions=el('div');
+   for(const b of [fetchPrefs,review,confirm,cancel])b.type='button';
+   let snapshot=null,pending=null;
+   const valid=v=>v&&keys.every(k=>typeof v[k]==='boolean');
+   const apply=v=>{if(!valid(v))throw Error('Invalid preferences');snapshot=Object.fromEntries(keys.map(k=>[k,v[k]]));for(const k of keys)inputs[k].checked=snapshot[k];};
+   const idle=()=>{pending=null;actions.replaceChildren(review);syncPreferences();};
+   syncPreferences=()=>{fetchPrefs.disabled=busy;review.disabled=busy||!snapshot;confirm.disabled=busy||!pending;cancel.disabled=busy||!pending;for(const k of keys)inputs[k].disabled=busy||!snapshot||!!pending;};
+   function invalidate(){snapshot=null;for(const k of keys)inputs[k].checked=false;idle();prefStatus.textContent=p.error;}
+   fetchPrefs.addEventListener('click',async()=>{
+    if(!current()||busy||!fetchPrefs.isConnected)return;
+    snapshot=null;for(const k of keys)inputs[k].checked=false;idle();lock(true);prefStatus.textContent=t.loading;
+    try{const values=await inbox.loadPreferences();if(!current())return;apply(values);prefStatus.textContent=p.loaded;}
+    catch{if(current())invalidate();}
+    finally{if(current())lock(false);}
+   });
+   review.addEventListener('click',()=>{
+    if(!current()||busy||!snapshot||!review.isConnected)return;
+    pending=Object.freeze(Object.fromEntries(keys.map(k=>[k,inputs[k].checked===true])));
+    actions.replaceChildren(confirm,cancel);syncPreferences();
+   });
+   cancel.addEventListener('click',()=>{if(current()&&!busy&&snapshot&&cancel.isConnected){apply(snapshot);idle();}});
+   confirm.addEventListener('click',async()=>{
+    if(!current()||busy||!pending||!confirm.isConnected)return;
+    const values=pending;lock(true);
+    try{const saved=await inbox.savePreferences({confirmed:true,values});if(!current())return;if(!valid(saved)||keys.some(k=>saved[k]!==values[k]))throw Error('Preferences not confirmed');apply(saved);idle();prefStatus.textContent=p.saved;}
+    catch{if(current())invalidate();}
+    finally{if(current())lock(false);}
+   });
+   preferencesPanel.append(fetchPrefs,actions,prefStatus);idle();
+  }
   refresh.addEventListener('click',load);category.addEventListener('change',load);unread.addEventListener('change',load);
-  section.append(categoryLabel,unreadLabel,refresh);if(advanced)section.append(badge);section.append(status,results);root.replaceChildren(section);
+  section.append(categoryLabel,unreadLabel,refresh);if(advanced)section.append(badge);section.append(status,results);if(preferencesPanel)section.append(preferencesPanel);root.replaceChildren(section);
   return true;
  }
  return Object.freeze({mount,reset});
