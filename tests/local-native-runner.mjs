@@ -790,6 +790,37 @@ async function verifyRecruitment(env,fixtures,db){
  }
 }
 // Confirm that tampered synthetic tokens do not confer API privileges.
+// Use actual loopback provider-issued tokens and owner-scoped REST roles.
+// The fixture-only verifier decodes claims ONLY after Auth accepts the exact
+// token. Production must use the existing project-pinned getClaims verifier.
+async function verifyCommunicationAuthContext(env,fixtures){
+ const {createCommunicationAuthContext}=await import('../server/proposals/communication-auth-context.mjs');
+ const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
+ const call=(token,path)=>fetch(acceptanceURL(origin,path),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(20000)});
+ const verifyCredential=async token=>{
+  const r=await call(token,'/auth/v1/user');if(r.status!==200)throw Error('Fixture Auth rejected token');
+  const u=await r.json(),c=JSON.parse(Buffer.from(token.split('.')[1],'base64url'));
+  if(u.id!==c.sub||u.is_anonymous!==false||u.role!=='authenticated'||!['http://127.0.0.1:54321/auth/v1','http://localhost:54321/auth/v1'].includes(c.iss)||!(c.aud==='authenticated'||Array.isArray(c.aud)&&c.aud.length===1&&c.aud[0]==='authenticated'))throw Error('Fixture identity mismatch');
+  return c;
+ };
+ const readRoles=async({credential,ownerId})=>{
+  const r=await call(credential,'/rest/v1/user_roles?select=user_id,role&user_id=eq.'+ownerId+'&limit=5');
+  assert.equal(r.status,200);const rows=await r.json();assert.ok(Array.isArray(rows)&&rows.every(x=>x.user_id===ownerId));
+  return {ownerId,roles:rows.map(x=>x.role)};
+ };
+ const context=createCommunicationAuthContext({enabled:true,verifyCredential,readRoles});
+ for(const role of ['candidate','employer','admin']){
+  const identity=fixtures[role],s=await context(identity.token);
+  assert.equal(s.ownerId,identity.id);assert.equal(s.role,role);assert.equal(s.verified,true);assert.equal(s.anonymous,false);
+  assert.match(s.sessionId,uuid);
+ }
+ const parts=fixtures.candidate.token.split('.'),claims=JSON.parse(Buffer.from(parts[1],'base64url'));
+ const altered=[parts[0],Buffer.from(JSON.stringify({...claims,sub:fixtures.admin.id})).toString('base64url'),parts[2]].join('.');
+ await assert.rejects(()=>context(altered));await assert.rejects(()=>context('invalid.synthetic.token'));
+ await assert.rejects(()=>createCommunicationAuthContext({enabled:true,verifyCredential,readRoles:async scope=>({ownerId:scope.ownerId,roles:['candidate','employer']})})(fixtures.candidate.token));
+ await assert.rejects(()=>createCommunicationAuthContext({enabled:true,verifyCredential,readRoles:async()=>({ownerId:fixtures.employer.id,roles:['candidate']})})(fixtures.candidate.token));
+ console.log('PASS communication Auth context: real local provider tokens, scoped role lookup, tampered credential and ambiguous role denial');
+}
 async function verifyCredentialBoundaries(env,fixtures){
  const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
  const {candidate,employer,admin}=fixtures;
@@ -962,7 +993,7 @@ async function main(){
   }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);await verifyNotificationPrivacy(env,fixtures);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);await verifyNotificationPrivacy(env,fixtures);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
