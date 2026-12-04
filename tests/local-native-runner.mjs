@@ -259,6 +259,22 @@ async function verifyRecruitment(env,fixtures,db){
   }
   assert.equal((await row(employer,companyPath)).verification_status,'verified');
   console.log('PASS reviewed verification record mutation and deletion denial with persisted history checks');
+  stage='reviewed-verification-document-integrity';
+  const alteredBytes=Buffer.from(pdf.replace('Synthetic release test','Unauthorized mutation!'),'ascii');
+  assert.ok(!alteredBytes.equals(bytes));
+  for(const path of [verificationPath,rejectedVerificationPath]){
+   for(const actor of [null,candidate,other]){
+    const replacement=await call(actor,'/storage/v1/object/employer-verification/'+path,'PUT',alteredBytes,{'Content-Type':'application/pdf','x-upsert':'true'});
+    assert.ok([400,401,403,404,409].includes(replacement.status),'Unauthorized verification PDF replacement admitted');
+    await file(admin,'employer-verification',path);
+    const deletion=await call(actor,'/storage/v1/object/employer-verification','DELETE',{prefixes:[path]});
+    if(deletion.ok){const removed=await deletion.json();assert.deepEqual(removed,[],'Unauthorized verification PDF deletion returned objects');}
+    else assert.ok([400,401,403,404].includes(deletion.status),'Unexpected verification PDF deletion response');
+    await file(admin,'employer-verification',path);
+    await file(employer,'employer-verification',path);
+   }
+  }
+  console.log('PASS unrelated callers cannot replace or delete reviewed verification PDFs; original bytes preserved');
   console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
   stage='vacancy-draft-create';
   const draft=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString()});
