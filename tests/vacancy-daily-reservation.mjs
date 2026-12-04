@@ -56,3 +56,26 @@ for(const scenario of ['success','slot-conflict','final-role-loss','final-sessio
  }
 }
 console.log('PASS daily reservation transaction outcomes: atomic pair, final authorization checks and ambiguous commit denial');
+
+import {createScheduledVacancyExecution} from '../server/proposals/vacancy-scheduled-execution.mjs';
+for(const scenario of ['closed','wrong-actor','reserve-failure','wrong-receipt','verification-denied','verification-failure','day-changed','retrieval-failure','wrong-result','finalization-failure','uncertain-marker-failure','empty','recorded']){
+ const sequence=[],utc='2026-12-04T10:05:00.000Z';let clock=utc;
+ const receipt={batchId,sourceId:v.sourceId,scheduleRevision,slotDate:'2026-12-04',state:'reserved',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};
+ const ref={batchId,sourceId:v.sourceId,scheduleRevision,slotDate:receipt.slotDate};
+ const manual={batchId,sourceId:v.sourceId,confirmation:true};
+ const run=createScheduledVacancyExecution({enabled:scenario!=='closed',schedulerActorId:actor,now:()=>Date.parse(clock),
+  reserve:async(t,a,input)=>{sequence.push('reserve');assert.equal(a,actor);assert.deepEqual(input,v);if(scenario==='reserve-failure')throw Error('Ambiguous commit');return scenario==='wrong-receipt'?{...receipt,scheduleRevision:session}:receipt;},
+  verifyBeforeRetrieval:async(t,a,input)=>{sequence.push('verify');assert.deepEqual(input,ref);if(scenario==='verification-failure')throw Error('Verification failed');if(scenario==='day-changed')clock='2026-12-05T00:00:00.000Z';return scenario!=='verification-denied';},
+  synchronize:async(t,a,input)=>{sequence.push('retrieve');assert.deepEqual(input,manual);if(['retrieval-failure','uncertain-marker-failure'].includes(scenario))throw Error('Transport unconfirmed');return {batchId,sourceId:v.sourceId,status:scenario==='empty'?'empty':'recorded',persisted:scenario!=='empty',publicationEnabled:scenario==='wrong-result'};},
+  finalize:async(t,a,input,state)=>{sequence.push(state);assert.deepEqual(input,manual);if(scenario==='finalization-failure'&&state==='recorded'||scenario==='uncertain-marker-failure'&&state==='uncertain')throw Error('Unconfirmed journal');return {batchId,sourceId:v.sourceId,state};}
+ });
+ if(['empty','recorded'].includes(scenario)){
+  assert.deepEqual(await run('token',actor,v),{...ref,status:scenario,persisted:scenario==='recorded',retryAuthorized:false,publicationEnabled:false});
+  assert.deepEqual(sequence,['reserve','verify','retrieve',scenario]);
+ }else{
+  await assert.rejects(run('token',scenario==='wrong-actor'?session:actor,v));
+  const expected=['closed','wrong-actor'].includes(scenario)?[]:['reserve-failure','wrong-receipt'].includes(scenario)?['reserve']:['verification-denied','verification-failure','day-changed'].includes(scenario)?['reserve','verify','uncertain']:scenario==='finalization-failure'?['reserve','verify','retrieve','recorded','uncertain']:['reserve','verify','retrieve','uncertain'];
+  assert.deepEqual(sequence,expected);
+ }
+}
+console.log('PASS scheduled orchestration: fresh reservation only, explicit revalidation, exact outcomes and no automatic retries');
