@@ -29,7 +29,9 @@ assert.match(html,/id="sharedNotificationShortcut"/,'notification shortcut remai
 assert.match(html,/id="sharedNotificationHeaderBadge" class="shared-notification-header-badge" hidden aria-live="polite"/);
 assert.match(html,/\.shared-notification-header-badge\[hidden\]\{display:none!important\}/);
 assert.match(block,/dashboard\.unreadCount\(\)/,'header badge uses the guarded account unread count');
-assert.match(block,/updateHeaderBadge\(await dashboard\.unreadCount\(\)\)/);
+assert.match(block,/const unread=await dashboard\.unreadCount\(\)/);
+assert.match(block,/const latest=getSession\(\)/);
+assert.match(block,/updateHeaderBadge\(unread\)/);
 assert.match(block,/hideHeaderBadge\(\)/,'badge is cleared on account reset');
 assert.match(block,/notificationShortcut\.onclick/);
 assert.match(block,/panel\.open=true;panel\.scrollIntoView/);
