@@ -82,6 +82,22 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   async query(source,params=[]){
    if(typeof source!=='string'||source.includes(';')||source.includes('\n')&&params.length)throw Error('Unsupported fixture SQL');
    lastOperation=/^select /i.test(source)?'select':/^insert /i.test(source)?'insert':/^delete /i.test(source)?'delete':/^begin$/i.test(source)?'begin':/^commit$/i.test(source)?'commit':/^rollback$/i.test(source)?'rollback':/^set /i.test(source)?'configuration':'other';
+   const operations=[
+    ['private.communication_lock_participant_session(','participant-session'],
+    ['private.communication_lock_application(','application-lock'],
+    ['private.communication_lock_moderator_session(','moderator-session'],
+    ['private.communication_lock_report(','report-lock'],
+    ['private.can_access_application_message(','participant-access'],
+    ['private.record_application_message(','record-message'],
+    ['private.communication_message_receipt(','receipt-lookup'],
+    ['private.mark_application_messages_read(','mark-read'],
+    ['private.application_message_inbox_for_role(','inbox-list'],
+    ['private.application_message_report_evidence(','moderation-evidence'],
+    ['private.resolve_application_message_report(','moderation-resolution']
+   ];
+   const named=operations.find(([prefix])=>source.includes(prefix));
+   if(named)lastOperation=named[1];
+   else if(source.includes('from public.application_messages'))lastOperation='thread-read';
    const text=source.replace(/\$(\d+)/g,(_,n)=>{assert.ok(Number(n)<=params.length);return literal(params[Number(n)-1]);});
    if(/^select /i.test(text)){
     const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+text+") q");
