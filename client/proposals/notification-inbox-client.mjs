@@ -53,6 +53,40 @@ export function createNotificationInbox({enabled=false,getSession,request,now=()
    visible.set(id,row);uncertain=false;return row;
   }finally{op.finish();}
  }
+ // Account-wide unread count is bounded to a 100+ badge, not an exact total above 100.
+ async function unreadCount(){
+  const op=begin();
+  try{
+   const q=new URLSearchParams({select:'id,user_id,read_at',user_id:'eq.'+op.owner,read_at:'is.null',order:'id.asc',limit:'101'});
+   const rows=await request('/rest/v1/notifications?'+q.toString(),'GET');op.guard();
+   if(!Array.isArray(rows)||rows.length>101||rows.some(r=>!uuid(r?.id)||r.user_id!==op.owner||r.read_at!==null)||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('Invalid unread count response');
+   return Object.freeze({count:Math.min(rows.length,100),hasMore:rows.length>100});
+  }finally{op.finish();}
+ }
+ // Explicitly mark only the currently loaded unread rows; never mutate unseen records.
+ async function markVisibleRead({confirmed=false}={}){
+  if(confirmed!==true)throw Error('Explicit confirmation required');
+  const op=begin();
+  try{
+   if(uncertain)throw Error('Refresh notification inbox first');
+   const pending=[...visible.values()].filter(r=>r.read_at===null);
+   if(!pending.length)return Object.freeze({marked:0});
+   if(pending.length>50)throw Error('Invalid notification batch');
+   const readAt=now();if(!stamp(readAt))throw Error('Invalid read time');
+   const ids=pending.map(r=>r.id);
+   const q=new URLSearchParams({id:'in.('+ids.join(',')+')',user_id:'eq.'+op.owner,read_at:'is.null',select:fields});
+   uncertain=true;
+   const rows=await request('/rest/v1/notifications?'+q.toString(),'PATCH',{read_at:readAt},'return=representation');op.guard();
+   if(!Array.isArray(rows)||rows.length!==ids.length)throw Error('Read batch not confirmed');
+   const checked=rows.map(r=>checkedRow(r,op.owner));
+   if(new Set(checked.map(r=>r.id)).size!==ids.length||checked.some(row=>{
+    const prior=visible.get(row.id);
+    return !ids.includes(row.id)||!prior||row.read_at===null||row.title!==prior.title||row.message!==prior.message||row.type!==prior.type||row.created_at!==prior.created_at;
+   }))throw Error('Read batch not confirmed');
+   for(const row of checked)visible.set(row.id,row);
+   uncertain=false;return Object.freeze({marked:checked.length});
+  }finally{op.finish();}
+ }
  function clear(){revision++;visible.clear();busy=false;uncertain=true;identity=null;}
- return Object.freeze({list,markRead,clear});
+ return Object.freeze({list,markRead,unreadCount,markVisibleRead,clear});
 }
