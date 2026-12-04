@@ -54,3 +54,21 @@ for(const bad of [{...recorded,enabled:true},{...recorded,utcMinute:601},{...rec
 browserReceipt=recorded;held=true;const pending=browser('scheduleChange',v);await new Promise(resolve=>setImmediate(resolve));browserSession={...browserSession,generation:2,verifiedAdmin:false};releaseHeld();await assert.rejects(pending);
 const beforeDenied=browserCalls;await assert.rejects(browser('scheduleChange',v));assert.equal(browserCalls,beforeDenied);
 console.log('PASS schedule client receipt validation, redaction and expired administrator scope');
+
+import {validateScheduleReceipt,projectScheduleReceipt} from '../server/proposals/vacancy-schedule-receipt.mjs';
+import {createVacancyScheduleReceiptHandler} from '../server/proposals/vacancy-schedule-receipt-http.mjs';
+const {confirmation,...ref}=v;
+const historic={...ref,createdAt:'2026-12-04T00:00:00.123456Z',private:'SECRET'};
+const exactReceipt=projectScheduleReceipt([historic],ref),absentReceipt=projectScheduleReceipt([],ref);
+assert.equal(exactReceipt.status,'recorded');assert.equal(absentReceipt.status,'not-observed');
+assert.equal(absentReceipt.retryAuthorized,false);assert.equal(exactReceipt.executionAuthorized,false);
+assert.ok(!JSON.stringify(exactReceipt).includes('SECRET'));
+assert.throws(()=>validateScheduleReceipt({...ref,confirmation:true}));
+for(const wrong of [{...historic,utcMinute:601},{...historic,eventId:nextId},{...historic,expectedRevision:nextId},{...historic,enabled:true},{...historic,sourceId:'other'}])assert.throws(()=>projectScheduleReceipt([wrong],ref));
+const receiptReq=body=>new Request(origin+'/vacancy-import/schedule-receipt',{method:'POST',headers,body:JSON.stringify(body)});
+assert.equal((await createRecruitmentAdminRouter({origin,features:{scheduleReceipt:true}})(receiptReq(ref))).status,503);
+for(const [result,status] of [[exactReceipt,200],[absentReceipt,200],[{...exactReceipt,historicalOnly:false},503],[{...exactReceipt,retryAuthorized:true},503],[{...exactReceipt,utcMinute:601},503]]){
+ const h=createVacancyScheduleReceiptHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),receipt:async()=>result});
+ const res=await h(receiptReq(ref));assert.equal(res.status,status);if(status===200)assert.deepEqual(await res.json(),result);
+}
+console.log('PASS exact historical schedule receipt and no retry or execution authorization');
