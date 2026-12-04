@@ -249,3 +249,26 @@ Planner observations are privileged local estimates, not actual RLS query execut
 - Obtain explicit founder release authorization after all mandatory gates pass. No production writes, deployment, main merge, additional infrastructure spend or release gate waiver.
 
 FRA dispositions remain unchanged. This documentation update itself requires fresh exact-revision CI.
+
+
+## Release candidate change inventory against main — 4 December 2026
+
+Inspected development revision [84cbf49](https://github.com/pkaateam/PkaaJobs/commit/84cbf4961efe96be42facb0d953f18ac35a45ff9) against main [40964a2](https://github.com/pkaateam/PkaaJobs/commit/40964a2e3626989644cb0fca312ddcf05b173553). Main is the merge base; development was 1,646 commits ahead and zero behind. GitHub comparison returned only 300 file records; both recursive Git trees reported non-truncated results. Comparing path, blob identity and mode across the two trees yielded 399 changed paths (397 additions, 2 modifications, no removals), 400 total files in development versus 3 in main. No changed symlink or submodule entries were observed.
+
+| Scope | Added | Modified | Release review focus |
+| --- | ---: | ---: | --- |
+| Root | 4 | 2 | Public HTML, icons, manifest, host configuration |
+| .github | 4 | 0 | CI triggers, job permissions, required acceptance |
+| client | 45 | 0 | Inactive proposals, role/locale lifecycle |
+| database | 27 | 0 | Review SQL and reference artifacts; never auto-replay |
+| docs | 13 | 0 | Approval evidence, privacy, governance |
+| previews | 3 | 0 | Internal previews must not publish |
+| scripts | 4 | 0 | Restricted packaging, verification and health checks |
+| server | 129 | 0 | Private proposals, privileged access and integration |
+| tests | 168 | 0 | Synthetic fixtures and acceptance; never publish |
+
+Static scope observation: the five-file preview allowlist remains index.html, manifest.webmanifest, apple-touch-icon.png, pkaajobs-app-icon.svg and pkaajobs-maskable-icon.svg. The _headers configuration is separately maintained and requires host-specific application and verification; source presence does not prove deployed enforcement. All 26 conventionally declared const *Released booleans were false and listed in the packaging protection inventory at the inspected revision. No enforcing CSP or HSTS claim; noindex remains intentionally present. This is a tree-level change inventory and limited source inspection, not a line-by-line code/security audit or proof of artifact safety.
+
+CI for the inspected revision was queued/in progress when checked (authentication 47381491459, exact layout 47381491343, runtime 47381491350). Do not treat earlier passing revisions as acceptance for this revision. No branch freeze, tag, merge, deployment, hosted SQL, protected release activation or spend performed.
+
+Release actions: reconcile the full inventory against approved scope and MDM; complete review of public bundle, private module exposure, database change approval, secret scanning, hosted configuration and remaining acceptance gates. Freeze only after an exact final revision is chosen, mandatory CI passes and scope is agreed. Recompute this comparison if either base or candidate changes. Founder authorization and all FRA gates remain mandatory. Documentation changes also require fresh exact-revision CI.
