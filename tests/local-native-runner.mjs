@@ -147,6 +147,9 @@ function database(env){
     const body=`INSERT INTO ${schema}.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at,state,finished_at) VALUES ('${batch}','fixture-race','${actor}',${started},'${terminal?'empty':'reserved'}',${terminal?started:'NULL'});
     INSERT INTO ${schema}.vacancy_sync_daily_slots VALUES ('fixture-race','${date}','${batch}','${revision}',${started});
     SELECT pg_sleep(1);`;
+    return competeSql(body);
+   }
+   function competeSql(body){
     return new Promise(resolve=>{
      const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:15000,maxBuffer:65536},(error,stdout,stderr)=>{
       const state=String(stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
@@ -176,6 +179,25 @@ function database(env){
      THEN RAISE EXCEPTION 'Terminal daily slot conflict rollback mismatch'; END IF;
      END $terminal$;`);
     console.log('PASS independent PostgreSQL daily slot primary key race with terminal attempts and atomic loser rollback');
+    // Global admission is independent of per-source reservations and survives
+    // process interruption. Race separate connections against the exact index.
+    const invocationTable=schema+'.vacancy_scheduler_invocations';
+    const insertInvocation=id=>"INSERT INTO "+invocationTable+"(invocation_id,actor_id,started_at,max_sources) VALUES ('"+id+"','"+actor+"',"+stamp+",2);";
+    const globalResults=await Promise.all([competeSql(insertInvocation(randomUUID())+' SELECT pg_sleep(1);'),competeSql(insertInvocation(randomUUID())+' SELECT pg_sleep(1);')]);
+    assert.equal(globalResults.filter(r=>r.ok).length,1,'Exactly one global invocation must commit');
+    assert.equal(globalResults.find(r=>!r.ok)?.state,'23505','Expected global admission conflict');
+    runSync(`DO $admission$ BEGIN
+     IF (SELECT count(*) FROM ${invocationTable} WHERE state='running')<>1 OR (SELECT count(*) FROM ${invocationTable})<>1 THEN RAISE EXCEPTION 'Global admission persistence mismatch'; END IF;
+     END $admission$;
+     UPDATE ${invocationTable} SET state='completed',finished_at=started_at,recorded_count=1,empty_count=0,unconfirmed_count=0 WHERE state='running';`);
+    const nextInvocation=randomUUID();
+    runSync(insertInvocation(nextInvocation)+` UPDATE ${invocationTable} SET state='unconfirmed',finished_at=started_at WHERE invocation_id='${nextInvocation}';`);
+    const blocked=await competeSql(insertInvocation(randomUUID()));
+    assert.equal(blocked.ok,false);assert.equal(blocked.state,'23505','Unconfirmed invocation must retain global admission');
+    runSync(`DO $held$ BEGIN
+     IF (SELECT count(*) FROM ${invocationTable})<>2 OR (SELECT count(*) FROM ${invocationTable} WHERE state='unconfirmed' AND recorded_count IS NULL AND empty_count IS NULL AND unconfirmed_count IS NULL)<>1 OR (SELECT count(*) FROM ${invocationTable} WHERE state='completed' AND recorded_count=1)<>1 THEN RAISE EXCEPTION 'Global invocation evidence mismatch'; END IF;
+     END $held$;`);
+    console.log('PASS independent PostgreSQL global scheduler admission race, terminal release and unconfirmed retention');
    }finally{
     // Only this randomly named, marker-verified scratch schema is removed.
     runSync('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
