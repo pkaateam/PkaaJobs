@@ -4,7 +4,7 @@
 // The existing direct insert/block paths and concurrent block changes remain
 // release gates; these locks do not serialize uncoordinated block inserts.
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
-export function createApplicationMessageTransaction({enabled=false,connect,verifyCredential,now=Date.now}={}){
+export function createApplicationMessageTransaction({enabled=false,scopedLocks=false,connect,verifyCredential,now=Date.now}={}){
  if([connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted communication transaction configuration required');
  return async function submit({credential,ownerId,sessionId,role,applicationId,requestId,body}={}){
   if(enabled!==true)throw Error('Communication transaction unavailable');
@@ -20,16 +20,30 @@ export function createApplicationMessageTransaction({enabled=false,connect,verif
    await client.query("set local statement_timeout = '5s'");
    await client.query("set local lock_timeout = '3s'");
    await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false}),ownerId,'authenticated']);
+   let app;
+   if(scopedLocks===true){
+    if((await one('select private.communication_lock_participant_session($1::uuid,$2::text) as active',[sessionId,role]))?.active!==true)throw Error('Session unavailable');
+    app=await one('select id,owner_id,applicant_id from private.communication_lock_application($1::uuid,$2::text)',[applicationId,role]);
+   }else{
    if((await one('select id from auth.users where id=$1::uuid for update',[ownerId]))?.id!==ownerId)throw Error('Account unavailable');
    if((await one('select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share',[sessionId,ownerId]))?.id!==sessionId)throw Error('Session unavailable');
    if((await one('select user_id from public.user_roles where user_id=$1::uuid and role::text=$2 for share',[ownerId,role]))?.user_id!==ownerId)throw Error('Role unavailable');
    // Lock only an application already scoped to this actor and role.
-   const app=await one("select a.id,c.owner_id,a.applicant_id from public.applications a join public.jobs j on j.id=a.job_id and j.company_id=a.company_id join public.companies c on c.id=j.company_id and c.owner_id=j.created_by where a.id=$1::uuid and c.verification_status='verified' and (($3='candidate' and a.applicant_id=$2::uuid) or ($3='employer' and c.owner_id=$2::uuid and a.applicant_id<>$2::uuid)) for share of a,j,c",[applicationId,ownerId,role]);
+   app=await one("select a.id,c.owner_id,a.applicant_id from public.applications a join public.jobs j on j.id=a.job_id and j.company_id=a.company_id join public.companies c on c.id=j.company_id and c.owner_id=j.created_by where a.id=$1::uuid and c.verification_status='verified' and (($3='candidate' and a.applicant_id=$2::uuid) or ($3='employer' and c.owner_id=$2::uuid and a.applicant_id<>$2::uuid)) for share of a,j,c",[applicationId,ownerId,role]);
+   }
    if(app?.id!==applicationId||(role==='candidate'?app.applicant_id!==ownerId:app.owner_id!==ownerId))throw Error('Application unavailable');
    // Shared transaction lock with the safety adapter. Check blocks in a
    // subsequent read-committed statement after obtaining the lock.
    await client.query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pkaa-communication:'||$1::uuid::text,0))",[applicationId]);
    const check=async()=>{
+    if(scopedLocks===true){
+     const fresh=await verifyCredential(credential);
+     if(fresh?.sub!==ownerId||fresh.session_id!==sessionId||fresh.role!=='authenticated'||fresh.is_anonymous!==false||!Number.isSafeInteger(fresh.exp)||fresh.exp<=now()/1000||!active())throw Error('Communication authorization changed');
+     if((await one('select private.communication_lock_participant_session($1::uuid,$2::text) as active',[sessionId,role]))?.active!==true)throw Error('Session unavailable');
+     const access=await one('select private.can_access_application_message($1::uuid,true) as can_send',[applicationId]);
+     if(typeof access?.can_send!=='boolean')throw Error('Communication authorization changed');
+     return access.can_send;
+    }
     const r=await one("select auth.uid() as actor,private.account_access_allowed() as active,exists(select 1 from auth.sessions where id=$2::uuid and user_id=$1::uuid) as session,exists(select 1 from public.user_roles where user_id=$1::uuid and role::text=$3) as role_ok,private.can_access_application_message($4::uuid,true) as can_send",[ownerId,sessionId,role,applicationId]);
     if(!active()||r?.actor!==ownerId||r.active!==true||r.session!==true||r.role_ok!==true||typeof r.can_send!=='boolean')throw Error('Communication authorization changed');
     return r.can_send;
