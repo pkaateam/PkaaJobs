@@ -118,3 +118,18 @@ await assert.rejects(()=>sender.send({applicationId,body:'After unsubscribe'}));
 assert.equal(signals.length,2);assert.deepEqual(foreignSignals,[]);assert.deepEqual(otherSignals,[]);
 assert.equal(sharedSends,2);
 console.log('PASS same-tab receipt observer isolation, duplicate blocking, shared recovery and unsubscribe');
+
+ // An expired session must not transmit a recovery request or erase its receipt.
+let expiredSession=base,expiredTransport=0;
+const expiredRecords=new Map([[scopedKey,id(96)]]);
+const expiredStorage={getItem:k=>expiredRecords.get(k)??null,setItem:(k,v)=>expiredRecords.set(k,v),removeItem:k=>expiredRecords.delete(k)};
+const expiredClient=make({...config,enabled:true,recoveryStorage:expiredStorage,getSession:()=>expiredSession,ensureSession:async()=>{expiredSession=null;throw Error('Synthetic expired session');},fetchImpl:async()=>{expiredTransport++;throw Error('Unexpected transport');}});
+assert.equal(expiredClient.pending(applicationId),id(96));
+await assert.rejects(()=>expiredClient.recover(applicationId));
+assert.equal(expiredTransport,0);
+assert.equal(expiredClient.pending(applicationId),null);
+assert.equal(expiredRecords.get(scopedKey),id(96));
+expiredSession={...base,generation:10};
+assert.equal(expiredClient.pending(applicationId),id(96));
+console.log('PASS expired session recovery fails closed and preserves scoped pending receipt');
+
