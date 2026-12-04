@@ -53,11 +53,11 @@ export function createCommunicationReadStore({enabled=false,connect,verifyCreden
  async function readInbox(scope){
   const {before,limit,ownerId}=scope;pageInput(before,limit,50);
   return run(scope,null,async client=>{
-   const r=await client.query("select application_id,last_message_id,"+time('last_message_at')+" as last_message_at,unread_count::text from private.application_message_inbox($1::timestamptz,$2::uuid,$3::integer)",[before?.created_at??null,before?.id??null,limit]);
+   const r=await client.query("select application_id,last_message_id,"+time('last_message_at')+" as last_message_at,unread_count::text from private.application_message_inbox_for_role($1::text,$2::timestamptz,$3::uuid,$4::integer)",[scope.role,before?.created_at??null,before?.id??null,limit]);
    if(!Array.isArray(r?.rows)||r.rows.length>limit)throw Error('Invalid inbox result');
    const rows=r.rows.map(x=>{const n=Number(x.unread_count);if(typeof x.unread_count!=='string'||!/^(0|[1-9]\d*)$/.test(x.unread_count)||!Number.isSafeInteger(n))throw Error('Invalid unread count');return {application_id:x.application_id,last_message_id:x.last_message_id,last_message_at:x.last_message_at,unread_count:n};});
    // Recheck each returned thread against current authorization.
-   for(const row of rows){const a=await client.query('select private.can_access_application_message($1::uuid,false) as permitted',[row.application_id]);if(a?.rows?.length!==1||a.rows[0].permitted!==true)throw Error('Inbox permission changed');}
+   for(const row of rows){const a=await client.query('select private.can_access_application_message(a.id,false) and (($3='candidate' and a.applicant_id=$2::uuid and c.owner_id<>$2::uuid) or ($3='employer' and c.owner_id=$2::uuid and a.applicant_id<>$2::uuid)) as permitted from public.applications a join public.jobs j on j.id=a.job_id and j.company_id=a.company_id join public.companies c on c.id=j.company_id and c.owner_id=j.created_by where a.id=$1::uuid for share of a,j,c',[row.application_id,ownerId,scope.role]);if(a?.rows?.length!==1||a.rows[0].permitted!==true)throw Error('Inbox permission changed');}
    return {ownerId,rows};
   });
  }
