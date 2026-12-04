@@ -121,7 +121,10 @@ function database(env){
    assert.ok(start>=0&&end>start);
    const fragments=['communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8'));
    const check="IF to_regclass('public.application_messages') IS NULL OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected communication prerequisite'; END IF;";
-   const roles="create role pkaa_fixture_comm_participant login noinherit;create role pkaa_fixture_comm_moderator login noinherit;grant pkaa_communication_participant to pkaa_fixture_comm_participant;grant pkaa_communication_moderator to pkaa_fixture_comm_moderator;";
+   // Random, per-disposable-stack login credentials; never print or persist them.
+   const password=()=>randomUUID().replaceAll('-','')+randomUUID().replaceAll('-','');
+   const participantPassword=password(),moderatorPassword=password();
+   const roles="create role pkaa_fixture_comm_participant login noinherit password '"+participantPassword+"';create role pkaa_fixture_comm_moderator login noinherit password '"+moderatorPassword+"';grant pkaa_communication_participant to pkaa_fixture_comm_participant;grant pkaa_communication_moderator to pkaa_fixture_comm_moderator;";
    // Only the predicate/state prerequisite, not suspension operations or
    // restrictive Foundation policies. Disposable stack is destroyed by CI.
    try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:'BEGIN; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+gate.slice(start,end)+'\n'+fragments.join('\n')+'\n'+roles+'\nCOMMIT;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
@@ -131,7 +134,7 @@ function database(env){
     throw Error('Disposable restricted communication install failed');
    }
    const {connectFixturePsql}=await import('./communication-fixture-psql.mjs');
-   return {connectParticipant:()=>connectFixturePsql(container,'participant',{localMarker:env.PK_LOCAL_DB_MARKER}),connectModerator:()=>connectFixturePsql(container,'moderator',{localMarker:env.PK_LOCAL_DB_MARKER})};
+   return {connectParticipant:()=>connectFixturePsql(container,'participant',{localMarker:env.PK_LOCAL_DB_MARKER,localPassword:participantPassword}),connectModerator:()=>connectFixturePsql(container,'moderator',{localMarker:env.PK_LOCAL_DB_MARKER,localPassword:moderatorPassword})};
   },
   async withExpiredCommunicationSession({id,sessionId,work}){
    assert.ok(verified);assert.match(id,uuid);assert.match(sessionId,uuid);assert.equal(typeof work,'function');
