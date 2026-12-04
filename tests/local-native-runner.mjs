@@ -656,9 +656,18 @@ async function verifyRecruitment(env,fixtures,db){
    const scenario=scenarios[i%scenarios.length],start=performance.now();
    const response=await call(scenario.actor,scenario.path);
    if(response.status!==200){await response.body?.cancel();throw Error('Bounded load HTTP response');}
-   const raw=await response.text(),payloadBytes=Buffer.byteLength(raw,'utf8');
-   assert.ok(payloadBytes<=1024,'Projected synthetic response exceeded proposed 1 KiB budget');
-   const data=JSON.parse(raw);
+   assert.ok(response.body,'Missing bounded load response body');
+   const reader=response.body.getReader(),chunks=[];let payloadBytes=0;
+   try{
+    while(true){
+     const {done,value}=await reader.read();if(done)break;
+     payloadBytes+=value.byteLength;
+     assert.ok(payloadBytes<=1024,'Projected synthetic response exceeded proposed 1 KiB budget');
+     chunks.push(Buffer.from(value));
+    }
+   }catch(error){try{await reader.cancel();}catch{}throw error;}
+   finally{reader.releaseLock();}
+   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,payloadBytes)));
    assert.ok(Array.isArray(data)&&scenario.expected(data),'Bounded load authorization or data mismatch');
    assert.ok(data.every(row=>Object.keys(row).sort().join(',')==='id,status'),'Unexpected projected response fields');
    samples[scenario.name].push(performance.now()-start);
