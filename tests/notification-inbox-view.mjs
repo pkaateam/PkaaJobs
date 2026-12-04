@@ -64,4 +64,25 @@ assert.equal(root.children.length,0);
 const prior=calls.length;await oldButton.events.click();assert.equal(calls.length,prior);
 session=null;assert.equal(view.mount(),false);assert.equal(node('button'),undefined);
 view.reset();assert.equal(root.children.length,0);assert.ok(clears>0);
+// Advanced inbox actions require explicit confirmation, never mark unseen records,
+ // and distinguish the bounded account badge from visible unread counts.
+session={owner,generation:4,role:'employer',verified:true};read=false;
+let bulkCalls=0,accountCount={count:100,hasMore:true},bulkFailure=false;
+const advancedInbox={...inbox,list:async()=>page(),unreadCount:async()=>accountCount,markVisibleRead:async options=>{assert.deepEqual(options,{confirmed:true});bulkCalls++;if(bulkFailure)return {marked:0};read=true;accountCount={count:99,hasMore:false};return {marked:1};}};
+const advancedView=createNotificationInboxView({...config,inbox:advancedInbox,enabled:true});
+advancedView.mount('en');await node('button','Refresh').events.click();
+assert.ok(node('p','Unread in account: 100+'));assert.ok(node('p','Unread on this page: 1'));
+const bulk=node('button','Mark visible notifications as read');await bulk.events.click();assert.equal(bulkCalls,0);
+await node('button','Cancel').events.click();assert.equal(bulkCalls,0);assert.equal(node('button','Confirm marking visible notifications as read'),undefined);
+await node('button','Mark visible notifications as read').events.click();
+const confirm=node('button','Confirm marking visible notifications as read');await confirm.events.click();
+assert.equal(bulkCalls,1);assert.ok(node('p','Unread in account: 99'));assert.ok(node('p','Unread on this page: 0'));
+await confirm.events.click();assert.equal(bulkCalls,1);
+read=false;bulkFailure=true;await node('button','Refresh').events.click();
+await node('button','Mark visible notifications as read').events.click();await node('button','Confirm marking visible notifications as read').events.click();
+assert.equal(bulkCalls,2);assert.ok(node('p','Read status not confirmed. Refresh to check.'));assert.equal(node('strong'),undefined);
+assert.equal(node('p','Unread in account: 99'),undefined);
+advancedView.mount('zh-Hans');await node('button','刷新').events.click();assert.ok(node('p','账户未读: 99'));assert.ok(node('button','将当前显示的通知标为已读'));
+advancedView.reset();assert.equal(root.children.length,0);
+console.log('PASS advanced notification view: bounded account badge, explicit bulk confirmation, cancellation, stale control denial and uncertain result cleanup');
 console.log('PASS notification inbox view: localized filters, accessible status, literal text, read reconciliation, stale responses and logout cleanup (synthetic DOM)');
