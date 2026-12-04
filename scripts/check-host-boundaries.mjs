@@ -103,7 +103,17 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
   }
   const failedProbes=internal.filter(x=>x.status===null).length;
   const unexpectedStatuses=internal.filter(x=>x.status!==null&&!x.denied).length;
+  // Keep operational failure categories distinct from confirmed denial.
+  // A 2xx response may be a generic SPA fallback, not proven file disclosure.
+  const incidents=internal.filter(x=>!x.denied).map(x=>({
+    path:x.path,status:x.status,category:x.status===null?'transport-unknown':
+      x.status>=500?'service-error':x.status>=200&&x.status<300?'unexpected-success':
+      x.status>=300&&x.status<400?'unexpected-redirect':'unexpected-status'
+  }));
+  const health=failedProbes||unexpectedStatuses||!previewHeaderBaselinePassed?'attention-required':'baseline-passed';
   return {origin:base, homepageReachable:true, headerObservations:root.headers,
+    operationalHealth:{status:health,headerBaselineFailed:!previewHeaderBaselinePassed,incidentCount:incidents.length,incidents,
+      scope:'one-shot-restricted-preview-observation',continuousMonitoring:false},
     availability:{homepageResponseHeaderMs:root.responseHeaderMs,indexResponseHeaderMs:entry.responseHeaderMs,
       attemptedProbes:internal.length+2,failedProbes,unexpectedStatuses,complete:failedProbes===0},
     internal, boundaryPassed:internal.every(x=>x.denied),
@@ -135,6 +145,7 @@ async function selfTest() {
   assert.equal(report.availability.complete,true);
   assert.equal(report.availability.attemptedProbes,paths.length+2);
   assert.equal(report.availability.failedProbes,0);
+  assert.deepEqual(report.operationalHealth,{status:'baseline-passed',headerBaselineFailed:false,incidentCount:0,incidents:[],scope:'one-shot-restricted-preview-observation',continuousMonitoring:false});
   assert.ok(Number.isFinite(report.availability.homepageResponseHeaderMs));
   const degraded=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
     if(url.endsWith('/.git/config'))throw new DOMException('private diagnostic','TimeoutError');
@@ -149,6 +160,14 @@ async function selfTest() {
   assert.equal(degraded.internal.find(x=>x.path==='/.git/config').failure,'timeout-or-abort');
   assert.equal(degraded.internal.find(x=>x.path==='/.env').denied,false);
   assert.ok(!JSON.stringify(degraded).includes('private diagnostic'));
+  assert.equal(degraded.operationalHealth.status,'attention-required');
+  assert.deepEqual(degraded.operationalHealth.incidents,[
+    {path:'/.git/config',status:null,category:'transport-unknown'},
+    {path:'/.env',status:503,category:'service-error'}
+  ]);
+  const exposure=await checkHostBoundaries('https://preview.example',async(url,opts)=>url.endsWith('/.git/config')?new Response(null,{status:200}):fake(url,opts));
+  assert.deepEqual(exposure.operationalHealth.incidents,[{path:'/.git/config',status:200,category:'unexpected-success'}]);
+  assert.equal(exposure.operationalHealth.status,'attention-required');
   for (const [key,value] of Object.entries({'x-content-type-options':'invalid','x-frame-options':'SAMEORIGIN','referrer-policy':'unsafe-url','cache-control':'public, max-age=3600','x-robots-tag':'index','permissions-policy':'camera=*, microphone=(), geolocation=(), payment=(), usb=()'})) {
     for (const path of ['/','/index.html']) {
       const result=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
@@ -159,6 +178,9 @@ async function selfTest() {
       });
       assert.equal(result.previewHeaderBaselinePassed,false,key+' '+path);
       assert.equal(result.boundaryPassed,true);
+      assert.equal(result.operationalHealth.status,'attention-required');
+      assert.equal(result.operationalHealth.headerBaselineFailed,true);
+      assert.equal(result.operationalHealth.incidentCount,0);
     }
   }
   for(const [key,value,expected] of [
