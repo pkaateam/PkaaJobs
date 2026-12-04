@@ -734,7 +734,29 @@ async function main(){
  const adapter=createLocalSupabaseAuthAdapter({env,createClient:nativeAuthClient(env),database:dbAdapter});
  const browserWork=process.env.PK_LOCAL_BROWSER_OPT_IN==='real-disposable-browser-only'?async identity=>{
   const browserEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
-  for(const viewport of ['1440,900','390,844'])await runAuthenticatedBrowser({env:browserEnv,identity,viewport});
+  // Preserve the desktop empty-inbox baseline. Seed only the mobile disposable
+  // candidate/employer browser, and delete exact fixture IDs even on failure.
+  for(const viewport of ['1440,900','390,844']){
+   const populated=viewport==='390,844'&&['candidate','employer'].includes(identity.role);
+   if(!populated){await runAuthenticatedBrowser({env:browserEnv,identity,viewport});continue;}
+   assert.equal(acceptanceOrigin(env).origin,'http://127.0.0.1:54321');
+   assert.match(identity.id,uuid);assert.match(identity.email,emails);
+   const key=env.PK_LOCAL_SERVICE_ROLE_KEY,origin=acceptanceOrigin(env);
+   assert.equal(JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role,'service_role');
+   const rows=Array.from({length:3},(_,i)=>({id:randomUUID(),user_id:identity.id,title:'Synthetic browser notice '+(i+1),message:'Disposable browser acceptance only',type:'acceptance'}));
+   const path='/rest/v1/notifications?user_id=eq.'+identity.id+'&id=in.('+rows.map(r=>r.id).join(',')+')';
+   const call=(target,method,body)=>fetch(acceptanceURL(origin,target),{method,headers:{apikey:key,Authorization:'Bearer '+key,Prefer:'return=representation',...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+   try{
+    const inserted=await call('/rest/v1/notifications','POST',rows);assert.ok(inserted.ok,'Browser notification fixture insert failed');
+    const records=await inserted.json();assert.equal(records.length,3);assert.ok(records.every(record=>rows.some(row=>row.id===record.id&&row.user_id===record.user_id)&&record.read_at===null));
+    await runAuthenticatedBrowser({env:browserEnv,identity,viewport,populated:true});
+    const result=await call(path,'GET');assert.ok(result.ok);const read=await result.json();assert.equal(read.length,3);assert.ok(read.every(record=>record.user_id===identity.id&&Number.isFinite(Date.parse(record.read_at))));
+    console.log('PASS browser-created read state confirmed by disposable fixture verification');
+   }finally{
+    const removed=await call(path,'DELETE');assert.ok(removed.ok,'Browser notification cleanup failed');
+    const remaining=await call(path,'GET');assert.ok(remaining.ok);assert.deepEqual(await remaining.json(),[],'Browser notification cleanup unconfirmed');
+   }
+  }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
  await withLocalFixtures({env,adapter,browserWork,work:async fixtures=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter);await verifyNotificationPrivacy(env,fixtures);}});
