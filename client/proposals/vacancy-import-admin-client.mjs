@@ -1,5 +1,5 @@
 // Inactive same-origin administrator client. No publication capability.
-const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches'};
+const routes={list:'/vacancy-import/history',decision:'/vacancy-import/decisions',batch:'/vacancy-import/batches',receipt:'/vacancy-import/batch-receipt'};
 const active=s=>typeof s?.owner==='string'&&s.owner.length>0&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verifiedAdmin===true;
 export function createVacancyImportAdminClient({enabled=false,origin,getSession,ensureSession,fetchImpl=globalThis.fetch}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[getSession,ensureSession,fetchImpl].some(f=>typeof f!=='function'))throw Error('Trusted configuration required');
@@ -12,11 +12,20 @@ export function createVacancyImportAdminClient({enabled=false,origin,getSession,
   await ensureSession();const token=guard().accessToken;
   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Credential unavailable');
   const response=await fetchImpl(origin+routes[kind],{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
-  guard();if(!(kind==='list'?[200]:kind==='decision'?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
+  guard();if(!(['list','receipt'].includes(kind)?[200]:kind==='decision'?[200,201]:[201]).includes(response.status)||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Import request failed');
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;
   try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>262144)throw Error('Response too large');raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}catch(e){try{await reader.cancel();}catch{}throw e;}finally{reader.releaseLock();}
   const r=JSON.parse(raw);guard();
   if(kind==='list'){if(r?.status!=='ok'||r.page?.publicationEnabled!==false||r.page.statisticsScope!=='private-import-rows-date-range'||!Array.isArray(r.page.records)||r.page.records.length>(input.limit??25))throw Error('Unconfirmed directory');return r.page;}
+  if(kind==='receipt'){
+   if(r?.batchId!==input.batchId||r.publicationEnabled!==false||r.retryAuthorized!==false)throw Error('Unconfirmed recovery');
+   if(r.status==='not-observed'&&r.persisted===false)return {batchId:r.batchId,status:r.status,persisted:false};
+   if(r.status!=='recorded'||r.persisted!==true)throw Error('Invalid recovery');
+   const keys=['pending-review','duplicate','conflict-review','possible-duplicate-review','rejected'];
+   const counts=Object.fromEntries(keys.map(k=>{const n=r.counts?.[k];if(!Number.isSafeInteger(n)||n<0||n>200)throw Error('Invalid count');return [k,n];}));
+   const total=Object.values(counts).reduce((a,b)=>a+b,0);if(total<1||total>200)throw Error('Invalid total');
+   return {batchId:r.batchId,status:r.status,persisted:true,counts};
+  }
   if(r?.status!=='recorded'||r.publicationEnabled!==false||r.batchId!==input.batchId)throw Error('Unconfirmed receipt');
   if(kind==='decision'&&['rowIndex','eventId','decision'].some(k=>r[k]!==input[k]))throw Error('Unconfirmed decision');
   if(kind==='batch'&&(r.persisted!==true||!Array.isArray(r.results)||r.results.length!==input.rows.length))throw Error('Unconfirmed batch');
