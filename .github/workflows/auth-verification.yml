@@ -88,6 +88,9 @@ jobs:
       - name: Shared notification inbox acceptance
         if: always()
         run: node tests/notification-inbox-client.mjs
+      - name: Shared notification interface acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/notification-inbox-view.mjs
       - name: Application safety and reporting review checks
         if: ${{ !cancelled() }}
         run: node tests/application-safety-http.mjs
