@@ -6253,6 +6253,12 @@ commit;
      out.append(nav);}
  }
  let adminRoleTargetRevision=0,adminRoleEventRevision=0;
+ // Changing the target invalidates the inspection, including any in-flight response.
+ // Returning to the earlier ID must require a new inspection before granting or revoking a role.
+ el('adminRoleTarget').addEventListener('input',()=>{
+   adminRoleTargetRevision++;
+   el('adminRoleTargetRecords').replaceChildren();
+ });
  handle('adminRoleTargetLoad',async()=>{
    const owner=account?.user?.id,generation=sessionGeneration,revision=++adminRoleTargetRevision,target=el('adminRoleTarget').value.trim().toLowerCase();
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===adminRoleTargetRevision&&hasVerifiedRole('admin')&&el('adminRoleTarget').value.trim().toLowerCase()===target;
