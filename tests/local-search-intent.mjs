@@ -27,6 +27,32 @@ const init=source.slice(end,source.indexOf("\n$('year').textContent",end));
 assert.doesNotMatch(init,/\b(?:innerHTML|fetch|localStorage|sessionStorage)\b/);
 assert.match(init,/feedback\.textContent/);
 assert.match(init,/not a connected AI model/);
+// Native recruitment integration remains closed and mounts only verified admin workspaces.
+const recruitmentStart=source.indexOf(' const recruitmentAdministrationReleased=false;'),recruitmentEnd=source.indexOf(' // Founder pricing remains private',recruitmentStart);
+assert.ok(recruitmentStart>=0&&recruitmentEnd>recruitmentStart);
+const recruitmentHost=source.slice(recruitmentStart,recruitmentEnd);
+for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
+runInNewContext(recruitmentHost,{}); // No DOM access or imports with the release gate closed.
+const listeners={},rootsMade=[],panel={append:node=>rootsMade.push(node)};
+let verified=true,mounted,hostOptions,syncCount=0,destroyCount=0;
+const hostContext={
+ $:key=>{assert.equal(key,'adminControlCenter');return panel;},
+ document:{createElement:tag=>({tag,children:[],hidden:false,append(...v){this.children.push(...v);},replaceChildren(...v){this.children=v;}})},
+ window:{location:{origin:'https://fixture.invalid'},addEventListener:(name,fn)=>{listeners[name]=fn;}},
+ businessAdminSession:()=>({owner:'fixture',generation:1,verifiedAdmin:verified,accessToken:'fixture.token.value'}),
+ ensureSession:async()=>{},locale:'en',
+ mountFixture:async()=>({startRecruitmentAdmin:opts=>{hostOptions=opts;mounted={sync:()=>{syncCount++;},destroy:()=>{destroyCount++;}};return mounted;}})
+};
+runInNewContext(recruitmentHost.replace('const recruitmentAdministrationReleased=false;','const recruitmentAdministrationReleased=true;').replace("import('./client/proposals/recruitment-admin-bootstrap.mjs')","mountFixture()"),hostContext);
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(rootsMade.length,1);assert.equal(rootsMade[0].children.length,7);assert.equal(rootsMade[0].hidden,false);
+assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.features.csv,false);assert.equal(hostOptions.features.feedAttempts,true);
+assert.ok(Object.values(hostOptions.sourceActions).every(v=>v===false));assert.ok(Object.values(hostOptions.feedActions).every(v=>v===false));assert.equal(hostOptions.allowAttemptRecovery,false);
+assert.equal(hostOptions.getSession().verifiedAdmin,true);
+listeners['pkaa-business-reset']();assert.equal(rootsMade[0].hidden,true);assert.equal(hostOptions.getSession().accessToken,undefined);
+verified=false;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,true);
+verified=true;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,false);
+listeners['pkaa-auth-locale']();assert.ok(syncCount>=5);assert.equal(destroyCount,0);
 console.log('PASS local multilingual search intent and ambiguous filter fixtures; no external AI calls');
 
 // Run isolated vacancy import checks in existing regression CI.
