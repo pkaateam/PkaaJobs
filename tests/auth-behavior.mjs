@@ -1983,6 +1983,14 @@ assert.match(source,/requirements\.textContent=careerRequirementSummary\(careerR
 assert.match(source,/if\(el\('smartDraft'\)\.value\.trim\(\)\)\{status\.textContent=tr\('Keep or clear your existing application draft before opening another vacancy/);
 console.log('PASS employer-stated requirement review, alias explanation and draft protection anchors');
 
+const plan=rankingCtx.careerPreparationPlan({title:' Site Engineer ',privateCv:'PRIVATE'},rankingCtx.explicitSkillCoverage('AutoCAD, Excel','AutoCAD, Excel, ETABS, Revit'));
+assert.equal(plan.title,'Site Engineer');assert.deepEqual(Array.from(plan.evidence),['autocad','excel']);assert.deepEqual(Array.from(plan.review),['etabs','revit']);assert.equal(plan.scope,'preparation-only');
+assert.ok(!JSON.stringify(plan).includes('PRIVATE'));
+const preparationText=rankingCtx.careerPreparationText(plan);assert.match(preparationText,/CV review/);assert.match(preparationText,/Learning plan/);assert.match(preparationText,/Interview practice/);assert.match(preparationText,/No application has been sent/);
+const noSkills=rankingCtx.careerPreparationPlan({title:'Engineer'},null);assert.equal(noSkills.hasSkillList,false);assert.match(rankingCtx.careerPreparationText(noSkills),/No recorded skill list/);assert.equal(rankingCtx.careerPreparationPlan({title:''},null),null);
+assert.match(source,/el\('smartPreparationText'\)\.textContent=preparation/);assert.match(source,/el\('smartPreparation'\)\.hidden=true/);
+console.log('PASS local vacancy-specific career preparation, learning and interview prompts without invented claims');
+
 const messageJob={title:' Site Engineer ',company:' Example Company ',location:'Phnom Penh',privateCv:'PRIVATE CV SENTINEL'};
 for(const language of ['en','km','zh-Hans']){
  const msg=rankingCtx.applicationMessageTemplate(messageJob,language);
@@ -1999,8 +2007,13 @@ assert.match(rankingCtx.applicationMessageTemplate({title:'Engineer'}),/^Dear hi
 assert.match(rankingCtx.applicationMessageTemplate({title:'Site\nEngineer',company:'Example\nCompany'}),/Example Company hiring team/);
 const compareStart=source.indexOf(" el('smartCompare').onclick="),compareEnd=source.indexOf(' function currentRecommendationPreferences()',compareStart);
 assert.ok(compareStart>=0&&compareEnd>compareStart);
-const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true}};
-const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,clearDraft(){compareNodes.smartDraft.value='';compareNodes.smartDraftBox.hidden=true;compareNodes.smartMatch.textContent='';},applicationMessageTemplate:rankingCtx.applicationMessageTemplate,explicitSkillCoverage:rankingCtx.explicitSkillCoverage,careerReviewSteps:rankingCtx.careerReviewSteps,careerRequirementReview:rankingCtx.careerRequirementReview,careerRequirementSummary:rankingCtx.careerRequirementSummary};
+const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true,open:false},smartPreparationText:{textContent:''}};
+const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry};
+// Load production comparison helpers together instead of maintaining individual fixture stubs.
+const compareHelpersStart=source.indexOf(" const stop=new Set('and the for with");
+const compareHelpersEnd=source.indexOf(" el('smartResume').oninput=",compareHelpersStart);
+assert.ok(compareHelpersStart>=0&&compareHelpersEnd>compareHelpersStart);
+runInNewContext(source.slice(compareHelpersStart,compareHelpersEnd),compareCtx);
 compareNodes.smartCompare={};
 runInNewContext(source.slice(compareStart,compareEnd),compareCtx);
 compareNodes.smartCompare.onclick();
@@ -2008,11 +2021,33 @@ assert.equal(compareNodes.smartDraftBox.hidden,false);
 assert.match(compareNodes.smartDraft.value,/Site Engineer/);
 assert.ok(!compareNodes.smartDraft.value.includes('PRIVATE CV SENTINEL'));
 assert.match(compareNodes.smartMatch.textContent,/1\/2/);
+assert.equal(compareNodes.smartPreparation.hidden,false);
+assert.match(compareNodes.smartPreparationText.textContent,/Preparation checklist for Site Engineer/);
+assert.match(compareNodes.smartPreparationText.textContent,/No application has been sent/);
+assert.ok(!compareNodes.smartPreparationText.textContent.includes('PRIVATE CV SENTINEL'));
 assert.match(compareNodes.smartMatch.textContent,/Experience stated by employer/);
 assert.match(compareNodes.smartMatch.textContent,/not verified/);
 assert.ok(!compareNodes.smartMatch.textContent.includes('PRIVATE CV SENTINEL'));
 compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
+assert.equal(compareNodes.smartPreparation.hidden,true);assert.equal(compareNodes.smartPreparationText.textContent,'');
+// Exercise the real no-recorded-skills fallback, not just the scored path.
+compareCtx.catalog[0]={title:'Site Engineer',company:'Example Company',skills:null,requirements:'Concrete inspection and AutoCAD',description:'Site supervision',experience:'2 years',qualification:'Engineering degree'};
+compareNodes.smartResume.value='Concrete inspection PRIVATE CV SENTINEL';
+compareNodes.smartCompare.onclick();
+assert.equal(compareNodes.smartDraftBox.hidden,false);
+assert.match(compareNodes.smartMatch.textContent,/No usable recorded skill list; no percentage calculated/);
+assert.match(compareNodes.smartMatch.textContent,/Experience stated by employer: 2 years/);
+assert.match(compareNodes.smartMatch.textContent,/Qualification stated by employer: Engineering degree/);
+assert.match(compareNodes.smartMatch.textContent,/not verified/);
+assert.ok(!compareNodes.smartMatch.textContent.includes('PRIVATE CV SENTINEL'));
+assert.ok(!compareNodes.smartDraft.value.includes('PRIVATE CV SENTINEL'));
+assert.doesNotMatch(compareNodes.smartMatch.textContent,/\d+%/);
+assert.match(compareNodes.smartPreparationText.textContent,/No recorded skill list/);
+assert.ok(!compareNodes.smartPreparationText.textContent.includes('PRIVATE CV SENTINEL'));
+compareNodes.smartJob.value='999';compareNodes.smartCompare.onclick();
+assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
+console.log('PASS unscored CV comparison, truthful employer requirements, private CV minimization and invalid vacancy reset');
 console.log('PASS multilingual application message templates, CV data minimization, input limit and compare integration');
 
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);

@@ -256,7 +256,7 @@ export function fixtureHtml(html,{key,identity,report}){
   await until(()=>!el("adminOverviewRefresh").disabled&&el("adminOverviewStatus").textContent.startsWith("Snapshot: "),"administrator overview loaded");
   check(el("adminOverviewMetrics").querySelectorAll("p").length===17,"administrator overview loaded");
  }
- async function verifyCandidateAccountDashboard(){
+ async function verifyCandidateAccountDashboard(restored=false){
   el("candidateDashboardRefresh").click();
   await until(()=>!el("candidateDashboardRefresh").disabled&&el("candidateDashboardMetrics").querySelectorAll("article > strong").length===9,"candidate account metrics loaded");
   check([...el("candidateDashboardMetrics").querySelectorAll("article > strong")].every(node=>node.textContent==="0"),"candidate account metrics loaded");
@@ -273,6 +273,13 @@ export function fixtureHtml(html,{key,identity,report}){
   };
   await load();
   const original=field.checked,channels=[el("candidateNotifyEmail").checked,el("candidateNotifyPush").checked];
+  const snapshot=JSON.stringify([...channels,original]);
+  if(restored){
+   check(sessionStorage.getItem("pkaaBrowserNotificationPreferences")===snapshot,"candidate notification preferences persisted");
+   sessionStorage.removeItem("pkaaBrowserNotificationPreferences");
+   return;
+  }
+  sessionStorage.setItem("pkaaBrowserNotificationPreferences",snapshot);
   field.checked=!original;await save();await load();
   check(field.checked===!original&&el("candidateNotifyEmail").checked===channels[0]&&el("candidateNotifyPush").checked===channels[1],"candidate notification preferences persisted");
   field.checked=original;await save();await load();
@@ -311,7 +318,13 @@ export function fixtureHtml(html,{key,identity,report}){
  if(sessionStorage.getItem("pkaaBrowserStage")==="restore"){
  stage="restore";await notify(stage);await until(()=>currentUser?.rolesVerified===true,"restored role");verify();verifyWorkspaceVisibility(fixture.role);verifyRecruitmentEntryBoundaries(fixture.role);
  if(fixture.role==="employer")await verifyEmployerWorkspace(true);
+ if(fixture.role==="admin"){
+   check(openAdministratorCenter()===true&&el("pkaiTools").open,"administrator entry opens");
+   await verifyAdminReadWorkspaces();
+   el("pkaiTools").close();check(!el("pkaiTools").open,"administrator dialog closes");
+ }
  if(fixture.role==="candidate"){
+   await verifyCandidateAccountDashboard(true);
    await until(()=>currentUser?.profileLoaded===true,"candidate profile loaded");
    openProfileModal();check(el("profileModal").classList.contains("open")&&profileFieldsMatch()&&el("profEmail").value===fixture.email,"candidate profile persisted after reload");
    await verifyCvPreview();await verifyCvDeletion();

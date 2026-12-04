@@ -1,0 +1,58 @@
+// Review-only shared notification inbox. No route registration, hosted activation,
+// external notification delivery, local storage or automatic retries.
+// request is an injected authenticated REST adapter; server RLS remains mandatory.
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v));
+const types=['recruitment_status','recruitment_submission','vacancy_review','vacancy_expiry'];
+const fields='id,user_id,title,message,type,read_at,created_at';
+const active=s=>uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role);
+function checkedRow(row,owner){
+ if(!uuid(row?.id)||row.user_id!==owner||typeof row.title!=='string'||!row.title.trim()||typeof row.message!=='string'||!(row.type===null||typeof row.type==='string')||!stamp(row.created_at)||!(row.read_at===null||stamp(row.read_at)))throw Error('Invalid notification response');
+ return Object.freeze({id:row.id,title:row.title,message:row.message,type:row.type,read_at:row.read_at,created_at:row.created_at});
+}
+export function createNotificationInbox({enabled=false,getSession,request,now=()=>new Date().toISOString()}={}){
+ if([getSession,request,now].some(f=>typeof f!=='function'))throw Error('Trusted dependencies required');
+ let identity=null,revision=0,visible=new Map(),busy=false,uncertain=false;
+ function sync(){
+  const s=getSession(),key=enabled===true&&active(s)?s.owner+':'+s.generation+':'+s.role:null;
+  if(key!==identity){identity=key;revision++;visible.clear();busy=false;uncertain=false;}
+  return key? s:null;
+ }
+ function begin(){
+  const s=sync();if(!s||busy)throw Error('Notification inbox unavailable or busy');
+  busy=true;const key=identity,version=++revision;
+  const guard=()=>{const current=sync();if(!current||identity!==key||revision!==version)throw Error('Notification session changed');};
+  return {owner:s.owner,guard,finish:()=>{if(identity===key&&revision===version)busy=false;}};
+ }
+ async function list({category=null,unread=false}={}){
+  if(category!==null&&!types.includes(category)||typeof unread!=='boolean')throw Error('Invalid notification filter');
+  const op=begin();visible.clear();
+  try{
+   const q=new URLSearchParams({select:fields,user_id:'eq.'+op.owner,order:'created_at.desc,id.asc',limit:'51'});
+   if(category)q.set('type','eq.'+category);if(unread)q.set('read_at','is.null');
+   const rows=await request('/rest/v1/notifications?'+q.toString(),'GET');op.guard();
+   if(!Array.isArray(rows)||rows.length>51)throw Error('Invalid notification page');
+   const items=rows.map(r=>checkedRow(r,op.owner));
+   if(new Set(items.map(r=>r.id)).size!==items.length||items.some(r=>category&&r.type!==category||unread&&r.read_at!==null))throw Error('Invalid notification page');
+   const page=items.slice(0,50);visible=new Map(page.map(r=>[r.id,r]));uncertain=false;
+   return Object.freeze({items:Object.freeze(page),hasMore:items.length>50,visibleUnread:page.filter(r=>r.read_at===null).length});
+  }finally{op.finish();}
+ }
+ async function markRead(id){
+  const op=begin();
+  try{
+   if(uncertain||!uuid(id)||visible.get(id)?.read_at!==null)throw Error('Refresh notification inbox first');
+   const readAt=now();if(!stamp(readAt))throw Error('Invalid read time');
+   const q=new URLSearchParams({id:'eq.'+id,user_id:'eq.'+op.owner,read_at:'is.null',select:fields});
+   // A failed or ambiguous write requires fresh reconciliation rather than automatic retry.
+   uncertain=true;
+   const rows=await request('/rest/v1/notifications?'+q.toString(),'PATCH',{read_at:readAt},'return=representation');op.guard();
+   if(!Array.isArray(rows)||rows.length!==1)throw Error('Read status not confirmed');
+   const row=checkedRow(rows[0],op.owner),prior=visible.get(id);
+   if(row.id!==id||row.read_at===null||row.title!==prior.title||row.message!==prior.message||row.type!==prior.type||row.created_at!==prior.created_at)throw Error('Read status not confirmed');
+   visible.set(id,row);uncertain=false;return row;
+  }finally{op.finish();}
+ }
+ function clear(){revision++;visible.clear();busy=false;uncertain=true;identity=null;}
+ return Object.freeze({list,markRead,clear});
+}
