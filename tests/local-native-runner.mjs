@@ -196,6 +196,13 @@ async function verifyRecruitment(env,fixtures,db){
 
   const review={p_request_id:request,p_decision:'approved',p_notes:'Synthetic release review'};
   await denied(await call(employer,'/rest/v1/rpc/review_employer_verification','POST',review));
+  // Unauthorized callers must not be able to approve or reject a pending request.
+  for(const actor of [null,candidate,other]){
+   for(const decision of ['approved','rejected'])await denied(await call(actor,reviewPath,'POST',{...review,p_decision:decision}));
+  }
+  assert.equal((await row(admin,'/rest/v1/employer_verifications?id=eq.'+request)).status,'pending','Unauthorized review changed pending status');
+  assert.equal((await row(employer,companyPath)).verification_status,'pending','Unauthorized review changed company status');
+  console.log('PASS unauthorized verification decisions denied and pending state preserved');
   await rpc(admin,'review_employer_verification',review,request);
   assert.equal((await row(employer,companyPath)).verification_status,'verified');
   assert.equal((await row(employer,rejectedPath)).status,'rejected');
