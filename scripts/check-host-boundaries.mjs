@@ -20,6 +20,13 @@ function validateOrigin(value) {
     throw new Error('An explicit HTTPS root origin is required');
   return url.origin;
 }
+// Conservative restricted-preview policy, not a general HTTP cache parser.
+// Allow only the explicit no-store baseline plus common non-cacheable directives.
+function restrictedCacheControl(value){
+ const directives=(value||'').toLowerCase().split(',').map(x=>x.trim());
+ return directives.filter(x=>x==='no-store').length===1 &&
+  directives.every(x=>/^(?:no-store|no-cache|private|must-revalidate|proxy-revalidate|max-age\s*=\s*0|s-maxage\s*=\s*0)$/.test(x));
+}
 export async function checkHostBoundaries(origin, fetcher = fetch) {
   const base = validateOrigin(origin);
   async function probe(path) {
@@ -48,7 +55,7 @@ export async function checkHostBoundaries(origin, fetcher = fetch) {
               .map(x=>x.trim()).filter(x=>/^frame-ancestors(?:\s|$)/i.test(x))
               .every(x=>/^frame-ancestors\s+'none'$/i.test(x)),
           noReferrer: response.headers.get('referrer-policy')?.trim().toLowerCase() === 'no-referrer',
-          noStore: /(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get('cache-control') || ''),
+          noStore: restrictedCacheControl(response.headers.get('cache-control')),
           // The restricted static preview must not issue cookies or report a
           // positive cache age on either HTML route. Record booleans only.
           noResponseCookie: !response.headers.has('set-cookie'),
@@ -151,7 +158,16 @@ async function selfTest() {
     ['age','60',false],
     ['age','invalid',false],
     ['age','0, 60',false],
-    ['age','0',true]
+    ['age','0',true],
+    ['cache-control','no-store, private, max-age=0, must-revalidate',true],
+    ['cache-control','NO-STORE, no-cache, s-maxage=0',true],
+    ['cache-control','no-store, public',false],
+    ['cache-control','no-store, max-age=3600',false],
+    ['cache-control','no-store, s-maxage=60',false],
+    ['cache-control','no-store, stale-while-revalidate=60',false],
+    ['cache-control','no-store, immutable',false],
+    ['cache-control','no-store, no-store',false],
+    ['cache-control','no-store, max-age=0, max-age=60',false]
   ]){
     for(const path of ['/','/index.html']){
       const result=await checkHostBoundaries('https://preview.example',async(url,opts)=>{
