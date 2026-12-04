@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {mountApplicationCommunication as mount} from '../client/proposals/application-communication-mount.mjs';
+const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+assert.match(source,/const applicationMessagingReleased=false;/);
+assert.match(source,/const integratedCommunicationReleased=false;/);
+assert.ok(source.includes("integratedCommunicationReleased===true?integratedApplicationConversation(row,userId,same):applicationConversation(row,userId,same)"));
+assert.ok(source.includes("integratedCommunicationReleased===true&&applicationMessagingReleased!==true"));
+class Node{constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.attrs={};this.events={};}append(...n){this.children.push(...n);}replaceChildren(...n){this.children=n;}setAttribute(k,v){this.attrs[k]=v;}addEventListener(k,f){this.events[k]=f;}set innerHTML(_){throw Error('Unsafe HTML');}}
+const document={createElement:t=>new Node(t)},root=new Node('root');
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const owner=id(1),applicationId=id(2),participantId=id(3),origin='https://review.example.invalid';
+const base={owner,generation:1,role:'candidate',verified:true,accessToken:'synthetic.fixture.token'};
+let session=base,requests=0,locale='en',deferred=null;
+const row={id:id(4),application_id:applicationId,sender_id:participantId,body:'<img onerror=alert(1)>',created_at:'2026-12-03T00:00:00.123456Z'};
+const response=()=>new Response(JSON.stringify({status:'ok',applicationId,participantId,messages:[row],hasEarlier:false,nextCursor:null}),{status:200,headers:{'content-type':'application/json'}});
+const config={origin,document,root,applicationId,getSession:()=>session,ensureSession:async()=>{},getLocale:()=>locale,fetchImpl:async(url,opts)=>{requests++;assert.equal(url,origin+'/communication/application-thread');assert.equal(JSON.parse(opts.body).applicationId,applicationId);return deferred?await deferred:response();}};
+const all=(n=root)=>[n,...n.children.flatMap(all)];
+assert.equal(await mount(config).show(),false);assert.equal(requests,0);
+const view=mount({...config,enabled:true});assert.equal(await view.show(),true);assert.ok(all().some(n=>n.textContent===row.body));
+const old=all().find(n=>n.tag==='button'&&n.textContent==='Latest messages');
+view.hide();assert.equal(root.children.length,0);old.events.click();assert.equal(requests,1);
+assert.equal(await view.show(),true);locale='km';view.sync();assert.ok(all().some(n=>n.attrs.lang==='km'));
+session={...base,generation:2};view.sync();assert.equal(root.children.length,0);
+session=base;let release;deferred=new Promise(r=>{release=r;});const pending=view.show();await new Promise(r=>setImmediate(r));view.hide();release(response());await pending;assert.equal(root.children.length,0);
+view.destroy();assert.equal(await view.show(),false);
+console.log('PASS gated main website integration and application card lifecycle');
