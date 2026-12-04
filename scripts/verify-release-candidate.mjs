@@ -1,14 +1,40 @@
 // Read-only technical release evidence. Never deploys or approves production.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 const repo='pkaateam/PkaaJobs',branch='develop/build-006-authentication';
 const specs=[
  ['auth-verification.yml','Authentication verification',{
- 'auth-static':["Static authentication checks","Authentication behavior checks","Offline browser smoke checks","Account access orchestration prototype checks","Account access release barrier","Administrator and Storage HTTP harness self-tests","Sponsorship reporting foundation checks","Employer service catalog checks","Payment reconciliation checks","Application messaging review presentation checks","Application thread retrieval review checks","Application message submission review checks","Verified communication transaction review checks","Application messaging client review checks","Application messaging dashboard controller checks","Application messaging workspace review checks","Financial review audit checks","Integrated business review checks","Financial review persistence checks","Employer service persistence checks","Founder price storage checks","Service review directory checks","Financial audit directory checks","Business directory HTTP checks","Business admin client checks","Business admin controller checks","Business admin view checks","Telegram bot proposal fixture checks","Telegram Mini App synthetic identity checks","Telegram public vacancy reader synthetic HTTP checks","Business client and router integration checks","Telegram Mini App offline preview checks","Local multilingual search intent checks","Verified employer transaction checks","Integrated employer service checks","Restricted preview deployment package checks","Employer service HTTP checks","Exact release candidate evidence self-test","Protected employer catalog API checks","Employer subscription readiness checks","Founder subscription review decision checks","Service entitlement readiness checks","Founder entitlement transaction checks","Founder entitlement audit directory checks","Founder subscription review directory checks","Founder subscription review API checks","Founder subscription review client checks","Founder subscription dashboard checks","Employer subscription readiness HTTP checks","Hosted preview asset verification self-test","Employer service client checks","Employer service view checks","Employer service history checks","Employer service history HTTP checks","Owner-scoped profile export proposal checks","Hosted boundary monitoring self-test","Employer service cancellation checks","Privacy request intake proposal checks","Offline account erasure dependency inventory","Employer service cancellation HTTP checks","Owner-scoped privacy request status checks","Privacy administrator review transaction checks","Administrator cancellation directory checks","Privacy administrator directory checks","Privacy administrator HTTP checks","Private price revision directory checks","Privacy administrator dashboard checks","Founder pricing API checks","Founder pricing client checks","Founder pricing dashboard checks","Founder publication decision checks","Founder publication directory checks","User privacy client checks","Founder publication API checks","User privacy center interface checks","Founder publication client checks","Founder publication dashboard checks","User privacy persistence checks","Integrated privacy routing checks","Composed privacy workflow checks"],
+ 'auth-static':["Static authentication checks","Authentication behavior checks","Offline browser smoke checks","Account access orchestration prototype checks","Account access release barrier","Administrator and Storage HTTP harness self-tests","Sponsorship reporting foundation checks","Employer service catalog checks","Payment reconciliation checks","Application messaging review presentation checks","Application thread retrieval review checks","Application message submission review checks","Verified communication transaction review checks","Application messaging client review checks","Application messaging dashboard controller checks","Application messaging workspace review checks","Shared notification inbox acceptance","Application inbox and read marking review checks","Application inbox client and view review checks","Application safety and reporting review checks","Administrator communication moderation review checks","Financial review audit checks","Integrated business review checks","Financial review persistence checks","Employer service persistence checks","Founder price storage checks","Service review directory checks","Financial audit directory checks","Business directory HTTP checks","Business admin client checks","Business admin controller checks","Business admin view checks","Telegram bot proposal fixture checks","Telegram Mini App synthetic identity checks","Telegram public vacancy reader synthetic HTTP checks","Business client and router integration checks","Telegram Mini App offline preview checks","Local multilingual search intent checks","Verified employer transaction checks","Integrated employer service checks","Restricted preview deployment package checks","Employer service HTTP checks","Exact release candidate evidence self-test","Protected employer catalog API checks","Employer subscription readiness checks","Founder subscription review decision checks","Service entitlement readiness checks","Founder entitlement transaction checks","Founder entitlement audit directory checks","Founder subscription review directory checks","Founder subscription review API checks","Founder subscription review client checks","Founder subscription dashboard checks","Employer subscription readiness HTTP checks","Hosted preview asset verification self-test","Employer service client checks","Employer service view checks","Employer service history checks","Employer service history HTTP checks","Owner-scoped profile export proposal checks","Hosted boundary monitoring self-test","Employer service cancellation checks","Privacy request intake proposal checks","Offline account erasure dependency inventory","Employer service cancellation HTTP checks","Owner-scoped privacy request status checks","Privacy administrator review transaction checks","Administrator cancellation directory checks","Privacy administrator directory checks","Privacy administrator HTTP checks","Private price revision directory checks","Privacy administrator dashboard checks","Founder pricing API checks","Founder pricing client checks","Founder pricing dashboard checks","Founder publication decision checks","Founder publication directory checks","User privacy client checks","Founder publication API checks","User privacy center interface checks","Founder publication client checks","Founder publication dashboard checks","User privacy persistence checks","Integrated privacy routing checks","Composed privacy workflow checks"],
  'account-access-isolated-db':['Synthetic PostgreSQL account access acceptance','Concurrent administrator database acceptance'],
  'foundation-schema-isolated-db':['Compile recovered Foundation schema in disposable PostgreSQL','Private business administration proposal checks','Private vacancy import review schema checks','Private privacy review proposal checks']}],
  ['exact-layout-acceptance.yml','Exact layout acceptance',{layout:['Exact guest CSS viewport and accessibility checks','Offline Telegram Mini App Chromium acceptance']}],
  ['local-acceptance-runtime.yml','Isolated Supabase runtime smoke',{runtime:['Fail early on runtime harness syntax errors','Start fresh loopback-only stack','Compile Foundation review candidate against real local provider','Verify real local schema fingerprints','Verify RLS inventory and create disposable acceptance marker','Resolve local runtime credentials without exposing them','Run real synthetic account and browser acceptance','Exercise disposable database backup and restore','Stop disposable stack']}]
 ];
+// Check the repository's existing block-style workflow convention, not general YAML.
+// Named workflow checks must be explicitly classified; summary steps are informational.
+const informational={
+ 'auth-verification.yml':{'auth-static':['Verification summary']},
+ 'exact-layout-acceptance.yml':{layout:['Scope summary']},
+ 'local-acceptance-runtime.yml':{runtime:['Scope summary']}
+};
+function checkInventory(file,required,source){
+ const lines=source.split(/\r?\n/),start=lines.indexOf('jobs:');
+ assert.ok(start>=0,'Missing workflow jobs: '+file);
+ const jobs=new Map();let job=null;
+ for(const line of lines.slice(start+1)){
+  if(/^[^\s#]/.test(line))break;
+  const id=line.match(/^  ([a-z][\w-]*):\s*$/);
+  if(id){job=id[1];assert.ok(!jobs.has(job),'Duplicate workflow job: '+job);jobs.set(job,[]);continue;}
+  const step=line.match(/^      - name: (.+)$/);
+  if(step){assert.ok(job,'Named step outside job');jobs.get(job).push(step[1].trim());}
+ }
+ assert.deepEqual([...jobs.keys()].sort(),Object.keys(required).sort(),'Workflow job inventory changed: '+file);
+ for(const [job,names] of jobs){
+  const expected=[...required[job],...(informational[file]?.[job]||[])];
+  assert.equal(new Set(expected).size,expected.length,'Duplicate required step: '+job);
+  assert.deepEqual([...names].sort(),expected.sort(),'Workflow step inventory changed: '+file+'/'+job);
+ }
+}
 const positive=n=>Number.isSafeInteger(n)&&n>0;
 const passed=x=>x?.status==='completed'&&x.conclusion==='success';
 function complete(payload,key){
@@ -66,6 +92,14 @@ async function verify(sha,get){
  return {revision:sha,branch,technicalCI:'passed',productionApproved:false,workflows:evidence,limitations:'Hosted security, privacy, finance, MDM, production recovery and founder approval remain separate gates.'};
 }
 async function selfTest(){
+ for(const [file,,required] of specs){
+  const source=readFileSync(new URL('../.github/workflows/'+file,import.meta.url),'utf8');
+  checkInventory(file,required,source);
+  const first=Object.values(required)[0][0],line='      - name: '+first;
+  assert.throws(()=>checkInventory(file,required,source.replace(line,line+'\n      - name: Unclassified future test')),/inventory changed/);
+  assert.throws(()=>checkInventory(file,required,source.replace(line,line+'\n'+line)),/inventory changed/);
+  assert.throws(()=>checkInventory(file,required,source.replace(line,'      - name: Renamed test')),/inventory changed/);
+ }
  const sha='a'.repeat(40),ok={status:'completed',conclusion:'success'};
  let mode='success',heads=0,skipStep=null;const selections=new Map();
  const get=async path=>{
@@ -91,7 +125,7 @@ async function selfTest(){
  for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved','rerun','mini-app-skipped','telegram-skipped','privacy-skipped','quota-skipped','founder-skipped','entitlement-audit-skipped','credentials-skipped','late-rerun','late-new-run']){mode=failure;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get));}
  // Every newly required check must fail closed when skipped, even if the job reports success.
  mode='success';
- for(const name of ["Application messaging review presentation checks","Application thread retrieval review checks","Application message submission review checks","Verified communication transaction review checks","Application messaging client review checks","Application messaging dashboard controller checks","Application messaging workspace review checks","Private vacancy import review schema checks","Fail early on runtime harness syntax errors"]){skipStep=name;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get),/Required step not successful/);}
+ for(const name of specs.flatMap(([, ,jobs])=>Object.values(jobs).flat())){skipStep=name;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get),/Required step not successful/);}
  skipStep=null;
  await assert.rejects(()=>verify('main',get));
  console.log('PASS exact revision, latest run, job and step verification, attempt identity and branch movement rejection');

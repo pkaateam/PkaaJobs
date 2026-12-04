@@ -341,6 +341,10 @@ export function fixtureHtml(html,{key,identity,report}){
  if(fixture.role==="candidate"){
   el("candidateNotificationPreferences").disabled=false;
   for(const id of ["candidateNotifyEmail","candidateNotifyPush","candidateNotifyInApp"])el(id).checked=true;
+  el("smartResume").value="Disposable private CV marker";
+  el("smartDraft").value="Disposable private draft marker";
+  el("smartPreparationText").textContent="Disposable private preparation marker";
+  el("smartPreparation").hidden=false;el("smartPreparation").open=true;
  }
  if(fixture.role==="admin"){
   for(const id of ["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"])el(id).value="synthetic logout marker";
@@ -352,6 +356,7 @@ export function fixtureHtml(html,{key,identity,report}){
  check(["candidateDashboard","employerDashboard","companyWorkspace","employerVacancies","adminControlCenter","adminVerificationWorkspace","adminVacancyWorkspace"].every(id=>el(id).hidden),"logout private workspaces hidden");
  check(privateRecords.every(id=>!el(id).querySelector("[data-acceptance-private]")),"logout private records cleared");
  if(fixture.role==="candidate")check(el("candidateNotificationPreferences").disabled&&["candidateNotifyEmail","candidateNotifyPush","candidateNotifyInApp"].every(id=>!el(id).checked),"logout private records cleared");
+ if(fixture.role==="candidate")check(el("smartResume").value===""&&el("smartDraft").value===""&&el("smartPreparationText").textContent===""&&el("smartPreparation").hidden&&!el("smartPreparation").open,"logout private records cleared");
  if(fixture.role==="admin")check(["adminVerificationCompany","adminAuditJob","adminAccountAccessTarget"].every(id=>el(id).value===""),"logout private records cleared");
  if(fixture.role==="employer")check(el("companyName").value===""&&el("companySelect").value===""&&!el("companyLogoPreview").hasAttribute("src"),"logout private records cleared");
  check(["profileModal","applicationsModal","applyModal","postModal"].every(id=>!el(id).classList.contains("open")),"logout private dialogs closed");
