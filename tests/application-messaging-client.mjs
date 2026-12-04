@@ -160,4 +160,29 @@ assert.equal(lockedReceipts,1);
 assert.equal(lockedRecords.get(scopedKey),id(95));
 console.log('PASS recovery storage read, persistence and deletion failures fail closed');
 
+ // A delayed receipt must not erase a newer request written by another mount.
+const raceRecords=new Map([[scopedKey,id(93)]]);
+const raceStorage={getItem:k=>raceRecords.get(k)??null,setItem:(k,v)=>raceRecords.set(k,v),removeItem:k=>raceRecords.delete(k)};
+let raceCalls=0,releaseRace,enteredRace;
+const raceEntered=new Promise(resolve=>{enteredRace=resolve;});
+const raceClient=make({...failureConfig,recoveryStorage:raceStorage,fetchImpl:async(url,opts)=>{
+ assert.ok(url.endsWith('/application-receipt'));raceCalls++;
+ assert.deepEqual(JSON.parse(opts.body),{applicationId,requestId:id(93)});
+ await new Promise(resolve=>{releaseRace=resolve;enteredRace();});
+ return reply({status:'recorded',applicationId,requestId:id(93),messageId:id(92),deliveryConfirmed:false,readConfirmed:false});
+}});
+const racePending=raceClient.recover(applicationId);
+await raceEntered;
+await assert.rejects(()=>raceClient.recover(applicationId));
+await assert.rejects(()=>raceClient.send({applicationId,body:'Concurrent duplicate'}));
+assert.equal(raceCalls,1);
+raceStorage.setItem(scopedKey,id(94));
+releaseRace();
+await assert.rejects(()=>racePending);
+assert.equal(raceStorage.getItem(scopedKey),id(94));
+assert.equal(raceClient.pending(applicationId),id(94));
+assert.equal(raceCalls,1);
+console.log('PASS concurrent recovery and stale receipt cannot clear newer request');
+
+
 
