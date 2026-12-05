@@ -356,6 +356,12 @@ function database(env){
     ]){
      const response=await requestReceipt(token,receiptRef,origin,path);assert.equal(response.status,status);assert.equal(response.headers.get('cache-control'),'no-store, private');await response.body?.cancel();
     }
+    // Valid administrator credentials cannot bypass strict receipt input validation.
+    for(const invalid of [{...receiptRef,reviewId:'invalid'},{...receiptRef,startedAt:'invalid'},{...receiptRef,invocationId:null},{...receiptRef,confirmation:true}]){
+     const response=await requestReceipt(identities.admin.token,invalid);assert.equal(response.status,400);await response.body?.cancel();
+    }
+    const queryReceipt=await requestReceipt(identities.admin.token,receiptRef,receiptOrigin,receiptPath+'?unexpected=1');
+    assert.equal(queryReceipt.status,400);await queryReceipt.body?.cancel();
     assert.equal(lookups,0);
     const receiptClient=createVacancyImportAdminClient({enabled:true,origin:receiptOrigin,getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:identities.admin.token}),ensureSession:async()=>{},fetchImpl:(url,options)=>receiptHandler(new Request(url,{...options,headers:{...options.headers,origin:receiptOrigin}}))});
     assert.deepEqual(await receiptClient('schedulerReconciliationReceipt',receiptRef),projectReconciliationReceipt(persisted,receiptRef));
