@@ -792,6 +792,8 @@ console.log('PASS Telegram attempt-bound transaction adapter: exact durable atte
    if(mode==='null-receipt')return null;
    if(mode==='future-expiry')return {status:'created',attemptId:v.attemptId,challengeId:v.challengeId,expiresAt:v.expiresAt+1};
    if(mode==='expired-receipt')return {status:'created',attemptId:v.attemptId,challengeId:v.challengeId,expiresAt:now};
+   if(mode==='string-expiry')return {status:'created',attemptId:v.attemptId,challengeId:v.challengeId,expiresAt:String(v.expiresAt)};
+   if(mode==='nonfinite-expiry')return {status:'created',attemptId:v.attemptId,challengeId:v.challengeId,expiresAt:Infinity};
    if(late)time=now+300000;
    return {status:'created',attemptId:mode==='wrong-attempt'?other:v.attemptId,challengeId:mode==='wrong-challenge'?other:v.challengeId,expiresAt:v.expiresAt,...(mode==='extra'?{secret:'invalid'}:{})};
   };
@@ -805,7 +807,7 @@ console.log('PASS Telegram attempt-bound transaction adapter: exact durable atte
  for(const input of [{...request,attemptId:'invalid'},{...request,challengeId:other},{...request,approved:true},{credential:token,operation:'unlink'}]){
   const r=await exercise({input});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.writes,0);assert.equal(r.legacy,0);
  }
- for(const mode of ['throw','uncertain','wrong-attempt','wrong-challenge','extra','malformed-denial','null-receipt','future-expiry','expired-receipt']){
+ for(const mode of ['throw','uncertain','wrong-attempt','wrong-challenge','extra','malformed-denial','null-receipt','future-expiry','expired-receipt','string-expiry','nonfinite-expiry']){
   const r=await exercise({mode});assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.writes,1);assert.equal(r.legacy,0);
  }
  const denied=await exercise({mode:'denied'});assert.deepEqual(denied.result,{status:'denied'});assert.equal(denied.writes,1);
