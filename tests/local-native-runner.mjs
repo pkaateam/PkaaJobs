@@ -303,6 +303,17 @@ function database(env){
    catch{throw Error('Disposable recruitment notification review install failed');}
    console.log('PASS review-only recruitment notification trigger installed in marker-verified disposable stack with API execute denied');
   },
+  async verifyTelegramAccountAcceptance(claims){
+   assert.ok(verified);
+   const {telegramAccountAcceptanceSql}=await import('./telegram-real-account-acceptance.mjs');
+   const ddl=['telegram-persistence','telegram-account-transactions'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const check="IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Unexpected Telegram acceptance prerequisites'; END IF;";
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+telegramAccountAcceptanceSql(claims)+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+   }catch{throw Error('Disposable Telegram account acceptance failed');}
+   sql("IF to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Telegram rollback unconfirmed'; END IF;");
+   console.log('PASS Telegram sequential account association and replay assertions using verified fixture claims; owner-level SQL only');
+  },
   async installRestrictedCommunication(){
    assert.ok(verified);
    const gate=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
@@ -847,6 +858,8 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   const {verifyCredential,readRoles}=localCommunicationAuthDependencies(env);
   const {createIntegratedCommunication}=await import('../server/proposals/integrated-communication.mjs');
   const communicationOrigin='https://review.example.invalid';
+  stage='telegram-real-account-acceptance';
+  await db.verifyTelegramAccountAcceptance({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='restricted-communication-router-construction';
   const communication=createIntegratedCommunication({enabled:true,origin:communicationOrigin,...connections,verifyCredential,readRoles,durableAdmission:true,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true}});
   const comm=(actor,path,input)=>communication(new Request(communicationOrigin+path,{method:'POST',headers:{origin:communicationOrigin,authorization:'Bearer '+actor.token,'content-type':'application/json'},body:JSON.stringify(input)}));
