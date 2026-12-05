@@ -44,3 +44,12 @@ export function createFounderNotificationHistoryClient({enabled=false,origin,fou
  }
  return Object.freeze({sync,history});
 }
+
+// Export the validated displayed page only. No free text, account IDs, receipt IDs,
+// event IDs, credentials or Telegram message bodies are written to disk.
+export function exportFounderNotificationCsv(page,filter={}){
+ const checked=projectFounderNotificationPage(page,filter);
+ const lines=['scope,category,recorded_outcome,reserved_at_utc,authorized_at_utc,manual_review_required'];
+ for(const r of checked.records)lines.push(['displayed_page_only',r.kind,r.outcome,r.createdAt,r.authorizedAt??'',r.manualReviewRequired?'true':'false'].join(','));
+ return Object.freeze({filename:'pkaajobs-founder-notification-page.csv',content:lines.join('\r\n')+'\r\n',recordCount:checked.records.length});
+}
