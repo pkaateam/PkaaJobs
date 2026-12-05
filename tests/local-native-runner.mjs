@@ -887,6 +887,7 @@ function database(env){
    });
    const teardown='DROP FUNCTION '+functions.map(n=>'private.'+n).join(',')+'; DROP TABLE '+tables.map(n=>'private.'+n).join(',')+'; '+roles.map(n=>'DROP OWNED BY '+n+';').join(' ')+' DROP ROLE '+roles.join(',')+';';
    for(const scenario of plan){
+    console.log('Telegram restricted notice race scenario='+scenario.name+' phase=preflight');
     sql(absent+cleanActor);
     try{sync(guarded(ddl+'\n'+setup));}
     catch(error){
@@ -895,7 +896,9 @@ function database(env){
      sql(absent+cleanActor);throw Error('Restricted notice race setup failed');
     }
     try{
+     console.log('Telegram restricted notice race scenario='+scenario.name+' phase=seed');
      sync(guarded(scenario.seed));
+     console.log('Telegram restricted notice race scenario='+scenario.name+' phase=concurrent-execution');
      let settled;
      if(scenario.blocker){
       const tag='pkaa-notice-race-'+randomUUID();
@@ -931,8 +934,13 @@ function database(env){
     }finally{
      // Only a freshly created synthetic state row may be removed.
      if(scenario.requiresAccessStateRestore)sync(guarded("DELETE FROM private.account_access_state WHERE user_id='"+actor+"';"));
-     sync(guarded(teardown));
-     sql(absent+cleanActor);
+     console.log('Telegram restricted notice race scenario='+scenario.name+' phase=cleanup');
+     try{sync(guarded(teardown));sql(absent+cleanActor);}
+     catch(error){
+      const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+      console.error('Telegram restricted notice race cleanup sqlstate='+(state??'unknown'));
+      throw Error('Restricted notification race cleanup unconfirmed');
+     }
     }
    }
   },
