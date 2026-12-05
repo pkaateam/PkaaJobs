@@ -223,3 +223,33 @@ subMode='pending';const subTask=sub('Load').fire('click');await new Promise(r=>s
 session={...initial,generation:81,verifiedEmployer:false};view.sync();pending();await subTask;assert.equal(subCalls.at(-1).signal.aborted,true);assert.equal(sub('Status').children.length,0);assert.equal(sub('Load').disabled,true);
 view.destroy();assert.equal(sub('Load').events.size,0);
 console.log('PASS subscription readiness workspace, localization, read-only errors and logout cleanup');
+
+for(const suffix of ['Controls','Request','Target','Load','Status'])nodes.set('employerEntitlement'+suffix,new Element());
+const ent=suffix=>nodes.get('employerEntitlement'+suffix);
+session={...initial,generation:90};locale='en';let entMode='normal',entCalls=[];
+const paidJob=id(92),paidAd=id(93),targetJob=id(94),targetAd=id(95);
+const entRows=[{requestId:paidAd,companyId:company,planId:'sponsorship-monthly',priceRevision:'v2',amount:'25.00',currency:'USD',status:'quote_review',createdAt:'2026-12-05T01:00:00.000002Z'},{requestId:paidJob,companyId:company,planId:'featured-weekly',priceRevision:'v1',amount:'12.50',currency:'USD',status:'quote_review',createdAt:'2026-12-05T01:00:00.000001Z'},{requestId:id(91),companyId:company,planId:'free-employer',priceRevision:null,amount:null,currency:null,status:'quote_review',createdAt:'2026-12-05T01:00:00.000000Z'}];
+view=mountEmployerServiceView({...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);entCalls.push({url,body,signal:options.signal});
+ if(url.endsWith('/service-history'))return new Response(JSON.stringify({status:'ok',records:entRows,nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+ assert.ok(url.endsWith('/entitlement-review-status'));
+ if(entMode==='pending')await new Promise(resolve=>pending=resolve);
+ const row=entRows.find(r=>r.requestId===body.requestId);
+ const review={...body,planId:row.planId,quotedPrice:{revision:entMode==='revision'?'wrong':row.priceRevision,amount:entMode==='amount'?'99.00':row.amount,currency:entMode==='currency'?'KHR':row.currency},quoteStatus:entMode==='cancelled'?'cancelled':'quote_review',reviewStatus:entMode==='cancelled'?'quotation_cancelled':'further_review_required',lastReviewedAt:'2026-12-05T02:00:00.000001Z',historicalReviewOnly:true,currentEligibilityVerified:false,entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false,startsAt:null,expiresAt:null,reason:'PRIVATE'};
+ return new Response(JSON.stringify({status:'ok',review}),{status:200,headers:{'content-type':'application/json'}});
+}});
+assert.equal(ent('Load').disabled,true);el('Company').value=company;el('Company').fire('change');await h('Load').fire('click');
+assert.deepEqual(ent('Request').children.map(o=>o.value),['',paidAd,paidJob]);
+ent('Request').value=paidJob;ent('Request').fire('change');assert.equal(ent('Load').disabled,true);
+ent('Target').value='invalid';ent('Target').fire('input');assert.equal(ent('Load').disabled,true);
+ent('Target').value=targetJob;ent('Target').fire('input');assert.equal(ent('Load').disabled,false);
+await ent('Load').fire('click');assert.deepEqual(entCalls.at(-1).body,{companyId:company,requestId:paidJob,targetKind:'job',targetId:targetJob});
+assert.match(ent('Status').children[0].textContent,/Further review required/);assert.match(ent('Status').children[1].textContent,/12.50 USD/);assert.ok(!ent('Status').children.some(p=>p.textContent.includes('PRIVATE')));
+locale='zh';view.sync();assert.match(ent('Status').children[0].textContent,/需要进一步审核/);locale='en';view.sync();
+for(const failure of ['revision','amount','currency','cancelled']){entMode=failure;await ent('Load').fire('click');assert.equal(ent('Status').children.length,1);assert.match(ent('Status').children[0].textContent,/unavailable/);}
+entMode='normal';ent('Request').value=paidAd;ent('Request').fire('change');assert.equal(ent('Status').children.length,0);
+ent('Target').value=targetAd;ent('Target').fire('input');await ent('Load').fire('click');assert.deepEqual(entCalls.at(-1).body,{companyId:company,requestId:paidAd,targetKind:'advertisement',targetId:targetAd});assert.match(ent('Status').children[1].textContent,/25.00 USD/);
+entMode='pending';const entTask=ent('Load').fire('click');await new Promise(r=>setImmediate(r));assert.equal(h('Load').disabled,true);
+session={...initial,generation:91,verifiedEmployer:false};view.sync();pending();await entTask;assert.equal(entCalls.at(-1).signal.aborted,true);assert.equal(ent('Status').children.length,0);assert.equal(ent('Load').disabled,true);
+view.destroy();assert.equal(ent('Load').events.size,0);
+console.log('PASS employer entitlement status workspace exact quotation, target type, localization and logout');
