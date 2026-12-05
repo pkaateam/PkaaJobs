@@ -6,11 +6,12 @@ on:
       - develop/build-006-authentication
       - develop/integration
       - develop/consolidation-validation
+      - develop/consolidation-rc01
 permissions:
   contents: read
 jobs:
   runtime:
-    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/integration' || github.ref == 'refs/heads/develop/consolidation-validation'
+    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/integration' || github.ref == 'refs/heads/develop/consolidation-validation' || github.ref == 'refs/heads/develop/consolidation-rc01'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
