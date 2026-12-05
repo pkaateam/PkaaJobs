@@ -34,6 +34,10 @@ for(const ids of [[applicationId,applicationId],['bad'],Array.from({length:26},(
 state.employer=true;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));state.employer=false;
 state.resetPending=true;await assert.rejects(native.loadInboxDirectory(scope));state.resetPending=false;
 state.panels.candidate.open=false;await assert.rejects(native.loadInboxDirectory(scope));state.panels.candidate.open=true;
+assert.equal(native.sessionFor('unknown'),null);
+state.panels.candidate.hidden=true;await assert.rejects(native.loadInboxDirectory(scope));state.panels.candidate.hidden=false;
+state.workspaceDialog.open=false;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));state.workspaceDialog.open=true;
+state.workspaceSettings.open=false;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));state.workspaceSettings.open=true;
 state.currentUser={id:participantId};await assert.rejects(native.loadInboxDirectory(scope));state.currentUser={id:owner};
 const canceled=new AbortController();canceled.abort();await assert.rejects(native.loadInboxDirectory({...scope,signal:canceled.signal}));
 assert.equal(directoryRequests.length,baselineRequests,'Invalid scope must never call REST');
