@@ -880,6 +880,17 @@ function database(env){
     // Fixed categories only: never emit raw SQL, provider claims, UUIDs or stderr.
     const detail=String(error?.stderr??'');
     const category=[
+     [/Account owner missing required schema usage: auth/i,'auth-schema-usage-grant'],
+     [/Account owner missing required schema usage: (private|public)/i,'application-schema-usage-grant'],
+     [/Account owner missing required Auth function/i,'auth-claim-function-grant'],
+     [/Account owner missing required Auth session column/i,'session-column-grant'],
+     [/Account owner missing required Foundation role column/i,'role-column-grant'],
+     [/Account owner exceeds mutation boundary/i,'account-mutation-boundary'],
+     [/Temporary account installer membership retained/i,'installer-membership-retained'],
+     [/Premature account execution grant/i,'premature-account-execution'],
+     [/Direct account table capability exposed/i,'direct-account-table-access'],
+     [/Account forced RLS missing/i,'account-forced-rls'],
+     [/Account owner membership exposed/i,'account-owner-membership'],
      [/Foundation account owner missing Auth schema usage/i,'auth-schema-usage-grant'],
      [/Foundation account owner missing application schema usage/i,'application-schema-usage-grant'],
      [/Foundation account owner missing Auth claim function execute/i,'auth-claim-function-grant'],
