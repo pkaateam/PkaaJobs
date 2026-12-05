@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createSponsorshipPeriodsClient,projectSponsorshipPeriods} from '../client/proposals/sponsorship-periods-client.mjs';
+import {createSponsorshipPeriodsClient,projectSponsorshipPeriods,exportSponsorshipPeriodsCsv} from '../client/proposals/sponsorship-periods-client.mjs';
 import {summarizeSponsorshipPeriods} from '../server/proposals/sponsorship-reporting.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const records=[{id:id(2),amount:'12.50',currency:'USD',status:'paid',createdAt:'2026-12-03T11:00:00.000001Z'},{id:id(3),amount:'4000.00',currency:'KHR',status:'pending',createdAt:'2026-12-04T11:00:00.000001Z'}];
@@ -25,3 +25,14 @@ for(const g of ['day','month','year']){assert.equal((await client.load(g)).granu
 mode='invalid';await assert.rejects(()=>client.load('day'));
 mode='pending';const task=client.load('month');await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:2,verifiedAdmin:false};client.sync();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).options.signal.aborted,true);
 console.log('PASS protected period analytics client, date and exact totals validation, authorization and session cancellation');
+
+const csv=exportSponsorshipPeriodsCsv(report,'day');
+assert.equal(csv.recordCount,2);assert.equal(csv.filename,'pkaajobs-sponsorship-day-review.csv');
+assert.ok(csv.content.includes('day,UTC,record_created_at,2026-12-03,USD,paid,1,12.50'));
+assert.ok(csv.content.includes('day,UTC,record_created_at,2026-12-04,KHR,pending,1,4000.00'));
+assert.ok(!csv.content.includes(id(2)));assert.equal(csv.content.split('\r\n').length,10);
+assert.throws(()=>exportSponsorshipPeriodsCsv({...report,paymentActionsEnabled:true},'day'));
+assert.throws(()=>exportSponsorshipPeriodsCsv(report,'year'));
+assert.throws(()=>exportSponsorshipPeriodsCsv({...report,periods:[{...report.periods[0],period:'=1+1'},report.periods[1]]},'day'));
+assert.equal(exportSponsorshipPeriodsCsv(summarizeSponsorshipPeriods([],{complete:true}),'month').content.split('\r\n').length,2);
+console.log('PASS privacy-minimized period CSV, exact decimal values, empty export and invalid input rejection');
