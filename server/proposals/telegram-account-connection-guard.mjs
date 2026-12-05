@@ -1,7 +1,7 @@
 // Review-only checkout guard. No credentials, role switch, grants or activation.
 // The trusted host must supply a dedicated pool already using the NOLOGIN
 // account caller role. Never accept the internal owner as the runtime role.
-const role='pkaa_telegram_account';
+// Each exported guard binds a fixed capability; callers cannot choose a role.
 const flags=['super','bypass','createrole','createdb','replication','inherit'];
 const identitySql=`select current_user::text as capability,session_user::text as login,
  c.rolcanlogin as capability_login,c.rolsuper as capability_super,c.rolbypassrls as capability_bypass,
@@ -20,7 +20,7 @@ const identitySql=`select current_user::text as capability,session_user::text as
  and nullif(current_setting('request.jwt.claim.role',true),'') is null as clean_context
  from pg_catalog.pg_roles c cross join pg_catalog.pg_roles l
  where c.rolname=current_user and l.rolname=session_user`;
-export function guardTelegramAccountConnection({enabled=false,connect,expectedLogin}={}){
+function guardConnection(role,{enabled=false,connect,expectedLogin}={}){
  return async()=>{
   if(enabled!==true||typeof connect!=='function'||typeof expectedLogin!=='string'||!expectedLogin||expectedLogin===role)throw Error('Telegram account connection unavailable');
   let client;
@@ -41,3 +41,6 @@ export function guardTelegramAccountConnection({enabled=false,connect,expectedLo
 // This is a checkout boundary only, not authorization to execute a mutation.
 // Dedicated role membership, transaction-local verified claims, server-side
 // proof issuance/consumption, and commit/rollback acceptance remain separate.
+
+export const guardTelegramAccountConnection=options=>guardConnection('pkaa_telegram_account',options);
+export const guardTelegramProofIssuerConnection=options=>guardConnection('pkaa_telegram_proof_issuer',options);
