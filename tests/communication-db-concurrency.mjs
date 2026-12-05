@@ -1572,6 +1572,38 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  const downstreamRace=await race(authorityTx+downstream(362),authorityTx+downstream(362),'f');assert.ok(downstreamRace.split('\n').includes('t'));assert.equal(downstreamCount(362),'1');assert.equal(confirmationCount(362),'1');
  console.log('PASS Telegram downstream authority revocation marker: exact consumed evidence, historical preservation, rollback, replay and closed access');
 
+ sql(read('database/review/telegram-evidence-bound-proof-issuance.sql'));
+ const boundIssue=(...args)=>issueQuery(...args).replace('telegram_issue_reauthentication_proof','telegram_issue_evidence_bound_proof');
+ const boundIssueSignature='telegram_issue_evidence_bound_proof(uuid,uuid,text,text,text,uuid,uuid)';
+ const provenanceCount=n=>sql("select count(*) from private.telegram_evidence_bound_proof_provenance where proof_id='"+proof(n)+"';");
+ const providerUnused=n=>sql("select consumed_at is null from private.telegram_provider_reauth_events where event_id='"+event(n)+"';");
+ const confirmationUnused=n=>sql("select consumed_at is null from private.telegram_operation_confirmations where confirmation_id='"+confirmation(n)+"';");
+ assert.equal(sql("select relrowsecurity and relforcerowsecurity from pg_class where oid='private.telegram_evidence_bound_proof_provenance'::regclass;"),'t');
+ for(const r of [...callers,...approvalOwners,...approvalCallers,authorityOwner,authorityCaller,authorityReceiptOwner,authorityReceiptCaller,reservationOwner,reservationCaller]){
+  assert.equal(sql("select has_function_privilege('"+r+"','private."+boundIssueSignature+"','EXECUTE');"),'f');
+  assert.equal(sql("select has_any_column_privilege('"+r+"','private.telegram_evidence_bound_proof_provenance','SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege('"+r+"','private.telegram_evidence_bound_proof_provenance','DELETE,TRUNCATE,TRIGGER');"),'f');
+ }
+ for(const n of [370,371,372,373,374]){
+  outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+  outcome(owner,writeEvidence(n),'t');
+  outcome(owner,writeApproval(n,n,digest,signedExpiry),'t');
+  if(n!==374)outcome(owner,consumeApproval(n),'confirmed');
+ }
+ outcome(owner,boundIssue(374),'denied');assert.equal(providerUnused(374),'t');
+ outcome(owner,boundIssue(370,370,370,"repeat('b',64)"),'denied');
+ outcome(owner,boundIssue(370),'issued','rollback;');assert.equal(provenanceCount(370),'0');assert.equal(providerUnused(370),'t');assert.equal(confirmationUnused(370),'t');
+ outcome(owner,boundIssue(370),'issued');
+ assert.equal(provenanceCount(370),'1');assert.equal(providerUnused(370),'f');assert.equal(confirmationUnused(370),'f');
+ assert.equal(sql("select p.expires_at<=a.expires_at and p.expires_at<=c.expires_at and v.approval_reference=a.approval_reference and v.provider_event_id='"+event(370)+"' from private.telegram_evidence_bound_proof_provenance v join private.telegram_reauthentication_proofs p using(proof_id) join private.telegram_approval_evidence a on a.approval_reference=v.approval_reference join private.telegram_operation_confirmations c on c.confirmation_id=v.challenge_id where p.proof_id='"+proof(370)+"';"),'t');
+ outcome(owner,boundIssue(375,370,370),'denied');assert.equal(provenanceCount(375),'0');
+ outcome(authorityTx,downstream(371),'t');outcome(owner,boundIssue(371),'denied');assert.equal(providerUnused(371),'t');assert.equal(confirmationUnused(371),'t');
+ const revokedBeforeIssue=await race(authorityTx+downstream(372),owner+boundIssue(372),'denied');assert.ok(revokedBeforeIssue.split('\n').includes('t'));assert.equal(provenanceCount(372),'0');assert.equal(providerUnused(372),'t');
+ const issuedBeforeRevoke=await race(owner+boundIssue(373),authorityTx+downstream(373),'t');assert.ok(issuedBeforeRevoke.split('\n').includes('issued'));assert.equal(provenanceCount(373),'1');assert.equal(downstreamCount(373),'1');
+ // Subsequent consumption must inspect the downstream marker; this fixture
+ // intentionally does not invoke legacy proof consumption.
+ console.log('PASS Telegram evidence-bound proof issuance: exact provenance, signed expiry, atomic rollback, replay denial and downstream revocation ordering');
+
+
 
 
 
