@@ -1658,7 +1658,10 @@ function database(env){
      sync(guarded(bind(scenario.seed)));
      let settled;
      if(scenario.blocker){
-      const tag='pkaa-foundation-account-race-'+randomUUID();
+      // PostgreSQL truncates application_name at 63 bytes. Keep the
+      // complete worker suffix observable by the exact lock-wait query.
+      const tag='pkaa-tg-acct-'+randomUUID();
+      assert.ok(Buffer.byteLength(tag+'-1','utf8')<=63,'Account race worker application_name exceeds PostgreSQL limit');
       const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
       blocker.stdin.on('error',()=>{});
       let output='',workers=[],blockerResult;
