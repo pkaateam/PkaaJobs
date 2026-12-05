@@ -18,3 +18,14 @@ body='x'.repeat(524289);await assert.rejects(run('fixture'));
 body=JSON.stringify({vacancies:Array(201).fill(row)});await assert.rejects(run('fixture'));
 body=JSON.stringify({vacancies:[row]});revoke=true;await assert.rejects(run('fixture'));
 console.log('PASS disabled feed reader, permission checks, public IPv4 policy, bounded schema and revocation fixtures; no live network');
+
+// Fail closed immediately before transport; never perform live network I/O.
+current={...source};revoke=false;allowed=true;const previousCalls=calls;
+for(const guard of [async()=>false,async()=>undefined,async()=>{throw Error('fixture denied');}]){
+ await assert.rejects(createVacancyFeedReader({...deps,enabled:true,beforeTransport:guard})('fixture'));
+ assert.equal(calls,previousCalls);
+}
+let authorized=0;
+const admitted=await createVacancyFeedReader({...deps,enabled:true,beforeTransport:async config=>{assert.ok(Object.isFrozen(config));assert.equal(config.sourceId,'fixture');authorized++;return true;}})('fixture');
+assert.equal(authorized,1);assert.equal(calls,previousCalls+1);assert.equal(admitted.publicationEnabled,false);
+console.log('PASS final transport guard denial and explicit authorization');
