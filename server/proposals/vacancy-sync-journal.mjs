@@ -2,8 +2,8 @@
 import {createVerifiedTransaction,isTransactionConnectionPoisoned} from './verified-admin-transaction.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const valid=v=>v&&id(v.batchId)&&typeof v.sourceId==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v.sourceId)&&v.confirmation===true&&Object.keys(v).sort().join(',')==='batchId,confirmation,sourceId';
-export function createVacancySyncJournal({enabled=false,connect,verifyCredential,now=Date.now}={}){
- if([connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted journal dependencies required');
+export function createVacancySyncJournal({enabled=false,connect,verifyCredential,now=Date.now,authorizeEmpty=null}={}){
+ if([connect,verifyCredential,now].some(f=>typeof f!=='function')||authorizeEmpty!==null&&typeof authorizeEmpty!=='function')throw Error('Trusted journal dependencies required');
  const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  return async(credential,actorId,input,state)=>{
   if(enabled!==true||!id(actorId)||!valid(input)||!['reserved','uncertain','recorded','empty'].includes(state))throw Error('Journal unavailable');
@@ -23,6 +23,7 @@ export function createVacancySyncJournal({enabled=false,connect,verifyCredential
      const b=await db.query('select batch_id,actor_id,feed_source_id from private.vacancy_import_batches where batch_id=$1::uuid',[batchId]);
      if(!Array.isArray(b?.rows)||state==='empty'&&b.rows.length!==0||state==='recorded'&&(b.rows.length!==1||b.rows[0].batch_id!==batchId||b.rows[0].actor_id!==actorId||b.rows[0].feed_source_id!==sourceId))throw Error('Unconfirmed batch state');
     }
+    if(state==='empty'&&authorizeEmpty!==null&&await authorizeEmpty(db,actorId,input)!==true)throw Error('Empty journal authorization unconfirmed');
     q=await db.query("update private.vacancy_sync_attempts set state=$4,finished_at=case when $4 in ('recorded','empty') then now() else null end where batch_id=$1::uuid and source_id=$2 and actor_id=$3::uuid and state='reserved' returning batch_id,source_id,state",[batchId,sourceId,actorId,state]);
    }
    if(state==='recorded'&&q?.rows?.length===0)q=await db.query("select batch_id,source_id,state from private.vacancy_sync_attempts where batch_id=$1::uuid and source_id=$2 and actor_id=$3::uuid and state='recorded'",[batchId,sourceId,actorId]);
