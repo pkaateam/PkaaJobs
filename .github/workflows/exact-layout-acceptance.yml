@@ -10,6 +10,7 @@ on:
       - develop/consolidation-rc04-preparation
       - develop/consolidation-rc04b-preparation
       - develop/consolidation-rc05-preparation
+      - develop/consolidation-rc05b-preparation
   pull_request:
     branches:
       - main
