@@ -1523,6 +1523,18 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  const asReservation=authorityTx+"set local role "+reservationOwner+";";
  assert.throws(()=>sql(authorityTx+"set local role "+reservationCaller+";"+admitReservation(350)+'commit;'));
  outcome(owner,admitReservation(350),'unavailable');assert.equal(reservationCount(350),'0');
+
+ // Each individual participant claim setting must close authority admission,
+ // even without a full JWT. Exercise the real restricted owner wrapper.
+ for(const [setting,value] of [['request.jwt.claims','{}'],['request.jwt.claim.sub',candidate],['request.jwt.claim.role','authenticated']]){
+  outcome(asReservation+"set local "+setting+"='"+value+"';",admitReservation(350),'unavailable');
+  assert.equal(reservationCount(350),'0');
+ }
+ for(const isolation of ['repeatable read','serializable']){
+  outcome("begin isolation level "+isolation+";set local role "+reservationOwner+";",admitReservation(350),'unavailable');
+  assert.equal(reservationCount(350),'0');
+ }
+
  outcome(asReservation,admitReservation(350),'reserved','rollback;');assert.equal(reservationCount(350),'0');
  outcome(authorityTx,admitReservation(350),'reserved');
  outcome(authorityTx,admitReservation(350),'existing');
