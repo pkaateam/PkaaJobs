@@ -1,4 +1,4 @@
--- REVIEW ONLY. Requires Telegram persistence and Foundation vacancy review audit.
+-- REVIEW ONLY. Requires Telegram persistence, notification consent timing and Foundation vacancy review audit.
 -- No runtime grants, trigger, polling, backfill or hosted activation.
 create table private.telegram_vacancy_admissions (
  event_id uuid primary key,
@@ -38,7 +38,8 @@ begin
  if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
  or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text='employer') then return false;end if;
  perform 1 from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
- where l.user_id=recipient and l.linked_at<=source_time and p.enabled for update of l,p;
+ where l.user_id=recipient and l.linked_at<=source_time and p.enabled
+ and p.consent_since<=source_time for update of l,p;
  if not found then return false;end if;
  insert into private.telegram_vacancy_admissions(event_id) values(p_event_id)
  on conflict do nothing returning true into accepted;
@@ -50,5 +51,5 @@ end;
 $fn$;
 revoke all on function private.telegram_admit_vacancy_event(uuid) from public,anon,authenticated,service_role,pkaa_communication_participant,pkaa_communication_moderator,pkaa_telegram_account,pkaa_telegram_user_bot,pkaa_telegram_founder_bot,pkaa_telegram_user_notice,pkaa_telegram_founder_notice,pkaa_telegram_user_ai,pkaa_telegram_founder_ai;
 -- Null reviewer is an audit shape, not authenticated worker identity.
--- Verified source writer provenance, account-access gate, consent timing,
+-- Verified source writer provenance, account-access gate,
 -- restricted executor and privacy retention review remain release gates.
