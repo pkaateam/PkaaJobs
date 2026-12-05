@@ -40,3 +40,19 @@ for(const [summary,expected] of [
  const bot=make({admitUpdate:async()=>true,readSummary:async({intent})=>{assert.equal(intent,'development');return summary;}});
  assert.match((await bot(request(10,'next development'))).body.text,expected);
 }
+
+import {formatFounderBusinessSummary} from '../server/proposals/telegram-founder-business-summary.mjs';
+import {summarizeBusinessPerformance} from '../server/proposals/business-performance-report.mjs';
+const businessId=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const businessQuotes=[{requestId:businessId(1),companyId:businessId(2),planId:'featured-weekly',status:'quote_review'},{requestId:businessId(3),companyId:businessId(2),planId:'sponsorship-monthly',status:'cancelled'}];
+const businessReport=summarizeBusinessPerformance({quotes:businessQuotes,reviewHeads:[],complete:true});
+const summaryText=formatFounderBusinessSummary({complete:true,report:{...businessReport,privateNote:'NEVER_EXPOSE'}});
+assert.match(summaryText,/Quotation requests: 2/);assert.match(summaryText,/Requesting companies: 1/);
+assert.match(summaryText,/Unreviewed recurring: 1 \/ 1/);assert.match(summaryText,/Weekly featured/);
+assert.match(summaryText,/Not sales, active subscriptions or recognized revenue/);
+assert.doesNotMatch(summaryText,/NEVER_EXPOSE/);assert.ok(!summaryText.includes(businessId(2)));
+assert.throws(()=>formatFounderBusinessSummary({complete:false,report:businessReport}));
+assert.throws(()=>formatFounderBusinessSummary({complete:true,report:{...businessReport,paymentActionsEnabled:true}}));
+assert.throws(()=>formatFounderBusinessSummary({complete:true,report:{...businessReport,requestCount:99}}));
+assert.match(formatFounderBusinessSummary({complete:true,report:summarizeBusinessPerformance({quotes:[],reviewHeads:[],complete:true})}),/No quotation records/);
+console.log('PASS founder business summary formatter, aggregate integrity and nonactivation');
