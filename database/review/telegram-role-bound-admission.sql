@@ -22,13 +22,16 @@ create function private.telegram_user_reserve_ai()
 returns boolean language sql security definer set search_path=''
 as $fn$ select private.telegram_reserve_ai_unit('user') $fn$;
 revoke all on function private.telegram_user_admit_update(bigint),private.telegram_user_reserve_ai() from public,anon,authenticated,service_role;
--- Temporary CREATE only to permit ownership transfer; removed immediately.
+grant execute on function private.telegram_user_admit_update(bigint) to pkaa_telegram_user_bot;
+grant execute on function private.telegram_user_reserve_ai() to pkaa_telegram_user_ai;
+-- Temporary installer-only SET and CREATE permissions for ownership transfer.
+-- PostgreSQL 16+ role creation does not imply SET ROLE for a non-superuser.
+grant pkaa_tg_user_admission_owner,pkaa_tg_user_quota_owner to current_user with set true, inherit false;
 grant create on schema private to pkaa_tg_user_admission_owner,pkaa_tg_user_quota_owner;
 alter function private.telegram_user_admit_update(bigint) owner to pkaa_tg_user_admission_owner;
 alter function private.telegram_user_reserve_ai() owner to pkaa_tg_user_quota_owner;
 revoke create on schema private from pkaa_tg_user_admission_owner,pkaa_tg_user_quota_owner;
-grant execute on function private.telegram_user_admit_update(bigint) to pkaa_telegram_user_bot;
-grant execute on function private.telegram_user_reserve_ai() to pkaa_telegram_user_ai;
+revoke set option for pkaa_tg_user_admission_owner,pkaa_tg_user_quota_owner from current_user;
 
 create role pkaa_tg_founder_admission_owner nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 create role pkaa_tg_founder_quota_owner nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
@@ -49,13 +52,16 @@ create function private.telegram_founder_reserve_ai()
 returns boolean language sql security definer set search_path=''
 as $fn$ select private.telegram_reserve_ai_unit('founder') $fn$;
 revoke all on function private.telegram_founder_admit_update(bigint),private.telegram_founder_reserve_ai() from public,anon,authenticated,service_role;
--- Temporary CREATE only to permit ownership transfer; removed immediately.
+grant execute on function private.telegram_founder_admit_update(bigint) to pkaa_telegram_founder_bot;
+grant execute on function private.telegram_founder_reserve_ai() to pkaa_telegram_founder_ai;
+-- Temporary installer-only SET and CREATE permissions for ownership transfer.
+-- PostgreSQL 16+ role creation does not imply SET ROLE for a non-superuser.
+grant pkaa_tg_founder_admission_owner,pkaa_tg_founder_quota_owner to current_user with set true, inherit false;
 grant create on schema private to pkaa_tg_founder_admission_owner,pkaa_tg_founder_quota_owner;
 alter function private.telegram_founder_admit_update(bigint) owner to pkaa_tg_founder_admission_owner;
 alter function private.telegram_founder_reserve_ai() owner to pkaa_tg_founder_quota_owner;
 revoke create on schema private from pkaa_tg_founder_admission_owner,pkaa_tg_founder_quota_owner;
-grant execute on function private.telegram_founder_admit_update(bigint) to pkaa_telegram_founder_bot;
-grant execute on function private.telegram_founder_reserve_ai() to pkaa_telegram_founder_ai;
+revoke set option for pkaa_tg_founder_admission_owner,pkaa_tg_founder_quota_owner from current_user;
 
 -- No caller memberships are installed. Trusted server must authenticate webhook
 -- and founder identity before database admission; quota reservation is not spending authorization.
