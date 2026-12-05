@@ -218,9 +218,9 @@ import {createHmac as fixtureHmac} from 'node:crypto';
   return {raw:fields.toString(),hash,date};
  }
  const good=signed();
- async function exercise(raw){
+ async function exercise(raw,sessionActor=actor){
   let checkouts=0;const mutations=[],releases=[];
-  const store=createTelegramAccountTransactionStore({enabled:true,expectedLogin,userBotToken:botToken,now:()=>now,verifySession:async()=>actor,connect:async()=>{
+  const store=createTelegramAccountTransactionStore({enabled:true,expectedLogin,userBotToken:botToken,now:()=>now,verifySession:async()=>sessionActor,connect:async()=>{
    checkouts++;
    return {query:async(q,args)=>{
     if(q.includes('current_user'))return {rows:[identity]};
@@ -234,6 +234,16 @@ import {createHmac as fixtureHmac} from 'node:crypto';
  const success=await exercise(good.raw);
  assert.deepEqual(success.result,{status:'linked'});assert.equal(success.checkouts,1);assert.deepEqual(success.releases,[false]);
  assert.deepEqual(success.mutations,[{q:'select private.telegram_link_account_with_proof($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',args:[other,sessionId,'candidate','123456789',good.hash,good.date]}]);
+ const employerLink=await exercise(good.raw,{...actor,role:'employer'});
+ assert.deepEqual(employerLink.result,{status:'linked'});assert.equal(employerLink.checkouts,1);assert.deepEqual(employerLink.releases,[false]);
+ assert.deepEqual(employerLink.mutations,[{q:success.mutations[0].q,args:[other,sessionId,'employer','123456789',good.hash,good.date]}]);
+ for(const invalidActor of [null,{...actor,role:'admin'},{...actor,active:false},{...actor,verified:false},{...actor,sessionId:'invalid'},{...actor,userId:'invalid'}]){
+  const rejected=await exercise(good.raw,invalidActor);assert.deepEqual(rejected.result,{status:'denied'});assert.equal(rejected.checkouts,0);assert.deepEqual(rejected.mutations,[]);assert.deepEqual(rejected.releases,[]);
+ }
+ for(const date of [now/1000-300,now/1000+30]){
+  const boundary=signed({date});const linked=await exercise(boundary.raw);
+  assert.deepEqual(linked.result,{status:'linked'});assert.equal(linked.checkouts,1);assert.equal(linked.mutations.length,1);assert.deepEqual(linked.mutations[0].args,[other,sessionId,'candidate','123456789',boundary.hash,date]);
+ }
  const tampered=new URLSearchParams(good.raw);tampered.set('user',JSON.stringify({id:987654321}));
  for(const raw of [tampered.toString(),signed({secret:'synthetic-wrong-bot-token'}).raw,signed({date:now/1000-301}).raw,signed({date:now/1000+31}).raw,signed({user:{id:123456789,is_bot:true}}).raw,good.raw+'&auth_date='+good.date]){
   const rejected=await exercise(raw);
