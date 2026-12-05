@@ -8,14 +8,15 @@ import {createApplicationSafetyControls} from './application-safety-controls.mjs
 import {createApplicationInboxClient} from './application-inbox-client.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const identity=s=>id(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
-export function mountApplicationCommunication({enabled=false,safetyEnabled=false,recoveryStorage=null,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,onReadConfirmed=()=>{}}={}){
- if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale,onReadConfirmed].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
+export function mountApplicationCommunication({enabled=false,safetyEnabled=false,recoveryStorage=null,origin,document,root,applicationId,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,allowSend=()=>true,onReadConfirmed=()=>{}}={}){
+ if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale,allowSend,onReadConfirmed].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
  let destroyed=false,visible=false,key=null,state=null;
  let unsubscribeReceipt=null;
  let paintedState=null,paintedLocale=null,ownBlocked=null;
  const chatRoot=safetyEnabled?document.createElement('div'):root,safetyRoot=document.createElement('div');
  const session=()=>destroyed?null:getSession();
  const client=createApplicationMessagingClient({enabled,origin,getSession:session,ensureSession,fetchImpl,recoveryStorage});
+ const writable=()=>allowSend()===true;
  const lang=()=>getLocale()==='km'?'km':['zh','zh-Hans','zh-CN'].includes(getLocale())?'zh':'en';
  const safetyRequest=createApplicationSafetyClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
  const inbox=createApplicationInboxClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
@@ -33,7 +34,7 @@ export function mountApplicationCommunication({enabled=false,safetyEnabled=false
    // unsent message unless the confirmed permission to compose actually changes.
    const previous=ownBlocked;
    ownBlocked=value;
-   if(visible&&key&&identity(session())===key&&state&&(state.canSend&&previous===false)!==(state.canSend&&ownBlocked===false))workspace.render({...state,canSend:state.canSend&&ownBlocked===false},lang());
+   if(visible&&key&&identity(session())===key&&state&&(state.canSend&&previous===false)!==(state.canSend&&ownBlocked===false))workspace.render({...state,canSend:writable()&&state.canSend&&ownBlocked===false},lang());
  }});
  const paint=()=>{
   if(visible&&key&&identity(session())===key&&state){
@@ -43,14 +44,14 @@ export function mountApplicationCommunication({enabled=false,safetyEnabled=false
    if(safetyEnabled){
     if(paintedState!==state){safetyControls.reset();ownBlocked=null;}
     root.replaceChildren(chatRoot,safetyRoot);
-    workspace.render({...state,canSend:state.canSend&&ownBlocked===false},locale);
+    workspace.render({...state,canSend:writable()&&state.canSend&&ownBlocked===false},locale);
     if(state.status==='ready'&&state.thread)safetyControls.render(state.thread,locale);else safetyControls.reset();
-   }else workspace.render(state,locale);
+   }else workspace.render({...state,canSend:writable()&&state.canSend},locale);
    paintedState=state;paintedLocale=locale;
   }else{paintedState=null;paintedLocale=null;ownBlocked=null;safetyControls.reset();workspace.reset();root.replaceChildren();}
  };
  const controller=createApplicationMessagingController({enabled,client,getSession:session,render:value=>{state=value;paint();}});
- const workspace=createApplicationMessagingWorkspace({enabled,document,root:chatRoot,getSession:session,actions:{latest:controller.latest,older:controller.older,send:controller.send,...(recoveryStorage!==null?{recover:controller.recover}:{})}});
+ const workspace=createApplicationMessagingWorkspace({enabled,document,root:chatRoot,getSession:session,actions:{latest:controller.latest,older:controller.older,send:body=>writable()?controller.send(body):false,...(recoveryStorage!==null?{recover:controller.recover}:{})}});
  async function show(){
   const next=enabled===true?identity(session()):null;
   if(!next){hide();return false;}
