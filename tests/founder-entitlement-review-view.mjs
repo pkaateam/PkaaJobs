@@ -62,3 +62,41 @@ session={...initial,generation:2,verifiedAdmin:false};view.sync();pending();awai
 assert.equal(calls.at(-1).signal.aborted,true);assert.equal(n('Evidence').children.length,0);assert.equal(n('Records').children.length,0);assert.equal(n('Submit').disabled,true);
 view.destroy();assert.equal(n('Submit').events.size,0);
 console.log('PASS founder promotion dashboard explicit consent, exact recovery, localization and session cleanup');
+
+
+// Lifecycle controls reuse exact founder scope and invalidate any earlier
+// review consent. They must never represent a paid service as active.
+for(const suffix of ['Lifecycle','NoticeDays','LifecycleResult'])nodes.set('founderEntitlement'+suffix,new Element());
+session={...initial,generation:30};mode='normal';locale='en';let lifeMode='normal',lifeCalls=[];
+const lifeOptions={...options,enabled:true,fetchImpl:async(url,init)=>{
+ if(!url.endsWith('/service-lifecycle-review'))return config.fetchImpl(url,init);
+ const body=JSON.parse(init.body);lifeCalls.push({body,signal:init.signal});
+ if(lifeMode==='pending')await new Promise(resolve=>pending=resolve);
+ const review={...body,planId:'featured-weekly',priceRevision:'v1',targetWindow:'expiring_within_horizon',targetStartsAt:null,targetExpiresAt:'2026-12-12T00:00:00.000Z',targetExpiryReviewNeeded:true,renewalReview:'verified_service_period_required',latestReviewEventId:eventId,latestReviewDecision:'eligible_for_further_review',currentEvidenceFingerprint:fingerprint,currentBlockers:[],servicePeriodVerified:false,renewalAuthorized:false,renewalCreated:false,notificationSent:false,startsAt:null,expiresAt:null,...flags,reason:'PRIVATE'};
+ if(lifeMode==='foreign')review.targetId=id(99);
+ if(lifeMode==='unsafe')review.renewalAuthorized=true;
+ if(lifeMode==='failure')return new Response('',{status:503});
+ return new Response(JSON.stringify({status:'ok',review}),{status:200,headers:{'content-type':'application/json'}});
+}};
+view=mountFounderEntitlementReviewView({...lifeOptions,enabled:false});assert.equal(n('Lifecycle').disabled,true);view.destroy();
+view=mountFounderEntitlementReviewView(lifeOptions);assert.equal(n('NoticeDays').value,'7');assert.equal(n('Lifecycle').disabled,true);
+for(const [k,v] of [['Company',scope.companyId],['Request',scope.requestId],['Target',scope.targetId]]){n(k).value=v;n(k).fire('input');}
+for(const invalid of ['0','31','1.5','']){n('NoticeDays').value=invalid;n('NoticeDays').fire('input');assert.equal(n('Lifecycle').disabled,true);}
+assert.equal(lifeCalls.length,0);
+n('NoticeDays').value='7';n('NoticeDays').fire('input');assert.equal(n('Lifecycle').disabled,false);
+await n('Inspect').fire('click');n('Reason').value='Synthetic lifecycle review';n('Reason').fire('input');n('Confirm').checked=true;n('Confirm').fire('change');assert.equal(n('Submit').disabled,false);
+await n('Lifecycle').fire('click');assert.deepEqual(lifeCalls.at(-1).body,{...scope,noticeDays:7});assert.equal(n('Confirm').checked,false);assert.equal(n('Submit').disabled,true);assert.equal(n('Evidence').children.length,0);
+assert.match(n('LifecycleResult').children[0].textContent,/Target expiring soon/);assert.match(n('LifecycleResult').children[1].textContent,/Verified paid service period required/);
+assert.ok(n('LifecycleResult').children.some(p=>p.textContent.includes('2026-12-12')));assert.ok(!n('LifecycleResult').children.some(p=>p.textContent.includes('PRIVATE')));
+locale='zh';view.sync();assert.match(n('LifecycleResult').children[0].textContent,/对象即将到期/);
+locale='km';view.sync();assert.match(n('LifecycleResult').children[0].textContent,/គោលដៅជិតផុតកំណត់/);
+locale='en';view.sync();n('NoticeDays').value='14';n('NoticeDays').fire('input');assert.equal(n('LifecycleResult').children.length,0);
+await n('Lifecycle').fire('click');assert.equal(lifeCalls.at(-1).body.noticeDays,14);assert.ok(n('LifecycleResult').children.length>0);
+n('Target').value=id(90);n('Target').fire('input');assert.equal(n('LifecycleResult').children.length,0);
+n('Target').value=scope.targetId;n('Target').fire('input');
+for(const m of ['foreign','unsafe','failure']){lifeMode=m;await n('Lifecycle').fire('click');assert.equal(n('LifecycleResult').children.length,0);assert.match(n('Status').children[0].textContent,/Review unavailable/);assert.equal(n('Submit').disabled,true);}
+lifeMode='normal';await n('Lifecycle').fire('click');await n('Inspect').fire('click');assert.equal(n('LifecycleResult').children.length,0);
+lifeMode='pending';const lifeTask=n('Lifecycle').fire('click');await new Promise(resolve=>setImmediate(resolve));assert.equal(n('Inspect').disabled,true);assert.equal(n('NoticeDays').disabled,true);
+session={...initial,generation:31,verifiedAdmin:false};view.sync();pending();await lifeTask;assert.equal(lifeCalls.at(-1).signal.aborted,true);assert.equal(n('LifecycleResult').children.length,0);assert.equal(n('Lifecycle').disabled,true);assert.equal(n('NoticeDays').value,'7');
+view.destroy();assert.equal(n('Lifecycle').events.size,0);assert.equal(n('NoticeDays').events.size,0);
+console.log('PASS founder lifecycle dashboard exact scope, consent invalidation, localization, expiry horizon and logout cleanup');
