@@ -1650,6 +1650,8 @@ function database(env){
     sql(absent);
     try{sync(guarded(ddl+'\n'+setup));}
     catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram account race setup sqlstate='+(state??'unknown'));sql(absent);throw Error('Foundation account race setup failed');}
+    let expiryEpoch=null;
+    const sessionMatch="id='"+claims.candidate.session_id+"' AND user_id='"+claims.candidate.sub+"'";
     try{
      const epoch=dbEpoch();assert.ok(epoch>0);
      const bind=q=>{assert.equal(typeof q,'string');const bound=q.replaceAll('__ACCOUNT_AUTH_DATE__',String(epoch));assert.ok(!bound.includes('__ACCOUNT_AUTH_DATE__'));return bound;};
@@ -1666,6 +1668,60 @@ function database(env){
        blocker.stdin.write("BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN "+guard+" END $fixture$; "+scenario.blocker+" SELECT 'ACCOUNT_LOCK_READY';\n");
        for(let i=0;i<100&&!output.includes('ACCOUNT_LOCK_READY');i++)await new Promise(resolve=>setTimeout(resolve,50));
        assert.ok(output.includes('ACCOUNT_LOCK_READY'),'Account race blocker not ready');
+       if(scenario.sessionExpiry){
+        assert.equal(scenario.name,'session-expiry-during-unlink-cascade');
+        const deadline=dbEpoch()+8;
+        assert.ok(Number.isSafeInteger(deadline));
+        sql("PERFORM 1 FROM auth.users WHERE id='"+claims.candidate.sub+"' AND email ~ '^pkaajobs-admin-test-candidate-[0-9a-f-]{36}@example[.]invalid
+       workers=scenario.queries.map((query,i)=>execute(bind(query).replace('BEGIN;',"BEGIN; SET LOCAL application_name='"+tag+"-"+i+"';")));
+       const results=Promise.allSettled(workers);
+       let waiting=false;
+       for(let i=0;i<60&&!waiting;i++){
+        waiting=sync(guarded("SELECT count(*)=2 FROM pg_catalog.pg_stat_activity WHERE application_name IN ('"+tag+"-0','"+tag+"-1') AND wait_event_type='Lock';"))==='t';
+        if(!waiting)await new Promise(resolve=>setTimeout(resolve,100));
+       }
+       assert.ok(waiting,'Both restricted account workers must reach lock contention');
+       if(expiryEpoch!==null){
+        let expired=false;
+        for(let i=0;i<100&&!expired;i++){
+         assert.equal(sync(guarded("SELECT count(*)=2 FROM pg_catalog.pg_stat_activity WHERE application_name IN ('"+tag+"-0','"+tag+"-1') AND wait_event_type='Lock';")),'t','Both workers must remain blocked until session expiry');
+         expired=dbEpoch()>=expiryEpoch;
+         if(!expired)await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        assert.ok(expired,'Synthetic session expiry boundary not reached');
+       }
+       const release=scenario.release??'ROLLBACK';
+       assert.ok(release==='ROLLBACK'||(release==='COMMIT'&&scenario.name==='revoked-proof-contention'),'Unsafe account race blocker release');
+       blocker.stdin.end(release+';\n');await exited;
+       assert.equal(blockerResult?.code,0,'Account race blocker release failed');
+       settled=await results;
+      }finally{
+       if(!blocker.stdin.destroyed&&!blocker.stdin.writableEnded)blocker.stdin.end('ROLLBACK;\n');
+       await exited;await Promise.allSettled(workers);
+      }
+     }else settled=await Promise.allSettled(scenario.queries.map(q=>execute(bind(q))));
+     assert.ok(settled.every(x=>x.status==='fulfilled'),'Account race worker failure: '+scenario.name);
+     const actual=settled.map(x=>x.value);
+     assert.ok(scenario.allowed.some(pair=>JSON.stringify(pair)===JSON.stringify(actual)),'Unexpected ordered account race outcome: '+scenario.name);
+     if(scenario.verifyByOutcome){
+      const match=scenario.verifyByOutcome.find(x=>JSON.stringify(x.outcome)===JSON.stringify(actual));
+      assert.ok(match,'Missing account outcome verification');verify(match.sql);
+     }else verify(scenario.verify);
+     if(scenario.after){assert.ok(['t','f'].includes(scenario.afterExpected),'Missing post-race outcome contract');assert.equal(await execute(bind(scenario.after)),scenario.afterExpected);}
+     if(scenario.verifyAfter)verify(bind(scenario.verifyAfter));
+     console.log('PASS Telegram Foundation account race: '+scenario.name);
+    }finally{
+     try{
+      try{
+       if(expiryEpoch!==null)sql("UPDATE auth.sessions SET not_after=NULL WHERE "+sessionMatch+" AND not_after=to_timestamp("+expiryEpoch+"); IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic candidate session restoration unconfirmed'; END IF;");
+      }finally{sync(guarded(teardown));sql(absent);}
+     }
+     catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram Foundation account race cleanup sqlstate='+(state??'unknown'));throw Error('Foundation account race cleanup unconfirmed');}
+    }
+   }
+  }, AND is_anonymous=false FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic candidate missing'; END IF; UPDATE auth.sessions SET not_after=to_timestamp("+deadline+") WHERE "+sessionMatch+" AND not_after IS NULL; IF NOT FOUND THEN RAISE EXCEPTION 'Expected fresh synthetic candidate session'; END IF;");
+        expiryEpoch=deadline;
+       }
        workers=scenario.queries.map((query,i)=>execute(bind(query).replace('BEGIN;',"BEGIN; SET LOCAL application_name='"+tag+"-"+i+"';")));
        const results=Promise.allSettled(workers);
        let waiting=false;
