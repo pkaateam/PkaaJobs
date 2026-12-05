@@ -64,5 +64,12 @@ assert.equal(prepare({evidence:{...evidence,quote:{...quote,status:'cancelled'}}
 assert.equal(prepare({evidence:{...evidence,company:{...company,verified:false}}}).proposals.length,0);
 assert.equal(prepare({evidence:sponsor,latestReview:null}).proposals.length,0);
 const moved=prepare({evidence:{...evidence,target:{...target,expiresAt:new Date(now+6*day).toISOString()}},previousKeys:keys});assert.equal(moved.proposals.length,2);
-for(const previousKeys of [null,['invalid'],[keys[0],keys[0]]])assert.throws(()=>prepare({previousKeys}));
+for(const previousKeys of [null,['invalid'],[keys[0],keys[0]],new Array(1),[keys[0],,],Array.from({length:1001},(_,i)=>i.toString(16).padStart(64,'0'))])assert.throws(()=>prepare({previousKeys}));
+const successor=id(91);
+const ownershipReview=prepare({evidence:{...evidence,company:{...company,ownerId:successor},quote:{...quote,requestedBy:successor}},latestReview:null,previousKeys:keys});
+assert.equal(ownershipReview.suppressedDuplicates,1);
+assert.equal(ownershipReview.proposals.length,1);
+assert.equal(ownershipReview.proposals[0].audience,'employer');
+assert.ok(!keys.includes(ownershipReview.proposals[0].key));
+assert.ok(!Object.hasOwn(ownershipReview.proposals[0],'ownerId'));
 console.log('PASS expiry notification planning: exact target expiry, audience deduplication, consent pending and no delivery');
