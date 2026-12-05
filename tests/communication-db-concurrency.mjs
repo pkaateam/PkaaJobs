@@ -358,6 +358,34 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  console.log('PASS provider writer cannot resurrect terminal evidence or change its original binding');
  console.log('PASS Telegram provider evidence writer: freshness, global event uniqueness, actor binding, rollback, concurrent replay denial and execution restriction');
 
+ sql(read('database/review/telegram-operation-confirmation-writer.sql'));
+ const confirmationSignature='telegram_record_operation_confirmation(uuid,uuid,text,text,text,timestamptz,timestamptz)';
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller]){
+  assert.equal(sql("select has_function_privilege('"+role+"','private."+confirmationSignature+"','EXECUTE');"),'f');
+ }
+ const recordConfirmation=(n,at="statement_timestamp()-interval '1 second'",expiry="statement_timestamp()+interval '1 minute'",sid=cs,role='candidate',operation='unlink',hash=digest)=>"select private.telegram_record_operation_confirmation('"+confirmation(n)+"','"+sid+"','"+role+"','"+operation+"',"+hash+","+at+","+expiry+");";
+ outcome(owner,recordConfirmation(100,"statement_timestamp()-interval '6 minutes'"),'f');
+ outcome(owner,recordConfirmation(100,"statement_timestamp()+interval '1 minute'"),'f');
+ outcome(owner,recordConfirmation(100,undefined,"statement_timestamp()-interval '1 second'"),'f');
+ outcome(owner,recordConfirmation(100,undefined,"statement_timestamp()+interval '6 minutes'"),'f');
+ outcome(owner,recordConfirmation(100,undefined,"'infinity'::timestamptz"),'f');
+ assert.throws(()=>sql(owner+recordConfirmation(100,undefined,undefined,es)+'commit;'));
+ outcome(owner,recordConfirmation(100),'t','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(100)+"';"),'0');
+ outcome(owner,recordConfirmation(100),'t');
+ outcome(owner,recordConfirmation(100,undefined,"statement_timestamp()+interval '2 minutes'"),'f');
+ outcome(owner,recordConfirmation(100,undefined,undefined,cs,'candidate','preferences',"repeat('d',64)"),'f');
+ outcome(foreign,recordConfirmation(100,undefined,undefined,es,'employer','unlink',"private.telegram_operation_digest('"+employer+"','"+es+"','employer','unlink')"),'f');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(100)+"' and user_id='"+candidate+"' and operation='unlink' and operation_digest="+digest+" and consumed_at is null and revoked_at is null;"),'1');
+ sql("update private.telegram_operation_confirmations set revoked_at=clock_timestamp() where confirmation_id='"+confirmation(100)+"';");
+ outcome(owner,recordConfirmation(100),'f');
+ assert.equal(sql("select revoked_at is not null from private.telegram_operation_confirmations where confirmation_id='"+confirmation(100)+"';"),'t');
+ const confirmationRace=await race(owner+recordConfirmation(101),owner+recordConfirmation(101),'f');
+ assert.ok(confirmationRace.split('\n').includes('t'));
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(101)+"';"),'1');
+ console.log('PASS Telegram confirmation writer: expiry bounds, identity binding, duplicate denial, rollback, revocation preservation and concurrent uniqueness');
+
+
 
 
 
