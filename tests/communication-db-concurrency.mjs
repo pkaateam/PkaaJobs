@@ -302,6 +302,28 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  console.log('PASS restricted issuer terminal evidence is immutable and invisible to foreign sessions');
  console.log('PASS Telegram restricted proof issuer owner: scoped evidence, atomic issuance, rollback, replay denial and caller isolation');
 
+ // Install the owner-bound wrapper without granting runtime execution.
+ sql(read('database/review/telegram-proof-issuer-wrapper.sql'));
+ const wrapperSignature='telegram_issue_account_proof(uuid,uuid,text,text,text,uuid,uuid)';
+ for(const role of [...callers,accountOwner,issuerCaller]){
+  assert.equal(sql("select has_function_privilege('"+role+"','private."+wrapperSignature+"','EXECUTE');"),'f');
+ }
+ const wrapperQuery=(n,e=n,c=n)=>issueQuery(n,e,c).replace('telegram_issue_reauthentication_proof','telegram_issue_account_proof');
+ seedIssuance(94);
+ assert.throws(()=>sql(context(candidate,cs)+"set local role "+issuerCaller+";"+wrapperQuery(94)+'commit;'));
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(94)+"';"),'0');
+ assert.equal(sql("select consumed_at is null from private.telegram_provider_reauth_events where event_id='"+event(94)+"';"),'t');
+ // Only the disposable superuser driver invokes the ungranted wrapper here;
+ // its SECURITY DEFINER execution still uses the restricted non-bypass owner.
+ outcome(owner,wrapperQuery(94),'issued','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(94)+"';"),'0');
+ assert.equal(sql("select consumed_at is null from private.telegram_operation_confirmations where confirmation_id='"+confirmation(94)+"';"),'t');
+ outcome(owner,wrapperQuery(94),'issued');
+ outcome(owner,wrapperQuery(95,94,94),'denied');
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(94)+"';"),'1');
+ console.log('PASS Telegram ungranted issuer wrapper: restricted ownership, caller denial, atomic rollback and replay protection');
+
+
 
 
 
