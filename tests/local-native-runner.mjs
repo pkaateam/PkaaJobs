@@ -893,11 +893,19 @@ function database(env){
     pkaa_tg_founder_notice_owner:['telegram_founder_notice_claim(uuid,bigint)','telegram_founder_notice_complete(uuid,text)']
    };
    const wrapperNames=new Set(Object.values(ownedWrappers).flat());
-   const teardown='GRANT '+roles.join(',')+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; '+
+   // All dependencies are enumerated. Drop wrappers as their actual owners,
+   // then remove the reviewed tables/routines and explicit schema grants.
+   // Avoid broad DROP OWNED: restricted roles cannot necessarily perform
+   // its cross-object ACL cleanup on the managed provider. DROP ROLE itself
+   // must reject any unenumerated dependency; nothing is silently ignored.
+   const teardown='GRANT pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; '+
+    "SELECT 'NOTICE_CLEANUP=wrappers'; "+
     Object.entries(ownedWrappers).map(([owner,names])=>'SET LOCAL ROLE '+owner+'; DROP FUNCTION '+names.map(n=>'private.'+n).join(',')+'; RESET ROLE;').join(' ')+
-    ' DROP FUNCTION '+functions.filter(n=>!wrapperNames.has(n)).map(n=>'private.'+n).join(',')+'; DROP TABLE '+tables.map(n=>'private.'+n).join(',')+'; '+
-    roles.map(n=>'SET LOCAL ROLE '+n+'; DROP OWNED BY CURRENT_USER; RESET ROLE;').join(' ')+
-    ' REVOKE '+roles.join(',')+' FROM CURRENT_USER; DROP ROLE '+roles.join(',')+';';
+    " SELECT 'NOTICE_CLEANUP=routines'; DROP FUNCTION "+functions.filter(n=>!wrapperNames.has(n)).map(n=>'private.'+n).join(',')+'; '+
+    " SELECT 'NOTICE_CLEANUP=tables'; DROP TABLE "+tables.map(n=>'private.'+n).join(',')+'; '+
+    " SELECT 'NOTICE_CLEANUP=schema-grants'; REVOKE USAGE ON SCHEMA private FROM pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice,pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner; "+
+    " SELECT 'NOTICE_CLEANUP=memberships'; REVOKE pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner,pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice FROM CURRENT_USER; "+
+    " SELECT 'NOTICE_CLEANUP=roles'; DROP ROLE "+roles.join(',')+';';
    for(const scenario of plan){
     console.log('Telegram restricted notice race scenario='+scenario.name+' phase=preflight');
     sql(absent+cleanActor);
@@ -951,7 +959,8 @@ function database(env){
      try{sync(guarded(teardown));sql(absent+cleanActor);}
      catch(error){
       const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
-      console.error('Telegram restricted notice race cleanup sqlstate='+(state??'unknown'));
+      const phase=[...String(error?.stdout??'').matchAll(/^NOTICE_CLEANUP=(wrappers|routines|tables|schema-grants|memberships|roles)\r?$/gm)].at(-1)?.[1]??'preflight';
+      console.error('Telegram restricted notice race cleanup phase='+phase+' sqlstate='+(state??'unknown'));
       throw Error('Restricted notification race cleanup unconfirmed');
      }
     }
