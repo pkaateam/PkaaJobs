@@ -130,7 +130,10 @@ jobs:
             IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid=to_regclass('private.telegram_reauthentication_proofs') AND relrowsecurity AND relforcerowsecurity) THEN
               RAISE EXCEPTION 'Telegram proof forced RLS missing';
             END IF;
-            FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot'] LOOP
+            IF EXISTS(SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid=to_regclass('private.telegram_reauthentication_proofs')) THEN
+              RAISE EXCEPTION 'Unexpected proof runtime policy in review-only schema';
+            END IF;
+            FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','pkaa_telegram_user_ai','pkaa_telegram_founder_ai'] LOOP
               IF has_table_privilege(r,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE,REFERENCES') THEN
                 RAISE EXCEPTION 'Telegram proof table access exposed';
               END IF;
