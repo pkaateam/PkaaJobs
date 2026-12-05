@@ -22,7 +22,20 @@ export function telegramRestrictedAccountBehaviorSql({candidate,employer,admin})
  CREATE ROLE pkaa_fixture_tg_account NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
  GRANT pkaa_fixture_tg_account TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
  GRANT USAGE ON SCHEMA private TO pkaa_fixture_tg_account;
+ -- Issue the test-only wrapper grant as its actual owner. The installer
+ -- SET path was intentionally removed before catalog acceptance.
+ GRANT pkaa_tg_account_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+ SET LOCAL ROLE pkaa_tg_account_owner;
  GRANT EXECUTE ON FUNCTION private.telegram_execute_account_link(uuid,uuid,text,bigint,text,bigint),private.telegram_execute_account_unlink(uuid,uuid,text),private.telegram_execute_account_preferences(uuid,uuid,text,boolean,text) TO pkaa_fixture_tg_account;
+ RESET ROLE;
+ REVOKE pkaa_tg_account_owner FROM CURRENT_USER;
+ DO $fixture_account_grants$ DECLARE f text; BEGIN
+ IF NOT has_schema_privilege('pkaa_fixture_tg_account','private','USAGE') OR pg_has_role('pkaa_fixture_tg_account','pkaa_tg_account_owner','MEMBER') THEN RAISE EXCEPTION 'Unsafe disposable account caller'; END IF;
+ FOREACH f IN ARRAY ARRAY['telegram_execute_account_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_account_unlink(uuid,uuid,text)','telegram_execute_account_preferences(uuid,uuid,text,boolean,text)'] LOOP
+ IF NOT has_function_privilege('pkaa_fixture_tg_account','private.'||f,'EXECUTE') THEN RAISE EXCEPTION 'Disposable account wrapper grant ineffective' USING ERRCODE='42501'; END IF;
+ END LOOP;
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND pg_has_role(current_user,'pkaa_tg_account_owner','SET') THEN RAISE EXCEPTION 'Disposable account installer SET path retained'; END IF;
+ END $fixture_account_grants$;
  ${seed(candidate,'candidate',901,'link',",901,repeat('a',64),"+epoch)}
  ${seed(employer,'employer',902,'link',",902,repeat('b',64),"+epoch)}
  ${seed(candidate,'candidate',903,'preferences',",null,null,null,true,'km'")}
@@ -68,7 +81,11 @@ export function telegramRestrictedAccountBehaviorSql({candidate,employer,admin})
  DO $final$ BEGIN
  IF EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${candidate.sub}') OR EXISTS(SELECT 1 FROM private.telegram_notification_preferences WHERE user_id='${candidate.sub}') OR NOT EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${employer.sub}' AND telegram_user_id=902) OR NOT EXISTS(SELECT 1 FROM private.telegram_identity_replays WHERE replay_key=repeat('a',64)) OR (SELECT count(*) FROM private.telegram_reauthentication_proofs WHERE proof_id IN (${proof(901)},${proof(902)},${proof(903)},${proof(904)}) AND consumed_at IS NOT NULL AND revoked_at IS NULL)<>4 THEN RAISE EXCEPTION 'Restricted final state mismatch'; END IF;
  END $final$;
+ GRANT pkaa_tg_account_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+ SET LOCAL ROLE pkaa_tg_account_owner;
  REVOKE EXECUTE ON FUNCTION private.telegram_execute_account_link(uuid,uuid,text,bigint,text,bigint),private.telegram_execute_account_unlink(uuid,uuid,text),private.telegram_execute_account_preferences(uuid,uuid,text,boolean,text) FROM pkaa_fixture_tg_account;
+ RESET ROLE;
+ REVOKE pkaa_tg_account_owner FROM CURRENT_USER;
  REVOKE USAGE ON SCHEMA private FROM pkaa_fixture_tg_account;
  REVOKE pkaa_fixture_tg_account FROM CURRENT_USER;
  DROP ROLE pkaa_fixture_tg_account;
