@@ -1171,6 +1171,19 @@ import {createTelegramTrustedApprovalClient} from '../client/proposals/telegram-
  for(const code of [400,401,403,409,429,503]){reply=()=>json({status:'denied'},code);const before=calls.length;assert.deepEqual(await client.approve(input),uncertain);assert.equal(calls.length,before+1);}
  reply=()=>{throw Error('Lost response');};assert.deepEqual(await client.approve(input),uncertain);
  reply=()=>new Response(' '.repeat(1025),{headers:{'content-type':'application/json'}});assert.deepEqual(await client.approve(input),uncertain);
+ // A malformed or redirected response cannot establish approval.
+ for(const makeResponse of [
+  ()=>new Response(JSON.stringify(positive),{headers:{'content-type':'text/plain'}}),
+  ()=>new Response('{invalid',{headers:{'content-type':'application/json'}}),
+  ()=>new Response(new Uint8Array([0xc3,0x28]),{headers:{'content-type':'application/json'}}),
+  ()=>Object.defineProperty(json(positive),'redirected',{value:true}),
+  ()=>json({...positive,expiresAt:String(positive.expiresAt)})
+ ]){
+  reply=makeResponse;const count=calls.length;assert.deepEqual(await client.approve(input),uncertain);assert.equal(calls.length,count+1);
+ }
+ const preAborted=new AbortController();preAborted.abort();
+ const preCount=calls.length;assert.deepEqual(await client.approve(input,preAborted.signal),unavailable);assert.equal(calls.length,preCount);
+
  reply=()=>json(positive);refresh=async()=>{current={...session,sessionId:other};};const before=calls.length;assert.deepEqual(await client.approve(input),unavailable);assert.equal(calls.length,before);
  current={...session};refresh=async()=>{};
  let resolve;reply=()=>new Promise(r=>resolve=r);
