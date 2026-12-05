@@ -360,6 +360,25 @@ import {createTelegramConfirmationChallenge} from '../server/proposals/telegram-
  assert.deepEqual(await changing.prepare(request),{status:'denied'});
  const uncertain=createTelegramConfirmationChallenge({...settings,store:{...store,createAtomic:async()=>({status:'uncertain'})}});
  assert.deepEqual(await uncertain.prepare(request),{status:'uncertain'});
+ // An ambiguous confirmation commit must propagate uncertainty, never denial
+ // or success, and must not retry the atomic write.
+ let uncertainConfirmationCalls=0;
+ const uncertainConfirmation=createTelegramConfirmationChallenge({...settings,store:{...store,confirmAtomic:async(v,c)=>{
+  uncertainConfirmationCalls++;assert.equal(c,token);assert.equal(v.challengeId,second.challengeId);assert.equal(v.operationDigest,operationDigest);
+  return {status:'uncertain'};
+ }}});
+ assert.deepEqual(await uncertainConfirmation.confirm({...confirm,challengeId:second.challengeId}),{status:'uncertain'});
+ assert.equal(uncertainConfirmationCalls,1);
+ // A mutable verifier result must not change the approved timestamp while
+ // the independently verified session is checked again.
+ let mutableApproval,sessionChecks=0,confirmationWrites=0;
+ const snapshotFlow=createTelegramConfirmationChallenge({...settings,
+  verifyApproval:async v=>(mutableApproval={...v,verified:true,approved:true,revoked:false,source:'explicit-operation-confirmation',approvedAt:now}),
+  verifySession:async()=>{if(++sessionChecks===2)mutableApproval.approvedAt=now+1;return actor;},
+  store:{...store,confirmAtomic:async v=>{confirmationWrites++;assert.equal(v.approvedAt,now);return {status:'confirmed',challengeId:v.challengeId,confirmationId:other,expiresAt:now+60000};}}
+ });
+ assert.deepEqual(await snapshotFlow.confirm({...confirm,challengeId:second.challengeId}),{status:'confirmed',confirmationId:other,expiresAt:now+60000});
+ assert.equal(confirmationWrites,1);
 }
 console.log('PASS Telegram confirmation challenge: exact operation binding, explicit approval provenance, replay rejection and session recheck');
 
