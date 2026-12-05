@@ -283,6 +283,39 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  sql(owner+sourceFixture+sourceTest+"rollback;");
  assert.equal(sql("select to_regclass('private.telegram_status_admissions') is null and to_regclass('public.application_status_history') is null and to_regprocedure('private.telegram_admit_recruitment_status(uuid)') is null;"),'t');
  console.log('PASS recruitment status source admission: derived recipient, rejected invalid audit, deduplication after queue removal and disposable rollback');
+ // Synthetic source-document fixture, rolled back in full.
+ const submissionEvent=id('a',220),replacementDocument=id('a',221);
+ const submissionFixture="alter table public.jobs add column status text,add column expires_at timestamptz;"+
+ "create table public.application_documents(id uuid primary key,application_id uuid not null,owner_id uuid not null,storage_path text not null,content_type text not null,created_at timestamptz not null);"+
+ read('database/review/telegram-recruitment-submission-admission.sql')+"\n"+
+ "update public.jobs set status='approved' where id='"+job+"';update public.applications set status='submitted' where id='"+app+"';"+
+ "update private.telegram_notification_preferences set enabled=true where user_id='"+employer+"';"+
+ "insert into public.application_documents values('"+submissionEvent+"','"+app+"','"+candidate+"','"+candidate+"/"+app+"/cv.pdf','application/pdf',statement_timestamp());";
+ const submitSource="select private.telegram_admit_recruitment_submission('"+submissionEvent+"');";
+ const submissionCases=[
+  ["update public.application_documents set owner_id='"+employer+"';",'f'],
+  ["update public.application_documents set storage_path='wrong-path';",'f'],
+  ["update public.application_documents set content_type='text/plain';",'f'],
+  ["update public.jobs set status='pending';",'f'],
+  ["update public.companies set verification_status='unverified';",'f'],
+  ["update public.applications set status='draft';",'f'],
+  ["update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",'f'],
+  ["",'t']
+ ];
+ for(const [patch,expected] of submissionCases){
+  const result=sql(owner+submissionFixture+patch+submitSource+"select count(*) from private.telegram_notification_queue where event_id='"+submissionEvent+"' and user_id='"+employer+"' and kind='recruitment_submission';rollback;").split('\n');
+  assert.deepEqual(result.slice(-2),[expected,expected==='t'?'1':'0']);
+ }
+ const submissionReplay="do $submission$ begin "+
+ "if private.telegram_admit_recruitment_submission('"+submissionEvent+"') is distinct from true then raise exception 'Valid submission denied';end if;"+
+ "delete from private.telegram_notification_queue where event_id='"+submissionEvent+"';"+
+ "update public.application_documents set id='"+replacementDocument+"' where id='"+submissionEvent+"';"+
+ "if private.telegram_admit_recruitment_submission('"+replacementDocument+"') then raise exception 'Replacement document replay admitted';end if;"+
+ "if (select count(*) from private.telegram_submission_admissions)<>1 then raise exception 'Submission evidence mismatch';end if;end $submission$;";
+ sql(owner+submissionFixture+submissionReplay+"rollback;");
+ assert.equal(sql("select to_regclass('private.telegram_submission_admissions') is null and to_regclass('public.application_documents') is null and to_regprocedure('private.telegram_admit_recruitment_submission(uuid)') is null;"),'t');
+ console.log('PASS recruitment submission source admission: document association, employer ownership, consent, replacement replay and rollback');
+
 
  // Seed disposable claimed receipts to isolate the durable completion transition.
  const deliveryEvent=id('a',190),userReceipt=id('a',191),founderReceipt=id('a',192);
