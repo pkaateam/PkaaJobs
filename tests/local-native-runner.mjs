@@ -1,7 +1,7 @@
 // Disposable CI runner. No npm dependencies, remote database connections or hosted credentials.
 import assert from 'node:assert/strict';
 import {execFile,execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {appendFileSync,readFileSync} from 'node:fs';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
 import {nativeAuthClient} from './local-native-auth.mjs';
@@ -2932,6 +2932,11 @@ async function main(){
      const remaining=await call(path,'GET');assert.ok(remaining.ok);assert.deepEqual(await remaining.json(),[],'Browser notification cleanup unconfirmed');
     }
    }
+  }
+  if(process.env.GITHUB_STEP_SUMMARY){
+   assert.ok(['candidate','employer','admin'].includes(identity.role));
+   appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+    '- '+identity.role+' browser login, reload and logout passed on desktop (1440×900) and mobile (390×844) against disposable Supabase.\n');
   }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
