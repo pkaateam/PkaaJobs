@@ -17,11 +17,11 @@ export function telegramFoundationReplayRacePlan({candidate,employer}){
  const call=(c,r,k,date=epoch)=>"BEGIN; SET LOCAL statement_timeout='15s'; "+ctx(c)+" SELECT "+reserve(c,r,k,date)+"; COMMIT;";
  const actorLock="SELECT 1 FROM auth.users WHERE id='"+candidate.sub+"' FOR UPDATE;";
  const holdKey=k=>"INSERT INTO private.telegram_identity_replays(replay_key,expires_at) VALUES("+key(k)+",clock_timestamp()+interval '4 minutes');";
- const state=keys=>"SELECT count(*)="+keys.length+" AND count(*) FILTER (WHERE replay_key IN ("+keys.map(key).join(',')+") AND expires_at>clock_timestamp())="+keys.length+" FROM private.telegram_identity_replays;";
+ const state=keys=>"SELECT count(*)="+keys.length+" AND count(*) FILTER (WHERE replay_key IN ("+keys.map(key).join(',')+") AND expires_at>clock_timestamp() AND expires_at<=clock_timestamp()+interval '331 seconds')="+keys.length+" FROM private.telegram_identity_replays;";
  const empty="SELECT count(*)=0 FROM private.telegram_identity_replays;";
  return [
-  {name:'same-account-duplicate',blocker:actorLock,queries:[call(candidate,'candidate','a'),call(candidate,'candidate','a')],allowed:[['t','f'],['f','t']],verify:state(['a']),after:call(candidate,'candidate','a'),afterExpected:'f'},
-  {name:'cross-account-duplicate',blocker:holdKey('b'),release:'ROLLBACK',queries:[call(candidate,'candidate','b'),call(employer,'employer','b')],allowed:[['t','f'],['f','t']],verify:state(['b']),after:call(employer,'employer','b'),afterExpected:'f'},
+  {name:'same-account-duplicate',blocker:actorLock,queries:[call(candidate,'candidate','a'),call(candidate,'candidate','a')],allowed:[['t','f'],['f','t']],verify:state(['a']),after:call(candidate,'candidate','a'),afterExpected:'f',verifyAfter:state(['a'])},
+  {name:'cross-account-duplicate',blocker:holdKey('b'),release:'ROLLBACK',queries:[call(candidate,'candidate','b'),call(employer,'employer','b')],allowed:[['t','f'],['f','t']],verify:state(['b']),after:call(employer,'employer','b'),afterExpected:'f',verifyAfter:state(['b'])},
   {name:'cross-account-independent-keys',queries:[call(candidate,'candidate','c'),call(employer,'employer','d')],allowed:[['t','t']],verify:state(['c','d'])},
   {name:'competing-insert-commit',blocker:holdKey('e'),release:'COMMIT',queries:[call(candidate,'candidate','e'),call(employer,'employer','e')],allowed:[['f','f']],verify:state(['e'])},
   {name:'competing-insert-rollback',blocker:holdKey('f'),release:'ROLLBACK',queries:[call(candidate,'candidate','f'),call(employer,'employer','f')],allowed:[['t','f'],['f','t']],verify:state(['f'])},
