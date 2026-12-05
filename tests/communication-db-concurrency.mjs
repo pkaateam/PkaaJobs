@@ -140,6 +140,41 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.ok(first.split('\n').includes('t'));
  assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where consumed_at is not null;"),'3');
  console.log('PASS Telegram proof consumption: identity and digest binding, expiry, revocation, rollback and concurrent single use with synthetic Auth');
+
+ sql(['telegram-persistence','telegram-account-transactions','telegram-proof-bound-transactions'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
+ const epoch=Number(sql("select floor(extract(epoch from clock_timestamp()))::bigint;"));
+ const linkArgs="70001,repeat('c',64),"+epoch;
+ const scope="'"+candidate+"','"+cs+"','candidate',";
+ const wrapperPrefix=n=>"'"+proof(n)+"','"+cs+"','candidate',";
+ const issue=(n,operation,args='')=>sql("insert into private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at) values('"+proof(n)+"','"+candidate+"','"+cs+"','candidate','"+operation+"',private.telegram_operation_digest("+scope+"'"+operation+"'"+args+"),statement_timestamp(),statement_timestamp(),statement_timestamp()+interval '2 minutes');");
+ const link=(n,args=linkArgs)=>"select private.telegram_link_account_with_proof("+wrapperPrefix(n)+args+");";
+ const prefs=(n,enabled,locale)=>"select private.telegram_set_preferences_with_proof("+wrapperPrefix(n)+enabled+",'"+locale+"');";
+ const unlink=n=>"select private.telegram_unlink_account_with_proof('"+proof(n)+"','"+cs+"','candidate');";
+ issue(6,'link',','+linkArgs);
+ outcome(owner,link(6,"70002,repeat('c',64),"+epoch),'f');
+ outcome(owner,link(6),'t','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_account_links;"),'0');
+ assert.equal(sql("select count(*) from private.telegram_identity_replays;"),'0');
+ assert.equal(sql("select consumed_at is null from private.telegram_reauthentication_proofs where proof_id='"+proof(6)+"';"),'t');
+ outcome(owner,link(6),'t');outcome(owner,link(6),'f');
+ assert.equal(sql("select telegram_user_id from private.telegram_account_links where user_id='"+candidate+"';"),'70001');
+ assert.equal(sql("select enabled from private.telegram_notification_preferences where user_id='"+candidate+"';"),'f');
+ issue(7,'preferences',",null,null,null,true,'km'");
+ outcome(owner,prefs(7,true,'zh'),'f');
+ outcome(owner,prefs(7,true,'km'),'t');outcome(owner,prefs(7,true,'km'),'f');
+ assert.equal(sql("select locale from private.telegram_notification_preferences where user_id='"+candidate+"';"),'km');
+ issue(8,'unlink');
+ outcome(owner,unlink(8),'t');outcome(owner,unlink(8),'f');
+ assert.equal(sql("select count(*) from private.telegram_account_links;"),'0');
+ assert.equal(sql("select count(*) from private.telegram_notification_preferences;"),'0');
+ assert.equal(sql("select count(*) from private.telegram_identity_replays;"),'1');
+ for(const role of ['anon','authenticated','service_role','pkaa_communication_participant','pkaa_communication_moderator']){
+  for(const signature of ['telegram_link_account_with_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_account_with_proof(uuid,uuid,text)','telegram_set_preferences_with_proof(uuid,uuid,text,boolean,text)']){
+   assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+  }
+ }
+ console.log('PASS Telegram proof-bound mutations: exact arguments, link rollback, single-use preferences, unlink cascade and execution denial');
+
 }
 
 await race(c+lock(cs,'candidate'),"begin;set local lock_timeout='12s';delete from auth.sessions where id='"+cs+"';");
