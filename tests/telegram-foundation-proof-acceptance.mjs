@@ -36,6 +36,9 @@ export function telegramFoundationProofSql({candidate,employer,admin}){
  ${ctx(candidate)}
  DO $candidate$ BEGIN
  IF EXISTS(SELECT 1 FROM private.telegram_reauthentication_proofs WHERE user_id<>'${candidate.sub}' OR session_id<>'${candidate.session_id}') THEN RAISE EXCEPTION 'Foreign proof visible';END IF;
+ UPDATE private.telegram_reauthentication_proofs SET consumed_at=pg_catalog.clock_timestamp() WHERE proof_id=${id(1602)};
+ IF FOUND THEN RAISE EXCEPTION 'Candidate modified foreign employer proof';END IF;
+ IF ${consume(1601,candidate,'candidate','unlink',"repeat('A',64)")} IS DISTINCT FROM false OR ${consume(1601,candidate,'candidate','unlink','NULL')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Malformed digest admitted';END IF;
  IF ${consume(1602,candidate,'candidate')} IS DISTINCT FROM false OR ${consume(1603,candidate,'candidate')} IS DISTINCT FROM false OR ${consume(1604,candidate,'candidate')} IS DISTINCT FROM false OR ${consume(1601,candidate,'candidate','link')} IS DISTINCT FROM false OR ${consume(1601,candidate,'candidate','unlink',"repeat('b',64)")} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Invalid proof accepted';END IF;
  BEGIN
  IF ${consume(1601,candidate,'candidate')} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Foundation proof positive control failed';END IF;
@@ -45,6 +48,8 @@ export function telegramFoundationProofSql({candidate,employer,admin}){
  END $candidate$;
  ${ctx(employer)}
  DO $employer$ BEGIN
+ UPDATE private.telegram_reauthentication_proofs SET consumed_at=pg_catalog.clock_timestamp() WHERE proof_id=${id(1604)};
+ IF FOUND THEN RAISE EXCEPTION 'Employer modified foreign candidate proof';END IF;
  IF EXISTS(SELECT 1 FROM private.telegram_reauthentication_proofs WHERE user_id<>'${employer.sub}') OR ${consume(1602,employer,'employer')} IS DISTINCT FROM true OR ${consume(1602,employer,'employer')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Employer proof isolation or consumption failed';END IF;
  END $employer$;
  ${ctx(admin)}
