@@ -462,3 +462,20 @@ console.log('PASS structured metadata takes precedence over legacy description')
  for(const id of new Set([...roleIds,...handlerIds]))assert.equal(counts.get(id),1,'Missing or duplicate workspace DOM target: '+id);
  console.log('PASS unique role workspace and registered handler DOM targets ('+roleIds.size+' role controls, '+handlerIds.size+' handlers)');
 }
+
+// Founder retention is an inactive, hidden, read-only mount.
+{
+ const start=source.indexOf('<section id="founderRetentionPreview" hidden'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),pricing=source.indexOf('<section id="founderPricingPreview"');
+ assert.ok(admin>=0&&start>admin&&end>start&&pricing>end);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('id="founderRetentionRoot"'));
+ assert.ok(panel.includes('No deletion is enabled.'));
+ assert.ok(!/<(?:form|button|input|select|textarea)\b/.test(panel));
+ const translations=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(translations.length,2);
+ for(const [,en,km,zh] of translations)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ const gate=source.slice(source.indexOf('const founderRetentionReleased='),source.indexOf('const founderPublicationReleased='));
+ for(const token of ['const founderRetentionReleased=false;','const configuredFounderPricingId=null;','!founderRetentionReset&&session.verifiedAdmin&&session.owner===configuredFounderPricingId','verifiedAdmin?session.accessToken:undefined','founderRetentionReleased===true','import(\'./client/proposals/founder-retention-view.mjs\')','import(\'./client/proposals/founder-retention-client.mjs\')','getSession:founderRetentionSession','pkaa-business-auth-change','pkaa-auth-locale','pkaa-business-reset','founderRetentionReset=true','founderRetentionView?.reset()'])assert.ok(gate.includes(token),token);
+ console.log('PASS founder retention main website mount');
+}
