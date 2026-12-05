@@ -31,7 +31,7 @@ assert.match(init,/not a connected AI model/);
 const recruitmentStart=source.indexOf(' const recruitmentAdministrationReleased=false;'),recruitmentEnd=source.indexOf(' // Founder pricing remains private',recruitmentStart);
 assert.ok(recruitmentStart>=0&&recruitmentEnd>recruitmentStart);
 const recruitmentHost=source.slice(recruitmentStart,recruitmentEnd);
-for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased','recruitmentRenewalReleased','recruitmentRenewalAuditReleased','recruitmentHealthExportReleased','recruitmentRenewalExportReleased','recruitmentScheduleDirectoryReleased','recruitmentScheduleChangeReleased','recruitmentScheduleReceiptReleased','recruitmentScheduledExecutionsReleased','recruitmentScheduledRecoveryReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
+for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased','recruitmentRenewalReleased','recruitmentRenewalAuditReleased','recruitmentHealthExportReleased','recruitmentRenewalExportReleased','recruitmentScheduleDirectoryReleased','recruitmentScheduleChangeReleased','recruitmentScheduleReceiptReleased','recruitmentScheduledExecutionsReleased','recruitmentScheduledRecoveryReleased','recruitmentSchedulerHistoryReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
 runInNewContext(recruitmentHost,{}); // No DOM access or imports with the release gate closed.
 const listeners={},rootsMade=[],panel={append:node=>rootsMade.push(node)};
 let verified=true,mounted,hostOptions,syncCount=0,destroyCount=0;
@@ -45,11 +45,12 @@ const hostContext={
 };
 runInNewContext(recruitmentHost.replace('const recruitmentAdministrationReleased=false;','const recruitmentAdministrationReleased=true;').replace("import('./client/proposals/recruitment-admin-bootstrap.mjs')","mountFixture()"),hostContext);
 await new Promise(resolve=>setImmediate(resolve));
-assert.equal(rootsMade.length,1);assert.equal(rootsMade[0].children.length,10);assert.equal(rootsMade[0].hidden,false);
-assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.features.csv,false);assert.equal(hostOptions.features.feedAttempts,true);assert.equal(hostOptions.features.sourceHealth,true);assert.equal(hostOptions.healthRoot.id,'adminRecruitment-sourceHealth');assert.equal(new Set(rootsMade[0].children.map(n=>n.id)).size,10);
+assert.equal(rootsMade.length,1);assert.equal(rootsMade[0].children.length,11);assert.equal(rootsMade[0].hidden,false);
+assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.features.csv,false);assert.equal(hostOptions.features.feedAttempts,true);assert.equal(hostOptions.features.sourceHealth,true);assert.equal(hostOptions.healthRoot.id,'adminRecruitment-sourceHealth');assert.equal(new Set(rootsMade[0].children.map(n=>n.id)).size,11);
 assert.ok(Object.values(hostOptions.sourceActions).every(v=>v===false));assert.ok(Object.values(hostOptions.feedActions).every(v=>v===false));assert.equal(hostOptions.allowAttemptRecovery,false);
 assert.equal(hostOptions.allowHealthExport,false);
 assert.equal(hostOptions.features.schedules,false);assert.equal(hostOptions.scheduleRoot.id,'adminRecruitment-schedules');assert.equal(hostOptions.allowScheduleChange,false);assert.equal(hostOptions.allowScheduleReceipt,false);assert.equal(hostOptions.persistentScheduleRecovery,false);
+assert.equal(hostOptions.features.schedulerHistory,false);assert.equal(hostOptions.schedulerHistoryRoot.id,'adminRecruitment-schedulerHistory');
 assert.equal(hostOptions.allowScheduledRecovery,false);assert.equal(hostOptions.schedulerActorId,null);
 assert.equal(hostOptions.features.scheduledExecutions,false);assert.equal(hostOptions.scheduledExecutionsRoot.id,'adminRecruitment-scheduledExecutions');
 for(const key of ['renew','renewalAudit','renewalHistory','renewalExport','persistentRenewalRecovery'])assert.equal(hostOptions.sourceActions[key],false);
@@ -114,6 +115,21 @@ for(const monitoring of [false,true])for(const recovery of [false,true])for(cons
  assert.equal(captured.allowAttemptRecovery,false);
  assert.equal(captured.allowScheduleChange,false);
 }
+// Persistent operational monitoring is independently gated and read-only.
+const operationsHost=recruitmentHost.replace('const recruitmentAdministrationReleased=false;','const recruitmentAdministrationReleased=true;')
+ .replace('const recruitmentSchedulerHistoryReleased=false;','const recruitmentSchedulerHistoryReleased=true;')
+ .replace("import('./client/proposals/recruitment-admin-bootstrap.mjs')","mountFixture()");
+let operationsOptions;
+runInNewContext(operationsHost,{...hostContext,window:{location:{origin:'https://fixture.invalid'},addEventListener:()=>{}},mountFixture:async()=>({startRecruitmentAdmin:opts=>{operationsOptions=opts;return {sync:()=>{},destroy:()=>{}};}})});
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(operationsOptions.features.schedulerHistory,true);
+assert.equal(operationsOptions.features.scheduledExecutions,false);
+assert.equal(operationsOptions.features.schedules,false);
+assert.equal(operationsOptions.allowScheduledRecovery,false);
+assert.equal(operationsOptions.allowScheduleChange,false);
+assert.equal(operationsOptions.allowAttemptRecovery,false);
+assert.equal(operationsOptions.schedulerHistoryRoot.id,'adminRecruitment-schedulerHistory');
+assert.equal(operationsOptions.schedulerActorId,null);
 listeners['pkaa-business-reset']();assert.equal(rootsMade[0].hidden,true);assert.equal(hostOptions.getSession().accessToken,undefined);
 verified=false;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,true);
 verified=true;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,false);
