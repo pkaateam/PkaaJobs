@@ -32,13 +32,15 @@ function mount(){
    return response({...identity,status:'review-recorded',admissionHeld:true,workerTerminationVerified:true,...flags});
   }
   if(!url.endsWith('/scheduler-reconciliation-receipt'))throw Error('Unexpected fixture transport');
+  const pending=JSON.parse(localStorage.getItem('pkaajobs:scheduler-reconciliation-pending:v1:'+cfg.actor)||'null');
+  if(!pending||Object.keys(ref).sort().join(',')!=='invocationId,reviewId,startedAt'||ref.invocationId!==cfg.invocation||ref.startedAt!==startedAt||ref.reviewId!==pending.reviewId||ref.invocationId!==pending.invocationId||ref.startedAt!==pending.startedAt)throw Error('Invalid recovery fixture reference');
   receiptCalls++;
   return response({...ref,status:'review-recorded',historicalOnly:true,workerTerminationVerified:true,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,...flags});
  }});
 }
 function prepare(){const fields=root.querySelectorAll('input[type=text]');for(const [i,v] of [cfg.invocation,startedAt].entries()){fields[i].value=v;fields[i].dispatchEvent(new Event('input'));}root.querySelector('input[type=checkbox]').checked=true;}
 mount();
-window.fixture={mount,prepare,submit:()=>find('Record review').click(),lookup:()=>find('Check historical receipt').click(),calls:()=>calls,receiptCalls:()=>receiptCalls,finish:()=>release(),blocked:()=>!find('Record review'),warning:()=>!!root.querySelector('[role=alert]'),settled:()=>root.querySelector('[role=status]')?.textContent!=='Checking…',evidence:()=>[...root.querySelectorAll('dd')].some(n=>n.textContent==='a'.repeat(64)),destroy:()=>view.destroy()};
+window.fixture={mount,prepare,submit:()=>find('Record review').click(),lookup:()=>find('Check historical receipt').click(),calls:()=>calls,receiptCalls:()=>receiptCalls,finish:()=>release(),blocked:()=>!find('Record review'),warning:()=>!!root.querySelector('[role=alert]'),settled:()=>root.querySelector('[role=status]')?.textContent!=='Checking…',recorded:()=>root.querySelector('[role=status]')?.textContent==='Review recorded. Check the historical receipt before further reviews.',evidence:()=>[...root.querySelectorAll('dd')].some(n=>n.textContent==='a'.repeat(64)),destroy:()=>view.destroy()};
 </script>`;
 const stages=['boot','windows-open','tabs-mounted','lock-held','contention-denied','lock-released','single-winner','review-settled','receipt-recovered','complete'];
 const mainPage=`<!doctype html><meta charset="utf-8"><script type="module">
@@ -76,7 +78,7 @@ try{
  const pending=JSON.parse(localStorage.getItem(key));
  check(pending.reviewId===(winner===A?cfg.reviewA:cfg.reviewB)&&pending.invocationId===cfg.invocation);
  winner.finish();await until(()=>winner.settled()&&loser.settled());
- check(A.calls()+B.calls()===1&&localStorage.getItem(key)!==null);
+ check(winner.recorded()&&A.calls()+B.calls()===1&&localStorage.getItem(key)!==null);
  await mark('review-settled');
  // Reopen the losing tab against the shared reservation and recover only that exact receipt.
  loser.mount();check(loser.blocked());loser.lookup();
