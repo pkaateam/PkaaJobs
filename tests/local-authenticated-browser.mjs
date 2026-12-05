@@ -1023,7 +1023,10 @@ async function verifyNativeCommunicationReadBridge(){
  for(const token of ['foreign','anonymous','expired','privileged','invalidsession'])assert.equal((await mark({applicationId,messageIds:[sessionId]},{authorization:'Bearer '+token+'.fixture.token'})).status,403);
  assert.equal((await mark({applicationId,messageIds:[sessionId]},{origin:'https://foreign.example.invalid'})).status,403);
  assert.equal((await mark({applicationId,messageIds:[sessionId]},{authorization:'Bearer invalid'})).status,401);
- for(const body of [{applicationId,messageIds:[]},{applicationId,messageIds:[owner]},{applicationId,messageIds:[sessionId,sessionId]},{applicationId:owner,messageIds:[sessionId]}])assert.equal((await mark(body)).status,403);
+ for(const body of [{applicationId,messageIds:[]},{applicationId,messageIds:[owner]},{applicationId,messageIds:[sessionId,sessionId]},{applicationId:owner,messageIds:[sessionId]},{applicationId},{applicationId,messageIds:null},{applicationId,messageIds:sessionId},{applicationId,messageIds:{0:sessionId}},{applicationId,messageIds:[null]},{applicationId,messageIds:[{id:sessionId}]}])assert.equal((await mark(body)).status,403);
+ // Enabled read markers still require valid bounded JSON transport.
+ const readUrl=localOrigin+'/native-communication/communication/application-read';
+ for(const [body,status] of [['{',400],['null',400],['[]',400],[JSON.stringify({applicationId,messageIds:[sessionId],padding:'x'.repeat(8192)}),400]])assert.equal((await readBridge(new Request(readUrl,{method:'POST',headers:baseHeaders,body}))).status,status);
  assert.equal(calls,4);
  assert.equal((await mark({applicationId,messageIds:[sessionId]})).status,200);assert.equal(calls,5);
  console.log('PASS native website read bridge boundary: synthetic owner scope, HTTPS router forwarding, foreign row and mutation denial');
