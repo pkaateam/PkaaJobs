@@ -1194,3 +1194,60 @@ import {createTelegramTrustedApprovalClient} from '../client/proposals/telegram-
  client.destroy();assert.deepEqual(await client.approve(input),unavailable);
 }
 console.log('PASS Telegram trusted approval browser transport: fixed endpoint, exact confirmation receipt, no client evidence, no retries and session cancellation');
+
+
+import {createTelegramFullyIntegratedConfirmationView} from '../client/proposals/telegram-confirmation-view.mjs';
+{
+ class Element{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.attributes={};this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(k,f){this.events[k]=f;}
+  set innerHTML(v){throw Error('Unsafe HTML');}
+ }
+ const attemptId='00000000-0000-4000-8000-000000000095',confirmationAttempt='00000000-0000-4000-8000-000000000096';
+ const key='pkaajobs:telegram-confirmation-pending:v1:'+ownerId;
+ const session={owner:ownerId,sessionId,role:'candidate',verified:true,generation:1,accessToken:token};
+ const prepared={status:'challenge',attemptId,challengeId:other,expiresAt:now+60000,details:{operation:'preferences',enabled:true,locale:'km'}};
+ const confirmed={status:'confirmed',confirmationId:other,expiresAt:now+30000};
+ const historical={status:'confirmation-recorded',challengeId:other,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ const input={operation:'preferences',enabled:true,locale:'km'};
+ const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json'}});
+ function fixture(){
+  const root=new Element('main'),document={createElement:t=>new Element(t)},values=new Map(),requests=[];
+  const storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+  let current={...session},count=0,reply=()=>json(confirmed),overrideCalls=0;
+  const config={enabled:true,document,root,getSession:()=>current,ensureSession:async()=>{},origin:'https://fixture.invalid',now:()=>now,getStorage:()=>storage,getLocks:()=>({request:async(k,o,fn)=>fn({name:k})}),makeId:()=>count++===0?attemptId:confirmationAttempt,
+   approve:async()=>{overrideCalls++;throw Error('Override forbidden');},prepareAttempt:async()=>{overrideCalls++;throw Error('Override forbidden');},requireAttemptBinding:false,
+   fetchImpl:async(url,opts)=>{
+    const body=JSON.parse(opts.body);requests.push({url,body,signal:opts.signal});assert.equal(opts.headers.Authorization,'Bearer '+token);
+    if(url.endsWith('/prepare-attempt')){
+     assert.deepEqual(body,{...input,attemptId});assert.equal(values.get(key),JSON.stringify({attemptId,phase:'prepare',challengeId:null}));return json(prepared);
+    }
+    assert.equal(values.get(key),JSON.stringify({attemptId:confirmationAttempt,phase:'confirm',challengeId:other}));
+    if(url.endsWith('/confirm-challenge')){assert.deepEqual(body,{...input,challengeId:other});return reply();}
+    assert.equal(url,'https://fixture.invalid/telegram/confirmation-receipt');assert.deepEqual(body,{challengeId:other});return json(historical);
+   }};
+  const all=(n=root)=>[n,...n.children.flatMap(c=>all(c))];
+  return {config,root,values,requests,find:(tag,t)=>all().find(x=>x.tag===tag&&x.textContent===t),setSession:s=>{current=s;},setReply:r=>{reply=r;},overrides:()=>overrideCalls};
+ }
+ const a=fixture(),v=createTelegramFullyIntegratedConfirmationView(a.config);
+ assert.equal(await v.review(input),true);assert.equal(a.requests.length,1);assert.equal(a.values.size,0);
+ const stale=a.find('button','Confirm this exact operation');assert.ok(stale);assert.equal(await stale.events.click(),true);assert.equal(a.requests.length,2);assert.equal(a.values.size,0);assert.ok(a.find('p','Confirmation recorded. Account change not yet performed.'));
+ await stale.events.click();assert.equal(a.requests.length,2);assert.equal(a.overrides(),0);v.destroy();assert.equal(a.root.children.length,0);
+ for(const response of [()=>json({status:'denied'},409),()=>json({...confirmed,confirmationId:ownerId}),()=>json({...confirmed,expiresAt:now+60001}),()=>json({...confirmed,retryAuthorized:true}),()=>{throw Error('Lost response');}]){
+  const x=fixture();x.setReply(response);const view=createTelegramFullyIntegratedConfirmationView(x.config);
+  assert.equal(await view.review(input),true);assert.equal(await x.find('button','Confirm this exact operation').events.click(),false);
+  assert.equal(x.values.get(key),JSON.stringify({attemptId:confirmationAttempt,phase:'confirm',challengeId:other}));assert.equal(await view.review(input),false);assert.equal(x.requests.length,2);assert.equal(x.overrides(),0);view.destroy();
+  const reopened=createTelegramFullyIntegratedConfirmationView(x.config);await x.find('button','Check historical confirmation receipt').events.click();
+  assert.ok(x.find('p','Historical confirmation recorded. Account change and retry are not authorized by this receipt.'));assert.equal(x.values.size,1);assert.equal(await reopened.review(input),false);assert.equal(x.requests.length,3);reopened.destroy();
+ }
+ const c=fixture();let resolve;c.setReply(()=>new Promise(r=>resolve=r));const pendingView=createTelegramFullyIntegratedConfirmationView(c.config);
+ assert.equal(await pendingView.review(input),true);const pending=c.find('button','Confirm this exact operation').events.click();
+ await new Promise(r=>setImmediate(r));assert.equal(typeof resolve,'function');c.setSession({...session,generation:2});pendingView.sync();resolve(json(confirmed));assert.equal(await pending,false);assert.equal(c.requests.at(-1).signal.aborted,true);assert.equal(c.values.size,1);pendingView.destroy();
+ for(const overrides of [{enabled:false},{ensureSession:undefined},{origin:'http://fixture.invalid'}]){
+  const x=fixture(),view=createTelegramFullyIntegratedConfirmationView({...x.config,...overrides});assert.equal(await view.review(input),false);assert.equal(x.requests.length,0);assert.equal(x.values.size,0);view.destroy();
+ }
+}
+console.log('PASS Telegram fully integrated confirmation interface: fixed preparation and approval transports, exact receipt, persistent recovery, stale event and session cancellation');
