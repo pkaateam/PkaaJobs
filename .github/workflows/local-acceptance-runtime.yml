@@ -29,6 +29,11 @@ jobs:
           node --check tests/local-acceptance-runner.mjs
           node --check tests/foundation-schema-reference.mjs
           node --check tests/local-schema-preflight.mjs
+          # Dynamically imported Telegram acceptance plans are not parsed by
+          # node --check on the main runner. Check them before stack startup.
+          for test_file in tests/telegram-*.mjs; do
+            node --check "$test_file"
+          done
           bash -n tests/local-backup-restore.sh
       - uses: supabase/setup-cli@v3
         with:
