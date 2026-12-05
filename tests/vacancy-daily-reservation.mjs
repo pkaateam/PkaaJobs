@@ -561,7 +561,22 @@ import {startVacancySchedulerHistory} from '../client/proposals/vacancy-schedule
  assert.ok(!nodes().some(n=>n.textContent.includes('SECRET')||n.textContent===actor));
  assert.deepEqual(nodes().filter(n=>n.tag==='button').map(n=>n.textContent),['Load invocations','Next page']);
  const stale=find('button','Load invocations');locale='zh';view.sync();stale.click();await monitorTick();assert.equal(calls,1);assert.ok(find('h3','调度运行监控'));
- locale='en';view.sync();hold=true;find('button','Load invocations').click();await monitorTick();assert.equal(calls,2);
+ // Locale transitions must preserve the read-only state without issuing another request.
+ locale='km';view.sync();
+ assert.ok(find('h3','ការតាមដានប្រតិបត្តិការកាលវិភាគ'));
+ assert.ok(find('p','ការអនុញ្ញាតសរុបត្រូវបានរារាំងដោយការដំណើរការមិនទាន់ដោះស្រាយ'));
+ assert.equal(calls,1);
+ locale='en';view.sync();
+ // Editing filters must immediately invalidate the old global snapshot and cursor.
+ const editedDate=nodes().filter(n=>n.type==='date')[0];
+ editedDate.value='2026-12-02';editedDate.events.input();
+ assert.ok(find('p','Global admission status not confirmed'));
+ assert.equal(find('h4',session),undefined);
+ assert.equal(find('h4',batchId),undefined);
+ assert.equal(find('button','Next page').disabled,true);
+ assert.equal(calls,1);
+ editedDate.value=filter.from;editedDate.events.input();
+ hold=true;find('button','Load invocations').click();await monitorTick();assert.equal(calls,2);
  viewer={...viewer,generation:2,verifiedAdmin:false};view.sync();release();await monitorTick();await monitorTick();assert.equal(root.children.length,0);
  view.destroy();
 }
