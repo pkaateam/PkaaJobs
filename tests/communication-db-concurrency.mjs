@@ -168,6 +168,23 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(sql("select count(*) from private.telegram_account_links;"),'0');
  assert.equal(sql("select count(*) from private.telegram_notification_preferences;"),'0');
  assert.equal(sql("select count(*) from private.telegram_identity_replays;"),'1');
+ // Competing verified accounts with distinct proofs/signatures cannot both claim one identity.
+ const contestEpoch=Number(sql("select floor(extract(epoch from clock_timestamp()))::bigint;"));
+ const contestId=73001, candidateKey='1'.repeat(64), employerKey='2'.repeat(64);
+ const contestArgs=(key)=>contestId+",'"+key+"',"+contestEpoch;
+ const contestProof=(n,user,sid,role,key)=>sql("insert into private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at) values('"+proof(n)+"','"+user+"','"+sid+"','"+role+"','link',private.telegram_operation_digest('"+user+"','"+sid+"','"+role+"','link',"+contestArgs(key)+"),statement_timestamp(),statement_timestamp(),statement_timestamp()+interval '2 minutes');");
+ const contestLink=(n,sid,role,key)=>"select private.telegram_link_account_with_proof('"+proof(n)+"','"+sid+"','"+role+"',"+contestArgs(key)+");";
+ contestProof(180,candidate,cs,'candidate',candidateKey);contestProof(181,employer,es,'employer',employerKey);
+ const associationRace=await race(owner+contestLink(180,cs,'candidate',candidateKey),foreign+contestLink(181,es,'employer',employerKey),'f');
+ assert.ok(associationRace.split('\n').includes('t'));
+ assert.equal(sql("select user_id from private.telegram_account_links where telegram_user_id="+contestId+";"),candidate);
+ assert.equal(sql("select count(*) from private.telegram_notification_preferences where user_id='"+candidate+"' and not enabled and locale='en';"),'1');
+ assert.equal(sql("select count(*) from private.telegram_notification_preferences where user_id='"+employer+"';"),'0');
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id in ('"+proof(180)+"','"+proof(181)+"') and consumed_at is not null;"),'2');
+ assert.equal(sql("select count(*) from private.telegram_identity_replays where replay_key in ('"+candidateKey+"','"+employerKey+"');"),'2');
+ // Disposable fixture cleanup only; leave replay evidence intact.
+ sql("delete from private.telegram_account_links where user_id='"+candidate+"' and telegram_user_id="+contestId+";");
+ console.log('PASS concurrent cross-account Telegram association: one owner, both proofs consumed, consent isolated');
  for(const role of ['anon','authenticated','service_role','pkaa_communication_participant','pkaa_communication_moderator']){
   for(const signature of ['telegram_link_account_with_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_account_with_proof(uuid,uuid,text)','telegram_set_preferences_with_proof(uuid,uuid,text,boolean,text)']){
    assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
