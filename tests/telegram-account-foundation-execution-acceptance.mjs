@@ -44,6 +44,39 @@ export function telegramAccountFoundationExecutionSql({candidate,employer,admin}
  ${seed(employer,'employer',906,'link',",902,repeat('a',64),"+epoch)}
  ${seed(candidate,'candidate',907,'link',",901,repeat('a',64),"+epoch)}
 
+ -- Exercise a proof issued before the account became ineligible. Keep the
+ -- original session and proof for the active-account positive control below.
+ SAVEPOINT account_state_fixture;
+ INSERT INTO private.account_access_state(user_id,suspended) VALUES ('${candidate.sub}',true)
+ ON CONFLICT (user_id) DO UPDATE SET suspended=true;
+ SET LOCAL ROLE pkaa_fixture_tg_foundation_exec;
+ ${context(candidate)}
+ DO $suspended$ BEGIN
+ BEGIN
+ PERFORM ${link(candidate,'candidate',901,901,'a')};
+ RAISE EXCEPTION 'Suspended account link was not denied';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ END $suspended$;
+ RESET ROLE;
+ UPDATE private.account_access_state SET suspended=false,sessions_valid_after=statement_timestamp() WHERE user_id='${candidate.sub}';
+ SET LOCAL ROLE pkaa_fixture_tg_foundation_exec;
+ ${context(candidate)}
+ DO $stale$ BEGIN
+ BEGIN
+ PERFORM ${link(candidate,'candidate',901,901,'a')};
+ RAISE EXCEPTION 'Pre-restoration session was not denied';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ END $stale$;
+ RESET ROLE;
+ DO $denied_state$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM private.telegram_reauthentication_proofs WHERE proof_id=${proof(901)} AND consumed_at IS NULL)
+ OR EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${candidate.sub}')
+ OR EXISTS(SELECT 1 FROM private.telegram_identity_replays WHERE replay_key=repeat('a',64))
+ THEN RAISE EXCEPTION 'Denied account link changed persisted state'; END IF;
+ END $denied_state$;
+ ROLLBACK TO SAVEPOINT account_state_fixture;
+ RELEASE SAVEPOINT account_state_fixture;
+
  SET LOCAL ROLE pkaa_fixture_tg_foundation_exec;
  ${context(candidate)}
  DO $candidate$ BEGIN
