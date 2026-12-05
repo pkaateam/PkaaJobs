@@ -83,3 +83,22 @@ assert.deepEqual((await routedResponse.json()).report,output.report);
 mode='revoked';assert.equal((await routed(req())).status,503);
 mode='limited';assert.equal((await routed(req())).status,429);
 console.log('PASS retention router gate: independent activation, required trusted configuration, founder isolation and read-only report');
+
+ // A release failure must suppress the confidential response, regardless
+ // of whether the underlying read completed or failed. No automatic retry.
+ for(const failure of ['normal','bad-inventory','limited']){
+  mode=failure;let checkouts=0,releaseAttempts=0;const previousReads=reads;
+  const releaseFailure=createFounderRetentionHandler({...config,connect:async()=>{
+   checkouts++;const db=await config.connect();
+   return {...db,release:async discard=>{
+    releaseAttempts++;assert.equal(discard,failure==='bad-inventory');
+    throw Error('Retention release unconfirmed');
+   }};
+  }});
+  const denied=await releaseFailure(req());
+  assert.equal(denied.status,503);assert.deepEqual(await denied.json(),{status:'unavailable'});
+  assert.equal(checkouts,1);assert.equal(releaseAttempts,1);
+  assert.equal(reads-previousReads,failure==='limited'?0:1);
+ }
+ console.log('PASS founder retention release failure: closed response, no retry and no report disclosure');
+
