@@ -202,3 +202,42 @@ console.log('PASS Telegram account transaction commit uncertainty survives conne
 }
 console.log('PASS Telegram preference transaction scope: verified local claims, parameter binding, malformed response rejection and session-change rollback');
 
+
+import {createHmac as fixtureHmac} from 'node:crypto';
+{
+ const expectedLogin='pkaa_fixture_telegram_account_login';
+ const botToken='synthetic-fixture-bot-token-not-live';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const identity={capability:'pkaa_telegram_account',login:expectedLogin,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
+ function signed({date=now/1000,user={id:123456789,language_code:'km'},secret=botToken}={}){
+  const fields=new URLSearchParams({auth_date:String(date),user:JSON.stringify(user)});
+  const key=fixtureHmac('sha256','WebAppData').update(secret).digest();
+  const hash=fixtureHmac('sha256',key).update('auth_date='+fields.get('auth_date')+'\nuser='+fields.get('user')).digest('hex');
+  fields.set('hash',hash);
+  return {raw:fields.toString(),hash,date};
+ }
+ const good=signed();
+ async function exercise(raw){
+  let checkouts=0;const mutations=[],releases=[];
+  const store=createTelegramAccountTransactionStore({enabled:true,expectedLogin,userBotToken:botToken,now:()=>now,verifySession:async()=>actor,connect:async()=>{
+   checkouts++;
+   return {query:async(q,args)=>{
+    if(q.includes('current_user'))return {rows:[identity]};
+    if(q.includes('with_proof')){mutations.push({q,args});return {rows:[{accepted:true}]};}
+    if(q==='commit')return {command:'COMMIT'};
+    return {rows:[]};
+   },release:async discard=>{releases.push(discard);}};
+  }});
+  return {result:await store({credential:token,proofId:other,operation:'link',initData:raw}),checkouts,mutations,releases};
+ }
+ const success=await exercise(good.raw);
+ assert.deepEqual(success.result,{status:'linked'});assert.equal(success.checkouts,1);assert.deepEqual(success.releases,[false]);
+ assert.deepEqual(success.mutations,[{q:'select private.telegram_link_account_with_proof($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',args:[other,sessionId,'candidate','123456789',good.hash,good.date]}]);
+ const tampered=new URLSearchParams(good.raw);tampered.set('user',JSON.stringify({id:987654321}));
+ for(const raw of [tampered.toString(),signed({secret:'synthetic-wrong-bot-token'}).raw,signed({date:now/1000-301}).raw,signed({date:now/1000+31}).raw,signed({user:{id:123456789,is_bot:true}}).raw,good.raw+'&auth_date='+good.date]){
+  const rejected=await exercise(raw);
+  assert.deepEqual(rejected.result,{status:'denied'});assert.equal(rejected.checkouts,0);assert.deepEqual(rejected.mutations,[]);assert.deepEqual(rejected.releases,[]);
+ }
+}
+console.log('PASS Telegram link transaction signed identity, exact proof-bound parameters and invalid identity rejection before checkout');
