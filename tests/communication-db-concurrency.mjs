@@ -117,7 +117,12 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
 // actual shared session guard. Privileged fixture driver, not a runtime capability.
 {
  sql(['telegram-operation-digest','telegram-reauthentication-proofs','telegram-reauthentication-lifecycle'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
- const proof=n=>id('8',n), digest="private.telegram_operation_digest('"+candidate+"','"+cs+"','candidate','unlink')";
+ const proof=n=>id('8',n);
+ // Compute the synthetic confirmed digest before switching into restricted
+ // roles. The caller supplies a digest value, not access to a private helper.
+ const fixtureDigest=sql("select private.telegram_operation_digest('"+candidate+"','"+cs+"','candidate','unlink');");
+ assert.match(fixtureDigest,/^[0-9a-f]{64}$/);
+ const digest="'"+fixtureDigest+"'";
  const context=(user,sid)=>"begin;set local lock_timeout='12s';set local statement_timeout='15s';select set_config('fixture.actor','"+user+"',true);select set_config('request.jwt.claims','"+JSON.stringify({sub:user,session_id:sid,role:'authenticated',is_anonymous:false})+"',true);";
  const owner=context(candidate,cs),foreign=context(employer,es);
  const consume=(n,sid=cs,participant='candidate',operation='unlink',hash=digest)=>"select private.telegram_consume_reauthentication_proof('"+proof(n)+"','"+sid+"','"+participant+"','"+operation+"',"+hash+");";
