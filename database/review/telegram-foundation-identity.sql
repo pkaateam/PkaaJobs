@@ -39,6 +39,8 @@ begin
   p:=to_regprocedure('private.'||f);
   if not exists(select 1 from pg_catalog.pg_proc x where x.oid=p and x.prosecdef and x.provolatile='s' and x.proconfig @> array['search_path=""']) then raise exception 'Unexpected Foundation identity configuration';end if;
   if exists(select 1 from pg_catalog.pg_proc x cross join lateral aclexplode(coalesce(x.proacl,acldefault('f',x.proowner))) a where x.oid=p and a.grantee=0 and a.privilege_type='EXECUTE') then raise exception 'Public Foundation identity exposed';end if;
+  -- Reject grants to unlisted roles as well as known application callers.
+  if exists(select 1 from pg_catalog.pg_proc x cross join lateral aclexplode(coalesce(x.proacl,acldefault('f',x.proowner))) a where x.oid=p and a.grantee<>x.proowner and a.privilege_type='EXECUTE') then raise exception 'Unexpected non-owner Foundation identity execution ACL';end if;
   foreach r in array array['anon','authenticated','service_role','pkaa_communication_participant','pkaa_communication_moderator','pkaa_telegram_account','pkaa_tg_account_owner','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','pkaa_telegram_user_ai','pkaa_telegram_founder_ai'] loop
    if to_regrole(r) is not null then
     if has_function_privilege(r,p,'EXECUTE') then raise exception 'Premature Foundation identity grant';end if;
