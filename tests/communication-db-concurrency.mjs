@@ -143,6 +143,21 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.ok(first.split('\n').includes('t'));
  assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where consumed_at is not null;"),'3');
  console.log('PASS Telegram proof consumption: identity and digest binding, expiry, revocation, rollback and concurrent single use with synthetic Auth');
+ // Independently compile the alternative Foundation bridge and proof consumer
+ // in a rolled-back fixture. Existing account capabilities remain unchanged.
+ const bridgeSql=['telegram-foundation-participant-bridge','telegram-foundation-proof-consumption'].map(n=>read('database/review/'+n+'.sql')).join('\n');
+ const bridgeRole='pkaa_fixture_tg_bridge_proof';
+ sql(owner+bridgeSql+
+ "create role "+bridgeRole+" nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;"+
+ "grant usage on schema private to "+bridgeRole+";"+
+ "grant execute on function private.telegram_foundation_participant(uuid,text) to "+bridgeRole+";"+
+ "do $bridge_access$ begin if has_schema_privilege('"+bridgeRole+"','auth','USAGE') or has_any_column_privilege('"+bridgeRole+"','auth.users','SELECT,INSERT,UPDATE') or has_any_column_privilege('"+bridgeRole+"','auth.sessions','SELECT,INSERT,UPDATE') then raise exception 'Bridge caller has direct Auth access';end if;end $bridge_access$;"+
+ "set local role "+bridgeRole+";"+
+ "do $bridge_identity$ begin if private.telegram_foundation_participant('"+cs+"','candidate') is distinct from '"+candidate+"'::uuid then raise exception 'Exact participant rejected';end if;"+
+ "if private.telegram_foundation_participant('"+es+"','candidate') is not null or private.telegram_foundation_participant('"+cs+"','admin') is not null then raise exception 'Foreign session or administrator accepted';end if;end $bridge_identity$;reset role;rollback;");
+ assert.equal(sql("select to_regrole('"+bridgeRole+"') is null and to_regprocedure('private.telegram_foundation_participant(uuid,text)') is null and to_regprocedure('private.telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)') is null;"),'t');
+ console.log('PASS alternative Foundation bridge compilation, restricted caller identity and disposable rollback');
+
 
  sql(['telegram-persistence','telegram-account-transactions','telegram-proof-bound-transactions'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
  const epoch=Number(sql("select floor(extract(epoch from clock_timestamp()))::bigint;"));
