@@ -1251,3 +1251,37 @@ import {createTelegramFullyIntegratedConfirmationView} from '../client/proposals
  }
 }
 console.log('PASS Telegram fully integrated confirmation interface: fixed preparation and approval transports, exact receipt, persistent recovery, stale event and session cancellation');
+
+
+import {createTelegramApprovalEvidenceResolver} from '../server/proposals/telegram-approval-evidence-resolver.mjs';
+import {generateKeyPairSync as approvalKeys,sign as signApprovalEvidence} from 'node:crypto';
+{
+ const {publicKey,privateKey}=approvalKeys('ed25519'),foreignKey=approvalKeys('ed25519').privateKey;
+ const pem=publicKey.export({type:'spki',format:'pem'});
+ const issuer='synthetic-independent-authority',audience='pkaajobs.telegram.explicit-approval.v1';
+ const approvalReference='00000000-0000-4000-8000-000000000097';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const scope={userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),challengeId:other};
+ const evidence={issuer,audience,...scope,approvalReference,source:'explicit-operation-confirmation',approvedAt:now-1000,expiresAt:now+60000};
+ // Independent fixture signer, deliberately not exported by production code.
+ const signed=(e,k=privateKey)=>({evidence:e,signature:signApprovalEvidence(null,Buffer.from(JSON.stringify([audience,e.issuer,e.audience,e.userId,e.sessionId,e.role,e.operation,e.operationDigest,e.challengeId,e.approvalReference,e.source,e.approvedAt,e.expiresAt]),'utf8'),k).toString('base64url')});
+ const expected={...scope,approvalReference,verified:true,approved:true,revoked:false,source:evidence.source,approvedAt:evidence.approvedAt};
+ async function exercise({input=scope,envelope=signed(evidence),active=true,changedAt=0,enabled=true,byReference=false,key=pem,late=false,missing=false}={}){
+  let reads=0,statusChecks=0,checks=0,time=now;
+  const resolver=createTelegramApprovalEvidenceResolver({enabled,issuer,publicKey:key,now:()=>time,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},readEvidence:async v=>{reads++;assert.ok(Object.isFrozen(v));assert.equal(v.challengeId,other);return envelope;},checkActive:missing?undefined:async v=>{statusChecks++;assert.ok(Object.isFrozen(v));assert.equal(v.approvalReference,approvalReference);if(late)time=now+60000;return active;}});
+  return {result:await (byReference?resolver.verifyApproval:resolver.resolveApproval)(input,token),reads,statusChecks,checks};
+ }
+ const ok=await exercise();assert.deepEqual(ok.result,expected);assert.ok(Object.isFrozen(ok.result));assert.equal(ok.reads,1);assert.equal(ok.statusChecks,1);assert.equal(ok.checks,2);
+ assert.deepEqual((await exercise({byReference:true,input:{...scope,approvalReference}})).result,expected);
+ for(const options of [{enabled:false},{key:'invalid'},{missing:true},{input:{...scope,approved:true}},{input:{...scope,approvalReference}},{changedAt:1}]){
+  const r=await exercise(options);assert.equal(r.result,null);assert.equal(r.reads,0);
+ }
+ for(const envelope of [signed(evidence,foreignKey),{...signed(evidence),evidence:{...evidence,expiresAt:now+90000}},signed({...evidence,issuer:'foreign'}),signed({...evidence,audience:'foreign'}),signed({...evidence,userId:other}),signed({...evidence,sessionId:other}),signed({...evidence,role:'employer'}),signed({...evidence,challengeId:ownerId}),signed({...evidence,operationDigest:'a'.repeat(64)}),signed({...evidence,source:'browser-click'}),signed({...evidence,approvedAt:now+1}),signed({...evidence,expiresAt:now}),signed({...evidence,expiresAt:now+300001}),signed({...evidence,extra:true}),{...signed(evidence),signature:'x'.repeat(86)}]){
+  const r=await exercise({envelope});assert.equal(r.result,null);assert.equal(r.statusChecks,0);
+ }
+ for(const options of [{active:false},{active:'true'},{changedAt:2},{late:true}]){
+  const r=await exercise(options);assert.equal(r.result,null);assert.equal(r.statusChecks,1);
+ }
+ const wrongReference=await exercise({byReference:true,input:{...scope,approvalReference:ownerId}});assert.equal(wrongReference.result,null);assert.equal(wrongReference.statusChecks,0);
+}
+console.log('PASS Telegram independent signed approval resolver: pinned Ed25519 key, exact actor and operation binding, live status, expiry and reference recheck');
