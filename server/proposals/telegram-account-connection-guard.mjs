@@ -53,3 +53,9 @@ export const guardTelegramConfirmationReceiptConnection=options=>guardConnection
 
 export const guardTelegramUserNoticeConnection=options=>guardConnection('pkaa_telegram_user_notice',options);
 export const guardTelegramFounderNoticeConnection=options=>guardConnection('pkaa_telegram_founder_notice',options);
+
+// Fixed, separate approval capabilities. No caller-selectable role or grants.
+export const guardTelegramApprovalRecordConnection=options=>guardConnection('pkaa_telegram_approval_record',options);
+export const guardTelegramApprovalReadConnection=options=>guardConnection('pkaa_telegram_approval_read',options);
+export const guardTelegramApprovalRevokeConnection=options=>guardConnection('pkaa_telegram_approval_revoke',options);
+export const guardTelegramApprovalConsumeConnection=options=>guardConnection('pkaa_telegram_approval_consume',options);
