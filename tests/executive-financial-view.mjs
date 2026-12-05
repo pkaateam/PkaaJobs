@@ -41,3 +41,28 @@ staleExport.events.click();assert.equal(files.length,1);pending(raw);await settl
 session={owner:founderId,verifiedAdmin:true,generation:3};view.sync();assert.equal(buttons().length,1);
 view.reset();view.sync();assert.equal(root.children.length,0);session={...session,generation:4};view.sync();assert.equal(buttons().length,1);view.destroy();assert.equal(root.children.length,0);
 console.log('PASS executive financial dashboard: exact currency strings, unknown evidence, protected export, locale and session isolation');
+
+const {createExecutiveFinancialClient}=await import('../client/proposals/executive-financial-client.mjs');
+{
+ const initial={owner:founderId,verifiedAdmin:true,generation:1,accessToken:'synthetic.fixture.token'};
+ let current=initial,requests=[],mode='normal',reads=0,swapAt=0,cancelled=0;
+ const config={origin:'https://fixture.invalid',founderId,getSession:()=>++reads===swapAt?{...initial,owner:id(9),accessToken:'foreign.fixture.token'}:current,ensureSession:async()=>{},fetchImpl:async(url,opts)=>{
+  requests.push({url,opts});
+  if(mode==='revoked')current={...initial,verifiedAdmin:false};
+  const body=mode==='oversized'?JSON.stringify({status:'ok',report:raw,padding:'x'.repeat(33000)}):JSON.stringify({status:'ok',report:mode==='unsafe'?{...raw,paymentActionsEnabled:true}:raw});
+  if(mode==='revoked'||mode==='wrongType')return new Response(new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(body));},cancel(){cancelled++;}}),{status:200,headers:{'content-type':mode==='wrongType'?'text/plain':'application/json'}});
+  return new Response(body,{status:200,headers:{'content-type':'application/json'}});
+ }};
+ const load=createExecutiveFinancialClient({...config,enabled:true});
+ await assert.rejects(()=>createExecutiveFinancialClient(config)());assert.equal(requests.length,0);
+ const report=await load();assert.deepEqual(projectExecutiveFinancialSummary(report),p);assert.equal(exportExecutiveFinancialReview(report).content,csv.content);assert.ok(!JSON.stringify(report).includes('PRIVATE'));
+ assert.equal(requests[0].url,config.origin+'/business-admin/executive-financial-review');assert.equal(requests[0].opts.headers.Authorization,'Bearer '+initial.accessToken);
+ for(const [k,v] of Object.entries({method:'POST',credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'}))assert.equal(requests[0].opts[k],v);
+ for(const bad of ['oversized','unsafe','wrongType','revoked']){mode=bad;current=initial;await assert.rejects(()=>load());}
+ assert.equal(cancelled,2);
+ mode='normal';current=initial;const count=requests.length;
+ for(const invalid of [{...initial,verifiedAdmin:false},{...initial,owner:id(9)},{...initial,accessToken:'invalid'}]){current=invalid;await assert.rejects(()=>load());}
+ current=initial;reads=0;swapAt=3;await assert.rejects(()=>load());swapAt=0;
+ const controller=new AbortController();controller.abort();await assert.rejects(()=>load({signal:controller.signal}));assert.equal(requests.length,count);
+}
+console.log('PASS executive financial transport: minimized report, exact session credential, bounded response, cancellation and disabled gate');
