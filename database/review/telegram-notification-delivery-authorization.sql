@@ -5,6 +5,38 @@
 alter table private.telegram_delivery_receipts add column authorized_at timestamptz;
 grant select(consent_since) on private.telegram_notification_preferences to pkaa_tg_user_notice_owner;
 grant select(linked_at) on private.telegram_account_links to pkaa_tg_user_notice_owner;
+-- Upgrade the closed claim wrapper only in the full lifecycle installation.
+-- A denied historical event must not consume a delivery receipt.
+grant pkaa_tg_user_notice_owner to current_user with set true,inherit false;
+grant create on schema private to pkaa_tg_user_notice_owner;
+set local role pkaa_tg_user_notice_owner;
+create or replace function private.telegram_user_notice_claim(p_event_id uuid)
+returns jsonb language plpgsql security definer set search_path=''
+as $fn$
+declare recipient uuid; chat bigint; lang text; category text; reserved uuid; consent_start timestamptz; link_start timestamptz;
+begin
+ select q.user_id into recipient from private.telegram_notification_queue q where q.bot_role='user' and q.event_id=p_event_id;
+ if recipient is null or not coalesce(private.telegram_lock_notice_recipient(p_event_id),false) then return jsonb_build_object('status','skipped');end if;
+ select l.telegram_user_id,p.locale,p.consent_since,l.linked_at into chat,lang,consent_start,link_start
+ from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
+ where l.user_id=recipient and p.enabled for update of l,p;
+ if not found then return jsonb_build_object('status','skipped');end if;
+ select q.kind into category from private.telegram_notification_queue q
+ where q.bot_role='user' and q.event_id=p_event_id and q.user_id=recipient
+ and q.created_at>=consent_start and q.created_at>=link_start
+ and q.created_at between pg_catalog.clock_timestamp()-interval '24 hours' and pg_catalog.clock_timestamp() for update;
+ if not found or not coalesce(private.telegram_lock_notice_recipient(p_event_id),false) then return jsonb_build_object('status','skipped');end if;
+ insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id)
+ values(pg_catalog.gen_random_uuid(),'user',p_event_id)
+ on conflict(bot_role,event_id) do nothing returning receipt_id into reserved;
+ if reserved is null then return jsonb_build_object('status','skipped');end if;
+ return jsonb_build_object('status','claimed','receiptId',reserved,'eventId',p_event_id,'role','user','authorized',true,'chatId',chat,'kind',category,'locale',lang);
+end;
+$fn$;
+reset role;
+revoke create on schema private from pkaa_tg_user_notice_owner;
+revoke pkaa_tg_user_notice_owner from current_user;
+
 grant select(authorized_at),update(authorized_at) on private.telegram_delivery_receipts to pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner;
 -- Separate authorization from terminal completion while retaining role RLS.
 -- Column privileges are shared with completion; entry points are ungranted

@@ -7,7 +7,7 @@ export function telegramNotificationLifecycleSql({candidate}){
  assert.equal(candidate.role,'authenticated');assert.equal(candidate.is_anonymous,false);
  const id=n=>"'00000000-0000-4000-8000-"+String(n).padStart(12,'0')+"'::uuid";
  const roles=['user','founder'];
- const routine=b=>['telegram_'+b+'_notice_authorize(uuid,uuid,bigint,text,text'+(b==='founder'?',bigint':'')+')','telegram_'+b+'_notice_deny(uuid,uuid)','telegram_'+b+'_notice_complete(uuid,text)'].map(n=>'private.'+n).join(',');
+ const routine=b=>['telegram_'+b+'_notice_authorize(uuid,uuid,bigint,text,text'+(b==='founder'?',bigint':'')+')','telegram_'+b+'_notice_deny(uuid,uuid)','telegram_'+b+'_notice_complete(uuid,text)',...(b==='user'?['telegram_user_notice_claim(uuid)']:[])].map(n=>'private.'+n).join(',');
  const caller=b=>'pkaa_fixture_tg_'+b+'_life';
  const owner=b=>'pkaa_tg_'+b+'_notice_owner';
  const setup=roles.map(b=>"CREATE ROLE "+caller(b)+" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT "+caller(b)+" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; GRANT USAGE ON SCHEMA private TO "+caller(b)+"; GRANT "+owner(b)+" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE "+owner(b)+"; GRANT EXECUTE ON FUNCTION "+routine(b)+" TO "+caller(b)+"; RESET ROLE; REVOKE "+owner(b)+" FROM CURRENT_USER;").join('\n');
@@ -108,6 +108,22 @@ export function telegramNotificationLifecycleSql({candidate}){
  ${roles.map((b,i)=>`IF NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1200+i*10)} AND event_id=${id(1100+i*10)} AND bot_role='${b}' AND outcome='delivered' AND authorized_at IS NOT NULL) OR NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1201+i*10)} AND event_id=${id(1101+i*10)} AND bot_role='${b}' AND outcome='not_sent' AND authorized_at IS NULL) OR NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1202+i*10)} AND event_id=${id(1102+i*10)} AND bot_role='${b}' AND outcome='claimed' AND authorized_at IS NULL) THEN RAISE EXCEPTION 'Lifecycle exact receipt identity mismatch';END IF;`).join('\n')}
  IF (SELECT count(*) FROM private.telegram_delivery_receipts WHERE outcome='delivered' AND authorized_at IS NOT NULL)<>2 OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE outcome='not_sent' AND authorized_at IS NULL)<>2 OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE outcome='claimed' AND authorized_at IS NULL)<>2 THEN RAISE EXCEPTION 'Lifecycle persisted state mismatch';END IF;
  END $state$;
+ -- An event from before the latest opt-in must not create a receipt.
+ INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind,created_at)
+ SELECT ${id(1400)},'user','${candidate.sub}','recruitment_status',created_at
+ FROM private.telegram_notification_queue WHERE bot_role='user' AND event_id=${id(1102)};
+ INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind)
+ VALUES(${id(1401)},'user','${candidate.sub}','recruitment_status');
+ SET LOCAL ROLE ${caller('user')};
+ DO $claim_cutoff$ BEGIN
+ IF private.telegram_user_notice_claim(${id(1400)})->>'status' IS DISTINCT FROM 'skipped' THEN RAISE EXCEPTION 'Old event reserved after consent renewal';END IF;
+ IF private.telegram_user_notice_claim(${id(1401)})->>'status' IS DISTINCT FROM 'claimed' THEN RAISE EXCEPTION 'Fresh eligible event denied';END IF;
+ IF private.telegram_user_notice_claim(${id(1401)})->>'status' IS DISTINCT FROM 'skipped' THEN RAISE EXCEPTION 'Duplicate eligible event reserved';END IF;
+ END $claim_cutoff$;
+ RESET ROLE;
+ DO $claim_state$ BEGIN
+ IF EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1400)}) OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1401)} AND outcome='claimed' AND authorized_at IS NULL)<>1 THEN RAISE EXCEPTION 'Consent-aware claim receipt mismatch';END IF;
+ END $claim_state$;
  ${cleanup}
  `;
 }
