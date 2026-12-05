@@ -1,6 +1,17 @@
 // Accessible read-only historical quotation dashboard; explicitly mounted.
 import {createBusinessQuotationTrendsClient,quotationTrendFilter} from './business-quotation-trends-client.mjs';
+import {previousQuotationFilter,compareQuotationTrends} from './business-quotation-trends-comparison.mjs';
 const labels={
+ compare:['Compare previous equal-duration period','ប្រៀបធៀបរយៈពេលមុនដែលមានចំនួនថ្ងៃស្មើគ្នា','比较前一个等长期间'],
+ comparison:['Historical quotation comparison','ប្រៀបធៀបប្រវត្តិសម្រង់តម្លៃ','历史报价对比'],
+ compareNote:['Separate report snapshots; equal-duration creation cohorts, not sales or revenue growth.','របាយការណ៍ដាច់ដោយឡែក តាមរយៈពេលបង្កើតស្មើគ្នា មិនមែនកំណើនការលក់ ឬចំណូលទេ។','独立报告快照；等长创建期间，不代表销售或收入增长。'],
+ compareError:['Comparison unavailable. Retry the comparison.','មិនអាចប្រៀបធៀបបាន។ សូមព្យាយាមម្ដងទៀត។','对比暂不可用，请重试。'],
+ current:['Current period','រយៈពេលបច្ចុប្បន្ន','当前期间'],
+ previous:['Previous period','រយៈពេលមុន','上一期间'],
+ delta:['Change','ការផ្លាស់ប្ដូរ','变化'],
+ percent:['Percentage change','ភាគរយផ្លាស់ប្ដូរ','百分比变化'],
+ noBaseline:['Not applicable (zero baseline)','មិនអាចគណនាបាន (មូលដ្ឋានសូន្យ)','不适用（基数为零）'],
+
  idle:['Choose a Cambodia calendar date range.','ជ្រើសចន្លោះកាលបរិច្ឆេទតាមប្រតិទិនកម្ពុជា។','请选择柬埔寨日历日期范围。'],
  invalid:['Choose a valid date range and reporting period.','ជ្រើសចន្លោះកាលបរិច្ឆេទ និងរយៈពេលត្រឹមត្រូវ។','请选择有效日期范围和报告周期。'],
  loading:['Loading quotation trends…','កំពុងផ្ទុកនិន្នាការសម្រង់តម្លៃ…','正在加载报价趋势…'],
@@ -20,20 +31,25 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
  const n=Object.fromEntries(names.map(k=>[k,document.getElementById('adminQuotationTrends'+k)]));
  if(Object.values(n).some(v=>!v))throw Error('Historical report controls missing');
  let destroyed=false,identity=null,selection=null,report=null,state='idle',sequence=0;
+ const compareButton=document.getElementById('adminQuotationTrendsCompare'),comparePanel=document.getElementById('adminQuotationTrendsComparison');
+ const hasCompare=Boolean(compareButton&&comparePanel);
+ let comparison=null,compareState='idle';
+
  const client=createBusinessQuotationTrendsClient({enabled,origin,getSession:()=>destroyed?null:getSession(),ensureSession,fetchImpl});
  const tr=k=>labels[k][getLocale()==='km'?1:String(getLocale()).startsWith('zh')?2:0];
  const node=(tag,value)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=String(value);return e;};
  const raw=()=>({startDate:n.Start.value,endDate:n.End.value,period:n.Period.value});
  function filter(){try{const v=raw();quotationTrendFilter(v);return v;}catch{return null;}}
- function invalidate(){sequence++;client.cancel();report=null;state='idle';}
+ function invalidate(){sequence++;client.cancel();report=null;state='idle';comparison=null;compareState='idle';}
  function render(){
   const active=client.sync(),s=active?getSession():null,next=s?s.owner+':'+s.generation:null;
   if(next!==identity||!next){identity=next;invalidate();n.Start.value='';n.End.value='';n.Period.value='month';selection=null;}
   const chosen=filter(),key=chosen?JSON.stringify(chosen):null;
   if(key!==selection){selection=key;invalidate();}
   for(const k of ['Controls','Start','End','Period'])n[k].disabled=!active;
-  n.Load.disabled=!active||!chosen||state==='loading';
+  n.Load.disabled=!active||!chosen||state==='loading'||compareState==='loading';
   for(const k of ['Status','Summary','Chart','Table'])n[k].replaceChildren();
+  if(hasCompare){compareButton.disabled=!active||!report||state==='loading'||compareState==='loading';comparePanel.replaceChildren();if(!compareButton.disabled){try{previousQuotationFilter(chosen);}catch{compareButton.disabled=true;}}}
   if(!active)return;
   if(!report){n.Status.append(node('p',tr(state==='idle'&&!chosen&&(n.Start.value||n.End.value)?'invalid':state)));return;}
   n.Status.append(node('p',tr('note')));
@@ -41,6 +57,20 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
   const summary=node('dl'),metrics=['requests','paidRequests','currentlyCancelled','distinctRequestingCompanies'];
   for(const k of metrics){const value=k==='requests'?report.requestCount:k==='distinctRequestingCompanies'?report.distinctRequestingCompanies:report.buckets.reduce((total,b)=>total+b[k],0);summary.append(node('dt',tr(k)),node('dd',value));}
   n.Summary.append(summary);
+  if(hasCompare){
+   if(compareState==='loading'||compareState==='error')comparePanel.append(node('p',tr(compareState==='error'?'compareError':'loading')));
+   if(comparison){
+    comparePanel.append(node('h5',tr('comparison')),node('p',tr('compareNote')),node('p',tr('current')+': '+comparison.current.startDate+' – '+comparison.current.endDate),node('p',tr('previous')+': '+comparison.previous.startDate+' – '+comparison.previous.endDate));
+    const table=node('table'),head=node('thead'),header=node('tr'),body=node('tbody');
+    for(const k of ['comparison','current','previous','delta','percent']){const cell=node('th',tr(k));cell.setAttribute('scope','col');header.append(cell);}
+    head.append(header);
+    const lang=getLocale()==='km'?'km':String(getLocale()).startsWith('zh')?'zh':'en';
+    const percent=new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:2,signDisplay:'exceptZero'});
+    for(const m of comparison.metrics){const row=node('tr'),label=node('th',tr(m.code));label.setAttribute('scope','row');row.append(label);for(const v of [m.current,m.previous,m.change,m.changeBasisPoints===null?tr('noBaseline'):percent.format(m.changeBasisPoints/10000)])row.append(node('td',v));body.append(row);}
+    table.append(head,body);comparePanel.append(table);
+   }
+  }
+
   n.Chart.append(node('h5',tr('chart')));
   const max=Math.max(1,...report.buckets.map(b=>b.requests));
   for(const b of report.buckets){
@@ -54,16 +84,28 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
   for(const b of report.buckets){const row=node('tr');for(const v of [b.startDate,b.endDate,...metrics.map(k=>b[k])])row.append(node('td',v));body.append(row);}
   table.append(node('caption',tr('chart')),head,body);n.Table.append(table);
  }
+
+ async function compare(){
+  render();if(!hasCompare||compareButton.disabled||!report)return;
+  const chosen=filter(),current=report,original=identity,key=selection,request=++sequence;
+  comparison=null;compareState='loading';render();
+  try{
+   const prior=await client.load(previousQuotationFilter(chosen));
+   if(sequence===request&&identity===original&&selection===key&&report===current&&JSON.stringify(filter())===key){comparison=compareQuotationTrends(current,prior);compareState='idle';}
+  }catch{if(sequence===request&&identity===original&&selection===key)compareState='error';}
+  finally{if(sequence===request&&compareState==='loading')compareState='idle';render();}
+ }
  function change(){invalidate();selection=null;render();}
  async function load(){
   render();const chosen=filter();if(n.Load.disabled||!chosen)return;
-  const original=identity,key=selection,request=++sequence;report=null;state='loading';render();
+  const original=identity,key=selection,request=++sequence;comparison=null;compareState='idle';report=null;state='loading';render();
   try{const result=await client.load(chosen);if(sequence===request&&identity===original&&selection===key&&JSON.stringify(filter())===key){report=result;state='idle';}}
   catch{if(sequence===request&&identity===original&&selection===key)state='error';}
   finally{if(sequence===request&&state==='loading')state='idle';render();}
  }
  for(const k of ['Start','End'])n[k].addEventListener('input',change);
  n.Period.addEventListener('change',change);n.Load.addEventListener('click',load);
+ if(hasCompare)compareButton.addEventListener('click',compare);
  render();
- return Object.freeze({sync:render,destroy:()=>{destroyed=true;for(const k of ['Start','End'])n[k].removeEventListener('input',change);n.Period.removeEventListener('change',change);n.Load.removeEventListener('click',load);render();}});
+ return Object.freeze({sync:render,destroy:()=>{destroyed=true;if(hasCompare)compareButton.removeEventListener('click',compare);for(const k of ['Start','End'])n[k].removeEventListener('input',change);n.Period.removeEventListener('change',change);n.Load.removeEventListener('click',load);render();}});
 }
