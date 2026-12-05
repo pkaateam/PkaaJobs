@@ -248,6 +248,30 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  }
  sql("insert into private.telegram_account_links(user_id,telegram_user_id) values('"+candidate+"',72001),('"+employer+"',72002);");
  sql("insert into private.telegram_notification_preferences(user_id) values('"+candidate+"'),('"+employer+"');");
+ // Consent module acceptance is isolated from the base persistence schema.
+ const consentDdl=read('database/review/telegram-notification-consent-timing.sql');
+ const consentChecks="do $consent$ declare first_stamp timestamptz; renewed_stamp timestamptz; old_event timestamptz;begin "+
+ "if exists(select 1 from private.telegram_notification_preferences where consent_since is not null) then raise exception 'Disabled preferences imply consent';end if;"+
+ "update private.telegram_notification_preferences set enabled=true,consent_since='2000-01-01' where user_id='"+candidate+"';"+
+ "select consent_since into first_stamp from private.telegram_notification_preferences where user_id='"+candidate+"';"+
+ "if first_stamp is null or first_stamp<clock_timestamp()-interval '1 minute' then raise exception 'Forged opt-in timestamp accepted';end if;"+
+ "update private.telegram_notification_preferences set locale='km',consent_since='2000-01-01' where user_id='"+candidate+"';"+
+ "if (select consent_since from private.telegram_notification_preferences where user_id='"+candidate+"') is distinct from first_stamp then raise exception 'Locale edit changed consent interval';end if;"+
+ "update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';"+
+ "if (select consent_since from private.telegram_notification_preferences where user_id='"+candidate+"') is distinct from first_stamp then raise exception 'Repeated opt-in changed consent interval';end if;"+
+ "old_event:=clock_timestamp();update private.telegram_notification_preferences set enabled=false,consent_since=first_stamp where user_id='"+candidate+"';"+
+ "if exists(select 1 from private.telegram_notification_preferences where user_id='"+candidate+"' and consent_since is not null) then raise exception 'Revoked consent retained timestamp';end if;"+
+ "perform pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true,consent_since=first_stamp where user_id='"+candidate+"';"+
+ "select consent_since into renewed_stamp from private.telegram_notification_preferences where user_id='"+candidate+"';"+
+ "if renewed_stamp is null or renewed_stamp<=old_event or renewed_stamp<=first_stamp then raise exception 'Renewed consent backdated';end if;"+
+ "if exists(select 1 from private.telegram_notification_preferences where user_id='"+employer+"' and (enabled or consent_since is not null)) then raise exception 'Foreign consent mutated';end if;end $consent$;";
+ sql(owner+consentDdl+"\n"+consentChecks+"rollback;");
+ assert.equal(sql("select to_regprocedure('private.telegram_stamp_notification_consent()') is null and not exists(select 1 from information_schema.columns where table_schema='private' and table_name='telegram_notification_preferences' and column_name='consent_since');"),'t');
+ // Existing opt-in without timestamp must fail migration, never infer consent.
+ assert.throws(()=>sql(owner+"update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';"+consentDdl+"\nrollback;"),/Existing enabled preferences require reviewed consent migration/);
+ assert.equal(sql("select count(*) from private.telegram_notification_preferences where enabled;"),'0');
+ console.log('PASS Telegram notification consent interval: forged timestamp denial, locale and repeat stability, renewal cutoff, foreign isolation and rollback');
+
  // Recipient eligibility must be checked before a claim creates a receipt.
  const eligibilityEvent=id('a',195);
  const seedEligibility="update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind) values('"+eligibilityEvent+"','user','"+candidate+"','recruitment_status');";
