@@ -985,7 +985,7 @@ console.log('PASS reconciliation review consent reset on edited reference; renew
   if(mode==='error')throw Error('fixture transport unavailable');
   const receipt=mode==='absent'?{...ref,status:'not-observed',historicalOnly:true,workerTerminationVerified:false,...reviewFlags}:{...ref,status:'review-recorded',historicalOnly:true,workerTerminationVerified:true,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,...reviewFlags};
   return new Response(JSON.stringify(receipt),{headers:{'content-type':'application/json'}});
- }}});
+ }});
  const warning=()=>all().find(n=>n.attributes.role==='alert');
  assert.match(warning().textContent,/new reviews blocked/);
  for(const input of all().filter(n=>n.type==='text')){
