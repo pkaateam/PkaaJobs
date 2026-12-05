@@ -1512,6 +1512,29 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(authorityTx,reserveDelivery(347),'existing');outcome(authorityTx,reserveDelivery(348,347),'conflict');
  console.log('PASS Telegram immutable authority delivery reservation: rollback, exact duplicates, replacement denial, concurrent admission and deletion survival');
 
+ sql(read('database/review/telegram-authority-revocation-reservation-capability.sql'));
+ const reservationOwner='pkaa_tg_authority_reserve_owner',reservationCaller='pkaa_telegram_authority_reserve';
+ const reservationWrapper='telegram_admit_authority_delivery(uuid,uuid,text)';
+ const admitReservation=(...args)=>reserveDelivery(...args).replace('telegram_reserve_authority_delivery','telegram_admit_authority_delivery');
+ for(const r of [...callers,...approvalOwners,...approvalCallers,authorityOwner,authorityCaller,authorityReceiptOwner,authorityReceiptCaller,reservationCaller]){
+  for(const sig of [reservationSignature,reservationWrapper])assert.equal(sql("select has_function_privilege('"+r+"','private."+sig+"','EXECUTE');"),'f');
+  assert.equal(sql("select has_any_column_privilege('"+r+"','private.telegram_authority_delivery_reservations','SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege('"+r+"','private.telegram_authority_delivery_reservations','DELETE,TRUNCATE,TRIGGER');"),'f');
+ }
+ const asReservation=authorityTx+"set local role "+reservationOwner+";";
+ assert.throws(()=>sql(authorityTx+"set local role "+reservationCaller+";"+admitReservation(350)+'commit;'));
+ outcome(owner,admitReservation(350),'unavailable');assert.equal(reservationCount(350),'0');
+ outcome(asReservation,admitReservation(350),'reserved','rollback;');assert.equal(reservationCount(350),'0');
+ outcome(authorityTx,admitReservation(350),'reserved');
+ outcome(authorityTx,admitReservation(350),'existing');
+ outcome(authorityTx,admitReservation(351,350),'conflict');
+ assert.throws(()=>sql(asReservation+"update private.telegram_authority_delivery_reservations set delivery_digest=repeat('b',64);commit;"));
+ assert.throws(()=>sql(asReservation+"delete from private.telegram_authority_delivery_reservations;commit;"));
+ assert.throws(()=>sql(asReservation+"select * from private.telegram_confirmation_challenges;commit;"));
+ assert.throws(()=>sql(asReservation+applyAuthority(323)+'commit;'));
+ const restrictedReservationRace=await race(authorityTx+admitReservation(352),authorityTx+admitReservation(352),'existing');assert.ok(restrictedReservationRace.split('\n').includes('reserved'));assert.equal(reservationCount(352),'1');
+ console.log('PASS Telegram restricted authority reservation capability: no runtime grants, immutable ledger, independent owner, concurrency');
+
+
 
  // A receipt is historical evidence only. Observe the same exact event from
  // a separate read-only connection before and after writer closure.
