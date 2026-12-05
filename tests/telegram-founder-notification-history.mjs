@@ -70,7 +70,7 @@ import {createFounderNotificationHistoryDatabaseReader} from '../server/proposal
  }};
  await assert.rejects(()=>createFounderNotificationHistoryDatabaseReader({...config,enabled:false})(credential,{limit:3}));assert.equal(connections,0);
  const read=createFounderNotificationHistoryDatabaseReader(config);
- assert.deepEqual(await read(credential,{limit:3}),page);assert.equal(connections,1);assert.equal(verified,3);assert.deepEqual(released,[false]);assert.equal(queries.at(-1).sql,'commit');
+ assert.deepEqual(await read(credential,{limit:3}),page);assert.equal(connections,1);assert.equal(verified,4); // Includes the required post-commit credential recheck.assert.deepEqual(released,[false]);assert.equal(queries.at(-1).sql,'commit');
  mode='foreign';await assert.rejects(()=>read(credential,{limit:3}));assert.equal(connections,1);
  for(const failure of ['missing_session','mixed','revoked']){
   mode=failure;queries=[];await assert.rejects(()=>read(credential,{limit:3}));assert.equal(queries.at(-1).sql,'rollback');assert.equal(released.at(-1),true);
