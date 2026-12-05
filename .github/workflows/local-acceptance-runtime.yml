@@ -90,6 +90,22 @@ jobs:
           set -euo pipefail
           bash -n tests/telegram-database-concurrency.sh
           bash tests/telegram-database-concurrency.sh
+      - name: Verify restricted Telegram capability execution and forced RLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          {
+            printf '%s\n' 'BEGIN; SET LOCAL statement_timeout = 30000;'
+            printf '%s\n' "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NULL OR to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected disposable Telegram schema'; END IF; END \$guard\$;"
+            printf '%s\n' 'CREATE ROLE pkaa_communication_participant NOLOGIN; CREATE ROLE pkaa_communication_moderator NOLOGIN;'
+            cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-account-transactions.sql database/review/telegram-notification-reservation.sql database/review/telegram-server-capabilities.sql database/review/telegram-role-bound-admission.sql tests/telegram-role-bound-acceptance.sql
+            printf '\nROLLBACK;\n'
+          } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regrole('pkaa_telegram_user_bot') IS NOT NULL OR to_regrole('pkaa_tg_founder_quota_owner') IS NOT NULL THEN RAISE EXCEPTION 'Telegram capability rollback incomplete'; END IF; END \$guard\$;"
+          echo 'Restricted Telegram wrappers, cross-role denial and forced RLS accepted; transaction rolled back.'
       - name: Verify real local schema fingerprints
         shell: bash
         run: |
