@@ -19,7 +19,15 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   assert.match(localMarker,/^[0-9a-f-]{36}$/);
   assert.equal(localMarker,process.env.PK_LOCAL_DB_MARKER);
  }
- assert.ok(['participant','moderator'].includes(kind));
+ const roles={
+  participant:['pkaa_fixture_comm_participant','pkaa_communication_participant'],
+  moderator:['pkaa_fixture_comm_moderator','pkaa_communication_moderator'],
+  authorityRevoke:['pkaa_fixture_tg_authority_revoke','pkaa_telegram_authority_revoke'],
+  authorityReceipt:['pkaa_fixture_tg_authority_receipt','pkaa_telegram_authority_receipt']
+ };
+ assert.ok(Object.hasOwn(roles,kind));
+ assert.ok(!local||['participant','moderator'].includes(kind),'Authority fixtures are standalone only');
+ const [loginName,capabilityName]=roles[kind];
  // Local Supabase must use a dedicated login, never privileged impersonation.
  if(local)assert.match(localPassword??'',/^[a-f0-9]{64}$/,'Dedicated disposable login required');
  else assert.equal(localPassword,null,'Local credentials not permitted for standalone fixture');
@@ -31,7 +39,7 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   const count=execFileSync('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:"select count(*) from private.pkaajobs_local_acceptance_marker where singleton and marker="+literal(localMarker)+"::uuid;\n",encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:5000}).trim();
   assert.equal(count,'1','Local communication database marker mismatch');
  }
- const child=spawn('docker',['exec','-i',...(direct?['-e','PGPASSWORD']:[]),container,'psql','-X','-At',...(direct?['-h','127.0.0.1','-w']:[]),'-U',direct?'pkaa_fixture_comm_'+kind:'postgres','-d',local?'postgres':'pkaa_communication_fixture','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{stdio:['pipe','pipe','pipe'],...(direct?{env:{PATH:process.env.PATH,HOME:process.env.HOME,PGPASSWORD:localPassword}}:{})});
+ const child=spawn('docker',['exec','-i',...(direct?['-e','PGPASSWORD']:[]),container,'psql','-X','-At',...(direct?['-h','127.0.0.1','-w']:[]),'-U',direct?loginName:'postgres','-d',local?'postgres':'pkaa_communication_fixture','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{stdio:['pipe','pipe','pipe'],...(direct?{env:{PATH:process.env.PATH,HOME:process.env.HOME,PGPASSWORD:localPassword}}:{})});
  let pending=null,buffer='',closed=false;
  const done=new Promise(resolve=>child.once('close',resolve));
  child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{
@@ -85,14 +93,14 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   });
  }
  try{
-  if(!direct){lastOperation='fixture-session-authorization';await run("set session authorization pkaa_fixture_comm_"+kind);}
+  if(!direct){lastOperation='fixture-session-authorization';await run("set session authorization "+loginName);}
   lastOperation='login-identity';
   const login=await run("select session_user::text,current_user::text");
-  assert.deepEqual(login,['pkaa_fixture_comm_'+kind+'|pkaa_fixture_comm_'+kind],'Dedicated database login identity unconfirmed');
-  lastOperation='capability-role';await run("set role pkaa_communication_"+kind);
+  assert.deepEqual(login,[loginName+'|'+loginName],'Dedicated database login identity unconfirmed');
+  lastOperation='capability-role';await run("set role "+capabilityName);
   lastOperation='capability-identity';
   const capability=await run("select session_user::text,current_user::text");
-  assert.deepEqual(capability,['pkaa_fixture_comm_'+kind+'|pkaa_communication_'+kind],'Dedicated database capability identity unconfirmed');
+  assert.deepEqual(capability,[loginName+'|'+capabilityName],'Dedicated database capability identity unconfirmed');
   lastOperation='connection-configuration';await run("set standard_conforming_strings=on");
  }catch{if(local)console.error('Local communication checkout unconfirmed kind='+kind+' stage='+lastOperation);child.kill();await done;throw Error('Fixture communication checkout unavailable');}
  return {
