@@ -823,7 +823,6 @@ console.log('PASS Telegram attempt-bound preparation service: exact reference, i
 
 
 import {createTelegramPreparationReceiptStore} from '../server/proposals/telegram-confirmation-receipt-store.mjs';
-import {createTelegramPreparationReceiptHandler} from '../server/proposals/telegram-confirmation-receipt-http.mjs';
 {
  const origin='https://fixture.invalid',login='pkaa_fixture_preparation_receipt_login';
  const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
