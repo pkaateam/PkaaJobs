@@ -55,7 +55,15 @@ begin
  foreach r in array array[o,c] loop
   if not exists(select 1 from pg_catalog.pg_roles where rolname=r and not(rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication))
   or exists(select 1 from pg_catalog.pg_auth_members m join pg_catalog.pg_roles p on p.oid=m.roleid or p.oid=m.member where p.rolname=r)
-  or has_schema_privilege(r,'private','CREATE') then raise exception 'Unsafe authority role';end if;
+  or has_schema_privilege(r,'private','CREATE')
+  or has_schema_privilege(r,'auth','USAGE') or has_schema_privilege(r,'auth','CREATE')
+  or has_schema_privilege(r,'public','CREATE') then raise exception 'Unsafe authority role';end if;
+  -- Cancellation authority must never inspect or mutate participant identity,
+  -- regardless of whether an inherited or PUBLIC grant created that access.
+  foreach t in array array['auth.users','auth.sessions','public.user_roles'] loop
+   if has_any_column_privilege(r,t,'SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege(r,t,'DELETE,TRUNCATE,TRIGGER')
+   then raise exception 'Authority direct identity table access';end if;
+  end loop;
   foreach t in array array['telegram_approval_evidence','telegram_confirmation_preparation_attempts','telegram_operation_confirmations','telegram_provider_reauth_events','telegram_reauthentication_proofs','telegram_account_links'] loop
    if has_any_column_privilege(r,'private.'||t,'SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege(r,'private.'||t,'DELETE,TRUNCATE,TRIGGER')
    then raise exception 'Authority unrelated data access';end if;
