@@ -17,10 +17,10 @@ console.log('PASS manual sync composition: disabled boundary, source binding, hi
 
 import {createIntegratedScheduledVacancySync} from '../server/proposals/vacancy-sync.mjs';
 const session='94000000-0000-4000-8000-000000000003',revision='94000000-0000-4000-8000-000000000004',utc='2026-12-04T10:05:00.000Z';
-for(const scenario of ['recorded','empty','changed-during-dns','changed-during-fetch','changed-before-storage','permission-changed-during-dns','permission-changed-during-fetch','window-closed-during-dns','window-closed-during-fetch','empty-revision-changed','empty-permission-changed','empty-window-closed','transport-failure','replay']){
+for(const scenario of ['recorded','empty','changed-during-dns','changed-during-fetch','changed-before-storage','permission-changed-during-dns','permission-changed-during-fetch','window-closed-during-dns','window-closed-during-fetch','empty-revision-changed','empty-permission-changed','empty-window-closed','empty-journal-role-loss','empty-journal-update-failure','transport-failure','replay']){
  let attempt=null,slot=null,batch=null,rowsSaved=0,fetches=0,revisionNow=revision,checks=0,clock=Date.parse(utc);
  const source={source_id:sourceId,origin:evidence.origin,permission_reference:evidence.permissionReference,permission_through:evidence.permissionThrough,import_allowed:true,feed_url:evidence.feedUrl,retrieval_allowed:true};
- const connect=async()=>{let draft=null,locks=[];return {release:async()=>{},query:async(q,p)=>{
+ const connect=async()=>{let draft=null,locks=[],emptyAuthorized=false;return {release:async()=>{},query:async(q,p)=>{
   if(q==='begin'){draft={attempt,slot,batch,rowsSaved};return {command:'BEGIN'};}
   if(q==='commit'){({attempt,slot,batch,rowsSaved}=draft);return {command:'COMMIT'};}
   if(q==='rollback')return {command:'ROLLBACK'};
@@ -28,7 +28,7 @@ for(const scenario of ['recorded','empty','changed-during-dns','changed-during-f
   if(q.startsWith('lock table')){locks.push(q);return {rows:[]};}
   if(q.includes('from auth.users'))return {rows:[{id:actor}]};
   if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
-  if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+  if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:!(scenario==='empty-journal-role-loss'&&emptyAuthorized&&draft.attempt==='empty')}]};
   if(q.startsWith('select s.source_id'))return {rows:[{...source,revision:revisionNow,enabled:true,utc_minute:600}]};
   if(q.startsWith('select exists'))return {rows:[{unresolved:attempt!==null&&!['empty','recorded'].includes(attempt),last_started_at:attempt===null?null:utc}]};
   if(q.startsWith('insert into private.vacancy_sync_attempts')){assert.equal(draft.attempt,null);draft.attempt='reserved';return {rows:[{batch_id:batchId,source_id:sourceId,state:'reserved'}]};}
@@ -36,7 +36,7 @@ for(const scenario of ['recorded','empty','changed-during-dns','changed-during-f
   if(q.startsWith('select d.source_id')){
    assert.equal(draft.slot,true);checks++;
    if(scenario==='changed-before-storage'&&checks===3)revisionNow=session;
-   if(checks===3){const empty=scenario==='empty'||scenario.startsWith('empty-');assert.ok(locks.includes('lock table private.vacancy_import_batches in '+(empty?'share':'share row exclusive')+' mode'));}
+   if(checks===3){const empty=scenario==='empty'||scenario.startsWith('empty-');assert.ok(locks.includes('lock table private.vacancy_import_batches in '+(empty?'share':'share row exclusive')+' mode'));if(empty){assert.ok(locks.includes('lock table private.vacancy_sync_attempts in share row exclusive mode'));emptyAuthorized=true;}}
    return {rows:[{...source,batch_id:batchId,schedule_revision:revision,slot_date:'2026-12-04',actor_id:actor,state:draft.attempt,started_at:utc,revision:revisionNow,enabled:true,utc_minute:600,batch_exists:draft.batch!==null}]};
   }
   if(q.startsWith('select s.origin'))return {rows:[source]};
@@ -45,7 +45,7 @@ for(const scenario of ['recorded','empty','changed-during-dns','changed-during-f
   if(q.startsWith('insert into private.vacancy_import_batches')){draft.batch=batchId;return {rows:[{batch_id:batchId}]};}
   if(q.startsWith('insert into private.vacancy_import_review_rows')){draft.rowsSaved++;return {rows:[{row_index:p[1]}]};}
   if(q.startsWith('select batch_id,actor_id,feed_source_id'))return {rows:draft.batch?[{batch_id:batchId,actor_id:actor,feed_source_id:sourceId}]:[]};
-  if(q.startsWith('update private.vacancy_sync_attempts')){draft.attempt=p[3];return {rows:[{batch_id:batchId,source_id:sourceId,state:p[3]}]};}
+  if(q.startsWith('update private.vacancy_sync_attempts')){if(p[3]==='empty'){assert.equal(emptyAuthorized,true,'Empty update must share authorization transaction');if(scenario==='empty-journal-update-failure')throw Error('Synthetic update failure');}draft.attempt=p[3];return {rows:[{batch_id:batchId,source_id:sourceId,state:p[3]}]};}
   throw Error('Unexpected integrated SQL: '+q);
  }};};
  const run=createIntegratedScheduledVacancySync({enabled:true,schedulerActorId:actor,connect,now:()=>clock,
@@ -56,7 +56,7 @@ for(const scenario of ['recorded','empty','changed-during-dns','changed-during-f
  const request={...input,scheduleRevision:revision};
  if(['recorded','empty','replay'].includes(scenario)){
   const result=await run('token',actor,request);assert.equal(result.status,scenario==='empty'?'empty':'recorded');assert.equal(result.publicationEnabled,false);
-  assert.equal(rowsSaved,scenario==='empty'?0:1);assert.equal(fetches,1);assert.equal(checks,3);
+  assert.equal(rowsSaved,scenario==='empty'?0:1);assert.equal(fetches,1);assert.equal(checks,3);assert.equal(attempt,scenario==='empty'?'empty':'recorded');
   if(scenario==='replay'){await assert.rejects(run('token',actor,request));assert.equal(fetches,1);}
  }else{
   await assert.rejects(run('token',actor,request));assert.equal(attempt,'uncertain');assert.equal(batch,null);assert.equal(rowsSaved,0);assert.equal(fetches,scenario.endsWith('-during-dns')?0:1);
