@@ -28,11 +28,14 @@ export function projectSchedulerHistory(rows,blockers,input){
  if(!Array.isArray(rows)||rows.length>f.limit+1||!Array.isArray(blockers)||blockers.length>1)throw Error('Invalid invocation snapshot');
  const blocker=blockers.length?projectInvocation(blockers[0]):null;
  if(blocker&&!blocker.admissionHeld)throw Error('Invalid admission blocker');
- let prev=f.cursor;
+ let prev=f.cursor;const seen=new Set();
  const records=rows.map(raw=>{
   const r=projectInvocation(raw),d=r.startedAt.slice(0,10);
   if(d<f.from||d>f.through||f.state==='unresolved'&&!r.admissionHeld||!['all','unresolved'].includes(f.state)&&r.state!==f.state||prev&&(r.startedAt>prev.startedAt||r.startedAt===prev.startedAt&&r.invocationId>=prev.invocationId))throw Error('Invalid invocation history');
-  if(r.admissionHeld&&(!blocker||JSON.stringify(r)!==JSON.stringify(blocker)))throw Error('Inconsistent admission blocker');
+  // Invocation identities are unique regardless of timestamps or state.
+  if(seen.has(r.invocationId)||r.invocationId===f.cursor?.invocationId)throw Error('Duplicate invocation identity');
+  seen.add(r.invocationId);
+  if((r.admissionHeld||blocker?.invocationId===r.invocationId)&&(!blocker||JSON.stringify(r)!==JSON.stringify(blocker)))throw Error('Inconsistent admission blocker');
   prev={startedAt:r.startedAt,invocationId:r.invocationId};return r;
  });
  const page=records.slice(0,f.limit),last=page.at(-1);
