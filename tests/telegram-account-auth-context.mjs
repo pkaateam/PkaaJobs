@@ -496,7 +496,9 @@ import {createTelegramConfirmationView} from '../client/proposals/telegram-confi
  const root=new Element('main'),document={createElement:t=>new Element(t)},all=(n=root)=>[n,...n.children.flatMap(c=>all(c))],find=(tag,t)=>all().find(x=>x.tag===tag&&x.textContent===t);
  let session={owner:ownerId,role:'candidate',verified:true,generation:1},locale='en',time=now,mode='normal',prepares=0,approvals=0,held;
  const challenge={status:'challenge',challengeId:other,expiresAt:now+60000,details:{operation:'preferences',enabled:false,locale:'km'}};
- const config={enabled:true,root,document,getSession:()=>session,getLocale:()=>locale,now:()=>time,prepare:async v=>{
+ const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const locks={request:async(k,opts,fn)=>fn({name:k})};
+ const config={enabled:true,root,document,getSession:()=>session,getLocale:()=>locale,now:()=>time,getStorage:()=>storage,getLocks:()=>locks,makeId:()=>other,prepare:async v=>{
   prepares++;assert.ok(Object.isFrozen(v));
   if(mode==='hold')return new Promise(r=>held=r);
   return mode==='mismatch'?{...challenge,details:{...challenge.details,enabled:true}}:mode==='uncertain'?{status:'uncertain'}:challenge;
@@ -520,7 +522,33 @@ import {createTelegramConfirmationView} from '../client/proposals/telegram-confi
  const button=find('button','Confirm this exact operation');await button.events.click();await button.events.click();assert.equal(approvals,1);assert.ok(find('p','Confirmation recorded. Account change not yet performed.'));
  assert.equal(await v.review(draft),true);mode='uncertain';await find('button','Confirm this exact operation').events.click();assert.ok(find('p','Outcome unconfirmed. Do not resubmit.'));
  const count=prepares;session={...session,generation:2};v.sync();assert.equal(await v.review(draft),false);assert.equal(prepares,count);
- session={owner:other,role:'employer',verified:true,generation:3};mode='hold';const pending=v.review(draft);session=null;v.sync();held(challenge);assert.equal(await pending,false);assert.equal(root.children.length,0);
+ const saved=[...data.values()];assert.equal(saved.length,1);assert.deepEqual(JSON.parse(saved[0]),{attemptId:other,phase:'confirm',challengeId:other});
+ const remount=createTelegramConfirmationView(config);assert.equal(await remount.review(draft),false);assert.equal(prepares,count);remount.destroy();
+ session={owner:other,role:'employer',verified:true,generation:3};mode='hold';const pending=v.review(draft);await new Promise(r=>setImmediate(r));assert.equal(typeof held,'function');
+ const tabRoot=new Element('main'),tab=createTelegramConfirmationView({...config,root:tabRoot});const before=prepares;assert.equal(await tab.review(draft),false);assert.equal(prepares,before);tab.destroy();
+ session=null;v.sync();held(challenge);assert.equal(await pending,false);assert.equal(root.children.length,0);
+ assert.equal(data.size,2);assert.ok([...data.values()].some(v=>JSON.parse(v).phase==='prepare'));
+ session={owner:other,role:'employer',verified:true,generation:4};const reopened=createTelegramConfirmationView(config);assert.equal(await reopened.review(draft),false);reopened.destroy();
  v.destroy();assert.equal(v.sync(),false);
 }
-console.log('PASS Telegram confirmation view: explicit operation review, cancellation, expiry, multilingual status, stale control denial and mount-local uncertain outcome block');
+console.log('PASS Telegram confirmation view: explicit operation review, cancellation, expiry, multilingual status, stale control denial and durable uncertain outcome block');
+
+
+import {createTelegramConfirmationRecovery} from '../client/proposals/telegram-confirmation-recovery.mjs';
+{
+ const values=new Map(),storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+ let held=false,lockDenied=false,active=true;
+ const locks={request:async(k,o,fn)=>{assert.equal(o.mode,'exclusive');assert.equal(o.ifAvailable,true);if(held||lockDenied)return fn(null);held=true;try{return fn({name:k});}finally{held=false;}}};
+ const options={getStorage:()=>storage,getLocks:()=>locks,makeId:()=>other},fresh=()=>active;
+ const a=createTelegramConfirmationRecovery(options),b=createTelegramConfirmationRecovery(options);
+ const results=await Promise.allSettled([a.reserve(ownerId,'confirm',sessionId,fresh),b.reserve(ownerId,'prepare',null,fresh)]);
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+ const ref=a.read(ownerId);assert.ok(ref);assert.deepEqual(b.read(ownerId),ref);assert.equal(values.size,1);
+ await assert.rejects(()=>b.clearConfirmed(ownerId,{...ref,attemptId:ownerId},fresh));assert.deepEqual(a.read(ownerId),ref);
+ active=false;await assert.rejects(()=>a.clearConfirmed(ownerId,ref,fresh));assert.deepEqual(a.read(ownerId),ref);
+ active=true;lockDenied=true;await assert.rejects(()=>a.clearConfirmed(ownerId,ref,fresh));assert.deepEqual(a.read(ownerId),ref);
+ lockDenied=false;await a.clearConfirmed(ownerId,ref,fresh);assert.equal(b.read(ownerId),null);
+ const bad=createTelegramConfirmationRecovery({...options,getLocks:()=>null});await assert.rejects(()=>bad.reserve(ownerId,'prepare',null,fresh));assert.equal(values.size,0);
+ const key='pkaajobs:telegram-confirmation-pending:v1:'+ownerId;values.set(key,'not-json');assert.throws(()=>a.read(ownerId));await assert.rejects(()=>a.reserve(ownerId,'prepare',null,fresh));assert.equal(values.get(key),'not-json');
+}
+console.log('PASS durable Telegram confirmation recovery: cross-tab reservation, exact-reference clearing, corrupt storage and lock failure denial');
