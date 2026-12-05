@@ -420,15 +420,22 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  const vacancyEvent=id('a',230);
  const vacancyFixture=consentDdl+"\n"+"alter table public.jobs add column status text,add column expires_at timestamptz;"+
  "create table public.job_review_events(id uuid primary key,job_id uuid not null,reviewer_id uuid,action text not null,created_at timestamptz not null);"+
+ "create table public.audit_evidence_register(source text not null,event_id uuid not null,action text not null,event_at timestamptz not null,captured_at timestamptz not null default statement_timestamp(),primary key(source,event_id));"+
  read('database/review/telegram-vacancy-event-admission.sql')+"\n"+
  "update public.jobs set status='approved' where id='"+job+"';update private.telegram_notification_preferences set enabled=true where user_id='"+employer+"';"+
- "insert into public.job_review_events values('"+vacancyEvent+"','"+job+"','"+admin+"','approved',statement_timestamp());";
+ "insert into public.job_review_events values('"+vacancyEvent+"','"+job+"','"+admin+"','approved',statement_timestamp());"+
+ "insert into public.audit_evidence_register(source,event_id,action,event_at) select 'vacancy',id,action,created_at from public.job_review_events;";
  const vacancyAdmit="select private.telegram_admit_vacancy_event('"+vacancyEvent+"');";
  const renewedVacancyConsent="update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+employer+"';";
- const expiration="update public.jobs set status='expired',expires_at=statement_timestamp()-interval '1 hour';update public.job_review_events set action='expired',reviewer_id=null;";
+ const expiration="update public.jobs set status='expired',expires_at=statement_timestamp()-interval '1 hour';update public.job_review_events set action='expired',reviewer_id=null;update public.audit_evidence_register set action='expired' where source='vacancy';";
  for(const [patch,expected,kind] of [
   ["",'t','vacancy_review'],
-  ["update public.jobs set status='rejected';update public.job_review_events set action='rejected';",'t','vacancy_review'],
+  ["update public.jobs set status='rejected';update public.job_review_events set action='rejected';update public.audit_evidence_register set action='rejected';",'t','vacancy_review'],
+  ["delete from public.audit_evidence_register;",'f','vacancy_review'],
+  ["update public.audit_evidence_register set source='company_review';",'f','vacancy_review'],
+  ["update public.audit_evidence_register set action='rejected';",'f','vacancy_review'],
+  ["update public.audit_evidence_register set event_at=event_at-interval '1 second';",'f','vacancy_review'],
+  ["update public.audit_evidence_register set event_id=gen_random_uuid();",'f','vacancy_review'],
   ["update public.jobs set status='pending';",'f','vacancy_review'],
   ["update public.job_review_events set reviewer_id='"+employer+"';",'f','vacancy_review'],
   ["update public.job_review_events set reviewer_id=null;",'f','vacancy_review'],
@@ -439,7 +446,9 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   ["insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f','vacancy_review'],
   [expiration+"insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f','vacancy_expiry'],
   [renewedVacancyConsent,'f','vacancy_review'],
-  ["update public.jobs set status='rejected';update public.job_review_events set action='rejected';"+renewedVacancyConsent,'f','vacancy_review'],
+  ["update public.jobs set status='rejected';update public.job_review_events set action='rejected';update public.audit_evidence_register set action='rejected';"+renewedVacancyConsent,'f','vacancy_review'],
+  [expiration+"delete from public.audit_evidence_register;",'f','vacancy_expiry'],
+  [expiration+"update public.audit_evidence_register set action='approved';",'f','vacancy_expiry'],
   [expiration+renewedVacancyConsent,'f','vacancy_expiry'],
   [expiration,'t','vacancy_expiry'],
   [expiration+"update public.jobs set expires_at=statement_timestamp()+interval '1 hour';",'f','vacancy_expiry'],
@@ -453,7 +462,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  "if private.telegram_admit_vacancy_event('"+vacancyEvent+"') is distinct from true then raise exception 'Valid vacancy event denied';end if;"+
  "delete from private.telegram_notification_queue where event_id='"+vacancyEvent+"';"+
  "if private.telegram_admit_vacancy_event('"+vacancyEvent+"') or (select count(*) from private.telegram_vacancy_admissions)<>1 then raise exception 'Vacancy replay protection failed';end if;end $vacancy$;rollback;");
- assert.equal(sql("select to_regclass('private.telegram_vacancy_admissions') is null and to_regclass('public.job_review_events') is null and to_regprocedure('private.telegram_admit_vacancy_event(uuid)') is null;"),'t');
+ assert.equal(sql("select to_regclass('private.telegram_vacancy_admissions') is null and to_regclass('public.job_review_events') is null and to_regclass('public.audit_evidence_register') is null and to_regprocedure('private.telegram_admit_vacancy_event(uuid)') is null;"),'t');
  console.log('PASS vacancy notice source admission: review authority, expiration eligibility, consent, replay and rollback');
 
 

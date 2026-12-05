@@ -1,4 +1,4 @@
--- REVIEW ONLY. Requires Telegram persistence, notification consent timing and Foundation vacancy review audit.
+-- REVIEW ONLY. Requires Telegram persistence, notification consent timing and Foundation vacancy review audit and audit evidence register.
 -- No runtime grants, trigger, polling, backfill or hosted activation.
 create table private.telegram_vacancy_admissions (
  event_id uuid primary key,
@@ -19,6 +19,9 @@ begin
  join public.jobs j on j.id=e.job_id
  join public.companies c on c.id=j.company_id and c.owner_id=j.created_by
  where e.id=p_event_id
+ -- Require the exact existing Foundation audit evidence, not just a mutable job state.
+ and exists(select 1 from public.audit_evidence_register ev where ev.source='vacancy'
+  and ev.event_id=e.id and ev.action=e.action and ev.event_at=e.created_at)
  and e.created_at between statement_timestamp()-interval '24 hours' and statement_timestamp()
  and (
   (e.action in ('approved','rejected') and j.status::text=e.action and e.reviewer_id<>j.created_by
@@ -51,6 +54,7 @@ begin
 end;
 $fn$;
 revoke all on function private.telegram_admit_vacancy_event(uuid) from public,anon,authenticated,service_role,pkaa_communication_participant,pkaa_communication_moderator,pkaa_telegram_account,pkaa_telegram_user_bot,pkaa_telegram_founder_bot,pkaa_telegram_user_notice,pkaa_telegram_founder_notice,pkaa_telegram_user_ai,pkaa_telegram_founder_ai;
--- Null reviewer is an audit shape, not authenticated worker identity.
+-- The existing register corroborates source/action/time only; it is not signed
+-- worker evidence. Null reviewer is not authenticated worker identity.
 -- Verified source writer provenance, account-access gate,
 -- restricted executor and privacy retention review remain release gates.
