@@ -15,6 +15,7 @@ export function telegramProofBehaviorSql({candidate,employer}){
  return `do $proof_behavior$
  declare p uuid:=gen_random_uuid(); e uuid:=gen_random_uuid(); c uuid:=gen_random_uuid();
  p2 uuid:=gen_random_uuid(); e2 uuid:=gen_random_uuid(); c2 uuid:=gen_random_uuid();
+ p5 uuid:=gen_random_uuid();
  p4 uuid:=gen_random_uuid();
  p3 uuid:=gen_random_uuid(); e3 uuid:=gen_random_uuid(); c3 uuid:=gen_random_uuid();
  stamp timestamptz:=clock_timestamp(); epoch bigint:=floor(extract(epoch from stamp))::bigint;
@@ -69,6 +70,18 @@ export function telegramProofBehaviorSql({candidate,employer}){
  values(p4,auth.uid(),${session(candidate)},'candidate','unlink',d3,stamp-interval '6 minutes',stamp-interval '6 minutes',stamp-interval '1 minute');
  if private.telegram_unlink_account_with_proof(p4,${session(candidate)},'candidate') is distinct from false then raise exception 'Expired proof admitted';end if;
  if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p4 and consumed_at is null and revoked_at is null) or not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) then raise exception 'Expired proof changed account state';end if;
+ -- An authorized unlink and its proof consumption must roll back together.
+ insert into private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at)
+ values(p5,auth.uid(),${session(candidate)},'candidate','unlink',d3,stamp,stamp,stamp+interval '4 minutes');
+ begin
+  if private.telegram_unlink_account_with_proof(p5,${session(candidate)},'candidate') is distinct from true then raise exception 'Fresh unlink proof denied';end if;
+  if exists(select 1 from private.telegram_account_links where user_id=auth.uid()) or exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid()) then raise exception 'Unlink cascade failed';end if;
+  raise exception 'Intentional disposable rollback' using errcode='PZ001';
+ exception when sqlstate 'PZ001' then null;end;
+ if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p5 and consumed_at is null and revoked_at is null) or not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and enabled and locale='km') then raise exception 'Unlink rollback did not restore proof and account';end if;
+ if private.telegram_unlink_account_with_proof(p5,${session(candidate)},'candidate') is distinct from true then raise exception 'Authorized unlink denied after fixture rollback';end if;
+ if private.telegram_unlink_account_with_proof(p5,${session(candidate)},'candidate') is distinct from false then raise exception 'Consumed unlink proof reused';end if;
+ if exists(select 1 from private.telegram_account_links where user_id=auth.uid()) or exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid()) or not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p5 and consumed_at is not null and revoked_at is null) or not exists(select 1 from private.telegram_identity_replays where replay_key=repeat('e',64)) then raise exception 'Final unlink or replay retention mismatch';end if;
  end;
  $proof_behavior$;`;
 }
