@@ -34,3 +34,31 @@ for(const invalid of [row(10,9,{reason:'Different audit reason'}),row(10,9,{targ
 }
 rows=[current];for(const failure of ['foreign','denied','revoked']){mode=failure;checks=0;calls=[];await assert.rejects(()=>list(token,founder,scope));assert.equal(calls.at(-1).sql,'rollback');assert.equal(releases.at(-1),true);}
 console.log('PASS entitlement history scope, exact recovery, pagination, authorization and historical target independence');
+
+import {createFounderEntitlementReviewHandler} from '../server/proposals/founder-entitlement-review-http.mjs';
+{
+ const origin='https://fixture.invalid',path='/business-admin/entitlement-review-history';
+ mode='normal';checks=0;rows=[current];
+ async function exercise({enabled=true,allowHistory=true,method='POST',url=origin+path,headers={},body=scope,actorId=founder,allowed=true}={}){
+  const before=connections;
+  const handler=createFounderEntitlementReviewHandler({...config,enabled,allowHistory,origin,authorizeRequest:async credential=>{assert.equal(credential,token);return {actorId,allowed};}});
+  const res=await handler(new Request(url,{method,headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},...(method==='GET'?{}:{body:JSON.stringify(body)})}));
+  return {status:res.status,data:await res.json(),connections:connections-before,headers:res.headers};
+ }
+ const ok=await exercise({body:{...scope,eventId:current.event_id}});
+ assert.equal(ok.status,200);assert.equal(ok.connections,1);assert.equal(ok.data.page.records[0].eventId,current.event_id);
+ assert.equal(ok.data.page.nextCursor,null);assert.equal(ok.headers.get('cache-control'),'no-store');
+ for(const k of ['entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled'])assert.equal(ok.data.page[k],false);
+ for(const [options,expected] of [
+  [{enabled:false},503],[{allowHistory:false},503],[{method:'GET'},405],
+  [{url:origin+path+'?event=x'},400],[{headers:{origin:'https://foreign.invalid'}},403],
+  [{headers:{authorization:'Bearer invalid'}},401],[{actorId:id(99)},403],[{allowed:false},429],
+  [{body:{...scope,limit:51}},400],[{body:{...scope,eventId:id(10),cursor:{event_id:id(9),created_at:ts}}},400],
+  [{body:{...scope,entitlementGranted:true}},400],[{body:{...scope,targetKind:'other'}},400]
+ ]){
+  const r=await exercise(options);assert.equal(r.status,expected);assert.equal(r.connections,0);
+ }
+ rows=[row(9,8)];const wrong=await exercise({body:{...scope,eventId:id(10)}});
+ assert.equal(wrong.status,503);assert.equal(wrong.connections,1);
+}
+console.log('PASS founder entitlement history HTTP: independent gate, founder authorization, exact event binding and inactive rights');
