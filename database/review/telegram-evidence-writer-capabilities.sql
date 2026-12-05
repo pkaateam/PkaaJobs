@@ -9,6 +9,37 @@ grant execute on function auth.uid(),auth.jwt(),private.communication_lock_parti
 -- Foundation visibility remains a separate real-RLS acceptance requirement.
 grant select(user_id,role) on public.user_roles to pkaa_tg_provider_writer_owner,pkaa_tg_confirmation_writer_owner;
 grant select(id,user_id,not_after) on auth.sessions to pkaa_tg_provider_writer_owner,pkaa_tg_confirmation_writer_owner;
+
+-- The invoker writers must see the verified actor's own role and session
+-- under Foundation RLS. A missing policy silently hides the session, and
+-- hides administrator membership; neither is acceptable. No broad policy,
+-- provider ownership change, or RLS disablement is permitted.
+do $foundation_guard$
+declare r text;
+begin
+ if not exists(select 1 from pg_catalog.pg_class where oid='auth.sessions'::regclass and relrowsecurity)
+ or not exists(select 1 from pg_catalog.pg_class where oid='public.user_roles'::regclass and relrowsecurity)
+ then raise exception 'Writer Foundation row security prerequisite unavailable' using errcode='42501';end if;
+ foreach r in array array['pkaa_tg_provider_writer_owner','pkaa_tg_confirmation_writer_owner'] loop
+  if not has_schema_privilege(r,'auth','USAGE') or not has_schema_privilege(r,'private','USAGE') or not has_schema_privilege(r,'public','USAGE')
+  or not has_function_privilege(r,'auth.uid()','EXECUTE') or not has_function_privilege(r,'auth.jwt()','EXECUTE')
+  or not has_function_privilege(r,'private.communication_lock_participant_session(uuid,text)','EXECUTE')
+  or not has_column_privilege(r,'auth.sessions','id','SELECT') or not has_column_privilege(r,'auth.sessions','user_id','SELECT')
+  or not has_column_privilege(r,'auth.sessions','not_after','SELECT')
+  or not has_column_privilege(r,'public.user_roles','user_id','SELECT') or not has_column_privilege(r,'public.user_roles','role','SELECT')
+  or has_any_column_privilege(r,'auth.sessions','INSERT,UPDATE') or has_any_column_privilege(r,'public.user_roles','INSERT,UPDATE')
+  or has_table_privilege(r,'auth.sessions','DELETE,TRUNCATE') or has_table_privilege(r,'public.user_roles','DELETE,TRUNCATE')
+  then raise exception 'Writer Foundation scoped capability unavailable' using errcode='42501';end if;
+ end loop;
+end;
+$foundation_guard$;
+create policy tg_writer_foundation_roles_read on public.user_roles for select
+ to pkaa_tg_provider_writer_owner,pkaa_tg_confirmation_writer_owner
+ using(user_id=auth.uid() and auth.jwt()->>'role'='authenticated' and auth.jwt()->>'is_anonymous'='false');
+create policy tg_writer_foundation_session_read on auth.sessions for select
+ to pkaa_tg_provider_writer_owner,pkaa_tg_confirmation_writer_owner
+ using(user_id=auth.uid() and id::text=auth.jwt()->>'session_id' and auth.jwt()->>'role'='authenticated' and auth.jwt()->>'is_anonymous'='false');
+
 grant insert(event_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,recorded_at)
  on private.telegram_provider_reauth_events to pkaa_tg_provider_writer_owner;
 create policy tg_provider_writer_insert on private.telegram_provider_reauth_events for insert to pkaa_tg_provider_writer_owner
