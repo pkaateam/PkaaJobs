@@ -783,6 +783,7 @@ function database(env){
      const actor=claims.candidate.sub;
      assert.match(actor,uuid);
      const tag='pkaa-proof-race-'+randomUUID();
+     assert.ok(Buffer.byteLength(tag+'-1','utf8')<=63,'Race worker application_name exceeds PostgreSQL limit');
      const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
      blocker.stdin.on('error',()=>{});
      let ready=false;
@@ -922,6 +923,7 @@ function database(env){
      let settled;
      if(scenario.blocker){
       const tag='pkaa-notice-race-'+randomUUID();
+      assert.ok(Buffer.byteLength(tag+'-1','utf8')<=63,'Race worker application_name exceeds PostgreSQL limit');
       const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
       blocker.stdin.on('error',()=>{});
       let output='',workers=[];
@@ -1052,6 +1054,7 @@ function database(env){
      let settled;
      if(scenario.blocker){
       const tag='pkaa-notice-race-'+randomUUID();
+      assert.ok(Buffer.byteLength(tag+'-1','utf8')<=63,'Race worker application_name exceeds PostgreSQL limit');
       const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
       blocker.stdin.on('error',()=>{});
       let output='',workers=[];
@@ -1184,6 +1187,7 @@ function database(env){
      let settled;
      if(scenario.blocker){
       const tag='pkaa-notice-race-'+randomUUID();
+      assert.ok(Buffer.byteLength(tag+'-1','utf8')<=63,'Race worker application_name exceeds PostgreSQL limit');
       const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
       blocker.stdin.on('error',()=>{});
       let output='',workers=[];
@@ -1546,6 +1550,7 @@ function database(env){
      let settled;
      if(scenario.blocker){
       const tag='pkaa-replay-race-'+randomUUID();
+      assert.ok(Buffer.byteLength(tag+'-1','utf8')<=63,'Race worker application_name exceeds PostgreSQL limit');
       const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
       blocker.stdin.on('error',()=>{});
       let output='',workers=[],blockerResult;
@@ -1787,7 +1792,9 @@ function database(env){
      assert.equal(await execute(bind(scenario.positive)),scenario.positiveExpected,'Fresh authorization positive control failed');
      // Positive control rolls back. Explicitly verify proof was not spent.
      verify("SELECT count(*)=1 AND count(*) FILTER (WHERE consumed_at IS NULL AND revoked_at IS NULL)=1 FROM private.telegram_reauthentication_proofs;");
-     const tag='pkaa-foundation-expiry-'+randomUUID();
+     // Preserve both exact names in pg_stat_activity (63-byte identifier limit).
+     const tag='pkaa-tg-exp-'+randomUUID();
+     assert.ok(['-blocker','-worker'].every(suffix=>Buffer.byteLength(tag+suffix,'utf8')<=63),'Expiry race application_name exceeds PostgreSQL limit');
      const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
      blocker.stdin.on('error',()=>{});
      let output='',worker,blockerResult;
