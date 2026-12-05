@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {createVerifiedTransaction,isTransactionConnectionPoisoned} from './verified-admin-transaction.mjs';
 import {reviewServiceEntitlement,fingerprintServiceEntitlement} from './service-entitlement-review.mjs';
+import {reviewServiceLifecycle} from './service-lifecycle-review.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const plans=Object.freeze({'featured-single':'job','featured-weekly':'job','sponsorship-monthly':'advertisement'});
@@ -12,11 +13,12 @@ const inactive={entitlementGranted:false,promotionActivated:false,paymentCollect
 export function createFounderEntitlementReviewStore({enabled=false,founderId,connect,verifyCredential,now=Date.now}={}){
  if(!id(founderId)||[connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted founder configuration required');
  const transaction=createVerifiedTransaction({verifyCredential,now});
- async function run(credential,actorId,input,write){
+ async function run(credential,actorId,input,write,lifecycle=false){
   if(enabled!==true||actorId!==founderId)throw Error('Entitlement review unavailable');
-  const keys=['companyId','requestId','targetId','targetKind',...(write?['eventId','expectedPreviousEventId','expectedFingerprint','decision','reason','confirmed']:[])];
+  const keys=['companyId','requestId','targetId','targetKind',...(write?['eventId','expectedPreviousEventId','expectedFingerprint','decision','reason','confirmed']:lifecycle?['noticeDays']:[])];
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||!keys.every(k=>Object.hasOwn(input,k))||![input.companyId,input.requestId,input.targetId].every(id)||!['job','advertisement'].includes(input.targetKind))throw Error('Invalid review request');
   if(write&&(!id(input.eventId)||input.expectedPreviousEventId!==null&&!id(input.expectedPreviousEventId)||input.eventId===input.expectedPreviousEventId||!hash(input.expectedFingerprint)||!decisions.has(input.decision)||input.confirmed!==true||typeof input.reason!=='string'||input.reason.trim().length<10||input.reason.trim().length>500||/[\x00-\x1f\x7f]/.test(input.reason)))throw Error('Invalid review decision');
+  if(lifecycle&&(!Number.isInteger(input.noticeDays)||input.noticeDays<1||input.noticeDays>30))throw Error('Invalid expiry review horizon');
   const {companyId,requestId,targetId,targetKind}=input;
   const client=await connect();let committed=false;
   try{
@@ -41,12 +43,17 @@ export function createFounderEntitlementReviewStore({enabled=false,founderId,con
     const subscriptionReview=sub?{eventId:sub.event_id,requestId:sub.request_id,companyId:sub.company_id,planId:sub.plan_id,priceRevision:sub.price_revision,decision:sub.decision}:null;
     const evidence={company,quote,target,publication,subscriptionReview,now:now()};
     const readiness=reviewServiceEntitlement(evidence);
-    const head=optional(await db.query('select e.event_id,e.decision from private.business_entitlement_review_events e where e.request_id=$1::uuid and e.target_kind=$2 and e.target_id=$3::uuid and not exists(select 1 from private.business_entitlement_review_events n where n.request_id=e.request_id and n.target_kind=e.target_kind and n.target_id=e.target_id and n.previous_event_id=e.event_id)',[requestId,targetKind,targetId]));
+    const headProjection=lifecycle?"e.event_id,e.request_id,e.company_id,e.plan_id,e.price_revision,e.target_id,e.target_kind,e.decision,to_char(e.created_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as created_at":'e.event_id,e.decision';
+    const head=optional(await db.query('select '+headProjection+' from private.business_entitlement_review_events e where e.request_id=$1::uuid and e.target_kind=$2 and e.target_id=$3::uuid and not exists(select 1 from private.business_entitlement_review_events n where n.request_id=e.request_id and n.target_kind=e.target_kind and n.target_id=e.target_id and n.previous_event_id=e.event_id)',[requestId,targetKind,targetId]));
     if(head&&(!id(head.event_id)||!decisions.has(head.decision)))throw Error('Review head invalid');
     const previousEventId=head?.event_id??null;
     // Bind exact normalized evidence and eligibility; clock changes alone do not change fingerprint.
     const fingerprint=createHash('sha256').update(JSON.stringify(['pkaajobs:founder-entitlement-decision:v1',fingerprintServiceEntitlement(evidence),previousEventId])).digest('hex');
     let output={quote,target,readiness,previousEventId,evidenceFingerprint:fingerprint,...inactive};
+    if(lifecycle){
+     const latestReview=head?{eventId:head.event_id,requestId:head.request_id,companyId:head.company_id,planId:head.plan_id,priceRevision:head.price_revision,targetId:head.target_id,targetKind:head.target_kind,decision:head.decision,createdAt:head.created_at}:null;
+     output=reviewServiceLifecycle({evidence,latestReview,noticeDays:input.noticeDays});
+    }
     if(write){
      if(input.expectedPreviousEventId!==previousEventId||input.expectedFingerprint!==fingerprint||input.decision==='eligible_for_further_review'&&!readiness.eligibleForFurtherReview)throw Error('Review evidence changed');
      // A mismatched current publication is included in the fingerprint but cannot
@@ -64,5 +71,5 @@ export function createFounderEntitlementReviewStore({enabled=false,founderId,con
    });committed=true;return result;
   }finally{await client.release(!committed||isTransactionConnectionPoisoned(client));}
  }
- return Object.freeze({inspect:(credential,actorId,input)=>run(credential,actorId,input,false),decide:(credential,actorId,input)=>run(credential,actorId,input,true)});
+ return Object.freeze({inspect:(credential,actorId,input)=>run(credential,actorId,input,false),decide:(credential,actorId,input)=>run(credential,actorId,input,true),lifecycle:(credential,actorId,input)=>run(credential,actorId,input,false,true)});
 }
