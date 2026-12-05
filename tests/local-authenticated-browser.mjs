@@ -202,6 +202,20 @@ export function fixtureHtml(html,{key,identity,report}){
   el("companyWebsite").value="http://example.invalid";
   el("companySave").click();
   await until(()=>!el("companySave").disabled&&el("cloudStatus").textContent==="Enter a valid HTTPS website.","employer company validation");
+  // Reject credential-bearing HTTPS URLs and a forged company selection before any write.
+  el("companyWebsite").value="https://synthetic:fixture@example.invalid";
+  await el("companySave").onclick();
+  check(!el("companySave").disabled&&el("cloudStatus").textContent==="Enter a valid HTTPS website.","employer company validation");
+  el("companyWebsite").value="https://example.invalid";
+  const forged=crypto.randomUUID(),option=new Option("Synthetic unowned company",forged);
+  el("companySelect").append(option);el("companySelect").value=forged;
+  try{
+   check(el("companySelect").value===forged,"employer company validation");
+   await el("companySave").onclick();
+   check(!el("companySave").disabled&&el("cloudStatus").textContent==="Select an owned company.","employer company validation");
+  }finally{option.remove();el("companySelect").value="";}
+  await el("companyRefresh").onclick();
+  check(currentUser.ownedCompanies.length===0&&el("companySelect").options.length===1,"employer company validation");
   el("companyName").value="";el("companyWebsite").value="";
   for(const id of ["companyVerificationRefresh","companyVerificationSubmit"]){
    el("cloudStatus").textContent="";
