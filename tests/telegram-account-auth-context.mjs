@@ -1468,6 +1468,18 @@ import {createTelegramAuthorityRevocationVerifier} from '../server/proposals/tel
  const opts={enabled:true,issuer,publicKey:publicKey.export({type:'spki',format:'pem'}),now:()=>now};
  const verify=createTelegramAuthorityRevocationVerifier(opts),envelope=sign(event);
  const accepted=verify(envelope);assert.deepEqual(accepted,envelope);assert.ok(Object.isFrozen(accepted)&&Object.isFrozen(accepted.event));
+ // Verification returns an independent immutable snapshot, not the source object.
+ const mutableEvent={...event},mutableEnvelope=sign(mutableEvent),snapshot=verify(mutableEnvelope);
+ mutableEvent.challengeId='00000000-0000-4000-8000-000000000123';mutableEnvelope.signature='invalid';
+ assert.deepEqual(snapshot,envelope);assert.equal(verify(mutableEnvelope),null);
+ // Ed25519 signatures must use canonical unpadded base64url encoding.
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+ const finalIndex=alphabet.indexOf(envelope.signature.at(-1));
+ assert.equal(finalIndex%16,0);
+ const noncanonical=envelope.signature.slice(0,-1)+alphabet[finalIndex+1];
+ assert.deepEqual(Buffer.from(noncanonical,'base64url'),Buffer.from(envelope.signature,'base64url'));
+ assert.equal(verify({...envelope,signature:noncanonical}),null);
+ assert.equal(verify({...envelope,signature:envelope.signature+'=='}),null);
  assert.deepEqual(verify(sign({...event,revokedAt:now-86400000}))?.event.revokedAt,now-86400000);
  for(const k of ['eventId','challengeId','userId','sessionId','role','operation','operationDigest','revokedAt']){
   const replacement=k==='role'?'employer':k==='operation'?'link':k==='operationDigest'?'a'.repeat(64):k==='revokedAt'?now-2000:'00000000-0000-4000-8000-000000000122';
