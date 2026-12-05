@@ -1,4 +1,5 @@
 // REVIEW ONLY. No live route, credentials or account mutation.
+import {createTelegramPreparationClient} from './telegram-confirmation-preparation-client.mjs';
 import {createTelegramConfirmationRecovery} from './telegram-confirmation-recovery.mjs';
 import {createTelegramConfirmationReceiptClient,createTelegramPreparationReceiptClient} from './telegram-confirmation-receipt-client.mjs';
 // Host transport must obtain independently verified approval. Clicking is not
@@ -159,3 +160,22 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
 // recovery release for ambiguous results. Receipt observations never clear
 // reservations or authorize retry. Attempt-bound preparation is opt-in for
 // review only; real transport and trusted approval remain release gates.
+
+// Closed composition for the authenticated HTTP transport. The caller cannot
+// override preparation, inject a legacy fallback, or disable attempt binding.
+// Approval remains an independent trusted dependency, not a browser flag.
+export function createTelegramIntegratedConfirmationView({enabled=false,document,root,getSession,getLocale,approve,now=Date.now,getStorage,getLocks,makeId,origin,ensureSession,fetchImpl=globalThis.fetch}={}){
+ const disabled=()=>Object.freeze({review:async()=>false,sync:()=>false,destroy:()=>{}});
+ if(enabled!==true||typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||![getSession,ensureSession,fetchImpl,approve,now].every(f=>typeof f==='function'))return disabled();
+ const client=createTelegramPreparationClient({enabled:true,origin,getSession,ensureSession,fetchImpl,now});
+ const view=createTelegramConfirmationView({enabled:true,document,root,getSession,getLocale,approve,now,getStorage,getLocks,makeId,origin,ensureSession,fetchImpl,
+  requireAttemptBinding:true,allowReceipt:true,allowPreparationReceipt:true,prepareAttempt:client.prepareAttempt});
+ let dead=false;
+ return Object.freeze({
+  review:async input=>!dead&&client.sync()?view.review(input):false,
+  sync:()=>{if(dead)return false;const active=client.sync();const visible=view.sync();return active&&visible;},
+  destroy:()=>{if(dead)return;dead=true;client.destroy();view.destroy();}
+ });
+}
+// No hosted mount. Durable admission, actual provider verification and
+// independently trusted approval transport must pass before activation.
