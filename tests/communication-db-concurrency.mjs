@@ -245,6 +245,27 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  }
  sql("insert into private.telegram_account_links(user_id,telegram_user_id) values('"+candidate+"',72001),('"+employer+"',72002);");
  sql("insert into private.telegram_notification_preferences(user_id) values('"+candidate+"'),('"+employer+"');");
+ // Seed disposable claimed receipts to isolate the durable completion transition.
+ const deliveryEvent=id('a',190),userReceipt=id('a',191),founderReceipt=id('a',192);
+ sql("insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind) values('"+deliveryEvent+"','user','"+candidate+"','recruitment_status'),('"+deliveryEvent+"','founder',null,'ci_result');insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id) values('"+userReceipt+"','user','"+deliveryEvent+"'),('"+founderReceipt+"','founder','"+deliveryEvent+"');");
+ const completeDelivery=(role,receipt,state)=>"select private.telegram_complete_delivery('"+role+"','"+receipt+"','"+state+"');";
+ outcome(owner,completeDelivery('founder',userReceipt,'delivered'),'f');
+ outcome(owner,completeDelivery('user',founderReceipt,'delivered'),'f');
+ outcome(owner,completeDelivery('user',userReceipt,'claimed'),'f');
+ assert.equal(sql("select count(*) from private.telegram_delivery_receipts where event_id='"+deliveryEvent+"' and outcome='claimed';"),'2');
+ const terminalRace=await race(owner+completeDelivery('user',userReceipt,'uncertain'),owner+completeDelivery('user',userReceipt,'delivered'),'f');
+ assert.ok(terminalRace.split('\n').includes('t'));
+ outcome(owner,completeDelivery('user',userReceipt,'not_sent'),'f');
+ assert.equal(sql("select outcome from private.telegram_delivery_receipts where receipt_id='"+userReceipt+"';"),'uncertain');
+ outcome(owner,completeDelivery('founder',founderReceipt,'delivered'),'t','rollback;');
+ assert.equal(sql("select outcome from private.telegram_delivery_receipts where receipt_id='"+founderReceipt+"';"),'claimed');
+ outcome(owner,completeDelivery('founder',founderReceipt,'not_sent'),'t');
+ outcome(owner,completeDelivery('founder',founderReceipt,'delivered'),'f');
+ assert.equal(sql("select outcome from private.telegram_delivery_receipts where receipt_id='"+founderReceipt+"';"),'not_sent');
+ assert.equal(sql("select count(*) from private.telegram_delivery_receipts where event_id='"+deliveryEvent+"';"),'2');
+ sql("delete from private.telegram_notification_queue where event_id='"+deliveryEvent+"';");
+ console.log('PASS Telegram durable delivery completion: cross-bot denial, competing terminal outcomes, rollback and no reopening');
+
  const restricted=(user,sid)=>context(user,sid)+"set local role "+accountOwner+";";
  for(const [user,sid,otherUser] of [[candidate,cs,employer],[employer,es,candidate]]){
   const scoped=restricted(user,sid);
