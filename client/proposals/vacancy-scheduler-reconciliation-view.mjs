@@ -29,7 +29,7 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
  const node=(tag,v)=>{const n=document.createElement(tag);if(v!==undefined)n.textContent=String(v);return n;};
  const storageKey='pkaajobs:scheduler-reconciliation-pending:v1:'+reviewerId;
  function read(){const raw=getStorage().getItem(storageKey);if(raw===null)return null;if(typeof raw!=='string'||raw.length>512)throw Error('Invalid recovery reference');const ref=JSON.parse(raw);if(!valid(ref))throw Error('Invalid recovery reference');return ref;}
- function restore(){if(!writeEnabled)return;try{const ref=read();blocked=false;if(ref){uncertain=ref;status='uncertain';}}catch{blocked=true;status='blocked';}}
+ function restore(){if(allowReceipt!==true)return;try{const ref=read();blocked=false;if(ref){uncertain=ref;status='uncertain';}}catch{blocked=true;status='blocked';}}
  function reserve(ref){if(!valid(ref)||read()!==null)throw Error('Recovery unavailable');getStorage().setItem(storageKey,JSON.stringify(ref));if(!same(read(),ref))throw Error('Recovery reference unconfirmed');}
  function remove(ref){if(!same(read(),ref))throw Error('Recovery reference changed');getStorage().removeItem(storageKey);if(read()!==null)throw Error('Recovery reference not cleared');}
  function clear(){pending?.abort();pending=null;uncertain=null;blocked=false;result=null;status='';draft={invocationId:'',startedAt:'',reviewId:''};}
@@ -38,6 +38,7 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
   const owner=identity,live=()=>!dead&&frame===revision&&current()===owner&&identity===owner;
   const button=(k,fn,disabled=false)=>{const b=node('button',tr(k));b.type='button';b.disabled=disabled;b.addEventListener('click',()=>{if(live()&&!b.disabled)fn();});return b;};
   root.append(node('h3',tr('title')),node('p',tr('note')));
+  const detailsRoot=node('section');
   const msg=node('p',status?tr(status):'');msg.setAttribute('role','status');root.append(msg);
   if(uncertain){
    root.append(node('p',uncertain.invocationId),node('p',uncertain.startedAt),node('p',uncertain.reviewId));
@@ -46,7 +47,7 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
    for(const [key,label] of [['invocationId','invocation'],['startedAt','started'],['reviewId','reviewId']]){
     const field=node('input');field.type='text';field.maxLength=key==='startedAt'?24:36;field.value=draft[key];field.disabled=Boolean(pending);
     const l=node('label',tr(label)+' ');l.append(field);root.append(l);
-    field.addEventListener('input',()=>{if(live()&&!pending){draft={...draft,[key]:field.value};result=null;msg.textContent='';}});
+    field.addEventListener('input',()=>{if(live()&&!pending){draft={...draft,[key]:field.value};result=null;status='';msg.textContent='';detailsRoot.replaceChildren();}});
    }
    if(writeEnabled&&!blocked){
     const confirmation=node('input');confirmation.type='checkbox';confirmation.disabled=Boolean(pending);const l=node('label',tr('confirm')+' ');l.append(confirmation);root.append(l);
@@ -55,8 +56,9 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
    if(allowReceipt===true)root.append(button('lookup',()=>lookup({...draft},false),Boolean(pending)));
   }
   if(result?.status==='review-recorded'&&result.historicalOnly===true){
-   const details=node('dl');for(const [k,v] of [['reviewId',result.reviewId],['reviewedAt',result.reviewedAt],['terminatedAt',result.terminatedAt],['observedAt',result.observedAt],['digest',result.evidenceDigest],['recordedCount',result.recordedCount],['emptyCount',result.emptyCount]])details.append(node('dt',tr(k)),node('dd',v));root.append(details);
+   const details=node('dl');for(const [k,v] of [['reviewId',result.reviewId],['reviewedAt',result.reviewedAt],['terminatedAt',result.terminatedAt],['observedAt',result.observedAt],['digest',result.evidenceDigest],['recordedCount',result.recordedCount],['emptyCount',result.emptyCount]])details.append(node('dt',tr(k)),node('dd',v));detailsRoot.append(details);
   }
+  root.append(detailsRoot);
  }
  async function submit(confirmed){
   if(!writeEnabled||pending||uncertain||blocked||!identity||current()!==identity)return;
