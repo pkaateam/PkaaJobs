@@ -1,4 +1,5 @@
-// REVIEW ONLY. No live route, credentials, account mutation or browser storage.
+// REVIEW ONLY. No live route, credentials or account mutation.
+import {createTelegramConfirmationRecovery} from './telegram-confirmation-recovery.mjs';
 // Host transport must obtain independently verified approval. Clicking is not
 // proof of identity. Persistent uncertainty reconciliation is a release gate.
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -36,10 +37,12 @@ function detailsMatch(d,v){
  if(v.operation==='preferences')return keys.length===3&&Object.hasOwn(d,'enabled')&&Object.hasOwn(d,'locale')&&d.enabled===v.enabled&&d.locale===v.locale;
  return keys.length===1;
 }
-export function createTelegramConfirmationView({enabled=false,document,root,getSession,getLocale=()=> 'en',prepare,approve,now=Date.now}={}){
+export function createTelegramConfirmationView({enabled=false,document,root,getSession,getLocale=()=> 'en',prepare,approve,now=Date.now,getStorage,getLocks,makeId}={}){
  if(enabled!==true||!root||typeof document?.createElement!=='function'||![getSession,getLocale,prepare,approve,now].every(f=>typeof f==='function'))return Object.freeze({review:async()=>false,sync:()=>false,destroy:()=>{}});
  let dead=false,identity=null,frame=0,pending=null,challenge=null,notice='',last=0;
  const blocked=new Set();
+ const recovery=createTelegramConfirmationRecovery({getStorage,getLocks,makeId});
+ function isBlocked(){if(!identity)return true;if(blocked.has(identity.owner))return true;try{return recovery.read(identity.owner)!==null;}catch{return true;}}
  const current=()=>{const s=getSession();return !dead&&s?.verified===true&&uuid(s.owner)&&['candidate','employer'].includes(s.role)&&Number.isSafeInteger(s.generation)&&s.generation>=0?{owner:s.owner,key:s.owner+':'+s.role+':'+s.generation}:null;};
  const same=()=>identity&&current()?.key===identity.key;
  const lang=()=>getLocale()==='km'?1:String(getLocale()).startsWith('zh')?2:0;
@@ -52,8 +55,8 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
   const valid=()=>revision===frame&&same()&&!dead;
   const section=node('section');section.setAttribute('lang',['en','km','zh-Hans'][lang()]);
   section.append(node('h3',tr('title')),node('p',tr('note')));
-  const msg=node('p',blocked.has(identity.owner)?tr('uncertain'):notice?tr(notice):'');msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');section.append(msg);
-  if(challenge&&!pending&&!blocked.has(identity.owner)){
+  const msg=node('p',(!pending&&isBlocked())?tr('uncertain'):notice?tr(notice):'');msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');section.append(msg);
+  if(challenge&&!pending&&!isBlocked()){
    const d=challenge.details;section.append(node('p',tr(d.operation)));
    if(d.operation==='link')section.append(node('p',tr('telegramId')+': '+d.telegramUserId));
    if(d.operation==='preferences')section.append(node('p',tr(d.enabled?'enabled':'disabled')),node('p',tr('language')+': '+d.locale));
@@ -70,32 +73,44 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
  }
  async function review(input){
   sync();const v=operation(input);
-  if(!v||!same()||pending||blocked.has(identity.owner)||!live())return false;
+  if(!v||!same()||pending||isBlocked()||!live())return false;
   const started=last;
   challenge=null;const p={controller:new AbortController(),owner:identity};pending=p;notice='pending';render();
   const fresh=()=>pending===p&&same()&&!p.controller.signal.aborted;
   try{
+   const ref=await recovery.reserve(p.owner.owner,'prepare',null,fresh);
+   if(!fresh())return false;
    const r=await prepare(v,p.controller.signal);
    if(!fresh()){blocked.add(p.owner.owner);return false;}
    if(r?.status==='uncertain'){blocked.add(p.owner.owner);return false;}
-   if(r?.status!=='challenge'||!uuid(r.challengeId)||!clock(r.expiresAt)||!live()||r.expiresAt<=last||r.expiresAt>started+300000||!detailsMatch(r.details,v)){notice='denied';return false;}
-   challenge=Object.freeze({input:v,challengeId:r.challengeId,expiresAt:r.expiresAt,details:Object.freeze({...r.details})});notice='';return true;
+   // Only a definite response may release this exact reservation.
+   if(r?.status==='denied'){await recovery.clearConfirmed(p.owner.owner,ref,fresh);notice='denied';return false;}
+   if(r?.status!=='challenge'||!uuid(r.challengeId)||!clock(r.expiresAt)){blocked.add(p.owner.owner);return false;}
+   const received=Object.freeze({challengeId:r.challengeId,expiresAt:r.expiresAt,details:Object.freeze({...r.details})});
+   await recovery.clearConfirmed(p.owner.owner,ref,fresh);
+   if(!fresh()||!live()||received.expiresAt<=last||received.expiresAt>started+300000||!detailsMatch(received.details,v)){notice='denied';return false;}
+   challenge=Object.freeze({input:v,...received});notice='';return true;
   }catch{blocked.add(p.owner.owner);return false;}
   finally{if(fresh()){pending=null;render();}else if(pending===p){sync();}}
  }
  async function confirm(){
-  if(!same()||pending||!challenge||blocked.has(identity.owner))return false;
+  if(!same()||pending||!challenge||isBlocked())return false;
   if(!live()||last>=challenge.expiresAt){challenge=null;notice='expired';render();return false;}
   const c=challenge;challenge=null;const p={controller:new AbortController(),owner:identity};pending=p;notice='pending';render();
   const fresh=()=>pending===p&&same()&&!p.controller.signal.aborted;
   try{
    // The host must obtain a trusted approval reference; this view never
    // fabricates one, passes a consent boolean or performs the mutation.
+   const ref=await recovery.reserve(p.owner.owner,'confirm',c.challengeId,fresh);
+   if(!fresh())return false;
+   if(!live()||last>=c.expiresAt){await recovery.clearConfirmed(p.owner.owner,ref,fresh);notice='expired';return false;}
    const r=await approve(Object.freeze({...c.input,challengeId:c.challengeId}),p.controller.signal);
    if(!fresh()){blocked.add(p.owner.owner);return false;}
    if(r?.status==='uncertain'){blocked.add(p.owner.owner);return false;}
-   if(r?.status!=='confirmed'){notice='denied';return false;}
-   if(r.confirmationId!==c.challengeId||!clock(r.expiresAt)||!live()||r.expiresAt<=last||r.expiresAt>c.expiresAt){blocked.add(p.owner.owner);return false;}
+   if(r?.status==='denied'){await recovery.clearConfirmed(p.owner.owner,ref,fresh);notice='denied';return false;}
+   if(r?.status!=='confirmed'||r.confirmationId!==c.challengeId||!clock(r.expiresAt)||!live()||r.expiresAt<=last||r.expiresAt>c.expiresAt){blocked.add(p.owner.owner);return false;}
+   await recovery.clearConfirmed(p.owner.owner,ref,fresh);
+   if(!fresh())return false;
    notice='confirmed';return true;
   }catch{blocked.add(p.owner.owner);return false;}
   finally{if(fresh()){pending=null;render();}else if(pending===p){sync();}}
@@ -103,5 +118,6 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
  function destroy(){if(pending&&identity)blocked.add(identity.owner);dead=true;clear();identity=null;render();}
  sync();return Object.freeze({review,sync,destroy});
 }
-// Mount-local uncertainty block is not durable across reloads or tabs.
-// Do not activate until durable reconciliation and real approval transport pass.
+// Reservations survive reloads and serialize cooperating tabs. No automatic
+// recovery release for ambiguous results. Authenticated server receipts and
+// real approval transport remain mandatory before activation.
