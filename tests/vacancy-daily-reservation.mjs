@@ -528,3 +528,15 @@ for(const patch of [{},{globalAdmissionHeld:false},{recoveryAuthorized:true},{pa
  if(!Object.keys(patch).length)assert.deepEqual((await response.json()).page,invocationPage);
 }
 console.log('PASS durable scheduler history: bounded pages, globally held admission, private projection and protected read-only API');
+
+ // A single durable invocation cannot occur at two different timestamps,
+ // reappear after its cursor, or be both terminal and globally unresolved.
+assert.throws(()=>projectSchedulerHistory([invocationRow,{...invocationOlder,invocationId:batchId}],[],{...invocationFilter,limit:2}),/Duplicate invocation identity/);
+assert.throws(()=>projectSchedulerHistory([{...invocationOlder,invocationId:batchId}],[],{...invocationFilter,cursor:{startedAt:invocationRow.startedAt,invocationId:batchId}}),/Duplicate invocation identity/);
+assert.throws(()=>projectSchedulerHistory([{...invocationRow,invocationId:session}],[invocationBlocker],invocationFilter),/Inconsistent admission blocker/);
+const conflictPage={...invocationPage,records:[{...invocationPage.records[0],invocationId:session}],nextCursor:null};
+const conflictHandler=createSchedulerHistoryHandler({enabled:true,origin:'https://fixture.invalid',authorizeRequest:async()=>({actorId:actor,allowed:true}),history:async()=>conflictPage});
+const conflictResponse=await conflictHandler(new Request('https://fixture.invalid/vacancy-import/scheduler-history',{method:'POST',headers:{origin:'https://fixture.invalid',authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(invocationFilter)}));
+assert.equal(conflictResponse.status,503);assert.deepEqual(await conflictResponse.json(),{status:'unavailable'});
+console.log('PASS scheduler history rejects repeated invocation identities and contradictory global admission evidence');
+
