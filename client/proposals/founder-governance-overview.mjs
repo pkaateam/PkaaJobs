@@ -1,6 +1,7 @@
 // Founder governance overview: navigation and configured gate status only.
 // This is not a live health, compliance or release-acceptance report.
 const modules=Object.freeze([
+ ['executiveFinancial','executiveFinancialHeading',['Executive financial review','ការពិនិត្យហិរញ្ញវត្ថុស្ថាបនិក','高管财务审核']],
  ['privacy','founderRetentionHeading',['Privacy governance','អភិបាលកិច្ចឯកជនភាព','隐私治理']],
  ['performance','adminBusinessPerformanceHeading',['Business performance','លទ្ធផលអាជីវកម្ម','业务表现']],
  ['financial','adminBusinessDirectoryHeading',['Financial and service review','ការពិនិត្យហិរញ្ញវត្ថុ និងសេវា','财务与服务审核']],
