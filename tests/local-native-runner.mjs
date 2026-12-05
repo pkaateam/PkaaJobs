@@ -849,7 +849,32 @@ function database(env){
    // The suspension scenario may create only a new row for this exact actor.
    const cleanActor="IF EXISTS(SELECT 1 FROM private.account_access_state WHERE user_id='"+actor+"') THEN RAISE EXCEPTION 'Notification race requires fresh synthetic access state'; END IF;";
    const ddl=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
-   const setup="CREATE ROLE pkaa_fixture_tg_user_notice NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE pkaa_fixture_tg_founder_notice NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; GRANT USAGE ON SCHEMA private TO pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice; GRANT EXECUTE ON FUNCTION private.telegram_user_notice_claim(uuid),private.telegram_user_notice_complete(uuid,text) TO pkaa_fixture_tg_user_notice; GRANT EXECUTE ON FUNCTION private.telegram_founder_notice_claim(uuid,bigint),private.telegram_founder_notice_complete(uuid,text) TO pkaa_fixture_tg_founder_notice;";
+   // Catalog installation deliberately revokes the installer's owner SET
+   // path. Use the same narrow, temporary grantor sequence as the passing
+   // sequential behavior fixture, before starting independent connections.
+   const setup=`
+    CREATE ROLE pkaa_fixture_tg_user_notice NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    CREATE ROLE pkaa_fixture_tg_founder_notice NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    GRANT pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+    GRANT USAGE ON SCHEMA private TO pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice;
+    GRANT pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+    SET LOCAL ROLE pkaa_tg_user_notice_owner;
+    GRANT EXECUTE ON FUNCTION private.telegram_user_notice_claim(uuid),private.telegram_user_notice_complete(uuid,text) TO pkaa_fixture_tg_user_notice;
+    RESET ROLE;
+    SET LOCAL ROLE pkaa_tg_founder_notice_owner;
+    GRANT EXECUTE ON FUNCTION private.telegram_founder_notice_claim(uuid,bigint),private.telegram_founder_notice_complete(uuid,text) TO pkaa_fixture_tg_founder_notice;
+    RESET ROLE;
+    REVOKE pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner FROM CURRENT_USER;
+    DO $notice_race_grants$ DECLARE r text; o text; f text; BEGIN
+     FOREACH r IN ARRAY ARRAY['user','founder'] LOOP
+      o:='pkaa_fixture_tg_'||r||'_notice';
+      IF NOT has_schema_privilege(o,'private','USAGE') OR pg_has_role(o,'pkaa_tg_'||r||'_notice_owner','MEMBER') THEN RAISE EXCEPTION 'Unsafe notice race caller'; END IF;
+      f:='private.telegram_'||r||'_notice_claim('||CASE WHEN r='user' THEN 'uuid' ELSE 'uuid,bigint' END||')';
+      IF NOT has_function_privilege(o,f,'EXECUTE') OR NOT has_function_privilege(o,'private.telegram_'||r||'_notice_complete(uuid,text)','EXECUTE') THEN RAISE EXCEPTION 'Notice race wrapper grant ineffective' USING ERRCODE='42501'; END IF;
+     END LOOP;
+     IF has_function_privilege('pkaa_fixture_tg_user_notice','private.telegram_founder_notice_claim(uuid,bigint)','EXECUTE') OR has_function_privilege('pkaa_fixture_tg_founder_notice','private.telegram_user_notice_claim(uuid)','EXECUTE') THEN RAISE EXCEPTION 'Cross-bot race capability exposed'; END IF;
+     IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND (pg_has_role(current_user,'pkaa_tg_user_notice_owner','SET') OR pg_has_role(current_user,'pkaa_tg_founder_notice_owner','SET')) THEN RAISE EXCEPTION 'Notice race installer SET path retained'; END IF;
+    END $notice_race_grants$;`;
    const args=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'];
    const guarded=body=>'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+' END $fixture$;\n'+body+'\nCOMMIT;';
    const sync=input=>execFileSync('docker',args,{input,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000,maxBuffer:65536}).trim();
@@ -863,7 +888,12 @@ function database(env){
    const teardown='DROP FUNCTION '+functions.map(n=>'private.'+n).join(',')+'; DROP TABLE '+tables.map(n=>'private.'+n).join(',')+'; '+roles.map(n=>'DROP OWNED BY '+n+';').join(' ')+' DROP ROLE '+roles.join(',')+';';
    for(const scenario of plan){
     sql(absent+cleanActor);
-    sync(guarded(ddl+'\n'+setup));
+    try{sync(guarded(ddl+'\n'+setup));}
+    catch(error){
+     const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+     console.error('Telegram restricted notice race setup sqlstate='+(state??'unknown'));
+     sql(absent+cleanActor);throw Error('Restricted notice race setup failed');
+    }
     try{
      sync(guarded(scenario.seed));
      let settled;
