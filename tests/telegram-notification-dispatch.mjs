@@ -6,7 +6,6 @@ let calls=0,claims=0,completions=0;
 const claim={status:'claimed',eventId,receiptId,role:'user',authorized:true,chatId:42,kind:'recruitment_status',locale:'en'};
 const authorize=async input=>({...input,status:'authorized',authorized:true});
 const opts={enabled:true,role:'user',store:{
- authorizeDeliveryAtomic:authorize,
  claimAtomic:async x=>{claims++;assert.deepEqual(x,{eventId,role:'user'});return claim;},
  authorizeDeliveryAtomic:async x=>{assert.equal(x.eventId,eventId);assert.equal(x.receiptId,receiptId);return {...x,status:'authorized',authorized:true};},
  completeAtomic:async x=>{completions++;assert.deepEqual(x,{receiptId,role:'user',outcome:'delivered'});return true;}
@@ -42,7 +41,6 @@ for(const failure of ['delivered','not_sent','transport_throw','completion_false
    if(reserved)return {status:'duplicate'};
    reserved=true;return {...claim};
   },
-  authorizeDeliveryAtomic:async x=>({...x,status:'authorized',authorized:true}),
   authorizeDeliveryAtomic:authorize,
   completeAtomic:async input=>{
    completeCalls++;
