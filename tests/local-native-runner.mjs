@@ -919,6 +919,32 @@ function database(env){
    // Require all those disposable dependencies to be absent before and after the fixture.
    const dependencyAbsent="IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_identity_replays') IS NOT NULL OR to_regclass('private.telegram_notification_preferences') IS NOT NULL OR to_regclass('private.telegram_webhook_receipts') IS NOT NULL OR to_regclass('private.telegram_ai_quota') IS NOT NULL OR to_regprocedure('private.telegram_link_account(uuid,text,bigint,text,bigint)') IS NOT NULL OR to_regprocedure('private.telegram_unlink_account(uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_set_notification_preferences(uuid,text,boolean,text)') IS NOT NULL OR to_regprocedure('private.telegram_admit_update(text,bigint)') IS NOT NULL OR to_regprocedure('private.telegram_reserve_ai_unit(text)') IS NOT NULL OR to_regprocedure('private.telegram_complete_delivery(text,uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_claim_user_notification(uuid)') IS NOT NULL OR to_regprocedure('private.telegram_claim_founder_notification(uuid,bigint)') IS NOT NULL OR to_regrole('pkaa_telegram_account') IS NOT NULL OR to_regrole('pkaa_telegram_user_bot') IS NOT NULL OR to_regrole('pkaa_telegram_founder_bot') IS NOT NULL OR to_regrole('pkaa_telegram_user_ai') IS NOT NULL OR to_regrole('pkaa_telegram_founder_ai') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Telegram shared dependency residue'; END IF;";
    const check=absent+dependencyAbsent+" IF to_regclass('private.account_access_state') IS NULL THEN RAISE EXCEPTION 'Missing reviewed account access fixture'; END IF;";
+
+   // Reproduce the omitted dependency that previously caused SQLSTATE 42883.
+   // Both cases must reject the actual review SQL before creating any roles.
+   const capabilitySql=readFileSync(new URL('../database/review/telegram-server-capabilities.sql',import.meta.url),'utf8');
+   for(const [files,expected] of [
+    [[], 'Missing Telegram capability table prerequisite: telegram_account_links'],
+    [['telegram-persistence','telegram-atomic-admission','telegram-notification-reservation'], 'Missing Telegram capability routine prerequisite: telegram_link_account(uuid,text,bigint,text,bigint)']
+   ]){
+    const prerequisites=files.map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+    let rejected=false;
+    try{
+     execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+prerequisites+'\n'+capabilitySql+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:15000});
+    }catch(error){
+     const detail=String(error?.stderr??'');
+     const state=detail.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+     if(state!=='55000'||!detail.includes(expected)){
+      console.error('Telegram prerequisite negative test sqlstate='+(state??'unknown'));
+      throw Error('Unexpected Telegram prerequisite rejection');
+     }
+     rejected=true;
+    }
+    assert.ok(rejected,'Incomplete Telegram capability prerequisites must fail');
+    sql(absent+dependencyAbsent);
+   }
+   console.log('PASS missing Telegram capability prerequisites reject with exact SQLSTATE and no reserved role residue');
+
    try{
     execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('behavior')+telegramNotificationBehaviorSql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
    }catch(error){
