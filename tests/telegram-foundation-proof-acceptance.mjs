@@ -32,6 +32,9 @@ export function telegramFoundationProofSql({candidate,employer,admin}){
  ${seed(1602,employer,'employer')}
  ${seed(1603,candidate,'candidate',true)}
  ${seed(1604,candidate,'candidate',false,true)}
+ INSERT INTO private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at)
+ VALUES(${id(1605)},'${candidate.sub}','${candidate.session_id}','candidate','unlink',${digest},transaction_timestamp()+interval '1 minute',transaction_timestamp()+interval '1 minute',transaction_timestamp()+interval '4 minutes');
+
  SET LOCAL ROLE ${owner};
  ${ctx(candidate)}
  DO $candidate$ BEGIN
@@ -46,6 +49,7 @@ export function telegramFoundationProofSql({candidate,employer,admin}){
  UPDATE private.telegram_reauthentication_proofs SET consumed_at=pg_catalog.clock_timestamp() WHERE proof_id=${id(1602)};
  IF FOUND THEN RAISE EXCEPTION 'Candidate modified foreign employer proof';END IF;
  IF ${consume(1601,candidate,'candidate','unlink',"repeat('A',64)")} IS DISTINCT FROM false OR ${consume(1601,candidate,'candidate','unlink','NULL')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Malformed digest admitted';END IF;
+ IF ${consume(1605,candidate,'candidate')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Future-issued Foundation proof accepted';END IF;
  IF ${consume(1602,candidate,'candidate')} IS DISTINCT FROM false OR ${consume(1603,candidate,'candidate')} IS DISTINCT FROM false OR ${consume(1604,candidate,'candidate')} IS DISTINCT FROM false OR ${consume(1601,candidate,'candidate','link')} IS DISTINCT FROM false OR ${consume(1601,candidate,'candidate','unlink',"repeat('b',64)")} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Invalid proof accepted';END IF;
  BEGIN
  IF ${consume(1601,candidate,'candidate')} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Foundation proof positive control failed';END IF;
@@ -67,7 +71,7 @@ export function telegramFoundationProofSql({candidate,employer,admin}){
  END $admin$;
  RESET ROLE;
  DO $persisted$ BEGIN
- IF (SELECT count(*) FROM private.telegram_reauthentication_proofs WHERE proof_id IN (${id(1601)},${id(1602)}) AND consumed_at IS NOT NULL AND revoked_at IS NULL)<>2 OR (SELECT count(*) FROM private.telegram_reauthentication_proofs WHERE proof_id IN (${id(1603)},${id(1604)}) AND consumed_at IS NULL)<>2 THEN RAISE EXCEPTION 'Foundation proof persisted state mismatch';END IF;
+ IF (SELECT count(*) FROM private.telegram_reauthentication_proofs WHERE proof_id IN (${id(1601)},${id(1602)}) AND consumed_at IS NOT NULL AND revoked_at IS NULL)<>2 OR (SELECT count(*) FROM private.telegram_reauthentication_proofs WHERE proof_id IN (${id(1603)},${id(1604)},${id(1605)}) AND consumed_at IS NULL)<>3 THEN RAISE EXCEPTION 'Foundation proof persisted state mismatch';END IF;
  END $persisted$;
  DROP POLICY fixture_foundation_proof_read ON private.telegram_reauthentication_proofs;
  DROP POLICY fixture_foundation_proof_consume ON private.telegram_reauthentication_proofs;
