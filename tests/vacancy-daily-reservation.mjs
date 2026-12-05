@@ -721,3 +721,45 @@ import {createWorkerTerminationVerifier,terminationSigningBytes} from '../server
  }
 }
 console.log('PASS independent supervisor termination: pinned signature, exact worker binding, fresh evidence and no release authorization');
+
+import {createWorkerBindingStore} from '../server/proposals/vacancy-scheduler-worker-binding.mjs';
+{
+ const ref={invocationId:session,startedAt:dispatchAt};
+ const binding={...ref,workerRunId:batchId,supervisorId:scheduleRevision};
+ for(const scenario of ['closed','foreign-actor','foreign-supervisor','invalid-worker','extra-field','missing-invocation','wrong-worker-receipt','lost-commit','success','load-mismatch']){
+  let checkouts=0,writes=0,reads=0;const queries=[];
+  const store=createWorkerBindingStore({enabled:scenario!=='closed',schedulerActorId:actor,supervisorId:scheduleRevision,now:dispatchNow,
+   verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),
+   connect:async()=>{checkouts++;return {release:async()=>{},query:async(q,p)=>{
+    queries.push(q);
+    if(['begin','commit','rollback'].includes(q)){if(q==='commit'&&scenario==='lost-commit')throw Error('Synthetic commit loss');return {command:q.toUpperCase()};}
+    if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+    if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+    if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+    if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+    if(q.startsWith('insert into private.vacancy_scheduler_worker_bindings')){
+     writes++;assert.deepEqual(p,[session,dispatchAt,actor,batchId,scheduleRevision,dispatchAt]);
+     return {rows:scenario==='missing-invocation'?[]:[scenario==='wrong-worker-receipt'?{...binding,workerRunId:session}:binding]};
+    }
+    if(q.includes('from private.vacancy_scheduler_worker_bindings where')){
+     reads++;assert.deepEqual(p,[session,dispatchAt]);return {rows:[scenario==='load-mismatch'?{...binding,supervisorId:actor}:binding]};
+    }
+    throw Error('Unexpected worker binding query');
+   }};}
+  });
+  if(scenario==='success'){
+   assert.deepEqual(await store.bind('token',actor,binding),binding);
+   assert.deepEqual(await store.load('token',actor,ref),binding);
+   assert.equal(writes,1);assert.equal(reads,1);assert.equal(checkouts,2);
+  }else if(scenario==='load-mismatch'){
+   await assert.rejects(store.load('token',actor,ref));assert.equal(reads,1);assert.equal(writes,0);
+  }else{
+   const input=scenario==='foreign-supervisor'?{...binding,supervisorId:actor}:scenario==='invalid-worker'?{...binding,workerRunId:'invalid'}:scenario==='extra-field'?{...binding,extra:true}:binding;
+   await assert.rejects(store.bind('token',scenario==='foreign-actor'?session:actor,input));
+   const reaches=['missing-invocation','wrong-worker-receipt','lost-commit'].includes(scenario)?1:0;
+   assert.equal(writes,reaches);assert.equal(checkouts,reaches);assert.equal(reads,0);
+  }
+  assert.ok(!queries.some(q=>/^(update|delete|truncate) /i.test(q)));
+ }
+}
+console.log('PASS durable worker binding: exact identities, preflight denial, insert-only evidence and ambiguous commit refusal');
