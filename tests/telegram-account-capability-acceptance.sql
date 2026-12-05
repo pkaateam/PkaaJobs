@@ -7,6 +7,7 @@ declare r text; t text; f text;
 begin
  if not exists(select 1 from pg_catalog.pg_roles where rolname='pkaa_tg_account_owner' and not(rolcanlogin or rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication or rolinherit)) then raise exception 'Unsafe Telegram account owner';end if;
  if has_schema_privilege('pkaa_tg_account_owner','private','CREATE') then raise exception 'Account owner schema creation exposed';end if;
+ if has_schema_privilege('pkaa_tg_account_owner','auth','CREATE') or has_schema_privilege('pkaa_tg_account_owner','public','CREATE') then raise exception 'Account owner managed or public schema creation exposed';end if;
  -- PostgreSQL GRANT can warn and apply no privileges when the installer
  -- lacks grant options, so check effective access before behavioral tests.
  foreach t in array array['private','auth','public'] loop
