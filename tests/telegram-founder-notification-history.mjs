@@ -49,3 +49,32 @@ import {createBusinessAdministrationRouter} from '../server/proposals/business-a
  mode='mixed';assert.equal((await handler(req())).status,503);assert.equal(loads,3);
 }
 console.log('PASS founder notification history HTTP: closed route, exact origin, admission, filters, privacy and revocation');
+
+import {createFounderNotificationHistoryDatabaseReader} from '../server/proposals/telegram-founder-notification-history-db.mjs';
+{
+ const sessionId=id(70),clock=Date.parse('2026-12-05T08:00:00Z'),credential='synthetic.fixture.token';
+ let mode='normal',connections=0,verified=0,queries=[],released=[];
+ const databaseRows=rows.map(r=>({receipt_id:r.receiptId,event_id:r.eventId,bot_role:r.botRole,kind:r.kind,outcome:r.outcome,created_at:r.createdAt,authorized_at:r.authorizedAt,private_note:'PRIVATE'}));
+ const config={enabled:true,founderId,now:()=>clock,verifyCredential:async value=>{assert.equal(value,credential);verified++;return {sub:mode==='foreign'?id(71):founderId,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{
+  connections++;let checks=0;
+  return {query:async(sql,params)=>{
+   queries.push({sql,params});
+   if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+   if(sql.startsWith('select set_config'))return {rows:[{}]};
+   if(sql.startsWith('select id from auth.users'))return {rows:[{id:founderId}]};
+   if(sql.startsWith('select id from auth.sessions'))return {rows:mode==='missing_session'?[]:[{id:sessionId}]};
+   if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:founderId,active:true,administrator:!(mode==='revoked'&&checks===2)}]};}
+   if(sql.startsWith('select r.receipt_id')){assert.ok(sql.includes("r.bot_role='founder' and q.user_id is null"));assert.deepEqual(params,[null,null,null,null,4]);return {rows:mode==='mixed'?[{...databaseRows[0],bot_role:'user'}]:databaseRows};}
+   throw Error('Unexpected query');
+  },release:async discard=>released.push(discard)};
+ }};
+ await assert.rejects(()=>createFounderNotificationHistoryDatabaseReader({...config,enabled:false})(credential,{limit:3}));assert.equal(connections,0);
+ const read=createFounderNotificationHistoryDatabaseReader(config);
+ assert.deepEqual(await read(credential,{limit:3}),page);assert.equal(connections,1);assert.equal(verified,3);assert.deepEqual(released,[false]);assert.equal(queries.at(-1).sql,'commit');
+ mode='foreign';await assert.rejects(()=>read(credential,{limit:3}));assert.equal(connections,1);
+ for(const failure of ['missing_session','mixed','revoked']){
+  mode=failure;queries=[];await assert.rejects(()=>read(credential,{limit:3}));assert.equal(queries.at(-1).sql,'rollback');assert.equal(released.at(-1),true);
+  if(failure==='missing_session')assert.ok(!queries.some(q=>q.sql.startsWith('select r.receipt_id')));
+ }
+}
+console.log('PASS dedicated founder notification history database: fixed read query, live session, role revocation and connection disposal');
