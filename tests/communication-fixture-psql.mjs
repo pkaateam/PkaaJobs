@@ -23,7 +23,8 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   participant:['pkaa_fixture_comm_participant','pkaa_communication_participant'],
   moderator:['pkaa_fixture_comm_moderator','pkaa_communication_moderator'],
   authorityRevoke:['pkaa_fixture_tg_authority_revoke','pkaa_telegram_authority_revoke'],
-  authorityReceipt:['pkaa_fixture_tg_authority_receipt','pkaa_telegram_authority_receipt']
+  authorityReceipt:['pkaa_fixture_tg_authority_receipt','pkaa_telegram_authority_receipt'],
+  authorityReserve:['pkaa_fixture_tg_authority_reserve','pkaa_telegram_authority_reserve']
  };
  assert.ok(Object.hasOwn(roles,kind));
  assert.ok(!local||['participant','moderator'].includes(kind),'Authority fixtures are standalone only');
