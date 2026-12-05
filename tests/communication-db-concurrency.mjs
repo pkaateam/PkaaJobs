@@ -1727,6 +1727,29 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
    assert.equal(sql("select has_function_privilege('"+role+"','private."+monitorSignature+"','EXECUTE');"),'f');
   }
   console.log('PASS Telegram closed authority recovery monitoring: bounded aggregate counts, explicit non-authorization, participant and runtime role denial');
+
+  // Install the aggregate-only review capability after proving the raw
+  // summary is closed. No grants to the runtime caller in the proposal.
+  sql(read('database/review/telegram-authority-delivery-monitoring-capability.sql'));
+  const monitorOwner='pkaa_tg_authority_monitor_owner',monitorCaller='pkaa_telegram_authority_monitor';
+  const monitorWrapper='telegram_read_authority_delivery_summary(timestamptz,timestamptz)';
+  const wrapped=summary(from,end).replace('telegram_authority_delivery_summary','telegram_read_authority_delivery_summary');
+  const asMonitor="begin read only;set local role "+monitorOwner+";";
+  assert.deepEqual(JSON.parse(sql(asMonitor+wrapped+'rollback;').split('\n').at(-1)),expected);
+  assert.throws(()=>sql("begin;set local role "+monitorCaller+";"+wrapped+"rollback;"));
+  for(const query of ["select delivery_digest from private.telegram_authority_delivery_reservations;","select signature from private.telegram_authority_revocations;","select * from auth.sessions;",applyAuthority(371),admitReservation(371)]){
+   assert.throws(()=>sql("begin;set local role "+monitorOwner+";"+query+"rollback;"));
+  }
+  for(const query of ["update private.telegram_authority_delivery_reservations set reserved_at=clock_timestamp();","delete from private.telegram_authority_revocations;"]){
+   assert.throws(()=>sql("begin;set local role "+monitorOwner+";"+query+"rollback;"));
+  }
+  for(const role of [...callers,...approvalOwners,...approvalCallers,authorityOwner,authorityCaller,authorityReceiptOwner,authorityReceiptCaller,reservationOwner,reservationCaller,monitorCaller]){
+   for(const signature of [monitorWrapper,monitorSignature])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+  }
+  assert.equal(sql("select count(*) from pg_auth_members m join pg_roles p on p.oid=m.roleid or p.oid=m.member where p.rolname in ('"+monitorOwner+"','"+monitorCaller+"');"),'0');
+  assert.deepEqual(runSummary(from,end),expected);
+  console.log('PASS Telegram restricted authority monitoring capability: aggregate only, no evidence secrets, no mutation, no runtime grants');
+
  }
 
 
