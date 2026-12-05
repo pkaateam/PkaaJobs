@@ -265,6 +265,31 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(sql("select count(*) from private.telegram_delivery_receipts where event_id='"+deliveryEvent+"';"),'2');
  sql("delete from private.telegram_notification_queue where event_id='"+deliveryEvent+"';");
  console.log('PASS Telegram durable delivery completion: cross-bot denial, competing terminal outcomes, rollback and no reopening');
+ // Install closed completion wrappers in this disposable fixture only.
+ sql(read('database/review/telegram-notification-completion-capability.sql'));
+ sql("insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind) values('"+deliveryEvent+"','user','"+candidate+"','recruitment_status'),('"+deliveryEvent+"','founder',null,'ci_result');insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id) values('"+userReceipt+"','user','"+deliveryEvent+"'),('"+founderReceipt+"','founder','"+deliveryEvent+"');");
+ const completionOwner=role=>'pkaa_tg_'+role+'_completion_owner';
+ const completionWrapper=role=>'telegram_'+role+'_complete_delivery';
+ const completeScoped=(role,receipt,state)=>"select private."+completionWrapper(role)+"('"+receipt+"','"+state+"');";
+ for(const role of ['user','founder']){
+  const other=role==='user'?'founder':'user',receipt=role==='user'?userReceipt:founderReceipt,foreignReceipt=role==='user'?founderReceipt:userReceipt,own=completionOwner(role);
+  for(const caller of [...callers,accountOwner,completionOwner(other)]){
+   assert.equal(sql("select has_function_privilege('"+caller+"','private."+completionWrapper(role)+"(uuid,text)','EXECUTE');"),'f');
+  }
+  assert.equal(sql("select exists(select 1 from pg_proc p join pg_roles r on r.oid=p.proowner where p.oid='private."+completionWrapper(role)+"(uuid,text)'::regprocedure and p.prosecdef and r.rolname='"+own+"' and p.proconfig @> array['search_path=\"\"']);"),'t');
+  const scoped=owner+"set local role "+own+";";
+  outcome(scoped,"select count(receipt_id) from private.telegram_delivery_receipts where receipt_id='"+foreignReceipt+"';",'0');
+  outcome(scoped,completeDelivery(other,foreignReceipt,'delivered'),'f');
+  outcome(owner,completeScoped(role,foreignReceipt,'delivered'),'f');
+  outcome(owner,completeScoped(role,receipt,'uncertain'),'t','rollback;');
+  assert.equal(sql("select outcome from private.telegram_delivery_receipts where receipt_id='"+receipt+"';"),'claimed');
+  outcome(owner,completeScoped(role,receipt,'uncertain'),'t');
+  outcome(owner,completeScoped(role,receipt,'delivered'),'f');
+  assert.equal(sql("select outcome from private.telegram_delivery_receipts where receipt_id='"+receipt+"';"),'uncertain');
+ }
+ sql("delete from private.telegram_notification_queue where event_id='"+deliveryEvent+"';");
+ console.log('PASS closed role-bound Telegram completion wrappers: forced RLS isolation, rollback, terminal transitions and no caller grants');
+
 
  const restricted=(user,sid)=>context(user,sid)+"set local role "+accountOwner+";";
  for(const [user,sid,otherUser] of [[candidate,cs,employer],[employer,es,candidate]]){
