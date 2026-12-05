@@ -1,0 +1,48 @@
+// Review-only split-owner account race scenarios. Real independent
+// connections must use only the three closed Foundation account wrappers.
+// The runner supplies one fresh database epoch sampled before each scenario;
+// no live account changes, provider ACL changes or transport.
+import assert from 'node:assert/strict';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export function telegramFoundationAccountRacePlan({candidate,employer}){
+ for(const c of [candidate,employer]){
+  assert.match(c.sub,uuid);assert.match(c.session_id,uuid);
+  assert.equal(c.role,'authenticated');assert.equal(c.is_anonymous,false);
+ }
+ assert.notEqual(candidate.sub,employer.sub);assert.notEqual(candidate.session_id,employer.session_id);
+ const caller='pkaa_fixture_tg_foundation_exec_race';
+ const id=n=>"'00000000-0000-4000-8000-"+String(n).padStart(12,'0')+"'::uuid";
+ const epoch='__ACCOUNT_AUTH_DATE__';
+ const key=k=>"repeat('"+k+"',64)";
+ const q=s=>"'"+s+"'";
+ const ctx=c=>"SET LOCAL request.jwt.claims='"+JSON.stringify({sub:c.sub,session_id:c.session_id,role:'authenticated',is_anonymous:false})+"'; SET LOCAL request.jwt.claim.sub='"+c.sub+"'; SET LOCAL ROLE "+caller+";";
+ const tx=(c,expr)=>"BEGIN; SET LOCAL statement_timeout='15s'; "+ctx(c)+" SELECT "+expr+"; COMMIT;";
+ const args=(c,r)=>q(c.sub)+","+q(c.session_id)+","+q(r);
+ const seed=(n,c,r,op,more='')=>"INSERT INTO private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at) VALUES("+id(n)+","+args(c,r)+","+q(op)+",private.telegram_operation_digest("+args(c,r)+","+q(op)+more+"),transaction_timestamp(),transaction_timestamp(),transaction_timestamp()+interval '4 minutes');";
+ const seedLink=(n,c,r,t,k)=>seed(n,c,r,'link',","+t+","+key(k)+","+epoch);
+ const link=(n,c,r,t,k)=>tx(c,"private.telegram_execute_foundation_link("+id(n)+","+q(c.session_id)+","+q(r)+","+t+","+key(k)+","+epoch+")");
+ const pref=(n,c,r,enabled,lang)=>tx(c,"private.telegram_execute_foundation_preferences("+id(n)+","+q(c.session_id)+","+q(r)+","+enabled+","+q(lang)+")");
+ const unlink=(n,c,r)=>tx(c,"private.telegram_execute_foundation_unlink("+id(n)+","+q(c.session_id)+","+q(r)+")");
+ const actorLock="SELECT 1 FROM auth.users WHERE id="+q(candidate.sub)+" FOR UPDATE;";
+ const keyLock=k=>"INSERT INTO private.telegram_identity_replays(replay_key,expires_at) VALUES("+key(k)+",clock_timestamp()+interval '4 minutes');";
+ const linkLock=t=>"INSERT INTO private.telegram_account_links(user_id,telegram_user_id) VALUES("+q(candidate.sub)+","+t+");";
+ const proofState=(consumed,unused=[])=>"SELECT count(*) FILTER (WHERE consumed_at IS NOT NULL AND proof_id IN ("+consumed.map(id).join(',')+"))="+consumed.length+" AND count(*)="+(consumed.length+unused.length)+(unused.length?" AND count(*) FILTER (WHERE consumed_at IS NULL AND proof_id IN ("+unused.map(id).join(',')+"))="+unused.length:"")+" FROM private.telegram_reauthentication_proofs;";
+ const replayState=keys=>"SELECT count(*)="+keys.length+" AND count(*) FILTER (WHERE replay_key IN ("+keys.map(key).join(',')+"))="+keys.length+" FROM private.telegram_identity_replays;";
+ const linksState=(c,t)=>"SELECT count(*)=1 AND count(*) FILTER (WHERE user_id="+q(c.sub)+" AND telegram_user_id="+t+")=1 FROM private.telegram_account_links; SELECT count(*)=1 AND count(*) FILTER (WHERE user_id="+q(c.sub)+" AND NOT enabled AND locale='en')=1 FROM private.telegram_notification_preferences;";
+ const existing="INSERT INTO private.telegram_account_links(user_id,telegram_user_id) VALUES("+q(candidate.sub)+",951); INSERT INTO private.telegram_notification_preferences(user_id,enabled,locale) VALUES("+q(candidate.sub)+",false,'en');";
+ const both=[['t','f'],['f','t']];
+ return [
+  {name:'same-proof-single-consumption',seed:seedLink(1801,candidate,'candidate',951,'a'),blocker:actorLock,queries:[link(1801,candidate,'candidate',951,'a'),link(1801,candidate,'candidate',951,'a')],allowed:both,verify:proofState([1801])+replayState(['a'])+linksState(candidate,951)},
+  {name:'same-account-competing-identities',seed:seedLink(1801,candidate,'candidate',951,'a')+seedLink(1802,candidate,'candidate',952,'b'),blocker:actorLock,queries:[link(1801,candidate,'candidate',951,'a'),link(1802,candidate,'candidate',952,'b')],allowed:both,verifyByOutcome:[{outcome:['t','f'],sql:proofState([1801,1802])+replayState(['a','b'])+linksState(candidate,951)},{outcome:['f','t'],sql:proofState([1801,1802])+replayState(['a','b'])+linksState(candidate,952)}]},
+  {name:'cross-account-shared-replay',seed:seedLink(1801,candidate,'candidate',951,'a')+seedLink(1802,employer,'employer',952,'a'),blocker:keyLock('a'),queries:[link(1801,candidate,'candidate',951,'a'),link(1802,employer,'employer',952,'a')],allowed:both,verifyByOutcome:[{outcome:['t','f'],sql:proofState([1801,1802])+replayState(['a'])+linksState(candidate,951)},{outcome:['f','t'],sql:proofState([1801,1802])+replayState(['a'])+linksState(employer,952)}]},
+  {name:'cross-account-shared-identity',seed:seedLink(1801,candidate,'candidate',951,'a')+seedLink(1802,employer,'employer',951,'b'),queries:[link(1801,candidate,'candidate',951,'a'),link(1802,employer,'employer',951,'b')],allowed:both,verifyByOutcome:[{outcome:['t','f'],sql:proofState([1801,1802])+replayState(['a','b'])+linksState(candidate,951)},{outcome:['f','t'],sql:proofState([1801,1802])+replayState(['a','b'])+linksState(employer,951)}]},
+  {name:'preference-vs-unlink',seed:existing+seed(1801,candidate,'candidate','preferences',",null,null,null,true,'km'")+seed(1802,candidate,'candidate','unlink'),blocker:actorLock,queries:[pref(1801,candidate,'candidate',true,'km'),unlink(1802,candidate,'candidate')],allowed:[['t','t'],['f','t']],verify:proofState([1801,1802])+"SELECT count(*)=0 FROM private.telegram_account_links; SELECT count(*)=0 FROM private.telegram_notification_preferences; SELECT count(*)=0 FROM private.telegram_identity_replays;"},
+  {name:'competing-preference-proofs',seed:existing+seed(1801,candidate,'candidate','preferences',",null,null,null,true,'km'")+seed(1802,candidate,'candidate','preferences',",null,null,null,false,'zh'"),blocker:actorLock,queries:[pref(1801,candidate,'candidate',true,'km'),pref(1802,candidate,'candidate',false,'zh')],allowed:[['t','t']],verify:proofState([1801,1802])+"SELECT count(*)=1 AND count(*) FILTER (WHERE user_id="+q(candidate.sub)+" AND ((enabled AND locale='km') OR (NOT enabled AND locale='zh')))=1 FROM private.telegram_notification_preferences; SELECT count(*)=1 FROM private.telegram_account_links;"}
+ ];
+}
+// Runner requirements: install the split-owner DDL only; grant the exact
+// three entry points as actual owner, no raw helper or table access; verify
+// clean state before and after each scenario; use real separate connections;
+// substitute a validated DB epoch everywhere, observe both lock waits when
+// blocker exists, roll back blockers, retain positional results and require
+// every persisted SQL check to return true. No automatic retry or live grants.
