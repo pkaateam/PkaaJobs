@@ -18,6 +18,10 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
  // Business evidence comes only from a trusted server adapter configured for the
  // founder. Never forward chat text, accept an actor override or reuse a user bot credential.
  const readSummary=async({intent}={})=>{
+  if(intent==='financial'){
+   if(!founderOn||!Object.hasOwn(gates,'financialSummary')||gates.financialSummary!==true||typeof founder.readFinancialSnapshot!=='function')return {complete:false};
+   return founder.readFinancialSnapshot();
+  }
   if(intent!=='business')return readGithubSummary({intent});
   if(!founderOn||!Object.hasOwn(gates,'businessSummary')||gates.businessSummary!==true||typeof founder.readBusinessSnapshot!=='function')return {complete:false};
   return founder.readBusinessSnapshot();
