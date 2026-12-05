@@ -10,12 +10,13 @@ export function createTelegramConfirmationChallenge({enabled=false,userBotToken,
  const valid=a=>a?.verified===true&&a.active===true&&uuid(a.userId)&&uuid(a.sessionId)&&['candidate','employer'].includes(a.role);
  const matches=(a,b)=>valid(a)&&a.userId===b.userId&&a.sessionId===b.sessionId&&a.role===b.role;
  const clock=t=>Number.isSafeInteger(t)&&t>=0;
- async function parse(request,confirm){
+ async function parse(request,confirm,attempt=false){
   if(!request||typeof request!=='object'||Array.isArray(request))return null;
   const {credential,operation}=request;
-  const keys=['credential','operation',...(confirm?['challengeId','approvalReference']:[]),...(operation==='link'?['initData']:operation==='preferences'?['enabled','locale']:[])];
+  const keys=['credential','operation',...(confirm?['challengeId','approvalReference']:attempt?['attemptId']:[]),...(operation==='link'?['initData']:operation==='preferences'?['enabled','locale']:[])];
   if(typeof credential!=='string'||credential.length<20||credential.length>8192||!['link','unlink','preferences'].includes(operation)||Reflect.ownKeys(request).length!==keys.length||keys.some(k=>!Object.hasOwn(request,k)))return null;
   if(confirm&&(!uuid(request.challengeId)||!uuid(request.approvalReference)))return null;
+  if(attempt&&!uuid(request.attemptId))return null;
   // Snapshot operation inputs before asynchronous verification.
   const input={...request};
   const actor=await verifySession(credential),stamp=now();
@@ -31,7 +32,7 @@ export function createTelegramConfirmationChallenge({enabled=false,userBotToken,
    args={...args,enabled:input.enabled,locale:input.locale};
    details={operation,enabled:input.enabled,locale:input.locale};
   }
-  return {credential,scope:Object.freeze({...scope,operationDigest:telegramOperationDigest(args)}),details:Object.freeze(details),stamp,challengeId:input.challengeId,approvalReference:input.approvalReference};
+  return {credential,scope:Object.freeze({...scope,operationDigest:telegramOperationDigest(args)}),details:Object.freeze(details),stamp,challengeId:input.challengeId,approvalReference:input.approvalReference,attemptId:input.attemptId};
  }
  async function prepare(request){
   if(!available())return status('unavailable');
@@ -46,6 +47,27 @@ export function createTelegramConfirmationChallenge({enabled=false,userBotToken,
    if(r?.status!=='created'||r.challengeId!==challengeId||!clock(r.expiresAt)||!clock(end)||end<issuedAt||r.expiresAt<=end||r.expiresAt>expiresAt)return status('denied');
    return Object.freeze({status:'challenge',challengeId,expiresAt:r.expiresAt,details:v.details});
   }catch{return status('denied');}
+ }
+ async function prepareAttempt(request){
+  // This path cannot fall back to the legacy unbound preparation routine.
+  if(enabled!==true||![verifySession,verifyApproval,store?.createAttemptAtomic,store?.confirmAtomic,now].every(f=>typeof f==='function'))return status('unavailable');
+  let dispatched=false;
+  try{
+   const v=await parse(request,false,true);if(!v)return status('denied');
+   const challengeId=randomUUID(),issuedAt=now(),expiresAt=issuedAt+300000;
+   if(challengeId===v.attemptId||!clock(issuedAt)||!clock(expiresAt)||issuedAt<v.stamp||!matches(await verifySession(v.credential),v.scope))return status('denied');
+   const start=now();if(!clock(start)||start<issuedAt||start>=expiresAt)return status('denied');
+   dispatched=true;
+   const result=await store.createAttemptAtomic(Object.freeze({...v.scope,attemptId:v.attemptId,challengeId,issuedAt,expiresAt}),v.credential);
+   const r=result&&Object.freeze({...result});
+   if(r?.status==='denied'&&Reflect.ownKeys(r).length===1)return status('denied');
+   // After dispatch only definitive, exact durable evidence is success.
+   if(!r||Reflect.ownKeys(r).length!==4||!['status','attemptId','challengeId','expiresAt'].every(k=>Object.hasOwn(r,k))||
+    r.status!=='created'||r.attemptId!==v.attemptId||r.challengeId!==challengeId||!clock(r.expiresAt)||r.expiresAt>expiresAt)return status('uncertain');
+   if(!matches(await verifySession(v.credential),v.scope))return status('uncertain');
+   const end=now();if(!clock(end)||end<start||r.expiresAt<=end)return status('uncertain');
+   return Object.freeze({status:'challenge',attemptId:v.attemptId,challengeId,expiresAt:r.expiresAt,details:v.details});
+  }catch{return status(dispatched?'uncertain':'denied');}
  }
  async function confirm(request){
   if(!available())return status('unavailable');
@@ -67,7 +89,7 @@ export function createTelegramConfirmationChallenge({enabled=false,userBotToken,
    return Object.freeze({status:'confirmed',confirmationId:r.confirmationId,expiresAt:r.expiresAt});
   }catch{return status('denied');}
  }
- return Object.freeze({prepare,confirm});
+ return Object.freeze({prepare,prepareAttempt,confirm});
 }
 // The approval verifier and durable challenge store are independent trusted
 // dependencies, not client-supplied callbacks. No credentials returned or stored.
