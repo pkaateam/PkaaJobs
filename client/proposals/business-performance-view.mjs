@@ -1,7 +1,15 @@
 // Read-only executive reporting. Explicit mount; no commercial activation.
 import {createBusinessPerformanceClient} from './business-performance-client.mjs';
-import {deriveFounderInsights} from './founder-intelligence.mjs';
+import {deriveFounderInsights,deriveFounderKpis} from './founder-intelligence.mjs';
 const labels={
+ kpis:['Commercial quotation indicators','សូចនាករសម្រង់តម្លៃពាណិជ្ជកម្ម','商业报价指标'],
+ quotation_cancellation_share:['Quotation cancellation share','ភាគរយសម្រង់តម្លៃដែលបានលុបចោល','报价取消占比'],
+ paid_quotation_share:['Paid-service quotation share','ភាគរយសម្រង់តម្លៃសេវាបង់ប្រាក់','付费服务报价占比'],
+ paid_quotation_open_share:['Noncancelled paid-service quotation share','ភាគរយសម្រង់តម្លៃសេវាបង់ប្រាក់មិនទាន់លុបចោល','未取消付费服务报价占比'],
+ recurring_review_coverage:['Recurring quotation review coverage','ភាគរយសម្រង់តម្លៃប្រចាំកាលដែលបានពិនិត្យ','周期性报价审核覆盖率'],
+ recurring_review_backlog:['Unreviewed or deferred recurring quotation share','ភាគរយសម្រង់តម្លៃប្រចាំកាលមិនទាន់ពិនិត្យ ឬពន្យារ','未审核或暂缓周期性报价占比'],
+ recurring_further_review_share:['Recurring quotations eligible for further review','ភាគរយសម្រង់តម្លៃប្រចាំកាលដែលអាចពិនិត្យបន្ថែម','符合进一步审核条件的周期性报价占比'],
+ no_denominator:['Not applicable (no records)','មិនអាចគណនាបាន (គ្មានកំណត់ត្រា)','不适用（无记录）'],
  insights:['Founder decision support (rule-based)','ជំនួយការសម្រេចចិត្តស្ថាបនិក (ផ្អែកលើច្បាប់)','创始人决策支持（规则分析）'],
  no_records:['No records yet. Collect evidence before drawing conclusions.','មិនទាន់មានកំណត់ត្រា។ ប្រមូលទិន្នន័យមុនសន្និដ្ឋាន។','暂无记录，收集证据后再判断。'],
  review_backlog:['Review outstanding recurring quotations','ពិនិត្យសម្រង់តម្លៃប្រចាំកាលដែលនៅសល់','审核尚未处理的周期性报价'],
@@ -62,6 +70,15 @@ export function mountBusinessPerformanceView({enabled=false,origin,document,getS
     list.append(node('li',tr(insight.code)+evidence+service));
    }
    insightPanel.append(list);
+   insightPanel.append(node('h5',tr('kpis')));
+   const indicators=document.createElement('dl');
+   const language=getLocale()==='km'?'km':String(getLocale()).startsWith('zh')?'zh':'en';
+   const format=new Intl.NumberFormat(language,{style:'percent',maximumFractionDigits:2});
+   for(const kpi of deriveFounderKpis(report).metrics){
+    const display=kpi.basisPoints===null?tr('no_denominator'):format.format(kpi.basisPoints/10000)+' ('+kpi.numerator+' / '+kpi.denominator+')';
+    metric(indicators,kpi.code,display);
+   }
+   insightPanel.append(indicators);
   }
  }
  async function load(){
