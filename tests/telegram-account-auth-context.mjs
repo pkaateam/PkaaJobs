@@ -820,3 +820,53 @@ console.log('PASS Telegram attempt-bound transaction adapter: exact durable atte
  }
 }
 console.log('PASS Telegram attempt-bound preparation service: exact reference, independent challenge, no legacy fallback and post-dispatch uncertainty');
+
+
+import {createTelegramPreparationReceiptStore} from '../server/proposals/telegram-confirmation-receipt-store.mjs';
+import {createTelegramPreparationReceiptHandler} from '../server/proposals/telegram-confirmation-receipt-http.mjs';
+{
+ const origin='https://fixture.invalid',login='pkaa_fixture_preparation_receipt_login';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const identity={capability:'pkaa_telegram_confirmation_receipt',login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
+ const positive={status:'preparation-recorded',attemptId:other,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ async function exercise({body={attemptId:other},receipt=positive,admitted=true,path='/telegram/preparation-receipt',changedAt=0,enabled=true,rollbackFails=false}={}){
+  let checks=0,admissions=0,checkouts=0;const queries=[],releases=[];
+  const verifySession=async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;};
+  const lookupReceipt=createTelegramPreparationReceiptStore({enabled,expectedLogin:login,verifySession,connect:async()=>{
+   checkouts++;
+   return {query:async(q,args)=>{
+    queries.push({q,args});
+    if(q.includes('current_user'))return {rows:[identity]};
+    if(q.includes('private.telegram_'))return {rows:[{receipt}]};
+    if(q==='rollback'){if(rollbackFails)throw Error('Rollback unconfirmed');return {command:'ROLLBACK'};}
+    return {rows:[]};
+   },release:async discard=>releases.push(discard)};
+  }});
+  const handler=createTelegramPreparationReceiptHandler({enabled,origin,verifySession,lookupReceipt,admit:async scope=>{
+   admissions++;assert.deepEqual(scope,{userId:ownerId,sessionId,role:'candidate',operation:'telegram-preparation-receipt-read'});return admitted;
+  }});
+  const res=await handler(new Request(origin+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)}));
+  return {status:res.status,data:await res.json(),headers:res.headers,queries,releases,checkouts,admissions};
+ }
+ const ok=await exercise();assert.equal(ok.status,200);assert.deepEqual(ok.data,positive);assert.equal(ok.checkouts,1);assert.equal(ok.admissions,1);
+ const query=ok.queries.find(x=>x.q.includes('private.telegram_'));assert.match(query.q,/telegram_read_preparation_attempt/);assert.deepEqual(query.args,[sessionId,'candidate',other]);
+ assert.equal(ok.queries.at(-1).q,'rollback');assert.deepEqual(ok.releases,[false]);assert.ok(!JSON.stringify(ok.queries).includes(token));assert.ok(!ok.queries.some(x=>x.q==='commit'));
+ assert.equal(ok.headers.get('cache-control'),'no-store, private');
+ assert.deepEqual((await exercise({receipt:{...positive,status:'unconfirmed'}})).data,{...positive,status:'unconfirmed'});
+ for(const body of [{challengeId:other},{attemptId:other,challengeId:other},{attemptId:'invalid'},{attemptId:other,operation:'confirmation'}]){
+  const r=await exercise({body});assert.equal(r.status,400);assert.equal(r.checkouts,0);
+ }
+ for(const [options,expected] of [[{enabled:false},503],[{admitted:false},429],[{path:'/telegram/confirmation-receipt'},404],[{changedAt:2},403],[{changedAt:3},403]]){
+  const r=await exercise(options);assert.equal(r.status,expected);assert.equal(r.checkouts,0);
+ }
+ for(const receipt of [{...positive,status:'confirmation-recorded'},{...positive,challengeId:other},{...positive,attemptId:ownerId},{...positive,retryAuthorized:true},{...positive,accountChangeConfirmed:true},{...positive,historicalOnly:false}]){
+  const r=await exercise({receipt});assert.equal(r.status,503);assert.deepEqual(r.data,{status:'unavailable'});assert.deepEqual(r.releases,[true]);
+ }
+ const failed=await exercise({rollbackFails:true});assert.equal(failed.status,503);assert.deepEqual(failed.releases,[true]);
+ // Session changes during the database lookup and after its closure.
+ for(const changedAt of [4,5,6,7,8]){
+  const r=await exercise({changedAt});assert.notEqual(r.status,200);assert.ok(!r.queries.some(x=>x.q==='commit'));
+ }
+}
+console.log('PASS Telegram preparation receipt transport: fixed route and SQL, scoped admission, exact historical projection, rollback and session isolation');
