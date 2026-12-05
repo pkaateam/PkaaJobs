@@ -262,3 +262,44 @@ entMode='pending';const entTask=ent('Load').fire('click');await new Promise(r=>s
 session={...initial,generation:91,verifiedEmployer:false};view.sync();pending();await entTask;assert.equal(entCalls.at(-1).signal.aborted,true);assert.equal(ent('Status').children.length,0);assert.equal(ent('Load').disabled,true);
 view.destroy();assert.equal(ent('Load').events.size,0);
 console.log('PASS employer entitlement status workspace exact quotation, target type, localization and logout');
+
+
+// Lifecycle dashboard must use the selected immutable quotation, not merely
+// a successful API response. Target dates never represent paid service dates.
+for(const suffix of ['NoticeDays','Lifecycle','LifecycleResult'])nodes.set('employerEntitlement'+suffix,new Element());
+session={...initial,generation:120};locale='en';let lifeMode='normal',lifeCalls=[];
+view=mountEmployerServiceView({...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);lifeCalls.push({url,body,signal:options.signal});
+ if(url.endsWith('/service-history'))return new Response(JSON.stringify({status:'ok',records:entRows,nextCursor:null,paymentActionsEnabled:false}),{status:200,headers:{'content-type':'application/json'}});
+ assert.ok(url.endsWith('/service-lifecycle-review'));
+ if(lifeMode==='pending')await new Promise(resolve=>pending=resolve);
+ const row=entRows.find(r=>r.requestId===body.requestId);
+ const review={...body,planId:row.planId,quotedPrice:{revision:lifeMode==='revision'?'wrong':row.priceRevision,amount:lifeMode==='amount'?'99.00':row.amount,currency:lifeMode==='currency'?'KHR':row.currency},quoteStatus:row.status,targetWindow:'expiring_within_horizon',targetStartsAt:null,targetExpiresAt:'2026-12-12T02:00:00.000Z',targetExpiryReviewNeeded:true,renewalReview:row.status==='cancelled'?'quotation_cancelled':'verified_service_period_required',lastReviewedAt:'2026-12-05T01:00:00.000001Z',historicalReviewOnly:true,currentEligibilityVerified:false,servicePeriodVerified:false,renewalAuthorized:lifeMode==='unsafe',renewalCreated:false,entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false,notificationSent:false,startsAt:null,expiresAt:null,reason:'PRIVATE'};
+ if(lifeMode==='foreign')review.targetId=id(99);
+ return new Response(JSON.stringify({status:'ok',review}),{status:200,headers:{'content-type':'application/json'}});
+}});
+assert.equal(ent('Lifecycle').disabled,true);
+el('Company').value=company;el('Company').fire('change');await h('Load').fire('click');
+ent('Request').value=paidJob;ent('Request').fire('change');ent('Target').value=targetJob;ent('Target').fire('input');
+assert.equal(ent('NoticeDays').value,'7');assert.equal(ent('Lifecycle').disabled,false);
+for(const value of ['0','31','1.5','']){ent('NoticeDays').value=value;ent('NoticeDays').fire('input');assert.equal(ent('Lifecycle').disabled,true);}
+ent('NoticeDays').value='7';ent('NoticeDays').fire('input');await ent('Lifecycle').fire('click');
+assert.deepEqual(lifeCalls.at(-1).body,{companyId:company,requestId:paidJob,targetKind:'job',targetId:targetJob,noticeDays:7});
+assert.match(ent('LifecycleResult').children[0].textContent,/Target expiring soon/);
+assert.match(ent('LifecycleResult').children[1].textContent,/Verified paid service period required/);
+assert.match(ent('LifecycleResult').children[2].textContent,/12.50 USD/);
+assert.ok(!ent('LifecycleResult').children.some(p=>p.textContent.includes('PRIVATE')));
+locale='zh';view.sync();assert.match(ent('LifecycleResult').children[0].textContent,/对象即将到期/);
+locale='km';view.sync();assert.match(ent('LifecycleResult').children[0].textContent,/គោលដៅជិតផុតកំណត់/);
+locale='en';view.sync();
+ent('NoticeDays').value='14';ent('NoticeDays').fire('input');assert.equal(ent('LifecycleResult').children.length,0);
+await ent('Lifecycle').fire('click');assert.equal(lifeCalls.at(-1).body.noticeDays,14);
+for(const failure of ['revision','amount','currency','unsafe','foreign']){lifeMode=failure;await ent('Lifecycle').fire('click');assert.equal(ent('LifecycleResult').children.length,1);assert.match(ent('LifecycleResult').children[0].textContent,/unavailable/);}
+lifeMode='normal';await ent('Lifecycle').fire('click');await h('Load').fire('click');assert.equal(ent('LifecycleResult').children.length,0);
+ent('Request').value=paidAd;ent('Request').fire('change');ent('Target').value=targetAd;ent('Target').fire('input');await ent('Lifecycle').fire('click');
+assert.equal(lifeCalls.at(-1).body.targetKind,'advertisement');assert.match(ent('LifecycleResult').children[2].textContent,/25.00 USD/);
+lifeMode='pending';const lifeTask=ent('Lifecycle').fire('click');await new Promise(resolve=>setImmediate(resolve));assert.equal(h('Load').disabled,true);assert.equal(ent('NoticeDays').disabled,true);
+session={...initial,generation:121,verifiedEmployer:false};view.sync();pending();await lifeTask;
+assert.equal(lifeCalls.at(-1).signal.aborted,true);assert.equal(ent('LifecycleResult').children.length,0);assert.equal(ent('Lifecycle').disabled,true);
+view.destroy();assert.equal(ent('Lifecycle').events.size,0);assert.equal(ent('NoticeDays').events.size,0);
+console.log('PASS employer lifecycle dashboard scope, quotation integrity, expiration horizon, localization and logout');
