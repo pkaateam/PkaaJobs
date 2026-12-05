@@ -255,3 +255,29 @@ assert.equal(deriveQuotationStrategicInsights(result,window).insights.at(-1).cod
 assert.throws(()=>deriveQuotationStrategicInsights(result,window,result));
 assert.throws(()=>deriveQuotationStrategicInsights({...result,revenueVerified:true},window,previous));
 console.log('PASS historical strategic intelligence, validated evidence, exact shares, empty baselines, privacy and nonautomation');
+
+trendNodes.set('adminQuotationTrendsIntelligence',new TrendElement());
+session={...initial,generation:10};trendLocale='en';let insightMode='normal',insightPending;
+trendView=mountBusinessQuotationTrendsView({...viewConfig,enabled:true,saveFile:()=>{},ensureSession:async()=>{},fetchImpl:async(url,options)=>{
+ const requested=JSON.parse(options.body);
+ if(insightMode==='pending')await new Promise(resolve=>insightPending=resolve);
+ const report=requested.startDate===prior.startDate?(insightMode==='emptyPrior'?noPrior:previous):(insightMode==='emptyCurrent'?noCurrent:result);
+ return new Response(JSON.stringify({status:'ok',report}),{status:200,headers:{'content-type':'application/json'}});
+}});
+assert.equal(tn('Intelligence').children.length,0);
+chooseTrend();await tn('Load').fire('click');
+const observationText=()=>tn('Intelligence').children[2].children.map(n=>n.textContent).join('\n');
+assert.match(tn('Intelligence').children[0].textContent,/rule-based/);
+assert.match(observationText(),/2\/3 \(66.67%\)/);
+assert.match(observationText(),/Load the preceding equal-duration period/);
+await tn('Compare').fire('click');
+assert.match(observationText(),/Quotation activity: Increased — 2 → 3; \+50%/);
+assert.match(observationText(),/\+16.67 percentage points/);
+assert.doesNotMatch(observationText(),/Load the preceding/);
+trendLocale='zh';trendView.sync();assert.match(observationText(),/报价活动/);
+trendLocale='km';trendView.sync();assert.match(tn('Intelligence').children[0].textContent,/\p{Script=Khmer}/u);
+trendLocale='en';insightMode='emptyPrior';await tn('Compare').fire('click');assert.match(observationText(),/zero baseline/);assert.doesNotMatch(observationText(),/percentage points/);
+insightMode='emptyCurrent';await tn('Load').fire('click');assert.match(observationText(),/Collect more quotation evidence/);
+insightMode='normal';await tn('Load').fire('click');insightMode='pending';const pendingInsight=tn('Compare').fire('click');await new Promise(resolve=>setImmediate(resolve));tn('End').value='2026-12-05';tn('End').fire('input');assert.equal(tn('Intelligence').children.length,0);insightPending();await pendingInsight;assert.equal(tn('Intelligence').children.length,0);
+insightMode='normal';chooseTrend();await tn('Load').fire('click');session={...initial,generation:11,verifiedAdmin:false};trendView.sync();assert.equal(tn('Intelligence').children.length,0);trendView.destroy();
+console.log('PASS strategic intelligence dashboard rendering, evidence, locale, zero baseline, stale filters and logout');
