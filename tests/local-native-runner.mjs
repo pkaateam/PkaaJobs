@@ -362,6 +362,17 @@ function database(env){
     }
     const queryReceipt=await requestReceipt(identities.admin.token,receiptRef,receiptOrigin,receiptPath+'?unexpected=1');
     assert.equal(queryReceipt.status,400);await queryReceipt.body?.cancel();
+    const receiptTransportHeaders={origin:receiptOrigin,'content-type':'application/json',authorization:'Bearer '+identities.admin.token};
+    for(const [init,expected] of [
+     [{method:'GET',headers:receiptTransportHeaders},405],
+     [{method:'POST',headers:{...receiptTransportHeaders,'content-type':'text/plain'},body:JSON.stringify(receiptRef)},400],
+     [{method:'POST',headers:receiptTransportHeaders,body:'{'},400],
+     [{method:'POST',headers:receiptTransportHeaders,body:JSON.stringify({...receiptRef,padding:'x'.repeat(1100)})},400]
+    ]){
+     const rejected=await receiptHandler(new Request(receiptOrigin+receiptPath,init));
+     assert.equal(rejected.status,expected);assert.equal(rejected.headers.get('cache-control'),'no-store, private');await rejected.body?.cancel();
+    }
+    console.log('PASS reconciliation receipt malformed transport cannot reach lookup');
     assert.equal(lookups,0);
     const receiptClient=createVacancyImportAdminClient({enabled:true,origin:receiptOrigin,getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:identities.admin.token}),ensureSession:async()=>{},fetchImpl:(url,options)=>receiptHandler(new Request(url,{...options,headers:{...options.headers,origin:receiptOrigin}}))});
     assert.deepEqual(await receiptClient('schedulerReconciliationReceipt',receiptRef),projectReconciliationReceipt(persisted,receiptRef));
