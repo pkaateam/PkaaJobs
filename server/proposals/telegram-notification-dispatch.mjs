@@ -16,8 +16,10 @@ const templates=Object.freeze({
  })
 });
 export function createTelegramNotificationDispatch({enabled=false,role,founderId,store,deliver}={}){
- return async ({eventId}={})=>{
-  if(enabled!==true||!Object.hasOwn(templates,role)||!uuid.test(typeof eventId==='string'?eventId:'')||typeof store?.claimAtomic!=='function'||typeof store?.completeAtomic!=='function'||typeof deliver!=='function')return {status:'unavailable'};
+ return async (request={})=>{
+  if(!request||typeof request!=='object'||Array.isArray(request))return {status:'unavailable'};
+  const {eventId}=request;
+  if(enabled!==true||typeof role!=='string'||!Object.hasOwn(templates,role)||!uuid.test(typeof eventId==='string'?eventId:'')||typeof store?.claimAtomic!=='function'||typeof store?.completeAtomic!=='function'||typeof deliver!=='function')return {status:'unavailable'};
   if(role==='founder'&&(!Number.isSafeInteger(founderId)||founderId<=0))return {status:'unavailable'};
   let claim;
   try{
@@ -26,7 +28,7 @@ export function createTelegramNotificationDispatch({enabled=false,role,founderId
    claim=await store.claimAtomic({eventId,role});
   }catch{return {status:'unavailable'};}
   if(!claim||claim.status!=='claimed')return {status:'skipped'};
-  if(!uuid.test(claim.receiptId||'')||claim.role!==role||claim.eventId!==eventId||claim.authorized!==true||!Number.isSafeInteger(claim.chatId)||claim.chatId<=0||!Object.hasOwn(templates[role],claim.kind)||(role==='founder'&&claim.chatId!==founderId))return {status:'uncertain'};
+  if(typeof claim!=='object'||Array.isArray(claim)||typeof claim.receiptId!=='string'||!uuid.test(claim.receiptId)||claim.role!==role||claim.eventId!==eventId||claim.authorized!==true||!Number.isSafeInteger(claim.chatId)||claim.chatId<=0||typeof claim.kind!=='string'||!Object.hasOwn(templates[role],claim.kind)||!['en','km','zh'].includes(claim.locale)||(role==='founder'&&claim.chatId!==founderId))return {status:'uncertain'};
   const message=templates[role][claim.kind][claim.locale==='km'?1:claim.locale==='zh'?2:0];
   let outcome='uncertain';
   try{

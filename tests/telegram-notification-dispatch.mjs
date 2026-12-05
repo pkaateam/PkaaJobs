@@ -10,8 +10,10 @@ const opts={enabled:true,role:'user',store:{
 },deliver:async x=>{calls++;assert.deepEqual(x,{chatId:42,text:'Your application status has changed.'});return {status:'delivered'};}};
 assert.deepEqual(await create({...opts,enabled:false})(request),{status:'unavailable'});
 assert.deepEqual(await create(opts)({eventId:'invalid'}),{status:'unavailable'});
+for(const invalid of [null,[],42,'event',{eventId:[eventId]}])assert.deepEqual(await create(opts)(invalid),{status:'unavailable'});
+for(const invalidRole of [['user'],{toString:()=> 'user'},null])assert.deepEqual(await create({...opts,role:invalidRole})(request),{status:'unavailable'});
 assert.equal(claims,0);
-for(const altered of [{role:'founder'},{kind:'security_alert'},{authorized:false},{chatId:0},{eventId:receiptId}]){
+for(const altered of [{role:'founder'},{kind:'security_alert'},{authorized:false},{chatId:0},{eventId:receiptId},{receiptId:[receiptId]},{receiptId:null},{kind:['recruitment_status']},{locale:'invalid'},{locale:null},{locale:undefined},{locale:['en']}]){
  assert.deepEqual(await create({...opts,store:{...opts.store,claimAtomic:async()=>({...claim,...altered})}})(request),{status:'uncertain'});
 }
 assert.equal(calls,0);
