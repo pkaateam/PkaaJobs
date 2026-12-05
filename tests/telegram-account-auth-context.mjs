@@ -683,3 +683,45 @@ import {createTelegramConfirmationReceiptClient} from '../client/proposals/teleg
  response=()=>json(positive);client.destroy();assert.equal(client.sync(),false);assert.deepEqual(await client.lookup({challengeId:other}),unavailable);
 }
 console.log('PASS Telegram receipt browser client: exact historical projection, no-store request, session binding, cancellation and malformed response rejection');
+
+
+{
+ class Element{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.attributes={};this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(k,f){this.events[k]=f;}
+  set innerHTML(v){throw Error('Unsafe HTML');}
+ }
+ const root=new Element('main'),document={createElement:t=>new Element(t)},all=(n=root)=>[n,...n.children.flatMap(c=>all(c))],find=(tag,t)=>all().find(x=>x.tag===tag&&x.textContent===t);
+ const session={owner:ownerId,sessionId,role:'candidate',verified:true,generation:1,accessToken:token};
+ const key='pkaajobs:telegram-confirmation-pending:v1:'+ownerId,ref={attemptId:sessionId,phase:'confirm',challengeId:other};
+ const values=new Map([[key,JSON.stringify(ref)]]);
+ const storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+ const positive={status:'confirmation-recorded',challengeId:other,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ const json=v=>new Response(JSON.stringify(v),{headers:{'content-type':'application/json'}});
+ let current={...session},locale='en',calls=0,mutations=0,reply=()=>json(positive);
+ const config={enabled:true,allowReceipt:true,origin:'https://fixture.invalid',document,root,getSession:()=>current,getLocale:()=>locale,ensureSession:async()=>{},now:()=>now,getStorage:()=>storage,getLocks:()=>({request:async(k,o,fn)=>fn({name:k})}),prepare:async()=>{mutations++;throw Error('Forbidden');},approve:async()=>{mutations++;throw Error('Forbidden');},fetchImpl:async(url,opts)=>{calls++;assert.equal(url,'https://fixture.invalid/telegram/confirmation-receipt');assert.deepEqual(JSON.parse(opts.body),{challengeId:other});return reply();}};
+ const view=createTelegramConfirmationView(config);
+ const button=()=>find('button','Check historical confirmation receipt');
+ assert.ok(button());assert.ok(find('p','Outcome unconfirmed. Do not resubmit.'));
+ await button().events.click();
+ assert.ok(find('p','Historical confirmation recorded. Account change and retry are not authorized by this receipt.'));
+ assert.equal(values.get(key),JSON.stringify(ref));
+ assert.equal(await view.review({operation:'unlink'}),false);assert.equal(mutations,0);
+ reply=()=>json({...positive,status:'unconfirmed'});await button().events.click();assert.ok(find('p','No confirmation receipt observed. Do not resubmit.'));
+ reply=()=>json({...positive,retryAuthorized:true});await button().events.click();assert.ok(find('p','Historical receipt unavailable. Recovery remains blocked.'));
+ assert.equal(values.get(key),JSON.stringify(ref));
+ locale='km';view.sync();assert.ok(find('button','ពិនិត្យបង្កាន់ដៃបញ្ជាក់ប្រវត្តិ'));locale='zh-Hans';view.sync();assert.ok(find('button','查询历史确认回执'));locale='en';view.sync();
+ const stale=button();values.set(key,JSON.stringify({...ref,attemptId:ownerId}));const before=calls;await stale.events.click();assert.equal(calls,before);
+ view.sync();assert.equal(find('p','Historical receipt unavailable. Recovery remains blocked.'),undefined);
+ let resolve;reply=()=>new Promise(r=>resolve=r);const pending=button().events.click();await new Promise(r=>setImmediate(r));assert.equal(typeof resolve,'function');
+ current={...session,generation:2};view.sync();resolve(json(positive));await pending;
+ assert.equal(find('p','Historical confirmation recorded. Account change and retry are not authorized by this receipt.'),undefined);
+ assert.equal(values.size,1);
+ values.set(key,JSON.stringify({attemptId:other,phase:'prepare',challengeId:null}));view.sync();assert.equal(button(),undefined);
+ assert.equal(await view.review({operation:'unlink'}),false);assert.equal(mutations,0);
+ view.destroy();assert.equal(root.children.length,0);
+}
+console.log('PASS Telegram recovery receipt interface: exact reference, authenticated lookup, localization, stale session denial and persistent lock preservation');
