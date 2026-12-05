@@ -892,6 +892,16 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  sql(read('database/review/telegram-evidence-writer-capabilities.sql'));
  const providerOwner='pkaa_tg_provider_writer_owner',confirmationOwner='pkaa_tg_confirmation_writer_owner';
  const asWriter=(role,user=candidate,sid=cs)=>context(user,sid)+"set local role "+role+";";
+
+ // Writer Foundation visibility: exact session, own role and no foreign rows.
+ for(const role of [providerOwner,confirmationOwner]){
+  assert.equal(sql(asWriter(role)+"select count(*) from auth.sessions where id='"+cs+"' and user_id='"+candidate+"';commit;").split('\n').at(-1),'1');
+  assert.equal(sql(asWriter(role)+"select count(*) from auth.sessions where id='"+es+"';commit;").split('\n').at(-1),'0');
+  assert.equal(sql(asWriter(role)+"select count(*) from public.user_roles where user_id='"+candidate+"' and role::text='candidate';commit;").split('\n').at(-1),'1');
+  assert.equal(sql(asWriter(role)+"select count(*) from public.user_roles where user_id='"+employer+"';commit;").split('\n').at(-1),'0');
+  assert.equal(sql(asWriter(role,candidate,es)+"select count(*) from auth.sessions;commit;").split('\n').at(-1),'0');
+ }
+
  for(const role of [...callers,accountOwner,issuerOwner,issuerCaller]){
   for(const signature of [writerSignature,confirmationSignature])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
  }
