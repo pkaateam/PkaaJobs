@@ -457,6 +457,33 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  console.log('PASS Telegram writer direct cross-scope insertion denied by independent RLS boundaries');
  console.log('PASS Telegram isolated insert-only writers: role separation, no evidence reads, rollback, issuer handoff and terminal replay denial');
 
+ sql(read('database/review/telegram-evidence-writer-wrappers.sql'));
+ const providerWrapper='telegram_write_provider_evidence(uuid,uuid,text,text,text,timestamptz)';
+ const confirmationWrapper='telegram_write_operation_confirmation(uuid,uuid,text,text,text,timestamptz,timestamptz)';
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller]){
+  for(const signature of [providerWrapper,confirmationWrapper])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ const writeEvidence=n=>recordEvent(n).replace('telegram_record_provider_reauthentication','telegram_write_provider_evidence');
+ const writeConfirmation=n=>recordConfirmation(n).replace('telegram_record_operation_confirmation','telegram_write_operation_confirmation');
+ assert.throws(()=>sql(asWriter(providerOwner)+writeConfirmation(120)+'commit;'));
+ assert.throws(()=>sql(asWriter(confirmationOwner)+writeEvidence(120)+'commit;'));
+ // Only the disposable fixture superuser may invoke these ungranted wrappers.
+ // Their execution occurs under separate restricted, non-bypass-RLS owners.
+ outcome(owner,writeEvidence(120),'t','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(120)+"';"),'0');
+ outcome(owner,writeEvidence(120),'t');
+ outcome(owner,writeEvidence(120),'f');
+ outcome(owner,writeConfirmation(120),'t','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(120)+"';"),'0');
+ outcome(owner,writeConfirmation(120),'t');
+ outcome(owner,writeConfirmation(120),'f');
+ outcome(owner,wrapperQuery(120),'issued');
+ outcome(owner,wrapperQuery(121,120,120),'denied');
+ outcome(owner,writeEvidence(120),'f');
+ outcome(owner,writeConfirmation(120),'f');
+ console.log('PASS Telegram inactive evidence writer wrappers: separate ownership, caller denial, rollback and complete synthetic issuer handoff');
+
+
 
 
 
