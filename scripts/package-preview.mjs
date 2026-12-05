@@ -50,7 +50,7 @@ export function packagePreview(source,destination){
  }));
  const html=assets.get('index.html').toString('utf8');
  assert.match(html,/<meta name="robots" content="noindex">/);
- for(const flag of ['businessAdministrationReleased','sharedVacancyImportReleased','applicationMessagingReleased','privacyAdministrationReleased','userPrivacyReleased'])
+ for(const flag of ['businessAdministrationReleased','quotationTrendsReleased','sharedVacancyImportReleased','applicationMessagingReleased','privacyAdministrationReleased','userPrivacyReleased'])
   assert.match(html,new RegExp('const '+flag+'=false;'));
  const manifest=JSON.parse(assets.get('manifest.webmanifest'));
  assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');
