@@ -4,6 +4,7 @@ import {adviseFounderDevelopment} from './telegram-founder-development-advice.mj
 import {recognizeTelegramIntent} from './telegram-intent.mjs';
 import {formatFounderBusinessSummary} from './telegram-founder-business-summary.mjs';
 import {formatFounderFinancialSummary} from './telegram-founder-financial-summary.mjs';
+import {formatFounderExecutiveReport} from './telegram-founder-executive-alerts.mjs';
 const secretPattern=/^[A-Za-z0-9_-]{32,256}$/;
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&secretPattern.test(a)&&secretPattern.test(b)&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const clean=v=>typeof v==='string'?Array.from(v.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,' ')).slice(0,1000).join(''):'';
@@ -23,13 +24,17 @@ export function createTelegramFounderBotProposal({enabled=false,webhookSecret,us
   try{if(await admitUpdate({namespace:'founder',updateId:u.update_id,chatId:founderId})!==true)return response(200);}catch{return response(503);}
   const reply=text=>response(200,{method:'sendMessage',chat_id:founderId,text,link_preview_options:{is_disabled:true}});
   const intent=m.text.length<=128?recognizeTelegramIntent({role:'founder',text:m.text}).intent:'unknown';
-  if(intent==='unknown'||intent==='help')return reply('PkaaJobs Founder | /status /development /security /release /next /business /financial. Read-only summaries. Changes require the authorized development workflow.');
+  if(intent==='unknown'||intent==='help')return reply('PkaaJobs Founder | /status /development /security /release /next /business /financial /report. Read-only summaries. Changes require the authorized development workflow.');
   if(typeof readSummary!=='function')return reply('Summary unavailable.');
   try{
    const s=await readSummary({intent:intent==='advice'?'development':intent});
    if(intent==='advice'){const a=adviseFounderDevelopment(s);return reply(clean(a.priority+' | '+a.message));}
    if(intent==='business')return reply(formatFounderBusinessSummary(s));
    if(intent==='financial')return reply(formatFounderFinancialSummary(s));
+   if(intent==='report'){
+    const locale=typeof m.from.language_code==='string'?m.from.language_code.toLowerCase().split('-')[0]:'en';
+    return reply(formatFounderExecutiveReport(s,{locale}));
+   }
    // Only explicitly shaped aggregate data, not arbitrary model output or logs.
    if(!s||!['verified','pending','unavailable'].includes(s.status))throw Error('Invalid summary');
    const fields=['passed','failed','pending'].filter(k=>Number.isSafeInteger(s[k])&&s[k]>=0).map(k=>k+': '+s[k]);
