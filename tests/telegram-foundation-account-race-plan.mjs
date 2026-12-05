@@ -35,12 +35,19 @@ export function telegramFoundationAccountRacePlan({candidate,employer}){
  const revokeProof=n=>"UPDATE private.telegram_reauthentication_proofs SET revoked_at=clock_timestamp() WHERE proof_id="+id(n)+" AND consumed_at IS NULL AND revoked_at IS NULL;";
  const emptyAccount="SELECT count(*)=0 FROM private.telegram_account_links; SELECT count(*)=0 FROM private.telegram_notification_preferences; SELECT count(*)=0 FROM private.telegram_identity_replays;";
  const queued="INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind) VALUES("+id(1803)+",'user',"+q(candidate.sub)+",'recruitment_status'); INSERT INTO private.telegram_delivery_receipts(receipt_id,bot_role,event_id) VALUES("+id(1804)+",'user',"+id(1803)+");";
- const deniedUnlink=()=>{
-  const expr="private.telegram_execute_foundation_unlink("+id(1801)+","+q(candidate.session_id)+",'candidate')";
+ const deniedMutation=(expr)=>{
   return "BEGIN; SET LOCAL statement_timeout='15s'; "+ctx(candidate)+" DO $call$ BEGIN BEGIN PERFORM set_config('pkaa.fixture.account_result',CASE WHEN "+expr+" THEN 't' ELSE 'f' END,true); EXCEPTION WHEN insufficient_privilege THEN PERFORM set_config('pkaa.fixture.account_result','f',true); END; END $call$; SELECT current_setting('pkaa.fixture.account_result'); COMMIT;";
  };
+ const deniedUnlink=()=>deniedMutation("private.telegram_execute_foundation_unlink("+id(1801)+","+q(candidate.session_id)+",'candidate')");
+ const deniedPreference=()=>deniedMutation("private.telegram_execute_foundation_preferences("+id(1801)+","+q(candidate.session_id)+",'candidate',true,'km')");
+ const deniedLink=()=>deniedMutation("private.telegram_execute_foundation_link("+id(1801)+","+q(candidate.session_id)+",'candidate',951,"+key('a')+","+epoch+")");
+ const unusedProof=proofState([],[1801]).replace("proof_id IN ()","false");
  const both=[['t','f'],['f','t']];
  return [
+  // Observe both workers blocked before expiry; the first waits on the
+  // preferences row, or on a competing Telegram unique identity.
+  {name:'session-expiry-during-preference-lock',sessionExpiry:true,seed:existing+seed(1801,candidate,'candidate','preferences',",null,null,null,true,'km'"),blocker:"SELECT 1 FROM private.telegram_notification_preferences WHERE user_id="+q(candidate.sub)+" FOR UPDATE;",queries:[deniedPreference(),deniedPreference()],allowed:[['f','f']],verify:unusedProof+linksState(candidate,951)+"SELECT count(*)=1 AND count(*) FILTER (WHERE consent_since IS NULL)=1 FROM private.telegram_notification_preferences; SELECT count(*)=0 FROM private.telegram_identity_replays;"},
+  {name:'session-expiry-during-link-uniqueness',sessionExpiry:true,seed:seedLink(1801,candidate,'candidate',951,'a'),blocker:"INSERT INTO private.telegram_account_links(user_id,telegram_user_id) VALUES("+q(employer.sub)+",951);",queries:[deniedLink(),deniedLink()],allowed:[['f','f']],verify:unusedProof+emptyAccount},
   // The first caller reaches a blocked FK cascade; the second waits on
   // the same actor lock. The runner must verify actual lock waits and the
   // exact synthetic session expiry before releasing the queue-row blocker.
