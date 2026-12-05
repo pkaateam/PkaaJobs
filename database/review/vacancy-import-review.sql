@@ -216,5 +216,19 @@ create table private.vacancy_scheduler_dispatch_items (
 );
 alter table private.vacancy_scheduler_dispatch_items enable row level security;
 revoke all on private.vacancy_scheduler_dispatch_items from public,anon,authenticated,service_role;
+-- Historical binding to an independently supervised single-use worker.
+-- No credential material, mutable heartbeat, expiration or replacement.
+alter table private.vacancy_scheduler_invocations add constraint vacancy_scheduler_invocation_start_identity unique(invocation_id,started_at);
+create table private.vacancy_scheduler_worker_bindings (
+ invocation_id uuid primary key,
+ started_at timestamptz not null,
+ worker_run_id uuid not null unique,
+ supervisor_id uuid not null,
+ bound_at timestamptz not null,
+ foreign key(invocation_id,started_at) references private.vacancy_scheduler_invocations(invocation_id,started_at) on delete restrict,
+ check(bound_at>=started_at)
+);
+alter table private.vacancy_scheduler_worker_bindings enable row level security;
+revoke all on private.vacancy_scheduler_worker_bindings from public,anon,authenticated,service_role;
 -- No scheduler principal, public API, cleanup, expiry or execution grants.
 commit;
