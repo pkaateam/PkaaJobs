@@ -55,7 +55,7 @@ console.log('PASS founder notification history dashboard: page counts, filters, 
   const exportedFiles=[];
   nodes.set('founderNoticeHistoryExport',new Element());
   session={...initial,generation:3};mode='normal';locale='en';
-  assert.throws(()=>mountFounderNotificationHistoryView({...config,enabled:true}),/Trusted export callback required/);
+  assert.throws(()=>mountFounderNotificationHistoryView({...config,enabled:true,saveFile:undefined}),/Trusted export callback required/);
   const audit=mountFounderNotificationHistoryView({...config,enabled:true,saveFile:(filename,content)=>exportedFiles.push({filename,content})});
   assert.equal(n('Export').disabled,true);
   await n('Load').fire('click');assert.equal(n('Export').disabled,false);
