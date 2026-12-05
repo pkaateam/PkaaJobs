@@ -1117,6 +1117,23 @@ function database(env){
     const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
     console.error('Telegram notification lifecycle stage='+(allowedStages.has(failedStage)?failedStage:'unknown'));
     if(state)console.error('Telegram notification lifecycle sqlstate='+state);
+    const detail=String(error?.stderr??'');
+    const category=[
+     [/must be owner of function/i,'wrapper-owner'],
+     [/permission denied for schema private/i,'private-schema'],
+     [/permission denied for schema auth/i,'auth-schema'],
+     [/permission denied for table telegram_delivery_receipts/i,'receipt-table'],
+     [/permission denied for table telegram_notification_queue/i,'queue-table'],
+     [/permission denied for function telegram_/i,'restricted-routine'],
+     [/permission denied to set role/i,'fixture-role-switch'],
+     [/Lifecycle wrapper grant ineffective/i,'fixture-wrapper-grant'],
+     [/row-level security policy/i,'row-policy'],
+     [/Generic completion bypass retained/i,'generic-completion-bypass'],
+     [/installer SET path retained|installer access retained/i,'installer-membership'],
+     [/dependent objects still exist|cannot drop role/i,'cleanup-dependency'],
+     [/Lifecycle exact receipt identity mismatch|Lifecycle persisted state mismatch/i,'receipt-state-mismatch']
+    ].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
+    console.error('Telegram notification lifecycle category='+category);
     sql(absent);
     throw Error('Disposable Telegram notification lifecycle acceptance failed');
    }
