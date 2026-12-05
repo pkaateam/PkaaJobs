@@ -21,7 +21,9 @@ const config={origin,founderId:founder,getSession:()=>session,ensureSession:asyn
   status=201;payload={status:'recorded',event:{...current,recorded:true,...flags}};
  }else{
   const records=current?[{...current,reason:mode==='mismatch'?'Different review reason':current.reason}]:[];
-  payload={status:'ok',page:{...scope,current,records,nextCursor:null,...flags}};
+  if(mode==='absent')records.length=0;
+  if(mode==='foreign-event'&&records.length)records[0]={...records[0],eventId:id(99)};
+  payload={status:'ok',page:{...scope,current:mode==='absent'?null:current,records,nextCursor:mode==='unexpected-cursor'?{event_id:eventId,created_at:ts}:null,...flags,paymentCollected:mode==='history-activation'}};
  }
  return new Response(JSON.stringify(payload),{status,headers:{'content-type':'application/json'}});
 }};
@@ -35,6 +37,11 @@ mode='activation';await assert.rejects(()=>client.inspect(scope));await assert.r
 mode='normal';await client.inspect(scope);mode='lost';await assert.rejects(()=>client.decide(decision));assert.equal(client.status(scope).state,'unconfirmed');
 await assert.rejects(()=>client.decide(decision));
 mode='mismatch';await assert.rejects(()=>client.history({...scope,eventId,limit:1}));assert.equal(client.status(scope).state,'unconfirmed');
+for(const invalid of ['foreign-event','unexpected-cursor','history-activation']){
+ mode=invalid;await assert.rejects(()=>client.history({...scope,eventId,limit:1}));assert.equal(client.status(scope).state,'unconfirmed');
+}
+mode='absent';const absent=await client.history({...scope,eventId,limit:1});assert.equal(absent.records.length,0);assert.equal(client.status(scope).state,'unconfirmed');
+await assert.rejects(()=>client.decide(decision));
 mode='normal';await client.history({...scope,eventId,limit:1});assert.equal(client.status(scope).state,'recorded');
 await assert.rejects(()=>client.decide({...decision,expectedPreviousEventId:eventId,expectedFingerprint:'b'.repeat(64)}));
 assert.equal(calls.filter(c=>c.url.endsWith('/entitlement-review-decision')).length,1);
