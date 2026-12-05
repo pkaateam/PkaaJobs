@@ -18,6 +18,19 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
  // Business evidence comes only from a trusted server adapter configured for the
  // founder. Never forward chat text, accept an actor override or reuse a user bot credential.
  const readSummary=async({intent}={})=>{
+  if(intent==='report'){
+   if(!founderOn||!Object.hasOwn(gates,'executiveReport')||gates.executiveReport!==true)return {enabled:false};
+   const clock=typeof founder.now==='function'?founder.now:Date.now;
+   const time=clock();if(!Number.isFinite(time))return {enabled:false};
+   const reportDate=new Date(time).toISOString().slice(0,10);
+   const safe=async fn=>{try{return await fn();}catch{return null;}};
+   const [business,financial,development]=await Promise.all([
+    safe(()=>readSummary({intent:'business'})),
+    safe(()=>readSummary({intent:'financial'})),
+    safe(()=>readGithubSummary({intent:'development'}))
+   ]);
+   return {enabled:true,reportDate,business,financial,development};
+  }
   if(intent==='financial'){
    if(!founderOn||!Object.hasOwn(gates,'financialSummary')||gates.financialSummary!==true||typeof founder.readFinancialSnapshot!=='function')return {complete:false};
    return founder.readFinancialSnapshot();
