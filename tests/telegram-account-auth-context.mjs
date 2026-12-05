@@ -140,7 +140,7 @@ import {createTelegramAccountTransactionStore} from '../server/proposals/telegra
    checkouts++;
    return {query:async(q,params)=>{
     if(q.includes('current_user'))return {rows:[identity]};
-    if(q.startsWith('select private.telegram_execute_account_unlink')){
+    if(q.startsWith('select private.telegram_execute_foundation_unlink')){
      mutations++;assert.deepEqual(params,[other,sessionId,'candidate']);
      if(scenario.mutationFails)throw Error('synthetic mutation failure');
      return {rows:[{accepted:scenario.accepted}]};
@@ -176,7 +176,7 @@ console.log('PASS Telegram account transaction commit uncertainty survives conne
    return {query:async(q,args)=>{
     log.push({q,args});
     if(q.includes('current_user'))return {rows:[wrongRole?{...identity,capability:'pkaa_tg_account_owner'}:identity]};
-    if(q.startsWith('select private.telegram_execute_account_'))return {rows:malformed?[]:[{accepted}]};
+    if(q.startsWith('select private.telegram_execute_foundation_'))return {rows:malformed?[]:[{accepted}]};
     if(q==='commit')return {command:'COMMIT'};
     return {rows:[]};
    },release:async discard=>{releases.push(discard);}};
@@ -185,8 +185,8 @@ console.log('PASS Telegram account transaction commit uncertainty survives conne
  }
  const ok=await exercise();
  assert.deepEqual(ok.result,{status:'updated'});assert.equal(ok.checks,3);assert.deepEqual(ok.releases,[false]);
- const mutation=ok.log.filter(v=>v.q.startsWith('select private.telegram_execute_account_'));assert.equal(mutation.length,1);
- assert.equal(mutation[0].q,'select private.telegram_execute_account_preferences($1::uuid,$2::uuid,$3::text,$4::boolean,$5::text) as accepted');
+ const mutation=ok.log.filter(v=>v.q.startsWith('select private.telegram_execute_foundation_'));assert.equal(mutation.length,1);
+ assert.equal(mutation[0].q,'select private.telegram_execute_foundation_preferences($1::uuid,$2::uuid,$3::text,$4::boolean,$5::text) as accepted');
  assert.deepEqual(mutation[0].args,[other,sessionId,'candidate',true,'km']);
  const claims=ok.log.find(v=>v.q.includes('set_config'));assert.deepEqual(JSON.parse(claims.args[0]),{sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false});
  assert.equal(ok.log.at(-1).q,'commit');assert.ok(!JSON.stringify(ok.log).includes(token));
@@ -194,7 +194,7 @@ console.log('PASS Telegram account transaction commit uncertainty survives conne
  const snapshotted=await exercise({input:mutable,mutateInput:true});
  assert.deepEqual(snapshotted.result,{status:'updated'});
  assert.equal(mutable.locale,'zh');
- assert.deepEqual(snapshotted.log.filter(v=>v.q.startsWith('select private.telegram_execute_account_')).map(v=>v.args),[[other,sessionId,'candidate',true,'km']],'Mutable request must not substitute consent after verification begins');
+ assert.deepEqual(snapshotted.log.filter(v=>v.q.startsWith('select private.telegram_execute_foundation_')).map(v=>v.args),[[other,sessionId,'candidate',true,'km']],'Mutable request must not substitute consent after verification begins');
  for(const input of [{...request,role:'admin'},{...request,enabled:'true'},{...request,locale:'invalid'},{...request,proofId:'invalid'},{credential:token,proofId:other,operation:'link',initData:'invalid'}]){
   const invalid=await exercise({input});assert.deepEqual(invalid.result,{status:'denied'});assert.equal(invalid.checkouts,0);
  }
@@ -202,7 +202,7 @@ console.log('PASS Telegram account transaction commit uncertainty survives conne
  const elevated=await exercise({wrongRole:true});assert.deepEqual(elevated.result,{status:'denied'});assert.deepEqual(elevated.releases,[true]);assert.equal(elevated.log.length,1);
  for(const scenario of [{malformed:true},{changedAt:2},{changedAt:3}]){
   const r=await exercise(scenario);assert.deepEqual(r.result,{status:'denied'});assert.deepEqual(r.releases,[true]);assert.equal(r.log.at(-1).q,'rollback');assert.equal(r.log.some(v=>v.q==='commit'),false);
-  assert.equal(r.log.filter(v=>v.q.startsWith('select private.telegram_execute_account_')).length,scenario.changedAt===2?0:1);
+  assert.equal(r.log.filter(v=>v.q.startsWith('select private.telegram_execute_foundation_')).length,scenario.changedAt===2?0:1);
  }
 }
 console.log('PASS Telegram preference transaction scope: verified local claims, parameter binding, malformed response rejection and session-change rollback');
@@ -230,7 +230,7 @@ import {createHmac as fixtureHmac} from 'node:crypto';
    checkouts++;
    return {query:async(q,args)=>{
     if(q.includes('current_user'))return {rows:[identity]};
-    if(q.startsWith('select private.telegram_execute_account_')){mutations.push({q,args});return {rows:[{accepted:true}]};}
+    if(q.startsWith('select private.telegram_execute_foundation_')){mutations.push({q,args});return {rows:[{accepted:true}]};}
     if(q==='commit')return {command:'COMMIT'};
     return {rows:[]};
    },release:async discard=>{releases.push(discard);}};
@@ -239,7 +239,7 @@ import {createHmac as fixtureHmac} from 'node:crypto';
  }
  const success=await exercise(good.raw);
  assert.deepEqual(success.result,{status:'linked'});assert.equal(success.checkouts,1);assert.deepEqual(success.releases,[false]);
- assert.deepEqual(success.mutations,[{q:'select private.telegram_execute_account_link($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',args:[other,sessionId,'candidate','123456789',good.hash,good.date]}]);
+ assert.deepEqual(success.mutations,[{q:'select private.telegram_execute_foundation_link($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',args:[other,sessionId,'candidate','123456789',good.hash,good.date]}]);
  const mutableLink=await exercise(good.raw,actor,true);
  assert.deepEqual(mutableLink.result,{status:'linked'});
  assert.deepEqual(mutableLink.mutations,success.mutations,'Signed link request must remain bound to its original identity during session verification');

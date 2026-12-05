@@ -20,6 +20,7 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   assert.equal(localMarker,process.env.PK_LOCAL_DB_MARKER);
  }
  const roles={
+  telegramAccount:['pkaa_fixture_tg_account_adapter','pkaa_telegram_account'],
   participant:['pkaa_fixture_comm_participant','pkaa_communication_participant'],
   moderator:['pkaa_fixture_comm_moderator','pkaa_communication_moderator'],
   authorityRevoke:['pkaa_fixture_tg_authority_revoke','pkaa_telegram_authority_revoke'],
@@ -27,7 +28,7 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
   authorityReserve:['pkaa_fixture_tg_authority_reserve','pkaa_telegram_authority_reserve']
  };
  assert.ok(Object.hasOwn(roles,kind));
- assert.ok(!local||['participant','moderator'].includes(kind),'Authority fixtures are standalone only');
+ assert.ok(!local||['participant','moderator','telegramAccount'].includes(kind),'Authority fixtures are standalone only');
  const [loginName,capabilityName]=roles[kind];
  // Local Supabase must use a dedicated login, never privileged impersonation.
  if(local)assert.match(localPassword??'',/^[a-f0-9]{64}$/,'Dedicated disposable login required');

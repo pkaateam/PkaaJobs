@@ -7,9 +7,9 @@ import {validateTelegramInitData} from './telegram-mini-app-auth.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const status=s=>Object.freeze({status:s});
 const statements={
- link:'select private.telegram_execute_account_link($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',
- unlink:'select private.telegram_execute_account_unlink($1::uuid,$2::uuid,$3::text) as accepted',
- preferences:'select private.telegram_execute_account_preferences($1::uuid,$2::uuid,$3::text,$4::boolean,$5::text) as accepted'
+ link:'select private.telegram_execute_foundation_link($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',
+ unlink:'select private.telegram_execute_foundation_unlink($1::uuid,$2::uuid,$3::text) as accepted',
+ preferences:'select private.telegram_execute_foundation_preferences($1::uuid,$2::uuid,$3::text,$4::boolean,$5::text) as accepted'
 };
 export function createTelegramAccountTransactionStore({enabled=false,connect,expectedLogin,verifySession,userBotToken,now=Date.now}={}){
  const checkout=guardTelegramAccountConnection({enabled,connect,expectedLogin});

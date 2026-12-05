@@ -1637,7 +1637,7 @@ function database(env){
     }
    }
   },
-  async verifyTelegramFoundationAccountRaces(claims){
+  async verifyTelegramFoundationAccountRaces(claims,credential){
    assert.ok(verified);
    const {telegramFoundationAccountRacePlan}=await import('./telegram-foundation-account-race-plan.mjs');
    const plan=telegramFoundationAccountRacePlan(claims);
@@ -1683,7 +1683,7 @@ function database(env){
    };
    // Remove only the enumerated disposable objects, never CASCADE or DROP OWNED.
    const teardown='GRANT '+owner+','+replayOwner+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE '+owner+'; DROP FUNCTION '+qualified(wrappers)+'; RESET ROLE; SET LOCAL ROLE '+replayOwner+'; DROP FUNCTION private.'+replay+'; RESET ROLE; DROP TABLE '+qualified(tables)+'; DROP FUNCTION '+qualified(internal)+'; REVOKE USAGE ON SCHEMA private FROM '+roles.join(',')+'; REVOKE '+roles.join(',')+' FROM CURRENT_USER; DROP ROLE '+roles.join(',')+';';
-   for(const scenario of plan){
+   for(const scenario of [{name:'transaction-adapter'},...plan]){
     console.log('Telegram Foundation account race scenario='+scenario.name+' phase=preflight');
     sql(absent);
     try{provisionFixture(guarded(ddl+'\n'+fixtureAccountGrants(setup)));}
@@ -1691,6 +1691,23 @@ function database(env){
     let expiryEpoch=null;
     const sessionMatch="id='"+claims.candidate.session_id+"' AND user_id='"+claims.candidate.sub+"'";
     try{
+     if(scenario.name==='transaction-adapter'){
+      const {runTelegramAdapterFixture}=await import('./telegram-foundation-adapter-fixture.mjs');
+      const {connectFixturePsql}=await import('./communication-fixture-psql.mjs');
+      const localPassword=randomBytes(32).toString('hex');
+      const login='pkaa_fixture_tg_account_adapter',capability='pkaa_telegram_account';
+      const {verifyCredential,readRoles}=localCommunicationAuthDependencies(env);
+      sync(guarded("CREATE ROLE "+login+" LOGIN NOINHERIT PASSWORD '"+localPassword+"'; CREATE ROLE "+capability+" NOLOGIN NOINHERIT; GRANT "+capability+" TO "+login+" WITH ADMIN FALSE, INHERIT FALSE, SET TRUE; GRANT USAGE ON SCHEMA private TO "+capability+";"));
+      try{
+       provisionFixture(guarded(fixtureAccountGrants("GRANT "+owner+" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE "+owner+"; GRANT EXECUTE ON FUNCTION "+qualified(wrappers)+" TO "+capability+"; RESET ROLE; REVOKE "+owner+" FROM CURRENT_USER;")));
+       await runTelegramAdapterFixture({claims:claims.candidate,credential,verifyCredential,readRoles,expectedLogin:login,
+        connect:()=>connectFixturePsql(container,'telegramAccount',{localMarker:env.PK_LOCAL_DB_MARKER,localPassword}),sql});
+      }finally{
+       provisionFixture(guarded(fixtureAccountGrants("GRANT "+owner+" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE "+owner+"; REVOKE EXECUTE ON FUNCTION "+qualified(wrappers)+" FROM "+capability+"; RESET ROLE; REVOKE "+owner+" FROM CURRENT_USER;")+
+        " REVOKE USAGE ON SCHEMA private FROM "+capability+"; DROP ROLE "+login+","+capability+";"));
+      }
+      continue;
+     }
      const epoch=dbEpoch();assert.ok(epoch>0);
      const bind=q=>{assert.equal(typeof q,'string');const bound=q.replaceAll('__ACCOUNT_AUTH_DATE__',String(epoch));assert.ok(!bound.includes('__ACCOUNT_AUTH_DATE__'));return bound;};
      sync(guarded(bind(scenario.seed)));
@@ -2708,7 +2725,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle,adapter){
   stage='telegram-foundation-account-execution-acceptance';
   await db.verifyTelegramAccountFoundationExecution({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-foundation-account-race-acceptance';
-  await db.verifyTelegramFoundationAccountRaces({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  await db.verifyTelegramFoundationAccountRaces({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)},candidate.token);
   stage='telegram-foundation-account-expiry-acceptance';
   await db.verifyTelegramFoundationAccountExpiry({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='telegram-foundation-notification-race-acceptance';
