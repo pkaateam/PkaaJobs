@@ -1266,6 +1266,23 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
       assert.ok([403,503].includes(deniedReceipt.status),'Unrelated native message receipt accepted');await deniedReceipt.body?.cancel();
      }
      console.log('PASS real native candidate message recorded once, persisted for both participants after reload and API session rotation, with receipt ownership enforced');
+     stage='native-active-candidate-read-denial';
+     // Only the recipient can mark this native candidate message as read.
+     for(const reader of [actor,candidate,admin]){
+      const deniedRead=await comm(reader,'/communication/application-read',{applicationId:id,messageIds:[recordedMessage.id]});
+      assert.ok([403,503].includes(deniedRead.status),'Unauthorized native message read marker accepted');
+      await deniedRead.body?.cancel();
+     }
+     const invalidNativeBatch=await comm(employer,'/communication/application-read',{applicationId:id,messageIds:[recordedMessage.id,randomUUID()]});
+     assert.ok([403,503].includes(invalidNativeBatch.status),'Mixed native read batch accepted');
+     await invalidNativeBatch.body?.cancel();
+     const beforeAuthorizedRead=await comm(employer,'/communication/application-inbox',{before:null,limit:25});
+     assert.equal(beforeAuthorizedRead.status,200);
+     const beforeAuthorizedRows=(await beforeAuthorizedRead.json()).rows.filter(row=>row.application_id===id);
+     assert.equal(beforeAuthorizedRows.length,1);
+     assert.equal(beforeAuthorizedRows[0].unread_count,1,'Denied read markers must preserve recipient unread state');
+     await assertUnread(0);
+     console.log('PASS native candidate message read authorization and atomic invalid-batch denial');
      stage='native-active-candidate-employer-read';
      const employerRead=await comm(employer,'/communication/application-read',{applicationId:id,messageIds:[recordedMessage.id]});
      assert.equal(employerRead.status,200);assert.equal((await employerRead.json()).marked,1);
