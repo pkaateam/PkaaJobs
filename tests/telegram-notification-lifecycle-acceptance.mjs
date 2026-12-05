@@ -124,6 +124,28 @@ export function telegramNotificationLifecycleSql({candidate}){
  DO $claim_state$ BEGIN
  IF EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1400)}) OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1401)} AND outcome='claimed' AND authorized_at IS NULL)<>1 THEN RAISE EXCEPTION 'Consent-aware claim receipt mismatch';END IF;
  END $claim_state$;
+ -- A fresh event with revoked consent must not consume a delivery receipt.
+ INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind)
+ VALUES(${id(1402)},'user','${candidate.sub}','recruitment_status');
+ UPDATE private.telegram_notification_preferences SET enabled=false WHERE user_id='${candidate.sub}';
+ SET LOCAL ROLE ${caller('user')};
+ DO $claim_revoked$ BEGIN
+ IF private.telegram_user_notice_claim(${id(1402)})->>'status' IS DISTINCT FROM 'skipped' THEN RAISE EXCEPTION 'Revoked consent allowed claim';END IF;
+ END $claim_revoked$;
+ RESET ROLE;
+ DO $claim_revoked_state$ BEGIN
+ IF EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1402)}) THEN RAISE EXCEPTION 'Revoked consent consumed receipt';END IF;
+ END $claim_revoked_state$;
+ SELECT pg_catalog.pg_sleep(0.01);
+ UPDATE private.telegram_notification_preferences SET enabled=true WHERE user_id='${candidate.sub}';
+ SET LOCAL ROLE ${caller('user')};
+ DO $claim_renewed$ BEGIN
+ IF private.telegram_user_notice_claim(${id(1402)})->>'status' IS DISTINCT FROM 'skipped' THEN RAISE EXCEPTION 'Renewed consent reopened old event';END IF;
+ END $claim_renewed$;
+ RESET ROLE;
+ DO $claim_renewed_state$ BEGIN
+ IF EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1402)}) THEN RAISE EXCEPTION 'Renewed consent consumed historical receipt';END IF;
+ END $claim_renewed_state$;
  ${cleanup}
  `;
 }
