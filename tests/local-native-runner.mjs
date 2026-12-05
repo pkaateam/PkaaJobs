@@ -1498,6 +1498,107 @@ function database(env){
    sql(absent);
    console.log('PASS Telegram Foundation replay reservation, restricted caller, duplicate denial and atomic rollback; no signature provenance or live activation claim');
   },
+  async verifyTelegramFoundationReplayRaces(claims){
+   assert.ok(verified);
+   const {telegramFoundationReplayRacePlan}=await import('./telegram-foundation-replay-race-plan.mjs');
+   const plan=telegramFoundationReplayRacePlan(claims);
+   const roles=['pkaa_tg_replay_owner','pkaa_fixture_tg_replay_race'];
+   const tables=['telegram_delivery_receipts','telegram_notification_queue','telegram_notification_preferences','telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_ai_quota'];
+   const routines=['telegram_foundation_participant(uuid,text)','telegram_reserve_replay_via_foundation(uuid,text,text,bigint)'];
+   const absent="IF "+[...roles.map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...routines.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation replay race residue'; END IF;";
+   const ddl=['telegram-persistence','telegram-foundation-participant-bridge','telegram-foundation-replay'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const setup=[
+    'CREATE ROLE pkaa_fixture_tg_replay_race NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;',
+    'GRANT pkaa_fixture_tg_replay_race TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;',
+    'GRANT USAGE ON SCHEMA private TO pkaa_fixture_tg_replay_race;',
+    'GRANT pkaa_tg_replay_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;',
+    'SET LOCAL ROLE pkaa_tg_replay_owner;',
+    'GRANT EXECUTE ON FUNCTION private.telegram_reserve_replay_via_foundation(uuid,text,text,bigint) TO pkaa_fixture_tg_replay_race;',
+    'RESET ROLE; REVOKE pkaa_tg_replay_owner FROM CURRENT_USER;',
+    "DO $acl$ BEGIN IF NOT has_function_privilege('pkaa_fixture_tg_replay_race','private.telegram_reserve_replay_via_foundation(uuid,text,text,bigint)','EXECUTE') OR NOT has_schema_privilege('pkaa_fixture_tg_replay_race','private','USAGE') OR has_schema_privilege('pkaa_fixture_tg_replay_race','auth','USAGE') OR has_schema_privilege('pkaa_fixture_tg_replay_race','private','CREATE') OR has_any_column_privilege('pkaa_fixture_tg_replay_race','private.telegram_identity_replays','SELECT,INSERT,UPDATE,REFERENCES') OR has_table_privilege('pkaa_fixture_tg_replay_race','private.telegram_identity_replays','DELETE,TRUNCATE,TRIGGER') OR has_function_privilege('pkaa_fixture_tg_replay_race','private.telegram_foundation_participant(uuid,text)','EXECUTE') OR pg_has_role('pkaa_fixture_tg_replay_race','pkaa_tg_replay_owner','MEMBER') OR pg_has_role('pkaa_fixture_tg_replay_race','authenticated','MEMBER') OR pg_has_role('pkaa_fixture_tg_replay_race','service_role','MEMBER') THEN RAISE EXCEPTION 'Unsafe replay race fixture capability'; END IF; END $acl$;"
+   ].join('\n');
+   const args=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'];
+   const guarded=body=>'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+' END $fixture$;\n'+body+'\nCOMMIT;';
+   const sync=input=>execFileSync('docker',args,{input,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000,maxBuffer:65536}).trim();
+   const execute=query=>new Promise((resolve,reject)=>{
+    const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},(error,stdout,stderr)=>{
+     if(error){const state=String(stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram replay race worker sqlstate='+(state??'unknown'));reject(Error('Foundation replay race worker failed'));}
+     else resolve(stdout.trim().split(/\r?\n/).at(-1));
+    });
+    child.stdin.on('error',()=>{});
+    child.stdin.end(query.replace('BEGIN;','BEGIN; DO $fixture$ BEGIN '+guard+' END $fixture$;'));
+   });
+   const dbEpoch=()=>{
+    const value=sync(guarded('SELECT floor(extract(epoch from clock_timestamp()))::bigint;'));
+    assert.match(value,/^[0-9]{1,12}$/);const n=Number(value);assert.ok(Number.isSafeInteger(n));return n;
+   };
+   const verify=query=>{
+    const checks=sync(guarded(query)).split(/\r?\n/);
+    assert.ok(checks.length>0&&checks.every(x=>x==='t'),'Persisted replay race state mismatch');
+   };
+   const teardown='GRANT pkaa_tg_replay_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE pkaa_tg_replay_owner; DROP FUNCTION private.telegram_reserve_replay_via_foundation(uuid,text,text,bigint); RESET ROLE; DROP FUNCTION private.telegram_foundation_participant(uuid,text); DROP TABLE '+tables.map(n=>'private.'+n).join(',')+'; REVOKE USAGE ON SCHEMA private FROM pkaa_tg_replay_owner,pkaa_fixture_tg_replay_race; REVOKE pkaa_tg_replay_owner,pkaa_fixture_tg_replay_race FROM CURRENT_USER; DROP ROLE pkaa_tg_replay_owner,pkaa_fixture_tg_replay_race;';
+   for(const scenario of plan){
+    console.log('Telegram Foundation replay race scenario='+scenario.name+' phase=preflight');
+    sql(absent);
+    try{sync(guarded(ddl+'\n'+setup));}
+    catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram replay race setup sqlstate='+(state??'unknown'));sql(absent);throw Error('Replay race setup failed');}
+    try{
+     let settled;
+     if(scenario.blocker){
+      const tag='pkaa-replay-race-'+randomUUID();
+      const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
+      blocker.stdin.on('error',()=>{});
+      let output='',workers=[],blockerResult;
+      blocker.stdout.on('data',chunk=>{output=(output+String(chunk)).slice(-4096);});
+      const exited=new Promise(resolve=>blocker.once('close',(code,signal)=>{blockerResult={code,signal};resolve();}));
+      try{
+       blocker.stdin.write("BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN "+guard+" END $fixture$; "+scenario.blocker+" SELECT 'REPLAY_LOCK_READY';\n");
+       for(let i=0;i<100&&!output.includes('REPLAY_LOCK_READY');i++)await new Promise(resolve=>setTimeout(resolve,50));
+       assert.ok(output.includes('REPLAY_LOCK_READY'),'Replay blocker not ready');
+       const fixed=scenario.releaseAfterExpiry?dbEpoch()-scenario.fixedAuthAge:null;
+       if(fixed!==null){assert.equal(scenario.fixedAuthAge,295);assert.ok(Number.isSafeInteger(fixed)&&fixed>0);}
+       workers=scenario.queries.map((query,i)=>{
+        if(fixed!==null){assert.ok(query.includes('__FIXED_AUTH_DATE__'));query=query.replace('__FIXED_AUTH_DATE__',String(fixed));}
+        assert.ok(!query.includes('__FIXED_AUTH_DATE__'));
+        return execute(query.replace('BEGIN;',"BEGIN; SET LOCAL application_name='"+tag+"-"+i+"';"));
+       });
+       const results=Promise.allSettled(workers);
+       const bothWaiting=()=>sync(guarded("SELECT count(*)=2 FROM pg_catalog.pg_stat_activity WHERE application_name IN ('"+tag+"-0','"+tag+"-1') AND wait_event_type='Lock';"))==='t';
+       let waiting=false;
+       for(let i=0;i<40&&!waiting;i++){waiting=bothWaiting();if(!waiting)await new Promise(resolve=>setTimeout(resolve,50));}
+       assert.ok(waiting,'Both restricted replay workers must reach lock contention');
+       if(fixed!==null){
+        let expired=false;
+        for(let i=0;i<80&&!expired;i++){
+         assert.ok(bothWaiting(),'Replay workers stopped waiting before expiry release');
+         expired=dbEpoch()>fixed+300;
+         if(!expired)await new Promise(resolve=>setTimeout(resolve,100));
+        }
+        assert.ok(expired,'Database replay freshness boundary not reached');
+       }
+       const release=scenario.release??'ROLLBACK';
+       assert.ok(release==='ROLLBACK'||(release==='COMMIT'&&scenario.name==='competing-insert-commit'),'Unsafe replay blocker release');
+       blocker.stdin.end(release+';\n');await exited;
+       assert.equal(blockerResult?.code,0,'Replay blocker release failed');
+       settled=await results;
+      }finally{
+       if(!blocker.stdin.destroyed&&!blocker.stdin.writableEnded)blocker.stdin.end('ROLLBACK;\n');
+       await exited;await Promise.allSettled(workers);
+      }
+     }else settled=await Promise.allSettled(scenario.queries.map(execute));
+     assert.ok(settled.every(x=>x.status==='fulfilled'),'Replay race worker failure: '+scenario.name);
+     const actual=settled.map(x=>x.value);
+     assert.ok(scenario.allowed.some(pair=>JSON.stringify(pair)===JSON.stringify(actual)),'Unexpected ordered replay race outcome: '+scenario.name);
+     verify(scenario.verify);
+     if(scenario.after)assert.equal(await execute(scenario.after),scenario.afterExpected);
+     if(scenario.verifyAfter)verify(scenario.verifyAfter);
+     console.log('PASS Telegram Foundation replay race: '+scenario.name);
+    }finally{
+     try{sync(guarded(teardown));sql(absent);}
+     catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram replay race cleanup sqlstate='+(state??'unknown'));throw Error('Replay race cleanup unconfirmed');}
+    }
+   }
+  },
   async verifyTelegramAccountFoundationExecution(claims){
    assert.ok(verified);
    const {telegramAccountFoundationExecutionSql}=await import('./telegram-account-foundation-execution-acceptance.mjs');
@@ -2161,6 +2262,8 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   await db.verifyTelegramAccountFoundationRls({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-foundation-replay-acceptance';
   await db.verifyTelegramFoundationReplay({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
+  stage='telegram-foundation-replay-race-acceptance';
+  await db.verifyTelegramFoundationReplayRaces({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='telegram-restricted-account-capability-acceptance';
   stage='telegram-foundation-account-execution-acceptance';
   await db.verifyTelegramAccountFoundationExecution({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
