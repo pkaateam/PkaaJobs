@@ -412,6 +412,41 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  console.log('PASS confirmation writer cannot resurrect consumed or revoked confirmation or change its binding');
  console.log('PASS Telegram confirmation writer: expiry bounds, identity binding, duplicate denial, rollback, revocation preservation and concurrent uniqueness');
 
+ sql(read('database/review/telegram-evidence-writer-capabilities.sql'));
+ const providerOwner='pkaa_tg_provider_writer_owner',confirmationOwner='pkaa_tg_confirmation_writer_owner';
+ const asWriter=(role,user=candidate,sid=cs)=>context(user,sid)+"set local role "+role+";";
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller]){
+  for(const signature of [writerSignature,confirmationSignature])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const role of [providerOwner,confirmationOwner]){
+  for(const table of ['auth.users','auth.sessions','public.user_roles']){
+   assert.equal(sql("select has_any_column_privilege('"+role+"','"+table+"','INSERT,UPDATE') or has_table_privilege('"+role+"','"+table+"','DELETE,TRUNCATE');"),'f');
+  }
+  for(const table of ['telegram_provider_reauth_events','telegram_operation_confirmations','telegram_reauthentication_proofs']){
+   assert.throws(()=>sql(asWriter(role)+"select count(*) from private."+table+";commit;"));
+  }
+ }
+ assert.throws(()=>sql(asWriter(providerOwner)+recordConfirmation(110)+'commit;'));
+ assert.throws(()=>sql(asWriter(confirmationOwner)+recordEvent(110)+'commit;'));
+ outcome(asWriter(providerOwner),recordEvent(110),'t','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(110)+"';"),'0');
+ outcome(asWriter(providerOwner),recordEvent(110),'t');
+ outcome(asWriter(providerOwner),recordEvent(110),'f');
+ outcome(asWriter(confirmationOwner),recordConfirmation(110),'t','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(110)+"';"),'0');
+ outcome(asWriter(confirmationOwner),recordConfirmation(110),'t');
+ outcome(asWriter(confirmationOwner),recordConfirmation(110),'f');
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(110)+"';"),'0');
+ assert.throws(()=>sql(asWriter(providerOwner)+"update private.telegram_provider_reauth_events set consumed_at=clock_timestamp();commit;"));
+ assert.throws(()=>sql(asWriter(confirmationOwner)+"delete from private.telegram_operation_confirmations;commit;"));
+ outcome(issuerContext(candidate,cs),issueQuery(110),'issued');
+ outcome(asWriter(providerOwner),recordEvent(110),'f');
+ outcome(asWriter(confirmationOwner),recordConfirmation(110),'f');
+ assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(110)+"' and consumed_at is not null;"),'1');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(110)+"' and consumed_at is not null;"),'1');
+ console.log('PASS Telegram isolated insert-only writers: role separation, no evidence reads, rollback, issuer handoff and terminal replay denial');
+
+
 
 
 
