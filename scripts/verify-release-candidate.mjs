@@ -85,8 +85,8 @@ async function verify(sha,get){
   }
   // A rerun may start while evidence is being collected. Recheck the selected run.
   const refreshed=await get('/actions/runs/'+run.id);
-  if(refreshed?.id!==run.id||refreshed.run_attempt!==run.run_attempt||refreshed.head_sha!==sha||refreshed.head_branch!==branch||refreshed.event!=='push'||!passed(refreshed))throw Error('Run changed during verification: '+file);
-  evidence.push({workflow:name,runId:run.id,attempt:run.run_attempt,jobs:[...names].sort()});
+  if(refreshed?.id!==run.id||refreshed.run_attempt!==run.run_attempt||refreshed.run_number!==run.run_number||refreshed.name!==name||refreshed.path!=='.github/workflows/'+file||refreshed.head_sha!==sha||refreshed.head_branch!==branch||refreshed.event!=='push'||!passed(refreshed))throw Error('Run changed during verification: '+file);
+  evidence.push({workflow:name,runId:run.id,runNumber:run.run_number,attempt:run.run_attempt,jobs:[...names].sort()});
  }
  // Re-query all workflow selections after the slow job checks, including earlier
  // workflows whose runs may have been superseded while later jobs were inspected.
@@ -100,7 +100,7 @@ async function verify(sha,get){
   }
   runs.sort((a,b)=>b.run_number-a.run_number);
   const latest=runs[0],selected=evidence[i];
-  if(!passed(latest)||runs[1]?.run_number===latest.run_number||latest.id!==selected.runId||latest.run_attempt!==selected.attempt)throw Error('Workflow selection changed during verification: '+file);
+  if(!passed(latest)||runs[1]?.run_number===latest.run_number||latest.id!==selected.runId||latest.run_number!==selected.runNumber||latest.run_attempt!==selected.attempt)throw Error('Workflow selection changed during verification: '+file);
  }
  await head();
  return {revision:sha,branch,technicalCI:'passed',productionApproved:false,workflows:evidence,limitations:'Hosted security, privacy, finance, MDM, production recovery and founder approval remain separate gates.'};
@@ -133,6 +133,7 @@ async function selfTest(){
    const i=specs.findIndex(s=>path.includes('/'+s[0]+'/')),[file,name]=specs[i];
    const run={...ok,id:i+1,run_number:2,run_attempt:1,head_sha:mode==='wrong-sha'?'b'.repeat(40):sha,head_branch:branch,event:'push',name,path:'.github/workflows/'+file};
    const count=(selections.get(file)||0)+1;selections.set(file,count);
+   if(i===0&&count>1&&mode==='late-renumbered')return {total_count:1,workflow_runs:[{...run,run_number:3}]};
    if(i===0&&count>1&&mode==='late-rerun')return {total_count:1,workflow_runs:[{...run,run_attempt:2}]};
    if(i===0&&count>1&&mode==='late-new-run')return {total_count:2,workflow_runs:[{...run,id:99,run_number:3},run]};
    if(mode==='cancelled')return {total_count:2,workflow_runs:[{...run,conclusion:'cancelled'},{...run,id:100,run_number:1}]};
@@ -140,14 +141,15 @@ async function selfTest(){
   }
   if(/^\/actions\/runs\/\d+$/.test(path)){
    const id=Number(path.split('/').at(-1));
-   return {...ok,id,run_attempt:mode==='rerun'?2:1,head_sha:sha,head_branch:branch,event:'push'};
+   const [file,name]=specs[id-1];
+   return {...ok,id,run_number:mode==='refresh-renumbered'?3:2,name:mode==='refresh-wrong-name'?'Other workflow':name,path:mode==='refresh-wrong-path'?'.github/workflows/other.yml':'.github/workflows/'+file,run_attempt:mode==='rerun'?2:1,head_sha:sha,head_branch:branch,event:'push'};
   }
   const i=Number(path.match(/runs\/(\d+)\//)[1])-1;
   const jobs=Object.entries(specs[i][2]).map(([name,steps])=>({...ok,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,conclusion:name===skipStep||(mode==='skipped'&&j===0)||(mode==='mini-app-skipped'&&name==='Offline Telegram Mini App Chromium acceptance')||(mode==='telegram-skipped'&&name==='Telegram bot proposal fixture checks')||(mode==='privacy-skipped'&&name==='Composed privacy workflow checks')||(mode==='quota-skipped'&&name==='Private privacy review proposal checks')||(mode==='founder-skipped'&&name==='Founder publication dashboard checks')||(mode==='entitlement-audit-skipped'&&name==='Founder entitlement audit directory checks')||(mode==='credentials-skipped'&&name==='Resolve local runtime credentials without exposing them')?'skipped':'success'}))}));
   return {total_count:jobs.length,jobs};
  };
  const result=await verify(sha,get);assert.equal(result.workflows.length,3);assert.equal(result.productionApproved,false);
- for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved','rerun','mini-app-skipped','telegram-skipped','privacy-skipped','quota-skipped','founder-skipped','entitlement-audit-skipped','credentials-skipped','late-rerun','late-new-run']){mode=failure;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get));}
+ for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved','rerun','mini-app-skipped','telegram-skipped','privacy-skipped','quota-skipped','founder-skipped','entitlement-audit-skipped','credentials-skipped','refresh-renumbered','refresh-wrong-name','refresh-wrong-path','late-renumbered','late-rerun','late-new-run']){mode=failure;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get));}
  // Every newly required check must fail closed when skipped, even if the job reports success.
  mode='success';
  for(const name of specs.flatMap(([, ,jobs])=>Object.values(jobs).flat())){skipStep=name;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get),/Required step not successful/);}
