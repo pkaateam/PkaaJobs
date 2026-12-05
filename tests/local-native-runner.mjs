@@ -184,8 +184,15 @@ function database(env){
       END LOOP;
      END $rate_fixture$;`;
     const absentRate="IF to_regclass('private.account_access_state') IS NOT NULL OR to_regclass('private.account_access_rate_limits') IS NOT NULL OR to_regprocedure('private.consume_account_access_rate_limit()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected rate fixture schema'; END IF;";
-    try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+absentRate+' END $fixture$;\n'+gate.slice(start,end)+'\n'+rate.slice(2,-2)+'\n'+test+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
-    catch{throw Error('Disposable administrator rate-limit fixture failed');}
+    try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+absentRate+' END $fixture$;\n'+gate.slice(start,end)+'\n'+rate.slice(2,-2)+'\n'+test+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
+    catch(error){
+     // Log only SQLSTATE and a fixed fixture category, not SQL, JWTs or raw errors.
+     const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+     const categories=['Unexpected rate fixture schema','Nonadministrator rate debit accepted','Unauthorized debit persisted','Synthetic administrator not authorized','Fixed window debit mismatch','Rate counter mismatch','Rate window verification incomplete','Rate window renewal failed','Unexpected rate limit API privilege'];
+     const category=categories.find(label=>String(error?.stderr??'').includes('P0001: '+label));
+     console.error('Administrator rate-limit fixture failure sqlstate='+(state??'unknown')+' category='+(category??'unclassified'));
+     throw Error('Disposable administrator rate-limit fixture failed');
+    }
     sql(absentRate);
     console.log('PASS real PostgreSQL administrator rate-limit fixture: verified Auth claims, ten debits, eleventh denied, window renewal, nonadmin denial and schema rollback');
    }
