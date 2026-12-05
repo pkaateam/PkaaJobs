@@ -1795,29 +1795,40 @@ function database(env){
     catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram account race setup sqlstate='+(state??'unknown'));sql(absent);throw Error('Foundation notification race setup failed');}
     try{
      sync(guarded(scenario.seed));
+     // Exercise both exact receipt/recipient pairs through the restricted
+     // notice caller, then roll back the authorization markers.
+     const positive="BEGIN; SET LOCAL statement_timeout='15s'; SET LOCAL ROLE "+noticeCaller+"; SELECT private.telegram_user_notice_authorize('00000000-0000-4000-8000-000000002103','00000000-0000-4000-8000-000000002102',951,'recruitment_status','en')->>'status'; SELECT private.telegram_user_notice_authorize('00000000-0000-4000-8000-000000002105','00000000-0000-4000-8000-000000002104',952,'recruitment_status','en')->>'status'; ROLLBACK;";
+     assert.equal(await execute(positive),'authorized','Composed authorization positive control failed');
+     // execute returns only the final result; independently require the
+     // candidate's positive result rather than relying on employer success.
+     assert.equal(await execute("BEGIN; SET LOCAL ROLE "+noticeCaller+"; SELECT private.telegram_user_notice_authorize('00000000-0000-4000-8000-000000002103','00000000-0000-4000-8000-000000002102',951,'recruitment_status','en')->>'status'; ROLLBACK;"),'authorized','Candidate authorization positive control failed');
+     verify("SELECT count(*)=2 AND count(*) FILTER(WHERE authorized_at IS NULL AND outcome='claimed')=2 FROM private.telegram_delivery_receipts;");
+
      let settled;
      if(scenario.blocker){
       // PostgreSQL truncates application_name at 63 bytes. Keep the
       // complete worker suffix observable by the exact lock-wait query.
       const tag='pkaa-tg-compose-'+randomUUID();
-      assert.ok(Buffer.byteLength(tag+'-1','utf8')<=63,'Account race worker application_name exceeds PostgreSQL limit');
+      assert.ok(Buffer.byteLength(tag+'-blocker','utf8')<=63,'Account race worker application_name exceeds PostgreSQL limit');
       const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
       blocker.stdin.on('error',()=>{});
       let output='',workers=[],blockerResult;
       blocker.stdout.on('data',chunk=>{output=(output+String(chunk)).slice(-4096);});
       const exited=new Promise(resolve=>blocker.once('close',(code,signal)=>{blockerResult={code,signal};resolve();}));
       try{
-       blocker.stdin.write("BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN "+guard+" END $fixture$; "+scenario.blocker+" SELECT 'ACCOUNT_LOCK_READY';\n");
+       blocker.stdin.write("BEGIN; SET LOCAL application_name='"+tag+"-blocker'; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN "+guard+" END $fixture$; "+scenario.blocker+" SELECT 'ACCOUNT_LOCK_READY';\n");
        for(let i=0;i<100&&!output.includes('ACCOUNT_LOCK_READY');i++)await new Promise(resolve=>setTimeout(resolve,50));
        assert.ok(output.includes('ACCOUNT_LOCK_READY'),'Notification race blocker not ready');
        workers=scenario.queries.map((query,i)=>execute(query.replace('BEGIN;',"BEGIN; SET LOCAL application_name='"+tag+"-"+i+"';")));
        const results=Promise.allSettled(workers);
        let waiting=false;
        for(let i=0;i<60&&!waiting;i++){
-        waiting=sync(guarded("SELECT count(*)=2 FROM pg_catalog.pg_stat_activity WHERE application_name IN ('"+tag+"-0','"+tag+"-1') AND wait_event_type='Lock';"))==='t';
+        // Accept direct or queued (soft-blocked) workers only if the lock
+        // dependency chain reaches this exact fixture blocker.
+        waiting=sync(guarded("WITH RECURSIVE chain(root,pid,path) AS (SELECT pid,pid,ARRAY[pid] FROM pg_catalog.pg_stat_activity WHERE application_name IN ('"+tag+"-0','"+tag+"-1') AND wait_event_type='Lock' UNION ALL SELECT c.root,b.pid,c.path||b.pid FROM chain c CROSS JOIN LATERAL unnest(pg_catalog.pg_blocking_pids(c.pid)) b(pid) WHERE NOT b.pid=ANY(c.path) AND cardinality(c.path)<16) SELECT count(DISTINCT c.root)=2 FROM chain c JOIN pg_catalog.pg_stat_activity a ON a.pid=c.pid WHERE a.application_name='"+tag+"-blocker';"))==='t';
         if(!waiting)await new Promise(resolve=>setTimeout(resolve,100));
        }
-       assert.ok(waiting,'Both restricted account workers must reach lock contention');
+       assert.ok(waiting,'Both restricted workers must reach the exact composed fixture blocker');
        blocker.stdin.end('ROLLBACK;\n');await exited;
        assert.equal(blockerResult?.code,0,'Notification race blocker release failed');
        settled=await results;
@@ -1835,6 +1846,8 @@ function database(env){
      }else verify(scenario.verify);
      if(scenario.after)assert.equal(await execute(scenario.after),scenario.afterExpected);
      if(scenario.verifyAfter)verify(scenario.verifyAfter);
+     // A passing race must not create unrelated replay reservations or send receipts.
+     verify("SELECT count(*)=0 FROM private.telegram_identity_replays; SELECT count(*)=0 FROM private.telegram_delivery_receipts WHERE outcome<>'claimed';");
      console.log('PASS Telegram Foundation notification race: '+scenario.name);
     }finally{
      try{sync(guarded(teardown));sql(absent);}
