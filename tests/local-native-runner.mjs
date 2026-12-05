@@ -355,8 +355,13 @@ function database(env){
      IF (SELECT count(*) FROM ${invocationTable} WHERE state='running')<>1 OR (SELECT count(*) FROM ${invocationTable})<>1 THEN RAISE EXCEPTION 'Global admission persistence mismatch'; END IF;
      END $admission$;
      UPDATE ${invocationTable} SET state='completed',finished_at=started_at,recorded_count=1,empty_count=0,unconfirmed_count=0 WHERE state='running';`);
-    const nextInvocation=randomUUID();
-    runSync(insertInvocation(nextInvocation)+` UPDATE ${invocationTable} SET state='unconfirmed',finished_at=started_at WHERE invocation_id='${nextInvocation}';`);
+    const nextInvocation=randomUUID(),workerRunId=randomUUID(),supervisorId=randomUUID();
+    const terminalBatch=runSync(`SELECT batch_id FROM ${schema}.vacancy_sync_attempts WHERE source_id='fixture-race' AND started_at=${stamp} AND state='empty';`).trim();
+    assert.match(terminalBatch,uuid);
+    runSync(insertInvocation(nextInvocation)+`
+     INSERT INTO ${schema}.vacancy_scheduler_worker_bindings(invocation_id,started_at,worker_run_id,supervisor_id,bound_at) VALUES ('${nextInvocation}',${stamp},'${workerRunId}','${supervisorId}',${stamp});
+     INSERT INTO ${schema}.vacancy_scheduler_dispatch_items(invocation_id,ordinal,batch_id,source_id,schedule_revision,slot_date,planned_at) VALUES ('${nextInvocation}',0,'${terminalBatch}','fixture-race','${revision}','2026-12-04',${stamp});
+     UPDATE ${invocationTable} SET state='unconfirmed',finished_at=started_at WHERE invocation_id='${nextInvocation}';`);
     const blocked=await competeSql(insertInvocation(randomUUID()));
     assert.equal(blocked.ok,false);assert.equal(blocked.state,'23505','Unconfirmed invocation must retain global admission');
     runSync(`DO $held$ BEGIN
@@ -367,13 +372,49 @@ function database(env){
     // Independent connections compete for the exact review-only schema, not a mocked store.
     const reconciliationTable=schema+'.vacancy_scheduler_reconciliation_reviews';
     const reviewA=randomUUID(),reviewB=randomUUID(),evidenceA=randomUUID(),evidenceB=randomUUID();
+    // Persisted binding and terminal evidence; synthetic supervisor key and clock.
+    const {generateKeyPairSync,sign}=await import('node:crypto');
+    const {createWorkerTerminationVerifier,terminationSigningBytes}=await import('../server/proposals/vacancy-scheduler-termination.mjs');
+    const {prepareReconciliationAudit}=await import('../server/proposals/vacancy-scheduler-reconciliation-review.mjs');
+    const {projectInvocationEvidence}=await import('../server/proposals/vacancy-scheduler-reconciliation.mjs');
+    const startedAt='2026-12-04T10:05:00.000Z',signedRef={invocationId:nextInvocation,startedAt};
+    const dbBinding=JSON.parse(runSync(`SELECT json_build_object('invocationId',invocation_id,'startedAt',to_char(started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'workerRunId',worker_run_id,'supervisorId',supervisor_id) FROM ${schema}.vacancy_scheduler_worker_bindings WHERE invocation_id='${nextInvocation}' AND started_at=${stamp};`));
+    assert.deepEqual(dbBinding,{...signedRef,workerRunId,supervisorId});
+    const dbEvidence=JSON.parse(runSync(`SELECT json_build_object(
+     'invocation',json_build_object('invocationId',i.invocation_id,'actorId',i.actor_id,'startedAt',to_char(i.started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),'state',i.state,'maxSources',i.max_sources),
+     'item',json_build_object('invocationId',d.invocation_id,'ordinal',d.ordinal,'batchId',d.batch_id,'sourceId',d.source_id,'scheduleRevision',d.schedule_revision,'slotDate',d.slot_date::text,'plannedAt',to_char(d.planned_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'attempt',json_build_object('batchId',a.batch_id,'sourceId',a.source_id,'actorId',a.actor_id,'state',a.state,'startedAt',to_char(a.started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
+      'slot',json_build_object('batchId',s.batch_id,'sourceId',s.source_id,'scheduleRevision',s.schedule_revision,'slotDate',s.slot_date::text,'exactAttempt',(a.batch_id,a.source_id,a.started_at)=(s.batch_id,s.source_id,s.attempt_started_at)),
+      'batch',NULL::json,'rows','[]'::json))
+     FROM ${invocationTable} i JOIN ${schema}.vacancy_scheduler_dispatch_items d USING(invocation_id)
+     JOIN ${schema}.vacancy_sync_attempts a ON a.batch_id=d.batch_id
+     JOIN ${schema}.vacancy_sync_daily_slots s ON s.batch_id=d.batch_id
+     WHERE i.invocation_id='${nextInvocation}' AND NOT EXISTS(SELECT 1 FROM ${schema}.vacancy_import_batches b WHERE b.batch_id=d.batch_id)
+      AND NOT EXISTS(SELECT 1 FROM ${schema}.vacancy_import_review_rows r WHERE r.batch_id=d.batch_id);`));
+    const evidence=projectInvocationEvidence(dbEvidence.invocation,[dbEvidence.item],signedRef);
+    assert.equal(evidence.everyObservedIntentTerminal,true);assert.equal(evidence.admissionHeld,true);assert.equal(evidence.records[0].status,'empty');
+    const key=generateKeyPairSync('ed25519'),reviewedAt='2026-12-04T10:05:20.000Z';
+    const signedAuditByReview=new Map();
+    for(const [reviewId,evidenceId] of [[reviewA,evidenceA],[reviewB,evidenceB]]){
+     const payload={...dbBinding,evidenceId,terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',permanentTermination:true,executionAuthorityRevoked:true,inFlightWorkDrained:true};
+     const signature=sign(null,terminationSigningBytes(payload),key.privateKey).toString('base64url');
+     const verifier=patch=>createWorkerTerminationVerifier({enabled:true,supervisorId,publicKey:key.publicKey.export({type:'spki',format:'pem'}),now:()=>Date.parse(reviewedAt),loadWorkerBinding:async ref=>{assert.deepEqual(ref,signedRef);return dbBinding;},loadAttestation:async binding=>{assert.deepEqual(binding,dbBinding);return {payload:{...payload,...patch},signature};}});
+     await assert.rejects(verifier({workerRunId:randomUUID()})(signedRef));
+     const termination=await verifier({})(signedRef);
+     const audit=prepareReconciliationAudit(evidence,termination,{...signedRef,reviewId,confirmation:true},reviewedAt);
+     assert.equal(audit.recordedCount,0);assert.equal(audit.emptyCount,1);assert.match(audit.evidenceDigest,/^[0-9a-f]{64}$/);
+     signedAuditByReview.set(reviewId,audit);
+    }
+    assert.notEqual(signedAuditByReview.get(reviewA).evidenceDigest,signedAuditByReview.get(reviewB).evidenceDigest);
+
     const insertReview=(reviewId,invocationId,evidenceId,started=stamp)=>`INSERT INTO ${reconciliationTable}
      (review_id,invocation_id,started_at,reviewer_id,evidence_id,terminated_at,observed_at,reviewed_at,evidence_digest,recorded_count,empty_count)
-     VALUES ('${reviewId}','${invocationId}',${started},'${actor}','${evidenceId}',${stamp}+interval '10 seconds',${stamp}+interval '15 seconds',${stamp}+interval '20 seconds',repeat('a',64),1,0);`;
+     VALUES ('${reviewId}','${invocationId}',${started},'${actor}','${evidenceId}',${stamp}+interval '10 seconds',${stamp}+interval '15 seconds',${stamp}+interval '20 seconds','${signedAuditByReview.get(reviewId)?.evidenceDigest??'a'.repeat(64)}',0,1);`;
     const reviewRace=await Promise.all([competeSql(insertReview(reviewA,nextInvocation,evidenceA)+' SELECT pg_sleep(1);'),competeSql(insertReview(reviewB,nextInvocation,evidenceB)+' SELECT pg_sleep(1);')]);
     assert.equal(reviewRace.filter(r=>r.ok).length,1,'Exactly one reconciliation audit must commit');
     assert.equal(reviewRace.find(r=>!r.ok)?.state,'23505','Expected unique invocation review conflict');
     const winningReview=reviewRace[0].ok?reviewA:reviewB,winningEvidence=reviewRace[0].ok?evidenceA:evidenceB;
+    const winningAudit=signedAuditByReview.get(winningReview);assert.ok(winningAudit);
     const completedInvocation=runSync(`SELECT invocation_id FROM ${invocationTable} WHERE state='completed';`).trim();
     assert.match(completedInvocation,uuid);
     const evidenceReplay=await competeSql(insertReview(randomUUID(),completedInvocation,winningEvidence));
@@ -381,7 +422,7 @@ function database(env){
     const wrongStart=await competeSql(insertReview(randomUUID(),completedInvocation,randomUUID(),"("+stamp+"+interval '1 second')"));
     assert.equal(wrongStart.ok,false);assert.equal(wrongStart.state,'23503','Expected exact invocation start foreign key conflict');
     runSync(`DO $review_race$ BEGIN
-     IF (SELECT count(*) FROM ${reconciliationTable})<>1 OR NOT EXISTS(SELECT 1 FROM ${reconciliationTable} WHERE review_id='${winningReview}' AND evidence_id='${winningEvidence}' AND invocation_id='${nextInvocation}' AND reviewer_id='${actor}' AND evidence_digest=repeat('a',64) AND recorded_count=1 AND empty_count=0)
+     IF (SELECT count(*) FROM ${reconciliationTable})<>1 OR NOT EXISTS(SELECT 1 FROM ${reconciliationTable} WHERE review_id='${winningReview}' AND evidence_id='${winningEvidence}' AND invocation_id='${nextInvocation}' AND reviewer_id='${actor}' AND evidence_digest='${winningAudit.evidenceDigest}' AND recorded_count=0 AND empty_count=1)
       OR NOT EXISTS(SELECT 1 FROM ${invocationTable} WHERE invocation_id='${nextInvocation}' AND state='unconfirmed' AND recorded_count IS NULL AND empty_count IS NULL AND unconfirmed_count IS NULL)
       OR (SELECT count(*) FROM ${invocationTable})<>2
      THEN RAISE EXCEPTION 'Reconciliation audit conflict or admission integrity mismatch'; END IF;
@@ -389,6 +430,7 @@ function database(env){
     const stillHeld=await competeSql(insertInvocation(randomUUID()));
     assert.equal(stillHeld.ok,false);assert.equal(stillHeld.state,'23505','Review audit must not release global admission');
     console.log('PASS real PostgreSQL reconciliation review race, evidence replay denial, exact invocation identity and unchanged global admission');
+    console.log('PASS signed synthetic supervisor evidence from persisted worker binding and terminal dispatch, derived audit digest and competing durable write');
 
     // Project the actual committed audit row through the server's receipt validator.
     // This exercises persisted values, not the live HTTP or Auth adapter.
@@ -410,7 +452,7 @@ function database(env){
     };
     const persisted=getReceipt(nextInvocation,winningReview,actor,receiptRef.startedAt);
     assert.ok(persisted);
-    assert.deepEqual(projectReconciliationReceipt(persisted,receiptRef),{...receiptRef,status:'review-recorded',reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,historicalOnly:true,workerTerminationVerified:true,...reviewFlags});
+    assert.deepEqual(projectReconciliationReceipt(persisted,receiptRef),{...receiptRef,status:'review-recorded',reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:winningAudit.evidenceDigest,recordedCount:0,emptyCount:1,historicalOnly:true,workerTerminationVerified:true,...reviewFlags});
     for(const [invocationId,reviewId,reviewerId,startedAt] of [
      [completedInvocation,winningReview,actor,receiptRef.startedAt],
      [nextInvocation,reviewRace[0].ok?reviewB:reviewA,actor,receiptRef.startedAt],
