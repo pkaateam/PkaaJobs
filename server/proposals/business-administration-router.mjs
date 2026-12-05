@@ -11,6 +11,7 @@ import {createServiceCancellationDirectory} from './service-cancellation-directo
 import {createServiceReviewDirectory} from './service-review-directory.mjs';
 import {createFinancialAuditDirectory} from './financial-audit-directory.mjs';
 import {createFinancialReviewHandler} from './financial-review-http.mjs';
+import {createFounderNotificationAnalyticsHandler} from './telegram-founder-notification-analytics-http.mjs';
 import {createFounderNotificationHistoryHandler} from './telegram-founder-notification-history-http.mjs';
 import {createBusinessPerformanceHandler} from './business-performance-http.mjs';
 import {createBusinessQuotationTrendsHandler} from './business-quotation-trends-http.mjs';
@@ -24,6 +25,7 @@ const routes=new Map([
  ['/business/sponsorship-report/year','sponsorshipPeriods'],
  ['/business-admin/performance','performance'],
  ['/business-admin/notification-history','notificationHistory'],
+ ['/business-admin/notification-analytics','notificationAnalytics'],
  ['/business-admin/quotation-trends','quotationTrends'],
  ['/business-review','overview'],
  ['/business-review/export','overview'],
@@ -51,6 +53,7 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  if(active('sponsorshipPeriods'))handlers.set('sponsorshipPeriods',createIntegratedSponsorshipPeriods(base));
  if(active('performance'))handlers.set('performance',createBusinessPerformanceHandler(base));
  if(active('notificationHistory'))handlers.set('notificationHistory',createFounderNotificationHistoryHandler({enabled:true,origin,founderId,authorizeRequest:createAdministratorRequestAuthorizer(base),authorizeFounder:notificationHistory?.authorizeFounder,loadPage:notificationHistory?.loadPage,historyConnect:notificationHistory?.connect,verifyCredential,now}));
+ if(active('notificationAnalytics'))handlers.set('notificationAnalytics',createFounderNotificationAnalyticsHandler({enabled:true,origin,founderId,authorizeRequest:createAdministratorRequestAuthorizer(base),historyConnect:notificationHistory?.connect,verifyCredential,now}));
  if(active('quotationTrends'))handlers.set('quotationTrends',createBusinessQuotationTrendsHandler(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
