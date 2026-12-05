@@ -940,6 +940,21 @@ async function verifyNativeCommunicationReadBridge(){
   ['/communication-admin/reports',{}, {},404],
   ['/communication/application-inbox',{}, {'content-type':'text/plain'},400]
  ])assert.equal((await request(path,body,headers)).status,status);
+ // Reject malformed transport requests before the downstream handler sees them.
+ const inbox=localOrigin+'/native-communication/communication/application-inbox';
+ const baseHeaders={origin:localOrigin,authorization:'Bearer synthetic.fixture.token','content-type':'application/json'};
+ for(const [url,init,status] of [
+  [inbox,{method:'GET',headers:baseHeaders},404],
+  [inbox+'?limit=1',{method:'POST',headers:baseHeaders,body:'{}'},404],
+  [inbox,{method:'POST',headers:{authorization:baseHeaders.authorization,'content-type':'application/json'},body:'{}'},403],
+  [inbox,{method:'POST',headers:{...baseHeaders,authorization:'Bearer invalid'},body:'{}'},401],
+  [inbox,{method:'POST',headers:baseHeaders},400],
+  [inbox,{method:'POST',headers:baseHeaders,body:'{'},400],
+  [inbox,{method:'POST',headers:baseHeaders,body:'null'},400],
+  [inbox,{method:'POST',headers:baseHeaders,body:'[]'},400],
+  [inbox,{method:'POST',headers:baseHeaders,body:JSON.stringify({padding:'x'.repeat(8192)})},400],
+  [inbox,{method:'POST',headers:baseHeaders,body:new Uint8Array([0xff])},400]
+ ])assert.equal((await bridge(new Request(url,init))).status,status);
  assert.equal(calls,3,'Rejected fixture requests must not reach communication handlers');
  other=true;assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,403);
  assert.equal(calls,4);
