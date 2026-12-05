@@ -41,10 +41,15 @@ jobs:
           node --check tests/founder-retention-browser-scenario.mjs
           node --check tests/founder-retention-browser-acceptance.mjs
           node tests/founder-retention-browser-acceptance.mjs
+      - name: Offline executive financial Chromium acceptance
+        run: |
+          node --check tests/executive-financial-browser-scenario.mjs
+          node --check tests/executive-financial-browser-acceptance.mjs
+          node tests/executive-financial-browser-acceptance.mjs
       - name: Scope summary
         if: ${{ always() }}
         run: |
           echo '## Exact guest layout acceptance' >> "$GITHUB_STEP_SUMMARY"
           echo 'Revision: ${{ github.sha }}' >> "$GITHUB_STEP_SUMMARY"
           echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Offline guest, synthetic Mini App and communication and founder retention component iframe layout; not live Telegram, authenticated mobile-device or full accessibility certification.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Offline guest, synthetic Mini App and communication, founder retention and executive financial component iframe layout; not live Telegram, authenticated mobile-device or full accessibility certification.' >> "$GITHUB_STEP_SUMMARY"
