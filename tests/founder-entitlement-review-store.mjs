@@ -27,6 +27,16 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
  if(sql.startsWith('select id,owner_id'))return {rows:[{id:companyId,owner_id:owner,verification_status:'verified'}]};
  if(sql.startsWith('select id,company_id,requested_by'))return {rows:[{id:requestId,company_id:companyId,requested_by:owner,plan_id:'featured-weekly',price_revision:'v1',status:mode==='cancelled'?'cancelled':'quote_review'}]};
  if(sql.startsWith('select plan_id,revision'))return {rows:[{plan_id:'featured-weekly',revision:'v1',amount:'12.50',currency:'USD'}]};
+ if(sql.startsWith('select notice_key,audience,company_id,owner_id,target_kind,target_id,notice_code,to_char')){
+  const row=pendingExpirationRecords.get(p[0]);return {rows:row&&row.company_id===p[1]&&row.target_kind===p[2]&&row.target_id===p[3]?[{...row,created_at:new Date(clock-1000).toISOString()}]:[]};
+ }
+ if(sql.startsWith('select id,not is_anonymous'))return {rows:[{id:p[0],account_active:mode!=='recipientBanned'}]};
+ if(sql.startsWith('select user_id,suspended'))return {rows:mode==='recipientSuspended'?[{user_id:p[0],suspended:true}]:[]};
+ if(sql.startsWith('select user_id,role::text'))return {rows:mode==='recipientMultipleRoles'?[{user_id:p[0],role:'employer'},{user_id:p[0],role:'admin'}]:[{user_id:p[0],role:p[0]===founder?'admin':'employer'}]};
+ if(sql.includes('from private.telegram_account_links l join private.telegram_notification_preferences')){
+  if(mode==='recipientUnlinked')return {rows:[]};
+  return {rows:[{user_id:p[0],chat_id:'123456',enabled:mode!=='recipientOptedOut',locale:'km',linked_at:new Date(clock-2000).toISOString(),consent_since:new Date(clock-(mode==='recipientReoptedIn'?500:2000)).toISOString()}]};
+ }
  if(sql.startsWith('select user_id'))return {rows:mode==='roleMissing'?[]:[{user_id:owner}]};
  if(sql.includes('from public.jobs'))return {rows:[{id:targetId,company_id:mode==='foreign'?id(90):companyId,status:'approved',is_sponsored:mode==='sponsored',expires_at:'2026-12-10T12:00:00.000Z'}]};
  if(sql.includes('from private.business_price_publication_heads'))return {rows:[{event_id:publicationId,plan_id:'featured-weekly',revision:mode==='newPrice'?'v2':'v1',decision:mode==='withdrawn'?'withdraw':'publish',amount:'12.50',currency:'USD'}]};
@@ -270,3 +280,33 @@ assert.ok(calls.filter(c=>/^(insert|update|delete) /i.test(c.sql)).every(c=>c.sq
 const repeatExpiry=await recordStore.recordExpirationReviews(token,founder,{...expiryInput,noticeDays:14});
 assert.equal(repeatExpiry.status,'duplicate_review_suppressed');assert.equal(repeatExpiry.suppressedDuplicates,2);assert.equal(repeatExpiry.records.length,0);assert.equal(expirationRecords.size,2);
 console.log('PASS durable founder expiration review exact scope, explicit confirmation, rollback, deduplication and no delivery (synthetic database)');
+
+
+// Exact stored notice, current owner and uninterrupted consent only.
+// No external queue, send permit or recipient identifier is exposed.
+const employerKey=recordedExpiry.records.find(r=>r.audience==='employer').key;
+const founderKey=recordedExpiry.records.find(r=>r.audience==='founder').key;
+const recipientStore=createFounderEntitlementReviewStore({...config,enabled:true,allowRecipientReview:true,founderConfig:{verified:true,userId:founder,chatId:654321,enabled:true,configuredSince:new Date(clock-2000).toISOString(),consentSince:new Date(clock-2000).toISOString()}});
+const recipientInput={...scope,noticeKey:employerKey};
+const beforeRecipient=connections;
+await assert.rejects(()=>recordStore.reviewExpirationRecipient(token,founder,recipientInput));
+await assert.rejects(()=>recipientStore.reviewExpirationRecipient(token,id(99),recipientInput));
+await assert.rejects(()=>recipientStore.reviewExpirationRecipient(token,founder,{...recipientInput,noticeKey:'bad'}));
+await assert.rejects(()=>recipientStore.reviewExpirationRecipient(token,founder,{...recipientInput,chatId:123456}));
+assert.equal(connections,beforeRecipient);
+for(const key of [employerKey,founderKey]){
+ mode='normal';checks=0;calls=[];
+ const r=await recipientStore.reviewExpirationRecipient(token,founder,{...scope,noticeKey:key});
+ assert.equal(r.status,'recipient_review_passed');assert.equal(r.recipientVerified,true);assert.equal(r.consentVerified,true);
+ for(const k of ['deliveryEnabled','deliveryAuthorized','queueCreated','notificationSent','renewalAuthorized','paymentCollected','promotionActivated'])assert.equal(r[k],false);
+ for(const k of ['userId','chatId','ownerId','locale','message'])assert.ok(!Object.hasOwn(r,k));
+ assert.ok(!calls.some(c=>/^(insert|update|delete) /i.test(c.sql)));
+}
+for(const [failure,status] of [['recipientBanned','recipient_unconfirmed'],['recipientSuspended','recipient_unconfirmed'],['recipientMultipleRoles','recipient_unconfirmed'],['recipientUnlinked','recipient_unconfirmed'],['recipientOptedOut','consent_unconfirmed'],['recipientReoptedIn','consent_unconfirmed'],['cancelled','notice_unconfirmed']]){
+ mode=failure;checks=0;assert.equal((await recipientStore.reviewExpirationRecipient(token,founder,recipientInput)).status,status);
+}
+mode='normal';checks=0;
+assert.equal((await recipientStore.reviewExpirationRecipient(token,founder,{...recipientInput,noticeKey:'0'.repeat(64)})).status,'notice_unconfirmed');
+mode='revoked';checks=0;await assert.rejects(()=>recipientStore.reviewExpirationRecipient(token,founder,recipientInput));assert.equal(calls.at(-1).sql,'rollback');
+assert.equal(expirationRecords.size,2);
+console.log('PASS trusted expiration recipient database review, owner scope, consent continuity and no delivery (synthetic database)');
