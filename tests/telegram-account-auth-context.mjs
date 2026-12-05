@@ -115,3 +115,50 @@ import {guardTelegramAccountConnection} from '../server/proposals/telegram-accou
  await assert.rejects(guard([],{connect:async()=>{throw Error('private checkout error');}}),/Telegram account connection unavailable/);
 }
 console.log('PASS Telegram account connection guard: exact login and capability, clean context, elevated-role denial and discard on failure');
+
+import {createTelegramAccountTransactionStore} from '../server/proposals/telegram-account-transaction-store.mjs';
+{
+ const expectedLogin='pkaa_fixture_telegram_account_login';
+ const identity={capability:'pkaa_telegram_account',login:expectedLogin,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit']){
+  identity['capability_'+flag]=false;identity['login_'+flag]=false;
+ }
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const request={credential:token,proofId:other,operation:'unlink'};
+ for(const scenario of [
+  {accepted:true,expected:'unlinked',commit:'ok',discard:false},
+  {accepted:false,expected:'denied',commit:'ok',discard:false},
+  {accepted:true,expected:'uncertain',commit:'throw',discard:true},
+  {accepted:true,expected:'uncertain',commit:'throw',releaseFails:true,discard:true},
+  {accepted:true,expected:'uncertain',commit:'invalid',releaseFails:true,discard:true},
+  {accepted:true,expected:'uncertain',commit:'ok',releaseFails:true,discard:false},
+  {accepted:true,expected:'denied',mutationFails:true,releaseFails:true,discard:true}
+ ]){
+  let mutations=0,commits=0,rollbacks=0,checkouts=0;
+  const releases=[];
+  const store=createTelegramAccountTransactionStore({enabled:true,expectedLogin,verifySession:async()=>actor,now:()=>now,connect:async()=>{
+   checkouts++;
+   return {query:async(q,params)=>{
+    if(q.includes('current_user'))return {rows:[identity]};
+    if(q.startsWith('select private.telegram_unlink_account_with_proof')){
+     mutations++;assert.deepEqual(params,[other,sessionId,'candidate']);
+     if(scenario.mutationFails)throw Error('synthetic mutation failure');
+     return {rows:[{accepted:scenario.accepted}]};
+    }
+    if(q==='commit'){
+     commits++;
+     if(scenario.commit==='throw')throw Error('synthetic lost commit acknowledgment');
+     return {command:scenario.commit==='invalid'?'ROLLBACK':'COMMIT'};
+    }
+    if(q==='rollback')rollbacks++;
+    return {rows:[]};
+   },release:async discard=>{releases.push(discard);if(scenario.releaseFails)throw Error('synthetic connection disposal failure');}};
+  }});
+  assert.deepEqual(await store(request),{status:scenario.expected});
+  assert.equal(checkouts,1);assert.equal(mutations,1);
+  assert.equal(commits,scenario.mutationFails?0:1);
+  assert.equal(rollbacks,scenario.mutationFails||scenario.commit!=='ok'?1:0);
+  assert.deepEqual(releases,[scenario.discard]);
+ }
+}
+console.log('PASS Telegram account transaction commit uncertainty survives connection disposal failure without retry');
