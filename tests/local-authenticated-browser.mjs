@@ -831,17 +831,35 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
  const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});
  const server=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
+  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('X-Content-Type-Options','nosniff');
+  const host='127.0.0.1:'+server.address().port;
+  if(req.headers.host!==host){res.statusCode=403;res.end();return;}
+
   // Serve only the four exact notification modules, not arbitrary repository paths.
   if(req.method==='GET'&&['/client/proposals/notification-dashboard.mjs','/client/proposals/notification-inbox-client.mjs','/client/proposals/notification-inbox-view.mjs','/client/proposals/notification-localization.mjs'].includes(req.url)){
    res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(new URL('..'+req.url,import.meta.url),'utf8'));return;
   }
   if(req.method==='GET'&&req.url==='/'){lastStage='page-served';console.log('Browser fixture page served '+identity.role+' '+viewport);res.setHeader('Content-Type','text/html; charset=utf-8');res.end(page);return;}
-  if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else {console.error('Browser assertion: '+(browserAssertionLabels.includes(r.assertion)?r.assertion:'unclassified'));rejectResult(Error('Browser acceptance failed at '+lastStage));}}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
+  if(req.method==='POST'&&req.url===route){
+   if(req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
+   if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')){res.statusCode=400;res.end();return;}
+   let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else {console.error('Browser assertion: '+(browserAssertionLabels.includes(r.assertion)?r.assertion:'unclassified'));rejectResult(Error('Browser acceptance failed at '+lastStage));}}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
   res.statusCode=404;res.end();
  });
  let chrome,timer,chromeClosed;
  try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ // Reject spoofed reports before launching the browser. Never expose fixture
+ // credentials or accept reports from a foreign origin or a missing origin.
+ const localOrigin='http://127.0.0.1:'+server.address().port;
+ for(const headers of [{origin:'https://foreign.example.invalid','content-type':'application/json'},{'content-type':'application/json'}]){
+  const rejected=await fetch(localOrigin+route,{method:'POST',headers,body:JSON.stringify({stage:'complete',ok:true}),redirect:'error'});
+  assert.equal(rejected.status,403);await rejected.body?.cancel();
+ }
+ const malformed=await fetch(localOrigin+route,{method:'POST',headers:{origin:localOrigin,'content-type':'text/plain'},body:'{}',redirect:'error'});
+ assert.equal(malformed.status,400);await malformed.body?.cancel();
+ console.log('PASS authenticated browser fixture origin boundary and report content-type refusal');
+
  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size='+viewport,'http://127.0.0.1:'+server.address().port+'/'],{detached:true,stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
  chromeClosed=new Promise(resolve=>chrome.once('close',resolve));
  chrome.once('error',()=>rejectResult(Error('Browser unavailable')));
