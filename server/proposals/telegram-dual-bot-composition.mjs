@@ -14,7 +14,14 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
  if(reviewEnabled!==true||!secret.test(typeof user.webhookSecret==='string'?user.webhookSecret:'')||!secret.test(typeof founder.webhookSecret==='string'?founder.webhookSecret:'')||user.webhookSecret===founder.webhookSecret||!Number.isSafeInteger(founder.id)||founder.id<=0)return off;
  const userOn=gates.userWebhook===true,founderOn=gates.founderWebhook===true;
  const readPublicJobs=createTelegramPublicVacancyReader({enabled:userOn&&gates.publicVacancies===true,publishableKey:user.publishableKey,fetchImpl:user.fetchImpl,now:user.now});
- const readSummary=createFounderGithubSummary({enabled:founderOn&&gates.githubSummary===true,token:founder.githubToken,fetchImpl:founder.fetchImpl});
+ const readGithubSummary=createFounderGithubSummary({enabled:founderOn&&gates.githubSummary===true,token:founder.githubToken,fetchImpl:founder.fetchImpl});
+ // Business evidence comes only from a trusted server adapter configured for the
+ // founder. Never forward chat text, accept an actor override or reuse a user bot credential.
+ const readSummary=async({intent}={})=>{
+  if(intent!=='business')return readGithubSummary({intent});
+  if(!founderOn||!Object.hasOwn(gates,'businessSummary')||gates.businessSummary!==true||typeof founder.readBusinessSnapshot!=='function')return {complete:false};
+  return founder.readBusinessSnapshot();
+ };
  const admit=(role,fn)=>typeof fn==='function'?({updateId,chatId})=>fn({namespace:role,updateId,chatId}):undefined;
  const makePresentation=(role,config)=>{const present=createTelegramAIOrchestrator({enabled:gates.ai===true&&config.enabled===true,provider:config.provider,admitRequest:config.admitRequest});return ({intent,locale})=>present({role,intent,locale});};
  // Presentation is an internal review capability, not a webhook or arbitrary AI endpoint.
