@@ -25,6 +25,39 @@ begin
 end;
 $guard$;
 
+-- Confirm ownership and privilege boundaries BEFORE temporary fixture SET grants.
+do $ownership_guard$
+declare item record; r text; t text;
+ owners text[]:=array['pkaa_tg_user_admission_owner','pkaa_tg_user_quota_owner','pkaa_tg_founder_admission_owner','pkaa_tg_founder_quota_owner'];
+ callers text[]:=array['pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_ai','pkaa_telegram_founder_ai','pkaa_telegram_account','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','anon','authenticated','service_role'];
+begin
+ for item in select * from (values
+ ('telegram_user_admit_update(bigint)','pkaa_tg_user_admission_owner'),
+ ('telegram_founder_admit_update(bigint)','pkaa_tg_founder_admission_owner'),
+ ('telegram_user_reserve_ai()','pkaa_tg_user_quota_owner'),
+ ('telegram_founder_reserve_ai()','pkaa_tg_founder_quota_owner')) as v(signature,owner_name)
+ loop
+  if not exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_roles o on o.oid=p.proowner where p.oid=to_regprocedure('private.'||item.signature) and p.prosecdef and o.rolname=item.owner_name and p.proconfig @> array['search_path=""']) then
+   raise exception 'Unexpected Telegram wrapper owner or configuration: %',item.signature;
+  end if;
+ end loop;
+ foreach r in array owners loop
+  if not exists(select 1 from pg_catalog.pg_roles where rolname=r and not(rolcanlogin or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication or rolinherit)) then raise exception 'Unsafe owner attributes: %',r;end if;
+  if has_schema_privilege(r,'private','CREATE') then raise exception 'Owner CREATE not revoked: %',r;end if;
+  if pg_has_role(current_user,r,'SET') and not exists(select 1 from pg_catalog.pg_roles where rolname=current_user and rolsuper) then raise exception 'Installer SET not revoked: %',r;end if;
+  foreach t in array callers loop
+   if pg_has_role(t,r,'MEMBER') or pg_has_role(r,t,'MEMBER') then raise exception 'Unexpected caller-owner membership: % %',t,r;end if;
+  end loop;
+  foreach t in array owners loop
+   if r<>t and pg_has_role(r,t,'MEMBER') then raise exception 'Unexpected owner membership: % %',r,t;end if;
+  end loop;
+ end loop;
+ foreach t in array array['telegram_webhook_receipts','telegram_ai_quota'] loop
+  if not exists(select 1 from pg_catalog.pg_class where oid=to_regclass('private.'||t) and relrowsecurity and relforcerowsecurity) then raise exception 'Forced RLS missing: %',t;end if;
+ end loop;
+end;
+$ownership_guard$;
+
 -- Disposable test driver only: explicitly permit SET without inherited privileges.
 grant pkaa_telegram_user_bot,pkaa_telegram_user_ai,pkaa_telegram_founder_bot,pkaa_telegram_founder_ai,pkaa_tg_user_admission_owner,pkaa_tg_founder_admission_owner to current_user with set true, inherit false;
 set local role pkaa_telegram_user_bot;
