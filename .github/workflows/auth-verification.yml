@@ -228,6 +228,9 @@ jobs:
       - name: Founder notification analytics dashboard checks
         if: ${{ !cancelled() }}
         run: node tests/founder-notification-analytics-view.mjs
+      - name: Founder security incident intelligence acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/founder-security-incident-intelligence.mjs
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
