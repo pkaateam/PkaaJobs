@@ -19,7 +19,7 @@ export function createTelegramNotificationDispatch({enabled=false,role,founderId
  return async (request={})=>{
   if(!request||typeof request!=='object'||Array.isArray(request))return {status:'unavailable'};
   const {eventId}=request;
-  if(enabled!==true||typeof role!=='string'||!Object.hasOwn(templates,role)||!uuid.test(typeof eventId==='string'?eventId:'')||typeof store?.claimAtomic!=='function'||typeof store?.completeAtomic!=='function'||typeof deliver!=='function')return {status:'unavailable'};
+  if(enabled!==true||typeof role!=='string'||!Object.hasOwn(templates,role)||!uuid.test(typeof eventId==='string'?eventId:'')||typeof store?.claimAtomic!=='function'||typeof store?.completeAtomic!=='function'||typeof store?.authorizeDeliveryAtomic!=='function'||typeof deliver!=='function')return {status:'unavailable'};
   if(role==='founder'&&(!Number.isSafeInteger(founderId)||founderId<=0))return {status:'unavailable'};
   let claim;
   try{
@@ -29,6 +29,23 @@ export function createTelegramNotificationDispatch({enabled=false,role,founderId
   }catch{return {status:'unavailable'};}
   if(!claim||claim.status!=='claimed')return {status:'skipped'};
   if(typeof claim!=='object'||Array.isArray(claim)||typeof claim.receiptId!=='string'||!uuid.test(claim.receiptId)||claim.role!==role||claim.eventId!==eventId||claim.authorized!==true||!Number.isSafeInteger(claim.chatId)||claim.chatId<=0||typeof claim.kind!=='string'||!Object.hasOwn(templates[role],claim.kind)||!['en','km','zh'].includes(claim.locale)||(role==='founder'&&claim.chatId!==founderId))return {status:'uncertain'};
+  // Snapshot only validated primitive fields before an asynchronous boundary.
+  claim=Object.freeze({receiptId:claim.receiptId,eventId:claim.eventId,role:claim.role,chatId:claim.chatId,kind:claim.kind,locale:claim.locale});
+  let authorization;
+  try{
+   // Trusted atomic adapter must recheck committed claim, source eligibility,
+   // current association, consent, ban/suspension, role and configured recipient.
+   // No retry after ambiguous authorization or transport.
+   authorization=await store.authorizeDeliveryAtomic({...claim});
+  }catch{return {status:'uncertain'};}
+  const exact=authorization&&typeof authorization==='object'&&!Array.isArray(authorization)&&authorization.receiptId===claim.receiptId&&authorization.eventId===eventId&&authorization.role===role;
+  if(!exact)return {status:'uncertain'};
+  if(authorization.status==='denied'){
+   try{return {status:await store.completeAtomic({receiptId:claim.receiptId,role,outcome:'not_sent'})===true?'not_sent':'uncertain'};}catch{return {status:'uncertain'};}
+  }
+  if(authorization.status!=='authorized'||authorization.authorized!==true||authorization.chatId!==claim.chatId||authorization.kind!==claim.kind||authorization.locale!==claim.locale)return {status:'uncertain'};
+  // This recheck alone cannot eliminate the race between database commit and
+  // external transmission. Keep live delivery disabled pending protocol review.
   const message=templates[role][claim.kind][claim.locale==='km'?1:claim.locale==='zh'?2:0];
   let outcome='uncertain';
   try{
