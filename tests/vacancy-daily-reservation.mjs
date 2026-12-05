@@ -880,3 +880,35 @@ import {createReconciliationReceipt,projectReconciliationReceipt,reviewFlags} fr
  }
 }
 console.log('PASS reconciliation API and historical receipt boundaries: independent gates, exact reviewer, minimized outcomes and no retry');
+
+{
+ const origin='https://fixture.invalid',ref={invocationId:session,startedAt:dispatchAt,reviewId:batchId};
+ const flags={reconciliationAuthorized:false,admissionReleaseAuthorized:false,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};
+ const review={...ref,status:'review-recorded',admissionHeld:true,workerTerminationVerified:true,...flags};
+ const receipt={...ref,status:'review-recorded',historicalOnly:true,workerTerminationVerified:true,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,...flags};
+ const absent={...ref,status:'not-observed',historicalOnly:true,workerTerminationVerified:false,...flags};
+ for(const [kind,result,valid] of [
+  ['schedulerReconciliationReview',review,true],
+  ['schedulerReconciliationReview',{...review,admissionHeld:false},false],
+  ['schedulerReconciliationReview',{...review,workerTerminationVerified:false},false],
+  ['schedulerReconciliationReview',{...review,reviewId:session},false],
+  ['schedulerReconciliationReceipt',receipt,true],
+  ['schedulerReconciliationReceipt',absent,true],
+  ['schedulerReconciliationReceipt',{...absent,workerTerminationVerified:true},false],
+  ['schedulerReconciliationReceipt',{...receipt,historicalOnly:false},false],
+  ['schedulerReconciliationReceipt',{...receipt,evidenceDigest:'A'.repeat(64)},false],
+  ['schedulerReconciliationReceipt',{...receipt,recordedCount:0},false],
+  ['schedulerReconciliationReceipt',{...receipt,reviewedAt:'2026-12-04T10:06:16.000Z'},false],
+  ['schedulerReconciliationReceipt',{...receipt,admissionReleaseAuthorized:true},false]
+ ]){
+  const isReview=kind==='schedulerReconciliationReview',input=isReview?{...ref,confirmation:true}:ref;
+  let calls=0;
+  const client=createVacancyImportAdminClient({enabled:true,origin,getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},fetchImpl:async(url,o)=>{
+   calls++;assert.equal(url,origin+'/vacancy-import/scheduler-reconciliation-'+(isReview?'review':'receipt'));assert.deepEqual(JSON.parse(o.body),input);return new Response(JSON.stringify({...result,private:'SECRET'}),{headers:{'content-type':'application/json'}});
+  }});
+  if(valid){const value=await client(kind,input);assert.deepEqual(value,result);assert.ok(!JSON.stringify(value).includes('SECRET'));}
+  else await assert.rejects(client(kind,input));
+  assert.equal(calls,1);
+ }
+}
+console.log('PASS administrator reconciliation client: exact audit identity, historical evidence validation, minimized responses and no release authority');
