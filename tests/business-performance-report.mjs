@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {summarizeBusinessPerformance as summarize} from '../server/proposals/business-performance-report.mjs';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const quote=(n,c,planId,status='quote_review')=>({requestId:id(n),companyId:id(c),planId,status,privateNote:'PRIVATE'});
+const quotes=[quote(1,90,'free-employer'),quote(2,90,'featured-single'),quote(3,91,'featured-weekly'),quote(4,92,'sponsorship-monthly'),quote(5,92,'featured-weekly','cancelled'),quote(6,91,'sponsorship-monthly'),quote(7,90,'featured-weekly')];
+const head=(q,decision)=>({requestId:q.requestId,companyId:q.companyId,planId:q.planId,decision,reason:'PRIVATE'});
+const reviewHeads=[head(quotes[2],'eligible_for_review'),head(quotes[3],'defer'),head(quotes[4],'eligible_for_review'),head(quotes[5],'reject')];
+const input={quotes,reviewHeads,complete:true},result=summarize(input);
+assert.equal(result.requestCount,7);assert.equal(result.distinctRequestingCompanies,3);assert.equal(result.awaitingReview,6);assert.equal(result.cancelled,1);
+assert.deepEqual(result.plans.find(p=>p.planId==='featured-weekly'),{planId:'featured-weekly',requests:3,awaitingReview:2,cancelled:1});
+assert.deepEqual(result.recurring,{requests:5,cancelled:1,distinctRequestingCompanies:3,currentReview:{unreviewed:1,eligible_for_review:1,defer:1,reject:1}});
+for(const key of ['paymentActionsEnabled','subscriptionActivationEnabled','entitlementActivationEnabled'])assert.equal(result[key],false);
+assert.ok(!JSON.stringify(result).includes('PRIVATE'));assert.ok(!JSON.stringify(result).includes(id(90)));
+assert.deepEqual(summarize({...input,quotes:[...quotes].reverse(),reviewHeads:[...reviewHeads].reverse()}),result);
+assert.equal(summarize({quotes:[],reviewHeads:[],complete:true}).requestCount,0);
+for(const bad of [{...input,complete:false},{...input,quotes:[...quotes,quotes[0]]},{...input,quotes:[...quotes,{...quotes[0],requestId:id(99),status:'paid'}]},{...input,reviewHeads:[...reviewHeads,reviewHeads[0]]},{...input,reviewHeads:[head(quotes[0],'defer')]},{...input,reviewHeads:[{...reviewHeads[0],companyId:id(99)}]},{...input,reviewHeads:[{...reviewHeads[0],requestId:id(99)}]},{...input,reviewHeads:[{...reviewHeads[0],decision:'activate'}]}])assert.throws(()=>summarize(bad));
+console.log('PASS aggregate business performance, deduplicated companies, recurring review states, cancelled quotation separation and nonactivation');
