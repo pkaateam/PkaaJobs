@@ -1629,3 +1629,6 @@ import {createTelegramAuthorityRevocationReconciliation} from '../server/proposa
  const forged=fixture();assert.deepEqual(await forged.service.deliver({...envelope,event:{...event,challengeId:ownerId}}),{status:'unavailable'});assert.equal(forged.queries.length,0);assert.equal(forged.reservations.length,0);
 }
 console.log('PASS Telegram integrated authority revocation reconciliation: exact signed reservation, single write, historical receipt, restart and uncertain delivery');
+
+// Mandatory independent receipt regression; propagate any failure to CI.
+await import('./telegram-authority-receipt-readonly-regression.mjs');
