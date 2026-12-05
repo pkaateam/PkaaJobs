@@ -97,5 +97,16 @@ import {createFounderIncidentSnapshotReader} from '../server/proposals/telegram-
   assert.deepEqual(await reader(),{complete:false});assert.equal(admissions,a);assert.equal(reads,b);
   if(b){assert.equal(released.at(-1)[0],'incident');assert.equal(released.at(-1)[1],true);}
  }
+ const {createTelegramDualBotReview}=await import('../server/proposals/telegram-dual-bot-composition.mjs');
+ const seen=new Set(),secret='f'.repeat(32),userSecret='u'.repeat(32);
+ const service=createTelegramDualBotReview({reviewEnabled:true,gates:{founderWebhook:true,securityIncidentSummary:true,executiveReport:true},user:{webhookSecret:userSecret},founder:{id:42,webhookSecret:secret,now,readIncidentSnapshot:reader,admitUpdate:async({updateId})=>{if(seen.has(updateId))return false;seen.add(updateId);return true;}}});
+ const request=(updateId,actor,text)=>({method:'POST',secretHeader:secret,body:JSON.stringify({update_id:updateId,message:{chat:{type:'private',id:actor},from:{id:actor,is_bot:false},text}})});
+ mode='normal';verifications=admissions=reads=0;
+ assert.equal((await service.founderWebhook(request(1,7,'/incidents'))).body,null);assert.equal(reads,0);
+ const reply=await service.founderWebhook(request(2,42,'/incidents'));assert.match(reply.body.text,/Total recorded: 9/);assert.doesNotMatch(reply.body.text,/PRIVATE|credential/);assert.equal(reads,1);
+ assert.equal((await service.founderWebhook(request(2,42,'/incidents'))).body,null);assert.equal(reads,1);
+ const report=await service.founderWebhook(request(3,42,'/report'));assert.match(report.body.text,/Incident register available/);assert.match(report.body.text,/Active critical incidents: 1/);assert.equal(reads,2);
+ mode='missing_session';const denied=await service.founderWebhook(request(4,42,'/incidents'));assert.equal(denied.body.text,'Summary unavailable.');
+ assert.equal((await service.founderNotification({})).status,'unavailable');
 }
 console.log('PASS trusted incident snapshot adapter: separate admission and read connections, session binding, denied scope and fresh evidence');
