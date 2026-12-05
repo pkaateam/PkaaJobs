@@ -1,4 +1,4 @@
--- REVIEW ONLY. Requires telegram-persistence and Foundation application documents.
+-- REVIEW ONLY. Requires telegram-persistence, notification consent timing and Foundation application documents.
 -- No trigger, runtime grant, backfill or hosted activation.
 -- Admit employer-facing submission notices from validated document association only.
 -- Candidate acknowledgment is independently admitted below.
@@ -39,7 +39,8 @@ begin
  if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
  or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text='employer') then return false;end if;
  perform 1 from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
- where l.user_id=recipient and l.linked_at<=source_time and p.enabled for update of l,p;
+ where l.user_id=recipient and l.linked_at<=source_time and p.enabled
+ and p.consent_since<=source_time for update of l,p;
  if not found then return false;end if;
  insert into private.telegram_submission_admissions(application_id,event_id) values(source_application,p_document_id)
  on conflict do nothing returning true into accepted;
@@ -94,7 +95,8 @@ begin
  if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
  or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text='candidate') then return false;end if;
  perform 1 from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
- where l.user_id=recipient and l.linked_at<=source_time and p.enabled for update of l,p;
+ where l.user_id=recipient and l.linked_at<=source_time and p.enabled
+ and p.consent_since<=source_time for update of l,p;
  if not found then return false;end if;
  insert into private.telegram_candidate_submission_admissions(application_id,event_id) values(source_application,queue_event)
  on conflict do nothing returning true into accepted;
