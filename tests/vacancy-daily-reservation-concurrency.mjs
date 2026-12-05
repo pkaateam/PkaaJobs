@@ -107,3 +107,41 @@ for(const scenario of ['recorded','empty','revoked-during-dns','revoked-during-f
  assert.equal(sql("select count(*) from private.vacancy_sync_attempts where source_id='"+sourceId+"';"),'1');
 }
 console.log('PASS actual integrated scheduled server adapter: physical PostgreSQL, injected feed, concurrent execution, revocation and reconciliation');
+
+ // Use an already-terminal daily slot owned by a distinct synthetic worker.
+ // Reviewer a has the verified administrator fixture session; worker b is
+ // historical only. No live supervisor or hosted credentials are involved.
+import {generateKeyPairSync,sign} from 'node:crypto';
+import {createReconciliationReview} from '../server/proposals/vacancy-scheduler-reconciliation-review.mjs';
+import {terminationSigningBytes} from '../server/proposals/vacancy-scheduler-termination.mjs';
+{
+ const invocationId=randomUUID(),workerRunId=randomUUID(),supervisorId=randomUUID(),evidenceId=randomUUID(),reviewId=randomUUID();
+ const startedAt=new Date(Date.parse(stamp)-1000).toISOString(),terminatedAt=date+'T10:05:10.000Z',observedAt=date+'T10:05:15.000Z',reviewedAt=date+'T10:05:20.000Z';
+ const ref={invocationId,startedAt},binding={...ref,workerRunId,supervisorId};
+ const payload={...binding,evidenceId,terminatedAt,observedAt,permanentTermination:true,executionAuthorityRevoked:true,inFlightWorkDrained:true};
+ const key=generateKeyPairSync('ed25519'),attestation={payload,signature:sign(null,terminationSigningBytes(payload),key.privateKey).toString('base64url')};
+ sql("insert into private.vacancy_scheduler_invocations(invocation_id,actor_id,started_at,max_sources) values("+[invocationId,b,startedAt,1].map(literal).join(',')+");"+
+  "insert into private.vacancy_scheduler_worker_bindings(invocation_id,started_at,worker_run_id,supervisor_id,bound_at) values("+[invocationId,startedAt,workerRunId,supervisorId,startedAt].map(literal).join(',')+");"+
+  "insert into private.vacancy_scheduler_dispatch_items(invocation_id,ordinal,batch_id,source_id,schedule_revision,slot_date,planned_at) values("+[invocationId,0,secondId,'fixture',revision,date,startedAt].map(literal).join(',')+");");
+ const review=createReconciliationReview({enabled:true,reviewerId:a,schedulerActorId:b,supervisorId,publicKey:key.publicKey.export({type:'spki',format:'pem'}),loadAttestation:async v=>{assert.deepEqual(v,binding);return attestation;},connect:connectAdapter,verifyCredential,now:()=>Date.parse(reviewedAt)});
+ const request={...ref,reviewId,confirmation:true};
+ await assert.rejects(review('synthetic',b,request));
+ const result=await review('synthetic',a,request);
+ assert.equal(result.status,'review-recorded');assert.equal(result.admissionHeld,true);assert.equal(result.admissionReleaseAuthorized,false);
+ assert.equal(result.executionAuthorized,false);assert.equal(result.retryAuthorized,false);
+ assert.equal(sql("select state from private.vacancy_scheduler_invocations where invocation_id="+literal(invocationId)+";"),'running');
+ assert.equal(sql("select state from private.vacancy_sync_attempts where batch_id="+literal(secondId)+";"),'empty');
+ assert.equal(sql("select count(*) from private.vacancy_sync_daily_slots where batch_id="+literal(secondId)+";"),'1');
+ assert.equal(sql("select recorded_count||':'||empty_count||':'||length(evidence_digest) from private.vacancy_scheduler_reconciliation_reviews where review_id="+literal(reviewId)+";"),'0:1:64');
+ await assert.rejects(review('synthetic',a,{...request,reviewId:randomUUID()}));
+ assert.equal(sql('select count(*) from private.vacancy_scheduler_reconciliation_reviews;'),'1');
+ // All ordinary API principals remain excluded from direct audit writes and reads.
+ for(const role of ['anon','authenticated','service_role']){
+  for(const permission of ['SELECT','INSERT','UPDATE','DELETE']){
+   assert.equal(sql("select has_table_privilege("+literal(role)+",'private.vacancy_scheduler_reconciliation_reviews',"+literal(permission)+");"),'f');
+  }
+ }
+ assert.equal(sql("select relrowsecurity from pg_class where oid='private.vacancy_scheduler_reconciliation_reviews'::regclass;"),'t');
+ assert.throws(()=>sql("insert into private.vacancy_scheduler_invocations(invocation_id,actor_id,started_at,max_sources) values("+[randomUUID(),a,reviewedAt,1].map(literal).join(',')+");"));
+}
+console.log('PASS actual reconciliation review audit: signed synthetic attestation, isolated physical PostgreSQL, duplicate denial, private privileges and admission retained');
