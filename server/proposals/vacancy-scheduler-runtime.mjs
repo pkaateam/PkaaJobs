@@ -4,6 +4,7 @@ import {createIntegratedScheduledDispatcher} from './vacancy-scheduler-dispatch.
 import {createSchedulerCoordination} from './vacancy-scheduler-coordination.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+const validClock=v=>Number.isSafeInteger(v)&&v>=0&&v<=8640000000000000;
 const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v);
 export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxPerTick=1,minimumIntervalMs=60000,acquireCredential,verifyCredential,dispatch,coordination=null,now=Date.now}={}){
  if(typeof enabled!=='boolean'||!Number.isInteger(maxPerTick)||maxPerTick<1||maxPerTick>5||!Number.isInteger(minimumIntervalMs)||minimumIntervalMs<60000||minimumIntervalMs>900000||[acquireCredential,verifyCredential,dispatch,now].some(f=>typeof f!=='function')||enabled&&!id(schedulerActorId))throw Error('Trusted runtime configuration required');
@@ -13,7 +14,7 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
  const health=()=>({configured:enabled&&id(schedulerActorId),running,lastStarted,lastFinished,lastStatus,lastCounts:lastCounts===null?null:{...lastCounts},scope:'process-local-scheduler-health',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false});
  async function tick(){
   if(!enabled||running)throw Error('Scheduler unavailable');
-  const start=now();if(!Number.isSafeInteger(start)||start<0||lastStarted!==null&&start-Date.parse(lastStarted)<minimumIntervalMs)throw Error('Invocation interval unavailable');
+  const start=now();if(!validClock(start)||lastStarted!==null&&start-Date.parse(lastStarted)<minimumIntervalMs)throw Error('Invocation interval unavailable');
   running=true;lastStarted=new Date(start).toISOString();lastFinished=null;lastStatus='running';lastCounts=null;
   let credential,admission=null,finishing=false;
   try{
@@ -23,7 +24,7 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
    if(typeof credential!=='string'||credential.length<1||credential.length>16384)throw Error('Scheduler credential unavailable');
    const claims=await verifyCredential(credential);
    const current=now();
-   if(claims?.sub!==schedulerActorId||!id(claims.session_id)||claims.role!=='authenticated'||claims.is_anonymous!==false||!Number.isSafeInteger(claims.exp)||claims.exp<=current/1000||current<start||current-start>60000)throw Error('Scheduler identity unconfirmed');
+   if(!validClock(current)||claims?.sub!==schedulerActorId||!id(claims.session_id)||claims.role!=='authenticated'||claims.is_anonymous!==false||!Number.isSafeInteger(claims.exp)||claims.exp<=current/1000||current<start||current-start>60000)throw Error('Scheduler identity unconfirmed');
    if(coordination){
     const a=await coordination.admit(credential,schedulerActorId);
     if(!id(a?.invocationId)||!stamp(a.startedAt)||a.state!=='running'||a.maxSources!==maxPerTick||Date.parse(a.startedAt)<start||Date.parse(a.startedAt)>now())throw Error('Unconfirmed global admission');
@@ -46,7 +47,11 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
    if(admission&&!finishing){try{await coordination.finish(credential,schedulerActorId,admission,'unconfirmed',null);}catch{}}
    throw Error('Scheduler invocation unconfirmed; inspect durable execution history');
   }
-  finally{lastFinished=new Date(now()).toISOString();running=false;}
+  finally{
+   // Telemetry must not strand the process-local overlap guard if its clock fails.
+   running=false;
+   try{const ended=now();lastFinished=validClock(ended)&&ended>=start?new Date(ended).toISOString():null;}catch{lastFinished=null;}
+  }
  }
  function healthResult(){return {status:lastStatus,counts:{...lastCounts},executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};}
  return Object.freeze({tick,health});
