@@ -836,6 +836,27 @@ function database(env){
    sql("IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regclass('private.telegram_provider_reauth_events') IS NOT NULL OR to_regclass('private.telegram_operation_confirmations') IS NOT NULL THEN RAISE EXCEPTION 'Telegram proof behavior rollback unconfirmed'; END IF;");
    console.log('PASS Telegram proof issuance, substitution, consumption and revocation with verified synthetic sessions; owner-level SQL and synthetic evidence only');
   },
+  async verifyTelegramNotificationCapability(){
+   assert.ok(verified);
+   const stages=['telegram-persistence','telegram-atomic-admission','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability'];
+   const stage=n=>'\\echo TG_NOTICE_STAGE='+n+'\n';
+   const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const acceptance=readFileSync(new URL('./telegram-notification-capability-acceptance.sql',import.meta.url),'utf8');
+   const absent="IF to_regclass('private.telegram_notification_queue') IS NOT NULL OR to_regclass('private.telegram_delivery_receipts') IS NOT NULL OR to_regrole('pkaa_tg_user_notice_owner') IS NOT NULL OR to_regrole('pkaa_tg_founder_notice_owner') IS NOT NULL OR to_regrole('pkaa_telegram_user_notice') IS NOT NULL OR to_regrole('pkaa_telegram_founder_notice') IS NOT NULL OR to_regprocedure('private.telegram_lock_notice_recipient(uuid)') IS NOT NULL OR to_regprocedure('private.telegram_user_notice_claim(uuid)') IS NOT NULL OR to_regprocedure('private.telegram_user_notice_complete(uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_founder_notice_claim(uuid,bigint)') IS NOT NULL OR to_regprocedure('private.telegram_founder_notice_complete(uuid,text)') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Telegram notification capability residue'; END IF;";
+   const check=absent+" IF to_regclass('private.account_access_state') IS NULL THEN RAISE EXCEPTION 'Missing reviewed account access fixture'; END IF;";
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+   }catch(error){
+    const allowedStages=new Set(['prerequisites',...stages,'catalog','rollback']);
+    const failedStage=[...String(error?.stdout??'').matchAll(/^TG_NOTICE_STAGE=([a-z-]+)\r?$/gm)].at(-1)?.[1];
+    const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+    console.error('Telegram notification capability stage='+(allowedStages.has(failedStage)?failedStage:'unknown'));
+    if(state)console.error('Telegram notification capability sqlstate='+state);
+    throw Error('Disposable Telegram notification capability catalog acceptance failed');
+   }
+   sql(absent);
+   console.log('PASS Telegram dual notification capability catalogs, closed runtime privileges and disposable rollback; no delivery or behavioral authorization claim');
+  },
   async verifyTelegramAccountCapability(claims){
    assert.ok(verified);
    const {telegramFoundationVisibilitySql}=await import('./telegram-foundation-visibility-acceptance.mjs');
@@ -1440,6 +1461,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   const communicationOrigin='https://review.example.invalid';
   stage='telegram-real-account-acceptance';
   await db.verifyTelegramAccountAcceptance({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  await db.verifyTelegramNotificationCapability();
   await db.verifyTelegramAccountCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   await db.verifyTelegramProofBehavior({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='telegram-account-race-acceptance';
