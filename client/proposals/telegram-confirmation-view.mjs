@@ -1,6 +1,6 @@
 // REVIEW ONLY. No live route, credentials or account mutation.
 import {createTelegramConfirmationRecovery} from './telegram-confirmation-recovery.mjs';
-import {createTelegramConfirmationReceiptClient} from './telegram-confirmation-receipt-client.mjs';
+import {createTelegramConfirmationReceiptClient,createTelegramPreparationReceiptClient} from './telegram-confirmation-receipt-client.mjs';
 // Host transport must obtain independently verified approval. Clicking is not
 // proof of identity. Persistent uncertainty reconciliation is a release gate.
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -21,6 +21,9 @@ const labels={
  pending:['Checking confirmation…','កំពុងពិនិត្យការបញ្ជាក់…','正在核对确认…'],
  denied:['Confirmation unavailable. No account change is confirmed.','មិនអាចបញ្ជាក់បាន។ មិនមានការបញ្ជាក់ថាគណនីបានផ្លាស់ប្តូរទេ។','无法确认。尚未确认任何账户更改。'],
  uncertain:['Outcome unconfirmed. Do not resubmit.','លទ្ធផលមិនទាន់បញ្ជាក់។ កុំផ្ញើឡើងវិញ។','结果未确认，请勿重复提交。'],
+ preparationReceipt:['Check historical preparation receipt','ពិនិត្យបង្កាន់ដៃរៀបចំប្រវត្តិ','查询历史准备回执'],
+ preparationRecorded:['Historical preparation recorded. Recovery remains blocked; do not resubmit.','បានកត់ត្រាការរៀបចំប្រវត្តិ។ ការស្ដារនៅតែត្រូវបានរារាំង។ កុំផ្ញើឡើងវិញ។','已记录历史准备操作。恢复仍被阻止，请勿重复提交。'],
+ preparationAbsent:['No preparation receipt observed. Do not resubmit.','មិនឃើញបង្កាន់ដៃរៀបចំ។ កុំផ្ញើឡើងវិញ។','未查到准备回执，请勿重复提交。'],
  receipt:['Check historical confirmation receipt','ពិនិត្យបង្កាន់ដៃបញ្ជាក់ប្រវត្តិ','查询历史确认回执'],
  recorded:['Historical confirmation recorded. Account change and retry are not authorized by this receipt.','មានកំណត់ត្រាបញ្ជាក់ប្រវត្តិ។ បង្កាន់ដៃនេះមិនអនុញ្ញាតឱ្យផ្លាស់ប្តូរគណនី ឬផ្ញើឡើងវិញទេ។','已记录历史确认。此回执不授权更改账户或重试。'],
  absent:['No confirmation receipt observed. Do not resubmit.','មិនឃើញបង្កាន់ដៃបញ្ជាក់។ កុំផ្ញើឡើងវិញ។','未查到确认回执，请勿重复提交。'],
@@ -42,22 +45,24 @@ function detailsMatch(d,v){
  if(v.operation==='preferences')return keys.length===3&&Object.hasOwn(d,'enabled')&&Object.hasOwn(d,'locale')&&d.enabled===v.enabled&&d.locale===v.locale;
  return keys.length===1;
 }
-export function createTelegramConfirmationView({enabled=false,document,root,getSession,getLocale=()=> 'en',prepare,approve,now=Date.now,getStorage,getLocks,makeId,allowReceipt=false,origin,ensureSession,fetchImpl}={}){
- if(enabled!==true||!root||typeof document?.createElement!=='function'||![getSession,getLocale,prepare,approve,now].every(f=>typeof f==='function'))return Object.freeze({review:async()=>false,sync:()=>false,destroy:()=>{}});
+export function createTelegramConfirmationView({enabled=false,document,root,getSession,getLocale=()=> 'en',prepare,approve,now=Date.now,getStorage,getLocks,makeId,allowReceipt=false,allowPreparationReceipt=false,requireAttemptBinding=false,prepareAttempt,origin,ensureSession,fetchImpl}={}){
+ if(enabled!==true||!root||typeof document?.createElement!=='function'||![getSession,getLocale,requireAttemptBinding===true?prepareAttempt:prepare,approve,now].every(f=>typeof f==='function'))return Object.freeze({review:async()=>false,sync:()=>false,destroy:()=>{}});
  let dead=false,identity=null,frame=0,pending=null,challenge=null,notice='',last=0,receiptResult=null;
  const blocked=new Set();
  const recovery=createTelegramConfirmationRecovery({getStorage,getLocks,makeId});
  const receiptClient=createTelegramConfirmationReceiptClient({enabled:allowReceipt===true,origin,getSession,ensureSession,fetchImpl});
+ const preparationClient=createTelegramPreparationReceiptClient({enabled:allowPreparationReceipt===true,origin,getSession,ensureSession,fetchImpl});
+ const recoveryClient=ref=>ref?.phase==='prepare'&&allowPreparationReceipt===true?preparationClient:ref?.phase==='confirm'&&allowReceipt===true?receiptClient:null;
  const readRef=()=>{try{return identity?recovery.read(identity.owner):null;}catch{return null;}};
  const sameRef=(a,b)=>Boolean(a&&b&&a.attemptId===b.attemptId&&a.phase===b.phase&&a.challengeId===b.challengeId);
  function isBlocked(){if(!identity)return true;if(blocked.has(identity.owner))return true;try{return recovery.read(identity.owner)!==null;}catch{return true;}}
- const current=()=>{const s=getSession();return !dead&&s?.verified===true&&uuid(s.owner)&&['candidate','employer'].includes(s.role)&&Number.isSafeInteger(s.generation)&&s.generation>=0?{owner:s.owner,key:s.owner+':'+s.role+':'+s.generation+':'+(uuid(s.sessionId)?s.sessionId:'')}:null;};
+ const current=()=>{const s=getSession();return !dead&&s?.verified===true&&uuid(s.owner)&&(requireAttemptBinding!==true||uuid(s.sessionId))&&['candidate','employer'].includes(s.role)&&Number.isSafeInteger(s.generation)&&s.generation>=0?{owner:s.owner,key:s.owner+':'+s.role+':'+s.generation+':'+(uuid(s.sessionId)?s.sessionId:'')}:null;};
  const same=()=>identity&&current()?.key===identity.key;
  const lang=()=>getLocale()==='km'?1:String(getLocale()).startsWith('zh')?2:0;
  const tr=k=>labels[k]?.[lang()]??k;
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
  const live=()=>{const t=now();if(!clock(t)||t<last)return false;last=t;return true;};
- function clear(){pending?.controller.abort();pending=null;challenge=null;notice='';receiptResult=null;receiptClient.sync();}
+ function clear(){pending?.controller.abort();pending=null;challenge=null;notice='';receiptResult=null;receiptClient.sync();preparationClient.sync();}
  function render(){
   const revision=++frame;root.replaceChildren();if(!same())return;
   const valid=()=>revision===frame&&same()&&!dead;
@@ -65,10 +70,10 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
   section.append(node('h3',tr('title')),node('p',tr('note')));
   const msg=node('p',(!pending&&isBlocked())?tr('uncertain'):notice?tr(notice):'');msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');section.append(msg);
   const ref=readRef();
-  if(allowReceipt===true&&ref?.phase==='confirm'&&receiptClient.sync()){
+  if(recoveryClient(ref)?.sync()){ 
    // Receipt observations are display-only; never clear the durable reservation.
    if(receiptResult&&sameRef(receiptResult.ref,ref)){const detail=node('p',tr(receiptResult.label));detail.setAttribute('role','status');section.append(detail);}
-   const b=node('button',tr('receipt'));b.type='button';b.disabled=Boolean(pending);b.addEventListener('click',()=>valid()&&!b.disabled?reconcile(ref):undefined);section.append(b);
+   const b=node('button',tr(ref.phase==='prepare'?'preparationReceipt':'receipt'));b.type='button';b.disabled=Boolean(pending);b.addEventListener('click',()=>valid()&&!b.disabled?reconcile(ref):undefined);section.append(b);
   }
   if(challenge&&!pending&&!isBlocked()){
    const d=challenge.details;section.append(node('p',tr(d.operation)));
@@ -94,13 +99,18 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
   try{
    const ref=await recovery.reserve(p.owner.owner,'prepare',null,fresh);
    if(!fresh())return false;
-   const r=await prepare(v,p.controller.signal);
+   const response=await (requireAttemptBinding===true?prepareAttempt(Object.freeze({...v,attemptId:ref.attemptId}),p.controller.signal):prepare(v,p.controller.signal));
+   const r=response&&Object.freeze({...response});
    if(!fresh()){blocked.add(p.owner.owner);return false;}
    if(r?.status==='uncertain'){blocked.add(p.owner.owner);return false;}
    // Only a definite response may release this exact reservation.
-   if(r?.status==='denied'){await recovery.clearConfirmed(p.owner.owner,ref,fresh);notice='denied';return false;}
-   if(r?.status!=='challenge'||!uuid(r.challengeId)||!clock(r.expiresAt)){blocked.add(p.owner.owner);return false;}
+   if(r?.status==='denied'&&requireAttemptBinding!==true){await recovery.clearConfirmed(p.owner.owner,ref,fresh);notice='denied';return false;}
+   // A duplicate attempt can be denied while an older durable record exists.
+   // In bound mode retain the reservation for all non-exact outcomes.
+   if(r?.status!=='challenge'||!uuid(r.challengeId)||!clock(r.expiresAt)||
+    (requireAttemptBinding===true&&(r.attemptId!==ref.attemptId||r.challengeId===ref.attemptId||Reflect.ownKeys(r).length!==5||!['status','attemptId','challengeId','expiresAt','details'].every(k=>Object.hasOwn(r,k))))){blocked.add(p.owner.owner);return false;}
    const received=Object.freeze({challengeId:r.challengeId,expiresAt:r.expiresAt,details:Object.freeze({...r.details})});
+   if(requireAttemptBinding===true&&(!live()||received.expiresAt<=last||received.expiresAt>started+300000||!detailsMatch(received.details,v))){blocked.add(p.owner.owner);return false;}
    await recovery.clearConfirmed(p.owner.owner,ref,fresh);
    if(!fresh()||!live()||received.expiresAt<=last||received.expiresAt>started+300000||!detailsMatch(received.details,v)){notice='denied';return false;}
    challenge=Object.freeze({input:v,...received});notice='';return true;
@@ -130,21 +140,22 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
   finally{if(fresh()){pending=null;render();}else if(pending===p){sync();}}
  }
  async function reconcile(ref){
-  if(allowReceipt!==true||!same()||pending||ref?.phase!=='confirm'||!sameRef(readRef(),ref)||!receiptClient.sync())return false;
+  const client=recoveryClient(ref),preparation=ref?.phase==='prepare';
+  if(!same()||pending||!sameRef(readRef(),ref)||!client?.sync())return false;
   const p={controller:new AbortController(),owner:identity};pending=p;receiptResult=null;notice='pending';render();
   const fresh=()=>pending===p&&same()&&!p.controller.signal.aborted&&sameRef(readRef(),ref);
   try{
-   const r=await receiptClient.lookup({challengeId:ref.challengeId},p.controller.signal);
+   const r=await client.lookup(preparation?{attemptId:ref.attemptId}:{challengeId:ref.challengeId},p.controller.signal);
    if(!fresh())return false;
-   const label=r.status==='confirmation-recorded'?'recorded':r.status==='unconfirmed'?'absent':'receiptUnavailable';
-   receiptResult=Object.freeze({ref,label});notice='';return label==='recorded';
+   const label=r.status===(preparation?'preparation-recorded':'confirmation-recorded')?(preparation?'preparationRecorded':'recorded'):r.status==='unconfirmed'?(preparation?'preparationAbsent':'absent'):'receiptUnavailable';
+   receiptResult=Object.freeze({ref,label});notice='';return label==='recorded'||label==='preparationRecorded';
   }catch{if(fresh()){receiptResult=Object.freeze({ref,label:'receiptUnavailable'});notice='';}return false;}
   finally{if(pending===p){pending=null;if(!same()){sync();}else{notice='';render();}}}
  }
- function destroy(){if(pending&&identity)blocked.add(identity.owner);dead=true;clear();receiptClient.destroy();identity=null;render();}
+ function destroy(){if(pending&&identity)blocked.add(identity.owner);dead=true;clear();receiptClient.destroy();preparationClient.destroy();identity=null;render();}
  sync();return Object.freeze({review,sync,destroy});
 }
 // Reservations survive reloads and serialize cooperating tabs. No automatic
 // recovery release for ambiguous results. Receipt observations never clear
-// reservations or authorize retry. Durable attempt binding and trusted
-// approval transport remain mandatory before activation.
+// reservations or authorize retry. Attempt-bound preparation is opt-in for
+// review only; real transport and trusted approval remain release gates.
