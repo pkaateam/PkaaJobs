@@ -169,9 +169,9 @@ console.log('PASS Telegram account transaction commit uncertainty survives conne
  const identity={capability:'pkaa_telegram_account',login:expectedLogin,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
  for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
  const request={credential:token,proofId:other,operation:'preferences',enabled:true,locale:'km'};
- async function exercise({input=request,enabled=true,accepted=true,malformed=false,changedAt=0,wrongRole=false}={}){
+ async function exercise({input=request,enabled=true,accepted=true,malformed=false,changedAt=0,wrongRole=false,mutateInput=false}={}){
   const log=[],releases=[];let checks=0,checkouts=0;
-  const store=createTelegramAccountTransactionStore({enabled,expectedLogin,now:()=>now,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
+  const store=createTelegramAccountTransactionStore({enabled,expectedLogin,now:()=>now,verifySession:async c=>{assert.equal(c,token);if(mutateInput&&checks===0){input.enabled=false;input.locale='zh';}return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
    checkouts++;
    return {query:async(q,args)=>{
     log.push({q,args});
@@ -190,6 +190,11 @@ console.log('PASS Telegram account transaction commit uncertainty survives conne
  assert.deepEqual(mutation[0].args,[other,sessionId,'candidate',true,'km']);
  const claims=ok.log.find(v=>v.q.includes('set_config'));assert.deepEqual(JSON.parse(claims.args[0]),{sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false});
  assert.equal(ok.log.at(-1).q,'commit');assert.ok(!JSON.stringify(ok.log).includes(token));
+ const mutable={...request};
+ const snapshotted=await exercise({input:mutable,mutateInput:true});
+ assert.deepEqual(snapshotted.result,{status:'updated'});
+ assert.equal(mutable.locale,'zh');
+ assert.deepEqual(snapshotted.log.filter(v=>v.q.startsWith('select private.telegram_execute_account_')).map(v=>v.args),[[other,sessionId,'candidate',true,'km']],'Mutable request must not substitute consent after verification begins');
  for(const input of [{...request,role:'admin'},{...request,enabled:'true'},{...request,locale:'invalid'},{...request,proofId:'invalid'},{credential:token,proofId:other,operation:'link',initData:'invalid'}]){
   const invalid=await exercise({input});assert.deepEqual(invalid.result,{status:'denied'});assert.equal(invalid.checkouts,0);
  }
