@@ -49,27 +49,33 @@ export function createInvocationEvidenceInspector({enabled=false,connect,verifyC
   const ref=validateInvocationEvidenceRequest(input),client=await connect();let committed=false;
   try{
    const result=await run(client,credential,actorId,async db=>{
-    // Lock order follows invocation admission, then batch writers and reservations.
-    for(const table of ['vacancy_scheduler_invocations','vacancy_scheduler_dispatch_items','vacancy_import_batches','vacancy_sync_attempts','vacancy_sync_daily_slots','vacancy_import_review_rows'])await db.query('lock table private.'+table+' in share mode');
-    const q=await db.query("select invocation_id as \"invocationId\",actor_id as \"actorId\",to_char(started_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') as \"startedAt\",state,max_sources as \"maxSources\" from private.vacancy_scheduler_invocations where invocation_id=$1::uuid and started_at=$2::timestamptz",[ref.invocationId,ref.startedAt]);
-    if(q?.rows?.length!==1)throw Error('Invocation unavailable');
-    const inv=q.rows[0];
-    const d=await db.query("select invocation_id as \"invocationId\",ordinal,batch_id as \"batchId\",source_id as \"sourceId\",schedule_revision as \"scheduleRevision\",slot_date::text as \"slotDate\",to_char(planned_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') as \"plannedAt\" from private.vacancy_scheduler_dispatch_items where invocation_id=$1::uuid order by ordinal limit 6",[ref.invocationId]);
-    if(!Array.isArray(d?.rows)||d.rows.length>5)throw Error('Invalid dispatch evidence');
-    const items=[];
-    const one=r=>{if(!Array.isArray(r?.rows)||r.rows.length>1)throw Error('Ambiguous evidence');return r.rows[0]??null;};
-    for(const item of d.rows){
-     if(!id(item.batchId))throw Error('Invalid batch identity');
-     // Read by batch identity alone so mismatched ownership or source cannot
-     // masquerade as an absent execution.
-     const a=one(await db.query("select batch_id as \"batchId\",source_id as \"sourceId\",actor_id as \"actorId\",state,to_char(started_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') as \"startedAt\" from private.vacancy_sync_attempts where batch_id=$1::uuid",[item.batchId]));
-     const slot=one(await db.query("select d.batch_id as \"batchId\",d.source_id as \"sourceId\",d.schedule_revision as \"scheduleRevision\",d.slot_date::text as \"slotDate\",exists(select 1 from private.vacancy_sync_attempts a where (a.batch_id,a.source_id,a.started_at)=(d.batch_id,d.source_id,d.attempt_started_at)) as \"exactAttempt\" from private.vacancy_sync_daily_slots d where d.batch_id=$1::uuid",[item.batchId]));
-     const b=one(await db.query('select batch_id as "batchId",actor_id as "actorId",feed_source_id as "sourceId",expected_rows as "expectedRows" from private.vacancy_import_batches where batch_id=$1::uuid',[item.batchId]));
-     const rows=await db.query('select row_index,outcome,source_id from private.vacancy_import_review_rows where batch_id=$1::uuid order by row_index limit 201',[item.batchId]);
-     items.push({...item,attempt:a,slot,batch:b,rows:rows?.rows});
-    }
-    return projectInvocationEvidence(inv,items,ref);
+    return inspectInvocationInTransaction(db,ref);
    });committed=true;return result;
   }finally{await client.release(!committed||isTransactionConnectionPoisoned(client));}
  };
+}
+
+// Internal shared inspection; callers must use a verified administrator transaction.
+export async function inspectInvocationInTransaction(db,input){
+ const ref=validateInvocationEvidenceRequest(input);
+ // Lock order follows invocation admission, then batch writers and reservations.
+ for(const table of ['vacancy_scheduler_invocations','vacancy_scheduler_dispatch_items','vacancy_import_batches','vacancy_sync_attempts','vacancy_sync_daily_slots','vacancy_import_review_rows'])await db.query('lock table private.'+table+' in share mode');
+ const q=await db.query("select invocation_id as \"invocationId\",actor_id as \"actorId\",to_char(started_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') as \"startedAt\",state,max_sources as \"maxSources\" from private.vacancy_scheduler_invocations where invocation_id=$1::uuid and started_at=$2::timestamptz",[ref.invocationId,ref.startedAt]);
+ if(q?.rows?.length!==1)throw Error('Invocation unavailable');
+ const inv=q.rows[0];
+ const d=await db.query("select invocation_id as \"invocationId\",ordinal,batch_id as \"batchId\",source_id as \"sourceId\",schedule_revision as \"scheduleRevision\",slot_date::text as \"slotDate\",to_char(planned_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') as \"plannedAt\" from private.vacancy_scheduler_dispatch_items where invocation_id=$1::uuid order by ordinal limit 6",[ref.invocationId]);
+ if(!Array.isArray(d?.rows)||d.rows.length>5)throw Error('Invalid dispatch evidence');
+ const items=[];
+ const one=r=>{if(!Array.isArray(r?.rows)||r.rows.length>1)throw Error('Ambiguous evidence');return r.rows[0]??null;};
+ for(const item of d.rows){
+  if(!id(item.batchId))throw Error('Invalid batch identity');
+  // Read by batch identity alone so mismatched ownership or source cannot
+  // masquerade as an absent execution.
+  const a=one(await db.query("select batch_id as \"batchId\",source_id as \"sourceId\",actor_id as \"actorId\",state,to_char(started_at at time zone 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') as \"startedAt\" from private.vacancy_sync_attempts where batch_id=$1::uuid",[item.batchId]));
+  const slot=one(await db.query("select d.batch_id as \"batchId\",d.source_id as \"sourceId\",d.schedule_revision as \"scheduleRevision\",d.slot_date::text as \"slotDate\",exists(select 1 from private.vacancy_sync_attempts a where (a.batch_id,a.source_id,a.started_at)=(d.batch_id,d.source_id,d.attempt_started_at)) as \"exactAttempt\" from private.vacancy_sync_daily_slots d where d.batch_id=$1::uuid",[item.batchId]));
+  const b=one(await db.query('select batch_id as "batchId",actor_id as "actorId",feed_source_id as "sourceId",expected_rows as "expectedRows" from private.vacancy_import_batches where batch_id=$1::uuid',[item.batchId]));
+  const rows=await db.query('select row_index,outcome,source_id from private.vacancy_import_review_rows where batch_id=$1::uuid order by row_index limit 201',[item.batchId]);
+  items.push({...item,attempt:a,slot,batch:b,rows:rows?.rows});
+ }
+ return projectInvocationEvidence(inv,items,ref);
 }
