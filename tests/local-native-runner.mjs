@@ -25,6 +25,35 @@ function database(env){
   try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+body+' END $fixture$; COMMIT;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:15000});}
   catch{throw Error('Disposable database transaction failed');}
  }
+ // Only the disposable container's provisioning connection performs these fixed
+ // membership operations. Schema installation and assertions use postgres;
+ // application operations still SET ROLE to their restricted fixture caller.
+ const owners='pkaa_tg_account_owner,pkaa_tg_replay_owner';
+ const asInstaller='SET SESSION AUTHORIZATION postgres;';
+ const asProvisioner=command=>'SET SESSION AUTHORIZATION supabase_admin; '+command+' '+asInstaller;
+ function readFoundationStage(name){
+  const source=readFileSync(new URL('../database/review/'+name+'.sql',import.meta.url),'utf8');
+  if(name!=='telegram-account-foundation-execution')return source;
+  const boundary='do $guard$';
+  assert.equal(source.split(boundary).length,2,'Expected one final composition guard');
+  const release=asProvisioner('REVOKE '+owners+' FROM postgres RESTRICT;');
+  return source.replace(boundary,()=>release+'\n'+boundary);
+ }
+ function fixtureAccountGrants(source){
+  // The reviewed fixture explicitly brackets its EXECUTE grants with SET
+  // membership. Give only that temporary SET option after installer closure.
+  const owner='pkaa_tg_account_owner';
+  return source.replaceAll('GRANT '+owner+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;',
+   ()=>asProvisioner('GRANT '+owner+' TO postgres WITH ADMIN FALSE, SET TRUE, INHERIT FALSE;'))
+   .replaceAll('REVOKE '+owner+' FROM CURRENT_USER;',
+    ()=>asProvisioner('REVOKE '+owner+' FROM postgres RESTRICT;'));
+ }
+ function provisionFixture(input){
+  assert.ok(input.includes(guard),'Disposable marker check required');
+  return execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-U','supabase_admin','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{
+   input:asInstaller+'\n'+input,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000,maxBuffer:262144
+  });
+ }
  let verified=false;
  return {
   async assertIsolated(url){assert.equal(url,origin.origin);sql('');verified=true;return true;},
@@ -1623,7 +1652,7 @@ function database(env){
    const incompatibleRoles=['pkaa_tg_foundation_account_owner'];
    const incompatibleRoutines=['telegram_execute_foundation_account_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_account_unlink(uuid,uuid,text)','telegram_execute_foundation_account_preferences(uuid,uuid,text,boolean,text)'];
    const absent="IF "+[...[...roles,...incompatibleRoles].map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...[...routines,...incompatibleRoutines].map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation account race residue'; END IF;";
-   const ddl=['telegram-persistence','telegram-notification-consent-timing','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const ddl=['telegram-persistence','telegram-notification-consent-timing','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'].map(readFoundationStage).join('\n');
    const setup='CREATE ROLE '+caller+' NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT '+caller+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; GRANT USAGE ON SCHEMA private TO '+caller+'; GRANT '+owner+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE '+owner+'; GRANT EXECUTE ON FUNCTION '+qualified(wrappers)+' TO '+caller+'; RESET ROLE; REVOKE '+owner+' FROM CURRENT_USER; '+
     "DO $acl$ DECLARE t text; f text; BEGIN IF NOT has_schema_privilege('"+caller+"','private','USAGE') OR has_schema_privilege('"+caller+"','auth','USAGE') OR has_schema_privilege('"+caller+"','private','CREATE') OR pg_has_role('"+caller+"','"+owner+"','MEMBER') OR pg_has_role('"+caller+"','"+replayOwner+"','MEMBER') OR pg_has_role('"+caller+"','authenticated','MEMBER') OR pg_has_role('"+caller+"','service_role','MEMBER') THEN RAISE EXCEPTION 'Unsafe account race fixture role'; END IF; "+
     "FOREACH f IN ARRAY ARRAY["+wrappers.map(n=>"'private."+n+"'").join(',')+"] LOOP IF NOT has_function_privilege('"+caller+"',f,'EXECUTE') THEN RAISE EXCEPTION 'Account race wrapper grant ineffective'; END IF; END LOOP; "+
@@ -1653,7 +1682,7 @@ function database(env){
    for(const scenario of plan){
     console.log('Telegram Foundation account race scenario='+scenario.name+' phase=preflight');
     sql(absent);
-    try{sync(guarded(ddl+'\n'+setup));}
+    try{provisionFixture(guarded(ddl+'\n'+fixtureAccountGrants(setup)));}
     catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram account race setup sqlstate='+(state??'unknown'));sql(absent);throw Error('Foundation account race setup failed');}
     let expiryEpoch=null;
     const sessionMatch="id='"+claims.candidate.session_id+"' AND user_id='"+claims.candidate.sub+"'";
@@ -1724,7 +1753,7 @@ function database(env){
      try{
       try{
        if(expiryEpoch!==null)sql("UPDATE auth.sessions SET not_after=NULL WHERE "+sessionMatch+" AND not_after=to_timestamp("+expiryEpoch+"); IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic candidate session restoration unconfirmed'; END IF;");
-      }finally{sync(guarded(teardown));sql(absent);}
+      }finally{provisionFixture(guarded(asProvisioner('GRANT '+owners+' TO postgres WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;')+teardown));sql(absent);}
      }
      catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram Foundation account race cleanup sqlstate='+(state??'unknown'));throw Error('Foundation account race cleanup unconfirmed');}
     }
@@ -1755,7 +1784,7 @@ function database(env){
    const incompatibleRoles=['pkaa_tg_foundation_account_owner'];
    const incompatibleRoutines=['telegram_execute_foundation_account_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_account_unlink(uuid,uuid,text)','telegram_execute_foundation_account_preferences(uuid,uuid,text,boolean,text)'];
    const absent="IF "+[...[...roles,...incompatibleRoles].map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...[...routines,...incompatibleRoutines].map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation notification race residue'; END IF;";
-   const ddl=['telegram-persistence','telegram-notification-consent-timing','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability','telegram-notification-delivery-authorization'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const ddl=['telegram-persistence','telegram-notification-consent-timing','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability','telegram-notification-delivery-authorization'].map(readFoundationStage).join('\n');
    const accountSetup='CREATE ROLE '+caller+' NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT '+caller+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; GRANT USAGE ON SCHEMA private TO '+caller+'; GRANT '+owner+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE '+owner+'; GRANT EXECUTE ON FUNCTION '+qualified(wrappers)+' TO '+caller+'; RESET ROLE; REVOKE '+owner+' FROM CURRENT_USER; '+
     "DO $acl$ DECLARE t text; f text; BEGIN IF NOT has_schema_privilege('"+caller+"','private','USAGE') OR has_schema_privilege('"+caller+"','auth','USAGE') OR has_schema_privilege('"+caller+"','private','CREATE') OR pg_has_role('"+caller+"','"+owner+"','MEMBER') OR pg_has_role('"+caller+"','"+replayOwner+"','MEMBER') OR pg_has_role('"+caller+"','authenticated','MEMBER') OR pg_has_role('"+caller+"','service_role','MEMBER') THEN RAISE EXCEPTION 'Unsafe account race fixture role'; END IF; "+
     "FOREACH f IN ARRAY ARRAY["+wrappers.map(n=>"'private."+n+"'").join(',')+"] LOOP IF NOT has_function_privilege('"+caller+"',f,'EXECUTE') THEN RAISE EXCEPTION 'Account race wrapper grant ineffective'; END IF; END LOOP; "+
@@ -1791,7 +1820,7 @@ function database(env){
    for(const scenario of plan){
     console.log('Telegram Foundation notification race scenario='+scenario.name+' phase=preflight');
     sql(absent);
-    try{sync(guarded(ddl+'\n'+setup));}
+    try{provisionFixture(guarded(ddl+'\n'+fixtureAccountGrants(setup)));}
     catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram account race setup sqlstate='+(state??'unknown'));sql(absent);throw Error('Foundation notification race setup failed');}
     try{
      sync(guarded(scenario.seed));
@@ -1850,7 +1879,7 @@ function database(env){
      verify("SELECT count(*)=0 FROM private.telegram_identity_replays; SELECT count(*)=0 FROM private.telegram_delivery_receipts WHERE outcome<>'claimed';");
      console.log('PASS Telegram Foundation notification race: '+scenario.name);
     }finally{
-     try{sync(guarded(teardown));sql(absent);}
+     try{provisionFixture(guarded(asProvisioner('GRANT '+owners+' TO postgres WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;')+teardown));sql(absent);}
      catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram Foundation notification race cleanup sqlstate='+(state??'unknown'));throw Error('Foundation notification race cleanup unconfirmed');}
     }
    }
@@ -1874,7 +1903,7 @@ function database(env){
    const incompatibleRoles=['pkaa_tg_foundation_account_owner'];
    const incompatibleRoutines=['telegram_execute_foundation_account_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_account_unlink(uuid,uuid,text)','telegram_execute_foundation_account_preferences(uuid,uuid,text,boolean,text)'];
    const absent="IF "+[...[...roles,...incompatibleRoles].map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...[...routines,...incompatibleRoutines].map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation account race residue'; END IF;";
-   const ddl=['telegram-persistence','telegram-notification-consent-timing','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const ddl=['telegram-persistence','telegram-notification-consent-timing','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'].map(readFoundationStage).join('\n');
    const setup='CREATE ROLE '+caller+' NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT '+caller+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; GRANT USAGE ON SCHEMA private TO '+caller+'; GRANT '+owner+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE '+owner+'; GRANT EXECUTE ON FUNCTION '+qualified(wrappers)+' TO '+caller+'; RESET ROLE; REVOKE '+owner+' FROM CURRENT_USER; '+
     "DO $acl$ DECLARE t text; f text; BEGIN IF NOT has_schema_privilege('"+caller+"','private','USAGE') OR has_schema_privilege('"+caller+"','auth','USAGE') OR has_schema_privilege('"+caller+"','private','CREATE') OR pg_has_role('"+caller+"','"+owner+"','MEMBER') OR pg_has_role('"+caller+"','"+replayOwner+"','MEMBER') OR pg_has_role('"+caller+"','authenticated','MEMBER') OR pg_has_role('"+caller+"','service_role','MEMBER') THEN RAISE EXCEPTION 'Unsafe account race fixture role'; END IF; "+
     "FOREACH f IN ARRAY ARRAY["+wrappers.map(n=>"'private."+n+"'").join(',')+"] LOOP IF NOT has_function_privilege('"+caller+"',f,'EXECUTE') THEN RAISE EXCEPTION 'Account race wrapper grant ineffective'; END IF; END LOOP; "+
@@ -1904,7 +1933,7 @@ function database(env){
    for(const scenario of plan){
     console.log('Telegram Foundation expiry scenario='+scenario.name+' phase=preflight');
     sql(absent);
-    try{sync(guarded(ddl+'\n'+setup));}
+    try{provisionFixture(guarded(ddl+'\n'+fixtureAccountGrants(setup)));}
     catch(error){sql(absent);throw Error('Foundation expiry fixture setup failed');}
     let deadline=null;
     const sessionMatch="id='"+claims.candidate.session_id+"' AND user_id='"+claims.candidate.sub+"'";
@@ -1953,7 +1982,7 @@ function database(env){
     }finally{
      try{
       if(deadline!==null){sql("UPDATE auth.sessions SET not_after=NULL WHERE "+sessionMatch+" AND not_after=to_timestamp("+deadline+"); IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic session restoration unconfirmed'; END IF;");verify(fresh);}
-     }finally{sync(guarded(teardown));sql(absent);}
+     }finally{provisionFixture(guarded(asProvisioner('GRANT '+owners+' TO postgres WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;')+teardown));sql(absent);}
     }
     console.log('PASS Telegram Foundation expiry scenario='+scenario.name);
    }
@@ -1964,14 +1993,14 @@ function database(env){
    const {telegramAccountFoundationExecutionSql}=await import('./telegram-account-foundation-execution-acceptance.mjs');
    const stages=['telegram-persistence','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'];
    const stage=n=>'\\echo TG_FOUNDATION_EXEC_STAGE='+n+'\n';
-   const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const ddl=stages.map(n=>stage(n)+readFoundationStage(n)).join('\n');
    const roles=['pkaa_tg_account_owner','pkaa_tg_replay_owner','pkaa_fixture_tg_foundation_exec','pkaa_tg_foundation_account_owner'];
    const tables=['telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_notification_preferences','telegram_notification_queue','telegram_delivery_receipts','telegram_ai_quota','telegram_reauthentication_proofs'];
    const funcs=['telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)','telegram_foundation_participant(uuid,text)','telegram_foundation_claim_identity()','telegram_foundation_owns_actor(uuid)','telegram_foundation_owns_session(uuid,uuid)','telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','telegram_reserve_replay_via_foundation(uuid,text,text,bigint)','telegram_link_via_foundation_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_via_foundation_proof(uuid,uuid,text)','telegram_preferences_via_foundation_proof(uuid,uuid,text,boolean,text)','telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_unlink(uuid,uuid,text)','telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text)','telegram_execute_account_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_account_unlink(uuid,uuid,text)','telegram_execute_account_preferences(uuid,uuid,text,boolean,text)','telegram_link_via_foundation_with_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_via_foundation_with_proof(uuid,uuid,text)','telegram_preferences_via_foundation_with_proof(uuid,uuid,text,boolean,text)','telegram_execute_foundation_account_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_account_unlink(uuid,uuid,text)','telegram_execute_foundation_account_preferences(uuid,uuid,text,boolean,text)'];
    const absent="IF "+[...roles.map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...funcs.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation account execution residue'; END IF;";
    const check=absent+" IF to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Missing reviewed participant session lock'; END IF;";
    try{
-    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('preflight')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('behavior')+telegramAccountFoundationExecutionSql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+    provisionFixture(stage('preflight')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('behavior')+fixtureAccountGrants(telegramAccountFoundationExecutionSql(claims))+'\n'+stage('rollback')+'ROLLBACK;');
    }catch(error){
     // Classify only the primary PostgreSQL error. CONTEXT can echo the
     // entire guard body, including unrelated failure messages.
