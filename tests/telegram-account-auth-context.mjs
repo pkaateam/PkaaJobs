@@ -1360,3 +1360,43 @@ import {createTelegramApprovalEvidenceIngestion} from '../server/proposals/teleg
  assert.deepEqual((await exercise({enabled:false})).answer,{status:'unavailable'});
 }
 console.log('PASS Telegram signature-verified approval ingestion: pinned authority, exact actor, guarded write, expiry, revocation and uncertain commit');
+
+
+import {createTelegramApprovalConsumptionStore} from '../server/proposals/telegram-approval-consumption-store.mjs';
+{
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const approvalReference='00000000-0000-4000-8000-000000000100';
+ const scope={userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),challengeId:other,approvalReference};
+ const input={...scope,approvedAt:now-1000};
+ const approval={...scope,verified:true,approved:true,revoked:false,source:'explicit-operation-confirmation',approvedAt:input.approvedAt};
+ const receipt={status:'confirmed',challengeId:other,confirmationId:other,expiresAt:now+30000};
+ const identity={capability:'pkaa_telegram_approval_consume',login:'fixture_approval_consumer',capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const prefix of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[prefix+flag]=false;
+ async function exercise({request=input,evidence=approval,result=receipt,enabled=true,changedAt=0,badCommit=false,releaseError=false,late=false,identityPatch={},missing=false}={}){
+  let checks=0,verifications=0,time=now;const queries=[],releases=[];
+  const store=createTelegramApprovalConsumptionStore({enabled,expectedLogin:identity.login,now:()=>time,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},
+   verifyApproval:missing?undefined:async(v,c)=>{verifications++;assert.deepEqual(v,scope);assert.equal(c,token);assert.ok(Object.isFrozen(v));assert.equal(queries.length,0);return evidence;},
+   connect:async()=>({query:async(q,args)=>{queries.push({q,args});if(q.includes('current_user::text as capability'))return {rows:[{...identity,...identityPatch}]};if(q.startsWith('select private.telegram_consume_verified_approval'))return {rows:[{receipt:result}]};if(q==='commit'){if(late)time=now+30000;return {command:badCommit?'UNKNOWN':'COMMIT'};}if(q==='rollback')return {command:'ROLLBACK'};return {rows:[]};},release:async discard=>{releases.push(discard);if(releaseError)throw Error('Release unavailable');}})});
+  return {answer:await store.confirmAtomic(request,token),queries,releases,checks,verifications};
+ }
+ const ok=await exercise();assert.deepEqual(ok.answer,receipt);assert.equal(ok.checks,4);assert.equal(ok.verifications,1);assert.deepEqual(ok.releases,[false]);
+ assert.deepEqual(ok.queries.find(x=>x.q.startsWith('select private.telegram_consume_verified_approval')).args,[other,sessionId,'candidate','unlink',scope.operationDigest,approvalReference,new Date(input.approvedAt).toISOString()]);
+ assert.equal(JSON.stringify(ok.queries).includes(token),false);assert.equal(ok.queries.some(x=>x.q.includes('telegram_consume_account_confirmation')),false);
+ for(const request of [{...input,approved:true},{...input,approvalReference:'invalid'},{...input,operationDigest:'bad'},{...input,userId:other},{...input,approvedAt:now+1}]){
+  const r=await exercise({request});assert.equal(r.answer.status,'denied');assert.equal(r.queries.length,0);
+ }
+ for(const evidence of [null,{...approval,revoked:true},{...approval,verified:false},{...approval,approved:false},{...approval,source:'browser-click'},{...approval,approvalReference:ownerId},{...approval,operationDigest:'a'.repeat(64)},{...approval,approvedAt:now},{...approval,extra:true}]){
+  const r=await exercise({evidence});assert.equal(r.answer.status,'denied');assert.equal(r.queries.length,0);
+ }
+ for(const result of [{status:'denied'},{...receipt,confirmationId:ownerId},{...receipt,expiresAt:now},{...receipt,expiresAt:now+300000},{...receipt,retryAuthorized:true},null]){
+  const r=await exercise({result});assert.equal(r.answer.status,'denied');assert.equal(r.queries.some(x=>x.q==='commit'),false);
+ }
+ for(const opts of [{changedAt:1},{changedAt:2},{changedAt:3},{identityPatch:{capability:'pkaa_telegram_confirmation_challenge'}}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'denied');assert.equal(r.queries.some(x=>x.q==='commit'),false);
+ }
+ for(const opts of [{changedAt:4},{badCommit:true},{releaseError:true},{late:true}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'uncertain');assert.equal(r.queries.filter(x=>x.q==='commit').length,1);
+ }
+ for(const opts of [{enabled:false},{missing:true}]){const r=await exercise(opts);assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.length,0);}
+}
+console.log('PASS Telegram approval consumption store: independent verification, pinned evidence-bound transaction, exact receipt, rollback and uncertain commit');
