@@ -643,3 +643,43 @@ import {createTelegramConfirmationReceiptHandler} from '../server/proposals/tele
  }
 }
 console.log('PASS Telegram confirmation receipt HTTP: strict origin and input, durable admission dependency, session rechecks and historical-only response');
+
+
+import {createTelegramConfirmationReceiptClient} from '../client/proposals/telegram-confirmation-receipt-client.mjs';
+{
+ const origin='https://fixture.invalid';
+ const session={owner:ownerId,sessionId,role:'candidate',verified:true,generation:1,accessToken:token};
+ const positive={status:'confirmation-recorded',challengeId:other,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json; charset=utf-8'}});
+ let current={...session},calls=[],response=()=>json(positive),refresh=async()=>{};
+ const config={enabled:true,origin,getSession:()=>current,ensureSession:()=>refresh(),fetchImpl:async(url,options)=>{calls.push({url,options});return response();}};
+ const client=createTelegramConfirmationReceiptClient(config);
+ const unavailable={status:'unavailable'};
+ assert.deepEqual(await createTelegramConfirmationReceiptClient({...config,enabled:false}).lookup({challengeId:other}),unavailable);assert.equal(calls.length,0);
+ for(const input of [{},{challengeId:'invalid'},{challengeId:other,userId:ownerId}]){
+  assert.deepEqual(await client.lookup(input),unavailable);
+ }
+ assert.equal(calls.length,0);
+ const receipt=await client.lookup({challengeId:other});assert.deepEqual(receipt,positive);assert.ok(Object.isFrozen(receipt));
+ assert.equal(calls[0].url,origin+'/telegram/confirmation-receipt');assert.equal(calls[0].options.method,'POST');
+ assert.equal(calls[0].options.headers.Authorization,'Bearer '+token);assert.deepEqual(JSON.parse(calls[0].options.body),{challengeId:other});
+ assert.equal(calls[0].options.credentials,'omit');assert.equal(calls[0].options.redirect,'error');assert.equal(calls[0].options.cache,'no-store');
+ response=()=>json({...positive,status:'unconfirmed'});assert.deepEqual(await client.lookup({challengeId:other}),{...positive,status:'unconfirmed'});
+ for(const v of [{...positive,retryAuthorized:true},{...positive,accountChangeConfirmed:true},{...positive,historicalOnly:false},{...positive,challengeId:ownerId},{...positive,proofId:other},{status:'unavailable'}]){
+  response=()=>json(v);assert.deepEqual(await client.lookup({challengeId:other}),unavailable);
+ }
+ for(const status of [403,429,503]){
+  response=()=>json({status:'unavailable'},status);assert.deepEqual(await client.lookup({challengeId:other}),unavailable);
+ }
+ response=()=>new Response(' '.repeat(1025),{headers:{'content-type':'application/json'}});assert.deepEqual(await client.lookup({challengeId:other}),unavailable);
+ response=()=>new Response(JSON.stringify(positive),{headers:{'content-type':'text/plain'}});assert.deepEqual(await client.lookup({challengeId:other}),unavailable);
+ response=()=>json(positive);refresh=async()=>{current={...session,sessionId:other};};const before=calls.length;assert.deepEqual(await client.lookup({challengeId:other}),unavailable);assert.equal(calls.length,before);
+ refresh=async()=>{};current={...session};
+ let complete;response=()=>new Promise(r=>complete=r);
+ const pending=client.lookup({challengeId:other});await new Promise(r=>setImmediate(r));assert.equal(typeof complete,'function');
+ assert.deepEqual(await client.lookup({challengeId:other}),unavailable);
+ current={...session,generation:2};client.sync();complete(json(positive));assert.deepEqual(await pending,unavailable);assert.equal(calls.at(-1).options.signal.aborted,true);
+ current={...session};const cancel=new AbortController();const aborted=client.lookup({challengeId:other},cancel.signal);await new Promise(r=>setImmediate(r));cancel.abort();complete(json(positive));assert.deepEqual(await aborted,unavailable);assert.equal(calls.at(-1).options.signal.aborted,true);
+ response=()=>json(positive);client.destroy();assert.equal(client.sync(),false);assert.deepEqual(await client.lookup({challengeId:other}),unavailable);
+}
+console.log('PASS Telegram receipt browser client: exact historical projection, no-store request, session binding, cancellation and malformed response rejection');
