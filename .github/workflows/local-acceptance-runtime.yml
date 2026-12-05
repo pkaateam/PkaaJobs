@@ -65,6 +65,23 @@ jobs:
           docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$candidate" > /dev/null
           docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('public.profiles') IS NULL OR NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='candidate-cvs' AND public=false) OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Local schema postcondition failed'; END IF; END \$guard\$;"
           echo 'Foundation review candidate compiled in disposable provider database.'
+      - name: Verify Telegram database proposal in rolled-back local transaction
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          {
+            printf 'BEGIN; SET LOCAL statement_timeout = %s;\n' "'30s'"
+            printf '%s\n' "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NULL OR to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected disposable Telegram schema'; END IF; END \$guard\$;"
+            # Only fixtures for routines not requiring real account sessions.
+            # These capability names are rollback-only prerequisites for explicit revokes.
+            printf '%s\n' 'CREATE ROLE pkaa_telegram_user_bot NOLOGIN; CREATE ROLE pkaa_telegram_founder_bot NOLOGIN; CREATE ROLE pkaa_telegram_account NOLOGIN; CREATE ROLE pkaa_telegram_user_notice NOLOGIN; CREATE ROLE pkaa_telegram_founder_notice NOLOGIN; CREATE ROLE pkaa_telegram_user_ai NOLOGIN; CREATE ROLE pkaa_telegram_founder_ai NOLOGIN;'
+            cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-retention.sql tests/telegram-database-acceptance.sql
+            printf '\nROLLBACK;\n'
+          } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
+          echo 'Telegram schema, sequential admission, quotas, terminal receipts and retention accepted; transaction rolled back.'
       - name: Verify real local schema fingerprints
         shell: bash
         run: |
