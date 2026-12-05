@@ -232,5 +232,8 @@ console.log('PASS real PostgreSQL communication router/client integration with s
  assert.equal(clockDenied.status,429);await clockDenied.body?.cancel();
  assert.equal(readCounts(),'1:1');
  console.log('PASS real quota rollover and backward clock refusal; minute/day counters reset independently and future slots fail closed');
+ const {verifyCommunicationRecovery}=await import('./communication-recovery-drill.mjs');
+ verifyCommunicationRecovery({container,candidate,employer,admin,candidateSession:cs,adminSession:as,applicationId:app,requestId:req});
+
 
 
