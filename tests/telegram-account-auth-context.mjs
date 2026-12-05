@@ -140,7 +140,7 @@ import {createTelegramAccountTransactionStore} from '../server/proposals/telegra
    checkouts++;
    return {query:async(q,params)=>{
     if(q.includes('current_user'))return {rows:[identity]};
-    if(q.startsWith('select private.telegram_unlink_account_with_proof')){
+    if(q.startsWith('select private.telegram_execute_account_unlink')){
      mutations++;assert.deepEqual(params,[other,sessionId,'candidate']);
      if(scenario.mutationFails)throw Error('synthetic mutation failure');
      return {rows:[{accepted:scenario.accepted}]};
@@ -186,7 +186,7 @@ console.log('PASS Telegram account transaction commit uncertainty survives conne
  const ok=await exercise();
  assert.deepEqual(ok.result,{status:'updated'});assert.equal(ok.checks,3);assert.deepEqual(ok.releases,[false]);
  const mutation=ok.log.filter(v=>v.q.includes('with_proof'));assert.equal(mutation.length,1);
- assert.equal(mutation[0].q,'select private.telegram_set_preferences_with_proof($1::uuid,$2::uuid,$3::text,$4::boolean,$5::text) as accepted');
+ assert.equal(mutation[0].q,'select private.telegram_execute_account_preferences($1::uuid,$2::uuid,$3::text,$4::boolean,$5::text) as accepted');
  assert.deepEqual(mutation[0].args,[other,sessionId,'candidate',true,'km']);
  const claims=ok.log.find(v=>v.q.includes('set_config'));assert.deepEqual(JSON.parse(claims.args[0]),{sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false});
  assert.equal(ok.log.at(-1).q,'commit');assert.ok(!JSON.stringify(ok.log).includes(token));
@@ -233,7 +233,7 @@ import {createHmac as fixtureHmac} from 'node:crypto';
  }
  const success=await exercise(good.raw);
  assert.deepEqual(success.result,{status:'linked'});assert.equal(success.checkouts,1);assert.deepEqual(success.releases,[false]);
- assert.deepEqual(success.mutations,[{q:'select private.telegram_link_account_with_proof($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',args:[other,sessionId,'candidate','123456789',good.hash,good.date]}]);
+ assert.deepEqual(success.mutations,[{q:'select private.telegram_execute_account_link($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',args:[other,sessionId,'candidate','123456789',good.hash,good.date]}]);
  const employerLink=await exercise(good.raw,{...actor,role:'employer'});
  assert.deepEqual(employerLink.result,{status:'linked'});assert.equal(employerLink.checkouts,1);assert.deepEqual(employerLink.releases,[false]);
  assert.deepEqual(employerLink.mutations,[{q:success.mutations[0].q,args:[other,sessionId,'employer','123456789',good.hash,good.date]}]);
