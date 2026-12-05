@@ -68,6 +68,7 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
  or current_setting('server_version_num')::int<160000 then raise exception 'Not authorized disposable role fixture';end if;
  end $fixture$;
  create role pkaa_fixture_role_creator nologin noinherit nosuperuser createrole nocreatedb noreplication nobypassrls;
+ set local createrole_self_grant='';
  set local role pkaa_fixture_role_creator;
  create role pkaa_fixture_role_owned nologin noinherit nosuperuser nocreaterole nocreatedb noreplication nobypassrls;
  grant pkaa_fixture_role_owned to current_user with set true,inherit false;
@@ -113,7 +114,12 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
    "revoke pkaa_fixture_tg_role_account,pkaa_fixture_tg_role_replay from pkaa_fixture_tg_role_installer restrict; "+
    "do $closed$ begin if exists(select 1 from pg_catalog.pg_auth_members m where m.roleid in (to_regrole('pkaa_fixture_tg_role_account'),to_regrole('pkaa_fixture_tg_role_replay')) or m.member in (to_regrole('pkaa_fixture_tg_role_account'),to_regrole('pkaa_fixture_tg_role_replay'))) then raise exception 'Provisioned fixture owner membership retained';end if; "+
    "if (select count(*) from pg_catalog.pg_roles where rolname in ('pkaa_fixture_tg_role_account','pkaa_fixture_tg_role_replay') and not(rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication))<>2 then raise exception 'Unsafe provisioned fixture owner attributes';end if; "+
-   "if pg_has_role('pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_account','SET') or pg_has_role('pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_replay','SET') then raise exception 'Provisioned fixture installer retains SET path';end if;end $closed$; rollback;");
+   "if pg_has_role('pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_account','SET') or pg_has_role('pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_replay','SET') then raise exception 'Provisioned fixture installer retains SET path';end if;end $closed$; "+
+   // The former creator still has CREATEROLE, but must no longer be able
+   // to recreate either protected owner membership after authorized cleanup.
+   "set local role pkaa_fixture_tg_role_installer; "+
+   "do $regrant$ declare owner_name text; begin foreach owner_name in array array['pkaa_fixture_tg_role_account','pkaa_fixture_tg_role_replay'] loop begin execute format('grant %I to %I with set true, inherit false',owner_name,current_user); raise exception 'Provisioned installer recreated owner membership'; exception when insufficient_privilege then null; end; end loop; end $regrant$; "+
+   "reset role; do $final$ begin if exists(select 1 from pg_catalog.pg_auth_members m where m.roleid in (to_regrole('pkaa_fixture_tg_role_account'),to_regrole('pkaa_fixture_tg_role_replay')) or m.member in (to_regrole('pkaa_fixture_tg_role_account'),to_regrole('pkaa_fixture_tg_role_replay'))) then raise exception 'Provisioned fixture membership reappeared';end if;end $final$; rollback;");
  }catch(error){
   assert.equal(sql(absent),'t','Provisioning fixture rollback residue');
   throw Error('Isolated Foundation bootstrap role provisioning failed');
