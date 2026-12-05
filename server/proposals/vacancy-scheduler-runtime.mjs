@@ -31,7 +31,12 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
     admission=a;
    }
    // Dispatch independently revalidates the live session and database role.
-   const r=await dispatch(credential);
+   const beforeExecute=admission&&typeof coordination.recordIntent==='function'?async item=>{
+    const receipt=await coordination.recordIntent(credential,schedulerActorId,admission,item);
+    if(receipt?.invocationId!==admission.invocationId||Object.keys(item).some(k=>receipt[k]!==item[k]))throw Error('Unconfirmed intent receipt');
+    return true;
+   }:null;
+   const r=await dispatch(credential,beforeExecute);
    if(!stamp(r?.asOf)||Date.parse(r.asOf)<start||Date.parse(r.asOf)>now()||typeof r.stopped!=='boolean'||!Array.isArray(r.records)||r.records.length>maxPerTick||['executionAuthorized','retryAuthorized','publicationEnabled'].some(k=>r[k]!==false))throw Error('Unconfirmed dispatch');
    const seenSources=new Set(),seenBatches=new Set(),counts={recorded:0,empty:0,unconfirmed:0};
    for(const [i,row] of r.records.entries()){
