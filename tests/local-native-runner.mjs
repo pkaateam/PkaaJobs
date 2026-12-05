@@ -858,6 +858,13 @@ function database(env){
     // Fixed categories only: never emit raw SQL, provider claims, UUIDs or stderr.
     const detail=String(error?.stderr??'');
     const category=[
+     [/Foundation account owner missing Auth schema usage/i,'auth-schema-usage-grant'],
+     [/Foundation account owner missing application schema usage/i,'application-schema-usage-grant'],
+     [/Foundation account owner missing Auth claim function execute/i,'auth-claim-function-grant'],
+     [/Foundation account owner missing scoped session column access/i,'session-column-grant'],
+     [/Foundation account owner missing scoped role column access/i,'role-column-grant'],
+     [/Foundation account owner missing participant lock execute/i,'participant-lock-grant'],
+     [/Unexpected Foundation account owner write privilege/i,'foundation-write-privilege'],
      [/permission denied for table user_roles/i,'foundation-role-table'],
      [/permission denied for table sessions/i,'foundation-session-table'],
      [/must be owner of table sessions/i,'managed-session-policy-owner'],
