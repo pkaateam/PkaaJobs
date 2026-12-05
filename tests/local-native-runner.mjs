@@ -836,6 +836,76 @@ function database(env){
    sql("IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regclass('private.telegram_provider_reauth_events') IS NOT NULL OR to_regclass('private.telegram_operation_confirmations') IS NOT NULL THEN RAISE EXCEPTION 'Telegram proof behavior rollback unconfirmed'; END IF;");
    console.log('PASS Telegram proof issuance, substitution, consumption and revocation with verified synthetic sessions; owner-level SQL and synthetic evidence only');
   },
+  async verifyTelegramRestrictedNotificationRaces(claims){
+   assert.ok(verified);
+   const {telegramRestrictedNotificationRacePlan}=await import('./telegram-restricted-notification-race-plan.mjs');
+   const plan=telegramRestrictedNotificationRacePlan(claims),actor=claims.candidate.sub;
+   assert.match(actor,uuid);
+   const roles=['pkaa_fixture_tg_user_notice','pkaa_fixture_tg_founder_notice','pkaa_tg_user_notice_owner','pkaa_tg_founder_notice_owner','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','pkaa_telegram_user_ai','pkaa_telegram_founder_ai'];
+   const tables=['telegram_delivery_receipts','telegram_notification_queue','telegram_notification_preferences','telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_ai_quota'];
+   const functions=['telegram_user_notice_claim(uuid)','telegram_user_notice_complete(uuid,text)','telegram_founder_notice_claim(uuid,bigint)','telegram_founder_notice_complete(uuid,text)','telegram_lock_notice_recipient(uuid)','telegram_claim_user_notification(uuid)','telegram_claim_founder_notification(uuid,bigint)','telegram_complete_delivery(text,uuid,text)','telegram_admit_update(text,bigint)','telegram_reserve_ai_unit(text)','telegram_link_account(uuid,text,bigint,text,bigint)','telegram_unlink_account(uuid,text)','telegram_set_notification_preferences(uuid,text,boolean,text)'];
+   const absent="IF "+[...roles.map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...functions.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected restricted notification race residue'; END IF;";
+   // Refuse to modify even a synthetic fixture with pre-existing access state.
+   // The suspension scenario may create only a new row for this exact actor.
+   const cleanActor="IF EXISTS(SELECT 1 FROM private.account_access_state WHERE user_id='"+actor+"') THEN RAISE EXCEPTION 'Notification race requires fresh synthetic access state'; END IF;";
+   const ddl=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const setup="CREATE ROLE pkaa_fixture_tg_user_notice NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; CREATE ROLE pkaa_fixture_tg_founder_notice NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; GRANT USAGE ON SCHEMA private TO pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice; GRANT EXECUTE ON FUNCTION private.telegram_user_notice_claim(uuid),private.telegram_user_notice_complete(uuid,text) TO pkaa_fixture_tg_user_notice; GRANT EXECUTE ON FUNCTION private.telegram_founder_notice_claim(uuid,bigint),private.telegram_founder_notice_complete(uuid,text) TO pkaa_fixture_tg_founder_notice;";
+   const args=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'];
+   const guarded=body=>'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+' END $fixture$;\n'+body+'\nCOMMIT;';
+   const sync=input=>execFileSync('docker',args,{input,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000,maxBuffer:65536}).trim();
+   const execute=query=>new Promise((resolve,reject)=>{
+    const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},(error,stdout,stderr)=>{
+     if(error){const state=String(stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];if(state)console.error('Telegram restricted notice race sqlstate='+state);reject(Error('Restricted notice race connection failed'));}else resolve(stdout.trim().split(/\r?\n/).at(-1));
+    });
+    child.stdin.on('error',()=>{});
+    child.stdin.end(query.replace('BEGIN;','BEGIN; DO $fixture$ BEGIN '+guard+' END $fixture$;'));
+   });
+   const teardown='DROP FUNCTION '+functions.map(n=>'private.'+n).join(',')+'; DROP TABLE '+tables.map(n=>'private.'+n).join(',')+'; '+roles.map(n=>'DROP OWNED BY '+n+';').join(' ')+' DROP ROLE '+roles.join(',')+';';
+   for(const scenario of plan){
+    sql(absent+cleanActor);
+    sync(guarded(ddl+'\n'+setup));
+    try{
+     sync(guarded(scenario.seed));
+     let settled;
+     if(scenario.blocker){
+      const tag='pkaa-notice-race-'+randomUUID();
+      const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
+      blocker.stdin.on('error',()=>{});
+      let output='',workers=[];
+      blocker.stdout.on('data',chunk=>{output=(output+String(chunk)).slice(-4096);});
+      const exited=new Promise(resolve=>blocker.once('close',resolve));
+      try{
+       blocker.stdin.write("BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN "+guard+" END $fixture$; "+scenario.blocker+" SELECT 'NOTICE_LOCK_READY';\n");
+       for(let i=0;i<100&&!output.includes('NOTICE_LOCK_READY');i++)await new Promise(resolve=>setTimeout(resolve,50));
+       assert.ok(output.includes('NOTICE_LOCK_READY'),'Notification race blocker not ready');
+       workers=scenario.queries.map((query,i)=>execute(query.replace('BEGIN;',"BEGIN; SET LOCAL application_name='"+tag+"-"+i+"';")));
+       const results=Promise.allSettled(workers);
+       let waiting=false;
+       for(let i=0;i<60&&!waiting;i++){
+        waiting=sync(guarded("SELECT count(*)=2 FROM pg_catalog.pg_stat_activity WHERE application_name IN ('"+tag+"-0','"+tag+"-1') AND wait_event_type='Lock';"))==='t';
+        if(!waiting)await new Promise(resolve=>setTimeout(resolve,100));
+       }
+       assert.ok(waiting,'Both restricted notification workers must reach lock contention');
+       blocker.stdin.end('ROLLBACK;\n');await exited;settled=await results;
+      }finally{
+       if(!blocker.stdin.destroyed&&!blocker.stdin.writableEnded)blocker.stdin.end('ROLLBACK;\n');
+       await exited;await Promise.allSettled(workers);
+      }
+     }else settled=await Promise.allSettled(scenario.queries.map(execute));
+     if(settled.some(x=>x.status!=='fulfilled'))throw Error('Restricted notification race failed: '+scenario.name);
+     const actual=settled.map(x=>x.value).sort();
+     assert.ok(scenario.allowed.some(pair=>JSON.stringify(pair)===JSON.stringify(actual)),'Unexpected restricted notification race outcome: '+scenario.name);
+     assert.equal(sync(guarded(scenario.verify)),'t');
+     if(scenario.after)assert.equal(await execute(scenario.after),'t');
+     console.log('PASS Telegram restricted notification race: '+scenario.name);
+    }finally{
+     // Only a freshly created synthetic state row may be removed.
+     if(scenario.requiresAccessStateRestore)sync(guarded("DELETE FROM private.account_access_state WHERE user_id='"+actor+"';"));
+     sync(guarded(teardown));
+     sql(absent+cleanActor);
+    }
+   }
+  },
   async verifyTelegramNotificationCapability(claims){
    assert.ok(verified);
    const {telegramNotificationBehaviorSql}=await import('./telegram-notification-behavior-acceptance.mjs');
@@ -1475,6 +1545,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   stage='telegram-real-account-acceptance';
   await db.verifyTelegramAccountAcceptance({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   await db.verifyTelegramNotificationCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  await db.verifyTelegramRestrictedNotificationRaces({candidate:await verifyCredential(candidate.token)});
   await db.verifyTelegramAccountCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   await db.verifyTelegramProofBehavior({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='telegram-account-race-acceptance';
