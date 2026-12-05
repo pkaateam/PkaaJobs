@@ -26,12 +26,19 @@ export async function runTelegramAdapterFixture({claims,credential,verifyCredent
    VALUES('${proofId}','${scope.userId}','${scope.sessionId}','candidate','${operation}','${digest}',now(),now(),now()+interval '4 minutes');`);
   return proofId;
  }
+ console.log('Telegram adapter fixture: seed signed link');
  const link={operation:'link',credential,initData,proofId:proof('link',{authDate,telegramUserId,replayKey})};
+ await verifySession(credential);
+ const probe=await connect();
+ try{await probe.query('select 1');}finally{await probe.release(false);}
+ console.log('Telegram adapter fixture: verified provider and database checkout');
  assert.equal((await store(link)).status,'linked');
+ console.log('Telegram adapter fixture: link committed');
  assert.equal((await store(link)).status,'denied');
  const options={enabled:true,locale:'km'};
  const preferences={operation:'preferences',credential,...options,proofId:proof('preferences',options)};
  assert.equal((await store(preferences)).status,'updated');
+ console.log('Telegram adapter fixture: preferences committed');
  const unlink={operation:'unlink',credential,proofId:proof('unlink')};
  sql(`INSERT INTO private.account_access_state(user_id,sessions_valid_after) VALUES('${scope.userId}',clock_timestamp());`);
  try{
