@@ -23,7 +23,7 @@ const native=runInNewContext(html.slice(sessionStart,sessionEnd)+html.slice(dire
 const scope={owner,generation:1,role:'candidate',ids:[applicationId],signal:new AbortController().signal};
 assert.equal(native.sessionFor('candidate').owner,owner);
 assert.equal(native.sessionFor('employer'),null);
-assert.equal(JSON.stringify(await native.loadInboxDirectory(scope)),JSON.stringify([{id:applicationId,title:'Synthetic vacancy'}]));
+assert.equal(JSON.stringify(await native.loadInboxDirectory(scope)),JSON.stringify([{id:applicationId,title:'Synthetic vacancy',status:'submitted'}]));
 assert.equal(directoryRequests.at(-1).searchParams.get('applicant_id'),'eq.'+owner);
 assert.equal(directoryRequests.at(-1).searchParams.get('status'),'neq.draft');
 assert.equal(directoryRequests.at(-1).searchParams.get('limit'),'1');
@@ -48,7 +48,7 @@ directoryRows=[scopedRow];let releaseDirectory;pendingDirectory=new Promise(reso
 const late=native.loadInboxDirectory(scope);state.sessionGeneration=2;releaseDirectory(directoryRows);await assert.rejects(late);
 pendingDirectory=null;state.sessionGeneration=1;state.candidate=false;state.employer=true;
 directoryRows=[{...scopedRow,applicant_id:participantId,jobs:{...scopedRow.jobs,companies:{owner_id:owner,verification_status:'verified'}}}];
-assert.equal(JSON.stringify(await native.loadInboxDirectory({...scope,role:'employer'})),JSON.stringify([{id:applicationId,title:'Synthetic vacancy'}]));
+assert.equal(JSON.stringify(await native.loadInboxDirectory({...scope,role:'employer'})),JSON.stringify([{id:applicationId,title:'Synthetic vacancy',status:'submitted'}]));
 assert.equal(directoryRequests.at(-1).searchParams.get('jobs.companies.owner_id'),'eq.'+owner);
 assert.equal(directoryRequests.at(-1).searchParams.has('applicant_id'),false);
 console.log('PASS exact native inbox directory single-role authorization, bounded input, verified participant rows and stale response denial');
@@ -59,7 +59,7 @@ const document={createElement:t=>new Element(t)},root=new Element('root'),title=
 const json=data=>new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json'}});
 const config={origin,document,root,getSession:()=>session,ensureSession:async()=>{},getLocale:()=>locale,
  fetchImpl:async(url,opts)=>{const body=JSON.parse(opts.body);calls.push(url);if(url.endsWith('/application-inbox'))return json({status:'ok',rows:[{application_id:applicationId,last_message_id:messageId,last_message_at:created_at,unread_count:unread}],hasMore:false,nextCursor:null});if(url.endsWith('/application-read')){assert.deepEqual(body,{applicationId,messageIds:[messageId]});if(mode==='readFailure')return new Response('{}',{status:503,headers:{'content-type':'application/json'}});unread=2;return json({status:'recorded',applicationId,marked:1});}if(url.endsWith('/application-safety'))return json({status:'ok',applicationId,ownBlocked:false});if(url.endsWith('/application-thread')){assert.equal(body.applicationId,applicationId);return json({status:'ok',applicationId,participantId,messages:[{id:messageId,application_id:applicationId,sender_id:participantId,body:'Synthetic incoming',created_at}],hasEarlier:false,nextCursor:null});}throw Error('Unexpected request');},
- loadDirectory:async scope=>{directories++;assert.deepEqual(scope.ids,[applicationId]);assert.equal(scope.owner,owner);if(mode==='switch')session={...base,generation:2};return [{id:mode==='wrong'?id(9):applicationId,title}];}};
+ loadDirectory:async scope=>{directories++;assert.deepEqual(scope.ids,[applicationId]);assert.equal(scope.owner,owner);if(mode==='switch')session={...base,generation:2};return [{id:mode==='wrong'?id(9):applicationId,title,status:mode==='terminal'?'withdrawn':'submitted'}];}};
 const all=(n=root)=>[n,...n.children.flatMap(all)],button=t=>all().find(n=>n.tag==='button'&&n.textContent===t),tick=()=>new Promise(r=>setImmediate(r));
 assert.equal(make(config).sync(),false);assert.equal(calls.length,0);
 const view=make({...config,enabled:true});assert.equal(view.sync(),true);assert.equal(calls.length,0);
@@ -81,5 +81,8 @@ locale='km';view.sync();assert.ok(all().some(n=>n.attributes.lang==='km'));
 mode='wrong';assert.equal(await view.refresh(),false);assert.ok(!button(title));
 mode='normal';assert.equal(await view.refresh(),true);const stale=button(title);view.reset();const count=calls.length;stale.events.click();await tick();assert.equal(calls.length,count);assert.equal(root.children.length,0);
 mode='switch';assert.equal(await view.refresh(),false);assert.equal(root.children.length,0);
+session=base;mode='terminal';locale='en';assert.equal(await view.refresh(),true);button(title).events.click();await tick();
+button('Check block status').events.click();await tick();
+assert.ok(!all().some(n=>n.tag==='textarea'&&n.attributes['aria-label']==='Write a message'),'Withdrawn application must not expose composer');
 view.destroy();assert.equal(view.sync(),false);assert.ok(directories>=4);
 console.log('PASS review inbox dashboard: gated loading, scoped directory, page totals, conversation navigation, locale and session invalidation');
