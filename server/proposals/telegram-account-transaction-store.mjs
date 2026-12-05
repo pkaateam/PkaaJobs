@@ -22,6 +22,8 @@ export function createTelegramAccountTransactionStore({enabled=false,connect,exp
    if(typeof credential!=='string'||credential.length<20||credential.length>8192||!uuid(proofId)||!Object.hasOwn(statements,operation))return answer;
    const keys=['credential','proofId','operation',...(operation==='link'?['initData']:operation==='preferences'?['enabled','locale']:[])];
    if(Reflect.ownKeys(request).length!==keys.length||keys.some(k=>!Object.hasOwn(request,k)))return answer;
+   // Snapshot the operation inputs before any asynchronous dependency runs.
+   const operationInput=Object.freeze(operation==='link'?{initData:request.initData}:operation==='preferences'?{enabled:request.enabled,locale:request.locale}:{});
    const valid=a=>a?.verified===true&&a.active===true&&uuid(a.userId)&&uuid(a.sessionId)&&['candidate','employer'].includes(a.role);
    const initial=await verifySession(credential);
    if(!valid(initial))return answer;
@@ -29,12 +31,12 @@ export function createTelegramAccountTransactionStore({enabled=false,connect,exp
    const same=a=>valid(a)&&a.userId===scope.userId&&a.sessionId===scope.sessionId&&a.role===scope.role;
    let actual={...scope},params=[proofId,scope.sessionId,scope.role];
    if(operation==='link'){
-    const identity=validateTelegramInitData(request.initData,{botToken:userBotToken,now:now()});
+    const identity=validateTelegramInitData(operationInput.initData,{botToken:userBotToken,now:now()});
     if(!identity)return answer;
     actual={...actual,telegramUserId:identity.telegramUserId,replayKey:identity.replayKey,authDate:identity.authDate};
     params.push(identity.telegramUserId,identity.replayKey,identity.authDate);
    }else if(operation==='preferences'){
-    actual={...actual,enabled:request.enabled,locale:request.locale};
+    actual={...actual,enabled:operationInput.enabled,locale:operationInput.locale};
     params.push(actual.enabled,actual.locale);
    }
    // Strict typed input validation only. SQL recomputes the digest itself.
