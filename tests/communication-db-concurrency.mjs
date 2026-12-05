@@ -336,6 +336,8 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   ["update auth.users set is_anonymous=true where id='"+candidate+"';",'f'],
   ["update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+employer+"';",'f'],
   ["insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f'],
+  ["update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+employer+"';",'f'],
+  ["update auth.users set is_anonymous=true where id='"+employer+"';",'f'],
   ["update public.application_documents set owner_id='"+employer+"';",'f'],
   ["update public.application_documents set storage_path='wrong-path';",'f'],
   ["update public.application_documents set content_type='text/plain';",'f'],
@@ -346,8 +348,8 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   ["",'t']
  ];
  for(const [patch,expected] of submissionCases){
-  const result=sql(owner+submissionFixture+patch+submitSource+"select count(*) from private.telegram_notification_queue where event_id='"+submissionEvent+"' and user_id='"+employer+"' and kind='recruitment_submission';rollback;").split('\n');
-  assert.deepEqual(result.slice(-2),[expected,expected==='t'?'1':'0']);
+  const result=sql(owner+submissionFixture+patch+submitSource+"select count(*) from private.telegram_notification_queue where event_id='"+submissionEvent+"' and user_id='"+employer+"' and kind='recruitment_submission';select count(*) from private.telegram_submission_admissions;rollback;").split('\n');
+  assert.deepEqual(result.slice(-3),[expected,expected==='t'?'1':'0',expected==='t'?'1':'0']);
  }
  const submissionReplay="do $submission$ begin "+
  "if private.telegram_admit_recruitment_submission('"+submissionEvent+"') is distinct from true then raise exception 'Valid submission denied';end if;"+
@@ -375,8 +377,8 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   [candidateConsent+"insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);",'f'],
   [candidateConsent+"update public.applications set status='draft';",'f']
  ]){
-  const result=sql(owner+submissionFixture+patch+acknowledge+"select count(*) from private.telegram_notification_queue where user_id='"+candidate+"' and kind='recruitment_submission';rollback;").split('\n');
-  assert.deepEqual(result.slice(-2),[expected,expected==='t'?'1':'0']);
+  const result=sql(owner+submissionFixture+patch+acknowledge+"select count(*) from private.telegram_notification_queue where user_id='"+candidate+"' and kind='recruitment_submission';select count(*) from private.telegram_candidate_submission_admissions;rollback;").split('\n');
+  assert.deepEqual(result.slice(-3),[expected,expected==='t'?'1':'0',expected==='t'?'1':'0']);
  }
  const bothRecipients="do $ack$ begin "+
  "if private.telegram_admit_recruitment_submission('"+submissionEvent+"') is distinct from true or private.telegram_admit_candidate_submission('"+submissionEvent+"') is distinct from true then raise exception 'Independent recipient admission failed';end if;"+
