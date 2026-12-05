@@ -181,7 +181,11 @@ function database(env){
       END LOOP;
       IF NOT verified_window THEN RAISE EXCEPTION 'Rate window verification incomplete'; END IF;
       UPDATE private.account_access_rate_limits SET window_start=date_trunc('minute',clock_timestamp(),'UTC')-interval '1 minute' WHERE actor_id='${actor}';
-      IF private.consume_account_access_rate_limit() IS DISTINCT FROM true OR NOT EXISTS(SELECT 1 FROM private.account_access_rate_limits WHERE actor_id='${actor}' AND request_count=1) THEN RAISE EXCEPTION 'Rate window renewal failed'; END IF;
+      -- Separate the volatile mutation from the persisted-state query so the
+      -- latter uses a fresh command snapshot and cannot observe the old counter.
+      accepted:=private.consume_account_access_rate_limit();
+      IF accepted IS DISTINCT FROM true THEN RAISE EXCEPTION 'Rate window renewal failed'; END IF;
+      IF NOT EXISTS(SELECT 1 FROM private.account_access_rate_limits WHERE actor_id='${actor}' AND request_count=1) THEN RAISE EXCEPTION 'Rate window renewal failed'; END IF;
       FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
        IF has_table_privilege(r,'private.account_access_rate_limits','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r,'private.account_access_rate_limits','SELECT,INSERT,UPDATE,REFERENCES') OR has_function_privilege(r,'private.consume_account_access_rate_limit()','EXECUTE') THEN RAISE EXCEPTION 'Unexpected rate limit API privilege'; END IF;
       END LOOP;
