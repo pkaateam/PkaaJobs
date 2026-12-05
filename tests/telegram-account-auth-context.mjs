@@ -1147,3 +1147,37 @@ import {createTelegramTrustedApprovalHandler} from '../server/proposals/telegram
  }
 }
 console.log('PASS Telegram trusted approval HTTP: closed gate, authenticated admission, exact confirmation and post-dispatch uncertainty');
+
+
+import {createTelegramTrustedApprovalClient} from '../client/proposals/telegram-trusted-approval-client.mjs';
+{
+ const origin='https://fixture.invalid';
+ const session={owner:ownerId,sessionId,role:'candidate',verified:true,generation:1,accessToken:token};
+ const input={challengeId:other,operation:'preferences',enabled:true,locale:'km'};
+ const positive={status:'confirmed',confirmationId:other,expiresAt:now+60000};
+ const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json'}});
+ let current={...session},calls=[],reply=()=>json(positive),refresh=async()=>{},time=now;
+ const config={enabled:true,origin,getSession:()=>current,ensureSession:()=>refresh(),now:()=>time,fetchImpl:async(url,opts)=>{calls.push({url,opts});return reply();}};
+ const client=createTelegramTrustedApprovalClient(config),unavailable={status:'unavailable'},uncertain={status:'uncertain'};
+ assert.deepEqual(await createTelegramTrustedApprovalClient({...config,enabled:false}).approve(input),unavailable);
+ for(const v of [{...input,challengeId:'invalid'},{...input,approved:true},{...input,approvalReference:other},{...input,credential:token},{...input,operationDigest:'a'.repeat(64)},{...input,enabled:'true'},{...input,locale:'invalid'}])assert.deepEqual(await client.approve(v),unavailable);
+ assert.equal(calls.length,0);
+ const result=await client.approve(input);assert.deepEqual(result,positive);assert.ok(Object.isFrozen(result));
+ assert.equal(calls[0].url,origin+'/telegram/confirm-challenge');assert.deepEqual(JSON.parse(calls[0].opts.body),input);assert.equal(calls[0].opts.headers.Authorization,'Bearer '+token);
+ assert.equal(calls[0].opts.credentials,'omit');assert.equal(calls[0].opts.cache,'no-store');assert.equal(calls[0].opts.redirect,'error');
+ for(const v of [{...positive,confirmationId:ownerId},{...positive,expiresAt:now},{...positive,expiresAt:now+300001},{...positive,retryAuthorized:true},{...positive,approvalReference:other},{status:'denied'}]){
+  reply=()=>json(v);assert.deepEqual(await client.approve(input),uncertain);
+ }
+ for(const code of [400,401,403,409,429,503]){reply=()=>json({status:'denied'},code);const before=calls.length;assert.deepEqual(await client.approve(input),uncertain);assert.equal(calls.length,before+1);}
+ reply=()=>{throw Error('Lost response');};assert.deepEqual(await client.approve(input),uncertain);
+ reply=()=>new Response(' '.repeat(1025),{headers:{'content-type':'application/json'}});assert.deepEqual(await client.approve(input),uncertain);
+ reply=()=>json(positive);refresh=async()=>{current={...session,sessionId:other};};const before=calls.length;assert.deepEqual(await client.approve(input),unavailable);assert.equal(calls.length,before);
+ current={...session};refresh=async()=>{};
+ let resolve;reply=()=>new Promise(r=>resolve=r);
+ const pending=client.approve(input);await new Promise(r=>setImmediate(r));assert.equal(typeof resolve,'function');assert.deepEqual(await client.approve(input),unavailable);
+ current={...session,generation:2};client.sync();resolve(json(positive));assert.deepEqual(await pending,uncertain);assert.equal(calls.at(-1).opts.signal.aborted,true);
+ current={...session};const abort=new AbortController();const aborted=client.approve(input,abort.signal);await new Promise(r=>setImmediate(r));abort.abort();resolve(json(positive));assert.deepEqual(await aborted,uncertain);
+ reply=()=>{time=now+60000;return json(positive);};assert.deepEqual(await client.approve(input),uncertain);
+ client.destroy();assert.deepEqual(await client.approve(input),unavailable);
+}
+console.log('PASS Telegram trusted approval browser transport: fixed endpoint, exact confirmation receipt, no client evidence, no retries and session cancellation');
