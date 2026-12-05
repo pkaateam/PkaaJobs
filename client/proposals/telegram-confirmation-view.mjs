@@ -1,4 +1,5 @@
 // REVIEW ONLY. No live route, credentials or account mutation.
+import {createTelegramTrustedApprovalClient} from './telegram-trusted-approval-client.mjs';
 import {createTelegramPreparationClient} from './telegram-confirmation-preparation-client.mjs';
 import {createTelegramConfirmationRecovery} from './telegram-confirmation-recovery.mjs';
 import {createTelegramConfirmationReceiptClient,createTelegramPreparationReceiptClient} from './telegram-confirmation-receipt-client.mjs';
@@ -129,10 +130,12 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
    const ref=await recovery.reserve(p.owner.owner,'confirm',c.challengeId,fresh);
    if(!fresh())return false;
    if(!live()||last>=c.expiresAt){await recovery.clearConfirmed(p.owner.owner,ref,fresh);notice='expired';return false;}
-   const r=await approve(Object.freeze({...c.input,challengeId:c.challengeId}),p.controller.signal);
+   const response=await approve(Object.freeze({...c.input,challengeId:c.challengeId}),p.controller.signal);
+   const r=response&&Object.freeze({...response});
    if(!fresh()){blocked.add(p.owner.owner);return false;}
    if(r?.status==='uncertain'){blocked.add(p.owner.owner);return false;}
-   if(r?.status==='denied'){await recovery.clearConfirmed(p.owner.owner,ref,fresh);notice='denied';return false;}
+   if(r?.status==='denied'&&requireAttemptBinding!==true){await recovery.clearConfirmed(p.owner.owner,ref,fresh);notice='denied';return false;}
+   if(requireAttemptBinding===true&&(!r||Reflect.ownKeys(r).length!==3||!['status','confirmationId','expiresAt'].every(k=>Object.hasOwn(r,k)))){blocked.add(p.owner.owner);return false;}
    if(r?.status!=='confirmed'||r.confirmationId!==c.challengeId||!clock(r.expiresAt)||!live()||r.expiresAt<=last||r.expiresAt>c.expiresAt){blocked.add(p.owner.owner);return false;}
    await recovery.clearConfirmed(p.owner.owner,ref,fresh);
    if(!fresh())return false;
@@ -179,3 +182,21 @@ export function createTelegramIntegratedConfirmationView({enabled=false,document
 }
 // No hosted mount. Durable admission, actual provider verification and
 // independently trusted approval transport must pass before activation.
+
+// Closed end-to-end browser composition. Both submission transports are fixed;
+// neither is replaceable by a host approval callback or legacy preparation.
+// The server must independently resolve and verify existing approval evidence.
+export function createTelegramFullyIntegratedConfirmationView({enabled=false,document,root,getSession,getLocale,now=Date.now,getStorage,getLocks,makeId,origin,ensureSession,fetchImpl=globalThis.fetch}={}){
+ const disabled=()=>Object.freeze({review:async()=>false,sync:()=>false,destroy:()=>{}});
+ if(enabled!==true||!root||typeof document?.createElement!=='function'||typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||![getSession,ensureSession,fetchImpl,now].every(f=>typeof f==='function'))return disabled();
+ const approval=createTelegramTrustedApprovalClient({enabled:true,origin,getSession,ensureSession,fetchImpl,now});
+ const view=createTelegramIntegratedConfirmationView({enabled:true,document,root,getSession,getLocale,now,getStorage,getLocks,makeId,origin,ensureSession,fetchImpl,approve:approval.approve});
+ let dead=false;
+ return Object.freeze({
+  review:async input=>!dead&&approval.sync()?view.review(input):false,
+  sync:()=>{if(dead)return false;const active=approval.sync();const visible=view.sync();return active&&visible;},
+  destroy:()=>{if(dead)return;dead=true;approval.destroy();view.destroy();}
+ });
+}
+// Still review-only. No hosted mount or independent evidence provider is
+// supplied by this composition. Confirmation is not an account mutation.
