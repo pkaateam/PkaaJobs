@@ -119,6 +119,23 @@ assert.equal(await view.show(),true);locale='km';view.sync();assert.ok(all().som
 session={...base,generation:2};view.sync();assert.equal(root.children.length,0);
 session=base;let release;deferred=new Promise(r=>{release=r;});const pending=view.show();await new Promise(r=>setImmediate(r));view.hide();release(response());await pending;assert.equal(root.children.length,0);
 view.destroy();assert.equal(await view.show(),false);
+ // Live host write eligibility may change without a new conversation page.
+ deferred=null;locale='en';session=base;
+ let permitted=true,throws=false;
+ const restricted=mount({...config,enabled:true,allowSend:()=>{if(throws)throw Error('Host unavailable');return permitted;}});
+ assert.equal(await restricted.show(),true);
+ const composer=all().find(n=>n.tag==='textarea');assert.ok(composer);
+ composer.value='Synthetic draft before permission loss';
+ const beforePermissionChange=requests;
+ permitted=false;assert.equal(restricted.sync(),true);
+ assert.ok(!all().some(n=>n.tag==='textarea'),'Revoked write eligibility must remove stale composer');
+ assert.ok(all().some(n=>n.textContent===row.body),'Read access remains intact');
+ assert.equal(requests,beforePermissionChange);
+ permitted=true;restricted.sync();assert.ok(all().some(n=>n.tag==='textarea'));
+ throws=true;restricted.sync();assert.ok(!all().some(n=>n.tag==='textarea'),'Unknown host eligibility must fail closed');
+ restricted.destroy();
+ console.log('PASS host write eligibility change invalidates composer without new transport or read access loss');
+
 // Explicit safety refresh must only redraw the composer when permission changes.
 deferred=null;locale='en';session=base;
 let blocked=false,safetyRequests=0;
