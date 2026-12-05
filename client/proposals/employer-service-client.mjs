@@ -156,7 +156,24 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
    return Object.freeze({companyId,requestId,planId:r.planId,quotedPrice:Object.freeze({revision:p.revision,amount:p.amount,currency:p.currency}),readiness:r.readiness,eligibleForManualReview:r.eligibleForManualReview,subscriptionCreated:false,entitlementGranted:false,paymentCollected:false,autoRenewalEnabled:false,activationEnabled:false,startsAt:null,expiresAt:null});
   }catch{throw Error('Subscription review unavailable');}finally{if(operation===controller)operation=null;}
  }
+ // Historical review status, not a grant or proof of current eligibility.
+ async function entitlementReviewStatus({companyId,requestId,targetKind,targetId}={}){
+  if(!sync()||![companyId,requestId,targetId].every(uuid)||!['job','advertisement'].includes(targetKind)||operation)throw Error('Entitlement review unavailable');
+  const original=identity,controller=new AbortController();operation=controller;
+  const guard=()=>{const s=getSession();if(!sync()||identity!==original||operation!==controller||controller.signal.aborted||!Array.isArray(s.companies)||!s.companies.some(c=>c?.id===companyId&&c.owner_id===s.owner&&c.verification_status==='verified'))throw Error('Employer session changed');return s;};
+  try{
+   guard();await ensureSession();const token=guard().accessToken;
+   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Employer credential unavailable');
+   const scope={companyId,requestId,targetKind,targetId};
+   const response=await fetchImpl(origin+'/business/employer/entitlement-review-status',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(scope),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+   guard();if(response.status!==200)throw Error('Review unavailable');
+   const data=await readJson(response,guard);guard();const r=data?.review,p=r?.quotedPrice;
+   const kinds={'featured-single':'job','featured-weekly':'job','sponsorship-monthly':'advertisement'};
+   if(data?.status!=='ok'||!r||Object.keys(scope).some(k=>r[k]!==scope[k])||!Object.hasOwn(kinds,r.planId)||kinds[r.planId]!==targetKind||!revision(p?.revision)||!price(p?.amount)||!/[1-9]/.test(p.amount)||!['USD','KHR'].includes(p.currency)||!['quote_review','cancelled'].includes(r.quoteStatus)||!['not_reviewed','quotation_cancelled','further_review_required','review_deferred','review_rejected'].includes(r.reviewStatus)||(r.quoteStatus==='cancelled')!==(r.reviewStatus==='quotation_cancelled')||r.lastReviewedAt!==null&&!stamp(r.lastReviewedAt)||r.reviewStatus==='not_reviewed'&&r.lastReviewedAt!==null||!['quotation_cancelled','not_reviewed'].includes(r.reviewStatus)&&r.lastReviewedAt===null||r.historicalReviewOnly!==true||r.currentEligibilityVerified!==false||['entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled'].some(k=>r[k]!==false)||r.startsAt!==null||r.expiresAt!==null)throw Error('Invalid entitlement review');
+   return Object.freeze({...scope,planId:r.planId,quotedPrice:Object.freeze({revision:p.revision,amount:p.amount,currency:p.currency}),quoteStatus:r.quoteStatus,reviewStatus:r.reviewStatus,lastReviewedAt:r.lastReviewedAt,historicalReviewOnly:true,currentEligibilityVerified:false,entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false,startsAt:null,expiresAt:null});
+  }catch{throw Error('Entitlement review unavailable');}finally{if(operation===controller)operation=null;}
+ }
  function cancellationStatus(companyId,requestId){if(!sync())return null;const value=cancellations.get(requestId);return value?.companyId===companyId?{eventId:value.eventId,state:value.state}:null;}
  function status(companyId,planId){if(!sync())return null;const value=attempts.get(companyId+':'+planId);return value?{requestId:value.requestId,state:value.state}:null;}
- return Object.freeze({catalog,submit,history,cancel,subscriptionReadiness,cancellationStatus,status,sync});
+ return Object.freeze({catalog,submit,history,cancel,subscriptionReadiness,entitlementReviewStatus,cancellationStatus,status,sync});
 }
