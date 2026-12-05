@@ -162,6 +162,41 @@ jobs:
             END IF;
           END;
           $proof_boundary$;
+          -- Copy the exact CHECK constraints into an isolated temporary table
+          -- to exercise terminal state integrity without issuing real proofs.
+          CREATE TEMP TABLE telegram_proof_constraint_fixture
+            (LIKE private.telegram_reauthentication_proofs INCLUDING CONSTRAINTS);
+          DO $proof_state$
+          DECLARE
+            fixture uuid := '00000000-0000-4000-8000-000000000001';
+            stamp timestamptz := clock_timestamp();
+            violated text;
+          BEGIN
+            INSERT INTO telegram_proof_constraint_fixture
+              (proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at)
+            VALUES (fixture,fixture,fixture,'candidate','unlink',repeat('a',64),stamp,stamp,stamp+interval '5 minutes');
+            UPDATE telegram_proof_constraint_fixture SET consumed_at=stamp WHERE proof_id=fixture;
+            BEGIN
+              UPDATE telegram_proof_constraint_fixture SET revoked_at=stamp WHERE proof_id=fixture;
+              RAISE EXCEPTION 'Consumed and revoked proof accepted';
+            EXCEPTION WHEN check_violation THEN
+              GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;
+              IF violated<>'telegram_proof_single_terminal_state' THEN RAISE; END IF;
+            END;
+            UPDATE telegram_proof_constraint_fixture SET consumed_at=NULL,revoked_at=stamp WHERE proof_id=fixture;
+            BEGIN
+              UPDATE telegram_proof_constraint_fixture SET consumed_at=stamp WHERE proof_id=fixture;
+              RAISE EXCEPTION 'Revoked and consumed proof accepted';
+            EXCEPTION WHEN check_violation THEN
+              GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;
+              IF violated<>'telegram_proof_single_terminal_state' THEN RAISE; END IF;
+            END;
+            IF NOT EXISTS(SELECT 1 FROM telegram_proof_constraint_fixture WHERE proof_id=fixture AND revoked_at=stamp AND consumed_at IS NULL) THEN
+              RAISE EXCEPTION 'Proof terminal state rollback failed';
+            END IF;
+          END;
+          $proof_state$;
+          DROP TABLE telegram_proof_constraint_fixture;
           SQL
             printf '\nROLLBACK;\n'
           } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
