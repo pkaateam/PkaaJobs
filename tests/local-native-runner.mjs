@@ -921,11 +921,12 @@ function database(env){
    const check=absent+dependencyAbsent+" IF to_regclass('private.account_access_state') IS NULL THEN RAISE EXCEPTION 'Missing reviewed account access fixture'; END IF;";
 
    // Reproduce the omitted dependency that previously caused SQLSTATE 42883.
-   // Both cases must reject the actual review SQL before creating any roles.
+   // All cases must reject the actual review SQL before creating any roles.
    const capabilitySql=readFileSync(new URL('../database/review/telegram-server-capabilities.sql',import.meta.url),'utf8');
    for(const [files,expected] of [
     [[], 'Missing Telegram capability table prerequisite: telegram_account_links'],
-    [['telegram-persistence','telegram-atomic-admission','telegram-notification-reservation'], 'Missing Telegram capability routine prerequisite: telegram_link_account(uuid,text,bigint,text,bigint)']
+    [['telegram-persistence','telegram-atomic-admission','telegram-notification-reservation'], 'Missing Telegram capability routine prerequisite: telegram_link_account(uuid,text,bigint,text,bigint)'],
+    [['telegram-persistence','telegram-atomic-admission','telegram-account-transactions'], 'Missing Telegram capability routine prerequisite: telegram_claim_user_notification(uuid)']
    ]){
     const prerequisites=files.map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
     let rejected=false;
