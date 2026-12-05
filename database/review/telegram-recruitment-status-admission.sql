@@ -19,8 +19,11 @@ begin
  from public.application_status_history h
  join public.applications a on a.id=h.application_id
  join public.jobs j on j.id=a.job_id and j.company_id=a.company_id
- join public.companies c on c.id=j.company_id and c.owner_id=h.changed_by
+ join public.companies c on c.id=j.company_id and c.owner_id=h.changed_by and c.owner_id=j.created_by
+ join auth.users source_actor on source_actor.id=h.changed_by
  where h.id=p_event_id and h.changed_by<>a.applicant_id
+ and not source_actor.is_anonymous and (source_actor.banned_until is null or source_actor.banned_until<=clock_timestamp())
+ and not exists(select 1 from private.account_access_state gate where gate.user_id=h.changed_by and gate.suspended)
  and h.old_status is distinct from h.new_status
  and h.new_status in ('reviewing','shortlisted','interview','hired','rejected')
  and a.status::text=h.new_status

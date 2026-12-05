@@ -27,6 +27,7 @@ begin
  and j.status='approved' and (j.expires_at is null or j.expires_at>statement_timestamp())
  and c.verification_status='verified' and c.owner_id<>a.applicant_id
  and not applicant.is_anonymous and (applicant.banned_until is null or applicant.banned_until<=clock_timestamp())
+ and not exists(select 1 from private.account_access_state gate where gate.user_id=a.applicant_id and gate.suspended)
  and (select count(*) from public.user_roles r where r.user_id=a.applicant_id)=1
  and exists(select 1 from public.user_roles r where r.user_id=a.applicant_id and r.role::text='candidate')
  and d.created_at between statement_timestamp()-interval '24 hours' and statement_timestamp();
@@ -83,6 +84,8 @@ begin
  and d.storage_path=a.applicant_id::text||'/'||a.id::text||'/cv.pdf' and d.content_type='application/pdf'
  and j.status='approved' and (j.expires_at is null or j.expires_at>statement_timestamp())
  and c.verification_status='verified' and c.owner_id<>a.applicant_id
+ and exists(select 1 from auth.users source_employer where source_employer.id=c.owner_id and not source_employer.is_anonymous and (source_employer.banned_until is null or source_employer.banned_until<=clock_timestamp()))
+ and not exists(select 1 from private.account_access_state gate where gate.user_id=c.owner_id and gate.suspended)
  and (select count(*) from public.user_roles r where r.user_id=c.owner_id)=1
  and exists(select 1 from public.user_roles r where r.user_id=c.owner_id and r.role::text='employer')
  and d.created_at between statement_timestamp()-interval '24 hours' and statement_timestamp();

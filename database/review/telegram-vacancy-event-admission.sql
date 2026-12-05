@@ -24,6 +24,7 @@ begin
   (e.action in ('approved','rejected') and j.status::text=e.action and e.reviewer_id<>j.created_by
    and (select count(*) from public.user_roles r where r.user_id=e.reviewer_id)=1
    and exists(select 1 from public.user_roles r where r.user_id=e.reviewer_id and r.role::text='admin')
+   and not exists(select 1 from private.account_access_state gate where gate.user_id=e.reviewer_id and gate.suspended)
    and exists(select 1 from auth.users u where u.id=e.reviewer_id and not u.is_anonymous
       and (u.banned_until is null or u.banned_until<=clock_timestamp())))
   or (e.action='expired' and e.reviewer_id is null and j.status='expired'

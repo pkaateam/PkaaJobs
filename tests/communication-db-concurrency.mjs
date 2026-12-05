@@ -310,6 +310,14 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  sql(owner+sourceFixture+"insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);do $suspended_source$ begin if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') or exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') then raise exception 'Suspended candidate source admitted';end if;end $suspended_source$;rollback;");
  // Renewed consent cannot authorize an older source event, even if the queue is empty.
  sql(owner+sourceFixture+"update private.telegram_notification_preferences set enabled=false where user_id='"+candidate+"';select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';do $late_consent$ begin if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') then raise exception 'Pre-consent event admitted';end if;end $late_consent$;rollback;");
+ for(const sourcePatch of [
+  "update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+employer+"';",
+  "update auth.users set is_anonymous=true where id='"+employer+"';",
+  "insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",
+  "update public.jobs set created_by='"+candidate+"' where id='"+job+"';"
+ ]){
+  sql(owner+sourceFixture+sourcePatch+"do $source_actor$ begin if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_status_admissions) or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') then raise exception 'Ineligible originating employer admitted';end if;end $source_actor$;rollback;");
+ }
  sql(owner+sourceFixture+sourceTest+"rollback;");
  assert.equal(sql("select to_regclass('private.telegram_status_admissions') is null and to_regclass('public.application_status_history') is null and to_regprocedure('private.telegram_admit_recruitment_status(uuid)') is null;"),'t');
  console.log('PASS recruitment status source admission: derived recipient, rejected invalid audit, deduplication after queue removal and disposable rollback');
@@ -323,6 +331,9 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  "insert into public.application_documents values('"+submissionEvent+"','"+app+"','"+candidate+"','"+candidate+"/"+app+"/cv.pdf','application/pdf',statement_timestamp());";
  const submitSource="select private.telegram_admit_recruitment_submission('"+submissionEvent+"');";
  const submissionCases=[
+  ["insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);",'f'],
+  ["update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+candidate+"';",'f'],
+  ["update auth.users set is_anonymous=true where id='"+candidate+"';",'f'],
   ["update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+employer+"';",'f'],
   ["insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f'],
   ["update public.application_documents set owner_id='"+employer+"';",'f'],
@@ -356,6 +367,9 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   ["select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';",'f'],
   [candidateConsent+"update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",'t'],
   [candidateConsent+"update private.telegram_notification_preferences set enabled=false where user_id='"+candidate+"';select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';",'f'],
+  [candidateConsent+"insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f'],
+  [candidateConsent+"update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+employer+"';",'f'],
+  [candidateConsent+"update auth.users set is_anonymous=true where id='"+employer+"';",'f'],
   [candidateConsent+"update public.application_documents set owner_id='"+employer+"';",'f'],
   [candidateConsent+"update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+candidate+"';",'f'],
   [candidateConsent+"insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);",'f'],
@@ -390,6 +404,8 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   ["update public.jobs set status='pending';",'f','vacancy_review'],
   ["update public.job_review_events set reviewer_id='"+employer+"';",'f','vacancy_review'],
   ["update public.job_review_events set reviewer_id=null;",'f','vacancy_review'],
+  ["insert into private.account_access_state(user_id,suspended) values('"+admin+"',true);",'f','vacancy_review'],
+  ["update auth.users set is_anonymous=true where id='"+admin+"';",'f','vacancy_review'],
   ["update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+admin+"';",'f','vacancy_review'],
   ["update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",'f','vacancy_review'],
   ["insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f','vacancy_review'],
