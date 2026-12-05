@@ -46,3 +46,5 @@ export const guardTelegramAccountConnection=options=>guardConnection('pkaa_teleg
 export const guardTelegramProofIssuerConnection=options=>guardConnection('pkaa_telegram_proof_issuer',options);
 
 export const guardTelegramConfirmationChallengeConnection=options=>guardConnection('pkaa_telegram_confirmation_challenge',options);
+
+export const guardTelegramProviderEvidenceConnection=options=>guardConnection('pkaa_telegram_provider_evidence',options);
