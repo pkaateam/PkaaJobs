@@ -13,13 +13,13 @@ cleanup(){
   code=$?
   trap - EXIT
   if [[ "$installed" == 1 ]]; then
-    sql -c "begin; drop function private.telegram_admit_update(text,bigint),private.telegram_reserve_ai_unit(text),private.telegram_complete_delivery(text,uuid,text); drop table private.telegram_delivery_receipts,private.telegram_notification_queue,private.telegram_notification_preferences,private.telegram_account_links,private.telegram_identity_replays,private.telegram_webhook_receipts,private.telegram_ai_quota; commit;" >/dev/null || code=1
+    sql -c "begin; drop function private.telegram_claim_user_notification(uuid),private.telegram_claim_founder_notification(uuid,bigint),private.telegram_admit_update(text,bigint),private.telegram_reserve_ai_unit(text),private.telegram_complete_delivery(text,uuid,text); drop table private.telegram_delivery_receipts,private.telegram_notification_queue,private.telegram_notification_preferences,private.telegram_account_links,private.telegram_identity_replays,private.telegram_webhook_receipts,private.telegram_ai_quota; drop role pkaa_communication_participant,pkaa_communication_moderator; commit;" >/dev/null || code=1
   fi
   rm -rf "$tmp"
   exit "$code"
 }
 trap cleanup EXIT
-{ printf 'BEGIN;\n'; cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql; printf '\nCOMMIT;\n'; } | sql >/dev/null
+{ printf 'BEGIN;\n'; printf '%s\n' 'CREATE ROLE pkaa_communication_participant NOLOGIN; CREATE ROLE pkaa_communication_moderator NOLOGIN;'; cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-notification-reservation.sql; printf '\nCOMMIT;\n'; } | sql >/dev/null
 installed=1
 race(){
   local label="$1" query="$2" expected="$3" p
@@ -40,4 +40,12 @@ race founderquota "private.telegram_reserve_ai_unit('founder')" ft
 sql -c "insert into private.telegram_notification_queue(event_id,bot_role,kind) values('00000000-0000-4000-8000-000000000101','founder','ci_result'); insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id) values('00000000-0000-4000-8000-000000000102','founder','00000000-0000-4000-8000-000000000101');" >/dev/null
 race terminal "private.telegram_complete_delivery('founder','00000000-0000-4000-8000-000000000102','uncertain')" ft
 [[ "$(sql -c "select outcome from private.telegram_delivery_receipts")" == uncertain ]]
-echo 'PASS five competing connection pairs; no account-session or claim concurrency acceptance implied.'
+# Synthetic founder-only events; no real recipients or transport.
+sql -c "insert into private.telegram_notification_queue(event_id,bot_role,kind,created_at) values ('00000000-0000-4000-8000-000000000103','founder','daily_report',statement_timestamp()),('00000000-0000-4000-8000-000000000104','founder','ci_result',statement_timestamp()-interval '25 hours');" >/dev/null
+[[ "$(sql -c "select private.telegram_claim_founder_notification('00000000-0000-4000-8000-000000000103',0)->>'status'")" == skipped ]]
+[[ "$(sql -c "select private.telegram_claim_user_notification('00000000-0000-4000-8000-000000000103')->>'status'")" == skipped ]]
+[[ "$(sql -c "select private.telegram_claim_founder_notification('00000000-0000-4000-8000-000000000104',42)->>'status'")" == skipped ]]
+race founderclaim "(private.telegram_claim_founder_notification('00000000-0000-4000-8000-000000000103',42)->>'status')='claimed'" ft
+[[ "$(sql -c "select count(*) from private.telegram_delivery_receipts where event_id='00000000-0000-4000-8000-000000000103' and bot_role='founder' and outcome='claimed'")" == 1 ]]
+[[ "$(sql -c "select count(*) from private.telegram_delivery_receipts where event_id='00000000-0000-4000-8000-000000000104'")" == 0 ]]
+echo 'PASS six competing connection pairs including founder reservation; real account-session, user claim and consent races remain outside scope.'
