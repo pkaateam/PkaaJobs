@@ -682,3 +682,42 @@ import {projectInvocationEvidence,createInvocationEvidenceInspector} from '../se
  assert.ok(!queries.some(q=>/^(update|insert|delete|truncate) /i.test(q)));
 }
 console.log('PASS interrupted invocation evidence: exact historical identities, full committed rows, no inferred termination or unlock');
+
+import {generateKeyPairSync as makeSupervisorKeyPair,sign as signSupervisorAttestation} from 'node:crypto';
+import {createWorkerTerminationVerifier,terminationSigningBytes} from '../server/proposals/vacancy-scheduler-termination.mjs';
+{
+ const key=makeSupervisorKeyPair('ed25519'),other=makeSupervisorKeyPair('ed25519');
+ const ref={invocationId:session,startedAt:dispatchAt};
+ const binding={...ref,workerRunId:batchId,supervisorId:actor};
+ const payload={...binding,evidenceId:scheduleRevision,terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',permanentTermination:true,executionAuthorityRevoked:true,inFlightWorkDrained:true};
+ const envelope=p=>({payload:p,signature:signSupervisorAttestation(null,terminationSigningBytes(p),key.privateKey).toString('base64url')});
+ const valid=envelope(payload);
+ for(const scenario of ['closed','valid','binding-mismatch','foreign-invocation','foreign-worker','foreign-supervisor','wrong-key','tampered','stale','future','not-permanent','not-revoked','not-drained','unknown-field','provider-error']){
+  let reads=0,attestations=0;
+  const verifyTermination=createWorkerTerminationVerifier({enabled:scenario!=='closed',supervisorId:actor,publicKey:key.publicKey.export({type:'spki',format:'pem'}),now:()=>Date.parse(scenario==='stale'?'2026-12-04T10:06:16.000Z':scenario==='future'?'2026-12-04T10:05:14.000Z':'2026-12-04T10:05:20.000Z'),
+   loadWorkerBinding:async r=>{reads++;assert.deepEqual(r,ref);return scenario==='binding-mismatch'?{...binding,startedAt:'2026-12-04T10:00:00.000Z'}:binding;},
+   loadAttestation:async b=>{attestations++;assert.deepEqual(b,binding);
+    if(scenario==='provider-error')throw Error('Private supervisor diagnostic');
+    if(scenario==='foreign-invocation')return envelope({...payload,invocationId:batchId});
+    if(scenario==='foreign-worker')return envelope({...payload,workerRunId:session});
+    if(scenario==='foreign-supervisor')return envelope({...payload,supervisorId:session});
+    if(scenario==='wrong-key')return {...valid,signature:signSupervisorAttestation(null,terminationSigningBytes(payload),other.privateKey).toString('base64url')};
+    if(scenario==='tampered')return {...valid,payload:{...payload,evidenceId:session}};
+    if(scenario==='not-permanent')return {...valid,payload:{...payload,permanentTermination:false}};
+    if(scenario==='not-revoked')return {...valid,payload:{...payload,executionAuthorityRevoked:false}};
+    if(scenario==='not-drained')return {...valid,payload:{...payload,inFlightWorkDrained:false}};
+    if(scenario==='unknown-field')return {...valid,payload:{...payload,unexpected:true}};
+    return valid;
+   }
+  });
+  if(scenario==='valid'){
+   const result=await verifyTermination(ref);
+   assert.equal(result.workerTerminationVerified,true);assert.equal(result.evidenceId,scheduleRevision);
+   for(const k of ['reconciliationAuthorized','admissionReleaseAuthorized','executionAuthorized','retryAuthorized','publicationEnabled'])assert.equal(result[k],false);
+   assert.ok(!Object.hasOwn(result,'workerRunId'));assert.ok(!Object.hasOwn(result,'signature'));
+  }else await assert.rejects(verifyTermination(ref),e=>!e.message.includes('Private supervisor diagnostic'));
+  assert.equal(reads,scenario==='closed'?0:1);
+  assert.equal(attestations,['closed','binding-mismatch'].includes(scenario)?0:1);
+ }
+}
+console.log('PASS independent supervisor termination: pinned signature, exact worker binding, fresh evidence and no release authorization');
