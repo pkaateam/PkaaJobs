@@ -934,12 +934,14 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
 // production code. Initial bridge intentionally permits only scoped reads.
 const nativeReadPaths=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety']);
 const fixtureUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
-export function createNativeCommunicationReadBridge({localOrigin,owner,applicationId,verifyCredential,communication,incomingMessageIds=[]}){
+export function createNativeCommunicationReadBridge({localOrigin,owner,applicationId,verifyCredential,communication,incomingMessageIds=[],sendBody=null}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
  assert.match(localOrigin,/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/);
  assert.ok(fixtureUUID(owner)&&fixtureUUID(applicationId));assert.equal(typeof verifyCredential,'function');assert.equal(typeof communication,'function');
  assert.ok(Array.isArray(incomingMessageIds)&&incomingMessageIds.length<=25&&Array.from(incomingMessageIds).every(fixtureUUID)&&new Set(incomingMessageIds).size===incomingMessageIds.length);
  const allowedReadIds=new Set(incomingMessageIds);
+ assert.ok(sendBody===null||typeof sendBody==='string'&&/^Synthetic native active message [a-z0-9-]{1,40}$/.test(sendBody));
+ let sendAttempted=false;
  const target='https://review.example.invalid';
  const reply=(status,label)=>new Response(JSON.stringify({status:label}),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
  return async request=>{
@@ -948,7 +950,8 @@ export function createNativeCommunicationReadBridge({localOrigin,owner,applicati
   if(request.method!=='POST'||url.search||!url.pathname.startsWith('/native-communication/'))return reply(404,'not_found');
   const path=url.pathname.slice('/native-communication'.length);
   const explicitRead=path==='/communication/application-read'&&allowedReadIds.size>0;
-  if(!nativeReadPaths.has(path)&&!explicitRead)return reply(404,'not_found');
+  const explicitSend=path==='/communication/application-messages'&&sendBody!==null;
+  if(!nativeReadPaths.has(path)&&!explicitRead&&!explicitSend)return reply(404,'not_found');
   if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type')||''))return reply(400,'invalid_request');
   const token=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
   if(!token||token.length>16384)return reply(401,'unauthorized');
@@ -963,6 +966,12 @@ export function createNativeCommunicationReadBridge({localOrigin,owner,applicati
    if(!body||typeof body!=='object'||Array.isArray(body))return reply(400,'invalid_request');
    if(path!=='/communication/application-inbox'&&body.applicationId!==applicationId||path.endsWith('/application-safety')&&body.action!=='status')return reply(403,'denied');
    if(explicitRead&&(Object.keys(body).sort().join(',')!=='applicationId,messageIds'||!Array.isArray(body.messageIds)||body.messageIds.length===0||body.messageIds.length>allowedReadIds.size||new Set(body.messageIds).size!==body.messageIds.length||!Array.from(body.messageIds).every(id=>allowedReadIds.has(id))))return reply(403,'denied');
+   if(explicitSend){
+    if(Object.keys(body).sort().join(',')!=='applicationId,body,requestId'||!fixtureUUID(body.requestId)||body.body!==sendBody||sendAttempted)return reply(403,'denied');
+    // Reserve once before awaiting the actual handler. An uncertain outcome
+    // never authorizes another submission through this disposable bridge.
+    sendAttempted=true;
+   }
    const response=await communication(new Request(target+path,{method:'POST',headers:{origin:target,authorization:'Bearer '+token,'content-type':'application/json'},body:raw}));
    // The synthetic account must have only the expected application in this
    // read-only fixture; never expose a different directory through the bridge.
@@ -1040,6 +1049,23 @@ async function verifyNativeCommunicationReadBridge(){
  for(const [body,status] of [['{',400],['null',400],['[]',400],[JSON.stringify({applicationId,messageIds:[sessionId],padding:'x'.repeat(8192)}),400]])assert.equal((await readBridge(new Request(readUrl,{method:'POST',headers:baseHeaders,body}))).status,status);
  assert.equal(calls,4);
  assert.equal((await mark({applicationId,messageIds:[sessionId]})).status,200);assert.equal(calls,5);
+ // The opt-in send bridge accepts precisely one known synthetic message.
+ const syntheticBody='Synthetic native active message candidate',requestId='00000000-0000-4000-8000-000000000004';
+ let writes=0;
+ const writeBridge=createNativeCommunicationReadBridge({localOrigin,owner,applicationId,sendBody:syntheticBody,verifyCredential:async token=>({sub:token==='synthetic.fixture.token'?owner:sessionId,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:Math.floor(Date.now()/1000)+60}),communication:async req=>{
+  writes++;assert.equal(new URL(req.url).pathname,'/communication/application-messages');assert.deepEqual(await req.json(),{applicationId,requestId,body:syntheticBody});
+  return new Response(JSON.stringify({status:'recorded'}),{status:201,headers:{'content-type':'application/json'}});
+ }});
+ const send=(body,headers={})=>writeBridge(new Request(localOrigin+'/native-communication/communication/application-messages',{method:'POST',headers:{...baseHeaders,...headers},body:JSON.stringify(body)}));
+ const exact={applicationId,requestId,body:syntheticBody};
+ for(const bad of [{...exact,applicationId:owner},{...exact,requestId:'bad'},{...exact,body:'different'},{...exact,role:'admin'}])assert.equal((await send(bad)).status,403);
+ assert.equal((await send(exact,{authorization:'Bearer foreign.fixture.token'})).status,403);
+ assert.equal((await send(exact,{origin:'https://foreign.example.invalid'})).status,403);
+ assert.equal(writes,0);
+ const results=await Promise.all([send(exact),send(exact)]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[201,403]);
+ assert.equal(writes,1);assert.equal((await send({...exact,requestId:sessionId})).status,403);
+ console.log('PASS opt-in native fixture send boundary: exact body, identity, origin, application and one attempt');
  console.log('PASS native website read bridge boundary: synthetic owner scope, HTTPS router forwarding, foreign row and mutation denial');
 }
 export async function runAuthenticatedBrowser({env,identity,viewport,populated=false,reviewFixture=null,candidateVacancy=null,nativeCommunication=null}){
