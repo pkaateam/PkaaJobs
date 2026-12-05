@@ -264,6 +264,27 @@ console.log('PASS structured metadata takes precedence over legacy description')
  console.log('PASS employer commercial preview, locale labels and closed quotation release controls');
 }
 
+// Historical entitlement status is separate from commercial activation.
+{
+ const start=source.indexOf('<fieldset id="employerEntitlementControls" disabled>'),end=source.indexOf('</fieldset>',start);
+ const owner=source.indexOf('<details id="employerDashboard" hidden>'),ownerEnd=source.indexOf('</details>',owner);
+ assert.ok(owner>=0&&start>owner&&end>start&&end<ownerEnd);
+ const history=source.indexOf('<section id="employerHistoryPreview"'),historyEnd=source.indexOf('</section>',history);
+ assert.ok(history>owner&&start>history&&end<historyEnd&&historyEnd<ownerEnd);
+ const panel=source.slice(start,end);
+ const controls=[...panel.matchAll(/<(?:select|input|button|textarea)\b[^>]*>/g)];
+ assert.deepEqual(controls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]),['employerEntitlementRequest','employerEntitlementTarget','employerEntitlementLoad']);
+ for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
+ for(const id of ['employerEntitlementRequest','employerEntitlementTarget'])assert.ok(panel.includes('<label for="'+id+'"'));
+ assert.ok(panel.includes('maxlength="36" autocomplete="off" disabled'));
+ assert.ok(panel.includes('This is historical review only, not activation.'));
+ assert.ok(source.slice(end,historyEnd).includes('id="employerEntitlementStatus" aria-live="polite"'));
+ const labels=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(labels.length,5);
+ for(const [,en,km,zh] of labels)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ console.log('PASS employer historical entitlement preview, accessible trilingual labels and closed release controls');
+}
+
 
 // Privacy workspace remains a disabled preview inside the verified admin center.
 {
