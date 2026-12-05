@@ -7,6 +7,20 @@ declare r text; t text; f text;
 begin
  if not exists(select 1 from pg_catalog.pg_roles where rolname='pkaa_tg_account_owner' and not(rolcanlogin or rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication or rolinherit)) then raise exception 'Unsafe Telegram account owner';end if;
  if has_schema_privilege('pkaa_tg_account_owner','private','CREATE') then raise exception 'Account owner schema creation exposed';end if;
+ -- PostgreSQL GRANT can warn and apply no privileges when the installer
+ -- lacks grant options, so check effective access before behavioral tests.
+ foreach t in array array['private','auth','public'] loop
+  if not has_schema_privilege('pkaa_tg_account_owner',t,'USAGE') then raise exception 'Account owner missing required schema usage: %',t;end if;
+ end loop;
+ foreach f in array array['uid()','jwt()'] loop
+  if not has_function_privilege('pkaa_tg_account_owner','auth.'||f,'EXECUTE') then raise exception 'Account owner missing required Auth function: %',f;end if;
+ end loop;
+ foreach t in array array['id','user_id','not_after'] loop
+  if not has_column_privilege('pkaa_tg_account_owner','auth.sessions',t,'SELECT') then raise exception 'Account owner missing required Auth session column: %',t;end if;
+ end loop;
+ foreach t in array array['user_id','role'] loop
+  if not has_column_privilege('pkaa_tg_account_owner','public.user_roles',t,'SELECT') then raise exception 'Account owner missing required Foundation role column: %',t;end if;
+ end loop;
  if not exists(select 1 from pg_catalog.pg_roles where rolname=current_user and rolsuper) and pg_has_role(current_user,'pkaa_tg_account_owner','SET') then raise exception 'Temporary account installer membership retained';end if;
  foreach r in array array['anon','authenticated','service_role','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_ai','pkaa_telegram_founder_ai','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','pkaa_communication_participant','pkaa_communication_moderator'] loop
   if pg_has_role(r,'pkaa_tg_account_owner','MEMBER') or pg_has_role('pkaa_tg_account_owner',r,'MEMBER') then raise exception 'Account owner membership exposed: %',r;end if;
