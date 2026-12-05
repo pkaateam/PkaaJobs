@@ -115,6 +115,50 @@ jobs:
           END;
           $digest_test$;
           SQL
+            # Review-only proof schema: test catalog and anonymous fail-closed
+            # paths without claiming authenticated session or issuer acceptance.
+            cat database/review/telegram-reauthentication-proofs.sql database/review/telegram-reauthentication-lifecycle.sql
+            cat <<'SQL'
+          DO $proof_boundary$
+          DECLARE
+            r text;
+            f text;
+            n integer;
+            fixture uuid := '00000000-0000-4000-8000-000000000001';
+          BEGIN
+            IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid=to_regclass('private.telegram_reauthentication_proofs') AND relrowsecurity AND relforcerowsecurity) THEN
+              RAISE EXCEPTION 'Telegram proof forced RLS missing';
+            END IF;
+            FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot'] LOOP
+              IF has_table_privilege(r,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE,REFERENCES') THEN
+                RAISE EXCEPTION 'Telegram proof table access exposed';
+              END IF;
+              FOREACH f IN ARRAY ARRAY['telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_revoke_reauthentication_proof(uuid,uuid,text)','telegram_cleanup_reauthentication_proofs(integer)'] LOOP
+                IF has_function_privilege(r,'private.'||f,'EXECUTE') THEN
+                  RAISE EXCEPTION 'Telegram proof lifecycle privilege mismatch';
+                END IF;
+                IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid=to_regprocedure('private.'||f) AND NOT p.prosecdef AND p.proconfig @> ARRAY['search_path=""']) THEN
+                  RAISE EXCEPTION 'Telegram proof routine configuration mismatch';
+                END IF;
+              END LOOP;
+            END LOOP;
+            IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Unexpected authenticated fixture'; END IF;
+            IF private.telegram_consume_reauthentication_proof(fixture,fixture,'candidate','unlink',repeat('a',64)) IS DISTINCT FROM false OR private.telegram_revoke_reauthentication_proof(fixture,fixture,'candidate') IS DISTINCT FROM false THEN
+              RAISE EXCEPTION 'Anonymous proof operation accepted';
+            END IF;
+            FOREACH n IN ARRAY ARRAY[NULL::integer,0,501] LOOP
+              BEGIN
+                PERFORM private.telegram_cleanup_reauthentication_proofs(n);
+                RAISE EXCEPTION 'Invalid cleanup limit accepted';
+              EXCEPTION WHEN invalid_parameter_value THEN NULL;
+              END;
+            END LOOP;
+            IF private.telegram_cleanup_reauthentication_proofs(1) IS DISTINCT FROM 0 THEN
+              RAISE EXCEPTION 'Unexpected proof fixture';
+            END IF;
+          END;
+          $proof_boundary$;
+          SQL
             printf '\nROLLBACK;\n'
           } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
           echo 'Telegram schema, sequential admission, quotas, terminal receipts and retention accepted; transaction rolled back.'
