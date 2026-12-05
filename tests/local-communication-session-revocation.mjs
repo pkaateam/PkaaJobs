@@ -9,13 +9,17 @@ export async function verifyCommunicationSessionRevocation({actor,employer,appli
  const thread={applicationId,before:null,limit:25};
  const before=await comm(actor,'/communication/application-thread',thread);
  assert.equal(before.status,200);const history=(await before.json()).messages;
- assert.ok(history.length>0&&history.every(m=>m.sender_id===employer.id));
+ // Native candidate-send acceptance now creates a bidirectional history.
+ // Preserve participant isolation and select only an incoming message to mark read.
+ assert.ok(Array.isArray(history)&&history.length>0&&history.every(m=>m.application_id===applicationId&&[actor.id,employer.id].includes(m.sender_id)));
+ const incoming=history.find(m=>m.sender_id===employer.id);
+ assert.ok(incoming,'Expected an incoming employer message for logout acceptance');
  const revokedRequest=randomUUID();
  const routes=[
   ['/communication/application-thread',thread],
   ['/communication/application-inbox',{before:null,limit:25}],
   ['/communication/application-safety',{applicationId,action:'status'}],
-  ['/communication/application-read',{applicationId,messageIds:[history[0].id]}]
+  ['/communication/application-read',{applicationId,messageIds:[incoming.id]}]
  ];
  for(const [path,input] of routes){
   const positive=await comm(actor,path,input);assert.equal(positive.status,200);await positive.body?.cancel();
