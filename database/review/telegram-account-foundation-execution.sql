@@ -62,6 +62,20 @@ begin
  foreach sig in array array['telegram_foundation_participant(uuid,text)','telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)','telegram_link_via_foundation_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_via_foundation_proof(uuid,uuid,text)','telegram_preferences_via_foundation_proof(uuid,uuid,text,boolean,text)','telegram_reserve_replay_via_foundation(uuid,text,text,bigint)'] loop
   if not has_function_privilege(r,'private.'||sig,'EXECUTE') then raise exception 'Foundation execution helper grant ineffective';end if;
  end loop;
+ -- Revalidate both owners at the final composition boundary, rather than
+ -- relying on the earlier individual installation guards.
+ if (select count(*) from pg_catalog.pg_roles where rolname in (r,'pkaa_tg_replay_owner') and not(rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication))<>2
+ then raise exception 'Unsafe composed Foundation owner attributes';end if;
+ if pg_has_role('pkaa_tg_replay_owner',r,'MEMBER') then raise exception 'Replay owner inherits account capability';end if;
+ foreach t in array array['auth.users','auth.sessions','public.user_roles'] loop
+  if has_any_column_privilege(r,t,'SELECT,INSERT,UPDATE,REFERENCES')
+  or has_table_privilege(r,t,'DELETE,TRUNCATE,TRIGGER')
+  or has_any_column_privilege('pkaa_tg_replay_owner',t,'SELECT,INSERT,UPDATE,REFERENCES')
+  or has_table_privilege('pkaa_tg_replay_owner',t,'DELETE,TRUNCATE,TRIGGER')
+  then raise exception 'Composed Foundation owner has direct identity table capability';end if;
+ end loop;
+ if has_schema_privilege('pkaa_tg_replay_owner','auth','USAGE') or has_schema_privilege('pkaa_tg_replay_owner','private','CREATE')
+ then raise exception 'Replay owner exceeds schema capability';end if;
  if has_schema_privilege(r,'auth','USAGE') or has_schema_privilege(r,'private','CREATE')
  or has_any_column_privilege(r,'private.telegram_identity_replays','SELECT,INSERT,UPDATE,REFERENCES')
  or has_table_privilege(r,'private.telegram_identity_replays','DELETE,TRUNCATE,TRIGGER')
