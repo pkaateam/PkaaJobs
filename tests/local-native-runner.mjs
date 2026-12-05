@@ -1472,6 +1472,32 @@ function database(env){
    sql(absent);
    console.log('PASS Telegram alternative Foundation account RLS isolation and replay denial; disposable rollback only, not live authorization');
   },
+  async verifyTelegramFoundationReplay(claims){
+   assert.ok(verified);
+   const {telegramFoundationReplaySql}=await import('./telegram-foundation-replay-acceptance.mjs');
+   const stages=['telegram-persistence','telegram-foundation-participant-bridge','telegram-foundation-replay'];
+   const stage=n=>'\\echo TG_FOUNDATION_REPLAY_STAGE='+n+'\n';
+   const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const tables=['telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_notification_preferences','telegram_notification_queue','telegram_delivery_receipts','telegram_ai_quota'];
+   const routines=['telegram_foundation_participant(uuid,text)','telegram_reserve_replay_via_foundation(uuid,text,text,bigint)'];
+   const roles=['pkaa_tg_replay_owner','pkaa_fixture_tg_replay'];
+   const absent="IF "+[...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...routines.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL"),...roles.map(n=>"to_regrole('"+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation replay fixture residue'; END IF;";
+   const check=absent+" IF to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Missing reviewed participant session lock'; END IF;";
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('preflight')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('behavior')+telegramFoundationReplaySql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+   }catch(error){
+    const detail=String(error?.stderr??'');
+    const state=detail.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+    const failed=[...String(error?.stdout??'').matchAll(/^TG_FOUNDATION_REPLAY_STAGE=([a-z-]+)\r?$/gm)].at(-1)?.[1];
+    const allowed=new Set(['preflight',...stages,'behavior','rollback']);
+    const category=[[/Unsafe Foundation replay capability|Replay caller exceeds boundary/i,'capability-boundary'],[/Replay fixture grant ineffective/i,'fixture-grant'],[/Replay forced RLS missing|row-level security policy/i,'row-policy'],[/permission denied for schema auth/i,'managed-auth-dependency'],[/permission denied for table telegram_identity_replays/i,'replay-table'],[/Replay result mismatch|positive control failed/i,'reservation-result'],[/Unauthorized replay reservation admitted|Direct replay access admitted/i,'unauthorized-access'],[/Replay persisted state mismatch/i,'persisted-state'],[/membership retained|SET path retained/i,'membership-cleanup']].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
+    console.error('Telegram Foundation replay stage='+(allowed.has(failed)?failed:'unknown')+' sqlstate='+(state??'unknown')+' category='+category);
+    sql(absent);
+    throw Error('Disposable Telegram Foundation replay acceptance failed');
+   }
+   sql(absent);
+   console.log('PASS Telegram Foundation replay reservation, restricted caller, duplicate denial and atomic rollback; no signature provenance or live activation claim');
+  },
   async verifyTelegramAccountCapability(claims){
    assert.ok(verified);
    const {telegramFoundationVisibilitySql}=await import('./telegram-foundation-visibility-acceptance.mjs');
@@ -2108,6 +2134,8 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   await db.verifyTelegramFoundationProof({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-account-foundation-rls-acceptance';
   await db.verifyTelegramAccountFoundationRls({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
+  stage='telegram-foundation-replay-acceptance';
+  await db.verifyTelegramFoundationReplay({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-restricted-account-capability-acceptance';
   await db.verifyTelegramAccountCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-proof-behavior-acceptance';
