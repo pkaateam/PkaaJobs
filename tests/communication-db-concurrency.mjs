@@ -323,6 +323,30 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(94)+"';"),'1');
  console.log('PASS Telegram ungranted issuer wrapper: restricted ownership, caller denial, atomic rollback and replay protection');
 
+ sql(read('database/review/telegram-provider-evidence-writer.sql'));
+ const writerSignature='telegram_record_provider_reauthentication(uuid,uuid,text,text,text,timestamptz)';
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller]){
+  assert.equal(sql("select has_function_privilege('"+role+"','private."+writerSignature+"','EXECUTE');"),'f');
+ }
+ const recordEvent=(n,when="clock_timestamp()-interval '1 second'",sid=cs,role='candidate',operation='unlink',hash=digest)=>"select private.telegram_record_provider_reauthentication('"+event(n)+"','"+sid+"','"+role+"','"+operation+"',"+hash+","+when+");";
+ outcome(owner,recordEvent(96,"clock_timestamp()-interval '6 minutes'"),'f');
+ outcome(owner,recordEvent(96,"clock_timestamp()+interval '1 minute'"),'f');
+ outcome(owner,recordEvent(96,"'infinity'::timestamptz"),'f');
+ outcome(owner,recordEvent(96,"clock_timestamp()-interval '1 second'",cs,'candidate','unlink',"'invalid'"),'f');
+ assert.throws(()=>sql(owner+recordEvent(96,"clock_timestamp()-interval '1 second'",es)+'commit;'));
+ outcome(owner,recordEvent(96),'t','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(96)+"';"),'0');
+ outcome(owner,recordEvent(96),'t');
+ outcome(owner,recordEvent(96),'f');
+ outcome(owner,recordEvent(96,"clock_timestamp()-interval '1 second'",cs,'candidate','preferences',"repeat('d',64)"),'f');
+ outcome(foreign,recordEvent(96,"clock_timestamp()-interval '1 second'",es,'employer','unlink',"private.telegram_operation_digest('"+employer+"','"+es+"','employer','unlink')"),'f');
+ assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(96)+"' and user_id='"+candidate+"' and operation='unlink' and operation_digest="+digest+" and consumed_at is null and revoked_at is null;"),'1');
+ const writerRace=await race(owner+recordEvent(97),owner+recordEvent(97),'f');
+ assert.ok(writerRace.split('\n').includes('t'));
+ assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(97)+"';"),'1');
+ console.log('PASS Telegram provider evidence writer: freshness, global event uniqueness, actor binding, rollback, concurrent replay denial and execution restriction');
+
+
 
 
 
