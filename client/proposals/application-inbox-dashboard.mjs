@@ -45,13 +45,13 @@ export function mountApplicationInboxDashboard({enabled=false,recoveryStorage=nu
    const ids=result.rows.map(r=>r.application_id),records=await loadDirectory({owner:result.owner,generation:result.generation,role:result.role,ids,signal:controller.signal});
    if(!valid())return false;
    if(!Array.isArray(records)||records.length!==ids.length||new Set(records.map(r=>r?.id)).size!==ids.length||records.some(r=>!ids.includes(r.id)||typeof r.title!=='string'||!r.title.trim()||r.title.length>300))throw Error('Directory mismatch');
-   page=result;pageBefore=before;directory=records.map(r=>({id:r.id,title:r.title}));if(selected&&!ids.includes(selected))close();return true;
+   page=result;pageBefore=before;directory=records.map(r=>({id:r.id,title:r.title,status:r.status}));if(selected&&!ids.includes(selected))close();return true;
   }catch{if(valid()){page=null;directory=[];error=true;close();}return false;}
   finally{if(valid()){op=null;paint();}else if(op===controller)reset();}
  }
  async function open(applicationId){
   if(!active||op||identity(session())!==key||!page?.rows.some(r=>r.application_id===applicationId)||!directory.some(r=>r.id===applicationId))return false;
-  close();selected=applicationId;mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,recoveryStorage,origin,document,root:threadRoot,applicationId,getSession:session,ensureSession,getLocale,fetchImpl,onReadConfirmed:async receipt=>{
+  close();selected=applicationId;mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,recoveryStorage,origin,document,root:threadRoot,applicationId,getSession:session,ensureSession,getLocale,fetchImpl,allowSend:()=>['submitted','reviewing','shortlisted','interview'].includes(directory.find(r=>r.id===applicationId)?.status),onReadConfirmed:async receipt=>{
    if(mount!==instance||identity(session())!==key||receipt.applicationId!==selected||receipt.owner!==session()?.owner||receipt.generation!==session()?.generation)return;
    // Refresh authoritative metadata, not an optimistic decrement. Preserve
    // the selected conversation and draft if it is still on this page.
