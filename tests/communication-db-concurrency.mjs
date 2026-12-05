@@ -911,6 +911,36 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(sql("select relrowsecurity and relforcerowsecurity from pg_class where oid='private.telegram_confirmation_preparation_attempts'::regclass;"),'t');
  console.log('PASS Telegram durable preparation attempt: atomic binding, rollback, duplicate denial, scoped historical receipt and confirmation handoff');
 
+ sql(read('database/review/telegram-confirmation-preparation-capabilities.sql'));
+ const attemptPrepareWrapper='telegram_prepare_account_attempt(uuid,uuid,uuid,text,text,text,timestamptz,timestamptz)';
+ const attemptReadWrapper='telegram_read_preparation_attempt(uuid,text,uuid)';
+ const wrappedAttempt=(n,ch=n,hash=digest)=>createAttempt(n,ch,hash).replace('telegram_create_preparation_attempt','telegram_prepare_account_attempt');
+ const wrappedAttemptReceipt=(n,sid=cs,role='candidate')=>readAttempt(n,sid,role).replace('telegram_preparation_attempt_receipt','telegram_read_preparation_attempt');
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller,challengeConfirmOwner,providerCaller,receiptCaller]){
+  for(const signature of [attemptCreateSignature,attemptReceiptSignature,attemptPrepareWrapper,attemptReadWrapper])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const role of [challengePrepareOwner,receiptOwner]){
+  assert.equal(sql("select has_any_column_privilege('"+role+"','private.telegram_confirmation_preparation_attempts','UPDATE,REFERENCES') or has_table_privilege('"+role+"','private.telegram_confirmation_preparation_attempts','DELETE,TRUNCATE,TRIGGER');"),'f');
+ }
+ assert.throws(()=>sql(asChallenge(challengeCaller)+wrappedAttempt(190)+'commit;'));
+ assert.throws(()=>sql(asReceipt(receiptCaller)+wrappedAttemptReceipt(180)+'commit;'));
+ assert.throws(()=>sql(asChallenge(challengePrepareOwner)+wrappedAttemptReceipt(180)+'commit;'));
+ assert.throws(()=>sql(asReceipt(receiptOwner)+wrappedAttempt(190)+'commit;'));
+ outcome(asChallenge(challengePrepareOwner),createAttempt(190),'created','rollback;');
+ assert.deepEqual(receipt(asReceipt(receiptOwner),readAttempt(190)),expectAttempt(190,'unconfirmed'));
+ outcome(owner,wrappedAttempt(190),'created');
+ assert.deepEqual(receipt(owner,wrappedAttemptReceipt(190)),expectAttempt(190,'preparation-recorded'));
+ assert.deepEqual(receipt(asReceipt(receiptOwner),readAttempt(190)),expectAttempt(190,'preparation-recorded'));
+ assert.deepEqual(receipt(foreign,wrappedAttemptReceipt(190,es,'employer')),expectAttempt(190,'unconfirmed'));
+ assert.deepEqual(receipt(asReceipt(receiptOwner,employer,es),readAttempt(190,es,'employer')),expectAttempt(190,'unconfirmed'));
+ outcome(owner,wrappedAttempt(190,191),'denied');
+ assert.equal(sql("select count(*) from private.telegram_confirmation_challenges where challenge_id='"+confirmation(191)+"';"),'0');
+ assert.throws(()=>sql(asChallenge(challengePrepareOwner,employer,es)+"insert into private.telegram_confirmation_preparation_attempts(attempt_id,challenge_id) values('"+attempt(192)+"','"+confirmation(180)+"');commit;"));
+ assert.throws(()=>sql(asReceipt(receiptOwner)+"update private.telegram_confirmation_preparation_attempts set recorded_at=clock_timestamp();commit;"));
+ assert.throws(()=>sql(asChallenge(challengePrepareOwner)+"select attempt_id from private.telegram_confirmation_preparation_attempts;commit;"));
+ console.log('PASS Telegram restricted preparation attempt capabilities: isolated insert and read, scoped RLS, rollback and ungranted wrappers');
+
+
 
 
 
