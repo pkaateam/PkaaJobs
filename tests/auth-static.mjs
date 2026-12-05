@@ -206,11 +206,21 @@ console.log('PASS structured metadata takes precedence over legacy description')
  const admin=source.indexOf('<section id="adminControlCenter"'),next=source.indexOf('<section id="adminVacancyWorkspace"');
  assert.ok(admin>=0&&start>admin&&end>start&&next>end);
  const panel=source.slice(start,end);
- for(const id of ['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls','adminBusinessCancellationControls'])assert.ok(panel.includes('<fieldset id="'+id+'" disabled>'));
+ for(const id of ['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls','adminBusinessCancellationControls','adminBusinessPeriodControls'])assert.ok(panel.includes('<fieldset id="'+id+'" disabled>'));
  const controls=[...panel.matchAll(/<(?:input|select|button)\b[^>]*>/g)];
  const periodIds=['adminBusinessPeriodGranularity','adminBusinessPeriodLoad','adminBusinessPeriodPrevious','adminBusinessPeriodNext'];
  const controlIds=controls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]);
  for(const id of periodIds)assert.ok(controlIds.includes(id),id);
+ const periodStart=panel.indexOf('<fieldset id="adminBusinessPeriodControls" disabled>'),periodEnd=panel.indexOf('</fieldset>',periodStart);
+ assert.ok(periodStart>=0&&periodEnd>periodStart);
+ const periodPanel=panel.slice(periodStart,periodEnd);
+ const periodControls=[...periodPanel.matchAll(/<(?:select|button|input|textarea)\b[^>]*>/g)];
+ assert.deepEqual(periodControls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]),periodIds);
+ assert.deepEqual([...periodPanel.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]),['day','month','year']);
+ assert.ok(periodPanel.includes('<label for="adminBusinessPeriodGranularity"'));
+ assert.ok(panel.includes('id="adminBusinessPeriodStatus" aria-live="polite"'));
+ assert.ok(panel.includes('id="adminBusinessPeriodRecords"'));
+
  assert.equal(controlIds.filter(id=>!periodIds.includes(id)).length,14);
  assert.equal(new Set(controlIds).size,controls.length);
  for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
