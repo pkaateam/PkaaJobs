@@ -703,6 +703,11 @@ console.log('PASS Telegram receipt browser client: exact historical projection, 
  const json=v=>new Response(JSON.stringify(v),{headers:{'content-type':'application/json'}});
  let current={...session},locale='en',calls=0,mutations=0,reply=()=>json(positive);
  const config={enabled:true,allowReceipt:true,origin:'https://fixture.invalid',document,root,getSession:()=>current,getLocale:()=>locale,ensureSession:async()=>{},now:()=>now,getStorage:()=>storage,getLocks:()=>({request:async(k,o,fn)=>fn({name:k})}),prepare:async()=>{mutations++;throw Error('Forbidden');},approve:async()=>{mutations++;throw Error('Forbidden');},fetchImpl:async(url,opts)=>{calls++;assert.equal(url,'https://fixture.invalid/telegram/confirmation-receipt');assert.deepEqual(JSON.parse(opts.body),{challengeId:other});return reply();}};
+ const disabledReceiptView=createTelegramConfirmationView({...config,allowReceipt:false});
+ assert.equal(find('button','Check historical confirmation receipt'),undefined);
+ assert.equal(await disabledReceiptView.review({operation:'unlink'}),false);
+ assert.equal(calls,0);assert.equal(mutations,0);assert.equal(values.get(key),JSON.stringify(ref));
+ disabledReceiptView.destroy();
  const view=createTelegramConfirmationView(config);
  const button=()=>find('button','Check historical confirmation receipt');
  assert.ok(button());assert.ok(find('p','Outcome unconfirmed. Do not resubmit.'));
