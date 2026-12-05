@@ -38,7 +38,7 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
   const owner=identity,live=()=>!dead&&frame===revision&&current()===owner&&identity===owner;
   const button=(k,fn,disabled=false)=>{const b=node('button',tr(k));b.type='button';b.disabled=disabled;b.addEventListener('click',()=>{if(live()&&!b.disabled)fn();});return b;};
   root.append(node('h3',tr('title')),node('p',tr('note')));
-  const detailsRoot=node('section');
+  const detailsRoot=node('section');let confirmation=null;
   const msg=node('p',status?tr(status):'');msg.setAttribute('role','status');root.append(msg);
   if(uncertain){
    root.append(node('p',uncertain.invocationId),node('p',uncertain.startedAt),node('p',uncertain.reviewId));
@@ -47,10 +47,10 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
    for(const [key,label] of [['invocationId','invocation'],['startedAt','started'],['reviewId','reviewId']]){
     const field=node('input');field.type='text';field.maxLength=key==='startedAt'?24:36;field.value=draft[key];field.disabled=Boolean(pending);
     const l=node('label',tr(label)+' ');l.append(field);root.append(l);
-    field.addEventListener('input',()=>{if(live()&&!pending){draft={...draft,[key]:field.value};result=null;status='';msg.textContent='';detailsRoot.replaceChildren();}});
+    field.addEventListener('input',()=>{if(live()&&!pending){draft={...draft,[key]:field.value};if(confirmation)confirmation.checked=false;result=null;status='';msg.textContent='';detailsRoot.replaceChildren();}});
    }
    if(writeEnabled&&!blocked){
-    const confirmation=node('input');confirmation.type='checkbox';confirmation.disabled=Boolean(pending);const l=node('label',tr('confirm')+' ');l.append(confirmation);root.append(l);
+    confirmation=node('input');confirmation.type='checkbox';confirmation.disabled=Boolean(pending);const l=node('label',tr('confirm')+' ');l.append(confirmation);root.append(l);
     root.append(button('submit',()=>submit(confirmation.checked===true),Boolean(pending)));
    }
    if(allowReceipt===true)root.append(button('lookup',()=>lookup({...draft},false),Boolean(pending)));
