@@ -247,6 +247,15 @@ await ent('Load').fire('click');assert.deepEqual(entCalls.at(-1).body,{companyId
 assert.match(ent('Status').children[0].textContent,/Further review required/);assert.match(ent('Status').children[1].textContent,/12.50 USD/);assert.ok(!ent('Status').children.some(p=>p.textContent.includes('PRIVATE')));
 locale='zh';view.sync();assert.match(ent('Status').children[0].textContent,/需要进一步审核/);locale='en';view.sync();
 for(const failure of ['revision','amount','currency','cancelled']){entMode=failure;await ent('Load').fire('click');assert.equal(ent('Status').children.length,1);assert.match(ent('Status').children[0].textContent,/unavailable/);}
+entMode='normal';await ent('Load').fire('click');assert.match(ent('Status').children[0].textContent,/Further review required/);
+ent('Target').value=id(96);ent('Target').fire('input');assert.equal(ent('Status').children.length,0);
+await ent('Load').fire('click');assert.equal(entCalls.at(-1).body.targetId,id(96));assert.match(ent('Status').children[1].textContent,/12.50 USD/);
+await h('Load').fire('click');assert.equal(ent('Status').children.length,0);assert.equal(ent('Load').disabled,false);
+entRows[1]={...entRows[1],status:'cancelled'};await h('Load').fire('click');assert.equal(ent('Status').children.length,0);
+entMode='cancelled';await ent('Load').fire('click');assert.match(ent('Status').children[0].textContent,/Quotation cancelled/);
+entMode='normal';await ent('Load').fire('click');assert.match(ent('Status').children[0].textContent,/unavailable/);
+entRows[1]={...entRows[1],status:'quote_review'};await h('Load').fire('click');
+console.log('PASS employer entitlement scope refresh, target replacement, cancellation and stale-result clearing');
 entMode='normal';ent('Request').value=paidAd;ent('Request').fire('change');assert.equal(ent('Status').children.length,0);
 ent('Target').value=targetAd;ent('Target').fire('input');await ent('Load').fire('click');assert.deepEqual(entCalls.at(-1).body,{companyId:company,requestId:paidAd,targetKind:'advertisement',targetId:targetAd});assert.match(ent('Status').children[1].textContent,/25.00 USD/);
 entMode='pending';const entTask=ent('Load').fire('click');await new Promise(r=>setImmediate(r));assert.equal(h('Load').disabled,true);
