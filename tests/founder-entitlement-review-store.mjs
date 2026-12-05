@@ -5,12 +5,18 @@ import {createFounderEntitlementReviewStore} from '../server/proposals/founder-e
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const founder=id(1),owner=id(2),companyId=id(3),requestId=id(4),targetId=id(5),session=id(6),publicationId=id(7),subscriptionId=id(8),eventId=id(9),token='synthetic.fixture.token';
 let integrated=false,auditRow=null;
+const expirationRecords=new Map();let pendingExpirationRecords=null;
 let clock=Date.parse('2026-12-03T12:00:00Z'),mode='normal',head=null,checks=0,connections=0,calls=[],releases=[];
 const now=()=>clock,scope={companyId,requestId,targetId,targetKind:'job'};
 const fields=['event_id','request_id','company_id','plan_id','price_revision','target_kind','target_id','publication_event_id','subscription_review_event_id','previous_event_id','actor_id','decision','reason','evidence_fingerprint'];
 const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+60}),connect:async()=>{connections++;return {query:async(sql,p=[])=>{
  calls.push({sql,p});
- if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+ if(['begin','commit','rollback'].includes(sql)){
+  if(sql==='begin')pendingExpirationRecords=new Map(expirationRecords);
+  if(sql==='commit'&&pendingExpirationRecords){expirationRecords.clear();for(const [k,v] of pendingExpirationRecords)expirationRecords.set(k,v);}
+  if(sql!=='begin')pendingExpirationRecords=null;
+  return {command:sql.toUpperCase()};
+ }
  if(sql.startsWith('select set_config')||sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
@@ -29,6 +35,15 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
   if(sql.includes('as created_at')&&!sql.includes('e.evidence_fingerprint'))return {rows:auditRow?[auditRow]:[]};
   if(integrated&&sql.includes('e.evidence_fingerprint'))return {rows:auditRow&&(!sql.includes('($5::uuid')||p[4]===null||p[4]===auditRow.event_id)?[auditRow]:[]};
   return {rows:head?[head]:[]};
+ }
+ if(sql.startsWith('insert into private.business_expiration_notice_reviews')){
+  const [notice_key,audience,company_id,owner_id,target_kind,target_id,target_expires_at,notice_code]=p;
+  if(mode==='noticeCollision'||pendingExpirationRecords.has(notice_key))return {rows:[]};
+  const row={notice_key,audience,company_id,owner_id,target_kind,target_id,target_expires_at,notice_code};pendingExpirationRecords.set(notice_key,row);
+  return {rows:[mode==='noticeBadReturn'?{...row,target_id:id(99)}:row]};
+ }
+ if(sql.startsWith('select notice_key,audience,company_id,owner_id,target_kind,target_id,notice_code from private.business_expiration_notice_reviews')){
+  const row=pendingExpirationRecords.get(p[0]);return {rows:row&&mode!=='noticeCollision'&&['notice_key','audience','company_id','owner_id','target_kind','target_id','target_expires_at','notice_code'].every((k,i)=>row[k]===p[i])?[row]:[]};
  }
  if(sql.startsWith('insert into private.business_entitlement_review_events')){
   if(mode==='writeFailed')return {rows:[]};
@@ -222,3 +237,36 @@ mode='limited';assert.equal((await lifecycleRouter(req(lifecyclePath,lifecycleIn
 mode='foreign';assert.equal((await lifecycleHandler(req(lifecyclePath,lifecycleInput))).status,503);
 mode='revoked';checks=0;assert.equal((await lifecycleHandler(req(lifecyclePath,lifecycleInput))).status,503);
 console.log('PASS founder lifecycle independent HTTP release gate, exact input, rate limit, authorization and nonactivation');
+
+
+// Persist only offline review candidates. The caller cannot provide a digest,
+// recipient, or permission to deliver; records are derived under the locks.
+mode='normal';checks=0;calls=[];
+const expiryInput={...scope,noticeDays:7,confirmed:true};
+const recordStore=createFounderEntitlementReviewStore({...config,enabled:true,allowExpirationRecords:true});
+const beforeRecord=connections;
+await assert.rejects(()=>store.recordExpirationReviews(token,founder,expiryInput));
+await assert.rejects(()=>recordStore.recordExpirationReviews(token,id(99),expiryInput));
+await assert.rejects(()=>recordStore.recordExpirationReviews(token,founder,{...expiryInput,confirmed:false}));
+await assert.rejects(()=>recordStore.recordExpirationReviews(token,founder,{...expiryInput,notice_key:'a'.repeat(64)}));
+assert.equal(connections,beforeRecord);
+assert.equal(expirationRecords.size,0);
+for(const failure of ['noticeCollision','noticeBadReturn','revoked','foreign']){
+ mode=failure;checks=0;calls=[];await assert.rejects(()=>recordStore.recordExpirationReviews(token,founder,expiryInput));
+ assert.equal(calls.at(-1).sql,'rollback');assert.equal(expirationRecords.size,0);
+}
+mode='cancelled';checks=0;assert.equal((await recordStore.recordExpirationReviews(token,founder,expiryInput)).status,'no_notice_required');assert.equal(expirationRecords.size,0);
+mode='normal';checks=0;calls=[];
+const recordedExpiry=await recordStore.recordExpirationReviews(token,founder,expiryInput);
+assert.equal(recordedExpiry.status,'recorded');assert.equal(recordedExpiry.records.length,2);assert.equal(expirationRecords.size,2);
+assert.deepEqual(recordedExpiry.records.map(r=>r.audience),['founder','employer']);
+for(const record of recordedExpiry.records){
+ assert.equal(record.reviewOnly,true);assert.equal(record.recipientVerified,false);assert.equal(record.consentVerified,false);
+ assert.ok(!Object.hasOwn(record,'ownerId'));
+ const persisted=expirationRecords.get(record.key);assert.equal(persisted.owner_id,record.audience==='founder'?null:owner);
+}
+for(const k of ['deliveryEnabled','notificationSent','renewalAuthorized','renewalCreated','entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled'])assert.equal(recordedExpiry[k],false);
+assert.ok(calls.filter(c=>/^(insert|update|delete) /i.test(c.sql)).every(c=>c.sql.startsWith('insert into private.business_expiration_notice_reviews')));
+const repeatExpiry=await recordStore.recordExpirationReviews(token,founder,{...expiryInput,noticeDays:14});
+assert.equal(repeatExpiry.status,'duplicate_review_suppressed');assert.equal(repeatExpiry.suppressedDuplicates,2);assert.equal(repeatExpiry.records.length,0);assert.equal(expirationRecords.size,2);
+console.log('PASS durable founder expiration review exact scope, explicit confirmation, rollback, deduplication and no delivery (synthetic database)');
