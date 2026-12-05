@@ -751,15 +751,16 @@ function database(env){
   async verifyTelegramAccountCapability(claims){
    assert.ok(verified);
    const {telegramFoundationVisibilitySql}=await import('./telegram-foundation-visibility-acceptance.mjs');
-   const stages=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-reauthentication-proofs','telegram-reauthentication-issuance','telegram-operation-digest','telegram-proof-bound-account','telegram-account-capability'];
+   const stages=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-reauthentication-proofs','telegram-reauthentication-issuance','telegram-operation-digest','telegram-proof-bound-account','telegram-account-capability','telegram-account-execution'];
    const stage=n=>'\\echo TG_CAPABILITY_STAGE='+n+'\n';
    const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
    const acceptance=readFileSync(new URL('./telegram-account-capability-acceptance.sql',import.meta.url),'utf8');
+   const executionAcceptance=readFileSync(new URL('./telegram-account-execution-acceptance.sql',import.meta.url),'utf8');
    const check="IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regrole('pkaa_tg_account_owner') IS NOT NULL OR to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Unexpected Telegram account capability prerequisites'; END IF;";
    try{
-    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('foundation-visibility')+telegramFoundationVisibilitySql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('execution-catalog')+executionAcceptance+'\n'+stage('foundation-visibility')+telegramFoundationVisibilitySql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
    }catch(error){
-    const allowedStages=new Set(['prerequisites',...stages,'catalog','foundation-visibility','rollback']);
+    const allowedStages=new Set(['prerequisites',...stages,'catalog','execution-catalog','foundation-visibility','rollback']);
     const stageMatches=[...String(error?.stdout??'').matchAll(/^TG_CAPABILITY_STAGE=([a-z-]+)\r?$/gm)];
     const failedStage=stageMatches.at(-1)?.[1];
     console.error('Telegram restricted acceptance stage='+(allowedStages.has(failedStage)?failedStage:'unknown'));
@@ -783,8 +784,8 @@ function database(env){
     console.error('Telegram restricted visibility failure category='+category);
     throw Error('Disposable Telegram account capability and Foundation visibility acceptance failed');
    }
-   sql("IF to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_provider_reauth_events') IS NOT NULL OR to_regclass('private.telegram_operation_confirmations') IS NOT NULL OR to_regrole('pkaa_tg_account_owner') IS NOT NULL OR to_regrole('pkaa_telegram_account') IS NOT NULL THEN RAISE EXCEPTION 'Telegram account capability rollback unconfirmed'; END IF;");
-   console.log('PASS Telegram account capability catalog, closed runtime privileges and restricted Foundation row visibility; no proof-bound mutation authorization claim');
+   sql("IF to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_provider_reauth_events') IS NOT NULL OR to_regclass('private.telegram_operation_confirmations') IS NOT NULL OR to_regrole('pkaa_tg_account_owner') IS NOT NULL OR to_regrole('pkaa_telegram_account') IS NOT NULL OR to_regprocedure('private.telegram_account_execution_allowed(uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_execute_account_link(uuid,uuid,text,bigint,text,bigint)') IS NOT NULL OR to_regprocedure('private.telegram_execute_account_unlink(uuid,uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_execute_account_preferences(uuid,uuid,text,boolean,text)') IS NOT NULL THEN RAISE EXCEPTION 'Telegram account capability rollback unconfirmed'; END IF;");
+   console.log('PASS Telegram account capability and execution wrapper catalogs, closed runtime privileges and restricted Foundation row visibility; no proof-bound mutation authorization claim');
   },
   async verifyTelegramAccountAcceptance(claims){
    assert.ok(verified);
