@@ -224,6 +224,18 @@ async function verifyRecruitment(env,fixtures,db){
   stage='vacancy-draft-anonymous-denial';await denied(await call(null,jobPath));
   stage='vacancy-draft-candidate-denial';await denied(await call(candidate,jobPath));
   stage='vacancy-draft-unrelated-denial';await denied(await call(other,jobPath));
+  stage='vacancy-draft-content-isolation';
+  const localizedDescription='សាកល្បង · Synthetic vacancy description · 测试职位';
+  const localizedDraft=await row(employer,jobPath,'PATCH',{description:localizedDescription});
+  assert.equal(localizedDraft.id,job);assert.equal(localizedDraft.company_id,company);assert.equal(localizedDraft.created_by,employer.id);
+  assert.equal(localizedDraft.status,'draft');assert.equal(localizedDraft.published_at,null);
+  assert.equal((await row(employer,jobPath)).description,localizedDescription);
+  for(const actor of [null,candidate,other]){
+   await denied(await call(actor,jobPath,'PATCH',{description:'Unauthorized synthetic edit'}));
+   await denied(await call(actor,jobPath));
+  }
+  assert.equal((await row(employer,jobPath)).description,localizedDescription);
+  console.log('PASS multilingual vacancy draft persistence and cross-account write denial');
   stage='vacancy-draft-self-approval-denial';
   // The existing guard_review_fields trigger can reject forbidden owner transitions
   // with PostgreSQL P0001 (HTTP 400) before the RLS WITH CHECK rejects them.
@@ -257,6 +269,18 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(employer,'/rest/v1/rpc/review_pending_vacancy','POST',moderation));
   await rpc(admin,'review_pending_vacancy',moderation,job);
   const published=await row(null,jobPath);assert.equal(published.status,'approved');assert.equal(published.description,corrected.description);assert.ok(Number.isFinite(Date.parse(published.published_at)));
+  stage='vacancy-publication-integrity';
+  for(const actor of [candidate,other]){
+   const visible=await row(actor,jobPath);
+   assert.equal(visible.id,job);assert.equal(visible.status,'approved');assert.equal(visible.description,corrected.description);assert.equal(visible.published_at,published.published_at);
+   await denied(await call(actor,jobPath,'PATCH',{description:'Unauthorized published vacancy edit'}));
+  }
+  const afterUnauthorized=await row(null,jobPath);
+  assert.equal(afterUnauthorized.description,published.description);assert.equal(afterUnauthorized.updated_at,published.updated_at);
+  assert.equal((await call(admin,reviewVacancyPath,'POST',moderation)).status,400,'Duplicate moderation admitted');
+  const afterReplay=await row(null,jobPath);
+  assert.equal(afterReplay.status,'approved');assert.equal(afterReplay.published_at,published.published_at);assert.equal(afterReplay.updated_at,published.updated_at);
+  console.log('PASS publication integrity, unrelated write denial and moderation replay rejection');
   const reviewAuditPath='/rest/v1/job_review_events?job_id=eq.'+job+'&select=action,reviewer_id,notes';
   const auditResponse=await call(admin,reviewAuditPath);assert.equal(auditResponse.status,200);const initialReviews=await auditResponse.json();
   assert.equal(initialReviews.length,2);for(const decision of [rejectionReview,moderation])assert.equal(initialReviews.filter(e=>e.action===decision.p_decision&&e.reviewer_id===admin.id&&e.notes===decision.p_notes).length,1);
@@ -763,7 +787,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/consolidation-rc01','refs/heads/develop/consolidation-rc03-preparation','refs/heads/develop/consolidation-rc04-preparation','refs/heads/develop/consolidation-rc04b-preparation','refs/heads/develop/consolidation-rc05-preparation','refs/heads/develop/consolidation-rc05b-preparation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/consolidation-rc01','refs/heads/develop/consolidation-rc03-preparation','refs/heads/develop/consolidation-rc04-preparation','refs/heads/develop/consolidation-rc04b-preparation','refs/heads/develop/consolidation-rc05-preparation','refs/heads/develop/consolidation-rc05b-preparation','refs/heads/develop/consolidation-rc05c-preparation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
