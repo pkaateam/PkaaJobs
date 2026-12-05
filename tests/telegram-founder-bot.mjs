@@ -56,3 +56,21 @@ assert.throws(()=>formatFounderBusinessSummary({complete:true,report:{...busines
 assert.throws(()=>formatFounderBusinessSummary({complete:true,report:{...businessReport,requestCount:99}}));
 assert.match(formatFounderBusinessSummary({complete:true,report:summarizeBusinessPerformance({quotes:[],reviewHeads:[],complete:true})}),/No quotation records/);
 console.log('PASS founder business summary formatter, aggregate integrity and nonactivation');
+
+import {recognizeTelegramIntent} from '../server/proposals/telegram-intent.mjs';
+{
+ let reportReads=0;
+ const businessCommandBot=make({admitUpdate:async()=>true,readSummary:async({intent})=>{
+  assert.equal(intent,'business');reportReads++;return {complete:true,report:{...businessReport,privateNote:'NEVER_EXPOSE'}};
+ }});
+ for(const command of ['/business','business performance','business review','លទ្ធផលអាជីវកម្ម','业务表现']){
+  const result=await businessCommandBot(request(100,command));assert.equal(result.status,200);assert.equal(result.body.chat_id,42);assert.equal(result.body.text,summaryText);assert.doesNotMatch(result.body.text,/NEVER_EXPOSE/);
+  assert.equal(recognizeTelegramIntent({role:'user',text:command}).intent,'unknown');
+ }
+ assert.equal(reportReads,5);
+ assert.deepEqual(await businessCommandBot(request(101,'/business',43,43)),{status:200,body:null});assert.equal(reportReads,5);
+ for(const snapshot of [{complete:false,report:businessReport},{complete:true,report:{...businessReport,entitlementActivationEnabled:true}}]){
+  const bot=make({admitUpdate:async()=>true,readSummary:async()=>snapshot});assert.equal((await bot(request(102,'/business'))).body.text,'Summary unavailable.');
+ }
+}
+console.log('PASS founder-only business command routing, multilingual intent and closed aggregate evidence');
