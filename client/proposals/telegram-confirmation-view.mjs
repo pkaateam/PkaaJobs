@@ -1,5 +1,6 @@
 // REVIEW ONLY. No live route, credentials or account mutation.
 import {createTelegramConfirmationRecovery} from './telegram-confirmation-recovery.mjs';
+import {createTelegramConfirmationReceiptClient} from './telegram-confirmation-receipt-client.mjs';
 // Host transport must obtain independently verified approval. Clicking is not
 // proof of identity. Persistent uncertainty reconciliation is a release gate.
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -20,6 +21,10 @@ const labels={
  pending:['Checking confirmation…','កំពុងពិនិត្យការបញ្ជាក់…','正在核对确认…'],
  denied:['Confirmation unavailable. No account change is confirmed.','មិនអាចបញ្ជាក់បាន។ មិនមានការបញ្ជាក់ថាគណនីបានផ្លាស់ប្តូរទេ។','无法确认。尚未确认任何账户更改。'],
  uncertain:['Outcome unconfirmed. Do not resubmit.','លទ្ធផលមិនទាន់បញ្ជាក់។ កុំផ្ញើឡើងវិញ។','结果未确认，请勿重复提交。'],
+ receipt:['Check historical confirmation receipt','ពិនិត្យបង្កាន់ដៃបញ្ជាក់ប្រវត្តិ','查询历史确认回执'],
+ recorded:['Historical confirmation recorded. Account change and retry are not authorized by this receipt.','មានកំណត់ត្រាបញ្ជាក់ប្រវត្តិ។ បង្កាន់ដៃនេះមិនអនុញ្ញាតឱ្យផ្លាស់ប្តូរគណនី ឬផ្ញើឡើងវិញទេ។','已记录历史确认。此回执不授权更改账户或重试。'],
+ absent:['No confirmation receipt observed. Do not resubmit.','មិនឃើញបង្កាន់ដៃបញ្ជាក់។ កុំផ្ញើឡើងវិញ។','未查到确认回执，请勿重复提交。'],
+ receiptUnavailable:['Historical receipt unavailable. Recovery remains blocked.','មិនអាចពិនិត្យបង្កាន់ដៃប្រវត្តិ។ ការស្ដារឡើងវិញនៅតែត្រូវបានរារាំង។','历史回执不可用，恢复仍被阻止。'],
  confirmed:['Confirmation recorded. Account change not yet performed.','បានកត់ត្រាការបញ្ជាក់។ មិនទាន់ផ្លាស់ប្តូរគណនីទេ។','确认已记录，尚未执行账户更改。']
 };
 function operation(input){
@@ -37,25 +42,34 @@ function detailsMatch(d,v){
  if(v.operation==='preferences')return keys.length===3&&Object.hasOwn(d,'enabled')&&Object.hasOwn(d,'locale')&&d.enabled===v.enabled&&d.locale===v.locale;
  return keys.length===1;
 }
-export function createTelegramConfirmationView({enabled=false,document,root,getSession,getLocale=()=> 'en',prepare,approve,now=Date.now,getStorage,getLocks,makeId}={}){
+export function createTelegramConfirmationView({enabled=false,document,root,getSession,getLocale=()=> 'en',prepare,approve,now=Date.now,getStorage,getLocks,makeId,allowReceipt=false,origin,ensureSession,fetchImpl}={}){
  if(enabled!==true||!root||typeof document?.createElement!=='function'||![getSession,getLocale,prepare,approve,now].every(f=>typeof f==='function'))return Object.freeze({review:async()=>false,sync:()=>false,destroy:()=>{}});
- let dead=false,identity=null,frame=0,pending=null,challenge=null,notice='',last=0;
+ let dead=false,identity=null,frame=0,pending=null,challenge=null,notice='',last=0,receiptResult=null;
  const blocked=new Set();
  const recovery=createTelegramConfirmationRecovery({getStorage,getLocks,makeId});
+ const receiptClient=createTelegramConfirmationReceiptClient({enabled:allowReceipt===true,origin,getSession,ensureSession,fetchImpl});
+ const readRef=()=>{try{return identity?recovery.read(identity.owner):null;}catch{return null;}};
+ const sameRef=(a,b)=>Boolean(a&&b&&a.attemptId===b.attemptId&&a.phase===b.phase&&a.challengeId===b.challengeId);
  function isBlocked(){if(!identity)return true;if(blocked.has(identity.owner))return true;try{return recovery.read(identity.owner)!==null;}catch{return true;}}
- const current=()=>{const s=getSession();return !dead&&s?.verified===true&&uuid(s.owner)&&['candidate','employer'].includes(s.role)&&Number.isSafeInteger(s.generation)&&s.generation>=0?{owner:s.owner,key:s.owner+':'+s.role+':'+s.generation}:null;};
+ const current=()=>{const s=getSession();return !dead&&s?.verified===true&&uuid(s.owner)&&['candidate','employer'].includes(s.role)&&Number.isSafeInteger(s.generation)&&s.generation>=0?{owner:s.owner,key:s.owner+':'+s.role+':'+s.generation+':'+(uuid(s.sessionId)?s.sessionId:'')}:null;};
  const same=()=>identity&&current()?.key===identity.key;
  const lang=()=>getLocale()==='km'?1:String(getLocale()).startsWith('zh')?2:0;
  const tr=k=>labels[k]?.[lang()]??k;
  const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);return n;};
  const live=()=>{const t=now();if(!clock(t)||t<last)return false;last=t;return true;};
- function clear(){pending?.controller.abort();pending=null;challenge=null;notice='';}
+ function clear(){pending?.controller.abort();pending=null;challenge=null;notice='';receiptResult=null;receiptClient.sync();}
  function render(){
   const revision=++frame;root.replaceChildren();if(!same())return;
   const valid=()=>revision===frame&&same()&&!dead;
   const section=node('section');section.setAttribute('lang',['en','km','zh-Hans'][lang()]);
   section.append(node('h3',tr('title')),node('p',tr('note')));
   const msg=node('p',(!pending&&isBlocked())?tr('uncertain'):notice?tr(notice):'');msg.setAttribute('role','status');msg.setAttribute('aria-live','polite');section.append(msg);
+  const ref=readRef();
+  if(allowReceipt===true&&ref?.phase==='confirm'&&receiptClient.sync()){
+   // Receipt observations are display-only; never clear the durable reservation.
+   if(receiptResult&&sameRef(receiptResult.ref,ref)){const detail=node('p',tr(receiptResult.label));detail.setAttribute('role','status');section.append(detail);}
+   const b=node('button',tr('receipt'));b.type='button';b.disabled=Boolean(pending);b.addEventListener('click',()=>valid()&&!b.disabled?reconcile(ref):undefined);section.append(b);
+  }
   if(challenge&&!pending&&!isBlocked()){
    const d=challenge.details;section.append(node('p',tr(d.operation)));
    if(d.operation==='link')section.append(node('p',tr('telegramId')+': '+d.telegramUserId));
@@ -75,7 +89,7 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
   sync();const v=operation(input);
   if(!v||!same()||pending||isBlocked()||!live())return false;
   const started=last;
-  challenge=null;const p={controller:new AbortController(),owner:identity};pending=p;notice='pending';render();
+  receiptResult=null;challenge=null;const p={controller:new AbortController(),owner:identity};pending=p;notice='pending';render();
   const fresh=()=>pending===p&&same()&&!p.controller.signal.aborted;
   try{
    const ref=await recovery.reserve(p.owner.owner,'prepare',null,fresh);
@@ -115,9 +129,22 @@ export function createTelegramConfirmationView({enabled=false,document,root,getS
   }catch{blocked.add(p.owner.owner);return false;}
   finally{if(fresh()){pending=null;render();}else if(pending===p){sync();}}
  }
- function destroy(){if(pending&&identity)blocked.add(identity.owner);dead=true;clear();identity=null;render();}
+ async function reconcile(ref){
+  if(allowReceipt!==true||!same()||pending||ref?.phase!=='confirm'||!sameRef(readRef(),ref)||!receiptClient.sync())return false;
+  const p={controller:new AbortController(),owner:identity};pending=p;receiptResult=null;notice='pending';render();
+  const fresh=()=>pending===p&&same()&&!p.controller.signal.aborted&&sameRef(readRef(),ref);
+  try{
+   const r=await receiptClient.lookup({challengeId:ref.challengeId},p.controller.signal);
+   if(!fresh())return false;
+   const label=r.status==='confirmation-recorded'?'recorded':r.status==='unconfirmed'?'absent':'receiptUnavailable';
+   receiptResult=Object.freeze({ref,label});notice='';return label==='recorded';
+  }catch{if(fresh()){receiptResult=Object.freeze({ref,label:'receiptUnavailable'});notice='';}return false;}
+  finally{if(pending===p){pending=null;if(!same()){sync();}else{notice='';render();}}}
+ }
+ function destroy(){if(pending&&identity)blocked.add(identity.owner);dead=true;clear();receiptClient.destroy();identity=null;render();}
  sync();return Object.freeze({review,sync,destroy});
 }
 // Reservations survive reloads and serialize cooperating tabs. No automatic
-// recovery release for ambiguous results. Authenticated server receipts and
-// real approval transport remain mandatory before activation.
+// recovery release for ambiguous results. Receipt observations never clear
+// reservations or authorize retry. Durable attempt binding and trusted
+// approval transport remain mandatory before activation.
