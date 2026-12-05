@@ -432,7 +432,37 @@ function database(env){
     sync(guarded(ddl));
     try{
      sync(guarded(scenario.seed));
-     const settled=await Promise.allSettled(scenario.queries.map(execute));
+     // Hold the exact actor row lock used by the shared session lock while
+     // both independent worker transactions enter their lock wait.
+     const actor=claims.candidate.sub;
+     assert.match(actor,uuid);
+     const tag='pkaa-proof-race-'+randomUUID();
+     const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
+     blocker.stdin.on('error',()=>{});
+     let ready=false;
+     blocker.stdout.on('data',chunk=>{if(String(chunk).includes('PROOF_LOCK_READY'))ready=true;});
+     const exited=new Promise(resolve=>blocker.once('close',resolve));
+     let workers=[];
+     try{
+      blocker.stdin.write("BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN "+guard+" END $fixture$; SELECT 1 FROM auth.users WHERE id='"+actor+"'::uuid FOR UPDATE; SELECT 'PROOF_LOCK_READY';\n");
+      for(let i=0;i<100&&!ready;i++)await new Promise(resolve=>setTimeout(resolve,50));
+      assert.ok(ready,'Proof race blocker not ready');
+      workers=scenario.queries.map((query,i)=>execute(query.replace('BEGIN;',"BEGIN; SET LOCAL application_name='"+tag+"-"+i+"';")));
+      const settledPromise=Promise.allSettled(workers);
+      let waiting=false;
+      for(let i=0;i<60&&!waiting;i++){
+       waiting=sync(guarded("SELECT count(*)=2 FROM pg_catalog.pg_stat_activity WHERE application_name IN ('"+tag+"-0','"+tag+"-1') AND wait_event_type='Lock';"))==='t';
+       if(!waiting)await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      assert.ok(waiting,'Both proof race workers must reach lock contention');
+      blocker.stdin.end('ROLLBACK;\n');
+      await exited;
+      var settled=await settledPromise;
+     }finally{
+      if(!blocker.stdin.destroyed&&!blocker.stdin.writableEnded)blocker.stdin.end('ROLLBACK;\n');
+      await exited;
+      await Promise.allSettled(workers);
+     }
      if(settled.some(x=>x.status!=='fulfilled'))throw Error('Telegram proof race execution failed: '+scenario.name);
      assert.deepEqual(settled.map(x=>x.value).sort(),scenario.expected);
      assert.equal(sync(guarded(scenario.verify)),'t');
@@ -442,7 +472,7 @@ function database(env){
      sql(absent);
     }
    }
-   // Independent concurrent submissions are not evidence of measured overlap.
+   // Both workers must be observed waiting on locks before release.
    // Owner-level SQL only; provider provenance and restricted roles remain gates.
   },
   async verifyTelegramProofBehavior(claims){
