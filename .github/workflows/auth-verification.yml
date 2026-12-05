@@ -431,6 +431,9 @@ jobs:
       - name: Executive financial backend integration checks
         if: ${{ !cancelled() }}
         run: node tests/executive-financial-http.mjs
+      - name: Executive intelligence evidence checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-intelligence.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
