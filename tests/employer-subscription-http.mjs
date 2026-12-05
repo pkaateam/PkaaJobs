@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {createEmployerSubscriptionHandler} from '../server/proposals/employer-subscription-http.mjs';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0'),actor=id(1),session=id(2),company=id(3),requestId=id(4),origin='https://fixture.invalid',token='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z'),path='/business/employer/subscription-readiness';
+const body={companyId:company,requestId};let mode='normal',admissions=0,connections=0,queries=[];
+const config={origin,commercialEnabled:true,approvedRevisions:[{planId:'featured-weekly',revision:'v1'}],now:()=>clock,authorizeRequest:async t=>{assert.equal(t,token);admissions++;return {actorId:actor,allowed:mode!=='limited'};},verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:clock/1000+60}),connect:async()=>{connections++;return {query:async(sql,p)=>{
+ queries.push(sql);
+ if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions'))return {rows:[{id:session}]};
+ if(sql.startsWith('select user_id'))return {rows:[{user_id:actor}]};
+ if(sql.startsWith('select id from public.companies'))return {rows:[{id:company}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,employer:true,session:true,company:true}]};
+ if(sql.startsWith('select r.id,r.company_id,r.requested_by'))return {rows:mode==='missing'?[]:[{id:requestId,company_id:company,requested_by:mode==='foreign'?id(99):actor,plan_id:'featured-weekly',price_revision:'v1',status:mode==='cancelled'?'cancelled':'quote_review',amount:'12.50',currency:'USD'}]};
+ if(sql.startsWith('select plan_id,revision'))return {rows:[{plan_id:p[0],revision:p[1],amount:'12.50',currency:'USD'}]};
+ throw Error('Unexpected SQL');
+},release:async()=>{}};}};
+const req=(payload=body,url=origin+path,headers={},method='POST')=>new Request(url,{method,headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},...(method==='POST'?{body:JSON.stringify(payload)}:{})});
+assert.equal((await createEmployerSubscriptionHandler(config)(req())).status,503);
+const handler=createEmployerSubscriptionHandler({...config,enabled:true});
+for(const [request,status] of [[req(body,origin+path,{},'GET'),405],[req(body,'https://other.invalid'+path),403],[req(body,origin+path,{origin:'https://other.invalid'}),403],[req(body,origin+path+'?actor=forged'),400],[req(body,origin+path,{authorization:'Bearer invalid'}),401]])assert.equal((await handler(request)).status,status);
+assert.equal(admissions,0);assert.equal(connections,0);
+for(const bad of [{...body,amount:'0.01'},{...body,requestId:'bad'},null,[],{...body,companyId:'x'.repeat(600)}])assert.equal((await handler(req(bad))).status,400);
+assert.equal(connections,0);
+mode='limited';assert.equal((await handler(req())).status,429);assert.equal(connections,0);
+mode='normal';let response=await handler(req());assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);let result=await response.json();assert.equal(result.review.readiness,'manual_review_required');for(const k of ['subscriptionCreated','entitlementGranted','paymentCollected','autoRenewalEnabled','activationEnabled'])assert.equal(result.review[k],false);
+mode='cancelled';assert.equal((await (await handler(req())).json()).review.readiness,'cancelled');
+for(const failure of ['foreign','missing']){mode=failure;response=await handler(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});}
+assert.ok(!queries.some(s=>/^(insert|update|delete) /i.test(s)));
+console.log('PASS protected subscription readiness API, owner isolation, rate limit and no activation');

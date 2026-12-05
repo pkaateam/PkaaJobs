@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {createTelegramAIOrchestrator as create} from '../server/proposals/telegram-ai-orchestrator.mjs';
+const request={role:'user',intent:'help',locale:'en',message:'PRIVATE_MESSAGE',token:'PRIVATE_TOKEN'};
+let calls=0,admissions=0;
+const options={enabled:true,admitRequest:async x=>{admissions++;assert.deepEqual(x,{role:'user',intent:'help',units:1});return true;},provider:async (x,opts)=>{calls++;assert.deepEqual(Object.keys(x).sort(),['choices','locale','task']);assert.ok(opts.signal instanceof AbortSignal);assert.doesNotMatch(JSON.stringify(x),/PRIVATE/);return {index:1};}};
+assert.equal((await create({...options,enabled:false})(request)).source,'offline');
+assert.equal((await create({...options,admitRequest:async()=>false})(request)).source,'offline');
+assert.equal(calls,0);
+assert.equal((await create(options)({...request,intent:'deploy'})).source,'unavailable');
+assert.equal((await create(options)({...request,role:'admin'})).source,'unavailable');
+assert.equal(admissions,0);
+const result=await create(options)(request);
+assert.equal(result.source,'model-selection');assert.match(result.text,/website/);assert.equal(calls,1);
+for(const provider of [async()=>({index:0,execute:'deploy'}),async()=>({index:99}),async()=>({text:'injected'}),async()=>{throw Error('private');}])assert.equal((await create({...options,provider})(request)).source,'offline');
+console.log('Telegram AI orchestration synthetic boundaries passed');

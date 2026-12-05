@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {planVacancyImport} from '../server/proposals/vacancy-import-plan.mjs';
+const sources=new Map([['a',{importAllowed:true,permissionThrough:'2026-12-31',origins:['https://jobs.example']}],['b',{importAllowed:true,permissionThrough:'2026-12-31',origins:['https://other.example']}],['expired',{importAllowed:true,permissionThrough:'2026-12-02',origins:['https://jobs.example']}]]);
+const base={sourceId:'a',externalId:'1',sourceUrl:'https://jobs.example/1',title:'វិស្វករ',company:'Example',location:'Phnom Penh',closingDate:'2026-12-03'};
+const plan=(rows,existing=[])=>planVacancyImport({rows,sources,existing,asOf:'2026-12-03'});
+const status=(rows,existing)=>plan(rows,existing).map(r=>r.status);
+assert.deepEqual(status([base,base,{...base,sourceUrl:base.sourceUrl+'#section'},{...base,title:'Other'},{...base,externalId:'2'},{...base,sourceId:'b',externalId:'3',sourceUrl:'https://other.example/3'}]),['pending-review','duplicate','duplicate','conflict-review','possible-duplicate-review','possible-duplicate-review']);
+assert.deepEqual(status([base],[base]),['duplicate']);
+assert.deepEqual(status([{...base,sourceId:'unknown'},{...base,sourceId:'expired'},{...base,sourceUrl:'http://jobs.example/1'},{...base,sourceUrl:'https://jobs.example.evil.test/1'},{...base,sourceUrl:'https://user@jobs.example/1'},{...base,sourceUrl:'https://jobs.example:444/1'},{...base,closingDate:'2026-02-30'},{...base,closingDate:'2026-12-02'},{...base,title:''},null]),Array(10).fill('rejected'));
+assert.equal(plan([{...base,description:'ignored',privateEmail:'ignored',status:'published'}])[0].record.privateEmail,undefined);
+assert.equal(plan([{...base,status:'published'}])[0].status,'pending-review');
+assert.equal(plan([{...base,title:'工程师'}])[0].record.title,'工程师');
+assert.throws(()=>plan(Array(201).fill(base)),TypeError);
+assert.throws(()=>plan([base],[{}]),TypeError);
+console.log('PASS review-only vacancy import: source permission, URL, expiry, replay, conflicts, multilingual fields and no publication');
