@@ -83,6 +83,22 @@ export function createFounderEntitlementReviewClient({enabled=false,origin,found
    return Object.freeze({...s,current,records:Object.freeze(records),nextCursor:p.nextCursor===null?null:Object.freeze({...previous}),...flags});
   },()=>snapshots.delete(k));
  }
+ // Read-only lifecycle assessment invalidates earlier decision consent.
+ async function lifecycle(input={}){
+  const s=scopeOf(input),k=key(s),{noticeDays=7}=input;
+  if(!Number.isInteger(noticeDays)||noticeDays<1||noticeDays>30||!sync()||operation)throw Error('Lifecycle review unavailable');
+  snapshots.delete(k);
+  return perform('/business-admin/service-lifecycle-review',{...s,noticeDays},200,data=>{
+   const r=data?.review;
+   const extra=['servicePeriodVerified','renewalAuthorized','renewalCreated','notificationSent'];
+   const renewalStates=['not_recurring','quotation_cancelled','current_review_blocked','founder_review_required','historical_review_rejected','historical_review_deferred','verified_service_period_required'];
+   if(data?.status!=='ok'||!inactive(r)||!same(r,s)||r.noticeDays!==noticeDays||!Object.hasOwn(plans,r.planId)||plans[r.planId]!==s.targetKind||!rev(r.priceRevision)||!['ended','scheduled','no_expiry_recorded','expiring_within_horizon','not_due'].includes(r.targetWindow)||!date(r.targetStartsAt)||!date(r.targetExpiresAt)||s.targetKind==='job'&&r.targetStartsAt!==null||r.targetStartsAt!==null&&r.targetExpiresAt!==null&&Date.parse(r.targetStartsAt)>=Date.parse(r.targetExpiresAt)||typeof r.targetExpiryReviewNeeded!=='boolean'||!renewalStates.includes(r.renewalReview)||!nullableId(r.latestReviewEventId)||(r.latestReviewEventId===null)!==(r.latestReviewDecision===null)||r.latestReviewDecision!==null&&!decisions.has(r.latestReviewDecision)||!digest(r.currentEvidenceFingerprint)||!Array.isArray(r.currentBlockers)||new Set(r.currentBlockers).size!==r.currentBlockers.length||r.currentBlockers.some(b=>!blockers.has(b))||extra.some(k=>r[k]!==false)||r.startsAt!==null||r.expiresAt!==null)throw Error('Invalid lifecycle review');
+   if((r.planId==='featured-single')!==(r.renewalReview==='not_recurring')||r.targetWindow==='scheduled'&&(s.targetKind!=='advertisement'||r.targetStartsAt===null)||r.targetWindow==='no_expiry_recorded'&&r.targetExpiresAt!==null||['expiring_within_horizon','not_due'].includes(r.targetWindow)&&r.targetExpiresAt===null||['ended','expiring_within_horizon'].includes(r.targetWindow)&&!r.targetExpiryReviewNeeded||['not_due','no_expiry_recorded'].includes(r.targetWindow)&&r.targetExpiryReviewNeeded)throw Error('Inconsistent target validity');
+   const expected=r.planId==='featured-single'?'not_recurring':r.currentBlockers.includes('quotation_cancelled')?'quotation_cancelled':r.currentBlockers.length||r.targetWindow==='ended'?'current_review_blocked':r.latestReviewDecision===null?'founder_review_required':r.latestReviewDecision==='reject'?'historical_review_rejected':r.latestReviewDecision==='defer'?'historical_review_deferred':'verified_service_period_required';
+   if(r.renewalReview!==expected)throw Error('Inconsistent renewal review');
+   return Object.freeze({...s,planId:r.planId,priceRevision:r.priceRevision,noticeDays,targetWindow:r.targetWindow,targetStartsAt:r.targetStartsAt,targetExpiresAt:r.targetExpiresAt,targetExpiryReviewNeeded:r.targetExpiryReviewNeeded,renewalReview:r.renewalReview,latestReviewEventId:r.latestReviewEventId,latestReviewDecision:r.latestReviewDecision,currentEvidenceFingerprint:r.currentEvidenceFingerprint,currentBlockers:Object.freeze([...r.currentBlockers]),servicePeriodVerified:false,renewalAuthorized:false,renewalCreated:false,notificationSent:false,startsAt:null,expiresAt:null,...flags});
+  },()=>snapshots.delete(k));
+ }
  async function decide(input={}){
   const s=scopeOf(input),k=key(s),{expectedFingerprint,expectedPreviousEventId,decision,reason:why,confirmed=false}=input;
   if(!sync()||operation||confirmed!==true||!decisions.has(decision)||!reason(why)||!digest(expectedFingerprint)||!nullableId(expectedPreviousEventId))throw Error('Explicit promotion review confirmation required');
@@ -99,5 +115,5 @@ export function createFounderEntitlementReviewClient({enabled=false,origin,found
   },()=>{snapshots.delete(k);attempts.set(k,{...attempt,state:'unconfirmed'});});
  }
  function status(input){if(!sync())return null;const a=attempts.get(key(scopeOf(input)));return a?Object.freeze({eventId:a.eventId,state:a.state}):null;}
- return Object.freeze({sync,inspect,history,decide,status});
+ return Object.freeze({sync,inspect,history,lifecycle,decide,status});
 }
