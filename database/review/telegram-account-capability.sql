@@ -3,7 +3,33 @@
 -- telegram-proof-bound-account.sql and all its prerequisites.
 -- No caller EXECUTE grants or runtime membership until restricted acceptance.
 create role pkaa_tg_account_owner nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
-grant usage on schema private,auth,public to pkaa_tg_account_owner;
+grant usage on schema private,public to pkaa_tg_account_owner;
+-- Managed Auth may be owned by a separate provider role. Grant only the
+-- originally reviewed USAGE capability, using that existing owner solely
+-- when the installer already has an authorized SET ROLE path. Do not
+-- create memberships, alter provider ownership or grant to runtime callers.
+do $auth_schema_grant$
+declare installer name:=current_user; schema_owner name;
+begin
+ if not has_schema_privilege('pkaa_tg_account_owner','auth','USAGE') then
+  if has_schema_privilege(installer,'auth','USAGE WITH GRANT OPTION') then
+   grant usage on schema auth to pkaa_tg_account_owner;
+  else
+   select r.rolname into schema_owner
+   from pg_catalog.pg_namespace n join pg_catalog.pg_roles r on r.oid=n.nspowner
+   where n.nspname='auth';
+   if schema_owner is null or not pg_has_role(session_user,schema_owner,'SET') then
+    raise exception 'Foundation account owner missing authorized Auth schema grantor' using errcode='42501';
+   end if;
+   execute format('set local role %I',schema_owner);
+   grant usage on schema auth to pkaa_tg_account_owner;
+   execute format('set local role %I',installer);
+  end if;
+ end if;
+ if current_user<>installer or not has_schema_privilege('pkaa_tg_account_owner','auth','USAGE') then
+  raise exception 'Foundation account owner missing Auth schema usage' using errcode='42501';
+ end if;
+end $auth_schema_grant$;
 grant execute on function auth.uid(),auth.jwt() to pkaa_tg_account_owner;
 grant execute on function private.communication_lock_participant_session(uuid,text) to pkaa_tg_account_owner;
 -- Read-only Foundation columns required by existing invoker checks.
