@@ -15,9 +15,21 @@ export function prepareReconciliationAudit(evidence,termination,input,reviewedAt
  const ref=validateReconciliationReview(input);
  if(!stamp(reviewedAt)||evidence?.invocationId!==ref.invocationId||evidence.startedAt!==ref.startedAt||evidence.scope!=='private-scheduler-reconciliation-evidence'||evidence.admissionHeld!==true||!['running','unconfirmed'].includes(evidence.state)||evidence.everyObservedIntentTerminal!==true||flags.some(k=>evidence[k]!==false)||!Array.isArray(evidence.records)||!Number.isInteger(evidence.maxSources)||evidence.maxSources<1||evidence.maxSources>5||evidence.records.length<1||evidence.records.length>evidence.maxSources)throw Error('Unconfirmed execution evidence');
  if(termination?.invocationId!==ref.invocationId||termination.startedAt!==ref.startedAt||!id(termination.evidenceId)||termination.workerTerminationVerified!==true||flags.some(k=>termination[k]!==false)||!stamp(termination.terminatedAt)||!stamp(termination.observedAt)||termination.terminatedAt<ref.startedAt||termination.observedAt<termination.terminatedAt||reviewedAt<termination.observedAt||Date.parse(reviewedAt)-Date.parse(termination.observedAt)>60000)throw Error('Unconfirmed termination evidence');
+ const outcomes=['pending-review','duplicate','conflict-review','possible-duplicate-review','rejected'];
+ const sources=new Set(),batches=new Set();
  const records=evidence.records.map((r,i)=>{
   if(r?.ordinal!==i||!id(r.batchId)||!id(r.scheduleRevision)||typeof r.sourceId!=='string'||!/^[a-z0-9][a-z0-9-]{0,99}$/.test(r.sourceId)||!stamp(r.plannedAt)||r.plannedAt<ref.startedAt||r.plannedAt>termination.terminatedAt||r.slotDate!==r.plannedAt.slice(0,10)||r.dailySlotConsumed!==true||!['recorded','empty'].includes(r.status))throw Error('Unresolved dispatch evidence');
-  return [r.ordinal,r.batchId,r.sourceId,r.scheduleRevision,r.slotDate,r.plannedAt,r.status,r.counts];
+  if(sources.has(r.sourceId)||batches.has(r.batchId)||r.slotDate!==ref.startedAt.slice(0,10)||i>0&&r.plannedAt<evidence.records[i-1].plannedAt)throw Error('Conflicting dispatch evidence');
+  sources.add(r.sourceId);batches.add(r.batchId);
+  let counts=null;
+  if(r.status==='empty'){if(r.counts!==null)throw Error('Unexpected empty outcome counts');}
+  else{
+   if(!r.counts||typeof r.counts!=='object'||Array.isArray(r.counts)||Object.keys(r.counts).length!==outcomes.length||outcomes.some(k=>!Object.hasOwn(r.counts,k)||!Number.isInteger(r.counts[k])||r.counts[k]<0||r.counts[k]>200))throw Error('Invalid recorded outcome counts');
+   const total=outcomes.reduce((n,k)=>n+r.counts[k],0);if(total<1||total>200)throw Error('Invalid recorded outcome total');
+   // Hash a fixed order, independent of object key insertion order.
+   counts=outcomes.map(k=>r.counts[k]);
+  }
+  return [r.ordinal,r.batchId,r.sourceId,r.scheduleRevision,r.slotDate,r.plannedAt,r.status,counts];
  });
  const recordedCount=records.filter(r=>r[6]==='recorded').length,emptyCount=records.length-recordedCount;
  const evidenceDigest=createHash('sha256').update(JSON.stringify(['PkaaJobs:reconciliation-review:v1',ref.invocationId,ref.startedAt,termination.evidenceId,termination.terminatedAt,termination.observedAt,evidence.state,evidence.maxSources,records])).digest('hex');
