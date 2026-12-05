@@ -119,6 +119,7 @@ assert.equal(await view.show(),true);locale='km';view.sync();assert.ok(all().som
 session={...base,generation:2};view.sync();assert.equal(root.children.length,0);
 session=base;let release;deferred=new Promise(r=>{release=r;});const pending=view.show();await new Promise(r=>setImmediate(r));view.hide();release(response());await pending;assert.equal(root.children.length,0);
 view.destroy();assert.equal(await view.show(),false);
+{
  // Live host write eligibility may change without a new conversation page.
  deferred=null;locale='en';session=base;
  let permitted=true,throws=false;
@@ -135,6 +136,7 @@ view.destroy();assert.equal(await view.show(),false);
  throws=true;restricted.sync();assert.ok(!all().some(n=>n.tag==='textarea'),'Unknown host eligibility must fail closed');
  restricted.destroy();
  console.log('PASS host write eligibility change invalidates composer without new transport or read access loss');
+}
 
 // Explicit safety refresh must only redraw the composer when permission changes.
 deferred=null;locale='en';session=base;
