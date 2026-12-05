@@ -1047,10 +1047,10 @@ console.log('PASS reconciliation recovery storage warning persists during refere
  }
  const competing={invocationId:session,startedAt:dispatchAt,reviewId:session};
  assert.notEqual(competing.reviewId,batchId);
- for(const scenario of ['occupied-before-submit','replaced-on-write','corrupt-on-write']){
+ for(const scenario of ['occupied-before-submit','replaced-on-write','corrupt-on-write','lock-unavailable','lock-contended']){
   const root=new CompetingReservationNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)];
   let stored=null,writes=0,removes=0,calls=0;
-  const view=startVacancySchedulerReconciliation({getLocks:()=>reconciliationFixtureLocks,enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new CompetingReservationNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:()=>{writes++;stored=scenario==='corrupt-on-write'?'invalid-json':JSON.stringify(competing);},removeItem:()=>{removes++;stored=null;}}),fetchImpl:async()=>{calls++;throw Error('Unexpected review transport');}});
+  const view=startVacancySchedulerReconciliation({getLocks:()=>scenario==='lock-unavailable'?undefined:scenario==='lock-contended'?{request:async(name,options,callback)=>{assert.equal(options.mode,'exclusive');assert.equal(options.ifAvailable,true);return callback(null);}}:reconciliationFixtureLocks,enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new CompetingReservationNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:()=>{writes++;stored=scenario==='corrupt-on-write'?'invalid-json':JSON.stringify(competing);},removeItem:()=>{removes++;stored=null;}}),fetchImpl:async()=>{calls++;throw Error('Unexpected review transport');}});
   const fields=all().filter(n=>n.type==='text');
   for(const [i,value] of [scheduleRevision,dispatchAt].entries()){fields[i].value=value;fields[i].events.input();}
   all().find(n=>n.type==='checkbox').checked=true;
@@ -1058,10 +1058,13 @@ console.log('PASS reconciliation recovery storage warning persists during refere
   all().find(n=>n.tag==='button'&&n.textContent==='Record review').events.click();
   await new Promise(r=>setImmediate(r));
   assert.equal(calls,0);assert.equal(removes,0);
-  assert.equal(writes,scenario==='occupied-before-submit'?0:1);
+  assert.equal(writes,['replaced-on-write','corrupt-on-write'].includes(scenario)?1:0);
   assert.equal(all().some(n=>n.tag==='button'&&n.textContent==='Record review'),false);
   if(scenario==='corrupt-on-write'){
    assert.equal(stored,'invalid-json');
+   assert.match(all().find(n=>n.attributes.role==='alert').textContent,/new reviews blocked/);
+  }else if(scenario.startsWith('lock-')){
+   assert.equal(stored,null);
    assert.match(all().find(n=>n.attributes.role==='alert').textContent,/new reviews blocked/);
   }else{
    assert.deepEqual(JSON.parse(stored),competing);
