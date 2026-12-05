@@ -14,8 +14,9 @@ begin
  -- Match account transaction lock order: actor, link, preference, queue, receipt.
  perform 1 from auth.users u where u.id=recipient and not u.is_anonymous for update;
  if not found then return jsonb_build_object('status','skipped');end if;
- if not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text in ('candidate','employer'))
- or exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text='admin') then
+ -- A missing or ambiguous Foundation role is not notification authorization.
+ if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
+ or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text in ('candidate','employer')) then
  return jsonb_build_object('status','skipped');end if;
  select l.telegram_user_id,p.locale into chat,lang
  from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
@@ -23,7 +24,7 @@ begin
  if not found then return jsonb_build_object('status','skipped');end if;
  select q.kind into category from private.telegram_notification_queue q
  where q.bot_role='user' and q.event_id=p_event_id and q.user_id=recipient
- and q.created_at>=statement_timestamp()-interval '24 hours' for update;
+ and q.created_at between statement_timestamp()-interval '24 hours' and statement_timestamp() for update;
  if not found then return jsonb_build_object('status','skipped');end if;
  receipt:=pg_catalog.gen_random_uuid();
  insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id)
@@ -41,7 +42,7 @@ begin
  if p_event_id is null or p_founder_chat is null or p_founder_chat not between 1 and 9007199254740991 then return jsonb_build_object('status','skipped');end if;
  select q.kind into category from private.telegram_notification_queue q
  where q.bot_role='founder' and q.event_id=p_event_id and q.user_id is null
- and q.created_at>=statement_timestamp()-interval '24 hours' for update;
+ and q.created_at between statement_timestamp()-interval '24 hours' and statement_timestamp() for update;
  if not found then return jsonb_build_object('status','skipped');end if;
  insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id)
  values(pg_catalog.gen_random_uuid(),'founder',p_event_id)
