@@ -1,8 +1,10 @@
--- REVIEW ONLY. Requires both notification capability proposals.
+-- REVIEW ONLY. Requires both notification capability proposals and consent timing.
 -- One-use authorization marker binds the existing claim to a single attempt.
 -- No transport, scheduler, runtime caller grants or hosted activation.
 -- Source provenance and trusted founder configuration remain release gates.
 alter table private.telegram_delivery_receipts add column authorized_at timestamptz;
+grant select(consent_since) on private.telegram_notification_preferences to pkaa_tg_user_notice_owner;
+grant select(linked_at) on private.telegram_account_links to pkaa_tg_user_notice_owner;
 grant select(authorized_at),update(authorized_at) on private.telegram_delivery_receipts to pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner;
 -- Separate authorization from terminal completion while retaining role RLS.
 -- Column privileges are shared with completion; entry points are ungranted
@@ -16,18 +18,19 @@ create policy tg_founder_notice_authorize on private.telegram_delivery_receipts 
 create function private.telegram_user_notice_authorize(p_receipt uuid,p_event uuid,p_chat bigint,p_kind text,p_locale text)
 returns jsonb language plpgsql security definer set search_path=''
 as $fn$
-declare recipient uuid; chat bigint; lang text; category text; admitted uuid;
+declare recipient uuid; chat bigint; lang text; category text; admitted uuid; consent_start timestamptz; link_start timestamptz;
  denied jsonb:=jsonb_build_object('status','denied','receiptId',p_receipt,'eventId',p_event,'role','user');
 begin
  if p_receipt is null or p_event is null or p_chat is null or p_chat not between 1 and 9007199254740991 or p_kind is null or p_locale is null then return denied;end if;
  select q.user_id into recipient from private.telegram_notification_queue q where q.bot_role='user' and q.event_id=p_event;
  if recipient is null or not coalesce(private.telegram_lock_notice_recipient(p_event),false) then return denied;end if;
- select l.telegram_user_id,p.locale into chat,lang from private.telegram_account_links l
+ select l.telegram_user_id,p.locale,p.consent_since,l.linked_at into chat,lang,consent_start,link_start from private.telegram_account_links l
  join private.telegram_notification_preferences p on p.user_id=l.user_id
  where l.user_id=recipient and p.enabled for update of l,p;
  if not found or chat is distinct from p_chat or lang is distinct from p_locale then return denied;end if;
  select q.kind into category from private.telegram_notification_queue q
  where q.bot_role='user' and q.event_id=p_event and q.user_id=recipient
+ and q.created_at>=consent_start and q.created_at>=link_start
  and q.created_at between pg_catalog.clock_timestamp()-interval '24 hours' and pg_catalog.clock_timestamp() for update;
  if not found or category is distinct from p_kind or not coalesce(private.telegram_lock_notice_recipient(p_event),false) then return denied;end if;
  update private.telegram_delivery_receipts set authorized_at=pg_catalog.clock_timestamp()

@@ -63,6 +63,14 @@ export function telegramNotificationLifecycleSql({candidate}){
  IF private.telegram_user_notice_authorize(${id(1202)},${id(1102)},951,'recruitment_status','km')->>'status' IS DISTINCT FROM 'denied' THEN RAISE EXCEPTION 'Revoked consent authorized';END IF;
  END $consent$;
  RESET ROLE;
+ -- Re-enabling consent must not authorize the previously queued receipt.
+ SELECT pg_catalog.pg_sleep(0.01);
+ UPDATE private.telegram_notification_preferences SET enabled=true WHERE user_id='${candidate.sub}';
+ SET LOCAL ROLE ${caller('user')};
+ DO $renewed_consent$ BEGIN
+ IF private.telegram_user_notice_authorize(${id(1202)},${id(1102)},951,'recruitment_status','km')->>'status' IS DISTINCT FROM 'denied' THEN RAISE EXCEPTION 'Renewed consent authorized old event';END IF;
+ END $renewed_consent$;
+ RESET ROLE;
  DO $state$ BEGIN
  -- Check the exact persisted identities rather than merely totals.
  ${roles.map((b,i)=>`IF NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1200+i*10)} AND event_id=${id(1100+i*10)} AND bot_role='${b}' AND outcome='delivered' AND authorized_at IS NOT NULL) OR NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1201+i*10)} AND event_id=${id(1101+i*10)} AND bot_role='${b}' AND outcome='not_sent' AND authorized_at IS NULL) OR NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1202+i*10)} AND event_id=${id(1102+i*10)} AND bot_role='${b}' AND outcome='claimed' AND authorized_at IS NULL) THEN RAISE EXCEPTION 'Lifecycle exact receipt identity mismatch';END IF;`).join('\n')}
