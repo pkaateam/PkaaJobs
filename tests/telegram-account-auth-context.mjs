@@ -162,3 +162,43 @@ import {createTelegramAccountTransactionStore} from '../server/proposals/telegra
  }
 }
 console.log('PASS Telegram account transaction commit uncertainty survives connection disposal failure without retry');
+
+{
+ const expectedLogin='pkaa_fixture_telegram_account_login';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const identity={capability:'pkaa_telegram_account',login:expectedLogin,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
+ const request={credential:token,proofId:other,operation:'preferences',enabled:true,locale:'km'};
+ async function exercise({input=request,enabled=true,accepted=true,malformed=false,changedAt=0,wrongRole=false}={}){
+  const log=[],releases=[];let checks=0,checkouts=0;
+  const store=createTelegramAccountTransactionStore({enabled,expectedLogin,now:()=>now,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
+   checkouts++;
+   return {query:async(q,args)=>{
+    log.push({q,args});
+    if(q.includes('current_user'))return {rows:[wrongRole?{...identity,capability:'pkaa_tg_account_owner'}:identity]};
+    if(q.includes('with_proof'))return {rows:malformed?[]:[{accepted}]};
+    if(q==='commit')return {command:'COMMIT'};
+    return {rows:[]};
+   },release:async discard=>{releases.push(discard);}};
+  }});
+  return {result:await store(input),log,releases,checks,checkouts};
+ }
+ const ok=await exercise();
+ assert.deepEqual(ok.result,{status:'updated'});assert.equal(ok.checks,3);assert.deepEqual(ok.releases,[false]);
+ const mutation=ok.log.filter(v=>v.q.includes('with_proof'));assert.equal(mutation.length,1);
+ assert.equal(mutation[0].q,'select private.telegram_set_preferences_with_proof($1::uuid,$2::uuid,$3::text,$4::boolean,$5::text) as accepted');
+ assert.deepEqual(mutation[0].args,[other,sessionId,'candidate',true,'km']);
+ const claims=ok.log.find(v=>v.q.includes('set_config'));assert.deepEqual(JSON.parse(claims.args[0]),{sub:ownerId,session_id:sessionId,role:'authenticated',is_anonymous:false});
+ assert.equal(ok.log.at(-1).q,'commit');assert.ok(!JSON.stringify(ok.log).includes(token));
+ for(const input of [{...request,role:'admin'},{...request,enabled:'true'},{...request,locale:'invalid'},{...request,proofId:'invalid'},{credential:token,proofId:other,operation:'link',initData:'invalid'}]){
+  const invalid=await exercise({input});assert.deepEqual(invalid.result,{status:'denied'});assert.equal(invalid.checkouts,0);
+ }
+ const disabled=await exercise({enabled:false});assert.deepEqual(disabled.result,{status:'unavailable'});assert.equal(disabled.checkouts,0);
+ const elevated=await exercise({wrongRole:true});assert.deepEqual(elevated.result,{status:'denied'});assert.deepEqual(elevated.releases,[true]);assert.equal(elevated.log.length,1);
+ for(const scenario of [{malformed:true},{changedAt:2},{changedAt:3}]){
+  const r=await exercise(scenario);assert.deepEqual(r.result,{status:'denied'});assert.deepEqual(r.releases,[true]);assert.equal(r.log.at(-1).q,'rollback');assert.equal(r.log.some(v=>v.q==='commit'),false);
+  assert.equal(r.log.filter(v=>v.q.includes('with_proof')).length,scenario.changedAt===2?0:1);
+ }
+}
+console.log('PASS Telegram preference transaction scope: verified local claims, parameter binding, malformed response rejection and session-change rollback');
+
