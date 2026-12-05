@@ -438,11 +438,26 @@ async function verifyRecruitment(env,fixtures,db){
   await denied(await call(other,appPath,'PATCH',{status:'shortlisted'}));
   await denied(await call(candidate,appPath,'PATCH',{status:'hired'}));
   assert.equal((await row(candidate,appPath)).status,'submitted');
+  const statusHistory='/rest/v1/application_status_history?application_id=eq.'+application+'&select=application_id,changed_by,old_status,new_status';
+  const historySnapshot=async()=>{
+   const response=await call(candidate,statusHistory);assert.equal(response.status,200);
+   const entries=await response.json();assert.ok(Array.isArray(entries));
+   return entries.map(entry=>JSON.stringify(entry)).sort();
+  };
   for(const status of ['reviewing','shortlisted','interview']){
    assert.equal((await row(employer,appPath,'PATCH',{status})).status,status);
-   assert.equal((await row(candidate,appPath)).status,status);
-   await denied(await call(other,appPath));
+   const expected=await row(candidate,appPath);
+   assert.equal(expected.status,status);assert.equal(expected.cover_letter,'Synthetic letter');
+   const historyBefore=await historySnapshot();
+   for(const actor of [null,other,candidate]){
+    await denied(await call(actor,appPath,'PATCH',{status:'hired'}));
+    const readback=await row(candidate,appPath);
+    assert.equal(readback.status,status);assert.equal(readback.cover_letter,expected.cover_letter);
+    assert.deepEqual(await historySnapshot(),historyBefore,'Rejected transition changed application history');
+   }
+   for(const actor of [null,other])await denied(await call(actor,appPath));
   }
+  console.log('PASS application transition authorization, preserved applicant data and unchanged history after rejected writes');
   await denied(await call(employer,appPath,'PATCH',{status:'withdrawn'}));
   assert.equal((await row(candidate,appPath)).status,'interview');
   assert.equal((await row(candidate,appPath,'PATCH',{status:'withdrawn'})).status,'withdrawn');
