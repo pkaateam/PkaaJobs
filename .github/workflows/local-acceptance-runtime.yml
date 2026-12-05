@@ -48,6 +48,23 @@ jobs:
           docker network create -o 'com.docker.network.bridge.host_binding_ipv4=127.0.0.1' pkaa-runtime
           if ! supabase start --network-id pkaa-runtime > "$RUNNER_TEMP/pkaa-start.log" 2>&1; then
             echo 'Local stack startup failed; raw logs withheld to avoid credential disclosure.'
+            # Only fixed classifications, never raw provider output or credentials.
+            log="$RUNNER_TEMP/pkaa-start.log"
+            if grep -Eqi 'toomanyrequests|rate limit|429 Too Many Requests' "$log"; then
+              echo 'Local startup failure category=image-rate-limit'
+            elif grep -Eqi 'no space left on device|disk quota exceeded' "$log"; then
+              echo 'Local startup failure category=runner-storage'
+            elif grep -Eqi 'port is already allocated|address already in use' "$log"; then
+              echo 'Local startup failure category=port-conflict'
+            elif grep -Eqi 'unhealthy|health check|healthcheck|not healthy' "$log"; then
+              echo 'Local startup failure category=container-health'
+            elif grep -Eqi 'manifest unknown|failed to pull|pull access denied|failed to resolve reference' "$log"; then
+              echo 'Local startup failure category=image-unavailable'
+            elif grep -Eqi 'context deadline exceeded|i/o timeout|connection timed out' "$log"; then
+              echo 'Local startup failure category=network-timeout'
+            else
+              echo 'Local startup failure category=unclassified'
+            fi
             exit 1
           fi
           curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
