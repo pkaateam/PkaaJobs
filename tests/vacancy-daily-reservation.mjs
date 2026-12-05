@@ -912,3 +912,35 @@ console.log('PASS reconciliation API and historical receipt boundaries: independ
  }
 }
 console.log('PASS administrator reconciliation client: exact audit identity, historical evidence validation, minimized responses and no release authority');
+
+import {startVacancySchedulerReconciliation} from '../client/proposals/vacancy-scheduler-reconciliation-view.mjs';
+{
+ class ConsentNode{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';this.disabled=false;this.checked=false;}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(){}
+  addEventListener(k,fn){this.events[k]=fn;}
+  click(){if(!this.disabled)this.events.click?.();}
+ }
+ const root=new ConsentNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)],find=(tag,value)=>all().find(n=>n.tag===tag&&n.textContent===value);
+ let stored=null,calls=0;
+ const view=startVacancySchedulerReconciliation({enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new ConsentNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:(k,v)=>{stored=v;},removeItem:()=>{stored=null;}}),fetchImpl:async(url,o)=>{
+  calls++;assert.equal(url,'https://fixture.invalid/vacancy-import/scheduler-reconciliation-review');
+  const ref={invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId};
+  assert.deepEqual(JSON.parse(o.body),{...ref,confirmation:true});
+  return new Response(JSON.stringify({...ref,status:'review-recorded',admissionHeld:true,workerTerminationVerified:true,...reviewFlags}),{headers:{'content-type':'application/json'}});
+ }});
+ const fields=()=>all().filter(n=>n.type==='text'),consent=()=>all().find(n=>n.type==='checkbox');
+ function edit(index,value){const input=fields()[index];input.value=value;input.events.input();}
+ edit(0,session);edit(1,dispatchAt);consent().checked=true;
+ edit(0,scheduleRevision);assert.equal(consent().checked,false);
+ find('button','Record review').click();assert.equal(calls,0);assert.equal(stored,null);
+ consent().checked=true;find('button','Record review').click();
+ await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+ assert.equal(calls,1);assert.deepEqual(JSON.parse(stored),{invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId});
+ assert.ok(find('button','Check historical receipt'));assert.equal(find('button','Record review'),undefined);
+ view.destroy();assert.equal(root.children.length,0);
+}
+console.log('PASS reconciliation review consent reset on edited reference; renewed consent and exact recovery identity required');
+
