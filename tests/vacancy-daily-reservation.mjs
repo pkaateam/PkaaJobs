@@ -914,6 +914,8 @@ console.log('PASS reconciliation API and historical receipt boundaries: independ
 console.log('PASS administrator reconciliation client: exact audit identity, historical evidence validation, minimized responses and no release authority');
 
 import {startVacancySchedulerReconciliation} from '../client/proposals/vacancy-scheduler-reconciliation-view.mjs';
+// Explicit deterministic lock provider for single-process synthetic UI fixtures.
+const reconciliationFixtureLocks={request:async(name,options,callback)=>callback({name,mode:'exclusive'})};
 {
  class ConsentNode{
   constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';this.disabled=false;this.checked=false;}
@@ -925,7 +927,7 @@ import {startVacancySchedulerReconciliation} from '../client/proposals/vacancy-s
  }
  const root=new ConsentNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)],find=(tag,value)=>all().find(n=>n.tag===tag&&n.textContent===value);
  let stored=null,calls=0;
- const view=startVacancySchedulerReconciliation({enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new ConsentNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:(k,v)=>{stored=v;},removeItem:()=>{stored=null;}}),fetchImpl:async(url,o)=>{
+ const view=startVacancySchedulerReconciliation({getLocks:()=>reconciliationFixtureLocks,enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new ConsentNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:(k,v)=>{stored=v;},removeItem:()=>{stored=null;}}),fetchImpl:async(url,o)=>{
   calls++;assert.equal(url,'https://fixture.invalid/vacancy-import/scheduler-reconciliation-review');
   const ref={invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId};
   assert.deepEqual(JSON.parse(o.body),{...ref,confirmation:true});
@@ -950,7 +952,7 @@ import {startVacancySchedulerReconciliation} from '../client/proposals/vacancy-s
  // A pending review must remain recoverable after the write gate closes.
  const recoveredRef={invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId};
  let receiptCalls=0,receiptMode='absent',finishReceipt=null,viewer={owner:actor,generation:2,verifiedAdmin:true,accessToken:'a.b.c'};
- const recovery=startVacancySchedulerReconciliation({enabled:true,allowReview:false,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new ConsentNode(t)},getSession:()=>viewer,ensureSession:async()=>{},makeId:()=>{throw Error('Receipt-only mode must not generate review identities');},getStorage:()=>({getItem:()=>stored,setItem:()=>{throw Error('Receipt-only mode must not write pending references');},removeItem:()=>{stored=null;}}),fetchImpl:async(url,o)=>{
+ const recovery=startVacancySchedulerReconciliation({getLocks:()=>reconciliationFixtureLocks,enabled:true,allowReview:false,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new ConsentNode(t)},getSession:()=>viewer,ensureSession:async()=>{},makeId:()=>{throw Error('Receipt-only mode must not generate review identities');},getStorage:()=>({getItem:()=>stored,setItem:()=>{throw Error('Receipt-only mode must not write pending references');},removeItem:()=>{stored=null;}}),fetchImpl:async(url,o)=>{
   receiptCalls++;assert.equal(url,'https://fixture.invalid/vacancy-import/scheduler-reconciliation-receipt');assert.deepEqual(JSON.parse(o.body),recoveredRef);
   const receipt=receiptMode==='absent'?{...recoveredRef,status:'not-observed',historicalOnly:true,workerTerminationVerified:false,...reviewFlags}:{...recoveredRef,status:'review-recorded',historicalOnly:true,workerTerminationVerified:true,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,...reviewFlags};
   if(receiptMode==='mismatch')receipt.reviewId=session;
@@ -1002,7 +1004,7 @@ console.log('PASS reconciliation review consent reset on edited reference; renew
  const root=new RecoveryWarningNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)];
  let calls=0,mode='error';
  const ref={invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId};
- const view=startVacancySchedulerReconciliation({enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new RecoveryWarningNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},getStorage:()=>{throw Error('storage unavailable');},fetchImpl:async(url,o)=>{
+ const view=startVacancySchedulerReconciliation({getLocks:()=>reconciliationFixtureLocks,enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new RecoveryWarningNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},getStorage:()=>{throw Error('storage unavailable');},fetchImpl:async(url,o)=>{
   calls++;assert.equal(url,'https://fixture.invalid/vacancy-import/scheduler-reconciliation-receipt');assert.deepEqual(JSON.parse(o.body),ref);
   if(mode==='error')throw Error('fixture transport unavailable');
   const receipt=mode==='absent'?{...ref,status:'not-observed',historicalOnly:true,workerTerminationVerified:false,...reviewFlags}:{...ref,status:'review-recorded',historicalOnly:true,workerTerminationVerified:true,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,...reviewFlags};
@@ -1048,7 +1050,7 @@ console.log('PASS reconciliation recovery storage warning persists during refere
  for(const scenario of ['occupied-before-submit','replaced-on-write','corrupt-on-write']){
   const root=new CompetingReservationNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)];
   let stored=null,writes=0,removes=0,calls=0;
-  const view=startVacancySchedulerReconciliation({enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new CompetingReservationNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:()=>{writes++;stored=scenario==='corrupt-on-write'?'invalid-json':JSON.stringify(competing);},removeItem:()=>{removes++;stored=null;}}),fetchImpl:async()=>{calls++;throw Error('Unexpected review transport');}});
+  const view=startVacancySchedulerReconciliation({getLocks:()=>reconciliationFixtureLocks,enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new CompetingReservationNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:()=>{writes++;stored=scenario==='corrupt-on-write'?'invalid-json':JSON.stringify(competing);},removeItem:()=>{removes++;stored=null;}}),fetchImpl:async()=>{calls++;throw Error('Unexpected review transport');}});
   const fields=all().filter(n=>n.type==='text');
   for(const [i,value] of [scheduleRevision,dispatchAt].entries()){fields[i].value=value;fields[i].events.input();}
   all().find(n=>n.type==='checkbox').checked=true;
