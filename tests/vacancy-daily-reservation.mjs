@@ -794,3 +794,32 @@ console.log('PASS durable worker binding: exact identities, preflight denial, in
  }
 }
 console.log('PASS durable supervisor worker binding: exact identity, private insert-only scope, confirmed commit required before dispatch');
+
+import {prepareReconciliationAudit,createReconciliationReview} from '../server/proposals/vacancy-scheduler-reconciliation-review.mjs';
+{
+ const ref={invocationId:session,startedAt:dispatchAt},review={...ref,reviewId:batchId,confirmation:true};
+ const flags={reconciliationAuthorized:false,admissionReleaseAuthorized:false,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};
+ const item={ordinal:0,batchId,sourceId:'fixture',scheduleRevision,slotDate:dispatchAt.slice(0,10),plannedAt:dispatchAt,status:'empty',counts:null,dailySlotConsumed:true};
+ const evidence={...ref,scope:'private-scheduler-reconciliation-evidence',admissionHeld:true,state:'unconfirmed',everyObservedIntentTerminal:true,maxSources:1,records:[item],...flags};
+ const termination={...ref,evidenceId:scheduleRevision,terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',workerTerminationVerified:true,...flags};
+ const reviewedAt='2026-12-04T10:05:20.000Z';
+ const a=prepareReconciliationAudit(evidence,termination,review,reviewedAt);
+ assert.equal(a.recordedCount,0);assert.equal(a.emptyCount,1);assert.match(a.evidenceDigest,/^[0-9a-f]{64}$/);
+ assert.deepEqual(prepareReconciliationAudit(evidence,termination,review,reviewedAt),a);
+ const changed=prepareReconciliationAudit({...evidence,records:[{...item,batchId:session}]},termination,review,reviewedAt);
+ assert.notEqual(changed.evidenceDigest,a.evidenceDigest);
+ for(const e of [{...evidence,admissionHeld:false},{...evidence,records:[]},{...evidence,records:[{...item,status:'not-observed'}]},{...evidence,records:[{...item,dailySlotConsumed:false}]},{...evidence,records:[{...item,plannedAt:'2026-12-04T10:05:11.000Z'}]},{...evidence,retryAuthorized:true}]){
+  assert.throws(()=>prepareReconciliationAudit(e,termination,review,reviewedAt));
+ }
+ for(const t of [{...termination,workerTerminationVerified:false},{...termination,invocationId:batchId},{...termination,admissionReleaseAuthorized:true},{...termination,observedAt:'2026-12-04T10:05:21.000Z'}])assert.throws(()=>prepareReconciliationAudit(evidence,t,review,reviewedAt));
+ assert.throws(()=>prepareReconciliationAudit(evidence,termination,review,'2026-12-04T10:06:16.000Z'));
+ assert.throws(()=>prepareReconciliationAudit(evidence,termination,{...review,confirmation:false},reviewedAt));
+ let connects=0,loads=0;
+ const deps={reviewerId:session,schedulerActorId:actor,supervisorId:scheduleRevision,connect:async()=>{connects++;throw Error('Must not connect');},loadAttestation:async()=>{loads++;throw Error('Must not load');},verifyCredential:async()=>({}),now:dispatchNow};
+ assert.throws(()=>createReconciliationReview({...deps,enabled:true,reviewerId:actor}));
+ const disabled=createReconciliationReview(deps);await assert.rejects(disabled('token',session,review));
+ const restricted=createReconciliationReview({...deps,enabled:true});
+ await assert.rejects(restricted('token',actor,review));await assert.rejects(restricted('token',session,{...review,confirmation:false}));
+ assert.equal(connects,0);assert.equal(loads,0);
+}
+console.log('PASS independent reconciliation audit preparation: deterministic digest, exact terminal evidence, fresh termination and reviewer preflight');
