@@ -12,7 +12,8 @@ export function projectExecutiveFinancialSummary(r){
  const pipeline=projectBusinessPerformance(r.pipeline),p=r.recordedPayments;
  if(!count(p?.recordCount)||!Array.isArray(p.currencies)||p.currencies.length>2)throw Error('Payment summary unconfirmed');
  const seen=new Set();
- const currencies=p.currencies.map(c=>{
+ // Materialize every array slot so sparse evidence cannot bypass validation.
+ const currencies=Array.from(p.currencies,c=>{
   if(!['USD','KHR'].includes(c?.currency)||seen.has(c.currency)||!c.statuses||Object.keys(c.statuses).length!==4)throw Error('Currency summary unconfirmed');
   seen.add(c.currency);
   const entries=Object.fromEntries(statuses.map(k=>{const s=c.statuses[k];if(!count(s?.count)||!money(s.recordedAmount)||s.count===0&&s.recordedAmount!=='0.00')throw Error('Payment status unconfirmed');return [k,{count:s.count,recordedAmount:s.recordedAmount}];}));
