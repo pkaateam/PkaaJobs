@@ -230,6 +230,52 @@ function database(env){
    }
    try{
     runSync(setup);
+
+    // Committed scratch-only copy of the rate proposal for independent connections.
+    // Keep the real Foundation administrator predicate and verified Auth claims.
+    {
+     const {verifyCredential}=localCommunicationAuthDependencies(env),claims=await verifyCredential(identities.admin.token);
+     assert.equal(claims.sub,actor);assert.match(claims.session_id,uuid);assert.equal(claims.role,'authenticated');assert.equal(claims.is_anonymous,false);
+     const gate=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
+     const gateStart=gate.indexOf('create table private.account_access_state'),gateEnd=gate.indexOf('-- Restrictive policies intersect',gateStart);
+     assert.ok(gateStart>=0&&gateEnd>gateStart);
+     const rate=readFileSync(new URL('../database/proposals/account-access-rate-limit.sql',import.meta.url),'utf8').trim();
+     assert.ok(rate.startsWith('/*')&&rate.endsWith('*/')&&rate.includes('create function private.consume_account_access_rate_limit()'));
+     const relocate=ddl=>ddl.replaceAll('private.account_access_state',schema+'.account_access_state').replaceAll('private.account_access_allowed',schema+'.account_access_allowed').replaceAll('private.account_access_rate_limits',schema+'.account_access_rate_limits').replaceAll('private.consume_account_access_rate_limit',schema+'.consume_account_access_rate_limit');
+     runSync(relocate(gate.slice(gateStart,gateEnd)+'\n'+rate.slice(2,-2)));
+     const counters=schema+'.account_access_rate_limits',debit=schema+'.consume_account_access_rate_limit()';
+     const identity=`DO $rate_identity$ BEGIN
+      PERFORM set_config('request.jwt.claims','${JSON.stringify({sub:claims.sub,session_id:claims.session_id,role:'authenticated',is_anonymous:false})}',true);
+      PERFORM set_config('request.jwt.claim.sub','${actor}',true);
+      PERFORM set_config('request.jwt.claim.role','authenticated',true);
+      END $rate_identity$;\n`;
+     const minute="floor(extract(epoch from clock_timestamp())/60)::bigint";
+     const runDebit=()=>new Promise((resolve,reject)=>{
+      const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:15000,maxBuffer:65536},(error,stdout)=>{
+       if(error){reject(Error('Concurrent rate debit transaction failed'));return;}
+       const lines=stdout.trim().split(/\s+/);if(lines.length!==1||!['t','f'].includes(lines[0])){reject(Error('Unexpected rate debit output'));return;}
+       resolve(lines[0]);
+      });
+      child.stdin.on('error',()=>{});child.stdin.end(prefix+identity+'SELECT '+debit+'; SELECT pg_sleep(1);\nCOMMIT;');
+     });
+     let verifiedWindow=false;
+     for(let attempt=0;attempt<3;attempt++){
+      const bucket=runSync(`DELETE FROM ${counters}; INSERT INTO ${counters}(actor_id,window_start,request_count) VALUES ('${actor}',date_trunc('minute',clock_timestamp(),'UTC'),9) RETURNING floor(extract(epoch from window_start)/60)::bigint;`).trim();
+      assert.match(bucket,/^\d+$/);
+      const rollbackDebit=await competeSql(identity+`DO $rate_rollback$ BEGIN IF ${debit} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Expected accepted debit' USING ERRCODE='22000'; END IF; RAISE EXCEPTION 'Intentional fixture rollback'; END $rate_rollback$;`);
+      assert.equal(rollbackDebit.ok,false);assert.equal(rollbackDebit.state,'P0001','Expected intentional debit rollback');
+      assert.equal(runSync(`SELECT request_count FROM ${counters} WHERE actor_id='${actor}';`).trim(),'9','Rolled-back debit must not persist');
+      const outcomes=await Promise.all([runDebit(),runDebit()]);
+      const observed=runSync('SELECT '+minute+';').trim();
+      if(observed!==bucket)continue;
+      assert.deepEqual(outcomes.sort(),['f','t'],'Exactly one concurrent tenth debit may commit');
+      assert.equal(runSync(`SELECT request_count FROM ${counters} WHERE actor_id='${actor}';`).trim(),'10');
+      assert.equal(runSync(`SELECT count(*) FROM ${counters};`).trim(),'1');
+      verifiedWindow=true;break;
+     }
+     assert.ok(verifiedWindow,'Concurrent fixed-window verification incomplete');
+     console.log('PASS concurrent PostgreSQL administrator rate-limit boundary: rollback retains capacity, one tenth debit commits, competing eleventh denied');
+    }
     const results=await Promise.all([compete(batchA),compete(batchB)]);
     assert.equal(results.filter(r=>r.ok).length,1,'Exactly one reservation must commit');
     assert.equal(results.find(r=>!r.ok)?.state,'23505','Expected unique constraint conflict');
