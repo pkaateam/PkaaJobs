@@ -170,5 +170,24 @@ create unique index business_expiration_employer_once on private.business_expira
 create index business_expiration_notice_review_page_idx on private.business_expiration_notice_reviews(created_at desc,notice_key);
 alter table private.business_expiration_notice_reviews enable row level security;
 revoke all on private.business_expiration_notice_reviews from public,anon,authenticated,service_role;
+-- Review staging, intentionally isolated from telegram_notification_queue.
+-- One immutable admission per source notice. No chat, message, delivery
+-- state or send authority is persisted. Consent must be checked again
+-- before any future queue promotion; this table is never a transport source.
+alter table private.business_expiration_notice_reviews
+ add constraint business_expiration_notice_audience_identity unique(notice_key,audience);
+create table private.business_expiration_notice_staging (
+ notice_key text primary key,
+ audience text not null check (audience in ('founder','employer')),
+ bot_role text generated always as (case when audience='founder' then 'founder' else 'user' end) stored,
+ locale text not null check (locale in ('en','km','zh')),
+ template_version text not null check (template_version='expiry-v1'),
+ staged_by uuid not null,
+ staged_at timestamptz not null default clock_timestamp() check (isfinite(staged_at)),
+ foreign key(notice_key,audience) references private.business_expiration_notice_reviews(notice_key,audience) on delete restrict
+);
+create index business_expiration_notice_staging_page_idx on private.business_expiration_notice_staging(staged_at desc,notice_key);
+alter table private.business_expiration_notice_staging enable row level security;
+revoke all on private.business_expiration_notice_staging from public,anon,authenticated,service_role;
 -- No default prices, subscription activation, or changes to sponsor_payments.
 commit;
