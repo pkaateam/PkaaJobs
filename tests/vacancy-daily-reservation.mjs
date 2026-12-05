@@ -808,6 +808,22 @@ import {prepareReconciliationAudit,createReconciliationReview} from '../server/p
  assert.deepEqual(prepareReconciliationAudit(evidence,termination,review,reviewedAt),a);
  const changed=prepareReconciliationAudit({...evidence,records:[{...item,batchId:session}]},termination,review,reviewedAt);
  assert.notEqual(changed.evidenceDigest,a.evidenceDigest);
+
+ const validCounts={'pending-review':1,duplicate:0,'conflict-review':0,'possible-duplicate-review':0,rejected:0};
+ const recordedItem={...item,status:'recorded',counts:validCounts};
+ const recordedAudit=prepareReconciliationAudit({...evidence,records:[recordedItem]},termination,review,reviewedAt);
+ assert.equal(recordedAudit.recordedCount,1);assert.equal(recordedAudit.emptyCount,0);
+ assert.equal(prepareReconciliationAudit({...evidence,records:[{...recordedItem,counts:Object.fromEntries(Object.entries(validCounts).reverse())}]},termination,review,reviewedAt).evidenceDigest,recordedAudit.evidenceDigest);
+ for(const counts of [null,{}, {...validCounts,rejected:-1},{...validCounts,rejected:200},{...validCounts,extra:0},{...validCounts,'pending-review':0},{...validCounts,rejected:0.5}]){
+  assert.throws(()=>prepareReconciliationAudit({...evidence,records:[{...recordedItem,counts}]},termination,review,reviewedAt));
+ }
+ assert.throws(()=>prepareReconciliationAudit({...evidence,records:[{...item,counts:validCounts}]},termination,review,reviewedAt));
+ const nextItem={...item,ordinal:1,batchId:session,sourceId:'other'};
+ for(const second of [{...nextItem,batchId:item.batchId},{...nextItem,sourceId:item.sourceId}]){
+  assert.throws(()=>prepareReconciliationAudit({...evidence,maxSources:2,records:[item,second]},termination,review,reviewedAt));
+ }
+ assert.throws(()=>prepareReconciliationAudit({...evidence,maxSources:2,records:[{...item,plannedAt:'2026-12-04T10:05:09.000Z'},nextItem]},termination,review,reviewedAt));
+
  for(const e of [{...evidence,admissionHeld:false},{...evidence,records:[]},{...evidence,records:[{...item,status:'not-observed'}]},{...evidence,records:[{...item,dailySlotConsumed:false}]},{...evidence,records:[{...item,plannedAt:'2026-12-04T10:05:11.000Z'}]},{...evidence,retryAuthorized:true}]){
   assert.throws(()=>prepareReconciliationAudit(e,termination,review,reviewedAt));
  }
