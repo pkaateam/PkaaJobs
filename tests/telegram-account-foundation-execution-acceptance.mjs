@@ -160,6 +160,13 @@ export function telegramAccountFoundationExecutionSql({candidate,employer,admin}
  REVOKE pkaa_tg_account_owner FROM CURRENT_USER;
  REVOKE USAGE ON SCHEMA private FROM pkaa_fixture_tg_foundation_exec;
  REVOKE pkaa_fixture_tg_foundation_exec FROM CURRENT_USER;
+ DO $cleanup_catalog$ DECLARE f text; BEGIN
+ IF has_schema_privilege('pkaa_fixture_tg_foundation_exec','private','USAGE') THEN RAISE EXCEPTION 'Foundation execution fixture privileges retained';END IF;
+ FOREACH f IN ARRAY ARRAY['telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_unlink(uuid,uuid,text)','telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text)'] LOOP
+ IF has_function_privilege('pkaa_fixture_tg_foundation_exec','private.'||f,'EXECUTE') THEN RAISE EXCEPTION 'Foundation execution fixture privileges retained';END IF;
+ END LOOP;
+ IF EXISTS(SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.roleid IN (to_regrole('pkaa_fixture_tg_foundation_exec'),to_regrole('pkaa_tg_account_owner'),to_regrole('pkaa_tg_replay_owner')) OR m.member IN (to_regrole('pkaa_fixture_tg_foundation_exec'),to_regrole('pkaa_tg_account_owner'),to_regrole('pkaa_tg_replay_owner'))) THEN RAISE EXCEPTION 'Foundation execution fixture membership retained';END IF;
+ END $cleanup_catalog$;
  DROP ROLE pkaa_fixture_tg_foundation_exec;
  `;
 }
