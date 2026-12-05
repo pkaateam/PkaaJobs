@@ -20,12 +20,19 @@ export function telegramFoundationRoleProvisioningAcceptance(sql){
  // Run rejection as top-level SQL instead of embedding the DO body:
  // dynamic SQL preserves the original declaration and full review text.
  const deny=(message,state='P0001')=>"DO $reject$ BEGIN BEGIN EXECUTE "+ "$closure$"+closure+"$closure$; RAISE EXCEPTION 'Unexpected provisioning acceptance' USING ERRCODE='PZ090'; EXCEPTION WHEN SQLSTATE '"+state+"' THEN IF SQLERRM<> '"+message+"' THEN RAISE; END IF; END; END $reject$;";
- checks(bootstrap+closure+zero);
+ // The bootstrap rows must originate from a superuser grantor; verify
+ // the exact role/member/option tuple, not just the total edge count.
+ const grantor="SELECT count(*)=2 AND count(*) FILTER(WHERE m.member=to_regrole('"+installer+"') AND g.rolsuper AND m.admin_option AND NOT m.set_option AND NOT m.inherit_option)=2 FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles g ON g.oid=m.grantor WHERE m.roleid IN (to_regrole('"+account+"'),to_regrole('"+replay+"'));";
+ // The former creator must not recover authority after cleanup. Reject
+ // both self-grants and grants to another synthetic CREATEROLE role.
+ const noRegrant="SET LOCAL ROLE "+installer+"; DO $regrant$ DECLARE owner_name text; member_name text; BEGIN FOREACH owner_name IN ARRAY ARRAY['"+account+"','"+replay+"'] LOOP FOREACH member_name IN ARRAY ARRAY['"+installer+"','"+other+"'] LOOP BEGIN EXECUTE format('GRANT %I TO %I WITH SET TRUE, INHERIT FALSE',owner_name,member_name); RAISE EXCEPTION 'Former installer recreated owner membership' USING ERRCODE='PZ091'; EXCEPTION WHEN insufficient_privilege THEN NULL; END; END LOOP; END LOOP; END $regrant$; RESET ROLE;";
+ checks(bootstrap+grantor+closure+zero+noRegrant+zero);
  checks(bootstrap+"SET LOCAL ROLE "+installer+"; "+deny('Foundation provisioning authority unavailable','42501')+" RESET ROLE; "+bootstrap);
  checks(bootstrap+"GRANT "+account+" TO "+other+" WITH SET TRUE, INHERIT FALSE; "+deny('Foundation provisioning unexpected grant edge')+" SELECT count(*)=3 FROM pg_catalog.pg_auth_members WHERE "+edges+";");
  checks(bootstrap+"GRANT "+other+" TO "+account+" WITH SET FALSE, INHERIT FALSE; "+deny('Foundation provisioning unexpected owner membership')+" SELECT count(*)=3 FROM pg_catalog.pg_auth_members WHERE "+edges+";");
  checks(bootstrap+"GRANT "+account+" TO "+other+" WITH ADMIN TRUE, SET FALSE, INHERIT FALSE; "+deny('Foundation provisioning ambiguous installer')+" SELECT count(*)=3 FROM pg_catalog.pg_auth_members WHERE "+edges+";");
  return 5;
 }
-// Dependent grant and exact grantor cases require additional catalog
-// fixtures; no claim that this synthetic authority exists on Supabase.
+// Dependent grant rejection needs an additional fixture; the exact
+// bootstrap grantor and post-revocation authority are verified above.
+// No claim that this synthetic authority exists on Supabase.
