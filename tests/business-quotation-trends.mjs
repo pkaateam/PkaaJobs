@@ -65,6 +65,28 @@ for(const [failure,status,expected] of [['denied',403,1],['limited',429,1],['rev
 }
 console.log('PASS protected quotation trends API, exact UTC scope, aggregate privacy and authorization');
 
+ // A report is private even after a successful query. If disposal of the
+ // report connection fails, the endpoint must not disclose its contents
+ // or retry the rate-limit debit or reporting transaction.
+ mode='normal';connections=0;queries=[];released=[];
+ let quotationReportReleaseAttempts=0;
+ const failedRelease=createBusinessQuotationTrendsHandler({...config,enabled:true,connect:async()=>{
+  const db=await config.connect();
+  if(connections!==2)return db;
+  return {...db,release:async discard=>{
+   quotationReportReleaseAttempts++;assert.equal(discard,false);
+   throw Error('Report connection release unconfirmed');
+  }};
+ }});
+ const releaseDenied=await failedRelease(req());
+ assert.equal(releaseDenied.status,503);
+ assert.deepEqual(await releaseDenied.json(),{status:'unavailable'});
+ assert.equal(connections,2);assert.equal(quotationReportReleaseAttempts,1);
+ assert.equal(queries.filter(q=>q.startsWith('select private.consume_account_access_rate_limit')).length,1);
+ assert.equal(queries.filter(q=>q.startsWith('select id,company_id,plan_id,status,')).length,1);
+ console.log('PASS historical quotation report release failure: private response withheld and no retry');
+
+
 const {createBusinessQuotationTrendsClient,projectQuotationTrends,quotationTrendFilter}=await import('../client/proposals/business-quotation-trends-client.mjs');
 for(const filter of [window,{startDate:'2026-12-05',endDate:'2026-12-15',period:'week'},{startDate:'2024-02-28',endDate:'2024-04-02',period:'month'},{startDate:'2025-12-31',endDate:'2027-01-02',period:'year'}]){
  assert.deepEqual(quotationTrendFilter(filter).buckets,quotationTrendWindow(filter).buckets);
