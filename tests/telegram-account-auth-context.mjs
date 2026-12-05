@@ -362,3 +362,52 @@ import {createTelegramConfirmationChallenge} from '../server/proposals/telegram-
  assert.deepEqual(await uncertain.prepare(request),{status:'denied'});
 }
 console.log('PASS Telegram confirmation challenge: exact operation binding, explicit approval provenance, replay rejection and session recheck');
+
+
+import {createTelegramConfirmationChallengeStore} from '../server/proposals/telegram-confirmation-challenge-store.mjs';
+{
+ const expectedLogin='pkaa_fixture_telegram_challenge_login';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const identity={capability:'pkaa_telegram_confirmation_challenge',login:expectedLogin,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
+ const scope={userId:ownerId,sessionId,role:'candidate',operation:'unlink',challengeId:other,operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'})};
+ const prepare={...scope,issuedAt:now-1000,expiresAt:now+299000};
+ const confirm={...scope,approvalReference:'00000000-0000-4000-8000-000000000061',approvedAt:now-1000};
+ async function exercise({kind='prepare',input,receipt,changedAt=0,wrongRole=false,commitFails=false,releaseFails=false,enabled=true,clock=()=>now}={}){
+  const log=[],releases=[];let checks=0,checkouts=0;
+  const store=createTelegramConfirmationChallengeStore({enabled,expectedLogin,now:clock,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
+   checkouts++;return {query:async(q,args)=>{
+    log.push({q,args});
+    if(q.includes('current_user'))return {rows:[wrongRole?{...identity,capability:'pkaa_telegram_account'}:identity]};
+    if(q.includes('private.telegram_'))return {rows:[{receipt:receipt===undefined?{status:kind==='prepare'?'created':'confirmed',challengeId:other,...(kind==='prepare'?{}:{confirmationId:other}),expiresAt:now+60000}:receipt}]};
+    if(q==='commit'){if(commitFails)throw Error('private commit error');return {command:'COMMIT'};}
+    return {rows:[]};
+   },release:async discard=>{releases.push(discard);if(releaseFails)throw Error('private release error');}};
+  }});
+  return {result:await (kind==='prepare'?store.createAtomic:store.confirmAtomic)(input??(kind==='prepare'?prepare:confirm),token),log,releases,checks,checkouts};
+ }
+ for(const kind of ['prepare','confirm']){
+  const ok=await exercise({kind});assert.deepEqual(ok.result,{status:kind==='prepare'?'created':'confirmed',challengeId:other,...(kind==='prepare'?{}:{confirmationId:other}),expiresAt:now+60000});
+  assert.equal(ok.checks,3);assert.deepEqual(ok.releases,[false]);assert.equal(ok.log.at(-1).q,'commit');
+  assert.ok(!JSON.stringify(ok.log).includes(token));
+  const query=ok.log.find(x=>x.q.includes('private.telegram_'));
+  assert.match(query.q,kind==='prepare'?/telegram_prepare_account_confirmation/:/telegram_consume_account_confirmation/);
+  assert.deepEqual(query.args,[other,sessionId,'candidate','unlink',scope.operationDigest,...(kind==='prepare'?[new Date(prepare.issuedAt).toISOString(),new Date(prepare.expiresAt).toISOString()]:[confirm.approvalReference,new Date(confirm.approvedAt).toISOString()])]);
+  const denied=await exercise({kind,receipt:{status:'denied'}});assert.deepEqual(denied.result,{status:'denied'});assert.equal(denied.log.at(-1).q,'commit');
+  for(const changedAt of [2,3]){const r=await exercise({kind,changedAt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');assert.ok(!r.log.some(x=>x.q==='commit'));}
+  for(const options of [{commitFails:true},{commitFails:true,releaseFails:true},{releaseFails:true}]){
+   const r=await exercise({kind,...options});assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.log.filter(x=>x.q.includes('private.telegram_')).length,1);assert.equal(r.log.filter(x=>x.q==='commit').length,1);
+  }
+  for(const receipt of [null,{status:kind==='prepare'?'created':'confirmed',challengeId:ownerId,confirmationId:other,expiresAt:now+60000},{status:kind==='prepare'?'created':'confirmed',challengeId:other,confirmationId:ownerId,expiresAt:now+300000}]){
+   const r=await exercise({kind,receipt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');
+  }
+ }
+ const wrong=await exercise({wrongRole:true});assert.deepEqual(wrong.result,{status:'denied'});assert.deepEqual(wrong.releases,[true]);assert.equal(wrong.log.length,1);
+ for(const input of [{...prepare,extra:true},{...prepare,role:'admin'},{...prepare,expiresAt:now+300000},{...prepare,issuedAt:now+1},{...prepare,operationDigest:'invalid'}]){
+  const r=await exercise({input});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.checkouts,0);
+ }
+ const wrongConfirmation=await exercise({kind:'confirm',receipt:{status:'confirmed',challengeId:other,confirmationId:ownerId,expiresAt:now+60000}});
+ assert.deepEqual(wrongConfirmation.result,{status:'denied'});assert.equal(wrongConfirmation.log.at(-1).q,'rollback');
+ const disabled=await exercise({enabled:false});assert.deepEqual(disabled.result,{status:'unavailable'});assert.equal(disabled.checkouts,0);
+}
+console.log('PASS Telegram guarded confirmation challenge store: dedicated role, scoped parameters, authoritative receipts, rollback and no automatic retry');
