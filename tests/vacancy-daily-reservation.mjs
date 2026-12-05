@@ -635,3 +635,50 @@ console.log('PASS scheduler runtime clock fault isolation');
  }
 }
 console.log('PASS dispatch intent admission: exact evidence, ownership, ambiguous commit, pre-execution denial and expiry');
+
+import {projectInvocationEvidence,createInvocationEvidenceInspector} from '../server/proposals/vacancy-scheduler-reconciliation.mjs';
+{
+ const ref={invocationId:session,startedAt:dispatchAt},inv={...ref,actorId:actor,state:'unconfirmed',maxSources:1};
+ const item={invocationId:session,ordinal:0,batchId,sourceId:'fixture',scheduleRevision,slotDate:'2026-12-04',plannedAt:dispatchAt};
+ const attempt={batchId,sourceId:'fixture',actorId:actor,startedAt:dispatchAt,state:'recorded'};
+ const slot={batchId,sourceId:'fixture',scheduleRevision,slotDate:item.slotDate,exactAttempt:true};
+ const batch={batchId,actorId:actor,sourceId:'fixture',expectedRows:1};
+ const rows=[{row_index:0,outcome:'pending-review',source_id:'fixture'}];
+ const recorded={...item,attempt,slot,batch,rows};
+ for(const [status,evidence] of [
+  ['recorded',recorded],
+  ['committed-pending-reconciliation',{...recorded,attempt:{...attempt,state:'uncertain'}}],
+  ['empty',{...recorded,attempt:{...attempt,state:'empty'},batch:null,rows:[]}],
+  ['unresolved',{...recorded,attempt:{...attempt,state:'reserved'},batch:null,rows:[]}],
+  ['not-observed',{...item,attempt:null,slot:null,batch:null,rows:[]}]
+ ]){
+  const page=projectInvocationEvidence(inv,[evidence],ref);assert.equal(page.records[0].status,status);assert.equal(page.everyObservedIntentTerminal,['recorded','empty'].includes(status));assert.equal(page.admissionHeld,true);
+  for(const key of ['workerTerminationVerified','reconciliationAuthorized','admissionReleaseAuthorized','executionAuthorized','retryAuthorized','publicationEnabled'])assert.equal(page[key],false);
+  assert.ok(!JSON.stringify(page).includes(actor));
+ }
+ assert.equal(projectInvocationEvidence(inv,[],ref).everyObservedIntentTerminal,false);
+ for(const invalid of [
+  {...recorded,ordinal:1},{...recorded,attempt:{...attempt,actorId:session}},{...recorded,slot:{...slot,exactAttempt:false}},{...recorded,slot:{...slot,scheduleRevision:session}},
+  {...recorded,attempt:null},{...recorded,batch:null,rows:[]},{...recorded,batch:{...batch,expectedRows:2}},{...recorded,rows:[{...rows[0],source_id:'other'}]},
+  {...recorded,attempt:{...attempt,state:'empty'}}
+ ])assert.throws(()=>projectInvocationEvidence(inv,[invalid],ref));
+ let checkouts=0;const queries=[];
+ const inspector=createInvocationEvidenceInspector({enabled:true,now:dispatchNow,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>{checkouts++;return {release:async()=>{},query:async(q,p)=>{
+  queries.push(q);
+  if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};
+  if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+  if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+  if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+  if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+  if(q.includes('from private.vacancy_scheduler_invocations where')){assert.deepEqual(p,[session,dispatchAt]);return {rows:[inv]};}
+  if(q.includes('from private.vacancy_scheduler_dispatch_items where'))return {rows:[item]};
+  if(q.includes('from private.vacancy_sync_daily_slots d where'))return {rows:[slot]};
+  if(q.includes('from private.vacancy_sync_attempts where'))return {rows:[attempt]};
+  if(q.includes('from private.vacancy_import_batches where'))return {rows:[batch]};
+  if(q.includes('from private.vacancy_import_review_rows where'))return {rows};
+  throw Error('Unexpected evidence query');
+ }};}});
+ assert.deepEqual(await inspector('token',actor,ref),projectInvocationEvidence(inv,[recorded],ref));assert.equal(checkouts,1);
+ assert.ok(!queries.some(q=>/^(update|insert|delete|truncate) /i.test(q)));
+}
+console.log('PASS interrupted invocation evidence: exact historical identities, full committed rows, no inferred termination or unlock');
