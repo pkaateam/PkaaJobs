@@ -132,7 +132,7 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
 // Synthetic PostgreSQL only; exact review DDL and guards, no runtime grants.
 {
  const stages=['telegram-persistence','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'];
- const roles=['pkaa_tg_account_owner','pkaa_tg_replay_owner','pkaa_fixture_tg_foundation_exec'];
+ const roles=['pkaa_tg_account_owner','pkaa_tg_replay_owner','pkaa_fixture_tg_foundation_exec','pkaa_fixture_tg_provisioning_probe'];
  const functions=['telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_unlink(uuid,uuid,text)','telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text)','telegram_reserve_replay_via_foundation(uuid,text,text,bigint)'];
  const absent='select '+[...roles.map(r=>"to_regrole('"+r+"') is null"),...functions.map(f=>"to_regprocedure('private."+f+"') is null"),"to_regclass('private.telegram_reauthentication_proofs') is null","to_regclass('private.telegram_account_links') is null"].join(' and ')+';';
  assert.equal(sql(absent),'t');
@@ -144,13 +144,35 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
   // transaction. The existing fixture auth.uid() is restored by rollback.
   const fixtureUid="create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;";
   const behavior=telegramAccountFoundationExecutionSql({candidate:claims(candidate,cs),employer:claims(employer,es),admin:claims(admin,as)});
-  sql("begin; set local statement_timeout='12s'; do $fixture$ begin if current_database()<>'pkaa_communication_fixture' or to_regclass('auth.users') is null then raise exception 'Not synthetic composition fixture';end if;end $fixture$;\n"+fixtureUid+"\n"+ddl+"\n\\echo FOUNDATION_COMPOSITION_STAGE=behavior\n"+behavior+"\nrollback;");
+  // Exercise the exact composed catalog guard after authorized provisioning.
+  // All objects and grants are synthetic and rolled back in this transaction.
+  const review=read('database/review/telegram-account-foundation-execution.sql');
+  const guardStart=review.indexOf('do $guard$'),guardEnd=review.indexOf('$guard$;',guardStart+10);
+  assert.ok(guardStart>=0&&guardEnd>guardStart,'Missing composed owner closure guard');
+  const closure=review.slice(guardStart,guardEnd+'$guard$;'.length);
+  assert.ok(!closure.includes('$fixture_closure$'));
+  const rejected=expected=>"DO $fixture_deny$ DECLARE msg text; BEGIN BEGIN EXECUTE $fixture_closure$"+closure+"$fixture_closure$; RAISE EXCEPTION 'Retained provisioning grant accepted' USING ERRCODE='PZ086'; EXCEPTION WHEN SQLSTATE 'P0001' THEN GET STACKED DIAGNOSTICS msg=MESSAGE_TEXT; IF msg<> '"+expected+"' THEN RAISE; END IF; END; END $fixture_deny$;";
+  const provisioning=[
+   "DO $fixture_authority$ BEGIN IF current_database()<>'pkaa_communication_fixture' OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) THEN RAISE EXCEPTION 'Isolated authorized provisioning required';END IF;END $fixture_authority$;",
+   "CREATE ROLE pkaa_fixture_tg_provisioning_probe NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;",
+   "GRANT pkaa_tg_account_owner,pkaa_tg_replay_owner TO pkaa_fixture_tg_provisioning_probe WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;",
+   rejected('Composed Foundation owner membership retained'),
+   "REVOKE pkaa_tg_account_owner,pkaa_tg_replay_owner FROM pkaa_fixture_tg_provisioning_probe RESTRICT;",
+   closure,
+   "GRANT pkaa_tg_account_owner TO pkaa_tg_replay_owner WITH SET TRUE, INHERIT FALSE;",
+   rejected('Replay owner inherits account capability'),
+   "REVOKE pkaa_tg_account_owner FROM pkaa_tg_replay_owner RESTRICT;",
+   closure,
+   "DROP ROLE pkaa_fixture_tg_provisioning_probe;"
+  ].join('\n');
+
+  sql("begin; set local statement_timeout='12s'; do $fixture$ begin if current_database()<>'pkaa_communication_fixture' or to_regclass('auth.users') is null then raise exception 'Not synthetic composition fixture';end if;end $fixture$;\n"+fixtureUid+"\n"+ddl+"\n\\echo FOUNDATION_COMPOSITION_STAGE=provisioning\n"+provisioning+"\n\\echo FOUNDATION_COMPOSITION_STAGE=behavior\n"+behavior+"\nrollback;");
  }catch(error){
   const stage=[...String(error?.stdout??'').matchAll(/^FOUNDATION_COMPOSITION_STAGE=([a-z-]+)\r?$/gm)].at(-1)?.[1];
   const detail=String(error?.stderr??'');
   const categories=[[/Unsafe Foundation execution wrapper/i,'wrapper-catalog'],[/Incompatible Foundation execution prerequisites/i,'incompatible-prerequisites'],[/helper grant ineffective/i,'helper-grant'],[/membership retained/i,'retained-membership'],[/owner attributes/i,'owner-attributes'],[/execution bypass/i,'execution-bypass'],[/insert-only boundary/i,'replay-insert-only'],[/direct identity table capability/i,'identity-table-access'],[/schema capability/i,'schema-access'],[/owner exceeds capability/i,'owner-boundary'],[/forced RLS/i,'forced-rls'],[/SET path retained/i,'installer-set-path'],[/inherits account capability/i,'owner-membership']];
   const category=categories.find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
-  console.error('Synthetic Foundation composition stage='+([...stages,'behavior'].includes(stage)?stage:'unknown')+' category='+category);
+  console.error('Synthetic Foundation composition stage='+([...stages,'provisioning','behavior'].includes(stage)?stage:'unknown')+' category='+category);
   assert.equal(sql(absent),'t','Composition rollback residue');
   throw Error('Isolated Foundation account execution composition failed');
  }
