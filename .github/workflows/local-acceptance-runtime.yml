@@ -319,6 +319,13 @@ jobs:
           assert.ok(db.password,'Local database password missing');
           console.log('PASS local connection origins and credential role types (values withheld)');
           JS
+      - name: Verify real browser reconciliation multi-tab locking
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check tests/local-reconciliation-tabs.mjs
+          command -v google-chrome >/dev/null
+          node tests/local-reconciliation-tabs.mjs
       - name: Run real synthetic account and browser acceptance
         env:
           PK_LOCAL_BROWSER_OPT_IN: real-disposable-browser-only
