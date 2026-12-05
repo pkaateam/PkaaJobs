@@ -478,6 +478,10 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(restricted(employer,es),"select count(*) from private.telegram_reauthentication_proofs where user_id<>'"+employer+"' or session_id<>'"+es+"';",'0');
  outcome(restricted(candidate,cs),"select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(181)+"';",'0');
  outcome(restricted(candidate,cs),"select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(180)+"' and user_id='"+candidate+"' and session_id='"+cs+"' and consumed_at is not null;",'1');
+ outcome(restricted(candidate,cs),"select count(*) from private.telegram_reauthentication_proofs where user_id<>'"+candidate+"' or session_id<>'"+cs+"';",'0');
+ // A scoped account owner must not be able to alter another actor's retained proof.
+ outcome(restricted(candidate,cs),"with changed as (update private.telegram_reauthentication_proofs set consumed_at=statement_timestamp() where proof_id='"+proof(181)+"' returning proof_id) select count(*) from changed;",'0','rollback;');
+ outcome(restricted(employer,es),"with changed as (update private.telegram_reauthentication_proofs set consumed_at=statement_timestamp() where proof_id='"+proof(180)+"' returning proof_id) select count(*) from changed;",'0','rollback;');
  assert.equal(sql("select count(*) from private.telegram_notification_preferences where enabled;"),'0');
  sql("delete from private.telegram_account_links where user_id in ('"+candidate+"','"+employer+"');");
  console.log('PASS Telegram restricted account owner: no caller execution, no Foundation writes, no issuance, and cross-account forced RLS isolation in synthetic fixture');
