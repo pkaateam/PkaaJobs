@@ -30,7 +30,7 @@ assert.equal(directoryRequests.at(-1).searchParams.get('limit'),'1');
 assert.equal(directoryRequests.at(-1).searchParams.get('id'),'in.('+applicationId+')');
 const baselineRequests=directoryRequests.length;
 assert.equal((await native.loadInboxDirectory({...scope,ids:[]})).length,0);
-for(const ids of [[applicationId,applicationId],['bad'],Array.from({length:26},(_,i)=>id(i+20))])await assert.rejects(native.loadInboxDirectory({...scope,ids}));
+for(const ids of [[applicationId,applicationId],['bad'],Array(1),[{toString:()=>applicationId}],Array.from({length:26},(_,i)=>id(i+20))])await assert.rejects(native.loadInboxDirectory({...scope,ids}));
 state.employer=true;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));state.employer=false;
 state.resetPending=true;await assert.rejects(native.loadInboxDirectory(scope));state.resetPending=false;
 state.panels.candidate.open=false;await assert.rejects(native.loadInboxDirectory(scope));state.panels.candidate.open=true;
@@ -39,9 +39,21 @@ state.panels.candidate.hidden=true;await assert.rejects(native.loadInboxDirector
 state.workspaceDialog.open=false;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));state.workspaceDialog.open=true;
 state.workspaceSettings.open=false;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));state.workspaceSettings.open=true;
 state.currentUser={id:participantId};await assert.rejects(native.loadInboxDirectory(scope));state.currentUser={id:owner};
+for(const token of [null,'','   ',{}]){
+ state.account.access_token=token;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));
+}
+state.account.access_token='synthetic.fixture.token';
+for(const generation of [-1,1.5,NaN,'1']){
+ state.sessionGeneration=generation;assert.equal(native.sessionFor('candidate'),null);await assert.rejects(native.loadInboxDirectory(scope));
+}
+state.sessionGeneration=1;
+state.account.user.id=state.currentUser.id='invalid-owner';
+assert.equal(native.sessionFor('candidate'),null);
+await assert.rejects(native.loadInboxDirectory({...scope,owner:'invalid-owner'}));
+state.account.user.id=state.currentUser.id=owner;
 const canceled=new AbortController();canceled.abort();await assert.rejects(native.loadInboxDirectory({...scope,signal:canceled.signal}));
 assert.equal(directoryRequests.length,baselineRequests,'Invalid scope must never call REST');
-for(const rows of [[],[scopedRow,scopedRow],[{...scopedRow,id:id(9)}],[{...scopedRow,status:'draft'}],[{...scopedRow,applicant_id:participantId}],[{...scopedRow,jobs:{...scopedRow.jobs,companies:{owner_id:participantId,verification_status:'pending'}}}],[{...scopedRow,jobs:{...scopedRow.jobs,title:' '.repeat(5)}}],[{...scopedRow,jobs:{...scopedRow.jobs,title:'x'.repeat(301)}}]]){
+for(const rows of [[],[scopedRow,scopedRow],[{...scopedRow,id:id(9)}],[{...scopedRow,status:'draft'}],[{...scopedRow,status:'unexpected'}],[{...scopedRow,status:null}],[{...scopedRow,applicant_id:{toString:()=>owner}}],[{...scopedRow,applicant_id:participantId}],[{...scopedRow,jobs:{...scopedRow.jobs,companies:{owner_id:participantId,verification_status:'pending'}}}],[{...scopedRow,jobs:{...scopedRow.jobs,title:' '.repeat(5)}}],[{...scopedRow,jobs:{...scopedRow.jobs,title:'x'.repeat(301)}}]]){
  directoryRows=rows;await assert.rejects(native.loadInboxDirectory(scope));
 }
 directoryRows=[scopedRow];let releaseDirectory;pendingDirectory=new Promise(resolve=>{releaseDirectory=resolve;});
