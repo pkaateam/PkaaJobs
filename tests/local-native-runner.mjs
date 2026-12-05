@@ -255,6 +255,32 @@ function database(env){
      IF (SELECT count(*) FROM ${invocationTable})<>2 OR (SELECT count(*) FROM ${invocationTable} WHERE state='unconfirmed' AND recorded_count IS NULL AND empty_count IS NULL AND unconfirmed_count IS NULL)<>1 OR (SELECT count(*) FROM ${invocationTable} WHERE state='completed' AND recorded_count=1)<>1 THEN RAISE EXCEPTION 'Global invocation evidence mismatch'; END IF;
      END $held$;`);
     console.log('PASS independent PostgreSQL global scheduler admission race, terminal release and unconfirmed retention');
+
+    // Independent connections compete for the exact review-only schema, not a mocked store.
+    const reconciliationTable=schema+'.vacancy_scheduler_reconciliation_reviews';
+    const reviewA=randomUUID(),reviewB=randomUUID(),evidenceA=randomUUID(),evidenceB=randomUUID();
+    const insertReview=(reviewId,invocationId,evidenceId,started=stamp)=>`INSERT INTO ${reconciliationTable}
+     (review_id,invocation_id,started_at,reviewer_id,evidence_id,terminated_at,observed_at,reviewed_at,evidence_digest,recorded_count,empty_count)
+     VALUES ('${reviewId}','${invocationId}',${started},'${actor}','${evidenceId}',${stamp}+interval '10 seconds',${stamp}+interval '15 seconds',${stamp}+interval '20 seconds',repeat('a',64),1,0);`;
+    const reviewRace=await Promise.all([competeSql(insertReview(reviewA,nextInvocation,evidenceA)+' SELECT pg_sleep(1);'),competeSql(insertReview(reviewB,nextInvocation,evidenceB)+' SELECT pg_sleep(1);')]);
+    assert.equal(reviewRace.filter(r=>r.ok).length,1,'Exactly one reconciliation audit must commit');
+    assert.equal(reviewRace.find(r=>!r.ok)?.state,'23505','Expected unique invocation review conflict');
+    const winningReview=reviewRace[0].ok?reviewA:reviewB,winningEvidence=reviewRace[0].ok?evidenceA:evidenceB;
+    const completedInvocation=runSync(`SELECT invocation_id FROM ${invocationTable} WHERE state='completed';`).trim();
+    assert.match(completedInvocation,uuid);
+    const evidenceReplay=await competeSql(insertReview(randomUUID(),completedInvocation,winningEvidence));
+    assert.equal(evidenceReplay.ok,false);assert.equal(evidenceReplay.state,'23505','Evidence cannot be reused across invocations');
+    const wrongStart=await competeSql(insertReview(randomUUID(),completedInvocation,randomUUID(),"("+stamp+"+interval '1 second')"));
+    assert.equal(wrongStart.ok,false);assert.equal(wrongStart.state,'23503','Expected exact invocation start foreign key conflict');
+    runSync(`DO $review_race$ BEGIN
+     IF (SELECT count(*) FROM ${reconciliationTable})<>1 OR NOT EXISTS(SELECT 1 FROM ${reconciliationTable} WHERE review_id='${winningReview}' AND evidence_id='${winningEvidence}' AND invocation_id='${nextInvocation}' AND reviewer_id='${actor}' AND evidence_digest=repeat('a',64) AND recorded_count=1 AND empty_count=0)
+      OR NOT EXISTS(SELECT 1 FROM ${invocationTable} WHERE invocation_id='${nextInvocation}' AND state='unconfirmed' AND recorded_count IS NULL AND empty_count IS NULL AND unconfirmed_count IS NULL)
+      OR (SELECT count(*) FROM ${invocationTable})<>2
+     THEN RAISE EXCEPTION 'Reconciliation audit conflict or admission integrity mismatch'; END IF;
+     END $review_race$;`);
+    const stillHeld=await competeSql(insertInvocation(randomUUID()));
+    assert.equal(stillHeld.ok,false);assert.equal(stillHeld.state,'23505','Review audit must not release global admission');
+    console.log('PASS real PostgreSQL reconciliation review race, evidence replay denial, exact invocation identity and unchanged global admission');
    }finally{
     // Only this randomly named, marker-verified scratch schema is removed.
     runSync('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
