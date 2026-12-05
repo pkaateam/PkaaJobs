@@ -1674,8 +1674,10 @@ function database(env){
         if(!waiting)await new Promise(resolve=>setTimeout(resolve,100));
        }
        assert.ok(waiting,'Both restricted account workers must reach lock contention');
-       blocker.stdin.end('ROLLBACK;\n');await exited;
-       assert.equal(blockerResult?.code,0,'Account race blocker rollback failed');
+       const release=scenario.release??'ROLLBACK';
+       assert.ok(release==='ROLLBACK'||(release==='COMMIT'&&scenario.name==='revoked-proof-contention'),'Unsafe account race blocker release');
+       blocker.stdin.end(release+';\n');await exited;
+       assert.equal(blockerResult?.code,0,'Account race blocker release failed');
        settled=await results;
       }finally{
        if(!blocker.stdin.destroyed&&!blocker.stdin.writableEnded)blocker.stdin.end('ROLLBACK;\n');
