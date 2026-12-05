@@ -243,4 +243,53 @@ begin
  raise notice 'PASS private entitlement evidence binding, decision restrictions, linear history and no activation';
 end $entitlement_review_fixture$;
 
+-- Durable review deduplication, not notification delivery.
+do $expiration_notice_fixture$
+declare
+ c uuid := '96000000-0000-4000-8000-000000000001';
+ t uuid := '96000000-0000-4000-8000-000000000002';
+ o uuid := '96000000-0000-4000-8000-000000000003';
+ o2 uuid := '96000000-0000-4000-8000-000000000004';
+ expiry timestamptz := '2026-12-12 02:00:00+00';
+ before_expiry timestamptz := '2026-12-05 02:00:00+00';
+begin
+ if exists(select 1 from private.business_expiration_notice_reviews) then raise exception 'Notice review must start empty'; end if;
+ if not (select relrowsecurity from pg_catalog.pg_class where oid='private.business_expiration_notice_reviews'::regclass) then raise exception 'RLS missing'; end if;
+ if exists(select 1 from unnest(array['anon','authenticated','service_role']) as r(role_name) where has_table_privilege(r.role_name,'private.business_expiration_notice_reviews','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) then raise exception 'Unexpected notice review privilege'; end if;
+ insert into private.business_expiration_notice_reviews(notice_key,audience,company_id,owner_id,target_kind,target_id,target_expires_at,notice_code,created_at)
+ values(repeat('a',64),'founder',c,null,'job',t,expiry,'target_expiring',before_expiry),
+ (repeat('b',64),'employer',c,o,'job',t,expiry,'target_expiring',before_expiry);
+ begin
+  insert into private.business_expiration_notice_reviews(notice_key,audience,company_id,target_kind,target_id,target_expires_at,notice_code,created_at)
+  values(repeat('c',64),'founder',c,'job',t,expiry,'target_expiring',before_expiry);
+  raise exception 'Duplicate founder scope accepted';
+ exception when unique_violation then null; end;
+ begin
+  insert into private.business_expiration_notice_reviews(notice_key,audience,company_id,owner_id,target_kind,target_id,target_expires_at,notice_code,created_at)
+  values(repeat('d',64),'employer',c,o,'job',t,expiry,'target_expiring',before_expiry);
+  raise exception 'Duplicate employer scope accepted';
+ exception when unique_violation then null; end;
+ begin
+  insert into private.business_expiration_notice_reviews(notice_key,audience,company_id,owner_id,target_kind,target_id,target_expires_at,notice_code,created_at)
+  values(repeat('e',64),'employer',c,null,'job',t,expiry,'target_expiring',before_expiry);
+  raise exception 'Missing owner binding accepted';
+ exception when check_violation then null; end;
+ begin
+  insert into private.business_expiration_notice_reviews(notice_key,audience,company_id,target_kind,target_id,target_expires_at,notice_code,created_at)
+  values(repeat('e',64),'founder',c,'job',t,expiry,'target_expired',before_expiry);
+  raise exception 'Premature expired notice accepted';
+ exception when check_violation then null; end;
+ begin
+  insert into private.business_expiration_notice_reviews(notice_key,audience,company_id,target_kind,target_id,target_expires_at,notice_code,created_at)
+  values(repeat('e',64),'founder',c,'job',t,expiry,'target_expiring',expiry);
+  raise exception 'Late upcoming expiry notice accepted';
+ exception when check_violation then null; end;
+ insert into private.business_expiration_notice_reviews(notice_key,audience,company_id,owner_id,target_kind,target_id,target_expires_at,notice_code,created_at)
+ values(repeat('e',64),'employer',c,o2,'job',t,expiry,'target_expiring',before_expiry),
+ (repeat('f',64),'founder',c,null,'job',t,expiry,'target_expired',expiry),
+ (repeat('1',64),'founder',c,null,'job',t,expiry+interval '1 day','target_expiring',before_expiry);
+ if (select count(*) from private.business_expiration_notice_reviews)<>5 then raise exception 'Unexpected review record count'; end if;
+ raise notice 'PASS private expiry review deduplication, audience binding, time boundaries and closed access';
+end $expiration_notice_fixture$;
+
 rollback;
