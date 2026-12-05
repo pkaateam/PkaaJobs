@@ -98,6 +98,14 @@ export function telegramNotificationBehaviorSql({candidate,employer}){
  REVOKE pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner FROM CURRENT_USER;
  REVOKE USAGE ON SCHEMA private FROM pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice;
  REVOKE pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice FROM CURRENT_USER;
+ DO $fixture_notice_cleanup$ BEGIN
+ IF has_schema_privilege('pkaa_fixture_tg_user_notice','private','USAGE') OR has_schema_privilege('pkaa_fixture_tg_founder_notice','private','USAGE')
+ OR has_function_privilege('pkaa_fixture_tg_user_notice','private.telegram_user_notice_claim(uuid)','EXECUTE')
+ OR has_function_privilege('pkaa_fixture_tg_user_notice','private.telegram_user_notice_complete(uuid,text)','EXECUTE')
+ OR has_function_privilege('pkaa_fixture_tg_founder_notice','private.telegram_founder_notice_claim(uuid,bigint)','EXECUTE')
+ OR has_function_privilege('pkaa_fixture_tg_founder_notice','private.telegram_founder_notice_complete(uuid,text)','EXECUTE') THEN RAISE EXCEPTION 'Disposable notice caller privilege retained'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND (pg_has_role(current_user,'pkaa_fixture_tg_user_notice','SET') OR pg_has_role(current_user,'pkaa_fixture_tg_founder_notice','SET') OR pg_has_role(current_user,'pkaa_tg_user_notice_owner','SET') OR pg_has_role(current_user,'pkaa_tg_founder_notice_owner','SET')) THEN RAISE EXCEPTION 'Disposable notice installer SET path retained after cleanup'; END IF;
+ END $fixture_notice_cleanup$;
  DROP ROLE pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice;
  `;
 }
