@@ -34,3 +34,27 @@ assert.equal((await create({...config,gates:{...config.gates,ai:true}}).userPres
 assert.equal(models,1);
 assert.equal((await service.userPresentation({intent:'deploy',role:'founder'})).source,'unavailable');
 console.log('PASS dual Telegram bot synthetic composition and independent release gates');
+
+import {summarizeBusinessPerformance} from '../server/proposals/business-performance-report.mjs';
+const businessId=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const businessReport=summarizeBusinessPerformance({complete:true,quotes:[{requestId:businessId(1),companyId:businessId(2),planId:'featured-weekly',status:'quote_review'}],reviewHeads:[]});
+let businessReads=0,businessMode='normal';
+const businessConfig={...config,founder:{...config.founder,readBusinessSnapshot:async(...args)=>{assert.equal(args.length,0);businessReads++;if(businessMode==='error')throw Error('PRIVATE');return {complete:businessMode!=='incomplete',report:{...businessReport,privateNote:'PRIVATE',paymentActionsEnabled:businessMode==='unsafe'}};}}};
+const beforeGithub=github,beforeModels=models;
+assert.equal((await create(businessConfig).founderWebhook(request(founderSecret,100,42,'/business'))).body.text,'Summary unavailable.');
+assert.equal((await create({...businessConfig,gates:Object.assign(Object.create({businessSummary:true}),businessConfig.gates)}).founderWebhook(request(founderSecret,101,42,'/business'))).body.text,'Summary unavailable.');
+assert.equal(businessReads,0);
+const businessService=create({...businessConfig,gates:{...businessConfig.gates,businessSummary:true}});
+assert.equal((await businessService.founderWebhook(request(founderSecret,102,7,'/business'))).body,null);
+assert.equal((await businessService.founderWebhook(request(userSecret,103,42,'/business'))).status,403);
+await businessService.userWebhook(request(userSecret,104,7,'/business'));
+assert.equal(businessReads,0);
+const businessResponse=await businessService.founderWebhook(request(founderSecret,105,42,'/business'));
+assert.equal(businessResponse.status,200);assert.equal(businessResponse.body.chat_id,42);
+assert.match(businessResponse.body.text,/Quotation requests: 1/);assert.doesNotMatch(businessResponse.body.text,/PRIVATE/);assert.ok(!businessResponse.body.text.includes(businessId(2)));
+assert.equal((await businessService.founderWebhook(request(founderSecret,105,42,'/business'))).body,null);
+assert.equal(businessReads,1);
+for(const [i,mode] of ['incomplete','unsafe','error'].entries()){businessMode=mode;assert.equal((await businessService.founderWebhook(request(founderSecret,110+i,42,'/business'))).body.text,'Summary unavailable.');}
+assert.equal(businessReads,4);assert.equal(github,beforeGithub);assert.equal(models,beforeModels);
+assert.equal((await businessService.founderNotification({})).status,'unavailable');
+console.log('PASS founder business adapter composition, independent gate, replay isolation and aggregate-only reports');
