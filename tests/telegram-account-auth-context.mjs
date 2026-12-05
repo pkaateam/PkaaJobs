@@ -251,3 +251,46 @@ import {createHmac as fixtureHmac} from 'node:crypto';
  }
 }
 console.log('PASS Telegram link transaction signed identity, exact proof-bound parameters and invalid identity rejection before checkout');
+
+
+import {createTelegramProofIssuanceStore} from '../server/proposals/telegram-proof-issuance-store.mjs';
+{
+ const expectedLogin='pkaa_fixture_telegram_issuer_login';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const identity={capability:'pkaa_telegram_proof_issuer',login:expectedLogin,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
+ const input={userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),proofId:other,confirmationId:'00000000-0000-4000-8000-000000000030',eventId:'00000000-0000-4000-8000-000000000031',reauthenticatedAt:now-1000,issuedAt:now,expiresAt:now+299000};
+ async function exercise({value=input,credential=token,enabled=true,receipt={status:'issued',proofId:other,expiresAt:now+60000},changedAt=0,wrongRole=false,commitFails=false,releaseFails=false}={}){
+  const log=[],releases=[];let checks=0,checkouts=0;
+  const store=createTelegramProofIssuanceStore({enabled,expectedLogin,now:()=>now,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
+   checkouts++;return {query:async(q,args)=>{
+    log.push({q,args});
+    if(q.includes('current_user'))return {rows:[wrongRole?{...identity,capability:'pkaa_telegram_account'}:identity]};
+    if(q.includes('telegram_issue_reauthentication_proof'))return {rows:[{receipt}]};
+    if(q==='commit'){if(commitFails)throw Error('private commit error');return {command:'COMMIT'};}
+    return {rows:[]};
+   },release:async discard=>{releases.push(discard);if(releaseFails)throw Error('private release error');}};
+  }});
+  return {result:await store.issueAtomic(value,credential),log,releases,checks,checkouts};
+ }
+ const ok=await exercise();assert.deepEqual(ok.result,{status:'issued',proofId:other,expiresAt:now+60000});assert.equal(ok.checks,3);assert.deepEqual(ok.releases,[false]);
+ const query=ok.log.find(x=>x.q.includes('telegram_issue_reauthentication_proof'));
+ assert.deepEqual(query.args,[other,sessionId,'candidate','unlink',input.operationDigest,input.eventId,input.confirmationId]);
+ assert.ok(!JSON.stringify(ok.log).includes(token));
+ assert.equal(ok.log.at(-1).q,'commit');
+ const businessDenial=await exercise({receipt:{status:'denied'}});assert.deepEqual(businessDenial.result,{status:'denied'});assert.equal(businessDenial.log.at(-1).q,'commit');
+ for(const value of [{...input,extra:true},{...input,role:'admin'},{...input,expiresAt:now+299001},{...input,operationDigest:'invalid'}]){
+  const r=await exercise({value});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.checkouts,0);
+ }
+ const noCredential=await exercise({credential:null});assert.equal(noCredential.checkouts,0);assert.deepEqual(noCredential.result,{status:'denied'});
+ const disabled=await exercise({enabled:false});assert.equal(disabled.checkouts,0);assert.deepEqual(disabled.result,{status:'unavailable'});
+ const wrong=await exercise({wrongRole:true});assert.deepEqual(wrong.result,{status:'denied'});assert.deepEqual(wrong.releases,[true]);assert.equal(wrong.log.length,1);
+ for(const receipt of [null,{status:'issued',proofId:other,expiresAt:now},{status:'issued',proofId:other,expiresAt:now+299001},{status:'issued',proofId:ownerId,expiresAt:now+60000}]){
+  const r=await exercise({receipt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');
+ }
+ for(const changedAt of [2,3]){const r=await exercise({changedAt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');assert.ok(!r.log.some(x=>x.q==='commit'));}
+ for(const scenario of [{commitFails:true},{commitFails:true,releaseFails:true},{releaseFails:true}]){
+  const r=await exercise(scenario);assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.log.filter(x=>x.q.includes('telegram_issue_reauthentication_proof')).length,1);assert.equal(r.log.filter(x=>x.q==='commit').length,1);
+ }
+}
+console.log('PASS Telegram dedicated proof issuance store: scoped credentials, authoritative receipt, rollback, role isolation and no automatic retry');
