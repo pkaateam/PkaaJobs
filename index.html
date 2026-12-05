@@ -6799,14 +6799,14 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
   const panels={candidate:el('candidateDashboard'),employer:el('employerDashboard')},views={};
   let resetPending=false;
   const sessionFor=role=>{
-    const owner=account?.user?.id;
+    const owner=account?.user?.id,accessToken=account?.access_token;
     const panel=Object.hasOwn(panels,role)?panels[role]:null;
-    if(resetPending||!owner||currentUser?.id!==owner||!panel?.open||panel.hidden||!el('pkaiTools')?.open||!el('cloudSettings')?.open)return null;
+    if(resetPending||typeof owner!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(owner)||typeof accessToken!=='string'||!accessToken.trim()||!Number.isSafeInteger(sessionGeneration)||sessionGeneration<0||currentUser?.id!==owner||!panel?.open||panel.hidden||!el('pkaiTools')?.open||!el('cloudSettings')?.open)return null;
     // The reviewed inbox SQL is account-scoped, not role-scoped. Do not
     // expose a mixed-role directory until the role-selection contract is reviewed.
     const candidate=canApplyAsCandidate(),employer=canPostAsEmployer();
     if(candidate===employer||!(role==='candidate'?candidate:employer))return null;
-    return {owner,generation:sessionGeneration,role,verified:true,accessToken:account?.access_token};
+    return {owner,generation:sessionGeneration,role,verified:true,accessToken};
   };
   const roots=Object.fromEntries(Object.entries(panels).map(([role,panel])=>{
     const root=document.createElement('section');root.hidden=true;root.className='communication-inbox-root';panel.append(root);return [role,root];
@@ -6814,13 +6814,13 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
   async function loadInboxDirectory({owner,generation,role,ids,signal}){
     const same=()=>{const s=sessionFor(role);return !signal.aborted&&s?.owner===owner&&s.generation===generation;};
     const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-    if(!same()||!Array.isArray(ids)||ids.length>25||!ids.every(id=>uuid.test(id))||new Set(ids).size!==ids.length)throw Error('Invalid inbox directory.');
+    if(!same()||!Array.isArray(ids)||ids.length>25||!Array.from(ids).every(id=>typeof id==='string'&&uuid.test(id))||new Set(ids).size!==ids.length)throw Error('Invalid inbox directory.');
     if(!ids.length)return [];
     const params=new URLSearchParams({select:'id,applicant_id,status,jobs!inner(title,companies!inner(owner_id,verification_status))',id:'in.('+ids.join(',')+')',status:'neq.draft',limit:String(ids.length)});
     if(role==='candidate')params.set('applicant_id','eq.'+owner);
     else params.set('jobs.companies.owner_id','eq.'+owner);
     const rows=await api('/rest/v1/applications?'+params.toString());
-    if(!same()||!Array.isArray(rows)||rows.length!==ids.length||new Set(rows.map(r=>r.id)).size!==ids.length||rows.some(r=>!ids.includes(r.id)||r.status==='draft'||r.jobs?.companies?.verification_status!=='verified'||!uuid.test(r.applicant_id)||!uuid.test(r.jobs?.companies?.owner_id)||r.applicant_id===r.jobs.companies.owner_id||(role==='candidate'?r.applicant_id!==owner:r.jobs.companies.owner_id!==owner)||typeof r.jobs?.title!=='string'||!r.jobs.title.trim()||r.jobs.title.length>300))throw Error('Inbox directory unavailable.');
+    if(!same()||!Array.isArray(rows)||rows.length!==ids.length||new Set(rows.map(r=>r.id)).size!==ids.length||rows.some(r=>!r||!ids.includes(r.id)||!['submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn'].includes(r.status)||r.jobs?.companies?.verification_status!=='verified'||typeof r.applicant_id!=='string'||!uuid.test(r.applicant_id)||typeof r.jobs?.companies?.owner_id!=='string'||!uuid.test(r.jobs?.companies?.owner_id)||r.applicant_id===r.jobs.companies.owner_id||(role==='candidate'?r.applicant_id!==owner:r.jobs.companies.owner_id!==owner)||typeof r.jobs?.title!=='string'||!r.jobs.title.trim()||r.jobs.title.length>300))throw Error('Inbox directory unavailable.');
     return rows.map(r=>({id:r.id,title:r.jobs.title,status:r.status}));
   }
   function syncInbox(){
