@@ -1575,3 +1575,57 @@ import {createTelegramAuthorityRevocationReceiptStore} from '../server/proposals
  }
 }
 console.log('PASS Telegram authority historical receipt adapter: signed exact event, read-only checkout, strict receipt, no retry or mutation');
+
+
+import {createTelegramAuthorityRevocationReconciliation} from '../server/proposals/telegram-authority-revocation-reconciliation.mjs';
+{
+ const {publicKey,privateKey}=approvalKeys('ed25519'),issuer='synthetic-reconciliation-authority',audience='pkaajobs.telegram.authority-revocation.v1';
+ const event={issuer,audience,eventId:'00000000-0000-4000-8000-000000000125',challengeId:other,userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),source:'authority-challenge-cancellation',revokedAt:now-1000};
+ const sign=v=>({event:v,signature:signApprovalEvidence(null,Buffer.from(JSON.stringify([audience,v.issuer,v.audience,v.eventId,v.challengeId,v.userId,v.sessionId,v.role,v.operation,v.operationDigest,v.source,v.revokedAt]),'utf8'),privateKey).toString('base64url')});
+ const envelope=sign(event),receipt={status:'revocation-recorded',eventId:event.eventId,challengeId:event.challengeId,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ function fixture({lostCommit=false,writeDenied=false,readError=false,reservationError=false,badReservation=false,overrides={}}={}){
+  const queries=[],reservations=[],journal=new Map();let recorded=false;
+  const connect=kind=>async()=>{
+   const identity={capability:kind==='write'?'pkaa_telegram_authority_revoke':'pkaa_telegram_authority_receipt',login:'fixture_'+kind,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+   for(const p of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[p+flag]=false;
+   let pending=false;
+   return {query:async(q,args)=>{queries.push({kind,q,args});
+    if(q.includes('current_user::text as capability'))return {rows:[identity]};
+    if(q.startsWith('select private.telegram_apply_authority_revocation')){assert.equal(kind,'write');pending=!writeDenied;return {rows:[{recorded:pending}]};}
+    if(q.startsWith('select private.telegram_read_authority_revocation')){assert.equal(kind,'read');if(readError)throw Error('synthetic read failure');return {rows:[{receipt:{...receipt,status:recorded?'revocation-recorded':'unconfirmed'}}]};}
+    if(q==='commit'){assert.equal(kind,'write');if(pending)recorded=true;pending=false;return {command:lostCommit?'UNKNOWN':'COMMIT'};}
+    if(q==='rollback'){pending=false;return {command:'ROLLBACK'};}
+    assert.ok(!q.includes('set_config'));return {rows:[]};
+   },release:async()=>{}};
+  };
+  // Synthetic reservation only. Production must use durable atomic storage.
+  const reserveDelivery=async v=>{reservations.push(v);assert.ok(Object.isFrozen(v));assert.deepEqual(Object.keys(v).sort(),['challengeId','deliveryDigest','eventId']);assert.match(v.deliveryDigest,/^[0-9a-f]{64}$/);
+   if(reservationError)throw Error('reservation acknowledgement unavailable');
+   if(badReservation)return {...v,status:'reserved',eventId:ownerId};
+   const prior=journal.get(v.eventId);
+   if(prior)return prior.deliveryDigest===v.deliveryDigest?{...v,status:'existing'}:{status:'conflict'};
+   journal.set(v.eventId,v);return {...v,status:'reserved'};
+  };
+  const options={enabled:true,issuer,publicKey:publicKey.export({type:'spki',format:'pem'}),now:()=>now,connectWrite:connect('write'),writeLogin:'fixture_write',connectRead:connect('read'),readLogin:'fixture_read',reserveDelivery,...overrides};
+  const writes=()=>queries.filter(x=>x.q.startsWith('select private.telegram_apply_authority_revocation')).length;
+  return {service:createTelegramAuthorityRevocationReconciliation(options),restart:()=>createTelegramAuthorityRevocationReconciliation(options),queries,reservations,writes};
+ }
+ const f=fixture();
+ assert.deepEqual(await f.service.reconcile(envelope),{...receipt,status:'unconfirmed'});assert.equal(f.writes(),0);assert.equal(f.reservations.length,0);
+ assert.deepEqual(await f.service.deliver(envelope),receipt);assert.equal(f.writes(),1);
+ assert.deepEqual(await f.restart().deliver(envelope),receipt);assert.equal(f.writes(),1);
+ assert.deepEqual(await f.restart().reconcile(envelope),receipt);assert.equal(f.writes(),1);
+ assert.deepEqual(await f.service.deliver(sign({...event,revokedAt:now-2000})),{status:'unavailable'});assert.equal(f.writes(),1);
+ assert.equal(f.queries.some(x=>x.kind==='read'&&x.q==='commit'),false);
+ for(const opts of [{lostCommit:true},{writeDenied:true},{readError:true}]){
+  const a=fixture(opts),expected=opts.readError?{status:'unavailable'}:opts.writeDenied?{...receipt,status:'unconfirmed'}:receipt;
+  assert.deepEqual(await a.service.deliver(envelope),expected);assert.equal(a.writes(),1);
+  assert.deepEqual(await a.restart().deliver(envelope),expected);assert.equal(a.writes(),1);
+ }
+ const simultaneous=fixture();await Promise.all([simultaneous.service.deliver(envelope),simultaneous.restart().deliver(envelope)]);assert.equal(simultaneous.writes(),1);assert.deepEqual(await simultaneous.service.reconcile(envelope),receipt);
+ for(const opts of [{reservationError:true},{badReservation:true},{overrides:{enabled:false}},{overrides:{readLogin:'fixture_write'}},{overrides:{reserveDelivery:null}}]){
+  const a=fixture(opts);assert.deepEqual(await a.service.deliver(envelope),{status:'unavailable'});assert.equal(a.writes(),0);
+ }
+ const forged=fixture();assert.deepEqual(await forged.service.deliver({...envelope,event:{...event,challengeId:ownerId}}),{status:'unavailable'});assert.equal(forged.queries.length,0);assert.equal(forged.reservations.length,0);
+}
+console.log('PASS Telegram integrated authority revocation reconciliation: exact signed reservation, single write, historical receipt, restart and uncertain delivery');
