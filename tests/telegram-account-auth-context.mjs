@@ -1089,3 +1089,36 @@ import {createTelegramIntegratedConfirmationView} from '../client/proposals/tele
  }
 }
 console.log('PASS Telegram integrated confirmation view: fixed preparation transport, reservation before dispatch, historical recovery and lifecycle cancellation');
+
+
+import {createTelegramTrustedApprovalSubmission} from '../server/proposals/telegram-trusted-approval-submission.mjs';
+{
+ const approvalReference='00000000-0000-4000-8000-000000000094';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const input={credential:token,operation:'preferences',enabled:true,locale:'km',challengeId:other};
+ const expectedDigest=digest({userId:ownerId,sessionId,role:'candidate',operation:'preferences',enabled:true,locale:'km'});
+ const confirmed={status:'confirmed',confirmationId:other,expiresAt:now+60000};
+ async function exercise({request=input,patch={},result=confirmed,changedAt=0,enabled=true,throws=false,late=false,missing=false}={}){
+  let reads=0,writes=0,checks=0,time=now;
+  const submit=createTelegramTrustedApprovalSubmission({enabled,now:()=>time,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},
+   resolveApproval:missing?undefined:async(v,c)=>{reads++;assert.equal(c,token);assert.deepEqual(v,{userId:ownerId,sessionId,role:'candidate',operation:'preferences',challengeId:other,operationDigest:expectedDigest});assert.ok(Object.isFrozen(v));return {...v,approvalReference,verified:true,approved:true,revoked:false,source:'explicit-operation-confirmation',approvedAt:now,...patch};},
+   confirm:async v=>{writes++;assert.deepEqual(v,{...input,approvalReference});assert.ok(Object.isFrozen(v));if(throws)throw Error('Unconfirmed');if(late)time=now+300000;return result;}});
+  return {result:await submit(request),reads,writes,checks};
+ }
+ const ok=await exercise();assert.deepEqual(ok.result,confirmed);assert.equal(ok.reads,1);assert.equal(ok.writes,1);assert.equal(ok.checks,3);
+ for(const request of [{...input,approvalReference},{...input,approved:true},{...input,operationDigest:expectedDigest},{...input,enabled:'true'},{...input,challengeId:'invalid'}]){
+  const r=await exercise({request});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.reads,0);assert.equal(r.writes,0);
+ }
+ for(const patch of [{verified:false},{approved:false},{revoked:true},{source:'browser-click'},{operationDigest:'a'.repeat(64)},{userId:other},{sessionId:other},{challengeId:ownerId},{approvalReference:'invalid'},{approvedAt:now-300000},{approvedAt:now+1},{extra:true}]){
+  const r=await exercise({patch});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.writes,0);
+ }
+ for(const result of [{status:'denied'},{status:'uncertain'},{...confirmed,confirmationId:ownerId},{...confirmed,expiresAt:now},{...confirmed,expiresAt:now+300001},{...confirmed,approvalReference}]){
+  const r=await exercise({result});assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.writes,1);
+ }
+ for(const opts of [{changedAt:3},{late:true},{throws:true}]){
+  const r=await exercise(opts);assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.writes,1);
+ }
+ const changed=await exercise({changedAt:2});assert.deepEqual(changed.result,{status:'denied'});assert.equal(changed.writes,0);
+ for(const opts of [{enabled:false},{missing:true}]){const r=await exercise(opts);assert.deepEqual(r.result,{status:'unavailable'});assert.equal(r.reads,0);assert.equal(r.writes,0);}
+}
+console.log('PASS Telegram trusted approval submission: independently resolved evidence, exact digest and session, no browser approval flags, post-dispatch uncertainty');
