@@ -17,6 +17,13 @@ begin
  -- The Foundation actor lock serializes the reviewed account operations.
  if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then return false;end if;
  delete from private.telegram_account_links where user_id=actor returning true into removed;
+ -- Foreign-key cascade can wait on a concurrent queue or receipt lock.
+ -- Revalidate after the entire deletion, including its cascades. Do not
+ -- report a business denial after a mutation has already succeeded:
+ -- the exception forces rollback of both the deletion and proof.
+ if coalesce(removed,false) and private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
+  raise exception 'Foundation unlink authorization elapsed' using errcode='42501';
+ end if;
  -- Existing FK cascades remove scoped preferences and queued receipts.
  -- A missing association spends the valid proof; unexpected SQL errors
  -- must roll back the entire caller transaction.
@@ -41,6 +48,11 @@ begin
  if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then return false;end if;
  update private.telegram_notification_preferences set enabled=p_enabled,locale=p_locale
  where user_id=actor returning true into changed;
+ -- A trigger or constraint may block after the pre-update check.
+ -- Session expiry after the update must undo the mutation and consumed proof.
+ if coalesce(changed,false) and private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
+  raise exception 'Foundation preference authorization elapsed' using errcode='42501';
+ end if;
  return coalesce(changed,false);
 end;
 $fn$;
