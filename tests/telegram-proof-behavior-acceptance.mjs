@@ -58,7 +58,10 @@ export function telegramProofBehaviorSql({candidate,employer}){
  insert into private.telegram_operation_confirmations(confirmation_id,user_id,session_id,participant_role,operation,operation_digest,confirmed_at,expires_at) values(c3,auth.uid(),${session(candidate)},'candidate','unlink',d3,stamp,stamp+interval '4 minutes');
  if private.telegram_issue_reauthentication_proof(p3,${session(candidate)},'candidate','unlink',d3,e3,c3)->>'status' is distinct from 'issued' then raise exception 'Unlink proof issuance failed';end if;
  if private.telegram_revoke_reauthentication_proof(p3,${session(candidate)},'candidate') is distinct from true then raise exception 'Proof revocation failed';end if;
+ if private.telegram_revoke_reauthentication_proof(p3,${session(candidate)},'candidate') is distinct from false then raise exception 'Repeated proof revocation admitted';end if;
+ if private.telegram_revoke_reauthentication_proof(p2,${session(candidate)},'candidate') is distinct from false then raise exception 'Consumed proof revocation admitted';end if;
  if private.telegram_unlink_account_with_proof(p3,${session(candidate)},'candidate') is distinct from false then raise exception 'Revoked proof admitted';end if;
+ if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p3 and revoked_at is not null and consumed_at is null) or not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p2 and consumed_at is not null and revoked_at is null) then raise exception 'Proof terminal state changed';end if;
  if not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and enabled and locale='km') then raise exception 'Final account state mismatch';end if;
  end;
  $proof_behavior$;`;
