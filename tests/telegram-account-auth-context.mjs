@@ -616,3 +616,30 @@ import {createTelegramConfirmationReceiptStore} from '../server/proposals/telegr
  }
 }
 console.log('PASS Telegram historical receipt store: exact projection, guarded checkout, live session rechecks, rollback-only closure and no retry authority');
+
+
+import {createTelegramConfirmationReceiptHandler} from '../server/proposals/telegram-confirmation-receipt-http.mjs';
+{
+ const origin='https://fixture.invalid',path='/telegram/confirmation-receipt';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const positive={status:'confirmation-recorded',challengeId:other,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ async function exercise({enabled=true,method='POST',url=origin+path,headers={},body=JSON.stringify({challengeId:other}),actorPatch={},changedAt=0,admitted=true,receipt=positive}={}){
+  let checks=0,admissions=0,lookups=0;
+  const handler=createTelegramConfirmationReceiptHandler({enabled,origin,verifySession:async c=>{assert.equal(c,token);return {...actor,...actorPatch,...(++checks===changedAt?{sessionId:other}:{})};},admit:async s=>{admissions++;assert.deepEqual(s,{userId:ownerId,sessionId,role:'candidate',operation:'telegram-confirmation-receipt-read'});return admitted;},lookupReceipt:async (v,c)=>{lookups++;assert.deepEqual(v,{challengeId:other});assert.equal(c,token);return receipt;}});
+  const response=await handler(new Request(url,{method,headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},...(method==='GET'||method==='HEAD'?{}:{body})}));
+  return {status:response.status,headers:response.headers,data:await response.json(),checks,admissions,lookups};
+ }
+ const ok=await exercise();assert.equal(ok.status,200);assert.deepEqual(ok.data,positive);assert.equal(ok.lookups,1);assert.equal(ok.admissions,1);assert.equal(ok.checks,4);
+ assert.equal(ok.headers.get('cache-control'),'no-store, private');assert.equal(ok.headers.get('access-control-allow-origin'),null);
+ assert.deepEqual((await exercise({receipt:{...positive,status:'unconfirmed'}})).data,{...positive,status:'unconfirmed'});
+ for(const [options,expected] of [[{enabled:false},503],[{method:'GET'},405],[{url:origin+'/telegram/other'},404],[{url:origin+path+'?id=x'},400],[{headers:{origin:'https://foreign.invalid'}},403],[{headers:{authorization:'Bearer invalid'}},401],[{headers:{'content-type':'text/plain'}},400],[{body:'{}'},400],[{body:JSON.stringify({challengeId:other,userId:ownerId})},400],[{body:' '.repeat(513)},400],[{actorPatch:{role:'admin'}},403],[{actorPatch:{active:false}},403],[{admitted:false},429]]){
+  const r=await exercise(options);assert.equal(r.status,expected);assert.equal(r.lookups,0);
+ }
+ for(const changedAt of [2,3,4]){
+  const r=await exercise({changedAt});assert.equal(r.status,403);assert.equal(r.lookups,changedAt===4?1:0);
+ }
+ for(const receipt of [{...positive,retryAuthorized:true},{...positive,accountChangeConfirmed:true},{...positive,historicalOnly:false},{...positive,challengeId:ownerId},{...positive,proofId:other},{status:'unavailable'}]){
+  const r=await exercise({receipt});assert.equal(r.status,503);assert.deepEqual(r.data,{status:'unavailable'});
+ }
+}
+console.log('PASS Telegram confirmation receipt HTTP: strict origin and input, durable admission dependency, session rechecks and historical-only response');
