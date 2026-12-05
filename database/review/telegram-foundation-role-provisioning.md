@@ -6,7 +6,7 @@ Status: BLOCKED; no runtime or hosted activation authorized.
 
 On 2026-12-05, isolated runtime runs [47471550041](https://github.com/PkaaTeam/PkaaJobs/actions/runs/47471550041) and [47471610755](https://github.com/PkaaTeam/PkaaJobs/actions/runs/47471610755) reached the split-owner account execution installation and failed with SQLSTATE P0001, category composed-membership-retained. The participant bridge, identity predicates, proof consumption, replay reservation and six replay race scenarios passed separately.
 
-The precise grantor and options on the retained membership are not established by those runs. PostgreSQL 16+ bootstrap ADMIN membership for roles created by a non-superuser CREATEROLE installer is a candidate explanation, not confirmed evidence. ADMIN-only access must not be treated as harmless: it can permit regranting SET or INHERIT.
+Subsequent isolated runtime [47472384454](https://github.com/PkaaTeam/PkaaJobs/actions/runs/47472384454) confirmed SQLSTATE P0001, category bootstrap-admin-membership-retained. The composed guard identifies a retained ADMIN-only membership granted by a superuser to the installer, with SET and INHERIT disabled. ADMIN-only access must not be treated as harmless: it can permit regranting SET or INHERIT. The operational provisioning correction and supported hosted grantor path remain unverified.
 
 ## Required provisioning boundary
 
