@@ -359,7 +359,7 @@ import {createTelegramConfirmationChallenge} from '../server/proposals/telegram-
  const changing=createTelegramConfirmationChallenge({...settings,verifySession:async()=>++checks===1?actor:{...actor,sessionId:other}});
  assert.deepEqual(await changing.prepare(request),{status:'denied'});
  const uncertain=createTelegramConfirmationChallenge({...settings,store:{...store,createAtomic:async()=>({status:'uncertain'})}});
- assert.deepEqual(await uncertain.prepare(request),{status:'denied'});
+ assert.deepEqual(await uncertain.prepare(request),{status:'uncertain'});
 }
 console.log('PASS Telegram confirmation challenge: exact operation binding, explicit approval provenance, replay rejection and session recheck');
 
