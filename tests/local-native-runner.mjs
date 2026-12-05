@@ -977,10 +977,25 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
    const nativeCommunication={applicationId:application,title:'Synthetic release vacancy',body:reply.body,verifyCredential,communication};
    for(const [kind,viewport] of [['candidate','390,844'],['employer','1440,900']]){
     stage='native-website-communication-'+kind;
-    await lifecycle.runParticipantBrowser(kind,identity=>runAuthenticatedBrowser({env:nativeEnv,identity,viewport,nativeCommunication}));
+    const incomingMessageIds=historicalBody.messages.filter(m=>m.sender_id!==fixtures[kind].id).map(m=>m.id);
+    assert.equal(incomingMessageIds.length,1);
+    let readConfirmations=0;
+    const nativeRouter=async request=>{
+     const response=await communication(request);
+     if(new URL(request.url).pathname==='/communication/application-read'){
+      assert.equal(response.status,200);const receipt=await response.clone().json();
+      assert.equal(receipt.status,'recorded');assert.equal(receipt.applicationId,application);
+      // Both historical messages were already read in the preceding bridge
+      // scenarios; real native confirmation must be idempotent across reload.
+      assert.equal(receipt.marked,0);readConfirmations++;
+     }
+     return response;
+    };
+    await lifecycle.runParticipantBrowser(kind,identity=>runAuthenticatedBrowser({env:nativeEnv,identity,viewport,nativeCommunication:{...nativeCommunication,incomingMessageIds,communication:nativeRouter}}));
+    assert.equal(readConfirmations,2,'Expected explicit read confirmation before and after native reload');
     const actor=fixtures[kind],after=await comm(actor,'/communication/application-thread',{applicationId:application,before:null,limit:25});
-    assert.equal(after.status,200);const persisted=await after.json();assert.deepEqual(persisted.messages,historicalBody.messages,'Read-only native browser must preserve message history');
-    console.log('PASS real native website '+kind+' communication inbox, thread, logout and rotated API session');
+    assert.equal(after.status,200);const persisted=await after.json();assert.deepEqual(persisted.messages,historicalBody.messages,'Native read-marker acceptance must preserve message history');
+    console.log('PASS real native website '+kind+' communication inbox, thread, explicit idempotent read before/after reload, logout and rotated API session');
    }
 
   }
