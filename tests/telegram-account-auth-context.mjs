@@ -830,7 +830,7 @@ import {createTelegramPreparationReceiptHandler} from '../server/proposals/teleg
  const identity={capability:'pkaa_telegram_confirmation_receipt',login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
  for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
  const positive={status:'preparation-recorded',attemptId:other,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
- async function exercise({body={attemptId:other},receipt=positive,admitted=true,path='/telegram/preparation-receipt',changedAt=0,enabled=true,rollbackFails=false}={}){
+ async function exercise({body={attemptId:other},receipt=positive,admitted=true,path='/telegram/preparation-receipt',changedAt=0,enabled=true,rollbackFails=false,releaseFails=false}={}){
   let checks=0,admissions=0,checkouts=0;const queries=[],releases=[];
   const verifySession=async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;};
   const lookupReceipt=createTelegramPreparationReceiptStore({enabled,expectedLogin:login,verifySession,connect:async()=>{
@@ -841,7 +841,7 @@ import {createTelegramPreparationReceiptHandler} from '../server/proposals/teleg
     if(q.includes('private.telegram_'))return {rows:[{receipt}]};
     if(q==='rollback'){if(rollbackFails)throw Error('Rollback unconfirmed');return {command:'ROLLBACK'};}
     return {rows:[]};
-   },release:async discard=>releases.push(discard)};
+   },release:async discard=>{releases.push(discard);if(releaseFails)throw Error('Synthetic preparation receipt release failure');}};
   }});
   const handler=createTelegramPreparationReceiptHandler({enabled,origin,verifySession,lookupReceipt,admit:async scope=>{
    admissions++;assert.deepEqual(scope,{userId:ownerId,sessionId,role:'candidate',operation:'telegram-preparation-receipt-read'});return admitted;
@@ -864,6 +864,7 @@ import {createTelegramPreparationReceiptHandler} from '../server/proposals/teleg
   const r=await exercise({receipt});assert.equal(r.status,503);assert.deepEqual(r.data,{status:'unavailable'});assert.deepEqual(r.releases,[true]);
  }
  const failed=await exercise({rollbackFails:true});assert.equal(failed.status,503);assert.deepEqual(failed.releases,[true]);
+ const releaseFailure=await exercise({releaseFails:true});assert.equal(releaseFailure.status,503);assert.deepEqual(releaseFailure.data,{status:'unavailable'});assert.equal(releaseFailure.queries.at(-1).q,'rollback');assert.deepEqual(releaseFailure.releases,[false]);assert.equal(releaseFailure.checkouts,1);
  // Session changes during the database lookup and after its closure.
  for(const changedAt of [4,5,6,7,8]){
   const r=await exercise({changedAt});assert.notEqual(r.status,200);assert.ok(!r.queries.some(x=>x.q==='commit'));
