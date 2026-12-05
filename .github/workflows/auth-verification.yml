@@ -236,6 +236,8 @@ jobs:
         run: node tests/founder-entitlement-review-view.mjs
       - name: Employer entitlement review privacy and ownership checks
         run: node tests/employer-entitlement-review.mjs
+      - name: Employer entitlement HTTP security checks
+        run: node tests/employer-entitlement-review-http.mjs
       - name: Founder entitlement history HTTP checks
         run: node tests/founder-entitlement-history-http.mjs
       - name: Founder subscription review directory checks
