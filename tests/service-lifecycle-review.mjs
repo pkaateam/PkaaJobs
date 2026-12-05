@@ -77,3 +77,31 @@ assert.equal(prepare({evidence:{...evidence,company:{...company,ownerId:id(98)}}
 // Equivalent UTC timestamps must not produce duplicate review proposals.
 assert.equal(prepare({evidence:{...evidence,target:{...target,expiresAt:target.expiresAt.replace('.000Z','Z')}},previousKeys:keys}).status,'duplicate_review_suppressed');
 console.log('PASS expiry notification planning: exact target expiry, audience deduplication, consent pending and no delivery');
+
+
+// Recipient assessment is separate from delivery. Recompute current target
+// evidence and refuse historical notices following consent or link changes.
+const {reviewExpirationRecipient}=await import('../server/proposals/service-expiration-recipient-review.mjs');
+const createdAt=new Date(now-day/2).toISOString(),earlier=new Date(now-day).toISOString(),later=new Date(now-1000).toISOString();
+const employerNotice={...prepared.proposals[1],ownerId:company.ownerId,createdAt};
+const founderNotice={...prepared.proposals[0],ownerId:null,createdAt};
+const employerRecipient={userId:company.ownerId,chatId:123456,role:'employer',roleCount:1,accountActive:true,linkVerified:true,enabled:true,locale:'km',linkedAt:earlier,consentSince:earlier};
+const founderRecipient={userId:id(100),chatId:654321,role:'admin',roleCount:1,accountActive:true};
+const founderConfig={verified:true,userId:founderRecipient.userId,chatId:founderRecipient.chatId,enabled:true,configuredSince:earlier,consentSince:earlier};
+const assess=(overrides={})=>reviewExpirationRecipient({enabled:true,evidence,latestReview,notice:employerNotice,recipient:employerRecipient,...overrides});
+assert.equal(assess({enabled:false}).status,'unavailable');
+for(const args of [{},{notice:founderNotice,recipient:founderRecipient,founderConfig}]){
+ const r=assess(args);assert.equal(r.status,'recipient_review_passed');assert.equal(r.recipientVerified,true);assert.equal(r.consentVerified,true);
+ for(const k of ['deliveryEnabled','deliveryAuthorized','queueCreated','notificationSent','renewalAuthorized','paymentCollected','promotionActivated'])assert.equal(r[k],false);
+ for(const k of ['userId','chatId','ownerId','locale','message'])assert.ok(!Object.hasOwn(r,k));
+ assert.ok(Object.isFrozen(r));
+}
+for(const change of [{key:'0'.repeat(64)},{ownerId:id(99)},{targetId:id(99)},{companyId:id(99)},{code:'target_expired'}])assert.equal(assess({notice:{...employerNotice,...change}}).status,'notice_unconfirmed');
+for(const createdAt of [new Date(now+1).toISOString(),new Date(now-day-1).toISOString(),'2026-02-30T00:00:00.000Z'])assert.equal(assess({notice:{...employerNotice,createdAt}}).status,'notice_stale');
+for(const change of [{userId:id(99)},{role:'candidate'},{roleCount:2},{accountActive:false},{linkVerified:false},{chatId:0},{locale:'invalid'}])assert.equal(assess({recipient:{...employerRecipient,...change}}).status,'recipient_unconfirmed');
+for(const change of [{enabled:false},{linkedAt:later},{consentSince:later},{consentSince:null}])assert.equal(assess({recipient:{...employerRecipient,...change}}).status,'consent_unconfirmed');
+for(const change of [{verified:false},{chatId:999},{userId:id(99)}])assert.equal(assess({notice:founderNotice,recipient:founderRecipient,founderConfig:{...founderConfig,...change}}).status,'recipient_unconfirmed');
+for(const change of [{enabled:false},{configuredSince:later},{consentSince:later}])assert.equal(assess({notice:founderNotice,recipient:founderRecipient,founderConfig:{...founderConfig,...change}}).status,'consent_unconfirmed');
+assert.equal(assess({evidence:{...evidence,quote:{...quote,status:'cancelled'}}}).status,'notice_unconfirmed');
+assert.equal(assess({evidence:{...evidence,target:{...target,expiresAt:new Date(now+6*day).toISOString()}}}).status,'notice_unconfirmed');
+console.log('PASS expiry recipient consent review: identity, opt-in continuity, stale evidence, revocation and no delivery');
