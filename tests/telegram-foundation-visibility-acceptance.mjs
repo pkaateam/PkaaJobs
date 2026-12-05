@@ -10,7 +10,7 @@ export function telegramFoundationVisibilitySql({candidate,employer}){
  }
  assert.notEqual(candidate.sub,employer.sub);assert.notEqual(candidate.session_id,employer.session_id);
  const q=s=>"'"+s.replaceAll("'","''")+"'";
- const claims=(c,anonymous=false,session=c.session_id)=>"SET LOCAL request.jwt.claims="+q(JSON.stringify({sub:c.sub,session_id:session,role:'authenticated',is_anonymous:anonymous}))+"; SET LOCAL request.jwt.claim.sub="+q(c.sub)+";";
+ const claims=(c,anonymous=false,session=c.session_id,role='authenticated')=>"SET LOCAL request.jwt.claims="+q(JSON.stringify({sub:c.sub,session_id:session,role,is_anonymous:anonymous}))+"; SET LOCAL request.jwt.claim.sub="+q(c.sub)+";";
  const check=(c,other,role)=>`DO $visibility$
  BEGIN
  IF current_user<>'pkaa_tg_account_owner' THEN RAISE EXCEPTION 'Wrong account owner test role'; END IF;
@@ -40,6 +40,20 @@ export function telegramFoundationVisibilitySql({candidate,employer}){
  DO $anonymous$ BEGIN
  IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Anonymous claims exposed Foundation rows'; END IF;
  END $anonymous$;
+ -- A valid synthetic identity must not expose rows under elevated, guest or
+ -- incomplete JWT claims. Do not change provider roles or Auth RLS settings.
+ ${claims(candidate,false,candidate.session_id,'service_role')}
+ DO $service_claim$ BEGIN
+ IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Service role claim exposed Foundation rows'; END IF;
+ END $service_claim$;
+ ${claims(candidate,false,candidate.session_id,'anon')}
+ DO $anon_claim$ BEGIN
+ IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Guest role claim exposed Foundation rows'; END IF;
+ END $anon_claim$;
+ ${claims(candidate,null)}
+ DO $missing_anonymous$ BEGIN
+ IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Incomplete anonymity claim exposed Foundation rows'; END IF;
+ END $missing_anonymous$;
  RESET ROLE;
  REVOKE pkaa_tg_account_owner FROM CURRENT_USER;
  DO $cleanup$ BEGIN
