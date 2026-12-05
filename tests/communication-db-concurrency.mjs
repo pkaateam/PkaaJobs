@@ -23,6 +23,9 @@ sql(
 "create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('fixture.actor',true),'')::uuid$$;\n"+
 "create function auth.jwt() returns jsonb language sql stable as $$select nullif(current_setting('request.jwt.claims',true),'')::jsonb$$;\n"+
 "create table public.user_roles(user_id uuid,role text,primary key(user_id,role));\n"+
+// These are synthetic tables created in the fresh pkaa_communication_fixture DB.
+// Match the reviewed Foundation RLS prerequisite; never modify managed Auth.
+"alter table auth.sessions enable row level security;alter table public.user_roles enable row level security;\n"+
 "create function private.is_admin() returns boolean language sql stable security definer set search_path='' as $$select exists(select 1 from public.user_roles where user_id=auth.uid() and role='admin')$$;\n"+
 "create table public.companies(id uuid primary key,owner_id uuid,verification_status text);\n"+
 "create table public.jobs(id uuid primary key,company_id uuid,created_by uuid);\n"+
