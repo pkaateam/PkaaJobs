@@ -6,6 +6,7 @@ import {createFounderGithubSummary} from './telegram-founder-github-summary.mjs'
 import {createTelegramAIOrchestrator} from './telegram-ai-orchestrator.mjs';
 import {createTelegramAccountLink} from './telegram-account-link.mjs';
 import {createTelegramNotificationDispatch} from './telegram-notification-dispatch.mjs';
+import {founderQuotationFilters} from './telegram-founder-quotation-summary.mjs';
 const secret=/^[A-Za-z0-9_-]{32,256}$/;
 const closed=async()=>({status:503,body:null});
 const unavailable=async()=>({status:'unavailable'});
@@ -18,6 +19,13 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
  // Business evidence comes only from a trusted server adapter configured for the
  // founder. Never forward chat text, accept an actor override or reuse a user bot credential.
  const readSummary=async({intent}={})=>{
+  if(['trends_day','trends_week','trends_month','trends_year'].includes(intent)){
+   if(!founderOn||!Object.hasOwn(gates,'quotationTrendsSummary')||gates.quotationTrendsSummary!==true||typeof founder.readQuotationTrendsSnapshot!=='function')return {snapshot:{complete:false}};
+   const clock=typeof founder.now==='function'?founder.now:Date.now;
+   const filters=founderQuotationFilters(intent.slice(7),clock());
+   const snapshot=await founder.readQuotationTrendsSnapshot(filters);
+   return {filters,snapshot};
+  }
   if(intent==='report'){
    if(!founderOn||!Object.hasOwn(gates,'executiveReport')||gates.executiveReport!==true)return {enabled:false};
    const clock=typeof founder.now==='function'?founder.now:Date.now;
