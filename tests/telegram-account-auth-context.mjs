@@ -730,3 +730,44 @@ console.log('PASS Telegram receipt browser client: exact historical projection, 
  view.destroy();assert.equal(root.children.length,0);
 }
 console.log('PASS Telegram recovery receipt interface: exact reference, authenticated lookup, localization, stale session denial and persistent lock preservation');
+
+
+{
+ const login='pkaa_fixture_challenge_attempt_login',attemptId='00000000-0000-4000-8000-000000000004';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const identity={capability:'pkaa_telegram_confirmation_challenge',login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
+ const v={...actor,operation:'unlink',operationDigest:'a'.repeat(64),challengeId:other,attemptId,issuedAt:now-1000,expiresAt:now+60000};
+ delete v.verified;delete v.active;
+ const positive={status:'created',challengeId:other,attemptId,expiresAt:now+30000};
+ async function exercise({input=v,receipt=positive,commitFails=false,late=false,changedAt=0,enabled=true}={}){
+  const log=[],releases=[];let checks=0,checkouts=0,time=now;
+  const store=createTelegramConfirmationChallengeStore({enabled,expectedLogin:login,now:()=>time,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
+   checkouts++;return {query:async(q,args)=>{
+    log.push({q,args});
+    if(q.includes('current_user'))return {rows:[identity]};
+    if(q.includes('private.telegram_'))return {rows:[{receipt}]};
+    if(q==='commit'){if(commitFails)throw Error('Unconfirmed');if(late)time=now+60000;return {command:'COMMIT'};}
+    return {rows:[]};
+   },release:async d=>releases.push(d)};
+  }});
+  return {result:await store.createAttemptAtomic(input,token),log,releases,checkouts};
+ }
+ const ok=await exercise();assert.deepEqual(ok.result,positive);
+ const call=ok.log.find(x=>x.q.includes('private.telegram_'));assert.match(call.q,/telegram_prepare_account_attempt/);
+ assert.deepEqual(call.args,[attemptId,other,sessionId,'candidate','unlink',v.operationDigest,new Date(v.issuedAt).toISOString(),new Date(v.expiresAt).toISOString()]);
+ assert.ok(!JSON.stringify(ok.log).includes(token));assert.deepEqual(ok.releases,[false]);
+ for(const input of [{...v,attemptId:other},{...v,attemptId:'invalid'},{...v,extra:true}]){
+  const r=await exercise({input});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.checkouts,0);
+ }
+ for(const receipt of [{...positive,attemptId:ownerId},{...positive,challengeId:ownerId},{...positive,extra:true}]){
+  const r=await exercise({receipt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');
+ }
+ const denial=await exercise({receipt:{status:'denied'}});assert.deepEqual(denial.result,{status:'denied'});assert.equal(denial.log.at(-1).q,'commit');
+ for(const opts of [{late:true},{commitFails:true}]){
+  const r=await exercise(opts);assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.log.filter(x=>x.q==='commit').length,1);
+ }
+ for(const changedAt of [2,3]){const r=await exercise({changedAt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');}
+ assert.equal((await exercise({enabled:false})).checkouts,0);
+}
+console.log('PASS Telegram attempt-bound transaction adapter: exact durable attempt binding, rollback, session isolation and post-commit uncertainty');
