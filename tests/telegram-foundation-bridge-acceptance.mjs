@@ -62,6 +62,46 @@ export function telegramFoundationBridgeSql({candidate,employer,admin}){
  ${context(candidate,{session_id:null})}
  ${reject(candidate.session_id,'candidate')}
  RESET ROLE;
+ -- Only provider-verified synthetic actors are changed in this transaction.
+ -- Deliberately expire the exact employer session in a subtransaction,
+ -- require denial as the restricted role, and prove restoration.
+ DO $expired_fixture$ DECLARE old_expiry timestamptz;
+ BEGIN
+ SELECT not_after INTO STRICT old_expiry FROM auth.sessions WHERE id='${employer.session_id}' AND user_id='${employer.sub}';
+ BEGIN
+ UPDATE auth.sessions SET not_after=pg_catalog.clock_timestamp()-interval '1 second' WHERE id='${employer.session_id}' AND user_id='${employer.sub}';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Bridge expiry fixture missing'; END IF;
+ SET LOCAL ROLE pkaa_fixture_tg_foundation_bridge;
+ ${context(employer)}
+ BEGIN
+ IF ${fn(employer.session_id,'employer')} IS NOT NULL THEN RAISE EXCEPTION 'Bridge admitted expired participant'; END IF;
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ RESET ROLE;
+ RAISE EXCEPTION 'Restore synthetic session' USING ERRCODE='PZ061';
+ EXCEPTION WHEN SQLSTATE 'PZ061' THEN NULL; END;
+ IF NOT EXISTS(SELECT 1 FROM auth.sessions WHERE id='${employer.session_id}' AND user_id='${employer.sub}' AND not_after IS NOT DISTINCT FROM old_expiry) THEN RAISE EXCEPTION 'Bridge expiry fixture restoration failed'; END IF;
+ END $expired_fixture$;
+ -- A matching participant membership is insufficient if another role is
+ -- also present. No admin role is assigned, even temporarily.
+ DO $ambiguous_fixture$ BEGIN
+ BEGIN
+ INSERT INTO public.user_roles(user_id,role) VALUES('${candidate.sub}','employer');
+ SET LOCAL ROLE pkaa_fixture_tg_foundation_bridge;
+ ${context(candidate)}
+ BEGIN
+ IF ${fn(candidate.session_id,'candidate')} IS NOT NULL THEN RAISE EXCEPTION 'Bridge admitted ambiguous participant'; END IF;
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ RESET ROLE;
+ RAISE EXCEPTION 'Restore synthetic role' USING ERRCODE='PZ062';
+ EXCEPTION WHEN SQLSTATE 'PZ062' THEN NULL; END;
+ IF (SELECT count(*) FROM public.user_roles WHERE user_id='${candidate.sub}')<>1 OR NOT EXISTS(SELECT 1 FROM public.user_roles WHERE user_id='${candidate.sub}' AND role::text='candidate') THEN RAISE EXCEPTION 'Bridge role fixture restoration failed'; END IF;
+ END $ambiguous_fixture$;
+ SET LOCAL ROLE pkaa_fixture_tg_foundation_bridge;
+ ${context(candidate)}
+ DO $restored_candidate$ BEGIN IF ${fn(candidate.session_id,'candidate')} IS DISTINCT FROM '${candidate.sub}'::uuid THEN RAISE EXCEPTION 'Bridge restored candidate identity mismatch'; END IF; END $restored_candidate$;
+ ${context(employer)}
+ DO $restored_employer$ BEGIN IF ${fn(employer.session_id,'employer')} IS DISTINCT FROM '${employer.sub}'::uuid THEN RAISE EXCEPTION 'Bridge restored employer identity mismatch'; END IF; END $restored_employer$;
+ RESET ROLE;
  REVOKE EXECUTE ON FUNCTION private.telegram_foundation_participant(uuid,text) FROM pkaa_fixture_tg_foundation_bridge;
  REVOKE USAGE ON SCHEMA private FROM pkaa_fixture_tg_foundation_bridge;
  REVOKE pkaa_fixture_tg_foundation_bridge FROM CURRENT_USER;
