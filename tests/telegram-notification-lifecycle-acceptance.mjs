@@ -56,6 +56,25 @@ export function telegramNotificationLifecycleSql({candidate}){
  INSERT INTO private.telegram_account_links(user_id,telegram_user_id) VALUES('${candidate.sub}',951);
  INSERT INTO private.telegram_notification_preferences(user_id,enabled,locale) VALUES('${candidate.sub}',true,'km');
  ${seed}
+ -- Test the actual database constraint independently of wrapper checks.
+ -- An accidental privileged write must not manufacture a transport outcome
+ -- for an unattempted receipt. Each failed update rolls back its subtransaction.
+ DO $attempt_constraint$ DECLARE violated text; target uuid; final_state text;
+ BEGIN
+ FOREACH target IN ARRAY ARRAY[${id(1200)},${id(1210)}] LOOP
+  FOREACH final_state IN ARRAY ARRAY['delivered','uncertain'] LOOP
+   BEGIN
+    UPDATE private.telegram_delivery_receipts SET outcome=final_state WHERE receipt_id=target;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Attempt constraint fixture missing'; END IF;
+    RAISE EXCEPTION 'Unattempted receipt outcome bypassed database constraint';
+   EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;
+    IF violated IS DISTINCT FROM 'tg_receipt_attempt_required' THEN RAISE; END IF;
+   END;
+   IF NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=target AND outcome='claimed' AND authorized_at IS NULL) THEN RAISE EXCEPTION 'Attempt constraint rollback mismatch';END IF;
+  END LOOP;
+ END LOOP;
+ END $attempt_constraint$;
  ${checks}
  UPDATE private.telegram_notification_preferences SET enabled=false WHERE user_id='${candidate.sub}';
  SET LOCAL ROLE ${caller('user')};
