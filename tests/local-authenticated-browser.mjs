@@ -841,11 +841,79 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
  assert.match(html,/<\/body>\s*<\/html>\s*$/i);
  return html.replace(/<\/body>\s*<\/html>\s*$/i,m=>script+m);
 }
+// CI-only adapter for the next native website communication journey. The
+// reviewed HTTPS router remains unchanged; loopback HTTP is never trusted by
+// production code. Initial bridge intentionally permits only scoped reads.
+const nativeReadPaths=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety']);
+const fixtureUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+export function createNativeCommunicationReadBridge({localOrigin,owner,applicationId,verifyCredential,communication}){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.match(localOrigin,/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/);
+ assert.ok(fixtureUUID(owner)&&fixtureUUID(applicationId));assert.equal(typeof verifyCredential,'function');assert.equal(typeof communication,'function');
+ const target='https://review.example.invalid';
+ const reply=(status,label)=>new Response(JSON.stringify({status:label}),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
+ return async request=>{
+  const url=new URL(request.url);
+  if(url.origin!==localOrigin||request.headers.get('origin')!==localOrigin)return reply(403,'denied');
+  if(request.method!=='POST'||url.search||!url.pathname.startsWith('/native-communication/'))return reply(404,'not_found');
+  const path=url.pathname.slice('/native-communication'.length);
+  if(!nativeReadPaths.has(path))return reply(404,'not_found');
+  if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type')||''))return reply(400,'invalid_request');
+  const token=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
+  if(!token||token.length>16384)return reply(401,'unauthorized');
+  try{
+   const claims=await verifyCredential(token);
+   if(claims?.sub!==owner||claims.role!=='authenticated'||claims.is_anonymous!==false||!fixtureUUID(claims.session_id)||!Number.isSafeInteger(claims.exp)||claims.exp<=Date.now()/1000)return reply(403,'denied');
+   if(!request.body)return reply(400,'invalid_request');
+   const reader=request.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;
+   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192)throw Error('Too large');raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}
+   catch{await reader.cancel().catch(()=>{});return reply(400,'invalid_request');}finally{reader.releaseLock();}
+   let body;try{body=JSON.parse(raw);}catch{return reply(400,'invalid_request');}
+   if(!body||typeof body!=='object'||Array.isArray(body))return reply(400,'invalid_request');
+   if(path!=='/communication/application-inbox'&&body.applicationId!==applicationId||path.endsWith('/application-safety')&&body.action!=='status')return reply(403,'denied');
+   const response=await communication(new Request(target+path,{method:'POST',headers:{origin:target,authorization:'Bearer '+token,'content-type':'application/json'},body:raw}));
+   // The synthetic account must have only the expected application in this
+   // read-only fixture; never expose a different directory through the bridge.
+   if(response.status===200&&path.endsWith('/application-inbox')){
+    const data=await response.clone().json();
+    if(!Array.isArray(data?.rows)||data.rows.some(row=>row?.application_id!==applicationId)){await response.body?.cancel();return reply(403,'denied');}
+   }
+   return response;
+  }catch{return reply(503,'unavailable');}
+ };
+}
+async function verifyNativeCommunicationReadBridge(){
+ const owner='00000000-0000-4000-8000-000000000001',applicationId='00000000-0000-4000-8000-000000000002',sessionId='00000000-0000-4000-8000-000000000003',localOrigin='http://127.0.0.1:12345';
+ let calls=0,other=false;
+ const bridge=createNativeCommunicationReadBridge({localOrigin,owner,applicationId,verifyCredential:async token=>({sub:token==='synthetic.fixture.token'?owner:applicationId,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:Math.floor(Date.now()/1000)+60}),communication:async req=>{
+  calls++;assert.equal(new URL(req.url).origin,'https://review.example.invalid');assert.equal(req.headers.get('origin'),'https://review.example.invalid');assert.equal(req.headers.get('authorization'),'Bearer synthetic.fixture.token');
+  return new Response(JSON.stringify({status:'ok',rows:[{application_id:other?sessionId:applicationId}]}),{status:200,headers:{'content-type':'application/json'}});
+ }});
+ const request=(path,body,headers={})=>bridge(new Request(localOrigin+'/native-communication'+path,{method:'POST',headers:{origin:localOrigin,authorization:'Bearer synthetic.fixture.token','content-type':'application/json',...headers},body:JSON.stringify(body)}));
+ assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,200);
+ assert.equal((await request('/communication/application-thread',{applicationId,before:null,limit:25})).status,200);
+ assert.equal((await request('/communication/application-safety',{applicationId,action:'status'})).status,200);
+ for(const [path,body,headers,status] of [
+  ['/communication/application-inbox',{}, {origin:'https://foreign.example.invalid'},403],
+  ['/communication/application-inbox',{}, {authorization:'Bearer foreign.fixture.token'},403],
+  ['/communication/application-thread',{applicationId:sessionId},{},403],
+  ['/communication/application-safety',{applicationId,action:'block'},{},403],
+  ['/communication/application-messages',{applicationId},{},404],
+  ['/communication/application-read',{applicationId},{},404],
+  ['/communication-admin/reports',{}, {},404],
+  ['/communication/application-inbox',{}, {'content-type':'text/plain'},400]
+ ])assert.equal((await request(path,body,headers)).status,status);
+ assert.equal(calls,3,'Rejected fixture requests must not reach communication handlers');
+ other=true;assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,403);
+ assert.equal(calls,4);
+ console.log('PASS native website read bridge boundary: synthetic owner scope, HTTPS router forwarding, foreign row and mutation denial');
+}
 export async function runAuthenticatedBrowser({env,identity,viewport,populated=false,reviewFixture=null,candidateVacancy=null}){
  assert.equal(acceptanceOrigin(env).origin,'http://127.0.0.1:54321');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
  assert.ok(['1440,900','390,844'].includes(viewport));
+ await verifyNativeCommunicationReadBridge();
  console.log('Browser fixture preparing '+identity.role+' '+viewport);
  const route='/result/'+randomUUID();
  let page,dir;
