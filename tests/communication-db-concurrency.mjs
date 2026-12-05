@@ -315,7 +315,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  console.log('PASS recruitment status source admission: derived recipient, rejected invalid audit, deduplication after queue removal and disposable rollback');
  // Synthetic source-document fixture, rolled back in full.
  const submissionEvent=id('a',220),replacementDocument=id('a',221);
- const submissionFixture="alter table public.jobs add column status text,add column expires_at timestamptz;"+
+ const submissionFixture=consentDdl+"\n"+"alter table public.jobs add column status text,add column expires_at timestamptz;"+
  "create table public.application_documents(id uuid primary key,application_id uuid not null,owner_id uuid not null,storage_path text not null,content_type text not null,created_at timestamptz not null);"+
  read('database/review/telegram-recruitment-submission-admission.sql')+"\n"+
  "update public.jobs set status='approved' where id='"+job+"';update public.applications set status='submitted' where id='"+app+"';"+
@@ -323,6 +323,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  "insert into public.application_documents values('"+submissionEvent+"','"+app+"','"+candidate+"','"+candidate+"/"+app+"/cv.pdf','application/pdf',statement_timestamp());";
  const submitSource="select private.telegram_admit_recruitment_submission('"+submissionEvent+"');";
  const submissionCases=[
+  ["update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+employer+"';",'f'],
   ["insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f'],
   ["update public.application_documents set owner_id='"+employer+"';",'f'],
   ["update public.application_documents set storage_path='wrong-path';",'f'],
@@ -348,10 +349,13 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  console.log('PASS recruitment submission source admission: document association, employer ownership, consent, replacement replay and rollback');
  // Candidate acknowledgment is independent of the employer's notification consent.
  const acknowledge="select private.telegram_admit_candidate_submission('"+submissionEvent+"');";
- const candidateConsent="update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';";
+ // Positive candidate cases use a source document created after explicit opt-in.
+ const candidateConsent="update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';update public.application_documents set created_at=clock_timestamp();";
  for(const [patch,expected] of [
   ["",'f'],
+  ["select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';",'f'],
   [candidateConsent+"update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",'t'],
+  [candidateConsent+"update private.telegram_notification_preferences set enabled=false where user_id='"+candidate+"';select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';",'f'],
   [candidateConsent+"update public.application_documents set owner_id='"+employer+"';",'f'],
   [candidateConsent+"update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+candidate+"';",'f'],
   [candidateConsent+"insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);",'f'],
