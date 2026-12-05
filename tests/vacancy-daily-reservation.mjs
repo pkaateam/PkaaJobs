@@ -864,19 +864,23 @@ import {createReconciliationReceipt,projectReconciliationReceipt,reviewFlags} fr
   assert.equal(calls,['bad-review','bad-receipt','bad-digest','review','receipt','absent'].includes(scenario)?1:0);
   if(expected===200){assert.deepEqual(result,scenario==='review'?success:scenario==='receipt'?historical:absent);for(const k of Object.keys(reviewFlags))assert.equal(result[k],false);}
  }
- for(const scenario of ['closed','foreign','recorded','absent','commit-loss']){
-  let queries=0;
-  const lookup=createReconciliationReceipt({enabled:scenario!=='closed',reviewerId:actor,now:dispatchNow,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>({release:async()=>{},query:async(q,p)=>{
-   if(['begin','commit','rollback'].includes(q)){if(q==='commit'&&scenario==='commit-loss')throw Error('Lost commit');return {command:q.toUpperCase()};}
+ for(const scenario of ['closed','foreign','recorded','absent','commit-loss','duplicate-row','session-revoked','admin-revoked','rollback-loss']){
+  let queries=0,sessionChecks=0,adminChecks=0,commits=0,rollbacks=0;const releases=[];
+  const lookup=createReconciliationReceipt({enabled:scenario!=='closed',reviewerId:actor,now:dispatchNow,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>({release:async discard=>{releases.push(discard);},query:async(q,p)=>{
+   if(['begin','commit','rollback'].includes(q)){if(q==='commit'){commits++;if(scenario==='commit-loss')throw Error('Lost commit');}if(q==='rollback'){rollbacks++;if(scenario==='rollback-loss')throw Error('Lost rollback');}return {command:q.toUpperCase()};}
    if(q.startsWith('select set_config'))return {rows:[]};
    if(q.includes('from auth.users'))return {rows:[{id:actor}]};
-   if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
-   if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
-   assert.ok(q.startsWith('select invocation_id'));assert.ok(q.includes('reviewer_id=$4::uuid'));assert.deepEqual(p,[session,dispatchAt,batchId,actor]);queries++;return {rows:scenario==='absent'?[]:[record]};
+   if(q.includes('from auth.sessions')){sessionChecks++;return {rows:scenario==='session-revoked'&&sessionChecks===2?[]:[{id:session}]};}
+   if(q.includes('private.is_admin()')){adminChecks++;return {rows:[{actor,active:true,administrator:!(scenario==='admin-revoked'&&adminChecks===2)}]};}
+   assert.ok(q.startsWith('select invocation_id'));assert.ok(q.includes('reviewer_id=$4::uuid'));assert.deepEqual(p,[session,dispatchAt,batchId,actor]);queries++;return {rows:scenario==='absent'?[]:['duplicate-row','rollback-loss'].includes(scenario)?[record,record]:[record]};
   }})});
   if(scenario==='recorded'||scenario==='absent')assert.deepEqual(await lookup('token',actor,ref),scenario==='recorded'?historical:absent);
   else await assert.rejects(lookup('token',scenario==='foreign'?session:actor,ref));
-  assert.equal(queries,['closed','foreign'].includes(scenario)?0:1);
+  const preflight=['closed','foreign'].includes(scenario),success=['recorded','absent'].includes(scenario);
+  assert.equal(queries,preflight?0:1);
+  assert.equal(commits,success||scenario==='commit-loss'?1:0);
+  assert.equal(rollbacks,preflight||success?0:1);
+  assert.deepEqual(releases,preflight?[]:[!success]);
  }
 }
 console.log('PASS reconciliation API and historical receipt boundaries: independent gates, exact reviewer, minimized outcomes and no retry');
