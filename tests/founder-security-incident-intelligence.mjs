@@ -52,3 +52,12 @@ import {createBusinessAdministrationRouter} from '../server/proposals/business-a
  }
 }
 console.log('PASS founder security incident HTTP: closed route, existing aggregate RPC, bound session, fresh evidence and no writes');
+
+import {formatFounderIncidentSummary} from '../server/proposals/telegram-founder-incident-summary.mjs';
+assert.match(formatFounderIncidentSummary(snapshot,{now}),/P0 \| Active critical: 1/);
+assert.match(formatFounderIncidentSummary(snapshot,{now,locale:'km'}),/ហេតុការណ៍សុវត្ថិភាព/);
+assert.match(formatFounderIncidentSummary(snapshot,{now,locale:'zh'}),/已记录安全事件/);
+assert.doesNotMatch(formatFounderIncidentSummary(snapshot,{now}),/PRIVATE/);
+assert.throws(()=>formatFounderIncidentSummary({complete:false},{now}));
+assert.throws(()=>formatFounderIncidentSummary(snapshot,{now:()=>Date.parse('2026-12-06T00:00:00Z')}));
+console.log('PASS founder incident summary presentation: multilingual, aggregate-only, stale evidence rejected');
