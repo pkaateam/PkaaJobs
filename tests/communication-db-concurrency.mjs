@@ -109,6 +109,39 @@ await race(c+lock(cs,'candidate')+thread('candidate')+send(req3),e+lock(es,'empl
 assert.equal(sql("select count(*) from public.application_messages;"),'2');
 assert.equal(sql("select count(*) from public.application_message_blocks;"),'1');
 console.log('PASS block-before-send and send-before-block serialized by shared transaction lock');
+
+// Exercise review-only proof routines with synthetic authenticated identities and the
+// actual shared session guard. Privileged fixture driver, not a runtime capability.
+{
+ sql(['telegram-operation-digest','telegram-reauthentication-proofs','telegram-reauthentication-lifecycle'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
+ const proof=n=>id('8',n), digest="private.telegram_operation_digest('"+candidate+"','"+cs+"','candidate','unlink')";
+ const context=(user,sid)=>"begin;set local lock_timeout='12s';set local statement_timeout='15s';select set_config('fixture.actor','"+user+"',true);select set_config('request.jwt.claims','"+JSON.stringify({sub:user,session_id:sid,role:'authenticated',is_anonymous:false})+"',true);";
+ const owner=context(candidate,cs),foreign=context(employer,es);
+ const consume=(n,sid=cs,participant='candidate',operation='unlink',hash=digest)=>"select private.telegram_consume_reauthentication_proof('"+proof(n)+"','"+sid+"','"+participant+"','"+operation+"',"+hash+");";
+ const revoke=n=>"select private.telegram_revoke_reauthentication_proof('"+proof(n)+"','"+cs+"','candidate');";
+ const outcome=(prefix,query,expected,finish='commit;')=>assert.equal(sql(prefix+query+finish).split('\n').at(-1),expected);
+ for(let n=1;n<=5;n++){
+  const issued=n===3?"statement_timestamp()-interval '10 minutes'":"statement_timestamp()-interval '10 seconds'";
+  const expiry=n===3?"statement_timestamp()-interval '6 minutes'":"statement_timestamp()+interval '2 minutes'";
+  sql("insert into private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at) values('"+proof(n)+"','"+candidate+"','"+cs+"','candidate','unlink',"+digest+","+issued+","+issued+","+expiry+");");
+ }
+ outcome(owner,consume(1,cs,'candidate','preferences'),'f');
+ outcome(owner,consume(1,cs,'candidate','unlink',"repeat('b',64)"),'f');
+ outcome(foreign,consume(1,es,'employer'),'f');
+ assert.throws(()=>sql(owner+consume(1,es)+'commit;'));
+ outcome(owner,consume(1),'t');outcome(owner,consume(1),'f');
+ outcome(owner,revoke(1),'f');
+ outcome(owner,revoke(2),'t');outcome(owner,revoke(2),'f');outcome(owner,consume(2),'f');
+ outcome(owner,consume(3),'f');
+ outcome(owner,consume(4),'t','rollback;');
+ assert.equal(sql("select consumed_at is null from private.telegram_reauthentication_proofs where proof_id='"+proof(4)+"';"),'t');
+ outcome(owner,consume(4),'t');
+ const first=await race(owner+consume(5),owner+consume(5),'f');
+ assert.ok(first.split('\n').includes('t'));
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where consumed_at is not null;"),'3');
+ console.log('PASS Telegram proof consumption: identity and digest binding, expiry, revocation, rollback and concurrent single use with synthetic Auth');
+}
+
 await race(c+lock(cs,'candidate'),"begin;set local lock_timeout='12s';delete from auth.sessions where id='"+cs+"';");
 assert.throws(()=>sql(c+lock(cs,'candidate')+'commit;'));
 console.log('PASS concurrent session deletion waits for live lock; subsequent session denied');
