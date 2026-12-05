@@ -2,7 +2,26 @@
 import {createBusinessQuotationTrendsClient,quotationTrendFilter} from './business-quotation-trends-client.mjs';
 import {previousQuotationFilter,compareQuotationTrends} from './business-quotation-trends-comparison.mjs';
 import {exportQuotationTrendsCsv,exportQuotationComparisonCsv} from './business-quotation-trends-export.mjs';
+import {deriveQuotationStrategicInsights} from './business-quotation-trends-intelligence.mjs';
 const labels={
+ strategic:['Historical decision support (rule-based)','ជំនួយការសម្រេចចិត្តតាមប្រវត្តិ (ផ្អែកលើច្បាប់)','历史决策支持（规则分析）'],
+ strategicNote:['Review these observations manually. Quotation activity is not market demand, sales or revenue; no automatic actions.','ពិនិត្យការសង្កេតទាំងនេះដោយដៃ។ សកម្មភាពសម្រង់តម្លៃមិនមែនតម្រូវការទីផ្សារ ការលក់ ឬចំណូលទេ។ គ្មានសកម្មភាពស្វ័យប្រវត្តិ។','请人工审核这些观察结果。报价活动不代表市场需求、销售或收入；不执行自动操作。'],
+ collect_quotation_evidence:['Collect more quotation evidence before drawing conclusions.','ប្រមូលទិន្នន័យសម្រង់តម្លៃបន្ថែមមុនសន្និដ្ឋាន។','收集更多报价证据后再作判断。'],
+ review_paid_service_interest:['Review interest in paid-service quotations.','ពិនិត្យចំណាប់អារម្មណ៍លើសម្រង់តម្លៃសេវាបង់ប្រាក់។','审核付费服务报价意向。'],
+ investigate_current_cancellation_status:['Investigate currently cancelled quotations.','ស្វែងយល់ពីសម្រង់តម្លៃដែលបានលុបចោលបច្ចុប្បន្ន។','调查当前已取消的报价。'],
+ review_requesting_company_coverage:['Review requesting-company coverage.','ពិនិត្យចំនួនក្រុមហ៊ុនដែលបានស្នើ។','审核申请公司覆盖情况。'],
+ load_equal_duration_comparison:['Load the preceding equal-duration period before interpreting changes.','ផ្ទុករយៈពេលមុនដែលមានចំនួនថ្ងៃស្មើគ្នាមុនបកស្រាយការផ្លាស់ប្ដូរ។','解释变化之前，请加载上一个等长期间。'],
+ quotation_activity:['Quotation activity','សកម្មភាពសម្រង់តម្លៃ','报价活动'],
+ paid_service_interest:['Paid-service quotation activity','សកម្មភាពសម្រង់តម្លៃសេវាបង់ប្រាក់','付费服务报价活动'],
+ requesting_company_count:['Requesting-company count','ចំនួនក្រុមហ៊ុនដែលបានស្នើ','申请公司数'],
+ increase:['Increased','កើនឡើង','增加'],
+ decrease:['Decreased','ថយចុះ','减少'],
+ unchanged:['Unchanged','មិនផ្លាស់ប្ដូរ','不变'],
+ new_activity:['New recorded activity; zero baseline','សកម្មភាពថ្មីដែលបានកត់ត្រា; មូលដ្ឋានសូន្យ','新增记录活动；基数为零'],
+ paid_quotation_share_changed:['Paid-service quotation share changed','ភាគរយសម្រង់តម្លៃសេវាបង់ប្រាក់បានផ្លាស់ប្ដូរ','付费服务报价占比变化'],
+ current_cancellation_share_changed:['Share of currently cancelled quotations changed','ភាគរយសម្រង់តម្លៃដែលបានលុបចោលបច្ចុប្បន្នបានផ្លាស់ប្ដូរ','当前已取消报价占比变化'],
+ percentagePoints:['percentage points','ពិន្ទុភាគរយ','个百分点'],
+
  exportError:['Export unavailable. Reload the report or retry.','មិនអាចនាំចេញរបាយការណ៍បាន។ សូមផ្ទុកឡើងវិញ ឬព្យាយាមម្ដងទៀត។','导出暂不可用，请重新加载或重试。'],
  compare:['Compare previous equal-duration period','ប្រៀបធៀបរយៈពេលមុនដែលមានចំនួនថ្ងៃស្មើគ្នា','比较前一个等长期间'],
  comparison:['Historical quotation comparison','ប្រៀបធៀបប្រវត្តិសម្រង់តម្លៃ','历史报价对比'],
@@ -35,6 +54,7 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
  let destroyed=false,identity=null,selection=null,report=null,state='idle',sequence=0;
  const compareButton=document.getElementById('adminQuotationTrendsCompare'),comparePanel=document.getElementById('adminQuotationTrendsComparison');
  const hasCompare=Boolean(compareButton&&comparePanel);
+ const strategicPanel=document.getElementById('adminQuotationTrendsIntelligence');
  let comparison=null,compareState='idle';
  const exportButton=document.getElementById('adminQuotationTrendsExport'),comparisonExportButton=document.getElementById('adminQuotationTrendsComparisonExport');
  if((exportButton||comparisonExportButton)&&typeof saveFile!=='function')throw Error('Trusted export callback required');
@@ -58,6 +78,7 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
   if(hasCompare){compareButton.disabled=!active||!report||state==='loading'||compareState==='loading'||exportState==='loading';comparePanel.replaceChildren();if(!compareButton.disabled){try{previousQuotationFilter(chosen);}catch{compareButton.disabled=true;}}}
   if(exportButton)exportButton.disabled=!active||!report||state==='loading'||compareState==='loading'||exportState==='loading';
   if(comparisonExportButton)comparisonExportButton.disabled=!active||!report||!comparison||!previousReport||state==='loading'||compareState==='loading'||exportState==='loading';
+  strategicPanel?.replaceChildren();
   if(!active)return;
   if(!report){n.Status.append(node('p',tr(state==='idle'&&!chosen&&(n.Start.value||n.End.value)?'invalid':state)));return;}
   n.Status.append(node('p',tr('note')));
@@ -66,6 +87,24 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
   const summary=node('dl'),metrics=['requests','paidRequests','currentlyCancelled','distinctRequestingCompanies'];
   for(const k of metrics){const value=k==='requests'?report.requestCount:k==='distinctRequestingCompanies'?report.distinctRequestingCompanies:report.buckets.reduce((total,b)=>total+b[k],0);summary.append(node('dt',tr(k)),node('dd',value));}
   n.Summary.append(summary);
+  if(strategicPanel){
+   const data=deriveQuotationStrategicInsights(report,chosen,previousReport);
+   const lang=getLocale()==='km'?'km':String(getLocale()).startsWith('zh')?'zh':'en';
+   const percent=new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:2});
+   const signed=new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:2,signDisplay:'exceptZero'});
+   const points=new Intl.NumberFormat(lang,{maximumFractionDigits:2,signDisplay:'exceptZero'});
+   const evidenceText=e=>Object.hasOwn(e,'deltaBasisPoints')?percent.format(e.previous.basisPoints/10000)+' ('+e.previous.numerator+'/'+e.previous.denominator+') → '+percent.format(e.current.basisPoints/10000)+' ('+e.current.numerator+'/'+e.current.denominator+'); '+points.format(e.deltaBasisPoints/100)+' '+tr('percentagePoints'):Object.hasOwn(e,'changeBasisPoints')?e.previous+' → '+e.current+'; '+(e.changeBasisPoints===null?tr('noBaseline'):signed.format(e.changeBasisPoints/10000)):Object.hasOwn(e,'numerator')?e.numerator+'/'+e.denominator+' ('+percent.format(e.basisPoints/10000)+')':Object.hasOwn(e,'companies')?tr('distinctRequestingCompanies')+': '+e.companies+'; '+tr('requests')+': '+e.requests:tr('requests')+': '+e.requests;
+   strategicPanel.append(node('h5',tr('strategic')),node('p',tr('strategicNote')));
+   const list=node('ul');
+   for(const i of data.insights){
+    let label;
+    if(Object.hasOwn(labels,i.code))label=tr(i.code);
+    else{const prefix=['quotation_activity','paid_service_interest','requesting_company_count'].find(k=>i.code.startsWith(k+'_'));label=tr(prefix)+': '+tr(i.code.slice(prefix.length+1));}
+    list.append(node('li',label+' — '+evidenceText(i.evidence)));
+   }
+   strategicPanel.append(list);
+  }
+
   if(hasCompare){
    if(compareState==='loading'||compareState==='error')comparePanel.append(node('p',tr(compareState==='error'?'compareError':'loading')));
    if(comparison){
