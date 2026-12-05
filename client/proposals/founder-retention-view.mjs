@@ -42,12 +42,18 @@ export function mountFounderRetentionView({enabled=false,founderId,document,root
  function clear(){operation?.abort();operation=null;data=null;state='idle';}
  function sync(){const next=current();if(next!==identity||!next){clear();identity=next;}render();}
  function render(){
+  // Preserve keyboard focus only when the replaced view owned it.
+  // Move to the live status while refresh is disabled, then back to refresh.
+  const focused=document.activeElement;
+  const restoreFocus=Boolean(focused&&typeof root.contains==='function'&&root.contains(focused)&&(focused.tagName==='BUTTON'||focused.getAttribute?.('role')==='status'));
   const v=++version;root.replaceChildren();if(!identity||identity!==current())return;
   const add=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;root.append(n);return n;};
   add('h3',tr('heading'));add('p',tr('notice'));add('p',tr('hold'));
   const button=add('button',tr('refresh'));button.type='button';button.disabled=Boolean(operation);
   button.addEventListener('click',()=>{if(v===version&&identity===current()&&!operation)void refresh();});
   const status=add('p',state==='loading'?tr('loading'):state==='error'?tr('unavailable'):'');status.setAttribute('role','status');
+  status.setAttribute('tabindex','-1');
+  if(restoreFocus)(button.disabled?status:button).focus();
   if(!data)return;
   add('p',tr('complete')+': '+data.complete+' / '+data.categoryCount);
   for(const k of counts)add('p',tr(k)+': '+data.counts[k]);
