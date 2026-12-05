@@ -1,4 +1,4 @@
--- REVIEW ONLY. Requires Telegram operation confirmation writer and session locks.
+-- REVIEW ONLY. Requires Telegram operation confirmation writer wrapper and session locks.
 -- No grants, runtime roles, endpoints or hosted migration. Only a trusted
 -- approval verifier may supply the stable approval reference and approved time.
 create table private.telegram_confirmation_challenges (
@@ -84,7 +84,7 @@ begin
   update private.telegram_confirmation_challenges set consumed_at=stamp,approval_reference=p_approval_reference
   where challenge_id=p_challenge_id and consumed_at is null and revoked_at is null;
   if not found then raise exception 'Challenge unavailable' using errcode='PZ021';end if;
-  if not private.telegram_record_operation_confirmation(p_challenge_id,p_session_id,p_role,p_operation,p_digest,p_approved_at,expiry)
+  if not private.telegram_write_operation_confirmation(p_challenge_id,p_session_id,p_role,p_operation,p_digest,p_approved_at,expiry)
   then raise exception 'Confirmation unavailable' using errcode='PZ021';end if;
  exception when unique_violation or sqlstate 'PZ021' then
   return jsonb_build_object('status','denied');
