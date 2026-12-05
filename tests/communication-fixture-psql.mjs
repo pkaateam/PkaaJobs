@@ -41,7 +41,7 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
  }
  const child=spawn('docker',['exec','-i',...(direct?['-e','PGPASSWORD']:[]),container,'psql','-X','-At',...(direct?['-h','127.0.0.1','-w']:[]),'-U',direct?loginName:'postgres','-d',local?'postgres':'pkaa_communication_fixture','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{stdio:['pipe','pipe','pipe'],...(direct?{env:{PATH:process.env.PATH,HOME:process.env.HOME,PGPASSWORD:localPassword}}:{})});
  let pending=null,buffer='',closed=false;
- const done=new Promise(resolve=>child.once('close',resolve));
+ const done=new Promise(resolve=>child.once('close',(code,signal)=>resolve({code,signal})));
  child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{
   buffer+=chunk;
   let i;while((i=buffer.indexOf('\n'))>=0){
@@ -136,6 +136,13 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
    const lines=await run(text);assert.equal(lines.length,1);
    return {rows:[],command:lines[0].split(' ')[0]};
   },
-  async release(discard){if(discard)child.kill();else child.stdin.end();await done;}
+  async release(discard){
+   if(discard){child.kill();await done;return;}
+   // A graceful release must confirm the physical psql process exited
+   // normally. Do not report success for an already failed connection.
+   child.stdin.end();
+   const result=await done;
+   if(result.code!==0||result.signal!==null)throw Error('Fixture database release unconfirmed');
+  }
  };
 }
