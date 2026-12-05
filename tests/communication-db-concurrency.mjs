@@ -897,6 +897,13 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.deepEqual(receipt(owner,readAttempt(181)),expectAttempt(181,'unconfirmed'));
  outcome(owner,createAttempt(181,181,"'invalid'"),'denied');
  assert.deepEqual(receipt(owner,readAttempt(181)),expectAttempt(181,'unconfirmed'));
+ // Competing independently committed preparations must bind one challenge
+ // to one attempt. A losing transaction must not leave an orphan challenge.
+ const attemptRaceResult=await race(owner+createAttempt(182,182),owner+createAttempt(182,183),'denied');
+ assert.ok(attemptRaceResult.split('\n').includes('created'));
+ assert.equal(sql("select count(*) from private.telegram_confirmation_preparation_attempts where attempt_id='"+attempt(182)+"';"),'1');
+ assert.equal(sql("select count(*) from private.telegram_confirmation_challenges where challenge_id in ('"+confirmation(182)+"','"+confirmation(183)+"');"),'1');
+ assert.deepEqual(receipt(owner,readAttempt(182)),expectAttempt(182,'preparation-recorded'));
  outcome(owner,createAttempt(181),'created');
  outcome(owner,consumeViaWrapper(181),'confirmed');
  assert.deepEqual(receipt(owner,readAttempt(181)),expectAttempt(181,'preparation-recorded'));
