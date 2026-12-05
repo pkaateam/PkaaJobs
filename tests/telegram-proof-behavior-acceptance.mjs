@@ -128,6 +128,19 @@ export function telegramProofBehaviorSql({candidate,employer}){
  if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('f',64),epoch) is distinct from true then raise exception 'Fresh relink denied';end if;
  if not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and enabled=false and locale='en') then raise exception 'Fresh relink did not restore safe defaults';end if;
  if (select count(*) from private.telegram_identity_replays where replay_key in (repeat('e',64),repeat('f',64)))<>2 or not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p and consumed_at is not null and revoked_at is null) then raise exception 'Relink replay or proof state mismatch';end if;
+ -- A separate account with a fresh operation proof cannot take an already-linked Telegram identity.
+ ${actor(employer)}
+ stamp:=clock_timestamp(); epoch:=floor(extract(epoch from stamp))::bigint;
+ fresh_key:=replace(gen_random_uuid()::text,'-','')||replace(gen_random_uuid()::text,'-','');
+ d:=private.telegram_operation_digest(auth.uid(),${session(employer)},'employer','link',601,fresh_key,epoch);
+ p:=gen_random_uuid();
+ insert into private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at)
+ values(p,auth.uid(),${session(employer)},'employer','link',d,stamp,stamp,stamp+interval '4 minutes');
+ if private.telegram_link_account_with_proof(p,${session(employer)},'employer',601,fresh_key,epoch) is distinct from false then raise exception 'Foreign account association transfer admitted';end if;
+ if exists(select 1 from private.telegram_account_links where user_id=auth.uid()) or exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid()) then raise exception 'Association conflict created foreign account state';end if;
+ if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p and consumed_at is not null and revoked_at is null) or not exists(select 1 from private.telegram_identity_replays where replay_key=fresh_key) then raise exception 'Association conflict failed to retain replay or proof consumption';end if;
+ ${actor(candidate)}
+ if not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and not enabled and locale='en') then raise exception 'Foreign association conflict modified original account';end if;
  end;
  $proof_behavior$;`;
 }
