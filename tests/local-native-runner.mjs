@@ -1697,9 +1697,11 @@ function database(env){
       const localPassword=randomBytes(32).toString('hex');
       const login='pkaa_fixture_tg_account_adapter',capability='pkaa_telegram_account';
       const {verifyCredential,readRoles}=localCommunicationAuthDependencies(env);
+      console.log('Telegram adapter fixture: provision dedicated login');
       sync(guarded("CREATE ROLE "+login+" LOGIN NOINHERIT PASSWORD '"+localPassword+"'; CREATE ROLE "+capability+" NOLOGIN NOINHERIT; GRANT "+capability+" TO "+login+" WITH ADMIN FALSE, INHERIT FALSE, SET TRUE; GRANT USAGE ON SCHEMA private TO "+capability+";"));
       try{
        provisionFixture(guarded(fixtureAccountGrants("GRANT "+owner+" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE "+owner+"; GRANT EXECUTE ON FUNCTION "+qualified(wrappers)+" TO "+capability+"; RESET ROLE; REVOKE "+owner+" FROM CURRENT_USER;")));
+       console.log('Telegram adapter fixture: wrapper grants installed');
        await runTelegramAdapterFixture({claims:claims.candidate,credential,verifyCredential,readRoles,expectedLogin:login,
         connect:()=>connectFixturePsql(container,'telegramAccount',{localMarker:env.PK_LOCAL_DB_MARKER,localPassword}),sql});
       }finally{
