@@ -203,6 +203,16 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
 // account acceptance above. Full authentication CI still executes every
 // remaining scenario; this mode is not a substitute for release acceptance.
 if(foundationAccountOnly){
+ const {verifySyntheticFoundationAccountRaces}=await import('./telegram-foundation-account-synthetic-races.mjs');
+ const claims=(sub,session_id)=>({sub,session_id,role:'authenticated',is_anonymous:false});
+ // Only this fresh synthetic database uses the native-style claim adapter.
+ // Restore its prior fixture implementation even if a concurrency check fails.
+ sql("create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;");
+ try{
+  await verifySyntheticFoundationAccountRaces({container,claims:{candidate:claims(candidate,cs),employer:claims(employer,es)}});
+ }finally{
+  sql("create or replace function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('fixture.actor',true),'')::uuid$$;");
+ }
  console.log('PASS focused synthetic Foundation account acceptance; managed provider and full communication acceptance remain separate');
  process.exit(0);
 }
