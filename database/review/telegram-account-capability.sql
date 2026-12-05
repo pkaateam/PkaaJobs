@@ -11,16 +11,56 @@ grant execute on function private.communication_lock_participant_session(uuid,te
 -- execution fails closed. Do not grant broad access or alter protected policies.
 grant select(user_id,role) on public.user_roles to pkaa_tg_account_owner;
 grant select(id,user_id,not_after) on auth.sessions to pkaa_tg_account_owner;
+
+-- PostgreSQL may emit a warning instead of an error for a GRANT that
+-- the installer is not authorized to perform. Require the effective
+-- capability before installing any dependent account policy or wrapper.
+-- Managed Auth privileges require the authorized provider-side grantor;
+-- never compensate with broader grants, role inheritance or disabled RLS.
+do $foundation_capability_guard$
+declare owner_name text:='pkaa_tg_account_owner';
+begin
+ if not has_schema_privilege(owner_name,'auth','USAGE') then
+  raise exception 'Foundation account owner missing Auth schema usage' using errcode='42501';
+ end if;
+ if not has_schema_privilege(owner_name,'public','USAGE') or not has_schema_privilege(owner_name,'private','USAGE') then
+  raise exception 'Foundation account owner missing application schema usage' using errcode='42501';
+ end if;
+ if not has_function_privilege(owner_name,'auth.uid()','EXECUTE') or not has_function_privilege(owner_name,'auth.jwt()','EXECUTE') then
+  raise exception 'Foundation account owner missing Auth claim function execute' using errcode='42501';
+ end if;
+ if not has_column_privilege(owner_name,'auth.sessions','id','SELECT')
+ or not has_column_privilege(owner_name,'auth.sessions','user_id','SELECT')
+ or not has_column_privilege(owner_name,'auth.sessions','not_after','SELECT') then
+  raise exception 'Foundation account owner missing scoped session column access' using errcode='42501';
+ end if;
+ if not has_column_privilege(owner_name,'public.user_roles','user_id','SELECT')
+ or not has_column_privilege(owner_name,'public.user_roles','role','SELECT') then
+  raise exception 'Foundation account owner missing scoped role column access' using errcode='42501';
+ end if;
+ if not has_function_privilege(owner_name,'private.communication_lock_participant_session(uuid,text)','EXECUTE') then
+  raise exception 'Foundation account owner missing participant lock execute' using errcode='42501';
+ end if;
+ if has_any_column_privilege(owner_name,'auth.sessions','INSERT,UPDATE')
+ or has_any_column_privilege(owner_name,'public.user_roles','INSERT,UPDATE')
+ or has_table_privilege(owner_name,'auth.sessions','DELETE,TRUNCATE')
+ or has_table_privilege(owner_name,'public.user_roles','DELETE,TRUNCATE') then
+  raise exception 'Unexpected Foundation account owner write privilege' using errcode='42501';
+ end if;
+ if not exists(select 1 from pg_catalog.pg_class where oid='auth.sessions'::regclass and relrowsecurity)
+ or not exists(select 1 from pg_catalog.pg_class where oid='public.user_roles'::regclass and relrowsecurity) then
+  raise exception 'Foundation row security prerequisite unavailable' using errcode='42501';
+ end if;
+end $foundation_capability_guard$;
+
 -- The Foundation role SELECT policy applies only to authenticated. A narrow
 -- additional policy exposes the actor's own role rows to this owner, including
 -- admin membership. No membership in authenticated and no Foundation writes.
 create policy tg_account_foundation_roles_read on public.user_roles for select to pkaa_tg_account_owner
  using(user_id=auth.uid() and auth.jwt()->>'role'='authenticated' and auth.jwt()->>'is_anonymous'='false');
--- Managed Auth may enable RLS. Keep any newly permitted session visibility
--- limited to the exact actor and verified session claim. If RLS is disabled,
--- the owner still has SELECT privileges only on the three required columns;
--- the application functions explicitly filter both IDs. Review this managed
--- table configuration before activation; do not alter provider RLS settings.
+-- Managed Auth sessions must already have RLS enabled, as verified above.
+-- Session visibility is limited to the exact actor and verified session.
+-- Never alter provider RLS settings to make the proposal pass.
 create policy tg_account_foundation_session_read on auth.sessions for select to pkaa_tg_account_owner
  using(user_id=auth.uid() and id::text=auth.jwt()->>'session_id' and auth.jwt()->>'role'='authenticated' and auth.jwt()->>'is_anonymous'='false');
 grant select(proof_id,user_id,session_id,participant_role,operation,operation_digest,issued_at,expires_at,consumed_at,revoked_at),
