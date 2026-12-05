@@ -230,5 +230,26 @@ create table private.vacancy_scheduler_worker_bindings (
 );
 alter table private.vacancy_scheduler_worker_bindings enable row level security;
 revoke all on private.vacancy_scheduler_worker_bindings from public,anon,authenticated,service_role;
+-- Explicit reconciliation REVIEW evidence, not a release authorization.
+-- Only one successful review per invocation and no reuse of supervisor evidence.
+create table private.vacancy_scheduler_reconciliation_reviews (
+ review_id uuid primary key,
+ invocation_id uuid not null unique,
+ started_at timestamptz not null,
+ reviewer_id uuid not null references auth.users(id) on delete restrict,
+ evidence_id uuid not null unique,
+ terminated_at timestamptz not null,
+ observed_at timestamptz not null,
+ reviewed_at timestamptz not null,
+ evidence_digest text not null check(evidence_digest ~ '^[0-9a-f]{64}
+),
+ recorded_count integer not null check(recorded_count between 0 and 5),
+ empty_count integer not null check(empty_count between 0 and 5),
+ foreign key(invocation_id,started_at) references private.vacancy_scheduler_invocations(invocation_id,started_at) on delete restrict,
+ check(recorded_count+empty_count between 1 and 5),
+ check(terminated_at>=started_at and observed_at>=terminated_at and reviewed_at>=observed_at and reviewed_at<=observed_at+interval '60 seconds')
+);
+alter table private.vacancy_scheduler_reconciliation_reviews enable row level security;
+revoke all on private.vacancy_scheduler_reconciliation_reviews from public,anon,authenticated,service_role;
 -- No scheduler principal, public API, cleanup, expiry or execution grants.
 commit;
