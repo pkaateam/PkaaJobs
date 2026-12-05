@@ -207,6 +207,9 @@ jobs:
       - name: Dual Telegram bot composition acceptance
         if: ${{ !cancelled() }}
         run: node tests/telegram-dual-bot-composition.mjs
+      - name: Founder executive alert preparation checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-executive-alerts.mjs
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
