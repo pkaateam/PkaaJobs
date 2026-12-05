@@ -144,5 +144,31 @@ create unique index business_entitlement_review_chain_idx on private.business_en
 create index business_entitlement_review_page_idx on private.business_entitlement_review_events(request_id,target_kind,target_id,created_at desc,event_id desc);
 alter table private.business_entitlement_review_events enable row level security;
 revoke all on private.business_entitlement_review_events from public,anon,authenticated,service_role;
+-- Durable review deduplication only, not a delivery queue or receipt.
+-- Historical target/owner IDs are intentionally not live foreign keys. The
+-- trusted adapter must recheck current ownership, quote and target in its
+-- transaction, derive the key itself and never accept a client-provided key.
+-- Retention and a restricted writer are separate release prerequisites.
+create table private.business_expiration_notice_reviews (
+ notice_key text primary key check (notice_key ~ '^[a-f0-9]{64}$'),
+ audience text not null check (audience in ('founder','employer')),
+ company_id uuid not null,
+ owner_id uuid,
+ target_kind text not null check (target_kind in ('job','advertisement')),
+ target_id uuid not null,
+ target_expires_at timestamptz not null check (isfinite(target_expires_at) and target_expires_at=date_trunc('milliseconds',target_expires_at)),
+ notice_code text not null check (notice_code in ('target_expiring','target_expired')),
+ created_at timestamptz not null default clock_timestamp(),
+ check ((audience='founder' and owner_id is null) or (audience='employer' and owner_id is not null)),
+ check (isfinite(created_at)),
+ check ((notice_code='target_expiring' and created_at<target_expires_at) or (notice_code='target_expired' and created_at>=target_expires_at))
+);
+-- The semantic uniqueness constraints also reject duplicate scope even if a
+-- buggy trusted caller supplies a different digest. No owner ID for founder.
+create unique index business_expiration_founder_once on private.business_expiration_notice_reviews(company_id,target_kind,target_id,target_expires_at,notice_code) where audience='founder';
+create unique index business_expiration_employer_once on private.business_expiration_notice_reviews(company_id,owner_id,target_kind,target_id,target_expires_at,notice_code) where audience='employer';
+create index business_expiration_notice_review_page_idx on private.business_expiration_notice_reviews(created_at desc,notice_key);
+alter table private.business_expiration_notice_reviews enable row level security;
+revoke all on private.business_expiration_notice_reviews from public,anon,authenticated,service_role;
 -- No default prices, subscription activation, or changes to sponsor_payments.
 commit;
