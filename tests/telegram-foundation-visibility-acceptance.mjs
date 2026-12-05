@@ -45,6 +45,21 @@ export function telegramFoundationVisibilitySql({candidate,employer,admin}){
  IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid='auth.sessions'::regclass AND relrowsecurity) THEN RAISE EXCEPTION 'Managed Auth sessions RLS disabled; account execution must remain closed'; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid='public.user_roles'::regclass AND relrowsecurity) THEN RAISE EXCEPTION 'Foundation role RLS disabled'; END IF;
  END $rls_guard$;
+
+ -- Check effective privileges as the installer before switching to the
+ -- restricted owner. PostgreSQL can warn, rather than fail, when a
+ -- non-owner grant cannot be made. Do not repair provider ACLs in tests.
+ DO $foundation_grants$
+ DECLARE owner_name text:='pkaa_tg_account_owner';
+ BEGIN
+ IF NOT has_schema_privilege(owner_name,'auth','USAGE') THEN RAISE EXCEPTION 'Foundation account owner missing Auth schema usage' USING ERRCODE='42501'; END IF;
+ IF NOT has_schema_privilege(owner_name,'public','USAGE') OR NOT has_schema_privilege(owner_name,'private','USAGE') THEN RAISE EXCEPTION 'Foundation account owner missing application schema usage' USING ERRCODE='42501'; END IF;
+ IF NOT has_function_privilege(owner_name,'auth.uid()','EXECUTE') OR NOT has_function_privilege(owner_name,'auth.jwt()','EXECUTE') THEN RAISE EXCEPTION 'Foundation account owner missing Auth claim function execute' USING ERRCODE='42501'; END IF;
+ IF NOT has_column_privilege(owner_name,'auth.sessions','id','SELECT') OR NOT has_column_privilege(owner_name,'auth.sessions','user_id','SELECT') OR NOT has_column_privilege(owner_name,'auth.sessions','not_after','SELECT') THEN RAISE EXCEPTION 'Foundation account owner missing scoped session column access' USING ERRCODE='42501'; END IF;
+ IF NOT has_column_privilege(owner_name,'public.user_roles','user_id','SELECT') OR NOT has_column_privilege(owner_name,'public.user_roles','role','SELECT') THEN RAISE EXCEPTION 'Foundation account owner missing scoped role column access' USING ERRCODE='42501'; END IF;
+ IF NOT has_function_privilege(owner_name,'private.communication_lock_participant_session(uuid,text)','EXECUTE') THEN RAISE EXCEPTION 'Foundation account owner missing participant lock execute' USING ERRCODE='42501'; END IF;
+ IF has_any_column_privilege(owner_name,'auth.sessions','INSERT,UPDATE') OR has_any_column_privilege(owner_name,'public.user_roles','INSERT,UPDATE') OR has_table_privilege(owner_name,'auth.sessions','DELETE,TRUNCATE') OR has_table_privilege(owner_name,'public.user_roles','DELETE,TRUNCATE') THEN RAISE EXCEPTION 'Unexpected Foundation account owner write privilege' USING ERRCODE='42501'; END IF;
+ END $foundation_grants$;
  -- Test-only non-inheriting membership, after catalog acceptance.
  GRANT pkaa_tg_account_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
  SET LOCAL ROLE pkaa_tg_account_owner;
