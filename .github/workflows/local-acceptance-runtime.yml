@@ -102,17 +102,10 @@ jobs:
             printf '%s\n' "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NULL OR to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected disposable Telegram schema'; END IF; END \$guard\$;"
             printf '%s\n' 'CREATE ROLE pkaa_communication_participant NOLOGIN; CREATE ROLE pkaa_communication_moderator NOLOGIN;'
             cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-account-transactions.sql database/review/telegram-notification-reservation.sql
-            # PostgreSQL 16+ CREATEROLE does not imply SET ROLE. The isolated
-            # migration/test executor needs SET only, never inherited access.
-            # Insert explicit grants to postgres only, within this rolled-back
-            # transaction; no bot-to-bot or runtime caller memberships.
-            awk '{print} /^create role pkaa_telegram_(user_bot|founder_bot|user_ai|founder_ai) nologin / {printf "GRANT %s TO postgres WITH INHERIT FALSE, SET TRUE;\n",$3}' database/review/telegram-server-capabilities.sql
-            cat database/review/telegram-role-bound-admission.sql
-            # The proposal revokes installer SET permission after ownership
-            # transfer. Regrant only the two admission-owner roles exercised
-            # by the forced-RLS fixture, after that revocation, until rollback.
-            printf '%s\n' 'GRANT pkaa_tg_user_admission_owner,pkaa_tg_founder_admission_owner TO postgres WITH INHERIT FALSE, SET TRUE;'
-            cat tests/telegram-role-bound-acceptance.sql
+            # Execute the reviewed SQL unchanged. The ownership guard must
+            # observe revoked installer SET privileges before the acceptance
+            # script grants its own temporary, non-inheriting test permissions.
+            cat database/review/telegram-server-capabilities.sql database/review/telegram-role-bound-admission.sql tests/telegram-role-bound-acceptance.sql
             printf '\nROLLBACK;\n'
           } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
           docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regrole('pkaa_telegram_user_bot') IS NOT NULL OR to_regrole('pkaa_tg_founder_quota_owner') IS NOT NULL THEN RAISE EXCEPTION 'Telegram capability rollback incomplete'; END IF; END \$guard\$;"
