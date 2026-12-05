@@ -504,6 +504,52 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(owner,writeConfirmation(120),'f');
  console.log('PASS Telegram inactive evidence writer wrappers: separate ownership, caller denial, rollback and complete synthetic issuer handoff');
 
+ sql(read('database/review/telegram-confirmation-challenges.sql'));
+ const challengeCreateSignature='telegram_create_confirmation_challenge(uuid,uuid,text,text,text,timestamptz,timestamptz)';
+ const challengeConfirmSignature='telegram_confirm_operation_challenge(uuid,uuid,text,text,text,uuid,timestamptz)';
+ assert.equal(sql("select relrowsecurity and relforcerowsecurity from pg_class where oid='private.telegram_confirmation_challenges'::regclass;"),'t');
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner]){
+  for(const signature of [challengeCreateSignature,challengeConfirmSignature])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+  assert.equal(sql("select has_any_column_privilege('"+role+"','private.telegram_confirmation_challenges','SELECT,INSERT,UPDATE') or has_table_privilege('"+role+"','private.telegram_confirmation_challenges','DELETE,TRUNCATE');"),'f');
+ }
+ const approval=n=>id('6',n);
+ const createChallenge=(n,issued="statement_timestamp()-interval '1 second'",expiry="statement_timestamp()+interval '1 minute'")=>"select private.telegram_create_confirmation_challenge('"+confirmation(n)+"','"+cs+"','candidate','unlink',"+digest+","+issued+","+expiry+")->>'status';";
+ const confirmChallenge=(n,a=n,hash=digest,approved="statement_timestamp()")=>"select private.telegram_confirm_operation_challenge('"+confirmation(n)+"','"+cs+"','candidate','unlink',"+hash+",'"+approval(a)+"',"+approved+")->>'status';";
+ outcome(owner,createChallenge(130,"statement_timestamp()+interval '1 minute'"),'denied');
+ outcome(owner,createChallenge(130,undefined,"statement_timestamp()+interval '6 minutes'"),'denied');
+ outcome(owner,createChallenge(130),'created','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_confirmation_challenges where challenge_id='"+confirmation(130)+"';"),'0');
+ outcome(owner,createChallenge(130),'created');
+ outcome(owner,createChallenge(130),'denied');
+ outcome(owner,confirmChallenge(130,130,"repeat('d',64)"),'denied');
+ outcome(owner,confirmChallenge(130,130,digest,"statement_timestamp()-interval '6 minutes'"),'denied');
+ assert.throws(()=>sql(foreign+confirmChallenge(130)+'commit;'));
+ outcome(owner,confirmChallenge(130),'confirmed','rollback;');
+ assert.equal(sql("select consumed_at is null and approval_reference is null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(130)+"';"),'t');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(130)+"';"),'0');
+ outcome(owner,confirmChallenge(130),'confirmed');
+ outcome(owner,confirmChallenge(130),'denied');
+ outcome(owner,createChallenge(131),'created');
+ outcome(owner,confirmChallenge(131,130),'denied');
+ assert.equal(sql("select consumed_at is null and approval_reference is null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(131)+"';"),'t');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(131)+"';"),'0');
+ outcome(owner,confirmChallenge(131),'confirmed');
+ outcome(owner,createChallenge(132),'created');
+ outcome(owner,recordConfirmation(132),'t');
+ outcome(owner,confirmChallenge(132),'denied');
+ assert.equal(sql("select consumed_at is null and approval_reference is null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(132)+"';"),'t');
+ outcome(owner,createChallenge(133),'created');
+ sql("update private.telegram_confirmation_challenges set revoked_at=clock_timestamp() where challenge_id='"+confirmation(133)+"';");
+ outcome(owner,confirmChallenge(133),'denied');
+ outcome(owner,createChallenge(134),'created');
+ const challengeRace=await race(owner+confirmChallenge(134),owner+confirmChallenge(134),'denied');
+ assert.ok(challengeRace.split('\n').includes('confirmed'));
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(134)+"';"),'1');
+ outcome(owner,recordEvent(130),'t');
+ outcome(owner,issueQuery(130),'issued');
+ console.log('PASS Telegram durable confirmation challenge: forced RLS, exact binding, atomic confirmation, rollback, global approval replay denial and concurrent consumption');
+
+
 
 
 
