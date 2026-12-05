@@ -326,6 +326,19 @@ console.log('PASS real PostgreSQL communication router/client integration with s
   assert.equal(sql("select count(*) from public.application_messages;"),recordsBeforeRestart);
   assert.equal(sql("select count(*) from private.application_message_requests;"),requestsBeforeRestart);
   assert.equal(sql("select count(*) from public.application_message_report_events;"),auditsBeforeRestart);
+  // Admission stays closed on both old instances even while the replacement is live.
+  for(const retired of [lifecycle,inactiveReplacement,failing]){
+   assert.deepEqual(retired.status(),{accepting:false,inFlight:0,drained:true});
+   for(const [path,input] of [[receiptPath,receiptInput],[safety,{applicationId:app,action:'block'}]]){
+    const denied=await retired.handle(lifecycleRequest(path,input));
+    assert.equal(denied.status,503);
+    assert.deepEqual(await denied.json(),{status:'unavailable'});
+   }
+  }
+  assert.equal(sql("select count(*) from public.application_messages;"),recordsBeforeRestart);
+  assert.equal(sql("select count(*) from private.application_message_requests;"),requestsBeforeRestart);
+  assert.equal(sql("select count(*) from public.application_message_report_events;"),auditsBeforeRestart);
+  assert.equal(sql("select count(*) from public.application_message_blocks;"),'0');
  }finally{await replacement.close();}
  assert.deepEqual(replacement.status(),{accepting:false,inFlight:0,drained:true});
  assert.equal((await lifecycle.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
