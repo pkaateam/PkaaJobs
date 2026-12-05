@@ -29,7 +29,13 @@ export function verifyCommunicationRecovery({container,candidate,employer,admin,
   const restoreMs=Math.round(performance.now()-t1),t2=performance.now();
   assert.equal(snapshot(target),before,'Restored communication state mismatch');
   for(const r of relations)assert.equal(sql(target,"select relrowsecurity from pg_class where oid='"+r+"'::regclass;"),'t');
-  for(const role of ['anon','authenticated','service_role'])for(const r of relations)assert.equal(sql(target,"select has_table_privilege('"+role+"','"+r+"','SELECT,INSERT,UPDATE,DELETE');"),'f');
+  // Verify all direct table privileges, including non-DML capabilities, after restore.
+  for(const role of ['anon','authenticated','service_role'])for(const r of relations)assert.equal(sql(target,"select has_table_privilege('"+role+"','"+r+"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER');"),'f');
+  // Restored authorization must not depend on surviving application connections.
+  for(const role of ['pkaa_communication_participant','pkaa_communication_moderator']){
+   assert.equal(sql(target,"select rolcanlogin or rolsuper or rolbypassrls from pg_roles where rolname='"+role+"';"),'f');
+   for(const apiRole of ['anon','authenticated','service_role'])assert.equal(sql(target,"select pg_has_role('"+apiRole+"','"+role+"','MEMBER');"),'f');
+  }
   for(const role of ['pkaa_communication_participant','pkaa_communication_moderator'])assert.equal(sql(target,"select has_table_privilege('"+role+"','private.communication_admission','SELECT,INSERT,UPDATE,DELETE');"),'f');
   const scope=(actor,sid,role)=>"begin;set local role pkaa_communication_"+(role==='admin'?'moderator':'participant')+";select set_config('request.jwt.claims','"+JSON.stringify({sub:actor,session_id:sid,role:'authenticated',is_anonymous:false})+"',true);select set_config('request.jwt.claim.sub','"+actor+"',true);";
   const receipt=JSON.parse(sql(target,scope(candidate,candidateSession,'candidate')+"select private.communication_message_receipt('"+candidateSession+"','candidate','"+applicationId+"','"+requestId+"');rollback;").split('\n').at(-1));
