@@ -192,3 +192,26 @@ chooseTrend();await tn('Load').fire('click');const compareLogout=tn('Compare').f
 assert.equal(compareCalls.at(-1).signal.aborted,true);assert.equal(tn('Comparison').children.length,0);assert.equal(tn('Compare').disabled,true);
 trendView.destroy();assert.equal(tn('Compare').events.size,0);
 console.log('PASS interactive historical comparison dashboard, zero baseline, localization, stale filters and logout');
+
+const {exportQuotationTrendsCsv,exportQuotationComparisonCsv}=await import('../client/proposals/business-quotation-trends-export.mjs');
+const trendFile=exportQuotationTrendsCsv({...result,privateNote:'=PRIVATE',buckets:result.buckets.map(b=>({...b,privateNote:'=PRIVATE'}))},window);
+assert.equal(trendFile.filename,'pkaajobs-quotation-trends-2026-12-01-to-2026-12-04.csv');
+assert.ok(trendFile.content.startsWith('\uFEFF'));
+assert.ok(trendFile.content.includes('"2026-12-01","2026-12-02","2","1","1","1"'));
+assert.ok(trendFile.content.includes('"2026-12-02","2026-12-03","0","0","0","0"'));
+assert.ok(trendFile.content.includes('"distinct_requesting_companies_entire_range","2"'));
+assert.ok(trendFile.content.includes('"revenue_verified","false"'));
+assert.ok(!trendFile.content.includes('PRIVATE'));assert.ok(Object.isFrozen(trendFile));
+assert.ok(trendFile.content.endsWith('\r\n'));
+const comparisonFile=exportQuotationComparisonCsv(result,previous,window);
+assert.equal(comparisonFile.filename,'pkaajobs-quotation-comparison-2026-12-01-to-2026-12-04.csv');
+assert.ok(comparisonFile.content.includes('"requests","3","2","1","50.00","available"'));
+assert.ok(comparisonFile.content.includes('"snapshot_note","separate_report_snapshots"'));
+assert.ok(exportQuotationComparisonCsv(result,noPrior,window).content.includes('"requests","3","0","3","","zero_baseline"'));
+assert.ok(exportQuotationComparisonCsv(noCurrent,previous,window).content.includes('"requests","0","2","-2","-100.00","available"'));
+assert.throws(()=>exportQuotationTrendsCsv({...result,requestCount:99},window));
+assert.throws(()=>exportQuotationTrendsCsv(result,{...window,period:'year'}));
+assert.throws(()=>exportQuotationComparisonCsv(result,result,window));
+assert.throws(()=>exportQuotationComparisonCsv(result,{...previous,activationEnabled:true},window));
+assert.throws(()=>exportQuotationTrendsCsv({...result,buckets:[{...result.buckets[0],startDate:'=FORMULA'},...result.buckets.slice(1)]},window));
+console.log('PASS validated historical quotation CSV, exact ranges, zero baseline, privacy and formula injection boundaries');
