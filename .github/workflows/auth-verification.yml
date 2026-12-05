@@ -179,6 +179,8 @@ jobs:
         run: node tests/telegram-ai-orchestrator.mjs
       - name: Telegram account authorization regression acceptance
         run: node tests/telegram-account-auth-context.mjs
+      - name: Telegram canonical operation digest regression
+        run: node tests/telegram-operation-digest.mjs
       - name: Telegram account association acceptance
         if: ${{ !cancelled() }}
         run: node tests/telegram-account-link.mjs
