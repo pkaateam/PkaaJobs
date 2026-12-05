@@ -46,7 +46,11 @@ function database(env){
   return source.replaceAll('GRANT '+owner+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;',
    ()=>asProvisioner('GRANT '+owner+' TO postgres WITH ADMIN FALSE, SET TRUE, INHERIT FALSE;'))
    .replaceAll('REVOKE '+owner+' FROM CURRENT_USER;',
-    ()=>asProvisioner('REVOKE '+owner+' FROM postgres RESTRICT;'));
+    ()=>asProvisioner('REVOKE '+owner+' FROM postgres RESTRICT;'))
+   .replace('REVOKE pkaa_fixture_tg_foundation_exec FROM CURRENT_USER;',statement=>
+    statement+' '+asProvisioner('REVOKE pkaa_fixture_tg_foundation_exec FROM postgres RESTRICT;'))
+   .replace('DROP ROLE pkaa_fixture_tg_foundation_exec;',()=>
+    asProvisioner('DROP ROLE pkaa_fixture_tg_foundation_exec;'));
  }
  function provisionFixture(input){
   assert.ok(input.includes(guard),'Disposable marker check required');
