@@ -186,6 +186,12 @@ function database(env){
       accepted:=private.consume_account_access_rate_limit();
       IF accepted IS DISTINCT FROM true THEN RAISE EXCEPTION 'Rate window renewal failed'; END IF;
       IF NOT EXISTS(SELECT 1 FROM private.account_access_rate_limits WHERE actor_id='${actor}' AND request_count=1) THEN RAISE EXCEPTION 'Rate window renewal failed'; END IF;
+      -- A stored future bucket must remain intact if the wall clock regresses.
+      bucket:=date_trunc('minute',clock_timestamp(),'UTC')+interval '2 hours';
+      UPDATE private.account_access_rate_limits SET window_start=bucket,request_count=9 WHERE actor_id='${actor}';
+      accepted:=private.consume_account_access_rate_limit();
+      IF accepted IS DISTINCT FROM false THEN RAISE EXCEPTION 'Future rate window admitted'; END IF;
+      IF NOT EXISTS(SELECT 1 FROM private.account_access_rate_limits WHERE actor_id='${actor}' AND window_start=bucket AND request_count=9) THEN RAISE EXCEPTION 'Future rate window changed'; END IF;
       FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
        IF has_table_privilege(r,'private.account_access_rate_limits','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r,'private.account_access_rate_limits','SELECT,INSERT,UPDATE,REFERENCES') OR has_function_privilege(r,'private.consume_account_access_rate_limit()','EXECUTE') THEN RAISE EXCEPTION 'Unexpected rate limit API privilege'; END IF;
       END LOOP;
@@ -196,7 +202,7 @@ function database(env){
     catch(error){
      // Log only SQLSTATE and a fixed fixture category, not SQL, JWTs or raw errors.
      const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
-     const categories=['Unexpected rate fixture schema','Nonadministrator rate debit accepted','Unauthorized debit persisted','Synthetic administrator not authorized','Fixed window debit mismatch','Rate counter mismatch','Rate window verification incomplete','Rate window renewal failed','Unexpected rate limit API privilege'];
+     const categories=['Unexpected rate fixture schema','Nonadministrator rate debit accepted','Unauthorized debit persisted','Synthetic administrator not authorized','Fixed window debit mismatch','Rate counter mismatch','Rate window verification incomplete','Rate window renewal failed','Future rate window admitted','Future rate window changed','Unexpected rate limit API privilege'];
      const category=categories.find(label=>String(error?.stderr??'').includes('P0001: '+label));
      console.error('Administrator rate-limit fixture failure sqlstate='+(state??'unknown')+' category='+(category??'unclassified'));
      throw Error('Disposable administrator rate-limit fixture failed');
