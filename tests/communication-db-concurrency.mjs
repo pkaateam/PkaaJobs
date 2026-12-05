@@ -1546,6 +1546,33 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  const restrictedReservationRace=await race(authorityTx+admitReservation(352),authorityTx+admitReservation(352),'existing');assert.ok(restrictedReservationRace.split('\n').includes('reserved'));assert.equal(reservationCount(352),'1');
  console.log('PASS Telegram restricted authority reservation capability: no runtime grants, immutable ledger, independent owner, concurrency');
 
+ sql(read('database/review/telegram-authority-proof-revocation.sql'));
+ const downstreamSignature='telegram_record_downstream_revocation(uuid,uuid,uuid,uuid,text,text,text,text,text,timestamptz)';
+ const downstream=(...args)=>authorityCancel(...args).replace('telegram_record_authority_revocation','telegram_record_downstream_revocation');
+ const downstreamCount=n=>sql("select count(*) from private.telegram_authority_downstream_revocations where event_id='"+revocationEvent(n)+"';");
+ assert.equal(sql("select relrowsecurity and relforcerowsecurity from pg_class where oid='private.telegram_authority_downstream_revocations'::regclass;"),'t');
+ for(const r of [...callers,...approvalOwners,...approvalCallers,authorityOwner,authorityCaller,authorityReceiptOwner,authorityReceiptCaller,reservationOwner,reservationCaller]){
+  assert.equal(sql("select has_function_privilege('"+r+"','private."+downstreamSignature+"','EXECUTE');"),'f');
+  assert.equal(sql("select has_any_column_privilege('"+r+"','private.telegram_authority_downstream_revocations','SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege('"+r+"','private.telegram_authority_downstream_revocations','DELETE,TRUNCATE,TRIGGER');"),'f');
+ }
+ for(const n of [360,361,362,363])outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+ outcome(authorityTx,downstream(360),'f');
+ for(const n of [360,361,362]){outcome(owner,writeApproval(n,n,digest,signedExpiry),'t');outcome(owner,consumeApproval(n),'confirmed');}
+ outcome(owner,downstream(360),'f');
+ outcome(authorityTx,downstream(360,360,employer,es),'f');
+ outcome(authorityTx,downstream(360,360,candidate,cs,"repeat('b',64)"),'f');
+ outcome(authorityTx,downstream(360).replace("'synthetic-authority'","'foreign-authority'"),'f');
+ outcome(authorityTx,downstream(360,360,candidate,cs,digest,"date_trunc('milliseconds',statement_timestamp()+interval '1 minute')"),'f');
+ outcome(authorityTx,downstream(360),'t','rollback;');assert.equal(downstreamCount(360),'0');
+ outcome(authorityTx,downstream(360),'t');assert.equal(downstreamCount(360),'1');
+ assert.equal(confirmationCount(360),'1');
+ outcome(authorityTx,downstream(360),'f');outcome(authorityTx,downstream(361,360),'f');
+ outcome(authorityTx,downstream(360,361),'f');
+ outcome(authorityTx,applyAuthority(363),'t');outcome(authorityTx,downstream(363),'f');
+ const downstreamRace=await race(authorityTx+downstream(362),authorityTx+downstream(362),'f');assert.ok(downstreamRace.split('\n').includes('t'));assert.equal(downstreamCount(362),'1');assert.equal(confirmationCount(362),'1');
+ console.log('PASS Telegram downstream authority revocation marker: exact consumed evidence, historical preservation, rollback, replay and closed access');
+
+
 
 
  // A receipt is historical evidence only. Observe the same exact event from
