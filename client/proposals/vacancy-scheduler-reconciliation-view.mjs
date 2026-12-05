@@ -18,7 +18,7 @@ const labels={
  error:['Receipt unavailable.','មិនអាចផ្ទុកបង្កាន់ដៃ។','回执不可用。'],
  reviewedAt:['Reviewed (UTC)','ពេលពិនិត្យ (UTC)','审核时间（UTC）'],terminatedAt:['Termination attested (UTC)','ពេលបញ្ជាក់បញ្ចប់ (UTC)','终止证明时间（UTC）'],observedAt:['Observed (UTC)','ពេលសង្កេត (UTC)','观察时间（UTC）'],digest:['Evidence SHA-256','SHA-256 ភស្តុតាង','证据 SHA-256'],recordedCount:['Recorded sources','ប្រភពបានកត់ត្រា','已记录来源'],emptyCount:['Empty sources','ប្រភពទទេ','空来源']
 };
-export function startVacancySchedulerReconciliation({enabled=false,allowReview=false,allowReceipt=false,reviewerId=null,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,makeId=()=>globalThis.crypto.randomUUID(),getStorage=()=>globalThis.localStorage}={}){
+export function startVacancySchedulerReconciliation({enabled=false,allowReview=false,allowReceipt=false,reviewerId=null,origin,document,root,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,makeId=()=>globalThis.crypto.randomUUID(),getStorage=()=>globalThis.localStorage,getLocks=()=>globalThis.navigator?.locks}={}){
  if(enabled!==true)return Object.freeze({sync:()=>false,destroy:()=>{}});
  if(!root||typeof document?.createElement!=='function'||!id(reviewerId))throw Error('Reconciliation workspace unavailable');
  const request=createVacancyImportAdminClient({enabled:true,origin,getSession,ensureSession,fetchImpl});
@@ -32,6 +32,16 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
  function restore(){if(allowReceipt!==true)return;try{const ref=read();blocked=false;if(ref){uncertain=ref;status='uncertain';}}catch{blocked=true;status='blocked';}}
  function reserve(ref){if(!valid(ref)||read()!==null)throw Error('Recovery unavailable');getStorage().setItem(storageKey,JSON.stringify(ref));if(!same(read(),ref))throw Error('Recovery reference unconfirmed');}
  function remove(ref){if(!same(read(),ref))throw Error('Recovery reference changed');getStorage().removeItem(storageKey);if(read()!==null)throw Error('Recovery reference not cleared');}
+ // Serialize every recovery-storage mutation across cooperating same-origin tabs.
+ async function locked(fresh,mutate){
+  const locks=getLocks();if(typeof locks?.request!=='function')throw Error('Recovery lock unavailable');
+  let completed=false;
+  await locks.request(storageKey,{mode:'exclusive',ifAvailable:true},lock=>{
+   if(!lock||!fresh())throw Error('Recovery lock unavailable');
+   mutate();completed=true;
+  });
+  if(!completed||!fresh())throw Error('Recovery lock not confirmed');
+ }
  function clear(){pending?.abort();pending=null;uncertain=null;blocked=false;result=null;status='';draft={invocationId:'',startedAt:'',reviewId:''};}
  function render(){
   const frame=++revision;root.replaceChildren();if(!identity||current()!==identity)return;
@@ -66,9 +76,12 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
   if(!writeEnabled||pending||uncertain||blocked||!identity||current()!==identity)return;
   const ref={...draft};
   if(!confirmed||!id(ref.invocationId)||!stamp(ref.startedAt)){status='invalid';render();return;}
-  try{ref.reviewId=makeId();if(!valid(ref))throw Error('Invalid review identity');reserve(ref);}catch{restore();if(!uncertain){blocked=true;status='blocked';}render();return;}
-  uncertain=ref;result=null;const c=new AbortController(),owner=identity;pending=c;status='pending';render();
+  result=null;const c=new AbortController(),owner=identity;pending=c;status='pending';render();
   const fresh=()=>pending===c&&current()===owner&&!c.signal.aborted;
+  try{ref.reviewId=makeId();if(!valid(ref))throw Error('Invalid review identity');await locked(fresh,()=>reserve(ref));}
+  catch{if(fresh()){pending=null;restore();if(!uncertain){blocked=true;status='blocked';}render();}return;}
+  if(!fresh())return;
+  uncertain=ref;render();
   try{await request('schedulerReconciliationReview',{...ref,confirmation:true},c.signal);if(fresh())status='submitted';}
   catch{if(fresh())status='uncertain';}
   finally{if(fresh()){pending=null;render();}}
@@ -81,7 +94,7 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
   try{
    const r=await request('schedulerReconciliationReceipt',ref,c.signal);if(!fresh())return;
    if(r.status==='review-recorded'){
-    if(recovery){remove(ref);uncertain=null;blocked=false;draft={...ref};}
+    if(recovery){await locked(fresh,()=>remove(ref));if(!fresh())return;uncertain=null;blocked=false;draft={...ref};}
     result=r;status='recorded';
    }else status='absent';
   }catch{if(fresh())status=recovery?'uncertain':'error';}
