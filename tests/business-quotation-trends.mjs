@@ -165,3 +165,30 @@ assert.throws(()=>compareQuotationTrends(result,result));assert.throws(()=>compa
 assert.throws(()=>previousQuotationFilter({startDate:'2000-01-01',endDate:'2000-01-02',period:'day'}));
 assert.deepEqual(previousQuotationFilter({startDate:'2024-03-01',endDate:'2024-04-01',period:'month'}),{startDate:'2024-01-30',endDate:'2024-03-01',period:'month'});
 console.log('PASS equal-duration quotation cohort comparison, zero baseline, leap month and non-revenue scope');
+
+for(const k of ['Compare','Comparison'])trendNodes.set('adminQuotationTrends'+k,new TrendElement());
+session={...initial,generation:6};trendLocale='en';let compareMode='normal',compareCalls=[],comparePending;
+trendView=mountBusinessQuotationTrendsView({...viewConfig,enabled:true,fetchImpl:async(url,options)=>{
+ const filter=JSON.parse(options.body);compareCalls.push({filter,signal:options.signal});
+ if(filter.startDate===prior.startDate){
+  if(compareMode==='pending')await new Promise(resolve=>comparePending=resolve);
+  if(compareMode==='error')throw Error('Unavailable');
+  const report=compareMode==='empty'?noPrior:previous;
+  return new Response(JSON.stringify({status:'ok',report}),{status:200,headers:{'content-type':'application/json'}});
+ }
+ return new Response(JSON.stringify({status:'ok',report:result}),{status:200,headers:{'content-type':'application/json'}});
+}});
+assert.equal(tn('Compare').disabled,true);chooseTrend();await tn('Load').fire('click');assert.equal(tn('Compare').disabled,false);
+await tn('Compare').fire('click');assert.deepEqual(compareCalls.at(-1).filter,prior);
+assert.match(tn('Comparison').children[1].textContent,/not sales or revenue growth/);
+const compareRows=()=>tn('Comparison').children[4].children[1].children;
+assert.equal(compareRows()[0].children[4].textContent,'+50%');
+compareMode='empty';await tn('Compare').fire('click');assert.match(compareRows()[0].children[4].textContent,/zero baseline/);
+trendLocale='zh';trendView.sync();assert.match(compareRows()[0].children[4].textContent,/基数为零/);
+trendLocale='en';compareMode='error';await tn('Compare').fire('click');assert.match(tn('Comparison').children[0].textContent,/unavailable/);assert.equal(tn('Summary').children.length,1);
+compareMode='pending';const compareStale=tn('Compare').fire('click');await new Promise(resolve=>setImmediate(resolve));assert.equal(tn('Load').disabled,true);
+tn('End').value='2026-12-05';tn('End').fire('input');assert.equal(compareCalls.at(-1).signal.aborted,true);comparePending();await compareStale;assert.equal(tn('Comparison').children.length,0);
+chooseTrend();await tn('Load').fire('click');const compareLogout=tn('Compare').fire('click');await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:7,verifiedAdmin:false};trendView.sync();comparePending();await compareLogout;
+assert.equal(compareCalls.at(-1).signal.aborted,true);assert.equal(tn('Comparison').children.length,0);assert.equal(tn('Compare').disabled,true);
+trendView.destroy();assert.equal(tn('Compare').events.size,0);
+console.log('PASS interactive historical comparison dashboard, zero baseline, localization, stale filters and logout');
