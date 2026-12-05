@@ -91,7 +91,12 @@ export function telegramAccountFoundationExecutionSql({candidate,employer,admin}
  IF ${link(candidate,'candidate',901,901,'a')} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Restricted link denied after rollback'; END IF;
  IF ${link(candidate,'candidate',901,901,'a')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Restricted proof replay admitted'; END IF;
  IF private.telegram_execute_foundation_preferences(${proof(903)},'${candidate.session_id}','candidate',true,'zh') IS DISTINCT FROM false THEN RAISE EXCEPTION 'Substituted preference admitted';END IF;
+ BEGIN
+ IF ${pref(candidate,'candidate',903)} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Foundation preference rollback positive control failed';END IF;
+ RAISE EXCEPTION 'Intentional preference rollback' USING ERRCODE='PZ084';
+ EXCEPTION WHEN SQLSTATE 'PZ084' THEN NULL;END;
  IF ${pref(candidate,'candidate',903)} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Restricted preferences denied'; END IF;
+ IF ${pref(candidate,'candidate',903)} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Preference proof replay admitted';END IF;
  END $candidate$;
  ${context(employer)}
  DO $employer$ BEGIN
@@ -111,15 +116,22 @@ export function telegramAccountFoundationExecutionSql({candidate,employer,admin}
  DO $persisted$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${candidate.sub}' AND telegram_user_id=901) OR NOT EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${employer.sub}' AND telegram_user_id=902) OR NOT EXISTS(SELECT 1 FROM private.telegram_notification_preferences WHERE user_id='${candidate.sub}' AND enabled AND locale='km') OR NOT EXISTS(SELECT 1 FROM private.telegram_notification_preferences WHERE user_id='${employer.sub}' AND NOT enabled AND locale='en') THEN RAISE EXCEPTION 'Restricted mutation state mismatch'; END IF;
  END $persisted$;
+ INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind) VALUES(${proof(908)},'user','${candidate.sub}','recruitment_status'),(${proof(909)},'user','${employer.sub}','recruitment_status');
+ INSERT INTO private.telegram_delivery_receipts(receipt_id,bot_role,event_id) VALUES(${proof(910)},'user',${proof(908)}),(${proof(911)},'user',${proof(909)});
  SET LOCAL ROLE pkaa_fixture_tg_foundation_exec;
  ${context(candidate)}
  DO $unlink$ BEGIN
+ BEGIN
+ IF ${unlink(candidate,'candidate',904)} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Foundation unlink rollback positive control failed';END IF;
+ RAISE EXCEPTION 'Intentional unlink rollback' USING ERRCODE='PZ085';
+ EXCEPTION WHEN SQLSTATE 'PZ085' THEN NULL;END;
  IF ${unlink(candidate,'candidate',904)} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Restricted unlink denied'; END IF;
  IF ${unlink(candidate,'candidate',904)} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Restricted unlink replay admitted'; END IF;
  IF ${link(candidate,'candidate',907,901,'a')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Old replay resurrected association'; END IF;
  END $unlink$;
  RESET ROLE;
  DO $final$ BEGIN
+ IF EXISTS(SELECT 1 FROM private.telegram_notification_queue WHERE event_id=${proof(908)}) OR EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${proof(910)}) OR NOT EXISTS(SELECT 1 FROM private.telegram_notification_queue WHERE event_id=${proof(909)} AND user_id='${employer.sub}') OR NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${proof(911)} AND event_id=${proof(909)}) THEN RAISE EXCEPTION 'Foundation unlink cascade isolation mismatch';END IF;
  IF EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${candidate.sub}') OR EXISTS(SELECT 1 FROM private.telegram_notification_preferences WHERE user_id='${candidate.sub}') OR NOT EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${employer.sub}' AND telegram_user_id=902) OR NOT EXISTS(SELECT 1 FROM private.telegram_identity_replays WHERE replay_key=repeat('a',64)) OR (SELECT count(*) FROM private.telegram_reauthentication_proofs WHERE proof_id IN (${proof(901)},${proof(902)},${proof(903)},${proof(904)},${proof(905)},${proof(906)},${proof(907)}) AND consumed_at IS NOT NULL AND revoked_at IS NULL)<>7 OR (SELECT count(*) FROM private.telegram_identity_replays)<>3 THEN RAISE EXCEPTION 'Restricted final state mismatch'; END IF;
  END $final$;
  GRANT pkaa_tg_account_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
