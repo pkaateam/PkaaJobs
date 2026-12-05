@@ -175,6 +175,36 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  }
  console.log('PASS Telegram proof-bound mutations: exact arguments, link rollback, single-use preferences, unlink cascade and execution denial');
 
+ sql(read('database/review/telegram-reauthentication-issuance.sql'));
+ const event=n=>id('9',n), confirmation=n=>id('7',n);
+ const seedIssuance=(n,expired=false)=>{
+  const started=expired?"statement_timestamp()-interval '10 minutes'":"statement_timestamp()-interval '10 seconds'";
+  const expires=expired?"statement_timestamp()-interval '6 minutes'":"statement_timestamp()+interval '1 minute'";
+  sql("insert into private.telegram_provider_reauth_events(event_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,recorded_at) values('"+event(n)+"','"+candidate+"','"+cs+"','candidate','unlink',"+digest+","+started+","+started+");insert into private.telegram_operation_confirmations(confirmation_id,user_id,session_id,participant_role,operation,operation_digest,confirmed_at,expires_at) values('"+confirmation(n)+"','"+candidate+"','"+cs+"','candidate','unlink',"+digest+","+started+","+expires+");");
+ };
+ const issueQuery=(n,e=n,c=n,hash=digest)=>"select private.telegram_issue_reauthentication_proof('"+proof(n)+"','"+cs+"','candidate','unlink',"+hash+",'"+event(e)+"','"+confirmation(c)+"')->>'status';";
+ for(const n of [10,11,12,13,14,15])seedIssuance(n,n===12);
+ outcome(owner,issueQuery(10,10,10,"repeat('d',64)"),'denied');
+ outcome(owner,issueQuery(10,10,10),'issued','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(10)+"';"),'0');
+ assert.equal(sql("select consumed_at is null from private.telegram_provider_reauth_events where event_id='"+event(10)+"';"),'t');
+ assert.equal(sql("select consumed_at is null from private.telegram_operation_confirmations where confirmation_id='"+confirmation(10)+"';"),'t');
+ outcome(owner,issueQuery(10),'issued');
+ assert.equal(sql("select p.expires_at=c.expires_at from private.telegram_reauthentication_proofs p cross join private.telegram_operation_confirmations c where p.proof_id='"+proof(10)+"' and c.confirmation_id='"+confirmation(10)+"';"),'t');
+ outcome(owner,issueQuery(11,10,11),'denied');
+ outcome(owner,issueQuery(11,11,10),'denied');
+ outcome(owner,issueQuery(12),'denied');
+ sql("update private.telegram_operation_confirmations set revoked_at=clock_timestamp() where confirmation_id='"+confirmation(13)+"';");
+ outcome(owner,issueQuery(13),'denied');
+ const issuanceRace=await race(owner+issueQuery(14),owner+issueQuery(15,14,14),'denied');
+ assert.ok(issuanceRace.split('\n').includes('issued'));
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id in ('"+proof(14)+"','"+proof(15)+"');"),'1');
+ for(const role of ['anon','authenticated','service_role','pkaa_communication_participant','pkaa_communication_moderator']){
+  assert.equal(sql("select has_function_privilege('"+role+"','private.telegram_issue_reauthentication_proof(uuid,uuid,text,text,text,uuid,uuid)','EXECUTE');"),'f');
+ }
+ console.log('PASS Telegram durable proof issuance: exact digest, expiry, revocation, atomic rollback, concurrent replay denial and execution restriction');
+
+
 }
 
 await race(c+lock(cs,'candidate'),"begin;set local lock_timeout='12s';delete from auth.sessions where id='"+cs+"';");
