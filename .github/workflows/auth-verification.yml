@@ -404,6 +404,9 @@ jobs:
       - name: Founder retention dashboard checks
         if: ${{ !cancelled() }}
         run: node tests/founder-retention-view.mjs
+      - name: Founder retention API integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-retention-http.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
