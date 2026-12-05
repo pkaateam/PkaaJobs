@@ -207,7 +207,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  // Install the inactive capability proposal only in this disposable fixture.
  // The equivalent proof-bound SQL is already installed above; do not apply
  // both copies of those function definitions.
- sql(['telegram-server-capabilities','telegram-account-capability'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
+ sql(['telegram-atomic-admission','telegram-notification-reservation','telegram-server-capabilities','telegram-account-capability'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
  const accountOwner='pkaa_tg_account_owner';
  const callers=['anon','authenticated','service_role','pkaa_communication_participant','pkaa_communication_moderator','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_ai','pkaa_telegram_founder_ai','pkaa_telegram_user_notice','pkaa_telegram_founder_notice'];
  const protectedFunctions=['telegram_link_account_with_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_account_with_proof(uuid,uuid,text)','telegram_set_preferences_with_proof(uuid,uuid,text,boolean,text)','telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_link_account(uuid,text,bigint,text,bigint)','telegram_unlink_account(uuid,text)','telegram_set_notification_preferences(uuid,text,boolean,text)','telegram_issue_reauthentication_proof(uuid,uuid,text,text,text,uuid,uuid)'];
