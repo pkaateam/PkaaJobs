@@ -25,3 +25,12 @@ await assert.rejects(create({...opts,fetchImpl:async()=>new Response('not json')
 await assert.rejects(create({...opts,fetchImpl:async()=>new Response(JSON.stringify(Array(6).fill(publicRow)))})(),/unavailable/);
 await assert.rejects(create({...opts,fetchImpl:async()=>{throw Error('private failure details')}})(),error=>error.message==='Public vacancies unavailable');
 console.log('PASS Telegram public vacancy reader synthetic HTTP fixtures; no hosted requests');
+
+const filtered=await create({...opts,fetchImpl:async url=>{
+ const p=new URL(url).searchParams;
+ assert.equal(p.get('location'),'ilike.*Phnom Penh*');assert.equal(p.get('employment_type'),'eq.Full-time');
+ return new Response(JSON.stringify([publicRow,{...publicRow,location:'Siem Reap'},{...publicRow,employment_type:'Part-time'}]));
+}})({query:'Engineer',location:'Phnom Penh',employmentType:'Full-time'});
+assert.equal(filtered.length,1);assert.equal(filtered[0].location,'Phnom Penh');
+await assert.rejects(create(opts)({location:'a*'}),/unavailable/);
+await assert.rejects(create(opts)({employmentType:'Full-time,Part-time'}),/unavailable/);

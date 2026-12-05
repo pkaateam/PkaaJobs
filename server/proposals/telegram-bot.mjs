@@ -1,5 +1,6 @@
 // UI-06 inactive proposal. No webhook registration, account linking or network calls by default.
 import {timingSafeEqual} from 'node:crypto';
+import {recognizeTelegramIntent} from './telegram-intent.mjs';
 const copy={
  en:{help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
  km:{help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
@@ -28,17 +29,17 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   const t=copy[locale(m.from.language_code)];
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
   if(m.text.length>256)return reply(t.help);
-  const command=m.text.trim().match(/^\/(start|help|jobs|search|link|alerts)(?:\s+(.*))?$/u);
-  if(!command||command[1]==='start'||command[1]==='help')return reply(t.help);
-  if(command[1]==='link'||command[1]==='alerts')return reply(t.deferred);
-  const query=command[1]==='search'?field(command[2],80):'';
-  if(command[1]==='search'&&!query)return reply(t.help);
+  const {intent,query='',location='',employmentType=''}=recognizeTelegramIntent({role:'user',text:m.text});
+  if(intent==='unknown'||intent==='help')return reply(t.help);
+  if(intent==='deferred')return reply(t.deferred);
+  if(intent==='unsupported')return reply(({en:'This search constraint is not supported yet. Try a job title, location and employment type.',km:'លក្ខខណ្ឌស្វែងរកនេះមិនទាន់គាំទ្រទេ។ សូមសាកល្បងមុខតំណែង ទីតាំង និងប្រភេទការងារ។',zh:'暂不支持此搜索条件。请尝试职位、地点和就业类型。'})[locale(m.from.language_code)]);
+  if(intent!=='jobs'&&intent!=='search')return reply(t.help);
   if(typeof readPublicJobs!=='function')return reply(t.unavailable);
   try{
    const stamp=now();if(!Number.isFinite(stamp))throw Error('Invalid clock');
-   const rows=await readPublicJobs({query,limit:5});
+   const rows=await readPublicJobs({query,limit:5,...(location?{location}:{}),...(employmentType?{employmentType}:{})});
    if(!Array.isArray(rows)||rows.length>5)throw Error('Invalid public result');
-   const visible=rows.filter(r=>r?.status==='approved'&&r.companies?.verification_status==='verified'&&(r.expires_at===null||(typeof r.expires_at==='string'&&Date.parse(r.expires_at)>stamp))&&field(r.title));
+   const visible=rows.filter(r=>r?.status==='approved'&&r.companies?.verification_status==='verified'&&(r.expires_at===null||(typeof r.expires_at==='string'&&Date.parse(r.expires_at)>stamp))&&field(r.title)&&(!location||(typeof r.location==='string'&&r.location.toLowerCase().includes(location.toLowerCase())))&&(!employmentType||r.employment_type===employmentType));
    if(!visible.length)return reply(t.empty);
    return reply(t.heading+'\n\n'+visible.map((r,i)=>(i+1)+'. '+field(r.title)+'\n'+[field(r.companies.name),field(r.location),field(r.employment_type)].filter(Boolean).join(' · ')).join('\n\n'));
   }catch{return reply(t.unavailable);}

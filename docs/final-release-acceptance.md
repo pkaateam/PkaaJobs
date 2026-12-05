@@ -184,3 +184,116 @@ Runtime evidence now includes six authenticated administrator/candidate/employer
 Disposition: FRA-01 remains PARTIAL: expanded local recruitment acceptance passed, populated browser business journeys and external/hosted integrations remain outstanding. FRA-02 remains OPEN: hosted security, privacy, retention and legal approvals remain outstanding. FRA-03 remains PARTIAL: authenticated smoke and bounded local performance evidence improved, not full accessibility, device, translation or representative hosted load acceptance. FRA-04 remains PARTIAL pending approved MDM baseline and milestone signoff. FRA-05 remains OPEN: this is a verified technical checkpoint, not a frozen final release candidate; any later commit requires fresh exact-revision CI, review of changes relative to main, hosted configuration and rollback readiness, and explicit founder release authorization. Disposable restore success is not a hosted recovery certification.
 
 No protected controls activated, production writes, merge to main, deployment, new infrastructure expenditure or release gate waiver authorized by this checkpoint.
+
+## Three-account communication and notification acceptance checkpoint — 4 December 2026
+
+Evidence revision: [b059c52](https://github.com/pkaateam/PkaaJobs/commit/b059c52556f1437e50f7435801acb9de63e3d46e).
+
+- [Authentication verification](https://github.com/pkaateam/PkaaJobs/actions/runs/47319805195): all three jobs passed, including administrator role controls, participant inbox authorization, shared notification preference and read confirmation, localized views, main application closed-gate checks, communication router/store composition, participant safety controls and exact release evidence self-test.
+- [Isolated runtime](https://github.com/pkaateam/PkaaJobs/actions/runs/47319793490): schema compilation and fingerprints, RLS inventory, synthetic account/browser acceptance and disposable backup/restore succeeded.
+- [Exact layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47319805202): completed successfully.
+
+The communication adapter syntax and role-management fixture failures on 536de4c are superseded by this passing historical revision. Synthetic client/router/store tests and disposable database tests are distinct from authenticated hosted acceptance. Integrated communication, inbox and shared notification release gates remain closed; no live delivery or payment activation is certified. FRA-01/02/03/04/05 retain their existing dispositions pending populated browser journeys, hosted configuration and security, privacy/legal/MDM approvals, recovery evidence and final founder authorization. This documentation commit requires fresh exact-revision CI; no deployment, merge, hosted migrations or protected control activation.
+
+## Shared Notification Center populated browser checkpoint — 4 December 2026
+
+Historical evidence revision: [0511008](https://github.com/pkaateam/PkaaJobs/commit/0511008bc6629a726abf5a32f2fe09fb04c9f166).
+
+- [Isolated Supabase runtime smoke, 47336933577](https://github.com/pkaateam/PkaaJobs/actions/runs/47336933577), runtime job 145054594111: passed six authenticated desktop/mobile browser scenarios (administrator, candidate, employer at 1440x900 and 390x844). The candidate and employer mobile runs used three disposable notification records per account, verified exact rendered titles, single-read, cancelled and explicitly confirmed visible bulk-read, unread filtering, header count synchronization, and persisted read timestamps. Both populated fixture read-state checks passed. Desktop retained empty-inbox baselines. Candidate/employer preferences were loaded, changed, reloaded and restored; locale and logout cleanup assertions passed. Administrator shared-inbox role denial passed. Real isolated REST privacy, immutable content, opt-out and notification trigger assertions also passed.
+- [Exact layout acceptance, 47336933682](https://github.com/pkaateam/PkaaJobs/actions/runs/47336933682): passed.
+- [Authentication verification, 47336933789](https://github.com/pkaateam/PkaaJobs/actions/runs/47336933789): failed overall. Shared inbox/client/view/dashboard/main-application tests passed, as did the isolated account and Foundation database jobs. Exact release candidate evidence self-test rejected the newly added Foundation communication multi-connection step missing from its expected inventory. This is not an all-green checkpoint. The subsequent revision 27e38c054c4749909c691c3b2e4a7eabe1b7d34e includes that required step in the strict inventory; fresh CI is necessary.
+
+Disposition: notification-specific isolated browser and REST acceptance passed at the cited historical revision. Shared Notification Center release gate remains false in repository source; only the disposable in-memory browser fixture enabled it. These results do not certify hosted delivery, real-user account switching, external email/push, comprehensive accessibility, or a frozen release candidate. FRA dispositions and founder approval requirements remain unchanged. No production deployment, main merge, hosted SQL, protected account-control activation or additional infrastructure spend authorized.
+
+## Populated account and communication concurrency checkpoint — 4 December 2026
+
+Exact historical evidence revision: [285b9f9](https://github.com/pkaateam/PkaaJobs/commit/285b9f95c1c55078200ccc08c6bbeca2f6e4ab87).
+
+- [Authentication verification](https://github.com/pkaateam/PkaaJobs/actions/runs/47338029918): all three jobs passed, explicitly including Foundation multi-connection communication security acceptance and the strict release evidence self-test. This supersedes the missing-inventory failure at 0511008.
+- [Isolated Supabase runtime](https://github.com/pkaateam/PkaaJobs/actions/runs/47338019779): passed.
+- [Exact layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47338030143): passed.
+
+This is evidence for the cited revision only. Populated notification browser evidence and dedicated communication database concurrency acceptance do not establish hosted messaging delivery or complete populated recruitment browser acceptance. FRA dispositions remain unchanged; a frozen final candidate, hosted security and recovery evidence, privacy/legal and MDM approvals and founder release authorization are still required. No production changes, merge, deployment, protected controls or release gate activation. Fresh exact-revision CI is required for subsequent changes.
+
+## Employer company browser acceptance checkpoint — 4 December 2026
+
+Historical exact revision: [216d043](https://github.com/pkaateam/PkaaJobs/commit/216d043df9c55b4bae0e611f5458002e11a52513).
+
+- [Authentication verification](https://github.com/pkaateam/PkaaJobs/actions/runs/47338815603) and [exact layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47338815573): passed.
+- [Isolated runtime](https://github.com/pkaateam/PkaaJobs/actions/runs/47338807298), job 145060976714: all six authenticated desktop/mobile scenarios passed. Employer mobile browser created and edited a synthetic company; a separate disposable fixture verifier confirmed its owner, exact name and edited fields. Scoped cleanup, real local recruitment HTTP/Storage acceptance and backup/restore passed. This supersedes the previous fixture deletion failure at e3770fb.
+- Next evidence gap: populated browser company verification, administrator decision, vacancy lifecycle and candidate application journey. Local HTTP/Storage success is not complete browser or hosted acceptance.
+
+FRA dispositions and all release authorization requirements remain unchanged. No production deployment, hosted SQL, merge, protected controls, external delivery or additional infrastructure spend. A subsequent revision requires fresh exact-revision verification.
+
+
+## Infrastructure and recovery technical acceptance checkpoint — 4 December 2026
+
+Historical exact evidence revision: [7131fe1](https://github.com/pkaateam/PkaaJobs/commit/7131fe12a373c565efc1d18d9227a3ddb417ef8e). All three push workflows completed successfully: [authentication 47380670223](https://github.com/pkaateam/PkaaJobs/actions/runs/47380670223), [exact layout 47380670129](https://github.com/pkaateam/PkaaJobs/actions/runs/47380670129) and [isolated runtime 47380670179](https://github.com/pkaateam/PkaaJobs/actions/runs/47380670179), runtime job 145207594990. Schema fingerprints, synthetic account/browser acceptance and disposable backup/restore steps succeeded. The earlier restricted communication read-marker failure is superseded on this revision by real provider read-marker replay, own-message and foreign-marker denial and unread-count/history preservation checks.
+
+| Isolated infrastructure observation | Evidence |
+| --- | --- |
+| Public vacancy listing planner | jobs_published_order_idx and companies_owner_id_idx selected |
+| Vacancy and application point reads | jobs_pkey and applications_pkey selected |
+| Six populated recruitment relations | 90,112 table bytes + 393,216 index bytes = 483,328 total bytes |
+| Local HTTP read load | 100 requests, five workers; public/candidate/employer/foreign-denial p95 10/9/8/13 ms; respective maxima 36/43/46/43 ms; decoded payload maxima 67/68/68/2 bytes |
+| Disposable database recovery | 6,056-byte synthetic archive; coarse dump, restore and verification/cleanup durations each reported 0 whole seconds; backup/restore acceptance step passed |
+
+Planner observations are privileged local estimates, not actual RLS query execution plans. Physical sizes exclude other relations, WAL, hosted backups and file contents. Local HTTP results are synthetic smoke evidence, not a production SLA or scale benchmark. Zero whole seconds indicates timer resolution, not instantaneous recovery. The local restore drill does not certify hosted recovery or establish RTO/RPO.
+
+### Remaining infrastructure release gates
+
+- Freeze the exact final candidate and review its diff against main; rerun all mandatory CI for that exact revision. This checkpoint does not freeze the moving branch.
+- Obtain an explicitly authorized hosted preview origin and independently trusted package manifest; record combined hosted asset integrity, private-path denial and security-header evidence. No hosted checks were performed for this checkpoint.
+- Establish hosted authentication, privacy/retention, approved MDM and real role-based acceptance; do not activate protected controls based on isolated results.
+- Verify hosted backup and recovery compatibility, including storage and application/database coordination, representative capacity, and recovery objectives. Do not infer production recovery from the disposable drill.
+- Obtain explicit founder release authorization after all mandatory gates pass. No production writes, deployment, main merge, additional infrastructure spend or release gate waiver.
+
+FRA dispositions remain unchanged. This documentation update itself requires fresh exact-revision CI.
+
+
+## Release candidate change inventory against main — 4 December 2026
+
+Inspected development revision [84cbf49](https://github.com/pkaateam/PkaaJobs/commit/84cbf4961efe96be42facb0d953f18ac35a45ff9) against main [40964a2](https://github.com/pkaateam/PkaaJobs/commit/40964a2e3626989644cb0fca312ddcf05b173553). Main is the merge base; development was 1,646 commits ahead and zero behind. GitHub comparison returned only 300 file records; both recursive Git trees reported non-truncated results. Comparing path, blob identity and mode across the two trees yielded 399 changed paths (397 additions, 2 modifications, no removals), 400 total files in development versus 3 in main. No changed symlink or submodule entries were observed.
+
+| Scope | Added | Modified | Release review focus |
+| --- | ---: | ---: | --- |
+| Root | 4 | 2 | Public HTML, icons, manifest, host configuration |
+| .github | 4 | 0 | CI triggers, job permissions, required acceptance |
+| client | 45 | 0 | Inactive proposals, role/locale lifecycle |
+| database | 27 | 0 | Review SQL and reference artifacts; never auto-replay |
+| docs | 13 | 0 | Approval evidence, privacy, governance |
+| previews | 3 | 0 | Internal previews must not publish |
+| scripts | 4 | 0 | Restricted packaging, verification and health checks |
+| server | 129 | 0 | Private proposals, privileged access and integration |
+| tests | 168 | 0 | Synthetic fixtures and acceptance; never publish |
+
+Static scope observation: the five-file preview allowlist remains index.html, manifest.webmanifest, apple-touch-icon.png, pkaajobs-app-icon.svg and pkaajobs-maskable-icon.svg. The _headers configuration is separately maintained and requires host-specific application and verification; source presence does not prove deployed enforcement. All 26 conventionally declared const *Released booleans were false and listed in the packaging protection inventory at the inspected revision. No enforcing CSP or HSTS claim; noindex remains intentionally present. This is a tree-level change inventory and limited source inspection, not a line-by-line code/security audit or proof of artifact safety.
+
+CI for the inspected revision was queued/in progress when checked (authentication 47381491459, exact layout 47381491343, runtime 47381491350). Do not treat earlier passing revisions as acceptance for this revision. No branch freeze, tag, merge, deployment, hosted SQL, protected release activation or spend performed.
+
+Release actions: reconcile the full inventory against approved scope and MDM; complete review of public bundle, private module exposure, database change approval, secret scanning, hosted configuration and remaining acceptance gates. Freeze only after an exact final revision is chosen, mandatory CI passes and scope is agreed. Recompute this comparison if either base or candidate changes. Founder authorization and all FRA gates remain mandatory. Documentation changes also require fresh exact-revision CI.
+
+
+## Revision-bound package and hosting configuration checkpoint — 5 December 2026 (Cambodia)
+
+Exact historical candidate [5f83f07](https://github.com/pkaateam/PkaaJobs/commit/5f83f077dd2dc1ef178f83836cb9d82cf673eb77) passed [authentication 47394984871](https://github.com/pkaateam/PkaaJobs/actions/runs/47394984871), [exact layout 47394985101](https://github.com/pkaateam/PkaaJobs/actions/runs/47394985101), and [isolated runtime 47394984751](https://github.com/pkaateam/PkaaJobs/actions/runs/47394984751). Authentication job [145258014864](https://github.com/pkaateam/PkaaJobs/actions/runs/47394984871/job/145258014864) passed restricted preview package checks, exact release evidence self-test, hosted preview verifier self-test and hosted boundary self-test. Its emitted revision-bound manifest and independent committed-byte verification agree on the revision, five public assets and separate host configuration. The package was temporary; no deployment artifact was published.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| index.html | 910207 | f607235da673404c8a728524522030ab9f9c980aa25fc70fc38ab466f95fe253 |
+| manifest.webmanifest | 667 | 9e2f1cab80d74e31d01179eb8beed2deac14da8d21aa3d4d50c541e29c6684a9 |
+| apple-touch-icon.png | 97453 | 98d206828891993e02f5ce13efb45453dd29ccc774649eefd92cba30004f2eef |
+| pkaajobs-app-icon.svg | 14037 | aba8aa6c6956b8923444942791154ce186636c2f92a446908b54dfa353870f6b |
+| pkaajobs-maskable-icon.svg | 14031 | 8c54d17ff31a41843160bbc3604aa2b7d87cda422e72ac4a820c0900043533f9 |
+| _headers (separate, not a public asset) | 565 | 9ddd570281727c94e3ad3b0a22910af10bef0a32ffbdf79e39b37edb1ff4fea0 |
+
+Public bytes: 1,036,395 raw, 322,852 gzip, 280,496 Brotli (offline compression estimates; not hosted transfer). HTML: 910,207 raw and 258,016 gzip bytes. All three proposed budgets were met; 180x180 Apple touch icon matches the proposed dimensions. Independent verification reported five files, reviewedBaselinePassed=true, hostedEnforcementVerified=false, productionApproved=false. These are scoped observations, not a production SLA, signed attestation or release authorization.
+
+For subsequent authorized hosted acceptance, regenerate the restricted package from the chosen exact checkout with `node scripts/package-preview.mjs --output-revision <full-sha> <new-directory-outside-checkout>` and preserve its manifest independently of the hosting origin. Verify it with `--verify-revision <full-sha> <directory> <trusted-manifest>`. Review the separately committed _headers configuration; do not serve it as an ordinary public asset. Run `node scripts/verify-hosted-preview.mjs --health <authorized-https-origin> <trusted-manifest>` only after the candidate has been made available under explicit authorization. No hosted probe or deployment performed for this checkpoint. An approved hosting configuration, provider authentication and real role-based acceptance, recovery evidence, privacy/legal and MDM approval and founder release authorization remain mandatory. Do not infer current head acceptance or a frozen release candidate from this historical result. This documentation commit requires fresh exact-revision CI.
+
+## Founder historical intelligence acceptance checkpoint — 5 December 2026
+
+- **Disposition: implemented in development, acceptance OPEN.** Historical quotation reporting, equal-duration comparison, aggregate CSV export and deterministic decision support are gated. Telegram historical commands use a trusted configured founder identity and an independently verified live administrator session. No hosted credentials, live bot delivery, payments, revenue inference or automatic business actions are authorized by this checkpoint.
+- Security and cross-channel parity changes: [48f9581](https://github.com/pkaateam/PkaaJobs/commit/48f9581e6480924d88fdc2653826218e870b3a57), with synthetic records, identical report projection and session-denial assertions. At inspection on 5 December, exact-revision [authentication verification](https://github.com/pkaateam/PkaaJobs/actions/runs/47474198669) and [layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47474198938) were cancelled; [isolated runtime](https://github.com/pkaateam/PkaaJobs/actions/runs/47474198692) was queued. Cancellation is not evidence of passing or failing the tests.
+- [f1f7a06](https://github.com/pkaateam/PkaaJobs/commit/f1f7a06c6973ea032397527aefb9a9298f504046) adds offline desktop/mobile browser smoke assertions for closed historical controls across guest, candidate, employer, administrator, unverified and dual-role fixtures; localized labels, date controls, live regions and no displayed evidence. Exact execution is not yet verified. This is not authenticated live browser or assistive-technology certification.
+- **Remaining acceptance:** freeze a single release candidate for the required workflow runs; confirm the same SHA passes all mandatory checks; verify least-privilege database connection, live-session denial, same-source report parity against an isolated real database, authenticated responsive browser reporting, localization review, private export behavior and founder-only Telegram routing in an isolated environment. No production merge, deployment or release gate activation. MDM baseline approval remains outstanding.

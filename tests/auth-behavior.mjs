@@ -1557,15 +1557,29 @@ sharedLoadCtx.api=async()=>[sharedFixture(2),sharedFixture(2)];await assert.reje
 sharedLoadCtx.api=async()=>[{...sharedFixture(2),status:'pending'}];await sharedLoadCtx.refreshHomeShared();assert.equal(sharedLoadCtx.sharedJobs.length,0);assert.match(sharedElements.homeSharedStatus.textContent,/Published vacancies unavailable/);
 let completeShared;sharedLoadCtx.api=()=>new Promise(resolve=>{completeShared=resolve;});
 const oldShared=sharedLoadCtx.refreshShared();sharedLoadCtx.resetSharedVacancies();completeShared([sharedFixture(3)]);await oldShared;assert.equal(sharedLoadCtx.sharedJobs.length,0);
-for(const available of [10000,10001]){
- let requests=0;
- sharedLoadCtx.api=async()=>{const first=requests++*250+1;return Array.from({length:Math.max(0,Math.min(250,available-first+1))},(_,i)=>sharedFixture(first+i));};
+for(const available of [10000,10001,50000]){
+ let requests=0,transferred=0;
+ sharedLoadCtx.api=async path=>{
+  const params=new URLSearchParams(path.split('?')[1]);
+  assert.equal(params.get('limit'),'250');
+  assert.equal(params.get('order'),'id.asc');
+  assert.equal(params.has('offset'),false);
+  assert.equal(params.get('id'),requests?'gt.'+sharedId(requests*250):null);
+  assert.equal(params.get('status'),'eq.approved');
+  assert.equal(params.get('companies.verification_status'),'eq.verified');
+  const first=requests++*250+1;
+  const rows=Array.from({length:Math.max(0,Math.min(250,available-first+1))},(_,i)=>sharedFixture(first+i));
+  transferred+=rows.length;return rows;
+ };
  await sharedLoadCtx.refreshShared();
  assert.equal(sharedLoadCtx.sharedJobs.length,10000);
  assert.equal(requests,41);
+ assert.equal(transferred,Math.min(available,10250));
+ assert.equal(new Set(Array.from(sharedLoadCtx.sharedJobs,j=>j.id)).size,10000);
  assert.equal(sharedLoadCtx.sharedJobs[9999].id,sharedId(10000));
  assert.equal(sharedElements.homeSharedStatus.textContent,available===10000?'':'Showing up to 10,000 published vacancies. Search covers loaded vacancies only.');
 }
+console.log('PASS 50,000-record synthetic catalog boundary: at most 41 requests and 10,250 returned rows; no offset pagination');
 console.log('PASS published vacancy keyset pagination, response validation, failure cleanup and stale request rejection');
 console.log('PASS exact catalog limit and disclosed truncation without discarding vacancies');
 
@@ -2250,7 +2264,8 @@ const adminId=sharedId(901),adminCompany=sharedId(902),adminEmployer=sharedId(90
 const adminVerifyRow={id:adminRequest,company_id:adminCompany,employer_id:adminEmployer,document_path:adminEmployer+'/'+adminCompany+'/'+adminRequest+'.pdf',status:'pending',created_at:'2026-12-01T00:00:00Z',companies:{name:'Fixture Employer'}};
 const adminVacancyRow={id:adminJob,created_at:'2026-12-01T00:00:00Z',title:'Fixture Vacancy',description:'Synthetic data',status:'pending',updated_at:'2026-12-01T00:00:00Z',expires_at:null,company_id:adminCompany,created_by:adminEmployer,companies:{id:adminCompany,name:'Fixture Employer',owner_id:adminEmployer,verification_status:'verified'}};
 let adminRole=true,adminDownloads=0,verifyQueue=[adminVerifyRow],vacancyQueue=[adminVacancyRow],adminPdf=goodCv;
-const adminSearch={value:''};const adminVerificationCompany={value:''};
+let changeVerificationCompany;
+const adminSearch={value:''};const adminVerificationCompany={value:'',addEventListener:(type,fn)=>{assert.equal(type,'input');changeVerificationCompany=fn;}};
 const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&adminRole,el:id=>id==='adminVerificationCompany'?adminVerificationCompany:id==='adminVacancySearch'?adminSearch:id==='adminVerificationRecords'?adminVerifyOutput:adminVacancyOutput,document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},handle:(id,fn)=>adminHandlers[id]=fn,status:x=>adminNotices.push(x),confirm:()=>true,downloadFile:()=>{adminDownloads++;},api:async(path,method,body)=>{
  adminRequests.push({path,method,body});
  if(path.startsWith('/rest/v1/employer_verifications?'))return verifyQueue;
@@ -2297,7 +2312,19 @@ assert.ok(decodeURIComponent(adminRequests.at(-1).path).includes('id.gt.'+shared
 await adminVerifyOutput.children.at(-1).children.find(x=>x.textContent==='Previous page').onclick();assert.ok(!adminRequests.at(-1).path.includes('&or='));
 adminVerificationCompany.value='invalid';const beforeInvalidVerification=adminRequests.length;await assert.rejects(adminHandlers.adminVerificationRefresh(),/valid company ID/);assert.equal(adminRequests.length,beforeInvalidVerification);
 adminVerificationCompany.value='';verifyQueue=[adminVerifyRow];
-console.log('PASS company verification queue pagination, company filter and invalid-filter protection');
+await adminHandlers.adminVerificationRefresh();
+const staleVerificationCard=adminVerifyOutput.children[0],staleVerificationDownload=staleVerificationCard.children.find(x=>x.textContent==='Download private verification PDF'),staleVerificationReject=staleVerificationCard.children.find(x=>x.textContent==='Reject');
+staleVerificationCard.children.find(x=>x.tag==='textarea').value='Synthetic stale review';
+adminVerificationCompany.value=adminCompany;changeVerificationCompany();assert.equal(adminVerifyOutput.children.length,0);
+adminVerificationCompany.value='';changeVerificationCompany();
+const staleVerificationCount=adminRequests.length;await staleVerificationDownload.onclick();await staleVerificationReject.onclick();assert.equal(adminRequests.length,staleVerificationCount);
+let resolveFilteredVerification;
+adminCtx.api=(path,method,body)=>path.startsWith('/rest/v1/employer_verifications?')?new Promise(resolve=>{resolveFilteredVerification=resolve;}):originalVerifyApi(path,method,body);
+const pendingFilteredVerification=adminHandlers.adminVerificationRefresh();
+adminVerificationCompany.value=adminCompany;changeVerificationCompany();adminVerificationCompany.value='';changeVerificationCompany();
+resolveFilteredVerification([adminVerifyRow]);await pendingFilteredVerification;assert.equal(adminVerifyOutput.children.length,0);
+adminCtx.api=originalVerifyApi;await adminHandlers.adminVerificationRefresh();assert.equal(adminVerifyOutput.children.length,1);
+console.log('PASS company verification queue pagination, company filter, invalid-filter protection and stale review invalidation');
 
 await adminHandlers.adminVacancyRefresh();
 const vacancyCard=adminVacancyOutput.children[0],vacancyApprove=vacancyCard.children.find(x=>x.textContent==='Approve and publish'),vacancyReject=vacancyCard.children.find(x=>x.textContent==='Reject');
@@ -2530,7 +2557,7 @@ isSummaryReply={...isSummaryReply,active_high:3};await isSummaryHandlers.adminIn
 isSummaryAllowed=false;await assert.rejects(isSummaryHandlers.adminIncidentSummaryRefresh(),/Administrator required/);
 console.log('PASS incident summary totals, severity alerts, and role guard');
 
-const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
+const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let adminOverviewRevision=0;',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
 const revOwner=sharedId(950),revCompany=sharedId(951),revAdmin=sharedId(952),revEvent=sharedId(953);
 const revCompanyRow={id:revCompany,owner_id:revOwner,name:'Fixture Company',verification_status:'verified'};
@@ -2686,6 +2713,8 @@ const rtNodes=Object.fromEntries(['adminRoleTarget','adminRoleTargetRecords','ad
 const rtHandlers={},rtRequests=[];let rtAllowed=true,rtRows=[],rtEvents=[],rtConsent=true,rtFail=false;
 const rtActor=sharedId(5000),rtTarget=sharedId(5001),rtEvent=sharedId(5002);
 rtNodes.adminRoleTarget.value=rtTarget;
+let rtTargetInput;
+rtNodes.adminRoleTarget.addEventListener=(type,fn)=>{assert.equal(type,'input');rtTargetInput=fn;};
 const rtCtx={locale:'en',tr:x=>x,account:{user:{id:rtActor}},currentUser:{id:rtActor},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&rtAllowed,el:id=>rtNodes[id],document:{createElement:tag=>({...stageNode(tag),value:''})},handle:(id,fn)=>rtHandlers[id]=fn,confirm:()=>rtConsent,api:async(path,method,body)=>{rtRequests.push({path,method,body});if(path.includes('/rpc/')){if(rtFail)throw Error('Uncertain network result');return rtEvent;}if(path.includes('/account_role_events?'))return rtEvents;return rtRows;}};
 runInNewContext(source.slice(rtStart,rtEnd),rtCtx);
 rtRows=[{user_id:rtTarget,role:'candidate'}];await rtHandlers.adminRoleTargetLoad();
@@ -2695,7 +2724,7 @@ rtReason.value='Approved role request';rtConsent=false;await rtGrant.onclick();a
 rtConsent=true;await rtGrant.onclick();assert.equal(rtRequests.at(-1).body.p_expected_present,false);assert.equal(rtRequests.at(-1).body.p_grant,true);assert.equal(rtRequests.at(-1).body.p_target,rtTarget);assert.equal(rtGrant.disabled,true);await rtGrant.onclick();assert.equal(rtRequests.length,rtBefore+1);
 rtRows=[{user_id:rtTarget,role:'candidate'},{user_id:rtTarget,role:'employer'}];await rtHandlers.adminRoleTargetLoad();const rtUncertain=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Revoke Employer');rtNodes.adminRoleTargetRecords.children.find(x=>x.tag==='textarea').value='Fixture';rtFail=true;await rtUncertain.onclick();const rtAfter=rtRequests.length;await rtUncertain.onclick();assert.equal(rtRequests.length,rtAfter);assert.equal(rtUncertain.disabled,true);rtFail=false;
 rtRows=[{user_id:rtTarget,role:'admin'}];await rtHandlers.adminRoleTargetLoad();assert.ok(!rtNodes.adminRoleTargetRecords.children.some(x=>x.tag==='button'));
-rtRows=[{user_id:rtTarget,role:'candidate'}];await rtHandlers.adminRoleTargetLoad();const rtStale=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Grant Employer');rtNodes.adminRoleTarget.value=sharedId(5003);const rtStaleCount=rtRequests.length;await rtStale.onclick();assert.equal(rtRequests.length,rtStaleCount);rtNodes.adminRoleTarget.value=rtTarget;
+rtRows=[{user_id:rtTarget,role:'candidate'}];await rtHandlers.adminRoleTargetLoad();const rtStale=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Grant Employer');rtNodes.adminRoleTargetRecords.children.find(x=>x.tag==='textarea').value='Synthetic stale reason';rtNodes.adminRoleTarget.value=sharedId(5003);rtTargetInput();assert.equal(rtNodes.adminRoleTargetRecords.children.length,0);const rtStaleCount=rtRequests.length;await rtStale.onclick();assert.equal(rtRequests.length,rtStaleCount);rtNodes.adminRoleTarget.value=rtTarget;rtTargetInput();await rtStale.onclick();assert.equal(rtRequests.length,rtStaleCount);
 rtEvents=[{id:rtEvent,target_user_id:rtTarget,actor_id:rtActor,role:'employer',action:'granted',reason:'Approved role request',created_at:'2026-12-02T00:00:00Z'}];await rtHandlers.adminRoleEventsRefresh();assert.equal(rtNodes.adminRoleEvents.children.length,1);
 rtAllowed=false;await assert.rejects(rtHandlers.adminRoleTargetLoad(),/Administrator required/);await assert.rejects(rtHandlers.adminRoleEventsRefresh(),/Administrator required/);
 console.log('PASS audited role controls, expected state, protected roles, required reasons and retry locks');

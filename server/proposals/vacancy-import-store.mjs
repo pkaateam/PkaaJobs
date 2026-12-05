@@ -3,8 +3,8 @@ import {createVerifiedTransaction,isTransactionConnectionPoisoned} from './verif
 import {planVacancyImport,vacancyDigest} from './vacancy-import-plan.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const rowsOf=(r,max)=>{if(!Array.isArray(r?.rows)||r.rows.length>max)throw Error('Incomplete import context');return r.rows;};
-export function createVacancyImportStore({enabled=false,connect,verifyCredential,now=Date.now}={}){
- if([connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted import dependencies required');
+export function createVacancyImportStore({enabled=false,connect,verifyCredential,authorizeFeedBatch=null,now=Date.now}={}){
+ if([connect,verifyCredential,now].some(f=>typeof f!=='function')||authorizeFeedBatch!==null&&typeof authorizeFeedBatch!=='function')throw Error('Trusted import dependencies required');
  const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  return async (credential,actorId,input)=>{
   if(enabled!==true)throw Error('Import unavailable');
@@ -25,6 +25,7 @@ export function createVacancyImportStore({enabled=false,connect,verifyCredential
      const r=match?.rows?.[0];
      if(match?.rows?.length!==1||r.import_allowed!==true||r.retrieval_allowed!==true||r.origin!==feedEvidence.origin||r.feed_url!==feedEvidence.feedUrl||r.permission_reference!==feedEvidence.permissionReference||r.permission_through!==feedEvidence.permissionThrough||r.permission_through<asOf)throw Error('Feed authorization changed');
     }
+    if(authorizeFeedBatch!==null){if(!feedEvidence)throw Error('Scheduled feed evidence required');if(await authorizeFeedBatch(db,actorId,input)!==true)throw Error('Scheduled batch denied');}
     const sourceRows=rowsOf(await db.query('select source_id,origin,permission_through::text,import_allowed from private.vacancy_import_sources order by source_id limit 1001'),1000);
     const sources=new Map(sourceRows.map(r=>[r.source_id,{origins:[r.origin],permissionThrough:r.permission_through,importAllowed:r.import_allowed}]));
     const history=rowsOf(await db.query("select source_id,external_id,source_url_digest,title,company,location,closing_date::text from private.vacancy_import_review_rows where outcome not in ('rejected','duplicate') order by batch_id,row_index limit 10001"),10000);

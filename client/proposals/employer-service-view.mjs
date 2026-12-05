@@ -30,6 +30,82 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  const subGroup=document.getElementById('employerSubscriptionControls'),subRequest=document.getElementById('employerSubscriptionRequest'),subLoad=document.getElementById('employerSubscriptionLoad'),subOut=document.getElementById('employerSubscriptionStatus');
  const hasSubscription=[subGroup,subRequest,subLoad,subOut].every(Boolean);
  let subScope=null,subResult=null,subError=false;
+ const entGroup=document.getElementById('employerEntitlementControls'),entRequest=document.getElementById('employerEntitlementRequest'),entTarget=document.getElementById('employerEntitlementTarget'),entLoad=document.getElementById('employerEntitlementLoad'),entOut=document.getElementById('employerEntitlementStatus');
+ const hasEntitlement=[entGroup,entRequest,entTarget,entLoad,entOut].every(Boolean);
+ const lifeDays=document.getElementById('employerEntitlementNoticeDays'),lifeLoad=document.getElementById('employerEntitlementLifecycle'),lifeOut=document.getElementById('employerEntitlementLifecycleResult');
+ const hasLifecycle=hasEntitlement&&[lifeDays,lifeLoad,lifeOut].every(Boolean);
+ const horizon=()=>hasLifecycle&&/^(?:[1-9]|[12][0-9]|30)$/.test(lifeDays.value)?Number(lifeDays.value):null;
+ let entScope=null,entResult=null,entError=false,entHistoryScope=null,lifeResult=null,lifeError=false;
+ function resetEntitlement(){entResult=null;entError=false;lifeResult=null;lifeError=false;}
+ const entitlementRows=()=>historyScope&&!historyError?(historyPage?.records||[]).filter(r=>r.planId!=='free-employer'):[];
+ const entitlementKey=(row,target)=>row&&uuid(target)?JSON.stringify([historyScope,row.requestId,row.planId,row.status,row.priceRevision,row.amount,row.currency,target]):null;
+ function renderEntitlement(){
+  if(!hasEntitlement)return;
+  if(entHistoryScope!==historyScope){entHistoryScope=historyScope;entRequest.value='';entTarget.value='';entScope=null;if(hasLifecycle)lifeDays.value='7';resetEntitlement();}
+  const rows=entitlementRows(),old=entRequest.value;
+  entRequest.replaceChildren(option('',tr(['Choose paid-service quotation','ជ្រើសសំណើសេវាបង់ប្រាក់','选择付费服务报价'])),...rows.map(r=>option(r.requestId,r.requestId+' · '+r.planId)));
+  entRequest.value=rows.some(r=>r.requestId===old)?old:'';
+  const row=rows.find(r=>r.requestId===entRequest.value),key=entitlementKey(row,entTarget.value);
+  if(key!==entScope){entScope=key;resetEntitlement();}
+  const locked=!historyScope||busy||historyBusy||catalogBusy;
+  entGroup.disabled=!historyScope||!rows.length;entRequest.disabled=locked||!rows.length;entTarget.disabled=locked||!row;entLoad.disabled=locked||!key;
+  if(hasLifecycle){lifeDays.disabled=locked||!row;lifeLoad.disabled=locked||!key||horizon()===null;lifeOut.replaceChildren();}
+  entOut.replaceChildren();if(!historyScope||historyBusy||!row||!key)return;
+  if(hasLifecycle){
+   const addLife=v=>{const p=document.createElement('p');p.textContent=v;lifeOut.append(p);};
+   const windows={ended:['Target ended','គោលដៅបានបញ្ចប់','对象已结束'],scheduled:['Target scheduled','គោលដៅបានកំណត់ពេល','对象已排期'],no_expiry_recorded:['No target expiry recorded','មិនមានថ្ងៃផុតកំណត់គោលដៅ','未记录对象到期日'],expiring_within_horizon:['Target expiring soon','គោលដៅជិតផុតកំណត់','对象即将到期'],not_due:['Target expiry not due','គោលដៅមិនទាន់ជិតផុតកំណត់','对象尚未临近到期']};
+   const renewals={not_recurring:['Not recurring','មិនមែនសេវាបន្ត','非周期性服务'],quotation_cancelled:['Quotation cancelled','សំណើត្រូវបានលុបចោល','报价已取消'],target_ended:['Target ended','គោលដៅបានបញ្ចប់','对象已结束'],founder_review_required:['Founder review required','ត្រូវការស្ថាបនិកពិនិត្យ','需要创始人审核'],historical_review_rejected:['Historical review rejected','ការពិនិត្យពីមុនត្រូវបានបដិសេធ','历史审核已拒绝'],historical_review_deferred:['Historical review deferred','ការពិនិត្យពីមុនត្រូវបានពន្យារ','历史审核已暂缓'],verified_service_period_required:['Verified paid service period required','ត្រូវការផ្ទៀងផ្ទាត់រយៈពេលសេវាបង់ប្រាក់','需要已验证的付费服务期限']};
+   if(lifeError)addLife(tr(['Lifecycle review unavailable. Refresh the quotation and target.','មិនអាចពិនិត្យវដ្តសេវាបាន។ សូមផ្ទុកសំណើ និងគោលដៅឡើងវិញ។','生命周期审核暂不可用，请刷新报价及对象。']));
+   else if(lifeResult&&lifeResult.noticeDays===horizon()){
+    addLife(tr(windows[lifeResult.targetWindow]));addLife(tr(renewals[lifeResult.renewalReview]));
+    addLife(lifeResult.quotedPrice.amount+' '+lifeResult.quotedPrice.currency+' · '+lifeResult.quotedPrice.revision);
+    if(lifeResult.targetStartsAt)addLife(tr(['Target start: ','គោលដៅចាប់ផ្តើម៖ ','对象开始：'])+lifeResult.targetStartsAt);
+    if(lifeResult.targetExpiresAt)addLife(tr(['Target expiry: ','គោលដៅផុតកំណត់៖ ','对象到期：'])+lifeResult.targetExpiresAt);
+    if(lifeResult.targetExpiryReviewNeeded)addLife(tr(['Target expiry review needed','ត្រូវការពិនិត្យថ្ងៃផុតកំណត់គោលដៅ','需要审核对象到期']));
+    addLife(tr(['No paid service period verified; no renewal, activation or notification sent.','មិនបានផ្ទៀងផ្ទាត់រយៈពេលសេវាបង់ប្រាក់ ឬបន្ត បើកសេវា និងផ្ញើការជូនដំណឹងទេ។','未验证付费服务期限，未续订、启用或发送通知。']));
+   }
+  }
+  const add=v=>{const p=document.createElement('p');p.textContent=v;entOut.append(p);};
+  if(entError)add(tr(['Entitlement review unavailable. Refresh the quotation and target.','មិនអាចពិនិត្យសិទ្ធិសេវាបាន។ សូមផ្ទុកសំណើ និងគោលដៅឡើងវិញ។','权益审核暂不可用，请刷新报价及对象。']));
+  else if(entResult){
+   const labels={not_reviewed:['Not reviewed','មិនទាន់ពិនិត្យ','尚未审核'],quotation_cancelled:['Quotation cancelled','សំណើត្រូវបានលុបចោល','报价已取消'],further_review_required:['Further review required','ត្រូវការពិនិត្យបន្ថែម','需要进一步审核'],review_deferred:['Review deferred','ការពិនិត្យត្រូវបានពន្យារ','审核暂缓'],review_rejected:['Review rejected','ការពិនិត្យត្រូវបានបដិសេធ','审核被拒绝']};
+   add(tr(labels[entResult.reviewStatus]));add(entResult.quotedPrice.amount+' '+entResult.quotedPrice.currency+' · '+entResult.quotedPrice.revision);
+   if(entResult.lastReviewedAt)add(entResult.lastReviewedAt);
+   add(tr(['Historical review only. Current eligibility is not verified; no entitlement, payment or promotion is activated.','ប្រវត្តិពិនិត្យប៉ុណ្ណោះ។ មិនបានបញ្ជាក់សិទ្ធិបច្ចុប្បន្ន ឬបើកសេវា ការទូទាត់ និងការផ្សព្វផ្សាយទេ។','仅为历史审核记录，当前资格未验证；未授予权益、付款或启用推广。']));
+  }
+ }
+ async function loadEntitlement(){
+  if(!hasEntitlement||entLoad.disabled||busy||historyBusy||catalogBusy)return;
+  const row=entitlementRows().find(r=>r.requestId===entRequest.value),targetId=entTarget.value,selection=entitlementKey(row,targetId),scope=historyScope,companyId=company.value;
+  if(!selection||selection!==entScope)return;
+  const targetKind=row.planId==='sponsorship-monthly'?'advertisement':'job';
+  resetEntitlement();historyBusy=true;render();
+  try{const result=await client.entitlementReviewStatus({companyId,requestId:row.requestId,targetKind,targetId});
+   if(historyScope===scope&&entScope===selection){
+    if(result.companyId!==companyId||result.requestId!==row.requestId||result.targetId!==targetId||result.targetKind!==targetKind||result.planId!==row.planId||result.quoteStatus!==row.status||result.quotedPrice.revision!==row.priceRevision||result.quotedPrice.amount!==row.amount||result.quotedPrice.currency!==row.currency)throw Error('Quotation changed; refresh history');
+    entResult=result;
+   }
+  }catch{if(historyScope===scope&&entScope===selection)entError=true;}
+  finally{if(historyScope===scope){historyBusy=false;render();}}
+ }
+ async function loadLifecycle(){
+  if(!hasLifecycle||lifeLoad.disabled||busy||historyBusy||catalogBusy)return;
+  const row=entitlementRows().find(r=>r.requestId===entRequest.value),targetId=entTarget.value,selection=entitlementKey(row,targetId),scope=historyScope,companyId=company.value,noticeDays=horizon();
+  if(!selection||selection!==entScope||noticeDays===null)return;
+  const targetKind=row.planId==='sponsorship-monthly'?'advertisement':'job';
+  resetEntitlement();historyBusy=true;render();
+  const stillCurrent=()=>!destroyed&&historyScope===scope&&entScope===selection&&horizon()===noticeDays;
+  try{
+   const result=await client.lifecycleReview({companyId,requestId:row.requestId,targetKind,targetId,noticeDays});
+   if(stillCurrent()){
+    if(result.companyId!==companyId||result.requestId!==row.requestId||result.targetId!==targetId||result.targetKind!==targetKind||result.planId!==row.planId||result.quoteStatus!==row.status||result.quotedPrice.revision!==row.priceRevision||result.quotedPrice.amount!==row.amount||result.quotedPrice.currency!==row.currency||result.noticeDays!==noticeDays)throw Error('Quotation changed; refresh history');
+    lifeResult=result;
+   }
+  }catch{if(stillCurrent())lifeError=true;}
+  finally{if(historyScope===scope){historyBusy=false;render();}}
+ }
+ const lifecycleChange=()=>{lifeResult=null;lifeError=false;render();};
+ const entitlementChange=()=>{resetEntitlement();render();};
  const tr=v=>v[getLocale()==='km'?1:['zh','zh-Hans'].includes(getLocale())?2:0];
  const option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;return item;};
  function current(){
@@ -64,7 +140,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   const scope=historyScope,selection=subScope,requestId=subRequest.value,companyId=company.value;
   const originalRow=historyPage?.records.find(r=>r.requestId===requestId);
   if(!selection||!originalRow)return;
-  subResult=null;subError=false;historyBusy=true;render();
+  subResult=null;subError=false;resetEntitlement();historyBusy=true;render();
   try{const result=await client.subscriptionReadiness({companyId,requestId});if(historyScope===scope&&subScope===selection){
     // Reject any response inconsistent with the exact historical quote selected.
     if(result.companyId!==companyId||result.requestId!==requestId||result.planId!==originalRow.planId||result.quotedPrice.revision!==originalRow.priceRevision||result.quotedPrice.amount!==originalRow.amount||result.quotedPrice.currency!==originalRow.currency||originalRow.status==='cancelled'&&result.readiness!=='cancelled')throw Error('Subscription quotation changed; refresh history');
@@ -98,7 +174,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(!hasCancel||cancelSubmit.disabled||busy||historyBusy||catalogBusy)return;
   const scope=historyScope,requestId=cancelRequest.value,companyId=company.value;
   const data={companyId,requestId,reason:cancelReason.value,confirmed:cancelConfirm.checked===true};
-  subResult=null;subError=false;historyBusy=true;cancelError=false;render();
+  subResult=null;subError=false;resetEntitlement();historyBusy=true;cancelError=false;render();
   try{
    try{await client.cancel(data);}catch{if(historyScope===scope)cancelError=true;}
    // Reconcile only the original request via a read, never repeat a cancellation.
@@ -147,7 +223,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   if(kind==='recover'&&!cancellationId&&attempt?.state!=='unconfirmed')return;
   if(kind==='next'&&(!historyPage?.nextCursor||historyLookup))return;
   const filter={companyId,...(kind==='recover'?{requestId:cancellationId||attempt.requestId,limit:1}:{status:historyFilter.value||null,limit:25,...(kind==='next'?{cursor:historyPage.nextCursor}:{})})};
-  subResult=null;subError=false;historyBusy=true;historyError=false;render();
+  subResult=null;subError=false;resetEntitlement();historyBusy=true;historyError=false;render();
   try{
    const page=await client.history(filter);
    if(historyScope===scope){
@@ -181,6 +257,7 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
   renderHistory(s,attempt);
   renderCancellation();
   renderSubscription();
+  renderEntitlement();
   out.replaceChildren();
   if(!s)return;
   const state=busy?'loading':attempt?.state==='recorded'?'recorded':attempt?.state==='unconfirmed'?'unconfirmed':attempt?.state==='cancelled'?'cancelled':error?'error':!selected?'unavailable':'choose';
@@ -213,8 +290,10 @@ export function mountEmployerServiceView({enabled=false,origin,document,getSessi
  if(refreshButton)refreshButton.addEventListener('click',refreshCatalog);
  company.addEventListener('change',companyChange);plan.addEventListener('change',change);button.addEventListener('click',submit);
  if(hasHistory){historyFilter.addEventListener('change',change);historyLoad.addEventListener('click',loadHistoryFirst);historyNext.addEventListener('click',loadHistoryNext);historyRecover.addEventListener('click',recoverHistory);}
+ if(hasEntitlement){entRequest.addEventListener('change',entitlementChange);entTarget.addEventListener('input',entitlementChange);entLoad.addEventListener('click',loadEntitlement);}
+ if(hasLifecycle){lifeLoad.addEventListener('click',loadLifecycle);lifeDays.addEventListener('input',lifecycleChange);}
  if(hasSubscription){subRequest.addEventListener('change',subscriptionChange);subLoad.addEventListener('click',loadSubscription);}
  if(hasCancel){cancelRequest.addEventListener('change',cancelChange);cancelReason.addEventListener('input',cancelInput);cancelConfirm.addEventListener('change',cancelInput);cancelSubmit.addEventListener('click',submitCancellation);}
  render();
- return Object.freeze({sync:render,refreshCatalog,destroy:()=>{destroyed=true;if(hasSubscription){subRequest.removeEventListener('change',subscriptionChange);subLoad.removeEventListener('click',loadSubscription);}if(refreshButton)refreshButton.removeEventListener('click',refreshCatalog);if(hasCancel){cancelRequest.removeEventListener('change',cancelChange);cancelReason.removeEventListener('input',cancelInput);cancelConfirm.removeEventListener('change',cancelInput);cancelSubmit.removeEventListener('click',submitCancellation);}if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',companyChange);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
+ return Object.freeze({sync:render,refreshCatalog,destroy:()=>{destroyed=true;if(hasLifecycle){lifeLoad.removeEventListener('click',loadLifecycle);lifeDays.removeEventListener('input',lifecycleChange);}if(hasEntitlement){entRequest.removeEventListener('change',entitlementChange);entTarget.removeEventListener('input',entitlementChange);entLoad.removeEventListener('click',loadEntitlement);}if(hasSubscription){subRequest.removeEventListener('change',subscriptionChange);subLoad.removeEventListener('click',loadSubscription);}if(refreshButton)refreshButton.removeEventListener('click',refreshCatalog);if(hasCancel){cancelRequest.removeEventListener('change',cancelChange);cancelReason.removeEventListener('input',cancelInput);cancelConfirm.removeEventListener('change',cancelInput);cancelSubmit.removeEventListener('click',submitCancellation);}if(hasHistory){historyFilter.removeEventListener('change',change);historyLoad.removeEventListener('click',loadHistoryFirst);historyNext.removeEventListener('click',loadHistoryNext);historyRecover.removeEventListener('click',recoverHistory);}company.removeEventListener('change',companyChange);plan.removeEventListener('change',change);button.removeEventListener('click',submit);render();}});
 }

@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createVacancySyncAttemptDirectory,projectAttemptPage,validateAttemptFilter} from '../server/proposals/vacancy-sync-attempt-directory.mjs';
+import {createVacancySyncAttemptDirectoryHandler} from '../server/proposals/vacancy-sync-attempt-directory-http.mjs';
+import {createRecruitmentAdminRouter} from '../server/proposals/recruitment-admin-router.mjs';
+const actor='94000000-0000-4000-8000-000000000001',session='94000000-0000-4000-8000-000000000002',batchId='94000000-0000-4000-8000-000000000003',older='94000000-0000-4000-8000-000000000004',now=()=>Date.parse('2026-12-04T00:00:00Z');
+const f={sourceId:'fixture',limit:1},r={batchId,sourceId:'fixture',state:'uncertain',startedAt:'2026-12-03T01:02:03.123456Z',finishedAt:null,actorId:'PRIVATE'},rows=[r,{...r,batchId:older,startedAt:'2026-12-03T01:02:03.123455Z'}];
+const p=projectAttemptPage(rows,f);assert.equal(p.records[0].reservationHeld,true);assert.deepEqual(p.nextCursor,{startedAt:r.startedAt,batchId});assert.ok(!JSON.stringify(p).includes('PRIVATE'));
+assert.throws(()=>projectAttemptPage(rows.slice().reverse(),f));assert.throws(()=>projectAttemptPage([{...r,finishedAt:r.startedAt}],f));assert.throws(()=>projectAttemptPage([{...r,state:'empty'}],f));assert.throws(()=>validateAttemptFilter({...f,actorId:actor}));
+assert.equal(projectAttemptPage([{...r,state:'empty',finishedAt:r.startedAt}],{state:'all'}).records[0].reservationHeld,false);
+const calls=[],client={release:async()=>{},query:async(q,args)=>{calls.push(q);if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};if(q.includes('from auth.users'))return {rows:[{id:actor}]};if(q.includes('from auth.sessions'))return {rows:[{id:session}]};if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};if(q.startsWith('select set_config'))return {rows:[]};if(q.includes('from private.vacancy_sync_attempts')){assert.ok(q.includes('actor_id=$1::uuid'));assert.deepEqual(args,[actor,'fixture','unresolved',null,null,2]);return {rows};}throw Error('Unexpected SQL');}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancySyncAttemptDirectory(deps)('token',actor,f));assert.deepEqual(await createVacancySyncAttemptDirectory({...deps,enabled:true})('token',actor,f),p);assert.ok(calls.every(q=>!/^(insert|update|delete)/i.test(q)));
+const origin='https://fixture.invalid',req=v=>new Request(origin+'/vacancy-import/sync-attempts',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(v)});
+const handler=createVacancySyncAttemptDirectoryHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),directory:async()=>({...p,private:'SECRET'})});
+assert.deepEqual(await (await handler(req(f))).json(),{status:'ok',page:p});assert.equal((await handler(req({...f,actorId:actor}))).status,400);
+assert.equal((await createRecruitmentAdminRouter({origin,features:{feedAttempts:true}})(req(f))).status,503);
+console.log('PASS owner-scoped durable attempt directory: unresolved and terminal state validation, microsecond cursors, privacy and disabled router');

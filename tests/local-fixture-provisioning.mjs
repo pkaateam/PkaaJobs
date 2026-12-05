@@ -12,7 +12,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
  assert.equal(typeof work,'function');
  if(browserWork!==undefined){assert.equal(typeof browserWork,'function');assert.equal(env.PK_LOCAL_BROWSER_OPT_IN,'real-disposable-browser-only');}
  await adapter.assertIsolated(origin.origin);
- const created=[],seen=new Set(),fixtures={};
+ const created=[],seen=new Set(),fixtures={},browserCredentials=new Map();
  let failed=false,cleanupFailed=false,uncertainCreate=false;
  let stage='initial',fixtureKind='none';
  // Only constant stage names and fixture kinds are logged; never errors, tokens, IDs or emails.
@@ -47,8 +47,43 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    stage='read-roles';const actual=await adapter.readRoles(user.id,entry.token);
    assert.ok(Array.isArray(actual)&&actual.length===1&&actual[0]===role);
    fixtures[kind]={id:user.id,token:entry.token};
+   if(browserWork&&['candidate','employer','storage-owner'].includes(kind))browserCredentials.set(kind,{email,password});
   }
-  fixtureKind='all';stage='integrated-work';await work(fixtures);
+  // Only the designated disposable storage-owner identity can be logged out
+  // early by integrated communication acceptance. Confirmed logout consumes
+  // its cleanup token; account deletion remains mandatory.
+  const revokeStorageOwnerSession=async()=>{
+   const fixture=fixtures['storage-owner'];
+   const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
+   assert.ok(entry&&entry.email.startsWith('pkaajobs-storage-test-storage-owner-'),'Unexpected revocation fixture');
+   await adapter.signOut(entry.token);
+   delete entry.token;
+  };
+  // A second real browser login may globally revoke the existing API session.
+  // Rotate that exact fixture's API session before/after the browser; never
+  // hand out passwords in the fixture map or touch unrelated accounts.
+  const runParticipantBrowser=async(kind,runBrowser)=>{
+   assert.ok(browserWork&&['candidate','employer','storage-owner'].includes(kind)&&typeof runBrowser==='function');
+   const fixture=fixtures[kind],credentials=browserCredentials.get(kind);
+   const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
+   assert.ok(entry&&credentials&&entry.email===credentials.email);
+   browserCredentials.delete(kind); // one replay per participant
+   await adapter.signOut(entry.token);delete entry.token;delete fixture.token;
+   const role=kind==='storage-owner'?'candidate':kind;
+   const identity={id:entry.id,email:entry.email,password:credentials.password,role};
+   try{await runBrowser(identity);}
+   finally{
+    delete identity.password;
+    const session=await adapter.signIn(credentials);
+    assert.ok(typeof session?.access_token==='string'&&session.access_token.length>0);
+    entry.token=session.access_token;
+    const verified=await adapter.getUser(entry.token);
+    assert.ok(verified?.id===entry.id&&verified.email===entry.email&&verified.is_anonymous===false);
+    const roles=await adapter.readRoles(entry.id,entry.token);
+    assert.deepEqual(roles,[role]);fixture.token=entry.token;
+   }
+  };
+  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser});
  }catch{failed=true;diagnostic('failed');}
  finally{
   for(const entry of created.reverse()){
@@ -57,6 +92,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    stage='delete';try{await adapter.deleteUser(entry.id,entry.email);}catch{cleanupFailed=true;diagnostic('failed');}
    delete entry.token;
   }
+  browserCredentials.clear();
   for(const kind of kinds)delete fixtures[kind];
  }
  if(cleanupFailed||uncertainCreate)throw Error('Local fixture cleanup unconfirmed; inspect isolated stack only');
@@ -90,6 +126,43 @@ async function selfTest(){
  const wrongIdentity={...adapter,getUser:async token=>({...await adapter.getUser(token),is_anonymous:true})};
  await assert.rejects(withLocalFixtures({env,adapter:wrongIdentity,work}),/acceptance failed/);
  assert.equal(users.size,0);assert.equal(tokens.size,0);
+ // Confirmed early revocation consumes only the designated fixture session.
+ const logoutCounts=new Map();let revokedToken;
+ const tracked={...adapter,signOut:async token=>{
+  logoutCounts.set(token,(logoutCounts.get(token)||0)+1);
+  assert.ok(tokens.has(token),'Duplicate synthetic logout');
+  await adapter.signOut(token);
+ }};
+ await withLocalFixtures({env,adapter:tracked,work:async(f,lifecycle)=>{
+  revokedToken=f['storage-owner'].token;
+  await lifecycle.revokeStorageOwnerSession();
+  assert.equal(tokens.has(revokedToken),false);
+  for(const [kind,fixture] of Object.entries(f))if(kind!=='storage-owner')assert.equal(tokens.get(fixture.token),fixture.id);
+  await assert.rejects(lifecycle.revokeStorageOwnerSession());
+  assert.equal(logoutCounts.get(revokedToken),1);
+ }});
+ assert.equal(logoutCounts.size,5);assert.ok([...logoutCounts.values()].every(n=>n===1));
+ assert.equal(users.size,0);assert.equal(tokens.size,0);
+ console.log('PASS early logout consumed exactly once, other fixture sessions preserved and all identities cleaned');
+ // Native website replay rotates only the selected synthetic participant.
+ await withLocalFixtures({env:{...env,PK_LOCAL_BROWSER_OPT_IN:'real-disposable-browser-only'},adapter,browserWork:async()=>{},work:async(f,lifecycle)=>{
+  const previous=f.candidate.token,employerToken=f.employer.token;
+  let identity;
+  await lifecycle.runParticipantBrowser('candidate',async i=>{identity=i;assert.equal(i.id,f.candidate.id);assert.equal(i.role,'candidate');assert.ok(i.password.length>=32);assert.equal(tokens.has(previous),false);});
+  assert.equal(identity.password,undefined);assert.notEqual(f.candidate.token,previous);assert.equal(tokens.get(f.candidate.token),f.candidate.id);
+  assert.equal(f.employer.token,employerToken);assert.equal(tokens.get(employerToken),f.employer.id);
+  await assert.rejects(lifecycle.runParticipantBrowser('candidate',async()=>{}));
+  await assert.rejects(lifecycle.runParticipantBrowser('admin',async()=>{}));
+  await assert.rejects(lifecycle.runParticipantBrowser('storage-other',async()=>{}));
+  const ownerBefore=f['storage-owner'].token;
+  await lifecycle.runParticipantBrowser('storage-owner',async i=>{assert.equal(i.role,'candidate');assert.equal(i.id,f['storage-owner'].id);assert.equal(tokens.has(ownerBefore),false);});
+  assert.notEqual(f['storage-owner'].token,ownerBefore);assert.equal(tokens.get(f['storage-owner'].token),f['storage-owner'].id);
+  await assert.rejects(lifecycle.runParticipantBrowser('storage-owner',async()=>{}));
+  const before=f.employer.token;await assert.rejects(lifecycle.runParticipantBrowser('employer',async()=>{throw Error('Browser failed');}));
+  assert.notEqual(f.employer.token,before);assert.equal(tokens.get(f.employer.token),f.employer.id);
+ }});
+ assert.equal(users.size,0);assert.equal(tokens.size,0);
+ console.log('PASS participant-only native browser replay, exact API session rotation, one-shot credential handling and failure cleanup');
  badDelete=true;await assert.rejects(withLocalFixtures({env,adapter,work}),/cleanup unconfirmed/);assert.equal(tokens.size,0);
  console.log('PASS local fixture lifecycle, hosted refusal, role checks, failure cleanup and uncertain creation handling (mock only)');
 }

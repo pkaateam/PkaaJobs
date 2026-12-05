@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {createVacancyBatchReceipt} from '../server/proposals/vacancy-batch-receipt.mjs';
+import {createVacancyBatchReceiptHandler} from '../server/proposals/vacancy-batch-receipt-http.mjs';
+import {createRecruitmentAdminRouter} from '../server/proposals/recruitment-admin-router.mjs';
+const actor='94000000-0000-4000-8000-000000000001',batchId='94000000-0000-4000-8000-000000000002',session='94000000-0000-4000-8000-000000000003',input={batchId},now=()=>Date.parse('2026-12-04T00:00:00Z');
+let batches=[],records=[],calls=[];
+const client={release:async()=>{},query:async(q,p)=>{
+ calls.push([q,p]);if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};if(q.includes('from auth.users'))return {rows:[{id:actor}]};if(q.includes('from auth.sessions'))return {rows:[{id:session}]};if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};if(q.includes('from private.vacancy_import_batches')){assert.deepEqual(p,[batchId,actor]);assert.match(q,/actor_id=\$2::uuid and feed_source_id is null/);return {rows:batches};}if(q.includes('from private.vacancy_import_review_rows'))return {rows:records};throw Error('Unexpected SQL');
+}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancyBatchReceipt(deps)('token',actor,input));
+const receipt=createVacancyBatchReceipt({...deps,enabled:true});
+assert.deepEqual(await receipt('token',actor,input),{batchId,retryAuthorized:false,publicationEnabled:false,status:'not-observed',persisted:false});
+batches=[{batch_id:batchId,expected_rows:2}];records=[{row_index:0,outcome:'pending-review'},{row_index:1,outcome:'rejected'}];
+const confirmed=await receipt('token',actor,input);assert.equal(confirmed.counts.rejected,1);assert.equal(confirmed.retryAuthorized,false);
+records.pop();await assert.rejects(receipt('token',actor,input));assert.equal(calls.at(-1)[0],'rollback');assert.ok(calls.every(([q])=>!/^(insert|update|delete)/i.test(q)));
+const origin='https://fixture.invalid',request=(v=input)=>new Request(origin+'/vacancy-import/batch-receipt',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(v)});
+const handler=createVacancyBatchReceiptHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),receipt:async()=>({...confirmed,private:'SECRET'})});
+const res=await handler(request());assert.equal(res.status,200);assert.deepEqual(await res.json(),confirmed);assert.equal((await handler(request({...input,actorId:actor}))).status,400);
+assert.equal((await createRecruitmentAdminRouter({origin,features:{receipt:true}})(request())).status,503);
+console.log('PASS manual import batch receipt, owner-bound read, incomplete rows, minimized API and disabled route');
