@@ -52,3 +52,15 @@ export function createSponsorshipPeriodsClient({enabled=false,origin,getSession,
  }
  return Object.freeze({sync,load});
 }
+
+// Export only validated aggregate values. No raw identifiers or free text.
+// Dates, currencies, amounts and status labels are strictly constrained.
+export function exportSponsorshipPeriodsCsv(report,granularity){
+ const verified=projectSponsorshipPeriods(report,granularity);
+ const rows=[['granularity','time_zone','date_basis','period','currency','recorded_status','count','recorded_amount']];
+ for(const p of verified.periods)for(const c of [...p.currencies].sort((a,b)=>a.currency.localeCompare(b.currency)))for(const status of statuses){
+  const metric=c.statuses[status];
+  rows.push([granularity,'UTC','record_created_at',p.period,c.currency,status,String(metric.count),metric.recordedAmount]);
+ }
+ return Object.freeze({filename:'pkaajobs-sponsorship-'+granularity+'-review.csv',content:rows.map(row=>row.join(',')).join('\r\n')+'\r\n',recordCount:verified.recordCount});
+}
