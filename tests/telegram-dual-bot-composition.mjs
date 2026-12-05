@@ -300,3 +300,24 @@ console.log('PASS founder browser and Telegram quotation parity: shared records,
  assert.deepEqual([github,models],before);assert.equal((await service.founderNotification({})).status,'unavailable');
 }
 console.log('PASS founder recorded incident command integration: independent gate, authorized private chat, replay, locale, freshness and no automatic delivery');
+
+{
+ businessMode='normal';financialMode='normal';
+ let incidentReads=0,mode='fresh';
+ const clock=()=>Date.parse('2026-12-05T08:00:00Z');
+ const securityConfig={...reportConfig,founder:{...reportConfig.founder,now:clock,readIncidentSnapshot:async(...args)=>{
+  assert.equal(args.length,0);incidentReads++;
+  if(mode==='error')throw Error('PRIVATE');
+  return {complete:true,summary:{as_of:mode==='stale'?'2026-12-04T00:00:00Z':'2026-12-05T07:59:00Z',total:1,open:1,investigating:0,resolved:0,active_critical:1,active_high:0,created_24h:1,privateNote:'PRIVATE'}};
+ }}};
+ const closed=create({...securityConfig,gates:{...securityConfig.gates,executiveReport:true}});
+ assert.match((await closed.founderWebhook(request(founderSecret,600,42,'/report'))).body.text,/Security incidents not evaluated/);assert.equal(incidentReads,0);
+ const service=create({...securityConfig,gates:{...securityConfig.gates,executiveReport:true,securityIncidentSummary:true}});
+ assert.equal((await service.founderWebhook(request(founderSecret,601,7,'/report'))).body,null);assert.equal(incidentReads,0);
+ const response=await service.founderWebhook(request(founderSecret,602,42,'/report'));
+ assert.match(response.body.text,/All four reporting sources available/);assert.match(response.body.text,/P0 \| Active critical incidents: 1/);assert.match(response.body.text,/not confirmed breaches/);assert.doesNotMatch(response.body.text,/PRIVATE/);
+ assert.equal((await service.founderWebhook(request(founderSecret,602,42,'/report'))).body,null);assert.equal(incidentReads,1);
+ for(const [i,bad] of ['stale','error'].entries()){mode=bad;const reply=await service.founderWebhook(request(founderSecret,603+i,42,'/report'));assert.match(reply.body.text,/Partial evidence/);assert.match(reply.body.text,/Security incident evidence unavailable; status unknown/);}
+ assert.equal((await service.founderNotification({})).status,'unavailable');
+}
+console.log('PASS four-source executive report: security gate, freshness, partial evidence and replay protection');
