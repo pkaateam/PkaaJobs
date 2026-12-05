@@ -632,6 +632,37 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(issuerContext(candidate,cs),issueQuery(140),'issued');
  console.log('PASS Telegram isolated challenge capabilities: separate preparation and consumption, cross-account RLS, no direct evidence access, rollback and issuer handoff');
 
+ sql(read('database/review/telegram-confirmation-challenge-wrappers.sql'));
+ const prepareWrapper='telegram_prepare_account_confirmation(uuid,uuid,text,text,text,timestamptz,timestamptz)';
+ const consumeWrapper='telegram_consume_account_confirmation(uuid,uuid,text,text,text,uuid,timestamptz)';
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller]){
+  for(const signature of [prepareWrapper,consumeWrapper])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ const prepareViaWrapper=n=>createChallenge(n).replace('telegram_create_confirmation_challenge','telegram_prepare_account_confirmation');
+ const consumeViaWrapper=(n,a=n,hash=digest)=>confirmChallenge(n,a,hash).replace('telegram_confirm_operation_challenge','telegram_consume_account_confirmation');
+ assert.throws(()=>sql(asChallenge(challengePrepareOwner)+consumeViaWrapper(150)+'commit;'));
+ assert.throws(()=>sql(asChallenge(challengeConfirmOwner)+prepareViaWrapper(150)+'commit;'));
+ assert.throws(()=>sql(asChallenge(challengeCaller)+prepareViaWrapper(150)+'commit;'));
+ // Superuser fixture invokes ungranted wrappers; execution uses restricted owners.
+ outcome(owner,prepareViaWrapper(150),'created','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_confirmation_challenges where challenge_id='"+confirmation(150)+"';"),'0');
+ outcome(owner,prepareViaWrapper(150),'created');
+ outcome(owner,prepareViaWrapper(150),'denied');
+ outcome(owner,consumeViaWrapper(150,150,"repeat('d',64)"),'denied');
+ assert.throws(()=>sql(foreign+consumeViaWrapper(150)+'commit;'));
+ outcome(owner,consumeViaWrapper(150),'confirmed','rollback;');
+ assert.equal(sql("select consumed_at is null and approval_reference is null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(150)+"';"),'t');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(150)+"';"),'0');
+ outcome(owner,consumeViaWrapper(150),'confirmed');
+ outcome(owner,consumeViaWrapper(150),'denied');
+ outcome(owner,prepareViaWrapper(151),'created');
+ outcome(owner,consumeViaWrapper(151,150),'denied');
+ outcome(owner,consumeViaWrapper(151),'confirmed');
+ outcome(owner,recordEvent(150),'t');
+ outcome(owner,wrapperQuery(150),'issued');
+ console.log('PASS Telegram inactive confirmation challenge wrappers: separate ownership, caller denial, atomic rollback and synthetic issuance handoff');
+
+
 
 
 
