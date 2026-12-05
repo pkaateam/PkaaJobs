@@ -49,3 +49,45 @@ const fresh=await client.inspect(scope);assert.equal(fresh.previousEventId,event
 mode='pending';const task=client.inspect(scope);await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:2,verifiedAdmin:false};client.sync();pending();await assert.rejects(()=>task);
 assert.equal(calls.at(-1).signal.aborted,true);assert.equal(client.status(scope),null);
 console.log('PASS founder promotion client fresh evidence, exact recovery, inactive flags and session isolation');
+
+
+// Lifecycle reads share the founder session lock and cannot authorize decisions.
+session={...initial,generation:20};let lifecycleMode='normal',lifecycleCalls=[];
+const lifecycleScope={...scope,noticeDays:7};
+const lifecycleClient=createFounderEntitlementReviewClient({...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);lifecycleCalls.push({url,body,signal:options.signal});
+ if(url.endsWith('/entitlement-review-inspect'))return new Response(JSON.stringify({status:'ok',review:{quote,target,readiness,previousEventId:null,evidenceFingerprint:fingerprint,...flags}}),{status:200,headers:{'content-type':'application/json'}});
+ assert.ok(url.endsWith('/service-lifecycle-review'));
+ if(lifecycleMode==='pending')await new Promise(resolve=>pending=resolve);
+ const review={...body,planId:'featured-weekly',priceRevision:'v1',targetWindow:'expiring_within_horizon',targetStartsAt:null,targetExpiresAt:'2026-12-12T00:00:00.000Z',targetExpiryReviewNeeded:true,renewalReview:'verified_service_period_required',latestReviewEventId:eventId,latestReviewDecision:'eligible_for_further_review',currentEvidenceFingerprint:fingerprint,currentBlockers:[],servicePeriodVerified:false,renewalAuthorized:false,renewalCreated:false,notificationSent:false,startsAt:null,expiresAt:null,...flags,privateNote:'PRIVATE'};
+ if(lifecycleMode==='foreign')review.targetId=id(99);
+ if(lifecycleMode==='horizon')review.noticeDays=30;
+ if(lifecycleMode==='activation')review.promotionActivated=true;
+ if(lifecycleMode==='renewal')review.renewalAuthorized=true;
+ if(lifecycleMode==='notification')review.notificationSent=true;
+ if(lifecycleMode==='wrongDecision')review.latestReviewDecision='reject';
+ if(lifecycleMode==='blocker')review.currentBlockers=['quotation_cancelled'];
+ if(lifecycleMode==='unknownBlocker')review.currentBlockers=['unknown'];
+ if(lifecycleMode==='window')review.targetExpiryReviewNeeded=false;
+ if(lifecycleMode==='missingDate')review.targetExpiresAt=null;
+ if(lifecycleMode==='notReviewed'){review.latestReviewEventId=null;review.latestReviewDecision=null;review.renewalReview='founder_review_required';}
+ if(lifecycleMode==='cancelled'){review.currentBlockers=['quotation_cancelled'];review.renewalReview='quotation_cancelled';}
+ return new Response(JSON.stringify({status:'ok',review}),{status:200,headers:{'content-type':'application/json'}});
+}});
+await assert.rejects(()=>createFounderEntitlementReviewClient(config).lifecycle(lifecycleScope));
+for(const noticeDays of [0,31,1.5,'7'])await assert.rejects(()=>lifecycleClient.lifecycle({...scope,noticeDays}));
+assert.equal(lifecycleCalls.length,0);
+await lifecycleClient.inspect(scope);
+const life=await lifecycleClient.lifecycle(scope);assert.deepEqual(lifecycleCalls.at(-1).body,lifecycleScope);
+assert.equal(life.renewalReview,'verified_service_period_required');assert.equal(life.targetExpiryReviewNeeded,true);
+assert.ok(Object.isFrozen(life)&&Object.isFrozen(life.currentBlockers));assert.ok(!JSON.stringify(life).includes('PRIVATE'));
+for(const k of ['servicePeriodVerified','renewalAuthorized','renewalCreated','notificationSent','entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled'])assert.equal(life[k],false);
+const beforeDecision=lifecycleCalls.length;await assert.rejects(()=>lifecycleClient.decide(decision));assert.equal(lifecycleCalls.length,beforeDecision);
+for(const invalid of ['foreign','horizon','activation','renewal','notification','wrongDecision','blocker','unknownBlocker','window','missingDate']){
+ lifecycleMode=invalid;await assert.rejects(()=>lifecycleClient.lifecycle(lifecycleScope));
+}
+lifecycleMode='notReviewed';assert.equal((await lifecycleClient.lifecycle(scope)).renewalReview,'founder_review_required');
+lifecycleMode='cancelled';assert.equal((await lifecycleClient.lifecycle(scope)).renewalReview,'quotation_cancelled');
+lifecycleMode='pending';const lifeTask=lifecycleClient.lifecycle(scope);await new Promise(resolve=>setImmediate(resolve));await assert.rejects(()=>lifecycleClient.inspect(scope));
+session={...initial,generation:21,verifiedAdmin:false};lifecycleClient.sync();pending();await assert.rejects(()=>lifeTask);assert.equal(lifecycleCalls.at(-1).signal.aborted,true);
+console.log('PASS founder lifecycle client scope, read-only consent invalidation, consistency and logout cleanup');
