@@ -82,6 +82,14 @@ jobs:
             printf '\nROLLBACK;\n'
           } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
           echo 'Telegram schema, sequential admission, quotas, terminal receipts and retention accepted; transaction rolled back.'
+      - name: Verify competing Telegram database transactions
+        env:
+          PK_TELEGRAM_CONCURRENCY: disposable-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tests/telegram-database-concurrency.sh
+          bash tests/telegram-database-concurrency.sh
       - name: Verify real local schema fingerprints
         shell: bash
         run: |
