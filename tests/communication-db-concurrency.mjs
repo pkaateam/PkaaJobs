@@ -1450,6 +1450,41 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(authorityTx,applyAuthority(323,323,employer,es),'f');assert.equal(revocations(323),'0');
  console.log('PASS Telegram isolated authority revocation capability: closed caller, cancellation-only owner, no participant claims, rollback and competing consumption');
 
+ sql(read('database/review/telegram-authority-revocation-receipt.sql'));
+ const authorityReceiptOwner='pkaa_tg_authority_receipt_owner',authorityReceiptCaller='pkaa_telegram_authority_receipt';
+ const authorityReceiptSignature='telegram_read_authority_revocation(uuid,uuid,uuid,uuid,text,text,text,text,text,timestamptz)';
+ const authorityLookupSignature=authorityReceiptSignature.replace('telegram_read_','telegram_lookup_');
+ const authorityReceipt=(n,ch=n,user=candidate,sid=cs,hash=digest,at="(select authority_revoked_at from private.telegram_authority_revocations where event_id='"+revocationEvent(n)+"')")=>authorityCancel(n,ch,user,sid,hash,at).replace('telegram_record_authority_revocation','telegram_read_authority_revocation');
+ const readAuthorityReceipt=(prefix,...args)=>JSON.parse(sql(prefix+authorityReceipt(...args)+'commit;').split('\n').at(-1));
+ const recorded=readAuthorityReceipt(authorityTx,320);
+ assert.deepEqual(recorded,{status:'revocation-recorded',eventId:revocationEvent(320),challengeId:confirmation(320),historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false});
+ const unconfirmed=(n,ch=n)=>({status:'unconfirmed',eventId:revocationEvent(n),challengeId:confirmation(ch),historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false});
+ assert.deepEqual(readAuthorityReceipt(authorityTx,320,323),unconfirmed(320,323));
+ assert.deepEqual(readAuthorityReceipt(authorityTx,320,320,employer,es),unconfirmed(320));
+ assert.deepEqual(readAuthorityReceipt(authorityTx,320,320,candidate,cs,"repeat('b',64)"),unconfirmed(320));
+ assert.deepEqual(readAuthorityReceipt(authorityTx,320,320,candidate,cs,digest,"date_trunc('milliseconds',statement_timestamp()-interval '1 day')"),unconfirmed(320));
+ assert.deepEqual(readAuthorityReceipt(authorityTx,323,323,candidate,cs,digest,"date_trunc('milliseconds',statement_timestamp())"),unconfirmed(323));
+ assert.deepEqual(readAuthorityReceipt(owner,320),{status:'unavailable'});
+ const at320=sql("select authority_revoked_at::text from private.telegram_authority_revocations where event_id='"+revocationEvent(320)+"';");
+ const lookup=authorityReceipt(320,320,candidate,cs,digest,"'"+at320+"'::timestamptz");
+ const alteredSignature=lookup.replace("repeat('a',86)","repeat('b',86)");
+ assert.deepEqual(JSON.parse(sql(authorityTx+alteredSignature+'commit;').split('\n').at(-1)),unconfirmed(320));
+ const readOnly=authorityTx+"set local role "+authorityReceiptOwner+";";
+ assert.deepEqual(JSON.parse(sql(readOnly+lookup+'commit;').split('\n').at(-1)),recorded);
+ for(const r of [...callers,...approvalOwners,...approvalCallers,authorityOwner,authorityCaller,authorityReceiptCaller]){
+  for(const signature of [authorityReceiptSignature,authorityLookupSignature])assert.equal(sql("select has_function_privilege('"+r+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const r of [authorityReceiptOwner,authorityReceiptCaller]){
+  assert.equal(sql("select count(*) from pg_auth_members m join pg_roles p on p.oid=m.roleid or p.oid=m.member where p.rolname='"+r+"';"),'0');
+  assert.equal(sql("select has_function_privilege('"+r+"','private."+authorityWrapper+"','EXECUTE');"),'f');
+ }
+ assert.throws(()=>sql(authorityTx+"set local role "+authorityReceiptCaller+";"+lookup+'commit;'));
+ assert.throws(()=>sql(readOnly+"update private.telegram_confirmation_challenges set revoked_at=clock_timestamp();commit;"));
+ assert.throws(()=>sql(readOnly+"delete from private.telegram_authority_revocations;commit;"));
+ assert.throws(()=>sql(readOnly+"select * from auth.sessions;commit;"));
+ console.log('PASS Telegram historical authority revocation receipt: exact signed event, closed read-only capability, no mutation or retry authorization');
+
+
 
 
 
