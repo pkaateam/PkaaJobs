@@ -43,8 +43,9 @@ const layout=()=>{check(document.documentElement.scrollWidth<=innerWidth+1,'fixt
 try{
  for(const role of ['candidate','employer']){
   const owner=role==='candidate'?candidate:employer,other=role==='candidate'?employer:candidate;
+  let applicationStatus='submitted';
   session={owner,generation:role==='candidate'?1:2,role,verified:true,accessToken:credential};unread=1;blocked=false;reported=false;messages=[{id:messageId,application_id:app,sender_id:other,body:incoming,created_at}];
-  const view=mountApplicationInboxDashboard({...config,loadDirectory:async s=>{check(s.owner===owner&&s.role===role&&s.ids.length===1&&s.ids[0]===app,'directory scope');return [{id:app,title,status:'submitted'}];}});
+  const view=mountApplicationInboxDashboard({...config,loadDirectory:async s=>{check(s.owner===owner&&s.role===role&&s.ids.length===1&&s.ids[0]===app,'directory scope');return [{id:app,title,status:applicationStatus}];}});
   check(view.sync(),'participant mount');click('Load conversations');await until(()=>btn(title),'inbox loaded');click(title);await until(()=>btn('Check block status'),'conversation loaded');
   check(root.textContent.includes(incoming),'literal message');layout();click('Check block status');await until(()=>root.querySelector('textarea[aria-label="Write a message"]'),'composer enabled');
   const draft=root.querySelector('textarea[aria-label="Write a message"]');change(draft,'Synthetic unsent draft');view.sync();check(root.contains(draft)&&draft.value==='Synthetic unsent draft','draft retained');
@@ -53,6 +54,13 @@ try{
   click('Check block status');await until(()=>btn('Block conversation'),'block available');click('Block conversation');await until(()=>btn('Unblock conversation'),'block confirmed');check(!root.querySelector('textarea[aria-label="Write a message"]'),'blocked composer absent');click('Unblock conversation');await until(()=>root.querySelector('textarea[aria-label="Write a message"]'),'unblocked composer');
   change(root.querySelector('textarea[aria-label="Report reason"]'),'Synthetic report');click('Report message');await until(()=>reported&&root.textContent.includes('Operation confirmed'),'report confirmed');
   for(const lang of ['km','zh','en']){locale=lang;view.sync();check(root.querySelector('[lang="'+(lang==='zh'?'zh-Hans':lang)+'"]'),'localized workspace');layout();}
+  // Terminal application history stays readable but cannot reopen a composer.
+  applicationStatus='withdrawn';const sendsBeforeTerminal=calls.filter(p=>p.endsWith('/application-messages')).length;
+  click('Load conversations');await until(()=>btn(title)&&!btn(title).disabled,'terminal directory refreshed');click(title);
+  await until(()=>btn('Check block status'),'terminal conversation loaded');click('Check block status');await until(()=>btn('Block conversation'),'terminal safety status loaded');
+  check(root.textContent.includes(incoming),'terminal conversation history readable');
+  check(!root.querySelector('textarea[aria-label="Write a message"]')&&!btn('Record message'),'terminal composer denied');
+  view.sync();check(!btn('Record message')&&calls.filter(p=>p.endsWith('/application-messages')).length===sendsBeforeTerminal,'terminal refresh cannot send');
   session=null;view.sync();check(root.childElementCount===0,'participant logout cleanup');view.destroy();
  }
  session={owner:admin,generation:3,role:'admin',verifiedAdmin:true,accessToken:credential};
