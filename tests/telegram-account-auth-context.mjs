@@ -1458,3 +1458,26 @@ import {createTelegramEvidenceBoundConfirmation} from '../server/proposals/teleg
  const limited=fixture({admitted:false});assert.equal((await limited.prepare()).status,429);assert.equal(limited.queries.length,0);
 }
 console.log('PASS Telegram composed evidence-bound confirmation: fixed HTTP, signed scoped lookup, dedicated atomic consumption, no legacy fallback and closed prerequisites');
+
+
+import {createTelegramAuthorityRevocationVerifier} from '../server/proposals/telegram-authority-revocation-verifier.mjs';
+{
+ const {publicKey,privateKey}=approvalKeys('ed25519'),issuer='synthetic-revocation-authority',audience='pkaajobs.telegram.authority-revocation.v1';
+ const event={issuer,audience,eventId:'00000000-0000-4000-8000-000000000121',challengeId:other,userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),source:'authority-challenge-cancellation',revokedAt:now-1000};
+ const sign=(v,key=privateKey)=>({event:v,signature:signApprovalEvidence(null,Buffer.from(JSON.stringify([audience,v.issuer,v.audience,v.eventId,v.challengeId,v.userId,v.sessionId,v.role,v.operation,v.operationDigest,v.source,v.revokedAt]),'utf8'),key).toString('base64url')});
+ const opts={enabled:true,issuer,publicKey:publicKey.export({type:'spki',format:'pem'}),now:()=>now};
+ const verify=createTelegramAuthorityRevocationVerifier(opts),envelope=sign(event);
+ const accepted=verify(envelope);assert.deepEqual(accepted,envelope);assert.ok(Object.isFrozen(accepted)&&Object.isFrozen(accepted.event));
+ assert.deepEqual(verify(sign({...event,revokedAt:now-86400000}))?.event.revokedAt,now-86400000);
+ for(const k of ['eventId','challengeId','userId','sessionId','role','operation','operationDigest','revokedAt']){
+  const replacement=k==='role'?'employer':k==='operation'?'link':k==='operationDigest'?'a'.repeat(64):k==='revokedAt'?now-2000:'00000000-0000-4000-8000-000000000122';
+  assert.equal(verify({...envelope,event:{...event,[k]:replacement}}),null);
+ }
+ for(const input of [null,{...envelope,extra:true},{...envelope,signature:'invalid'},sign(event,approvalKeys('ed25519').privateKey),sign({...event,issuer:'foreign'}),sign({...event,audience:'pkaajobs.telegram.explicit-approval.v1'}),sign({...event,source:'explicit-operation-confirmation'}),sign({...event,revokedAt:now+1}),sign({...event,revokedAt:-1}),sign({...event,role:'admin'}),sign({...event,operationDigest:'bad'}),sign({...event,eventId:'bad'}),sign({...event,extra:true})])assert.equal(verify(input),null);
+ for(const patch of [{enabled:false},{publicKey:'bad'},{publicKey:approvalKeys('ec',{namedCurve:'prime256v1'}).publicKey.export({type:'spki',format:'pem'})},{now:()=>NaN}])assert.equal(createTelegramAuthorityRevocationVerifier({...opts,...patch})(envelope),null);
+ // An approval-domain signature must never authorize cancellation.
+ const approvalDomain='pkaajobs.telegram.explicit-approval.v1';
+ const foreignDomain=signApprovalEvidence(null,Buffer.from(JSON.stringify([approvalDomain,event.issuer,event.audience,event.eventId,event.challengeId,event.userId,event.sessionId,event.role,event.operation,event.operationDigest,event.source,event.revokedAt]),'utf8'),privateKey).toString('base64url');
+ assert.equal(verify({...envelope,signature:foreignDomain}),null);
+}
+console.log('PASS Telegram signed authority cancellation verifier: pinned Ed25519 key, domain separation, exact signed scope, delayed cancellation and fail-closed validation');
