@@ -387,6 +387,16 @@ async function verifyRecruitment(env,fixtures,db){
   console.log('PASS real missing CV, stale company identity and same-ID and fresh-ID duplicate application denial, unlinked CV privacy and original application preservation');
   await denied(await call(other,appPath));
   assert.ok([400,401,403,404].includes((await call(other,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status),'Unrelated CV exposed');
+  stage='application-document-isolation';
+  await file(candidate,'application-documents',cvPath);
+  for(const actor of [other,null]){
+   await denied(await call(actor,appPath));
+   const response=await call(actor,'/storage/v1/object/authenticated/application-documents/'+cvPath);
+   assert.ok([400,401,403,404].includes(response.status),'Private CV exposed');
+  }
+  const participant=await row(employer,appPath);
+  assert.equal(participant.id,application);assert.equal(participant.status,'submitted');assert.equal(participant.cover_letter,submission.p_cover_letter);
+  console.log('PASS participant application consistency and private CV isolation');
   stage='review-only-messaging';
   const thread='/rest/v1/application_messages?application_id=eq.'+application+'&select=id,sender_id,body';
   const messagePath='/rest/v1/application_messages';
@@ -466,7 +476,12 @@ async function verifyRecruitment(env,fixtures,db){
   for(const status of ['reviewing','shortlisted','interview']){
    assert.equal((await row(employer,appPath,'PATCH',{status})).status,status);
    assert.equal((await row(candidate,appPath)).status,status);
-   await denied(await call(other,appPath));
+   for(const actor of [other,null]){
+    await denied(await call(actor,appPath));
+    await denied(await call(actor,appPath,'PATCH',{status:'hired'}));
+   }
+   assert.equal((await row(candidate,appPath)).status,status);
+   assert.equal((await row(employer,appPath)).status,status);
   }
   await denied(await call(employer,appPath,'PATCH',{status:'withdrawn'}));
   assert.equal((await row(candidate,appPath)).status,'interview');
@@ -493,6 +508,17 @@ async function verifyRecruitment(env,fixtures,db){
   }
   await denied(await call(other,historyPath));await denied(await call(null,historyPath));
   await denied(await call(candidate,'/rest/v1/application_status_history','POST',{application_id:application,changed_by:candidate.id,old_status:'withdrawn',new_status:'hired'}));
+  stage='application-history-integrity';
+  const canonicalHistory=async actor=>{
+   const response=await call(actor,historyPath);assert.equal(response.status,200);
+   const records=await response.json();assert.equal(records.length,5);
+   return records.map(h=>JSON.stringify([h.application_id,h.changed_by,h.old_status,h.new_status])).sort();
+  };
+  const historyBefore=await canonicalHistory(candidate);
+  await denied(await call(employer,appPath,'PATCH',{status:'reviewing'}));
+  assert.equal((await row(candidate,appPath)).status,'withdrawn');
+  for(const actor of [candidate,employer,admin])assert.deepEqual(await canonicalHistory(actor),historyBefore,'Status history changed or differs across authorized readers');
+  console.log('PASS terminal application state and exact participant audit history integrity');
   console.log('PASS real participant application status history, unrelated denial and forged history rejection');
   stage='candidate-dashboard';
   const candidateAfter=await readCandidateDashboard(candidate),otherAfter=await readCandidateDashboard(other);
@@ -787,7 +813,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/consolidation-rc01','refs/heads/develop/consolidation-rc03-preparation','refs/heads/develop/consolidation-rc04-preparation','refs/heads/develop/consolidation-rc04b-preparation','refs/heads/develop/consolidation-rc05-preparation','refs/heads/develop/consolidation-rc05b-preparation','refs/heads/develop/consolidation-rc05c-preparation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/consolidation-rc01','refs/heads/develop/consolidation-rc03-preparation','refs/heads/develop/consolidation-rc04-preparation','refs/heads/develop/consolidation-rc04b-preparation','refs/heads/develop/consolidation-rc05-preparation','refs/heads/develop/consolidation-rc05b-preparation','refs/heads/develop/consolidation-rc05c-preparation','refs/heads/develop/consolidation-rc05d-preparation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
