@@ -3,12 +3,13 @@
 // Execute after the account catalog guard, within its rolled-back transaction.
 import assert from 'node:assert/strict';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export function telegramFoundationVisibilitySql({candidate,employer}){
- for(const c of [candidate,employer]){
+export function telegramFoundationVisibilitySql({candidate,employer,admin=null}){
+ for(const c of [candidate,employer,...(admin?[admin]:[])]){
   assert.match(c.sub,uuid);assert.match(c.session_id,uuid);
   assert.equal(c.role,'authenticated');assert.equal(c.is_anonymous,false);
  }
  assert.notEqual(candidate.sub,employer.sub);assert.notEqual(candidate.session_id,employer.session_id);
+ if(admin){assert.notEqual(admin.sub,candidate.sub);assert.notEqual(admin.sub,employer.sub);assert.notEqual(admin.session_id,candidate.session_id);assert.notEqual(admin.session_id,employer.session_id);}
  const q=s=>"'"+s.replaceAll("'","''")+"'";
  const claims=(c,anonymous=false,session=c.session_id,role='authenticated')=>"SET LOCAL request.jwt.claims="+q(JSON.stringify({sub:c.sub,session_id:session,role,is_anonymous:anonymous}))+"; SET LOCAL request.jwt.claim.sub="+q(c.sub)+";";
  const check=(c,other,role)=>`DO $visibility$
@@ -32,6 +33,22 @@ export function telegramFoundationVisibilitySql({candidate,employer}){
  ${check(candidate,employer,'candidate')}
  ${claims(employer)}
  ${check(employer,candidate,'employer')}
+ ${admin?`${claims(admin)}
+ ${check(admin,candidate,'admin')}
+ DO $admin_exclusion$
+ BEGIN
+ -- The genuine admin role must be visible despite the restricted owner.
+ IF NOT EXISTS(SELECT 1 FROM public.user_roles WHERE user_id=auth.uid() AND role::text='admin') THEN RAISE EXCEPTION 'Administrator membership hidden'; END IF;
+ BEGIN
+ PERFORM private.communication_lock_participant_session('${admin.session_id}','candidate');
+ RAISE EXCEPTION 'Administrator admitted as candidate';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+ PERFORM private.communication_lock_participant_session('${admin.session_id}','employer');
+ RAISE EXCEPTION 'Administrator admitted as employer';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ END $admin_exclusion$;`:''}
+
  ${claims(candidate,false,employer.session_id)}
  DO $foreign_session$ BEGIN
  IF EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Foreign session claim exposed session rows'; END IF;
@@ -60,5 +77,5 @@ export function telegramFoundationVisibilitySql({candidate,employer}){
  IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND pg_has_role(current_user,'pkaa_tg_account_owner','SET') THEN RAISE EXCEPTION 'Test owner membership retained'; END IF;
  END $cleanup$;`;
 }
-// Administrator membership requires a separately verified admin fixture.
+// Administrator checks run only when the separately verified admin fixture is supplied.
 // No protected role assignments or Auth RLS configuration changes are made.
