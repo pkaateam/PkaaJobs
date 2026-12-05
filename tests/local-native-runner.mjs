@@ -110,6 +110,28 @@ async function verifyPopulatedProfiles(env,fixtures){
  await denied(await request(other.token,path,'PATCH',{full_name:'Unauthorized synthetic overwrite'}));
  await denied(await request(null,path));
  await own(fields);
+ // Verify Unicode round trips and that an authenticated employer cannot
+ // read or overwrite the candidate's private profile.
+ const employer=fixtures.employer;
+ assert.match(employer.id,uuid);assert.notEqual(employer.id,owner.id);
+ assert.notEqual(employer.token,owner.token);
+ const employerIdentity=await request(employer.token,'/auth/v1/user');
+ assert.equal(employerIdentity.status,200);
+ const employerUser=await employerIdentity.json();
+ assert.ok(employerUser.id===employer.id&&employerUser.is_anonymous===false&&emails.test(employerUser.email)&&employerUser.email.startsWith('pkaajobs-admin-test-employer-'),'Synthetic employer identity mismatch');
+ const multilingual={full_name:'បេក្ខជន សាកល្បង',location:'Phnom Penh',skills:'វិស្វកម្ម · Engineering · 工程'};
+ const localized=await request(owner.token,path,'PATCH',multilingual);
+ assert.equal(localized.status,200);
+ const localizedRows=await localized.json();
+ assert.ok(Array.isArray(localizedRows)&&localizedRows.length===1&&localizedRows[0].id===owner.id);
+ await own(multilingual);
+ await denied(await request(employer.token,path));
+ await denied(await request(employer.token,path,'PATCH',{skills:'Unauthorized synthetic overwrite'}));
+ await denied(await request(other.token,path));
+ await own(multilingual);
+ const restore=await request(owner.token,path,'PATCH',fields);
+ assert.equal(restore.status,200);await own(fields);
+ console.log('PASS candidate Khmer/English/Chinese profile persistence, employer isolation and synthetic fixture restoration');
  console.log('PASS populated candidate profile HTTP save/read, cross-account and anonymous denial');
 }
 // Actual Auth tokens and Storage bytes; no production or persistent fixture data.
@@ -724,7 +746,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/consolidation-rc01','refs/heads/develop/consolidation-rc03-preparation','refs/heads/develop/consolidation-rc04-preparation','refs/heads/develop/consolidation-rc04b-preparation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/consolidation-rc01','refs/heads/develop/consolidation-rc03-preparation','refs/heads/develop/consolidation-rc04-preparation','refs/heads/develop/consolidation-rc04b-preparation','refs/heads/develop/consolidation-rc05-preparation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
