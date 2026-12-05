@@ -295,7 +295,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  console.log('PASS Telegram notification eligibility: banned, anonymous, ambiguous and missing roles, opt-out and positive cases; fixture rollback confirmed');
  // Disposable Foundation source audit fixture; no real notifications are sent.
  const statusEvent=id('a',210),badStatusEvent=id('a',211),foreignStatusEvent=id('a',212);
- const sourceFixture="create table public.application_status_history(id uuid primary key,application_id uuid not null,changed_by uuid,old_status text,new_status text not null,created_at timestamptz not null);"+read('database/review/telegram-recruitment-status-admission.sql')+"\n"+
+ const sourceFixture=consentDdl+"\n"+"create table public.application_status_history(id uuid primary key,application_id uuid not null,changed_by uuid,old_status text,new_status text not null,created_at timestamptz not null);"+read('database/review/telegram-recruitment-status-admission.sql')+"\n"+
  "update public.applications set status='reviewing' where id='"+app+"';update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';"+
  "insert into public.application_status_history values('"+statusEvent+"','"+app+"','"+employer+"','submitted','reviewing',statement_timestamp()),('"+badStatusEvent+"','"+app+"','"+employer+"','reviewing','reviewing',statement_timestamp()),('"+foreignStatusEvent+"','"+app+"','"+candidate+"','submitted','reviewing',statement_timestamp());";
  const sourceTest="do $source$ begin "+
@@ -308,6 +308,8 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  "if not exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') then raise exception 'Source replay evidence lost';end if;"+
  "end $source$;";
  sql(owner+sourceFixture+"insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);do $suspended_source$ begin if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') or exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') then raise exception 'Suspended candidate source admitted';end if;end $suspended_source$;rollback;");
+ // Renewed consent cannot authorize an older source event, even if the queue is empty.
+ sql(owner+sourceFixture+"update private.telegram_notification_preferences set enabled=false where user_id='"+candidate+"';select pg_catalog.pg_sleep(0.01);update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';do $late_consent$ begin if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') then raise exception 'Pre-consent event admitted';end if;end $late_consent$;rollback;");
  sql(owner+sourceFixture+sourceTest+"rollback;");
  assert.equal(sql("select to_regclass('private.telegram_status_admissions') is null and to_regclass('public.application_status_history') is null and to_regprocedure('private.telegram_admit_recruitment_status(uuid)') is null;"),'t');
  console.log('PASS recruitment status source admission: derived recipient, rejected invalid audit, deduplication after queue removal and disposable rollback');

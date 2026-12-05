@@ -1,4 +1,4 @@
--- REVIEW ONLY. Requires telegram-persistence and Foundation application audit schema.
+-- REVIEW ONLY. Requires telegram-persistence, notification consent timing and Foundation application audit schema.
 -- No grants, trigger, scheduler, backfill or hosted activation.
 -- Only a trusted internal producer may eventually call this path.
 create table private.telegram_status_admissions (
@@ -36,7 +36,8 @@ begin
  if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
  or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text='candidate') then return false;end if;
  perform 1 from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
- where l.user_id=recipient and l.linked_at<=source_time and p.enabled for update of l,p;
+ where l.user_id=recipient and l.linked_at<=source_time and p.enabled
+ and p.consent_since<=source_time for update of l,p;
  if not found then return false;end if;
  insert into private.telegram_status_admissions(event_id) values(p_event_id)
  on conflict(event_id) do nothing returning true into accepted;
@@ -49,6 +50,6 @@ begin
 end;
 $fn$;
 revoke all on function private.telegram_admit_recruitment_status(uuid) from public,anon,authenticated,service_role,pkaa_communication_participant,pkaa_communication_moderator,pkaa_telegram_account,pkaa_telegram_user_bot,pkaa_telegram_founder_bot,pkaa_telegram_user_notice,pkaa_telegram_founder_notice,pkaa_telegram_user_ai,pkaa_telegram_founder_ai;
--- Source audit writer provenance, current account-access gate, opt-in time,
+-- Source audit writer provenance, current account-access gate,
 -- dedicated executor RLS and concurrent source transitions remain release gates.
 -- No polling or backfill. This proposal is not a production event producer.
