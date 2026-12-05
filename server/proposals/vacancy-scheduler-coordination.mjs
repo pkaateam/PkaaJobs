@@ -35,5 +35,16 @@ export function createSchedulerCoordination({enabled=false,schedulerActorId=null
    return {invocationId:admission.invocationId,state:status};
   });
  }
- return Object.freeze({admit,finish});
+ async function recordIntent(credential,actorId,admission,item){
+  if(!admission||!id(admission.invocationId)||!stamp(admission.startedAt)||admission.maxSources!==maxPerTick||admission.state!=='running'||!item||Object.keys(item).sort().join(',')!=='batchId,ordinal,scheduleRevision,slotDate,sourceId'||!id(item.batchId)||!id(item.scheduleRevision)||typeof item.sourceId!=='string'||!/^[a-z0-9][a-z0-9-]{0,99}$/.test(item.sourceId)||!Number.isInteger(item.ordinal)||item.ordinal<0||item.ordinal>=maxPerTick||item.slotDate!==admission.startedAt.slice(0,10))throw Error('Invalid dispatch intent');
+  return transaction(credential,actorId,async db=>{
+   const plannedAt=new Date(now()).toISOString();
+   if(plannedAt<admission.startedAt||plannedAt.slice(0,10)!==item.slotDate)throw Error('Invalid intent clock');
+   const q=await db.query("insert into private.vacancy_scheduler_dispatch_items(invocation_id,ordinal,batch_id,source_id,schedule_revision,slot_date,planned_at) select i.invocation_id,$5,$6::uuid,$7,$8::uuid,$9::date,$10::timestamptz from private.vacancy_scheduler_invocations i where i.invocation_id=$1::uuid and i.actor_id=$2::uuid and i.started_at=$3::timestamptz and i.max_sources=$4 and i.state='running' and (select count(*) from private.vacancy_scheduler_dispatch_items d where d.invocation_id=i.invocation_id)=$5 returning invocation_id,ordinal,batch_id,source_id,schedule_revision,slot_date::text",[admission.invocationId,actorId,admission.startedAt,maxPerTick,item.ordinal,item.batchId,item.sourceId,item.scheduleRevision,item.slotDate,plannedAt]);
+   const r=q?.rows?.[0];
+   if(q?.rows?.length!==1||r.invocation_id!==admission.invocationId||r.ordinal!==item.ordinal||r.batch_id!==item.batchId||r.source_id!==item.sourceId||r.schedule_revision!==item.scheduleRevision||r.slot_date!==item.slotDate)throw Error('Unconfirmed dispatch intent');
+   return {invocationId:admission.invocationId,...item};
+  });
+ }
+ return Object.freeze({admit,finish,recordIntent});
 }
