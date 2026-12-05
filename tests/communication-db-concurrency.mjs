@@ -1067,6 +1067,38 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(approvalCount(244),'0');
  console.log('PASS Telegram durable approval evidence ledger: exact scope, bounded signed expiry, uniqueness, revocation, rollback, concurrency and closed caller access');
 
+ sql(read('database/review/telegram-approval-consumption.sql'));
+ const signedExpiry="date_trunc('milliseconds',statement_timestamp()+interval '1 minute')";
+ const consumeEvidence=(n,ch=n,hash=digest,approved="(select approved_at from private.telegram_approval_evidence where approval_reference='"+approval(n)+"')")=>"select private.telegram_confirm_verified_approval('"+confirmation(ch)+"','"+cs+"','candidate','unlink',"+hash+",'"+approval(n)+"',"+approved+")->>'status';";
+ const evidenceState=n=>sql("select case when consumed_at is not null then 'consumed' when revoked_at is not null then 'revoked' else 'active' end from private.telegram_approval_evidence where approval_reference='"+approval(n)+"';");
+ const confirmationCount=n=>sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(n)+"';");
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller,challengePrepareOwner,challengeConfirmOwner,providerCaller,receiptOwner,receiptCaller]){
+  assert.equal(sql("select has_function_privilege('"+role+"','private.telegram_confirm_verified_approval(uuid,uuid,text,text,text,uuid,timestamptz)','EXECUTE');"),'f');
+ }
+ for(const n of [250,251,252,253,254,255,256,257])outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+ outcome(owner,consumeEvidence(250,250,digest,"statement_timestamp()"),'denied');
+ outcome(owner,recordApproval(250,250,digest,signedExpiry),'t');
+ outcome(owner,consumeEvidence(250,251),'denied');outcome(owner,consumeEvidence(250,250,"repeat('b',64)"),'denied');
+ outcome(owner,consumeEvidence(250,250,digest,"statement_timestamp()-interval '6 minutes'"),'denied');
+ assert.throws(()=>sql(foreign+consumeEvidence(250)+'commit;'));
+ outcome(owner,consumeEvidence(250),'confirmed','rollback;');assert.equal(evidenceState(250),'active');assert.equal(confirmationCount(250),'0');
+ assert.equal(sql("select consumed_at is null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(250)+"';"),'t');
+ outcome(owner,consumeEvidence(250),'confirmed');assert.equal(evidenceState(250),'consumed');assert.equal(confirmationCount(250),'1');
+ assert.equal(sql("select c.expires_at=e.expires_at from private.telegram_operation_confirmations c join private.telegram_approval_evidence e on e.challenge_id=c.confirmation_id where c.confirmation_id='"+confirmation(250)+"';"),'t');
+ outcome(owner,consumeEvidence(250),'denied');outcome(owner,revokeApproval(250),'f');
+ outcome(owner,recordApproval(251,251,digest,signedExpiry),'t');outcome(owner,revokeApproval(251),'t');outcome(owner,consumeEvidence(251),'denied');assert.equal(evidenceState(251),'revoked');assert.equal(confirmationCount(251),'0');
+ outcome(owner,recordApproval(252,252,digest,signedExpiry),'t');outcome(owner,recordConfirmation(252),'t');outcome(owner,consumeEvidence(252),'denied');assert.equal(evidenceState(252),'active');assert.equal(sql("select consumed_at is null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(252)+"';"),'t');
+ outcome(owner,recordApproval(253,253,digest,signedExpiry),'t');
+ const consumeRace=await race(owner+consumeEvidence(253),owner+consumeEvidence(253),'denied');assert.ok(consumeRace.split('\n').includes('confirmed'));assert.equal(confirmationCount(253),'1');
+ outcome(owner,recordApproval(254,254,digest,signedExpiry),'t');
+ const revokeFirst=await race(owner+revokeApproval(254),owner+consumeEvidence(254),'denied');assert.ok(revokeFirst.split('\n').includes('t'));assert.equal(evidenceState(254),'revoked');assert.equal(confirmationCount(254),'0');
+ outcome(owner,recordApproval(255,255,digest,signedExpiry),'t');
+ const consumeFirst=await race(owner+consumeEvidence(255),owner+revokeApproval(255),'f');assert.ok(consumeFirst.split('\n').includes('confirmed'));assert.equal(evidenceState(255),'consumed');assert.equal(confirmationCount(255),'1');
+ outcome(owner,recordApproval(256,256,digest,"date_trunc('milliseconds',statement_timestamp()+interval '4 seconds')"),'t');
+ sql("select pg_sleep(4.2);");outcome(owner,consumeEvidence(256),'denied');assert.equal(evidenceState(256),'active');assert.equal(confirmationCount(256),'0');
+ console.log('PASS Telegram atomic verified approval consumption: signed expiry, exact scope, rollback, duplicate denial, competing revocation and confirmation');
+
+
 
 
 
