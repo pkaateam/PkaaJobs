@@ -14,7 +14,7 @@ const config={now,verifyCredential:async()=>({sub:owner,session_id:session,role:
  if(sql.startsWith('select id from public.companies'))return {rows:mode==='foreignCompany'?[]:[{id:companyId}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:owner,active:!(mode==='revoked'&&checks===2),employer:true,session:true,company:true}]};}
  if(sql.includes('from private.business_service_requests r'))return {rows:[{id:requestId,company_id:companyId,requested_by:mode==='foreignQuote'?id(99):owner,plan_id:'featured-weekly',price_revision:'v1',status:mode==='cancelled'?'cancelled':'quote_review',amount:'12.50',currency:'USD'}]};
- if(sql.includes('from public.jobs'))return {rows:[{id:targetId,company_id:mode==='foreignTarget'?id(99):companyId}]};
+ if(sql.includes('from public.jobs'))return {rows:[{id:targetId,company_id:mode==='foreignTarget'?id(99):companyId,status:mode==='closed'?'closed':'approved',expires_at:mode==='badExpiry'?'2026-02-30T02:00:00.000Z':mode==='noExpiry'?null:mode==='expired'?'2026-12-05T02:00:00.000Z':'2026-12-12T02:00:00.000Z'}]};
  if(sql.includes('from private.business_entitlement_review_events e')){
   const row={event_id:eventId,request_id:mode==='foreignEventRequest'?id(99):requestId,company_id:mode==='foreignEventCompany'?id(99):companyId,plan_id:'featured-weekly',price_revision:mode==='wrongRevision'?'v2':'v1',target_kind:'job',target_id:mode==='foreignEventTarget'?id(99):targetId,decision:mode==='defer'?'defer':mode==='reject'?'reject':mode==='invalidDecision'?'activated':'eligible_for_further_review',created_at:mode==='invalidTimestamp'?'2026-02-30T01:00:00.000001Z':'2026-12-05T01:00:00.000001Z',reason:'PRIVATE',actor_id:id(99),evidence_fingerprint:'PRIVATE'};
   return {rows:mode==='empty'?[]:mode==='multipleHeads'?[row,{...row,event_id:id(7)}]:[row]};
@@ -59,3 +59,31 @@ for(const [m,status] of [['normal','further_review_required'],['empty','not_revi
 }
 for(const m of ['foreignCompany','foreignQuote','foreignTarget','revoked','wrongRevision']){mode=m;checks=0;const response=await handler(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});}
 console.log('PASS employer entitlement HTTP owner scope, private response, historical status, and closed activation');
+
+
+// Review-only employer lifecycle projection must retain owner verification and
+// never expose private founder records or infer the current paid service period.
+const {createEmployerLifecycleReview}=await import('../server/proposals/employer-entitlement-review.mjs');
+const lifeInput={...scope,noticeDays:7};
+await assert.rejects(()=>createEmployerLifecycleReview(config)(token,owner,lifeInput));
+const lifecycle=createEmployerLifecycleReview({...config,enabled:true});
+for(const [m,window,renewal,needed] of [
+ ['normal','expiring_within_horizon','verified_service_period_required',true],
+ ['empty','expiring_within_horizon','founder_review_required',true],
+ ['defer','expiring_within_horizon','historical_review_deferred',true],
+ ['reject','expiring_within_horizon','historical_review_rejected',true],
+ ['cancelled','expiring_within_horizon','quotation_cancelled',true],
+ ['expired','ended','target_ended',true],['closed','ended','target_ended',true],
+ ['noExpiry','no_expiry_recorded','verified_service_period_required',false]
+]){
+ mode=m;checks=0;calls=[];const r=await lifecycle(token,owner,lifeInput);
+ assert.equal(r.targetWindow,window);assert.equal(r.renewalReview,renewal);assert.equal(r.targetExpiryReviewNeeded,needed);
+ assert.equal(r.historicalReviewOnly,true);assert.equal(r.startsAt,null);assert.equal(r.expiresAt,null);
+ for(const k of ['currentEligibilityVerified','servicePeriodVerified','renewalAuthorized','renewalCreated','entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled','notificationSent'])assert.equal(r[k],false);
+ for(const k of ['eventId','latestReviewEventId','actorId','reason','currentEvidenceFingerprint','currentBlockers'])assert.ok(!Object.hasOwn(r,k));
+ assert.ok(!JSON.stringify(r).includes('PRIVATE'));assert.ok(!calls.some(sql=>/^(insert|update|delete) /i.test(sql)));
+}
+mode='normal';assert.equal((await lifecycle(token,owner,{...lifeInput,noticeDays:6})).targetWindow,'not_due');
+const beforeLifecycle=connections;for(const noticeDays of [0,31,1.5,'7'])await assert.rejects(()=>lifecycle(token,owner,{...lifeInput,noticeDays}));assert.equal(connections,beforeLifecycle);
+for(const m of ['foreignCompany','foreignQuote','foreignTarget','wrongRevision','revoked','badExpiry','multipleHeads']){mode=m;checks=0;calls=[];await assert.rejects(()=>lifecycle(token,owner,lifeInput));assert.equal(calls.at(-1),'rollback');}
+console.log('PASS employer lifecycle expiry boundaries, historical renewal review, ownership and privacy');
