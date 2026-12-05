@@ -34,6 +34,8 @@ export function mountFounderNotificationAnalyticsView({enabled=false,origin,foun
   const chosen=filter(),key=chosen?JSON.stringify(chosen):null;
   if(key!==selection){selection=key;invalidate();}
   const busy=state==='loading';
+  n.Status.setAttribute('role','status');n.Status.setAttribute('aria-live','polite');
+  n.Summary.setAttribute('aria-busy',String(busy));
   for(const k of ['Controls','Start','End','Period'])n[k].disabled=!active||busy;
   n.Load.disabled=!active||busy||!chosen;n.Export.disabled=!active||busy||!report;
   for(const k of ['Status','Summary','Chart','Categories','Table'])n[k].replaceChildren();
@@ -67,7 +69,7 @@ export function mountFounderNotificationAnalyticsView({enabled=false,origin,foun
   finally{if(sequence===request&&state==='loading')state='idle';render();}
  }
  const change=()=>{invalidate();selection=null;render();};
- const handlers=[['Start','change',change],['End','change',change],['Period','change',change],['Load','click',()=>load()],['Export','click',()=>load(true)]];
+ const handlers=[['Start','input',change],['End','input',change],['Start','change',change],['End','change',change],['Period','change',change],['Load','click',()=>load()],['Export','click',()=>load(true)]];
  for(const [k,event,fn] of handlers)n[k].addEventListener(event,fn);
  render();return Object.freeze({sync:render,destroy:()=>{destroyed=true;for(const [k,event,fn] of handlers)n[k].removeEventListener(event,fn);render();}});
 }
