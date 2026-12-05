@@ -50,3 +50,6 @@ export const guardTelegramConfirmationChallengeConnection=options=>guardConnecti
 export const guardTelegramProviderEvidenceConnection=options=>guardConnection('pkaa_telegram_provider_evidence',options);
 
 export const guardTelegramConfirmationReceiptConnection=options=>guardConnection('pkaa_telegram_confirmation_receipt',options);
+
+export const guardTelegramUserNoticeConnection=options=>guardConnection('pkaa_telegram_user_notice',options);
+export const guardTelegramFounderNoticeConnection=options=>guardConnection('pkaa_telegram_founder_notice',options);

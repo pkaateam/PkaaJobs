@@ -81,3 +81,34 @@ const guarded=create({...opts,store:{...opts.store,claimAtomic:async()=>mutable,
 }},deliver:async input=>{assert.deepEqual(input,{chatId:42,text:'Your application status has changed.'});return {status:'delivered'};}});
 assert.deepEqual(await guarded(request),{status:'delivered'});
 console.log('PASS notification authorization: missing, denied, ambiguous and substituted authorization cannot send or finalize');
+
+import {createTelegramNotificationTransactionStore} from '../server/proposals/telegram-notification-transaction-store.mjs';
+{
+ const make=(role='user',failure='')=>{
+  const calls=[],released=[];const cap='pkaa_telegram_'+role+'_notice',login='fixture_'+role;
+  const identity={capability:cap,login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+  for(const prefix of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[prefix+flag]=false;
+  const fixture={...claim,role,chatId:role==='founder'?99:42,kind:role==='founder'?'ci_result':'recruitment_status'};
+  const client={query:async(q,p)=>{calls.push([q,p]);if(q.includes('current_user::text'))return {rows:[failure==='identity'?{...identity,extra_login_memberships:true}:identity]};if(q==='commit'){if(failure==='commit')throw Error('ambiguous');return {command:'COMMIT'};}if(q.includes('_notice_claim('))return {rows:[{result:failure==='substitution'?{...fixture,eventId:receiptId}:fixture}]};if(q.includes('_notice_decide('))return {rows:[{result:{...fixture,status:'authorized'}}]};if(q.includes('_notice_complete('))return {rows:[{result:true}]};return {};},release:async discard=>{released.push(discard);}};
+  return {store:createTelegramNotificationTransactionStore({enabled:true,role,founderId:99,expectedLogin:login,connect:async()=>client}),calls,released,fixture};
+ };
+ for(const role of ['user','founder']){
+  const {store,calls,released,fixture}=make(role);
+  assert.deepEqual(await store.claimAtomic({eventId,role:role==='user'?'founder':'user'}),{status:'uncertain'});assert.equal(calls.length,0);
+  const reserved=await store.claimAtomic({eventId,role});assert.deepEqual(reserved,fixture);
+  const {status,authorized,...scope}=reserved;
+  assert.equal((await store.authorizeDeliveryAtomic(scope)).status,'authorized');
+  assert.equal(await store.completeAtomic({receiptId,role,outcome:'delivered'}),true);
+  assert.deepEqual(released,[false,false,false]);
+  const statements=calls.filter(([q])=>q.includes(' as result'));
+  assert.equal(statements.length,3);assert.ok(statements.every(([q])=>q.includes('telegram_'+role+'_notice_')));
+  if(role==='founder'){assert.deepEqual(statements[0][1],[eventId,99]);assert.equal(statements[1][1].at(-1),99);}
+ }
+ for(const failure of ['identity','commit','substitution']){
+  const {store,calls,released}=make('user',failure);
+  assert.deepEqual(await store.claimAtomic({eventId,role:'user'}),{status:'uncertain'});
+  assert.deepEqual(released,[true]);
+  assert.equal(calls.filter(([q])=>q.includes('_notice_claim(')).length,failure==='identity'?0:1);
+ }
+}
+console.log('PASS review notification transaction store: fixed bot scope, exact result binding, commit acknowledgment and fail-closed checkout');
