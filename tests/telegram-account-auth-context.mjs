@@ -773,3 +773,44 @@ console.log('PASS Telegram recovery receipt interface: exact reference, authenti
  assert.equal((await exercise({enabled:false})).checkouts,0);
 }
 console.log('PASS Telegram attempt-bound transaction adapter: exact durable attempt binding, rollback, session isolation and post-commit uncertainty');
+
+
+{
+ const attemptId='00000000-0000-4000-8000-000000000071';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const request={credential:token,operation:'preferences',enabled:true,locale:'km',attemptId};
+ const expectedDigest=digest({userId:ownerId,sessionId,role:'candidate',operation:'preferences',enabled:true,locale:'km'});
+ async function exercise({input=request,mode='ok',changedAt=0,enabled=true,missing=false,late=false}={}){
+  let writes=0,legacy=0,checks=0,time=now,bound;
+  const store={createAtomic:async()=>{legacy++;throw Error('Legacy forbidden');},confirmAtomic:async()=>{throw Error('Unexpected confirmation');}};
+  if(!missing)store.createAttemptAtomic=async(v,c)=>{
+   writes++;bound=v;assert.equal(c,token);assert.ok(Object.isFrozen(v));assert.equal(v.operationDigest,expectedDigest);
+   if(mode==='throw')throw Error('Transport lost');
+   if(mode==='denied')return {status:'denied'};
+   if(mode==='uncertain')return {status:'uncertain'};
+   if(late)time=now+300000;
+   return {status:'created',attemptId:mode==='wrong-attempt'?other:v.attemptId,challengeId:mode==='wrong-challenge'?other:v.challengeId,expiresAt:v.expiresAt,...(mode==='extra'?{secret:'invalid'}:{})};
+  };
+  const flow=createTelegramConfirmationChallenge({enabled,store,now:()=>time,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},verifyApproval:async()=>{throw Error('Unexpected approval');}});
+  return {result:await flow.prepareAttempt(input),writes,legacy,bound,checks};
+ }
+ const ok=await exercise();assert.equal(ok.result.status,'challenge');assert.equal(ok.result.attemptId,attemptId);assert.equal(ok.result.challengeId,ok.bound.challengeId);assert.notEqual(ok.result.challengeId,attemptId);
+ assert.deepEqual(ok.result.details,{operation:'preferences',enabled:true,locale:'km'});assert.equal(ok.writes,1);assert.equal(ok.legacy,0);assert.equal(ok.checks,3);
+ assert.equal(ok.bound.attemptId,attemptId);assert.equal(ok.bound.userId,ownerId);assert.equal(ok.bound.sessionId,sessionId);assert.equal(ok.bound.expiresAt,now+300000);
+ assert.ok(!JSON.stringify(ok.result).includes(token));assert.ok(!JSON.stringify(ok.bound).includes(token));
+ for(const input of [{...request,attemptId:'invalid'},{...request,challengeId:other},{...request,approved:true},{credential:token,operation:'unlink'}]){
+  const r=await exercise({input});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.writes,0);assert.equal(r.legacy,0);
+ }
+ for(const mode of ['throw','uncertain','wrong-attempt','wrong-challenge','extra']){
+  const r=await exercise({mode});assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.writes,1);assert.equal(r.legacy,0);
+ }
+ const denied=await exercise({mode:'denied'});assert.deepEqual(denied.result,{status:'denied'});assert.equal(denied.writes,1);
+ const before=await exercise({changedAt:2});assert.deepEqual(before.result,{status:'denied'});assert.equal(before.writes,0);
+ for(const options of [{changedAt:3},{late:true}]){
+  const r=await exercise(options);assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.writes,1);
+ }
+ for(const options of [{enabled:false},{missing:true}]){
+  const r=await exercise(options);assert.deepEqual(r.result,{status:'unavailable'});assert.equal(r.writes,0);assert.equal(r.legacy,0);
+ }
+}
+console.log('PASS Telegram attempt-bound preparation service: exact reference, independent challenge, no legacy fallback and post-dispatch uncertainty');
