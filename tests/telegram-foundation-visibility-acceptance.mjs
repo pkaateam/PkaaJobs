@@ -1,0 +1,50 @@
+// Disposable restricted-owner visibility acceptance. No runtime grants.
+// Claims must originate from the existing provider-verified synthetic sessions.
+// Execute after the account catalog guard, within its rolled-back transaction.
+import assert from 'node:assert/strict';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export function telegramFoundationVisibilitySql({candidate,employer}){
+ for(const c of [candidate,employer]){
+  assert.match(c.sub,uuid);assert.match(c.session_id,uuid);
+  assert.equal(c.role,'authenticated');assert.equal(c.is_anonymous,false);
+ }
+ assert.notEqual(candidate.sub,employer.sub);assert.notEqual(candidate.session_id,employer.session_id);
+ const q=s=>"'"+s.replaceAll("'","''")+"'";
+ const claims=(c,anonymous=false,session=c.session_id)=>"SET LOCAL request.jwt.claims="+q(JSON.stringify({sub:c.sub,session_id:session,role:'authenticated',is_anonymous:anonymous}))+"; SET LOCAL request.jwt.claim.sub="+q(c.sub)+";";
+ const check=(c,other,role)=>`DO $visibility$
+ BEGIN
+ IF current_user<>'pkaa_tg_account_owner' THEN RAISE EXCEPTION 'Wrong account owner test role'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.user_roles WHERE user_id='${c.sub}' AND role::text='${role}') THEN RAISE EXCEPTION 'Own Foundation role invisible'; END IF;
+ IF EXISTS(SELECT 1 FROM public.user_roles WHERE user_id<>'${c.sub}') THEN RAISE EXCEPTION 'Foreign Foundation roles visible'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM auth.sessions WHERE id='${c.session_id}' AND user_id='${c.sub}') THEN RAISE EXCEPTION 'Own Foundation session invisible'; END IF;
+ IF EXISTS(SELECT 1 FROM auth.sessions WHERE id<>'${c.session_id}' OR user_id<>'${c.sub}') THEN RAISE EXCEPTION 'Foreign Foundation sessions visible'; END IF;
+ END $visibility$;`;
+ return `
+ -- Managed Auth RLS is a hard gate. Never enable it here just to pass.
+ DO $rls_guard$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid='auth.sessions'::regclass AND relrowsecurity) THEN RAISE EXCEPTION 'Managed Auth sessions RLS disabled; account execution must remain closed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid='public.user_roles'::regclass AND relrowsecurity) THEN RAISE EXCEPTION 'Foundation role RLS disabled'; END IF;
+ END $rls_guard$;
+ -- Test-only non-inheriting membership, after catalog acceptance.
+ GRANT pkaa_tg_account_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+ SET LOCAL ROLE pkaa_tg_account_owner;
+ ${claims(candidate)}
+ ${check(candidate,employer,'candidate')}
+ ${claims(employer)}
+ ${check(employer,candidate,'employer')}
+ ${claims(candidate,false,employer.session_id)}
+ DO $foreign_session$ BEGIN
+ IF EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Foreign session claim exposed session rows'; END IF;
+ END $foreign_session$;
+ ${claims(candidate,true)}
+ DO $anonymous$ BEGIN
+ IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Anonymous claims exposed Foundation rows'; END IF;
+ END $anonymous$;
+ RESET ROLE;
+ REVOKE pkaa_tg_account_owner FROM CURRENT_USER;
+ DO $cleanup$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND pg_has_role(current_user,'pkaa_tg_account_owner','SET') THEN RAISE EXCEPTION 'Test owner membership retained'; END IF;
+ END $cleanup$;`;
+}
+// Administrator membership requires a separately verified admin fixture.
+// No protected role assignments or Auth RLS configuration changes are made.
