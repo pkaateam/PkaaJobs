@@ -33,6 +33,18 @@ assert.match(n('Chart').children[1].children[1].attributes.get('aria-label'),/Re
 await n('Export').fire('click');assert.equal(saved.length,1);assert.equal(saved[0].name,'pkaajobs-founder-notification-analytics.csv');assert.doesNotMatch(saved[0].content,/00000000/);
 mode='changed';await n('Export').fire('click');assert.equal(saved.length,1);assert.match(n('Status').children[1].textContent,/Report changed/);assert.equal(n('Summary').children[0].children[1].textContent,'1');
 locale='zh';view.sync();assert.match(n('Status').children[0].textContent,/UTC/);assert.match(n('Chart').children[0].textContent,/回执/);
+// Editing a date must invalidate the visible report immediately, before blur.
+assert.equal(n('Status').attributes.get('aria-live'),'polite');
+n('End').value='2026-12-04';n('End').fire('input');
+assert.equal(n('Summary').children.length,0,'stale date report');
+assert.equal(n('Export').disabled,true);choose();
+mode='normal';await n('Load').fire('click');
+mode='pending';const changingDate=n('Load').fire('click');await new Promise(resolve=>setImmediate(resolve));
+assert.equal(n('Summary').attributes.get('aria-busy'),'true');
+n('Start').value='2026-11-30';n('Start').fire('input');
+assert.equal(calls.at(-1).options.signal.aborted,true);pending();await changingDate;
+assert.equal(n('Summary').children.length,0);assert.equal(n('Export').disabled,true);
+assert.equal(n('Summary').attributes.get('aria-busy'),'false');choose();
 mode='empty';await n('Load').fire('click');assert.match(n('Status').children[1].textContent,/无保留回执/);
 mode='fail';await n('Load').fire('click');assert.equal(n('Export').disabled,true);assert.equal(n('Table').children.length,0);
 mode='normal';await n('Load').fire('click');mode='pending';const task=n('Export').fire('click');await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:2,verifiedAdmin:false};view.sync();pending();await task;
