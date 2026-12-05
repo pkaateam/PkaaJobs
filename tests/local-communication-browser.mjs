@@ -10,7 +10,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const uuid=/^[0-9a-f-]{36}$/i;
 const routes=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety','/communication/application-read','/communication/application-messages','/communication/application-receipt','/communication-admin/reports','/communication-admin/evidence','/communication-admin/decisions','/communication-admin/audit']);
-const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-cross-role-denial','participant-read-confirmation','administrator-cross-role-denial','anonymous-denial','active-employer-send','active-employer-receipt','active-recovery-reload','active-recovery-confirmation','active-candidate-read','active-candidate-block','active-candidate-unblock','active-logout','active-candidate-report','active-admin-review','active-admin-audit','complete']);
+const labels=new Set(['boot','candidate-inbox','candidate-thread','candidate-logout','employer-inbox','employer-thread','employer-logout','admin-list','admin-evidence','admin-logout','layout','participant-terminal-write-denial','participant-cross-role-denial','participant-read-confirmation','administrator-cross-role-denial','anonymous-denial','active-employer-send','active-employer-receipt','active-recovery-reload','active-recovery-confirmation','active-candidate-read','active-candidate-block','active-candidate-unblock','active-logout','active-candidate-report','active-admin-review','active-admin-audit','complete']);
 const script=String.raw`
 import {mountApplicationCommunication} from '/client/proposals/application-communication-mount.mjs';
 import {mountApplicationInboxDashboard} from '/client/proposals/application-inbox-dashboard.mjs';
@@ -132,7 +132,7 @@ try{
   const identity=fixture[role];session={owner:identity.id,accessToken:identity.token,role,verified:true,generation:role==='candidate'?1:2};
   const view=mountApplicationInboxDashboard({...config,loadDirectory:async scope=>{
    check(scope.owner===identity.id&&scope.role===role&&scope.ids.length===1&&scope.ids[0]===fixture.applicationId);
-   return [{id:fixture.applicationId,title:'Synthetic release vacancy'}];
+   return [{id:fixture.applicationId,title:'Synthetic release vacancy',status:'withdrawn'}];
   }});
   stage=role+'-inbox';check(view.sync());click('Load conversations');await until(()=>btn('Synthetic release vacancy'));
   stage=role+'-thread';click('Synthetic release vacancy');await until(()=>fixture.bodies.every(b=>root.textContent.includes(b)));
@@ -144,6 +144,11 @@ try{
   await until(()=>readReceipt?.status==='recorded'&&root.textContent.includes('Unread on this page: 0')&&btn('Mark displayed messages as read')&&!btn('Mark displayed messages as read').disabled);
   check(readReceipt.applicationId===fixture.applicationId&&readReceipt.marked===initialUnread);
   check(fixture.bodies.every(b=>root.textContent.includes(b)));
+  stage='participant-terminal-write-denial';
+  click('Check block status');
+  await until(()=>root.textContent.includes('Operation confirmed')&&(btn('Block conversation')||btn('Unblock conversation')));
+  check(!root.querySelector('textarea[aria-label="Write a message"]'));
+  check(!btn('Record message'));
   stage='participant-cross-role-denial';await deny('/communication-admin/reports',{status:null,category:null,before:null,limit:25},identity.token);
   stage=role+'-logout';session=null;view.sync();check(root.childElementCount===0);view.destroy();
  }
