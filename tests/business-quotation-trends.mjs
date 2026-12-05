@@ -215,3 +215,21 @@ assert.throws(()=>exportQuotationComparisonCsv(result,result,window));
 assert.throws(()=>exportQuotationComparisonCsv(result,{...previous,activationEnabled:true},window));
 assert.throws(()=>exportQuotationTrendsCsv({...result,buckets:[{...result.buckets[0],startDate:'=FORMULA'},...result.buckets.slice(1)]},window));
 console.log('PASS validated historical quotation CSV, exact ranges, zero baseline, privacy and formula injection boundaries');
+
+for(const k of ['Export','ComparisonExport'])trendNodes.set('adminQuotationTrends'+k,new TrendElement());
+session={...initial,generation:8};trendLocale='en';let downloads=[],refreshMode='normal',refreshResolve;
+trendView=mountBusinessQuotationTrendsView({...viewConfig,enabled:true,ensureSession:async()=>{if(refreshMode==='pending')await new Promise(resolve=>refreshResolve=resolve);if(refreshMode==='error')throw Error('Session unavailable');},fetchImpl:async(url,options)=>{
+ const requested=JSON.parse(options.body);return new Response(JSON.stringify({status:'ok',report:requested.startDate===prior.startDate?previous:result}),{status:200,headers:{'content-type':'application/json'}});
+},saveFile:(name,content)=>downloads.push({filename:name,content})});
+assert.equal(tn('Export').disabled,true);assert.equal(tn('ComparisonExport').disabled,true);
+chooseTrend();await tn('Load').fire('click');assert.equal(tn('Export').disabled,false);assert.equal(tn('ComparisonExport').disabled,true);
+await tn('Export').fire('click');assert.deepEqual(downloads[0],exportQuotationTrendsCsv(result,window));
+await tn('Compare').fire('click');assert.equal(tn('ComparisonExport').disabled,false);
+await tn('ComparisonExport').fire('click');assert.deepEqual(downloads[1],comparisonFile);
+refreshMode='error';await tn('Export').fire('click');assert.equal(downloads.length,2);assert.match(tn('Status').children[1].textContent,/Export unavailable/);
+refreshMode='pending';const staleExport=tn('ComparisonExport').fire('click');await new Promise(resolve=>setImmediate(resolve));assert.equal(tn('Load').disabled,true);assert.equal(tn('Export').disabled,true);
+tn('End').value='2026-12-05';tn('End').fire('input');refreshResolve();await staleExport;assert.equal(downloads.length,2);assert.equal(tn('Export').disabled,true);
+refreshMode='normal';chooseTrend();await tn('Load').fire('click');
+refreshMode='pending';const logoutExport=tn('Export').fire('click');await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:9,verifiedAdmin:false};trendView.sync();refreshResolve();await logoutExport;assert.equal(downloads.length,2);assert.equal(tn('Export').disabled,true);assert.equal(tn('ComparisonExport').disabled,true);
+trendView.destroy();assert.equal(tn('Export').events.size,0);assert.equal(tn('ComparisonExport').events.size,0);
+console.log('PASS historical download controls, fresh session guard, exact report binding, filter change and logout denial');
