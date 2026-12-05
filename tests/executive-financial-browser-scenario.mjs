@@ -15,7 +15,7 @@ const fetchImpl=async(url,opts)=>{
 const client=createExecutiveFinancialClient({enabled:true,origin,founderId,getSession,ensureSession,fetchImpl});
 const options={enabled:true,founderId,document,root,getSession,getLocale:()=>locale,loadReport:client,saveFile:(filename,content)=>files.push({filename,content})};
 const buttons=()=>[...root.querySelectorAll('button')];
-const layout=()=>{check(document.documentElement.scrollWidth<=innerWidth+1,'no horizontal overflow');check(buttons().length===2,'load and export only');check(!root.querySelector('input,select,textarea,form,img'),'no mutation controls or injected markup');check(root.querySelector('[role="status"]'),'status region');};
+const layout=()=>{check(window.frameElement?.clientWidth===innerWidth&&[320,390,1440].includes(innerWidth),'exact fixture viewport');check(document.documentElement.scrollWidth<=innerWidth+1&&document.body.scrollWidth<=innerWidth+1,'no horizontal overflow');check(buttons().length===2,'load and export only');check(!root.querySelector('input,select,textarea,form,img'),'no mutation controls or injected markup');check(root.querySelector('[role="status"]'),'status region');};
 try{
  const closed=mountExecutiveFinancialView({...options,enabled:false});closed.sync();check(root.childElementCount===0&&calls===0,'closed gate');
  const view=mountExecutiveFinancialView(options);
@@ -34,5 +34,11 @@ try{
  mode='normal';resolveFetch(json());await new Promise(r=>setTimeout(r,50));check(root.childElementCount===0,'late response ignored');
  session={owner:founderId,verifiedAdmin:true,generation:3,accessToken:token};view.sync();check(buttons().length===1&&!root.textContent.includes('USD 12.34'),'new session no stale report');
  view.reset();view.sync();check(root.childElementCount===0,'reset blocks same generation');session={...session,generation:4};view.sync();check(buttons().length===1,'new generation restored');
+ // Revoke administrator authorization without relying on a changed generation.
+ buttons()[0].click();await until(()=>buttons().length===2,'fresh authorized report');
+ const revokedExport=buttons()[1],filesBeforeRevocation=files.length;
+ session={...session,verifiedAdmin:false};view.sync();
+ check(root.childElementCount===0,'same generation administrator revocation clears');
+ revokedExport.click();check(files.length===filesBeforeRevocation,'revoked administrator cannot export');
  session=null;view.sync();check(root.childElementCount===0,'logout clears');view.destroy();await window.reportFixture({ok:true});
 }catch{await window.reportFixture({ok:false,stage});}
