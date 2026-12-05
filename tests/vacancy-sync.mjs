@@ -61,7 +61,10 @@ for(const scenario of ['recorded','empty','changed-during-dns','changed-during-f
  }else{
   await assert.rejects(run('token',actor,request));assert.equal(attempt,'uncertain');assert.equal(batch,null);assert.equal(rowsSaved,0);assert.equal(fetches,scenario.endsWith('-during-dns')?0:1);
  }
- if(scenario.startsWith('empty-'))assert.equal(checks,3,'Empty retrieval must be revalidated after transport');
+ // Changed source permission is rejected by the feed reader's own post-transport
+ // snapshot comparison before the empty journal transaction is reached.
+ if(scenario==='empty-permission-changed'){assert.equal(checks,2);assert.equal(attempt,'uncertain');assert.equal(batch,null);}
+ else if(scenario.startsWith('empty-'))assert.equal(checks,3,'Empty retrieval must be revalidated after transport');
  assert.equal(slot,true);
 }
 console.log('PASS integrated scheduled synchronization: transport denial, locked persistence authorization, empty/recorded results and replay suppression');
