@@ -26,6 +26,7 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
  if(sql.includes('from private.business_price_publication_heads'))return {rows:[{event_id:publicationId,plan_id:'featured-weekly',revision:mode==='newPrice'?'v2':'v1',decision:mode==='withdrawn'?'withdraw':'publish',amount:'12.50',currency:'USD'}]};
  if(sql.includes('from private.business_subscription_review_events e'))return {rows:[{event_id:subscriptionId,request_id:requestId,company_id:companyId,plan_id:'featured-weekly',price_revision:'v1',decision:mode==='rejected'?'reject':'eligible_for_review'}]};
  if(sql.includes('from private.business_entitlement_review_events e')){
+  if(sql.includes('as created_at')&&!sql.includes('e.evidence_fingerprint'))return {rows:auditRow?[auditRow]:[]};
   if(integrated&&sql.includes('e.evidence_fingerprint'))return {rows:auditRow&&(!sql.includes('($5::uuid')||p[4]===null||p[4]===auditRow.event_id)?[auditRow]:[]};
   return {rows:head?[head]:[]};
  }
@@ -164,3 +165,19 @@ for(const failure of ['foreignCompany','foreignTarget','revoked','limited']){emp
 assert.ok(!employerCalls.some(sql=>/^(insert|update|delete) /i.test(sql)));
 const beforeEmployerLogout=employerConnections;employerBrowserSession={...employerBrowserSession,generation:2,verifiedEmployer:false};await assert.rejects(()=>employerBrowser.entitlementReviewStatus(scope));assert.equal(employerConnections,beforeEmployerLogout);
 console.log('PASS shared founder employer promotion lifecycle: decisions, scoped historical status, privacy, cancellation and no activation (synthetic database)');
+
+
+// The lifecycle read must assess the current evidence and exact audit head
+// inside one transaction, without writing or sending any notifications.
+mode='normal';checks=0;calls=[];
+const life=await store.lifecycle(token,founder,{...scope,noticeDays:7});
+assert.equal(life.targetWindow,'expiring_within_horizon');
+assert.equal(life.renewalReview,'historical_review_deferred');
+assert.equal(life.latestReviewEventId,id(30));
+for(const k of ['servicePeriodVerified','renewalAuthorized','renewalCreated','entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled','notificationSent'])assert.equal(life[k],false);
+assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
+const beforeLife=connections;await assert.rejects(()=>store.lifecycle(token,id(99),{...scope,noticeDays:7}));await assert.rejects(()=>store.lifecycle(token,founder,{...scope,noticeDays:31}));assert.equal(connections,beforeLife);
+mode='withdrawn';assert.equal((await store.lifecycle(token,founder,{...scope,noticeDays:7})).renewalReview,'current_review_blocked');
+mode='normal';const savedAudit=auditRow;auditRow={...savedAudit,target_id:id(99)};await assert.rejects(()=>store.lifecycle(token,founder,{...scope,noticeDays:7}));auditRow=savedAudit;
+mode='revoked';checks=0;await assert.rejects(()=>store.lifecycle(token,founder,{...scope,noticeDays:7}));assert.equal(calls.at(-1).sql,'rollback');
+console.log('PASS founder lifecycle locked evidence, exact audit head, authorization and no activation');
