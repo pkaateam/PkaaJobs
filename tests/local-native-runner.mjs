@@ -1215,6 +1215,33 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
      const foreignAudit=await comm(actor,'/communication-admin/audit',{reportId:browserReportId});
      assert.equal(foreignAudit.status,403);await foreignAudit.body?.cancel();
      console.log('PASS browser report and moderation audit independently verified, no protected action or participant audit access');
+     stage='native-active-candidate-send';
+     const nativeEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
+     const sendBody='Synthetic native active message candidate';
+     let sendCount=0,recordedMessage=null;
+     const nativeRouter=async request=>{
+      const response=await communication(request);
+      if(new URL(request.url).pathname==='/communication/application-messages'){
+       assert.equal(response.status,201);
+       const receipt=await response.clone().json();
+       assert.equal(receipt.status,'recorded');assert.equal(receipt.deliveryConfirmed,false);assert.equal(receipt.readConfirmed,false);
+       assert.equal(receipt.message.application_id,id);assert.equal(receipt.message.sender_id,actor.id);assert.equal(receipt.message.body,sendBody);
+       recordedMessage=receipt.message;sendCount++;
+      }
+      return response;
+     };
+     assert.equal(actor.id,fixtures['storage-owner'].id);
+     await lifecycle.runParticipantBrowser('storage-owner',identity=>runAuthenticatedBrowser({env:nativeEnv,identity,viewport:'390,844',nativeCommunication:{applicationId:id,title:'Synthetic release vacancy',body:result.message.body,sendBody,verifyCredential,communication:nativeRouter}}));
+     assert.equal(sendCount,1);assert.ok(recordedMessage);
+     stage='native-active-candidate-persistence';
+     for(const participant of [actor,employer]){
+      const after=await comm(participant,'/communication/application-thread',{applicationId:id,before:null,limit:25});
+      assert.equal(after.status,200);
+      assert.deepEqual((await after.json()).messages,[...persisted,recordedMessage]);
+     }
+     await assertUnread(0);
+     console.log('PASS real native candidate message recorded once, persisted for both participants after reload and API session rotation');
+
 
     }
 
