@@ -65,3 +65,6 @@ export const guardTelegramAuthorityRevocationConnection=options=>guardConnection
 
 // Historical authority receipt lookup is isolated from the cancellation writer.
 export const guardTelegramAuthorityReceiptConnection=options=>guardConnection('pkaa_telegram_authority_receipt',options);
+
+// Reservation cannot execute cancellation or read historical receipts.
+export const guardTelegramAuthorityReservationConnection=options=>guardConnection('pkaa_telegram_authority_reserve',options);
