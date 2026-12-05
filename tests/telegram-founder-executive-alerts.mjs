@@ -19,3 +19,16 @@ assert.deepEqual(partial.alerts.map(x=>[x.code,x.count]),[['development_evidence
 const clean=prepare({...options,business:{complete:true,report:summarizeBusinessPerformance({complete:true,quotes:[],reviewHeads:[]})},financial:{complete:true,report:{paymentActionsEnabled:false,financial:summarizeSponsorshipRecords([],{complete:true}),reviewWorkload:{matchedRecords:0,recordsWithDiscrepancies:0,unmatchedStatementRows:0,hasDiscrepancies:false}}},development:{status:'verified',revision:'b'.repeat(40),passed:3,failed:0,pending:0}});
 assert.equal(clean.status,'prepared');assert.deepEqual(clean.alerts,[]);assert.equal(clean.securityIncidentEvidence,'not_evaluated');assert.equal(clean.productionReleaseAuthorized,false);
 console.log('PASS offline founder executive alerts, priority ordering, incomplete evidence and release isolation');
+
+{
+ const clock=()=>Date.parse('2026-12-05T08:00:00Z'),security={complete:true,summary:{as_of:'2026-12-05T07:59:00Z',total:5,open:2,investigating:2,resolved:1,active_critical:1,active_high:2,created_24h:2,privateNote:'PRIVATE'}};
+ const combined=prepare({...options,securityEvaluation:true,security},{now:clock});
+ assert.equal(combined.status,'prepared');assert.equal(combined.sources.security,'available');assert.equal(combined.securityIncidentEvidence,'available');assert.equal(combined.incidents.active,4);
+ assert.deepEqual(combined.alerts.filter(a=>a.priority==='P0').map(a=>a.code),['development_failure','active_critical_review']);
+ assert.equal(combined.productionReleaseAuthorized,false);assert.equal(combined.deliveryEnabled,false);assert.doesNotMatch(JSON.stringify(combined),/PRIVATE/);
+ for(const unavailable of [null,{complete:false},{...security,summary:{...security.summary,as_of:'2026-12-04T00:00:00Z'}},{...security,summary:{...security.summary,total:0}}]){
+  const partial=prepare({...options,securityEvaluation:true,security:unavailable},{now:clock});assert.equal(partial.status,'partial');assert.equal(partial.sources.security,'unavailable');assert.equal(partial.incidents,null);assert.ok(partial.alerts.some(a=>a.code==='security_evidence_unavailable'&&a.count===null));
+ }
+ const off=prepare({...options,securityEvaluation:false,security},{now:clock});assert.equal(off.securityIncidentEvidence,'not_evaluated');assert.equal(Object.hasOwn(off.sources,'security'),false);
+}
+console.log('PASS executive incident evidence: optional gate, freshness, priorities and unknown status');
