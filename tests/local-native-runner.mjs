@@ -1426,6 +1426,29 @@ function database(env){
    sql(absent);
    console.log('PASS Telegram Foundation identity predicates with verified synthetic claims, claim isolation and no direct Auth capability; disposable rollback only, not live authorization');
   },
+  async verifyTelegramFoundationProof(claims){
+   assert.ok(verified);
+   const {telegramFoundationProofSql}=await import('./telegram-foundation-proof-acceptance.mjs');
+   const stages=['telegram-reauthentication-proofs','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption'];
+   const stage=n=>'\\echo TG_FOUNDATION_PROOF_STAGE='+n+'\n';
+   const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const signatures=['telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_foundation_participant(uuid,text)','telegram_foundation_claim_identity()','telegram_foundation_owns_actor(uuid)','telegram_foundation_owns_session(uuid,uuid)','telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)'];
+   const absent="IF to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regrole('pkaa_fixture_tg_foundation_proof') IS NOT NULL OR "+signatures.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL").join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation proof fixture residue'; END IF;";
+   const check=absent+" IF to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Missing reviewed participant session lock'; END IF;";
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('preflight')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('behavior')+telegramFoundationProofSql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+   }catch(error){
+    const detail=String(error?.stderr??'');
+    const state=detail.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+    const phase=[...String(error?.stdout??'').matchAll(/^TG_FOUNDATION_PROOF_STAGE=([a-z-]+)\r?$/gm)].at(-1)?.[1];
+    const category=[[/permission denied for schema auth/i,'provider-auth-schema'],[/permission denied for table telegram_reauthentication_proofs/i,'proof-table'],[/row-level security policy/i,'row-policy'],[/fixture grant ineffective/i,'fixture-grant'],[/fixture exceeds boundary/i,'fixture-boundary'],[/positive control failed/i,'positive-control'],[/Foreign proof visible/i,'foreign-proof'],[/persisted state mismatch/i,'persisted-state']].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
+    console.error('Telegram Foundation proof stage='+(['preflight',...stages,'behavior','rollback'].includes(phase)?phase:'unknown')+' sqlstate='+(state??'unknown')+' category='+category);
+    sql(absent);
+    throw Error('Disposable Telegram Foundation proof acceptance failed');
+   }
+   sql(absent);
+   console.log('PASS Telegram Foundation proof consumption with forced RLS, exact identity, replay and rollback; no direct managed Auth access or issuance provenance claim');
+  },
   async verifyTelegramAccountCapability(claims){
    assert.ok(verified);
    const {telegramFoundationVisibilitySql}=await import('./telegram-foundation-visibility-acceptance.mjs');
@@ -2057,6 +2080,9 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   await db.verifyTelegramFoundationBridge({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-foundation-identity-acceptance';
   await db.verifyTelegramFoundationIdentity({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
+  stage='telegram-restricted-account-capability-acceptance';
+  stage='telegram-foundation-proof-acceptance';
+  await db.verifyTelegramFoundationProof({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-restricted-account-capability-acceptance';
   await db.verifyTelegramAccountCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-proof-behavior-acceptance';
