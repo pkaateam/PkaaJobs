@@ -540,3 +540,25 @@ const conflictResponse=await conflictHandler(new Request('https://fixture.invali
 assert.equal(conflictResponse.status,503);assert.deepEqual(await conflictResponse.json(),{status:'unavailable'});
 console.log('PASS scheduler history rejects repeated invocation identities and contradictory global admission evidence');
 
+
+ // Clock faults must fail before dispatch and never strand local overlap state.
+for(const fault of ['invalid-start','invalid-current','finish-clock-failure']){
+ let clock=dispatchNow(),calls=0,finished=false;
+ const startClock=clock;
+ const runtime=createSchedulerRuntime({enabled:true,schedulerActorId:actor,
+  now:()=>{if(finished)throw Error('Synthetic clock unavailable');return fault==='invalid-start'?8640000000000001:clock;},
+  acquireCredential:async()=>{if(fault==='invalid-current')clock=NaN;return 'token';},
+  verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:startClock/1000+3600}),
+  coordination:{admit:async()=>({invocationId:batchId,startedAt:dispatchAt,maxSources:1,state:'running'}),
+   finish:async(t,a,v,status)=>{finished=true;return {invocationId:v.invocationId,state:status};}},
+  dispatch:async()=>{calls++;return {asOf:dispatchAt,records:[],stopped:false,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};}
+ });
+ if(fault==='finish-clock-failure'){
+  assert.equal((await runtime.tick()).status,'completed');
+  assert.equal(calls,1);
+ }else{await assert.rejects(runtime.tick());assert.equal(calls,0);}
+ assert.equal(runtime.health().running,false);
+ assert.equal(runtime.health().lastFinished,null);
+ assert.equal(runtime.health().retryAuthorized,false);
+}
+console.log('PASS scheduler runtime clock fault isolation');
