@@ -172,8 +172,8 @@ console.log('PASS shared founder employer promotion lifecycle: decisions, scoped
 mode='normal';checks=0;calls=[];
 const life=await store.lifecycle(token,founder,{...scope,noticeDays:7});
 assert.equal(life.targetWindow,'expiring_within_horizon');
-assert.equal(life.renewalReview,'historical_review_deferred');
-assert.equal(life.latestReviewEventId,id(30));
+assert.equal(life.renewalReview,'historical_review_rejected');
+assert.equal(life.latestReviewEventId,id(31));
 for(const k of ['servicePeriodVerified','renewalAuthorized','renewalCreated','entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled','notificationSent'])assert.equal(life[k],false);
 assert.ok(!calls.some(c=>c.sql.startsWith('insert into')));
 const beforeLife=connections;await assert.rejects(()=>store.lifecycle(token,id(99),{...scope,noticeDays:7}));await assert.rejects(()=>store.lifecycle(token,founder,{...scope,noticeDays:31}));assert.equal(connections,beforeLife);
@@ -181,3 +181,44 @@ mode='withdrawn';assert.equal((await store.lifecycle(token,founder,{...scope,not
 mode='normal';const savedAudit=auditRow;auditRow={...savedAudit,target_id:id(99)};await assert.rejects(()=>store.lifecycle(token,founder,{...scope,noticeDays:7}));auditRow=savedAudit;
 mode='revoked';checks=0;await assert.rejects(()=>store.lifecycle(token,founder,{...scope,noticeDays:7}));assert.equal(calls.at(-1).sql,'rollback');
 console.log('PASS founder lifecycle locked evidence, exact audit head, authorization and no activation');
+
+
+// Independently gated lifecycle endpoint: only read-only assessment, never
+// activation, payment, renewal or notification delivery.
+const lifecyclePath='/business-admin/service-lifecycle-review',lifecycleInput={...scope,noticeDays:7};
+const lifecycleHandler=createFounderEntitlementReviewHandler({...httpConfig,enabled:true,allowLifecycle:true});
+mode='normal';checks=0;admission={actorId:founder,allowed:true};
+const beforeLifecycleHttp=connections;
+assert.equal((await createFounderEntitlementReviewHandler(httpConfig)(req(lifecyclePath,lifecycleInput))).status,503);
+assert.equal((await readOnly(req(lifecyclePath,lifecycleInput))).status,503);
+assert.equal((await lifecycleHandler(req(inspectPath))).status,503);
+assert.equal((await lifecycleHandler(req(decisionPath,decision))).status,503);
+assert.equal((await lifecycleHandler(req(lifecyclePath,lifecycleInput,{origin:'https://foreign.invalid'}))).status,403);
+assert.equal((await lifecycleHandler(req(lifecyclePath,lifecycleInput,{authorization:'invalid'}))).status,401);
+assert.equal((await lifecycleHandler(req(lifecyclePath+'?x=1',lifecycleInput))).status,400);
+assert.equal((await lifecycleHandler(req(lifecyclePath,{...lifecycleInput,noticeDays:31}))).status,400);
+assert.equal((await lifecycleHandler(req(lifecyclePath,{...lifecycleInput,noticeDays:0}))).status,400);
+assert.equal((await lifecycleHandler(req(lifecyclePath,{...lifecycleInput,noticeDays:'7'}))).status,400);
+assert.equal((await lifecycleHandler(req(lifecyclePath,{...lifecycleInput,renewalAuthorized:true}))).status,400);
+assert.equal((await lifecycleHandler(req(lifecyclePath,scope))).status,400);
+admission={actorId:id(99),allowed:true};assert.equal((await lifecycleHandler(req(lifecyclePath,lifecycleInput))).status,403);
+admission={actorId:founder,allowed:false};assert.equal((await lifecycleHandler(req(lifecyclePath,lifecycleInput))).status,429);
+assert.equal(connections,beforeLifecycleHttp);
+admission={actorId:founder,allowed:true};calls=[];checks=0;
+const lifecycleResponse=await lifecycleHandler(req(lifecyclePath,lifecycleInput));
+assert.equal(lifecycleResponse.status,200);assert.equal(lifecycleResponse.headers.get('cache-control'),'no-store');
+const lifecycleResult=(await lifecycleResponse.json()).review;
+assert.equal(lifecycleResult.targetWindow,'expiring_within_horizon');assert.equal(lifecycleResult.noticeDays,7);
+assert.equal(lifecycleResult.latestReviewEventId,auditRow.event_id);assert.equal(lifecycleResult.latestReviewDecision,auditRow.decision);
+for(const k of ['servicePeriodVerified','renewalAuthorized','renewalCreated','entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled','notificationSent'])assert.equal(lifecycleResult[k],false);
+assert.equal(lifecycleResult.startsAt,null);assert.equal(lifecycleResult.expiresAt,null);assert.ok(!Object.hasOwn(lifecycleResult,'reason'));
+assert.ok(!calls.some(c=>/^(insert|update|delete) /i.test(c.sql)));
+const lifecycleOff=createBusinessAdministrationRouter({...config,origin,features:{serviceLifecycleReview:true}});
+assert.equal((await lifecycleOff(req(lifecyclePath,lifecycleInput))).status,503);
+const lifecycleRouter=createBusinessAdministrationRouter({...config,origin,enabled:true,features:{serviceLifecycleReview:true}});
+assert.equal((await lifecycleRouter(req(inspectPath))).status,503);
+assert.equal((await lifecycleRouter(req(lifecyclePath,lifecycleInput))).status,200);
+mode='limited';assert.equal((await lifecycleRouter(req(lifecyclePath,lifecycleInput))).status,429);
+mode='foreign';assert.equal((await lifecycleHandler(req(lifecyclePath,lifecycleInput))).status,503);
+mode='revoked';checks=0;assert.equal((await lifecycleHandler(req(lifecyclePath,lifecycleInput))).status,503);
+console.log('PASS founder lifecycle independent HTTP release gate, exact input, rate limit, authorization and nonactivation');
