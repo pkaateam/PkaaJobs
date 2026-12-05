@@ -338,6 +338,37 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  sql(owner+submissionFixture+candidateConsent+bothRecipients+"rollback;");
  assert.equal(sql("select to_regclass('private.telegram_candidate_submission_admissions') is null and to_regprocedure('private.telegram_admit_candidate_submission(uuid)') is null;"),'t');
  console.log('PASS candidate acknowledgment: independent consent, separate recipient queue, replay denial and rollback');
+ // Review-only vacancy audit source fixture; no production worker or trigger.
+ const vacancyEvent=id('a',230);
+ const vacancyFixture="alter table public.jobs add column status text,add column expires_at timestamptz;"+
+ "create table public.job_review_events(id uuid primary key,job_id uuid not null,reviewer_id uuid,action text not null,created_at timestamptz not null);"+
+ read('database/review/telegram-vacancy-event-admission.sql')+"\n"+
+ "update public.jobs set status='approved' where id='"+job+"';update private.telegram_notification_preferences set enabled=true where user_id='"+employer+"';"+
+ "insert into public.job_review_events values('"+vacancyEvent+"','"+job+"','"+admin+"','approved',statement_timestamp());";
+ const vacancyAdmit="select private.telegram_admit_vacancy_event('"+vacancyEvent+"');";
+ const expiration="update public.jobs set status='expired',expires_at=statement_timestamp()-interval '1 hour';update public.job_review_events set action='expired',reviewer_id=null;";
+ for(const [patch,expected,kind] of [
+  ["",'t','vacancy_review'],
+  ["update public.jobs set status='rejected';update public.job_review_events set action='rejected';",'t','vacancy_review'],
+  ["update public.jobs set status='pending';",'f','vacancy_review'],
+  ["update public.job_review_events set reviewer_id='"+employer+"';",'f','vacancy_review'],
+  ["update public.job_review_events set reviewer_id=null;",'f','vacancy_review'],
+  ["update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+admin+"';",'f','vacancy_review'],
+  ["update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",'f','vacancy_review'],
+  [expiration,'t','vacancy_expiry'],
+  [expiration+"update public.jobs set expires_at=statement_timestamp()+interval '1 hour';",'f','vacancy_expiry'],
+  [expiration+"update public.job_review_events set reviewer_id='"+admin+"';",'f','vacancy_expiry']
+ ]){
+  const result=sql(owner+vacancyFixture+patch+vacancyAdmit+"select count(*) from private.telegram_notification_queue where event_id='"+vacancyEvent+"' and user_id='"+employer+"' and kind='"+kind+"';rollback;").split('\n');
+  assert.deepEqual(result.slice(-2),[expected,expected==='t'?'1':'0']);
+ }
+ sql(owner+vacancyFixture+"do $vacancy$ begin "+
+ "if private.telegram_admit_vacancy_event('"+vacancyEvent+"') is distinct from true then raise exception 'Valid vacancy event denied';end if;"+
+ "delete from private.telegram_notification_queue where event_id='"+vacancyEvent+"';"+
+ "if private.telegram_admit_vacancy_event('"+vacancyEvent+"') or (select count(*) from private.telegram_vacancy_admissions)<>1 then raise exception 'Vacancy replay protection failed';end if;end $vacancy$;rollback;");
+ assert.equal(sql("select to_regclass('private.telegram_vacancy_admissions') is null and to_regclass('public.job_review_events') is null and to_regprocedure('private.telegram_admit_vacancy_event(uuid)') is null;"),'t');
+ console.log('PASS vacancy notice source admission: review authority, expiration eligibility, consent, replay and rollback');
+
 
 
 
