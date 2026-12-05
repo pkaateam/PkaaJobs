@@ -281,6 +281,45 @@ function database(env){
     const stillHeld=await competeSql(insertInvocation(randomUUID()));
     assert.equal(stillHeld.ok,false);assert.equal(stillHeld.state,'23505','Review audit must not release global admission');
     console.log('PASS real PostgreSQL reconciliation review race, evidence replay denial, exact invocation identity and unchanged global admission');
+
+    // Project the actual committed audit row through the server's receipt validator.
+    // This exercises persisted values, not the live HTTP or Auth adapter.
+    const {projectReconciliationReceipt,reviewFlags}=await import('../server/proposals/vacancy-scheduler-reconciliation-receipt.mjs');
+    const receiptRef={invocationId:nextInvocation,startedAt:'2026-12-04T10:05:00.000Z',reviewId:winningReview};
+    const getReceipt=(invocationId,reviewId,reviewerId,startedAt)=>{
+     for(const id of [invocationId,reviewId,reviewerId])assert.match(id,uuid);
+     assert.ok(['2026-12-04T10:05:00.000Z','2026-12-04T10:05:01.000Z'].includes(startedAt));
+     const raw=runSync(`SELECT coalesce(json_agg(row_to_json(r)),'[]'::json) FROM (
+      SELECT invocation_id AS "invocationId",review_id AS "reviewId",
+       to_char(started_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
+       to_char(terminated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "terminatedAt",
+       to_char(observed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "observedAt",
+       to_char(reviewed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "reviewedAt",
+       evidence_digest AS "evidenceDigest",recorded_count AS "recordedCount",empty_count AS "emptyCount"
+      FROM ${reconciliationTable} WHERE invocation_id='${invocationId}'::uuid AND review_id='${reviewId}'::uuid AND reviewer_id='${reviewerId}'::uuid AND started_at='${startedAt}'::timestamptz
+     ) r;`);
+     const rows=JSON.parse(raw);assert.ok(Array.isArray(rows)&&rows.length<=1);return rows[0]??null;
+    };
+    const persisted=getReceipt(nextInvocation,winningReview,actor,receiptRef.startedAt);
+    assert.ok(persisted);
+    assert.deepEqual(projectReconciliationReceipt(persisted,receiptRef),{...receiptRef,status:'review-recorded',reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,historicalOnly:true,workerTerminationVerified:true,...reviewFlags});
+    for(const [invocationId,reviewId,reviewerId,startedAt] of [
+     [completedInvocation,winningReview,actor,receiptRef.startedAt],
+     [nextInvocation,reviewRace[0].ok?reviewB:reviewA,actor,receiptRef.startedAt],
+     [nextInvocation,winningReview,randomUUID(),receiptRef.startedAt],
+     [nextInvocation,winningReview,actor,'2026-12-04T10:05:01.000Z']
+    ]){
+     const row=getReceipt(invocationId,reviewId,reviewerId,startedAt);
+     assert.equal(row,null);
+     assert.deepEqual(projectReconciliationReceipt(row,{invocationId,reviewId,startedAt}),{invocationId,reviewId,startedAt,status:'not-observed',historicalOnly:true,workerTerminationVerified:false,...reviewFlags});
+    }
+    runSync(`DO $review_privileges$ DECLARE r text; BEGIN
+     IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='${reconciliationTable}'::regclass AND relrowsecurity) THEN RAISE EXCEPTION 'Review RLS missing'; END IF;
+     FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+      IF has_table_privilege(r,'${reconciliationTable}','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r,'${reconciliationTable}','SELECT,INSERT,UPDATE,REFERENCES') THEN RAISE EXCEPTION 'Unexpected reconciliation audit privilege'; END IF;
+     END LOOP;
+     END $review_privileges$;`);
+    console.log('PASS persisted PostgreSQL reconciliation receipt projection, exact four-part lookup, absence and API privilege denial');
    }finally{
     // Only this randomly named, marker-verified scratch schema is removed.
     runSync('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
