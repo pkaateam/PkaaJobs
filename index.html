@@ -6795,7 +6795,8 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
   let resetPending=false;
   const sessionFor=role=>{
     const owner=account?.user?.id;
-    if(resetPending||!owner||currentUser?.id!==owner||!panels[role].open)return null;
+    const panel=Object.hasOwn(panels,role)?panels[role]:null;
+    if(resetPending||!owner||currentUser?.id!==owner||!panel?.open||panel.hidden||!el('pkaiTools')?.open||!el('cloudSettings')?.open)return null;
     // The reviewed inbox SQL is account-scoped, not role-scoped. Do not
     // expose a mixed-role directory until the role-selection contract is reviewed.
     const candidate=canApplyAsCandidate(),employer=canPostAsEmployer();
@@ -6828,6 +6829,13 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
   window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;syncInbox();});
   window.addEventListener('pkaa-auth-locale',syncInbox);
   for(const panel of Object.values(panels))panel.addEventListener('toggle',syncInbox);
+  el('cloudSettings')?.addEventListener('toggle',syncInbox);
+  el('pkaiTools')?.addEventListener('toggle',syncInbox);
+  el('pkaiTools')?.addEventListener('close',()=>{
+    // Clear even if the dialog was reopened before the close event ran.
+    for(const role of Object.keys(panels)){views[role]?.reset();roots[role].replaceChildren();roots[role].hidden=true;}
+    syncInbox();
+  });
   void import('./client/proposals/application-inbox-dashboard.mjs').then(({mountApplicationInboxDashboard})=>{
     for(const role of Object.keys(panels))views[role]=mountApplicationInboxDashboard({enabled:true,recoveryStorage:integratedMessageRecoveryReleased===true?window.sessionStorage:null,origin:window.location.origin,document,root:roots[role],getSession:()=>sessionFor(role),ensureSession,getLocale:()=>locale,loadDirectory:loadInboxDirectory});
     syncInbox();
