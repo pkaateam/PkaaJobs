@@ -398,6 +398,9 @@ jobs:
       - name: Privacy retention governance checks
         if: ${{ !cancelled() }}
         run: node tests/privacy-retention-governance.mjs
+      - name: Founder retention dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-retention-view.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
