@@ -170,7 +170,18 @@ async function verifyRecruitment(env,fixtures,db){
 
   stage='company';
   assert.equal((await row(employer,'/rest/v1/companies','POST',{id:company,owner_id:employer.id,name})).id,company);
-  await denied(await call(other,companyPath));
+  stage='company-profile-persistence';
+  const companyProfile={description:'សាកល្បង · Synthetic company · 测试公司',industry:'Engineering',address:'Phnom Penh',website:'https://example.invalid'};
+  const savedCompany=await row(employer,companyPath,'PATCH',companyProfile);
+  assert.equal(savedCompany.id,company);assert.equal(savedCompany.owner_id,employer.id);
+  const verifyCompanyProfile=async()=>{const actual=await row(employer,companyPath);assert.equal(actual.id,company);assert.equal(actual.owner_id,employer.id);assert.equal(actual.name,name);for(const [key,value] of Object.entries(companyProfile))assert.equal(actual[key],value,'Company profile persistence mismatch');};
+  await verifyCompanyProfile();
+  for(const actor of [candidate,other,null]){
+   await denied(await call(actor,companyPath));
+   await denied(await call(actor,companyPath,'PATCH',{description:'Unauthorized synthetic change'}));
+  }
+  await verifyCompanyProfile();
+  console.log('PASS multilingual company profile persistence and unauthorized cross-account reads and writes');
   stage='verification-rejection';
   const rejectedPath='/rest/v1/employer_verifications?id=eq.'+rejectedRequest;
   const reviewPath='/rest/v1/rpc/review_employer_verification';
@@ -190,7 +201,13 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal((await row(admin,rejectedPath)).status,'rejected');
   console.log('PASS real company verification rejection, required reason, protected identity, recipient privacy and review replay denial');
   stage='verification';await upload(employer,'employer-verification',verificationPath);await file(employer,'employer-verification',verificationPath);await file(admin,'employer-verification',verificationPath);
-  assert.ok([400,401,403,404].includes((await call(candidate,'/storage/v1/object/authenticated/employer-verification/'+verificationPath)).status),'Verification document exposed');
+  for(const actor of [candidate,other,null])for(const document of [verificationPath,rejectedVerificationPath]){
+   const response=await call(actor,'/storage/v1/object/authenticated/employer-verification/'+document);
+   assert.ok([400,401,403,404].includes(response.status),'Verification document exposed');
+  }
+  await file(employer,'employer-verification',rejectedVerificationPath);
+  await file(admin,'employer-verification',rejectedVerificationPath);
+  console.log('PASS company verification documents isolated from unrelated and anonymous identities');
   assert.equal((await row(employer,'/rest/v1/employer_verifications','POST',{id:request,company_id:company,employer_id:employer.id,document_path:verificationPath})).id,request);
   const review={p_request_id:request,p_decision:'approved',p_notes:'Synthetic release review'};
   await denied(await call(employer,'/rest/v1/rpc/review_employer_verification','POST',review));
@@ -746,7 +763,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/consolidation-rc01','refs/heads/develop/consolidation-rc03-preparation','refs/heads/develop/consolidation-rc04-preparation','refs/heads/develop/consolidation-rc04b-preparation','refs/heads/develop/consolidation-rc05-preparation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/consolidation-rc01','refs/heads/develop/consolidation-rc03-preparation','refs/heads/develop/consolidation-rc04-preparation','refs/heads/develop/consolidation-rc04b-preparation','refs/heads/develop/consolidation-rc05-preparation','refs/heads/develop/consolidation-rc05b-preparation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
