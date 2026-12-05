@@ -18,6 +18,11 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
 await assert.rejects(()=>createFounderEntitlementReviewDirectory(config)(token,founder,scope));
 const list=createFounderEntitlementReviewDirectory({...config,enabled:true});
 await assert.rejects(()=>list(token,id(99),scope));await assert.rejects(()=>list(token,founder,{...scope,limit:51}));assert.equal(connections,0);
+const inheritedCursor=Object.assign(Object.create({event_id:id(9),created_at:ts}),{unexpected:1,other:2});
+await assert.rejects(()=>list(token,founder,{...scope,cursor:inheritedCursor}));
+await assert.rejects(()=>list(token,founder,{...scope,cursor:{event_id:id(9),created_at:ts,other:1}}));
+await assert.rejects(()=>list(token,founder,{...scope,eventId:id(8),cursor:{event_id:id(9),created_at:ts}}));
+assert.equal(connections,0);
 let page=await list(token,founder,{...scope,limit:2});assert.equal(page.current.eventId,id(10));assert.deepEqual(page.records.map(r=>r.eventId),[id(10),id(9)]);assert.deepEqual(page.nextCursor,{event_id:id(9),created_at:ts});
 assert.ok(!JSON.stringify(page).includes('actor_id'));for(const k of ['entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled'])assert.equal(page[k],false);
 assert.ok(!calls.some(c=>/from public\.(jobs|advertisements)|insert into/.test(c.sql)));
