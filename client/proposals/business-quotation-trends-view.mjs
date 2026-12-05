@@ -1,0 +1,69 @@
+// Accessible read-only historical quotation dashboard; explicitly mounted.
+import {createBusinessQuotationTrendsClient,quotationTrendFilter} from './business-quotation-trends-client.mjs';
+const labels={
+ idle:['Choose a Cambodia calendar date range.','ជ្រើសចន្លោះកាលបរិច្ឆេទតាមប្រតិទិនកម្ពុជា។','请选择柬埔寨日历日期范围。'],
+ invalid:['Choose a valid date range and reporting period.','ជ្រើសចន្លោះកាលបរិច្ឆេទ និងរយៈពេលត្រឹមត្រូវ។','请选择有效日期范围和报告周期。'],
+ loading:['Loading quotation trends…','កំពុងផ្ទុកនិន្នាការសម្រង់តម្លៃ…','正在加载报价趋势…'],
+ error:['Quotation report unavailable. Please retry.','មិនអាចផ្ទុករបាយការណ៍សម្រង់តម្លៃបាន។ សូមព្យាយាមម្តងទៀត។','报价报告暂不可用，请重试。'],
+ note:['Quotation creation periods, Cambodia time (UTC+7). Cancellation status is current, not historical cancellation events. Not sales or revenue.','រយៈពេលបង្កើតសម្រង់តម្លៃ តាមម៉ោងកម្ពុជា (UTC+7)។ ស្ថានភាពលុបចោលគឺបច្ចុប្បន្ន មិនមែនព្រឹត្តិការណ៍លុបចោលក្នុងអតីតកាល។ មិនមែនការលក់ ឬចំណូលទេ។','报价创建期间，柬埔寨时间（UTC+7）。取消状态为当前状态，并非历史取消事件。不代表销售或收入。'],
+ empty:['No quotation records in this range.','មិនមានកំណត់ត្រាសម្រង់តម្លៃក្នុងចន្លោះនេះ។','此范围内没有报价记录。'],
+ requests:['Quotation requests','សំណើសម្រង់តម្លៃ','报价申请'],
+ paidRequests:['Paid-service quotations','សម្រង់តម្លៃសេវាបង់ប្រាក់','付费服务报价'],
+ currentlyCancelled:['Currently cancelled quotations','សម្រង់តម្លៃដែលបានលុបចោលបច្ចុប្បន្ន','当前已取消报价'],
+ distinctRequestingCompanies:['Distinct requesting companies','ក្រុមហ៊ុនដែលបានស្នើ','申请公司数'],
+ start:['Start (inclusive)','ចាប់ផ្ដើម (រាប់បញ្ចូល)','开始（含）'],
+ end:['End (exclusive)','បញ្ចប់ (មិនរាប់បញ្ចូល)','结束（不含）'],
+ chart:['Quotation volume by creation period','ចំនួនសម្រង់តម្លៃតាមរយៈពេលបង្កើត','按创建期间统计报价数量']
+};
+export function mountBusinessQuotationTrendsView({enabled=false,origin,document,getSession,ensureSession,getLocale=()=> 'en',fetchImpl}={}){
+ const names=['Controls','Start','End','Period','Load','Status','Summary','Chart','Table'];
+ const n=Object.fromEntries(names.map(k=>[k,document.getElementById('adminQuotationTrends'+k)]));
+ if(Object.values(n).some(v=>!v))throw Error('Historical report controls missing');
+ let destroyed=false,identity=null,selection=null,report=null,state='idle',sequence=0;
+ const client=createBusinessQuotationTrendsClient({enabled,origin,getSession:()=>destroyed?null:getSession(),ensureSession,fetchImpl});
+ const tr=k=>labels[k][getLocale()==='km'?1:String(getLocale()).startsWith('zh')?2:0];
+ const node=(tag,value)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=String(value);return e;};
+ const raw=()=>({startDate:n.Start.value,endDate:n.End.value,period:n.Period.value});
+ function filter(){try{const v=raw();quotationTrendFilter(v);return v;}catch{return null;}}
+ function invalidate(){sequence++;client.cancel();report=null;state='idle';}
+ function render(){
+  const active=client.sync(),s=active?getSession():null,next=s?s.owner+':'+s.generation:null;
+  if(next!==identity||!next){identity=next;invalidate();n.Start.value='';n.End.value='';n.Period.value='month';selection=null;}
+  const chosen=filter(),key=chosen?JSON.stringify(chosen):null;
+  if(key!==selection){selection=key;invalidate();}
+  for(const k of ['Controls','Start','End','Period'])n[k].disabled=!active;
+  n.Load.disabled=!active||!chosen||state==='loading';
+  for(const k of ['Status','Summary','Chart','Table'])n[k].replaceChildren();
+  if(!active)return;
+  if(!report){n.Status.append(node('p',tr(state==='idle'&&!chosen&&(n.Start.value||n.End.value)?'invalid':state)));return;}
+  n.Status.append(node('p',tr('note')));
+  if(!report.requestCount)n.Status.append(node('p',tr('empty')));
+  const summary=node('dl'),metrics=['requests','paidRequests','currentlyCancelled','distinctRequestingCompanies'];
+  for(const k of metrics){const value=k==='requests'?report.requestCount:k==='distinctRequestingCompanies'?report.distinctRequestingCompanies:report.buckets.reduce((total,b)=>total+b[k],0);summary.append(node('dt',tr(k)),node('dd',value));}
+  n.Summary.append(summary);
+  n.Chart.append(node('h5',tr('chart')));
+  const max=Math.max(1,...report.buckets.map(b=>b.requests));
+  for(const b of report.buckets){
+   const section=node('div'),label=b.startDate+' – '+b.endDate+' · '+tr('requests')+': '+b.requests,meter=node('meter');
+   meter.min=0;meter.max=max;meter.value=b.requests;meter.setAttribute('aria-label',label);
+   section.append(node('p',label),meter);n.Chart.append(section);
+  }
+  const table=node('table'),head=node('thead'),header=node('tr'),body=node('tbody');
+  for(const k of ['start','end',...metrics]){const cell=node('th',tr(k));cell.setAttribute('scope','col');header.append(cell);}
+  head.append(header);
+  for(const b of report.buckets){const row=node('tr');for(const v of [b.startDate,b.endDate,...metrics.map(k=>b[k])])row.append(node('td',v));body.append(row);}
+  table.append(node('caption',tr('chart')),head,body);n.Table.append(table);
+ }
+ function change(){invalidate();selection=null;render();}
+ async function load(){
+  render();const chosen=filter();if(n.Load.disabled||!chosen)return;
+  const original=identity,key=selection,request=++sequence;report=null;state='loading';render();
+  try{const result=await client.load(chosen);if(sequence===request&&identity===original&&selection===key&&JSON.stringify(filter())===key){report=result;state='idle';}}
+  catch{if(sequence===request&&identity===original&&selection===key)state='error';}
+  finally{if(sequence===request&&state==='loading')state='idle';render();}
+ }
+ for(const k of ['Start','End'])n[k].addEventListener('input',change);
+ n.Period.addEventListener('change',change);n.Load.addEventListener('click',load);
+ render();
+ return Object.freeze({sync:render,destroy:()=>{destroyed=true;for(const k of ['Start','End'])n[k].removeEventListener('input',change);n.Period.removeEventListener('change',change);n.Load.removeEventListener('click',load);render();}});
+}
