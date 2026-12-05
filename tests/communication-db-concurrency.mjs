@@ -1543,6 +1543,73 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  }
  console.log('PASS Telegram authority receipt MVCC visibility: read-only separate connection, no dirty receipt, rollback and commit distinction');
 
+ // Exercise the actual signed writer and receipt adapters on independent
+ // pinned connections. Fixture-only grants follow all closed-role assertions.
+ {
+  const {generateKeyPairSync,sign}=await import('node:crypto');
+  const {connectFixturePsql}=await import('./communication-fixture-psql.mjs');
+  const {createTelegramAuthorityRevocationStore}=await import('../server/proposals/telegram-authority-revocation-store.mjs');
+  const {createTelegramAuthorityRevocationReceiptStore}=await import('../server/proposals/telegram-authority-revocation-receipt-store.mjs');
+  const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+  const issuer='synthetic-authority-e2e',audience='pkaajobs.telegram.authority-revocation.v1';
+  const roles=[[authorityCaller,'pkaa_fixture_tg_authority_revoke',authorityWrapper],[authorityReceiptCaller,'pkaa_fixture_tg_authority_receipt',authorityReceiptSignature]];
+  assert.equal(sql("select current_database()='pkaa_communication_fixture' and current_user='postgres';"),'t');
+  for(const [cap,login,routine] of roles){
+   assert.equal(sql("select to_regrole('"+login+"') is null;"),'t');
+   assert.equal(sql("select has_function_privilege('"+cap+"','private."+routine+"','EXECUTE');"),'f');
+  }
+  sql("begin;"+roles.map(([cap,login,routine])=>"create role "+login+" login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls; grant "+cap+" to "+login+" with set true,inherit false; grant usage on schema private to "+cap+"; grant execute on function private."+routine+" to "+cap+";").join('')+"commit;");
+  try{
+   const key=publicKey.export({type:'spki',format:'pem'});
+   let writerCheckouts=0,readerCheckouts=0;
+   const config={enabled:true,issuer,publicKey:key};
+   const writerConnect=async()=>{writerCheckouts++;return connectFixturePsql(container,'authorityRevoke');};
+   const readerConnect=async()=>{readerCheckouts++;return connectFixturePsql(container,'authorityReceipt');};
+   const writer=createTelegramAuthorityRevocationStore({...config,expectedLogin:roles[0][1],connect:writerConnect});
+   const reader=createTelegramAuthorityRevocationReceiptStore({...config,expectedLogin:roles[1][1],connect:readerConnect});
+   async function signedFixture(n){
+    outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+    await delay(15);
+    const revokedAt=Number(sql("select floor(extract(epoch from clock_timestamp())*1000)::bigint;"));
+    assert.ok(Number.isSafeInteger(revokedAt));
+    const event={issuer,audience,eventId:revocationEvent(n),challengeId:confirmation(n),userId:candidate,sessionId:cs,role:'candidate',operation:'unlink',operationDigest:fixtureDigest,source:'authority-challenge-cancellation',revokedAt};
+    const keys=['issuer','audience','eventId','challengeId','userId','sessionId','role','operation','operationDigest','source','revokedAt'];
+    return {event,signature:sign(null,Buffer.from(JSON.stringify([audience,...keys.map(k=>event[k])]),'utf8'),privateKey).toString('base64url')};
+   }
+   const envelope=await signedFixture(350);
+   assert.deepEqual(await reader.lookup(envelope),unconfirmed(350));
+   const altered={...envelope,event:{...envelope.event,operation:'link'}};
+   const before=[writerCheckouts,readerCheckouts];
+   assert.deepEqual(await writer.apply(altered),{status:'denied'});
+   assert.deepEqual(await reader.lookup(altered),{status:'unavailable'});
+   assert.deepEqual([writerCheckouts,readerCheckouts],before);
+   assert.deepEqual(await writer.apply(envelope),{status:'recorded',eventId:revocationEvent(350),challengeId:confirmation(350)});
+   assert.deepEqual(await reader.lookup(envelope),{...unconfirmed(350),status:'revocation-recorded'});
+   assert.deepEqual(await writer.apply(envelope),{status:'unconfirmed'});
+   assert.equal(revocations(350),'1');assert.equal(confirmationCount(350),'0');
+   const uncertainEnvelope=await signedFixture(351);
+   // Simulate lost acknowledgement only AFTER a real committed transaction.
+   const uncertainWriter=createTelegramAuthorityRevocationStore({...config,expectedLogin:roles[0][1],connect:async()=>{
+    const client=await writerConnect();
+    return {query:async(q,p)=>{const result=await client.query(q,p);if(q==='commit')throw Error('Synthetic lost acknowledgement');return result;},release:discard=>client.release(discard)};
+   }});
+   assert.deepEqual(await uncertainWriter.apply(uncertainEnvelope),{status:'uncertain'});
+   assert.deepEqual(await reader.lookup(uncertainEnvelope),{...unconfirmed(351),status:'revocation-recorded'});
+   assert.equal(revocations(351),'1');assert.equal(confirmationCount(351),'0');
+   // Supplying the wrong fixed capability cannot open the read boundary.
+   const wrongReader=createTelegramAuthorityRevocationReceiptStore({...config,expectedLogin:roles[0][1],connect:writerConnect});
+   assert.deepEqual(await wrongReader.lookup(envelope),{status:'unavailable'});
+  }finally{
+   sql("begin;"+roles.map(([cap,login,routine])=>"revoke execute on function private."+routine+" from "+cap+"; revoke usage on schema private from "+cap+"; revoke "+cap+" from "+login+"; drop role "+login+";").join('')+"commit;");
+   for(const [cap,login,routine] of roles){
+    assert.equal(sql("select to_regrole('"+login+"') is null;"),'t');
+    assert.equal(sql("select has_function_privilege('"+cap+"','private."+routine+"','EXECUTE') or has_schema_privilege('"+cap+"','private','USAGE');"),'f');
+   }
+  }
+  console.log('PASS Telegram signed authority end-to-end: restricted checkout, real commit, replay denial, lost acknowledgement reconciliation, fixture grants removed');
+ }
+
+
 
 
 
