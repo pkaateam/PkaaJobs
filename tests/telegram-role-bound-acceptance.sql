@@ -17,6 +17,8 @@ begin
 end;
 $guard$;
 
+-- Disposable test driver only: explicitly permit SET without inherited privileges.
+grant pkaa_telegram_user_bot,pkaa_telegram_user_ai,pkaa_telegram_founder_bot,pkaa_telegram_founder_ai,pkaa_tg_user_admission_owner,pkaa_tg_founder_admission_owner to current_user with set true, inherit false;
 set local role pkaa_telegram_user_bot;
 do $test$
 begin
@@ -83,3 +85,6 @@ begin
  if (select count(*) from private.telegram_ai_quota where (bot_role='user' and consumed=100) or (bot_role='founder' and consumed=20))<>2 then raise exception 'Quota separation failed';end if;
 end;
 $test$;
+
+-- Restore installer-only role boundary before the outer fixture rollback.
+revoke set option for pkaa_telegram_user_bot,pkaa_telegram_user_ai,pkaa_telegram_founder_bot,pkaa_telegram_founder_ai,pkaa_tg_user_admission_owner,pkaa_tg_founder_admission_owner from current_user;
