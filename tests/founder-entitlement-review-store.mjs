@@ -5,16 +5,17 @@ import {createFounderEntitlementReviewStore} from '../server/proposals/founder-e
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const founder=id(1),owner=id(2),companyId=id(3),requestId=id(4),targetId=id(5),session=id(6),publicationId=id(7),subscriptionId=id(8),eventId=id(9),token='synthetic.fixture.token';
 let integrated=false,auditRow=null;
-const expirationRecords=new Map();let pendingExpirationRecords=null;
+const expirationRecords=new Map(),stagingRecords=new Map();let pendingExpirationRecords=null,pendingStagingRecords=null;
 let clock=Date.parse('2026-12-03T12:00:00Z'),mode='normal',head=null,checks=0,connections=0,calls=[],releases=[];
 const now=()=>clock,scope={companyId,requestId,targetId,targetKind:'job'};
 const fields=['event_id','request_id','company_id','plan_id','price_revision','target_kind','target_id','publication_event_id','subscription_review_event_id','previous_event_id','actor_id','decision','reason','evidence_fingerprint'];
 const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+60}),connect:async()=>{connections++;return {query:async(sql,p=[])=>{
  calls.push({sql,p});
  if(['begin','commit','rollback'].includes(sql)){
-  if(sql==='begin')pendingExpirationRecords=new Map(expirationRecords);
+  if(sql==='begin'){pendingExpirationRecords=new Map(expirationRecords);pendingStagingRecords=new Map(stagingRecords);}
   if(sql==='commit'&&pendingExpirationRecords){expirationRecords.clear();for(const [k,v] of pendingExpirationRecords)expirationRecords.set(k,v);}
-  if(sql!=='begin')pendingExpirationRecords=null;
+  if(sql==='commit'&&pendingStagingRecords){stagingRecords.clear();for(const [k,v] of pendingStagingRecords)stagingRecords.set(k,v);}
+  if(sql!=='begin'){pendingExpirationRecords=null;pendingStagingRecords=null;}
   return {command:sql.toUpperCase()};
  }
  if(sql.startsWith('select set_config')||sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
@@ -45,6 +46,16 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
   if(sql.includes('as created_at')&&!sql.includes('e.evidence_fingerprint'))return {rows:auditRow?[auditRow]:[]};
   if(integrated&&sql.includes('e.evidence_fingerprint'))return {rows:auditRow&&(!sql.includes('($5::uuid')||p[4]===null||p[4]===auditRow.event_id)?[auditRow]:[]};
   return {rows:head?[head]:[]};
+ }
+ if(sql.startsWith('insert into private.business_expiration_notice_staging')){
+  const [notice_key,audience,locale,template_version,staged_by]=p;
+  if(mode==='stagingCollision'||pendingStagingRecords.has(notice_key))return {rows:[]};
+  const row={notice_key,audience,locale,template_version,staged_by,bot_role:audience==='founder'?'founder':'user'};
+  pendingStagingRecords.set(notice_key,row);
+  return {rows:[mode==='stagingBadReturn'?{...row,bot_role:'invalid'}:row]};
+ }
+ if(sql.startsWith('select notice_key,audience,bot_role from private.business_expiration_notice_staging')){
+  const row=pendingStagingRecords.get(p[0]);return {rows:row&&row.audience===p[1]?[row]:[]};
  }
  if(sql.startsWith('insert into private.business_expiration_notice_reviews')){
   const [notice_key,audience,company_id,owner_id,target_kind,target_id,target_expires_at,notice_code]=p;
@@ -337,3 +348,31 @@ for(const failure of ['recipientBanned','recipientUnlinked','recipientOptedOut',
 }
 mode='revoked';checks=0;await assert.rejects(()=>previewStore.prepareExpirationPreview(token,founder,recipientInput));assert.equal(calls.at(-1).sql,'rollback');
 console.log('PASS locked dual-bot preview: role separation, locale, consent recheck, privacy and no queue or send');
+
+
+// Stage a current review only, never create a transport queue entry.
+const stagingStore=createFounderEntitlementReviewStore({...config,enabled:true,allowRecipientReview:true,allowExpirationPreview:true,allowExpirationStaging:true,founderConfig:previewConfig});
+const stageInput={...recipientInput,confirmed:true},beforeStaging=connections;
+await assert.rejects(()=>previewStore.stageExpirationNotice(token,founder,stageInput));
+await assert.rejects(()=>stagingStore.stageExpirationNotice(token,id(99),stageInput));
+await assert.rejects(()=>stagingStore.stageExpirationNotice(token,founder,{...stageInput,confirmed:false}));
+await assert.rejects(()=>stagingStore.stageExpirationNotice(token,founder,{...stageInput,chatId:123456}));
+assert.equal(connections,beforeStaging);
+for(const failure of ['stagingCollision','stagingBadReturn','revoked']){
+ mode=failure;checks=0;await assert.rejects(()=>stagingStore.stageExpirationNotice(token,founder,stageInput));assert.equal(calls.at(-1).sql,'rollback');assert.equal(stagingRecords.size,0);
+}
+for(const failure of ['recipientOptedOut','recipientReoptedIn','recipientUnlinked','cancelled']){
+ mode=failure;checks=0;const result=await stagingStore.stageExpirationNotice(token,founder,stageInput);assert.equal(result.staged,false);assert.equal(stagingRecords.size,0);
+}
+for(const [key,botRole] of [[employerKey,'user'],[founderKey,'founder']]){
+ mode='normal';checks=0;calls=[];
+ const result=await stagingStore.stageExpirationNotice(token,founder,{...scope,noticeKey:key,confirmed:true});
+ assert.equal(result.status,'staged_for_review');assert.equal(result.staged,true);assert.equal(result.botRole,botRole);
+ for(const k of ['deliveryEnabled','deliveryAuthorized','queueCreated','notificationSent','renewalAuthorized','paymentCollected','promotionActivated'])assert.equal(result[k],false);
+ assert.ok(!Object.hasOwn(result,'text')&&!Object.hasOwn(result,'chatId'));
+ assert.ok(calls.filter(c=>/^(insert|update|delete) /i.test(c.sql)).every(c=>c.sql.startsWith('insert into private.business_expiration_notice_staging')));
+ const repeat=await stagingStore.stageExpirationNotice(token,founder,{...scope,noticeKey:key,confirmed:true});assert.equal(repeat.status,'duplicate_staging_suppressed');
+}
+assert.equal(stagingRecords.size,2);
+mode='recipientOptedOut';checks=0;assert.equal((await stagingStore.stageExpirationNotice(token,founder,stageInput)).status,'consent_unconfirmed');
+console.log('PASS isolated expiration staging role separation, duplicate suppression, revocation and rollback');
