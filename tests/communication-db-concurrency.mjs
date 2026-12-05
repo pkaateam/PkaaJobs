@@ -1673,7 +1673,12 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
    const readerConnect=async()=>{readerCheckouts++;return connectFixturePsql(container,'authorityReceipt');};
    const writer=createTelegramAuthorityRevocationStore({...config,expectedLogin:roles[0][1],connect:writerConnect});
    const reader=createTelegramAuthorityRevocationReceiptStore({...config,expectedLogin:roles[1][1],connect:readerConnect});
+   // Reserve a separate ID range for signed adapter scenarios; never reuse
+   // earlier challenge, revocation, reservation or downstream proof evidence.
    async function signedFixture(n){
+    assert.equal(sql("select count(*) from private.telegram_confirmation_challenges where challenge_id='"+confirmation(n)+"';"),'0','Signed fixture challenge ID must be fresh');
+    assert.equal(reservationCount(n),'0','Signed fixture reservation ID must be fresh');
+    assert.equal(revocations(n),'0','Signed fixture revocation ID must be fresh');
     outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
     await delay(15);
     const revokedAt=Number(sql("select floor(extract(epoch from clock_timestamp())*1000)::bigint;"));
@@ -1682,26 +1687,26 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
     const keys=['issuer','audience','eventId','challengeId','userId','sessionId','role','operation','operationDigest','source','revokedAt'];
     return {event,signature:sign(null,Buffer.from(JSON.stringify([audience,...keys.map(k=>event[k])]),'utf8'),privateKey).toString('base64url')};
    }
-   const envelope=await signedFixture(350);
-   assert.deepEqual(await reader.lookup(envelope),unconfirmed(350));
+   const envelope=await signedFixture(1350);
+   assert.deepEqual(await reader.lookup(envelope),unconfirmed(1350));
    const altered={...envelope,event:{...envelope.event,operation:'link'}};
    const before=[writerCheckouts,readerCheckouts];
    assert.deepEqual(await writer.apply(altered),{status:'denied'});
    assert.deepEqual(await reader.lookup(altered),{status:'unavailable'});
    assert.deepEqual([writerCheckouts,readerCheckouts],before);
-   assert.deepEqual(await writer.apply(envelope),{status:'recorded',eventId:revocationEvent(350),challengeId:confirmation(350)});
-   assert.deepEqual(await reader.lookup(envelope),{...unconfirmed(350),status:'revocation-recorded'});
+   assert.deepEqual(await writer.apply(envelope),{status:'recorded',eventId:revocationEvent(1350),challengeId:confirmation(1350)});
+   assert.deepEqual(await reader.lookup(envelope),{...unconfirmed(1350),status:'revocation-recorded'});
    assert.deepEqual(await writer.apply(envelope),{status:'unconfirmed'});
-   assert.equal(revocations(350),'1');assert.equal(confirmationCount(350),'0');
-   const uncertainEnvelope=await signedFixture(351);
+   assert.equal(revocations(1350),'1');assert.equal(confirmationCount(1350),'0');
+   const uncertainEnvelope=await signedFixture(1351);
    // Simulate lost acknowledgement only AFTER a real committed transaction.
    const uncertainWriter=createTelegramAuthorityRevocationStore({...config,expectedLogin:roles[0][1],connect:async()=>{
     const client=await writerConnect();
     return {query:async(q,p)=>{const result=await client.query(q,p);if(q==='commit')throw Error('Synthetic lost acknowledgement');return result;},release:discard=>client.release(discard)};
    }});
    assert.deepEqual(await uncertainWriter.apply(uncertainEnvelope),{status:'uncertain'});
-   assert.deepEqual(await reader.lookup(uncertainEnvelope),{...unconfirmed(351),status:'revocation-recorded'});
-   assert.equal(revocations(351),'1');assert.equal(confirmationCount(351),'0');
+   assert.deepEqual(await reader.lookup(uncertainEnvelope),{...unconfirmed(1351),status:'revocation-recorded'});
+   assert.equal(revocations(1351),'1');assert.equal(confirmationCount(1351),'0');
    // Supplying the wrong fixed capability cannot open the read boundary.
    const wrongReader=createTelegramAuthorityRevocationReceiptStore({...config,expectedLogin:roles[0][1],connect:writerConnect});
    assert.deepEqual(await wrongReader.lookup(envelope),{status:'unavailable'});
@@ -1718,42 +1723,42 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
    let dispatches=0;
    const countedWriter={apply:async signed=>{dispatches++;return writer.apply(signed);}};
    const delivery=flow(reservation,countedWriter);
-   const concurrent=await signedFixture(360);
+   const concurrent=await signedFixture(1360);
    const outcomes=await Promise.all([delivery.deliver(concurrent),delivery.deliver(concurrent)]);
    assert.ok(outcomes.some(v=>v.status==='revocation-recorded'));
    for(const v of outcomes){assert.ok(['revocation-recorded','unconfirmed'].includes(v.status));assert.equal(v.retryAuthorized,false);}
-   assert.equal(dispatches,1);assertState(360,1,1);
+   assert.equal(dispatches,1);assertState(1360,1,1);
    assert.deepEqual(await delivery.deliver(concurrent),projected('revocation-recorded'));assert.equal(dispatches,1);
    // Even a separately signed replacement event for the same challenge is denied.
-   const replacement={...concurrent.event,eventId:revocationEvent(364)};
+   const replacement={...concurrent.event,eventId:revocationEvent(1364)};
    const signingKeys=['issuer','audience','eventId','challengeId','userId','sessionId','role','operation','operationDigest','source','revokedAt'];
    const replacementEnvelope={event:replacement,signature:sign(null,Buffer.from(JSON.stringify([audience,...signingKeys.map(k=>replacement[k])]),'utf8'),privateKey).toString('base64url')};
    assert.deepEqual(await delivery.deliver(replacementEnvelope),projected('conflict'));
-   assert.equal(dispatches,1);assertState(364,0,0);
+   assert.equal(dispatches,1);assertState(1364,0,0);
    // Reservation committed but acknowledgement lost: no write may follow,
    // including a later delivery through a newly constructed orchestrator.
-   const lost=await signedFixture(361);
+   const lost=await signedFixture(1361);
    const lostReservation=createTelegramAuthorityReservationStore({...config,expectedLogin:roles[2][1],connect:async()=>{
     const client=await reserveConnect();
     return {query:async(q,p)=>{const result=await client.query(q,p);if(q==='commit')throw Error('Synthetic lost reservation acknowledgement');return result;},release:discard=>client.release(discard)};
    }});
    assert.deepEqual(await flow(lostReservation,countedWriter).deliver(lost),projected('unconfirmed'));
-   assert.equal(dispatches,1);assertState(361,1,0);
+   assert.equal(dispatches,1);assertState(1361,1,0);
    assert.deepEqual(await flow(reservation,countedWriter).deliver(lost),projected('unconfirmed'));
-   assert.equal(dispatches,1);assertState(361,1,0);
+   assert.equal(dispatches,1);assertState(1361,1,0);
    // Cancellation committed but acknowledgement lost: recover the receipt,
    // not a second cancellation. The original reservation remains immutable.
-   const lostWrite=await signedFixture(362);
+   const lostWrite=await signedFixture(1362);
    let uncertainDispatches=0;
    const countedUncertain={apply:async signed=>{uncertainDispatches++;return uncertainWriter.apply(signed);}};
    assert.deepEqual(await flow(reservation,countedUncertain).deliver(lostWrite),projected('revocation-recorded'));
    assert.deepEqual(await flow(reservation,countedUncertain).deliver(lostWrite),projected('revocation-recorded'));
-   assert.equal(uncertainDispatches,1);assertState(362,1,1);
+   assert.equal(uncertainDispatches,1);assertState(1362,1,1);
    // A different capability cannot reserve a new event.
-   const wrong=await signedFixture(363);
+   const wrong=await signedFixture(1363);
    const wrongReserve=createTelegramAuthorityReservationStore({...config,expectedLogin:roles[0][1],connect:writerConnect});
    assert.deepEqual(await flow(wrongReserve,countedWriter).deliver(wrong),projected('unavailable'));
-   assert.equal(dispatches,1);assertState(363,0,0);
+   assert.equal(dispatches,1);assertState(1363,0,0);
    console.log('PASS Telegram durable delivery orchestration against real PostgreSQL: concurrent dispatch, immutable reservation, lost acknowledgements and read-only recovery');
 
   }finally{
