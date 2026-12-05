@@ -41,6 +41,11 @@ export function telegramProofBehaviorSql({candidate,employer}){
  d2:=private.telegram_operation_digest(auth.uid(),${session(candidate)},'candidate','preferences',null,null,null,true,'km');
  insert into private.telegram_provider_reauth_events(event_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,recorded_at) values(e2,auth.uid(),${session(candidate)},'candidate','preferences',d2,stamp,stamp);
  insert into private.telegram_operation_confirmations(confirmation_id,user_id,session_id,participant_role,operation,operation_digest,confirmed_at,expires_at) values(c2,auth.uid(),${session(candidate)},'candidate','preferences',d2,stamp,stamp+interval '4 minutes');
+ begin
+ perform private.telegram_issue_reauthentication_proof(p,${session(candidate)},'candidate','preferences',d2,e2,c2);
+ raise exception 'Proof ID collision admitted';
+ exception when unique_violation then null;end;
+ if not exists(select 1 from private.telegram_provider_reauth_events where event_id=e2 and consumed_at is null and revoked_at is null) or not exists(select 1 from private.telegram_operation_confirmations where confirmation_id=c2 and consumed_at is null and revoked_at is null) then raise exception 'Proof ID collision consumed fresh evidence';end if;
  if private.telegram_issue_reauthentication_proof(p2,${session(candidate)},'candidate','preferences',d2,e2,c2)->>'status' is distinct from 'issued' then raise exception 'Preference proof issuance failed';end if;
  if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',true,'zh') is distinct from false then raise exception 'Locale substitution admitted';end if;
  if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',true,'km') is distinct from true then raise exception 'Confirmed preference denied';end if;
