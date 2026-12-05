@@ -79,6 +79,42 @@ jobs:
             # These capability names are rollback-only prerequisites for explicit revokes.
             printf '%s\n' 'CREATE ROLE pkaa_telegram_user_bot NOLOGIN; CREATE ROLE pkaa_telegram_founder_bot NOLOGIN; CREATE ROLE pkaa_telegram_account NOLOGIN; CREATE ROLE pkaa_telegram_user_notice NOLOGIN; CREATE ROLE pkaa_telegram_founder_notice NOLOGIN; CREATE ROLE pkaa_telegram_user_ai NOLOGIN; CREATE ROLE pkaa_telegram_founder_ai NOLOGIN;'
             cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-retention.sql tests/telegram-database-acceptance.sql
+            cat database/review/telegram-operation-digest.sql
+            cat <<'SQL'
+          DO $digest_test$
+          DECLARE
+            u uuid := '00000000-0000-4000-8000-000000000001';
+            s uuid := '00000000-0000-4000-8000-000000000002';
+            r text;
+          BEGIN
+            IF private.telegram_operation_digest(u,s,'candidate','unlink') IS DISTINCT FROM '051ef97048a9b14d3a3635cf4383e7dd25f6d8143d95002dfeb39c280a8aeafa'
+              OR private.telegram_operation_digest(u,s,'candidate','link',9007199254740991,repeat('a',64),1796256000) IS DISTINCT FROM 'be8d470a05d4af3d1c033996e0f004e68f9da5692dc2710bac3cac7a97c6da9a'
+              OR private.telegram_operation_digest(u,s,'candidate','preferences',NULL,NULL,NULL,false,'km') IS DISTINCT FROM '1af67c9f36cc4ec79fc755440ab36bd9f108c159697b0263773d6d50567dbae0' THEN
+              RAISE EXCEPTION 'Telegram digest parity mismatch';
+            END IF;
+            FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+              IF has_function_privilege(r,'private.telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)','EXECUTE') THEN
+                RAISE EXCEPTION 'Unexpected Telegram digest execution privilege';
+              END IF;
+            END LOOP;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'candidate','link',9007199254740992,repeat('a',64),1796256000);
+              RAISE EXCEPTION 'Unsafe Telegram identifier accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'candidate','unlink',NULL,NULL,NULL,false,NULL);
+              RAISE EXCEPTION 'Unexpected unlink argument accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'admin','unlink');
+              RAISE EXCEPTION 'Invalid Telegram role accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+          END;
+          $digest_test$;
+          SQL
             printf '\nROLLBACK;\n'
           } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
           echo 'Telegram schema, sequential admission, quotas, terminal receipts and retention accepted; transaction rolled back.'
