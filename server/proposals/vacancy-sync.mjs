@@ -9,15 +9,18 @@ import {createScheduledVacancyExecution} from './vacancy-scheduled-execution.mjs
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v);
 const outcomes=['pending-review','duplicate','conflict-review','possible-duplicate-review','rejected'];
-export function createVacancySync({enabled=false,readFeed,saveBatch}={}){
- if([readFeed,saveBatch].some(f=>typeof f!=='function'))throw Error('Trusted synchronization dependencies required');
+export function createVacancySync({enabled=false,readFeed,saveBatch,authorizeEmpty=null}={}){
+ if([readFeed,saveBatch].some(f=>typeof f!=='function')||authorizeEmpty!==null&&typeof authorizeEmpty!=='function')throw Error('Trusted synchronization dependencies required');
  return async (credential,actorId,input)=>{
   if(enabled!==true)throw Error('Synchronization unavailable');
   if(!id(actorId)||!id(input?.batchId)||!source(input?.sourceId)||input.confirmation!==true||Object.keys(input).sort().join(',')!=='batchId,confirmation,sourceId')throw Error('Invalid synchronization request');
   const {batchId,sourceId}=input;
   const feed=await readFeed(credential,actorId,sourceId);
   if(feed?.sourceId!==sourceId||feed.evidence?.sourceId!==sourceId||feed.persisted!==false||feed.publicationEnabled!==false||!Array.isArray(feed.rows)||feed.rows.length>200||feed.rows.some(r=>r!==null&&r?.sourceId!==sourceId))throw Error('Unconfirmed feed');
-  if(feed.rows.length===0)return {batchId,sourceId,status:'empty',persisted:false,publicationEnabled:false,counts:{}};
+  if(feed.rows.length===0){
+   if(authorizeEmpty!==null&&await authorizeEmpty(credential,actorId,{batchId,sourceId,feedEvidence:feed.evidence})!==true)throw Error('Empty feed authorization unconfirmed');
+   return {batchId,sourceId,status:'empty',persisted:false,publicationEnabled:false,counts:{}};
+  }
   // Never accept precomputed feed-local decisions as historical dedupe results.
   const saved=await saveBatch(credential,actorId,{batchId,rows:feed.rows,feedEvidence:feed.evidence});
   if(saved?.batchId!==batchId||saved.persisted!==true||saved.publicationEnabled!==false||!Array.isArray(saved.results)||saved.results.length!==feed.rows.length||saved.results.some((r,i)=>r?.index!==i||!outcomes.includes(r.status)))throw Error('Unconfirmed synchronization');
@@ -25,7 +28,7 @@ export function createVacancySync({enabled=false,readFeed,saveBatch}={}){
   return {batchId,sourceId,status:'recorded',persisted:true,publicationEnabled:false,counts};
  };
 }
-function createIntegratedSyncCore({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport,beforeTransport,authorizeFeedBatch}={}){
+function createIntegratedSyncCore({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport,beforeTransport,authorizeFeedBatch,authorizeEmpty}={}){
  const run=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  const readFeed=async (credential,actorId,sourceId)=>{
   const loadAuthorizedSource=async requested=>{
@@ -42,7 +45,7 @@ function createIntegratedSyncCore({enabled=false,connect,verifyCredential,verify
   return createVacancyFeedReader({enabled,loadAuthorizedSource,verifyPermission,now,resolveHost,transport,beforeTransport})(sourceId);
  };
  const saveBatch=createVacancyImportStore({enabled,connect,verifyCredential,now,authorizeFeedBatch});
- return createVacancySync({enabled,readFeed,saveBatch});
+ return createVacancySync({enabled,readFeed,saveBatch,authorizeEmpty});
 }
 
 export function createIntegratedVacancySync({enabled=false,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport}={}){
@@ -68,7 +71,13 @@ export function createIntegratedScheduledVacancySync({enabled=false,schedulerAct
     if(now()>=boundary.end)throw Error('Scheduled batch window closed');
     return true;
    };
-   return createIntegratedSyncCore({...deps,resolveHost,transport,beforeTransport,authorizeFeedBatch})(credential,actorId,input);
+   // Empty feeds bypass the batch writer; independently recheck their source
+   // evidence and live reservation after retrieval, before terminal recording.
+   const authorizeEmpty=async(token,owner,batch)=>{
+    if(!transportChecked||token!==credential||owner!==actorId||batch.batchId!==ref.batchId||batch.sourceId!==ref.sourceId)throw Error('Scheduled empty feed scope mismatch');
+    return verifyBeforeRetrieval(token,owner,ref,batch.feedEvidence);
+   };
+   return createIntegratedSyncCore({...deps,resolveHost,transport,beforeTransport,authorizeFeedBatch,authorizeEmpty})(credential,actorId,input);
   }
  });
 }
