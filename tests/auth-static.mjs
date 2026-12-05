@@ -325,14 +325,16 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(history>owner&&start>history&&end<historyEnd&&historyEnd<ownerEnd);
  const panel=source.slice(start,end);
  const controls=[...panel.matchAll(/<(?:select|input|button|textarea)\b[^>]*>/g)];
- assert.deepEqual(controls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]),['employerEntitlementRequest','employerEntitlementTarget','employerEntitlementLoad']);
+ assert.deepEqual(controls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]),['employerEntitlementRequest','employerEntitlementTarget','employerEntitlementLoad','employerEntitlementNoticeDays','employerEntitlementLifecycle']);
  for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
- for(const id of ['employerEntitlementRequest','employerEntitlementTarget'])assert.ok(panel.includes('<label for="'+id+'"'));
+ for(const id of ['employerEntitlementRequest','employerEntitlementTarget','employerEntitlementNoticeDays'])assert.ok(panel.includes('<label for="'+id+'"'));
  assert.ok(panel.includes('maxlength="36" autocomplete="off" disabled'));
+ assert.match(controls[3][0],/type="number" min="1" max="30" step="1" value="7" disabled/);
+ assert.ok(source.slice(end,historyEnd).includes('id="employerEntitlementLifecycleResult" aria-live="polite"'));
  assert.ok(panel.includes('This is historical review only, not activation.'));
  assert.ok(source.slice(end,historyEnd).includes('id="employerEntitlementStatus" aria-live="polite"'));
  const labels=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
- assert.equal(labels.length,5);
+ assert.equal(labels.length,7);
  for(const [,en,km,zh] of labels)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
  console.log('PASS employer historical entitlement preview, accessible trilingual labels and closed release controls');
 }
