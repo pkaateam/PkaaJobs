@@ -893,3 +893,33 @@ console.log('PASS Telegram preparation receipt transport: fixed route and SQL, s
  }
 }
 console.log('PASS Telegram preparation receipt HTTP: fixed endpoint, scoped admission, historical-only response and stale session denial');
+
+
+import {createTelegramPreparationReceiptClient} from '../client/proposals/telegram-confirmation-receipt-client.mjs';
+{
+ const origin='https://fixture.invalid';
+ const session={owner:ownerId,sessionId,role:'candidate',verified:true,generation:1,accessToken:token};
+ const positive={status:'preparation-recorded',attemptId:other,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json'}});
+ let current={...session},calls=[],reply=()=>json(positive),refresh=async()=>{};
+ const config={enabled:true,origin,getSession:()=>current,ensureSession:()=>refresh(),fetchImpl:async(url,opts)=>{calls.push({url,opts});return reply();}};
+ const client=createTelegramPreparationReceiptClient(config),unavailable={status:'unavailable'};
+ assert.deepEqual(await createTelegramPreparationReceiptClient({...config,enabled:false}).lookup({attemptId:other}),unavailable);
+ for(const input of [{challengeId:other},{attemptId:other,challengeId:other},{attemptId:'invalid'},{attemptId:other,mode:'confirmation'}])assert.deepEqual(await client.lookup(input),unavailable);
+ assert.equal(calls.length,0);
+ const receipt=await client.lookup({attemptId:other});assert.deepEqual(receipt,positive);assert.ok(Object.isFrozen(receipt));
+ assert.equal(calls[0].url,origin+'/telegram/preparation-receipt');assert.deepEqual(JSON.parse(calls[0].opts.body),{attemptId:other});
+ assert.equal(calls[0].opts.headers.Authorization,'Bearer '+token);assert.equal(calls[0].opts.credentials,'omit');assert.equal(calls[0].opts.cache,'no-store');assert.equal(calls[0].opts.redirect,'error');
+ reply=()=>json({...positive,status:'unconfirmed'});assert.deepEqual(await client.lookup({attemptId:other}),{...positive,status:'unconfirmed'});
+ for(const v of [{...positive,status:'confirmation-recorded'},{...positive,challengeId:other},{...positive,attemptId:ownerId},{...positive,retryAuthorized:true},{...positive,accountChangeConfirmed:true},{...positive,historicalOnly:false}]){
+  reply=()=>json(v);assert.deepEqual(await client.lookup({attemptId:other}),unavailable);
+ }
+ reply=()=>json({status:'unavailable'},429);assert.deepEqual(await client.lookup({attemptId:other}),unavailable);
+ reply=()=>json(positive);refresh=async()=>{current={...session,sessionId:other};};const before=calls.length;assert.deepEqual(await client.lookup({attemptId:other}),unavailable);assert.equal(calls.length,before);
+ current={...session};refresh=async()=>{};
+ let resolve;reply=()=>new Promise(r=>resolve=r);const pending=client.lookup({attemptId:other});await new Promise(r=>setImmediate(r));assert.equal(typeof resolve,'function');
+ assert.deepEqual(await client.lookup({attemptId:other}),unavailable);current={...session,generation:2};client.sync();resolve(json(positive));assert.deepEqual(await pending,unavailable);assert.equal(calls.at(-1).opts.signal.aborted,true);
+ current={...session};const cancel=new AbortController();const aborted=client.lookup({attemptId:other},cancel.signal);await new Promise(r=>setImmediate(r));cancel.abort();resolve(json(positive));assert.deepEqual(await aborted,unavailable);
+ client.destroy();assert.deepEqual(await client.lookup({attemptId:other}),unavailable);
+}
+console.log('PASS Telegram preparation receipt browser transport: fixed route, exact opaque reference, historical-only result and session cancellation');
