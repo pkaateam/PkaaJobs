@@ -22,5 +22,21 @@ await assert.rejects(()=>createBusinessPerformanceClient(config).load());assert.
 const client=createBusinessPerformanceClient({...config,enabled:true});
 assert.deepEqual(await client.load(),projected);assert.equal(calls[0].url,origin+'/business-admin/performance');assert.equal(calls[0].options.body,undefined);assert.equal(calls[0].options.credentials,'omit');
 for(const scenario of ['unsafe','oversize']){mode=scenario;await assert.rejects(()=>client.load());}
+// Malformed reports and non-JSON responses must not expose financial metrics.
+const invalidReportResponses=[
+ ()=>new Response(JSON.stringify({status:'ok',report}),{status:403,headers:{'content-type':'application/json'}}),
+ ()=>new Response(JSON.stringify({status:'ok',report}),{headers:{'content-type':'text/plain'}}),
+ ()=>new Response('{invalid',{headers:{'content-type':'application/json'}}),
+ ()=>new Response(new Uint8Array([0xc3,0x28]),{headers:{'content-type':'application/json'}}),
+ ()=>new Response(JSON.stringify({status:'denied',report}),{headers:{'content-type':'application/json'}})
+];
+for(const response of invalidReportResponses){
+ const rejected=createBusinessPerformanceClient({...config,enabled:true,fetchImpl:async()=>response()});
+ await assert.rejects(()=>rejected.load());
+}
+for(const patch of [{owner:id(99),verifiedAdmin:false},{generation:-1},{accessToken:'invalid'}]){
+ session={...initial,...patch};const before=calls.length;await assert.rejects(()=>client.load());assert.equal(calls.length,before);
+}
+session=initial;
 mode='pending';const task=client.load();await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:2,verifiedAdmin:false};client.sync();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).options.signal.aborted,true);
 console.log('PASS protected business performance client, aggregate consistency, bounded response and session isolation');
