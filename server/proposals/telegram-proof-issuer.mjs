@@ -41,8 +41,10 @@ export function createTelegramProofIssuer({enabled=false,userBotToken,verifySess
    // revalidate evidence and confirmation, consume both IDs exactly once and
    // insert the proof together. Never issue on an ambiguous persistence outcome.
    const result=await store.issueAtomic(Object.freeze({...bound,proofId,confirmationId,eventId:evidence.eventId,reauthenticatedAt:evidence.reauthenticatedAt,issuedAt,expiresAt}));
-   if(result?.status!=='issued'||result.proofId!==proofId)return denied();
-   return Object.freeze({status:'issued',proofId,expiresAt});
+   // The database may shorten expiry to the durable confirmation deadline.
+   const receivedAt=now(),databaseExpiry=result?.expiresAt;
+   if(result?.status!=='issued'||result.proofId!==proofId||!Number.isSafeInteger(receivedAt)||receivedAt<issuedAt||!Number.isSafeInteger(databaseExpiry)||databaseExpiry<=receivedAt||databaseExpiry>expiresAt)return denied();
+   return Object.freeze({status:'issued',proofId,expiresAt:databaseExpiry});
   }catch{return denied();}
  };
 }
