@@ -134,13 +134,16 @@ function database(env){
    sql("UPDATE public.jobs SET expires_at=now()-interval '1 day' WHERE id="+q(job)+" AND company_id="+q(company)+" AND created_by="+q(owner)+" AND title='Synthetic release vacancy' AND status='approved'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic vacancy unavailable for expiry'; END IF;");
   },
   async verifyDailySlotConcurrency(actor,identities){
+   console.log('Daily slot acceptance phase=fixture-identity');
    assert.ok(verified);assert.match(actor,uuid);
    assert.equal(identities?.admin?.id,actor);assert.match(identities?.candidate?.id,uuid);assert.match(identities?.employer?.id,uuid);
 
    // Exercise the exact inactive rate-limit proposal with real local Auth
    // claims. Roll back both the schema and counters; never install a live gate.
    {
+    console.log('Daily slot acceptance phase=rate-credential-verification');
     const {verifyCredential:verifyRateCredential}=localCommunicationAuthDependencies(env);
+    console.log('Daily slot acceptance phase=rate-credential-claims');
     const adminClaims=await verifyRateCredential(identities.admin.token),candidateClaims=await verifyRateCredential(identities.candidate.token);
     for(const [claims,identity] of [[adminClaims,identities.admin],[candidateClaims,identities.candidate]]){
      assert.equal(claims.sub,identity.id);assert.match(claims.sub,uuid);assert.match(claims.session_id,uuid);assert.equal(claims.role,'authenticated');assert.equal(claims.is_anonymous,false);
@@ -184,6 +187,7 @@ function database(env){
       END LOOP;
      END $rate_fixture$;`;
     const absentRate="IF to_regclass('private.account_access_state') IS NOT NULL OR to_regclass('private.account_access_rate_limits') IS NOT NULL OR to_regprocedure('private.consume_account_access_rate_limit()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected rate fixture schema'; END IF;";
+    console.log('Daily slot acceptance phase=rate-transaction');
     try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+absentRate+' END $fixture$;\n'+gate.slice(start,end)+'\n'+rate.slice(2,-2)+'\n'+test+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
     catch(error){
      // Log only SQLSTATE and a fixed fixture category, not SQL, JWTs or raw errors.
@@ -236,6 +240,7 @@ function database(env){
     });
    }
    try{
+    console.log('Daily slot acceptance phase=scratch-schema-install');
     runSync(setup);
 
     // Committed scratch-only copy of the rate proposal for independent connections.
@@ -355,6 +360,7 @@ function database(env){
      IF (SELECT count(*) FROM ${invocationTable} WHERE state='running')<>1 OR (SELECT count(*) FROM ${invocationTable})<>1 THEN RAISE EXCEPTION 'Global admission persistence mismatch'; END IF;
      END $admission$;
      UPDATE ${invocationTable} SET state='completed',finished_at=started_at,recorded_count=1,empty_count=0,unconfirmed_count=0 WHERE state='running';`);
+    console.log('Daily slot acceptance phase=scheduler-worker-binding');
     const nextInvocation=randomUUID(),workerRunId=randomUUID(),supervisorId=randomUUID();
     const terminalBatch=runSync(`SELECT batch_id FROM ${schema}.vacancy_sync_attempts WHERE source_id='fixture-race' AND started_at=${stamp} AND state='empty';`).trim();
     assert.match(terminalBatch,uuid);
@@ -410,6 +416,7 @@ function database(env){
     const insertReview=(reviewId,invocationId,evidenceId,started=stamp)=>`INSERT INTO ${reconciliationTable}
      (review_id,invocation_id,started_at,reviewer_id,evidence_id,terminated_at,observed_at,reviewed_at,evidence_digest,recorded_count,empty_count)
      VALUES ('${reviewId}','${invocationId}',${started},'${actor}','${evidenceId}',${stamp}+interval '10 seconds',${stamp}+interval '15 seconds',${stamp}+interval '20 seconds','${signedAuditByReview.get(reviewId)?.evidenceDigest??'a'.repeat(64)}',0,1);`;
+    console.log('Daily slot acceptance phase=reconciliation-write-race');
     const reviewRace=await Promise.all([competeSql(insertReview(reviewA,nextInvocation,evidenceA)+' SELECT pg_sleep(1);'),competeSql(insertReview(reviewB,nextInvocation,evidenceB)+' SELECT pg_sleep(1);')]);
     assert.equal(reviewRace.filter(r=>r.ok).length,1,'Exactly one reconciliation audit must commit');
     assert.equal(reviewRace.find(r=>!r.ok)?.state,'23505','Expected unique invocation review conflict');
@@ -450,6 +457,7 @@ function database(env){
      ) r;`);
      const rows=JSON.parse(raw);assert.ok(Array.isArray(rows)&&rows.length<=1);return rows[0]??null;
     };
+    console.log('Daily slot acceptance phase=persisted-receipt');
     const persisted=getReceipt(nextInvocation,winningReview,actor,receiptRef.startedAt);
     assert.ok(persisted);
     assert.deepEqual(projectReconciliationReceipt(persisted,receiptRef),{...receiptRef,status:'review-recorded',reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:winningAudit.evidenceDigest,recordedCount:0,emptyCount:1,historicalOnly:true,workerTerminationVerified:true,...reviewFlags});
@@ -560,6 +568,7 @@ function database(env){
      const denied=await rateRequest(token);assert.equal(denied.status,403);await denied.body?.cancel();
     }
     assert.equal(rateDebits,0);assert.equal(rateLookups,0);
+    console.log('Daily slot acceptance phase=http-rate-boundary');
     let rateBoundaryVerified=false;
     for(let attempt=0;attempt<3;attempt++){
      const bucket=runSync(`DELETE FROM ${rateCounters}; INSERT INTO ${rateCounters}(actor_id,window_start,request_count) VALUES ('${actor}',date_trunc('minute',clock_timestamp(),'UTC'),9) RETURNING floor(extract(epoch from window_start)/60)::bigint;`).trim();
@@ -583,6 +592,7 @@ function database(env){
 
    }finally{
     // Only this randomly named, marker-verified scratch schema is removed.
+    console.log('Daily slot acceptance phase=scratch-cleanup');
     runSync('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
     sql("IF to_regnamespace('"+schema+"') IS NOT NULL THEN RAISE EXCEPTION 'Scratch cleanup unconfirmed'; END IF;");
    }
