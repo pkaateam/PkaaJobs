@@ -40,6 +40,8 @@ export function createTelegramConfirmationChallenge({enabled=false,userBotToken,
    const challengeId=randomUUID(),issuedAt=now(),expiresAt=issuedAt+300000;
    if(!clock(issuedAt)||!clock(expiresAt)||issuedAt<v.stamp||!matches(await verifySession(v.credential),v.scope))return status('denied');
    const r=await store.createAtomic(Object.freeze({...v.scope,challengeId,issuedAt,expiresAt}),v.credential);
+   // Unknown commit outcome is not a denial and must not authorize a retry.
+   if(r?.status==='uncertain')return status('uncertain');
    const end=now();
    if(r?.status!=='created'||r.challengeId!==challengeId||!clock(r.expiresAt)||!clock(end)||end<issuedAt||r.expiresAt<=end||r.expiresAt>expiresAt)return status('denied');
    return Object.freeze({status:'challenge',challengeId,expiresAt:r.expiresAt,details:v.details});
@@ -59,6 +61,7 @@ export function createTelegramConfirmationChallenge({enabled=false,userBotToken,
    // reference once, check its expiry and live actor, then insert the durable
    // confirmation atomically. Never treat a duplicate as fresh approval.
    const r=await store.confirmAtomic(Object.freeze({...bound,approvedAt:a.approvedAt}),v.credential);
+   if(r?.status==='uncertain')return status('uncertain');
    const end=now();
    if(r?.status!=='confirmed'||r.challengeId!==v.challengeId||!uuid(r.confirmationId)||!clock(r.expiresAt)||!clock(end)||end<finish||r.expiresAt<=end||r.expiresAt>a.approvedAt+300000)return status('denied');
    return Object.freeze({status:'confirmed',confirmationId:r.confirmationId,expiresAt:r.expiresAt});
