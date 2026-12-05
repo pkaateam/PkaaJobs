@@ -33,6 +33,25 @@ window.addEventListener('load',()=>{
      check(location.top>=keyword.bottom,'Mobile hero search stacks controls');
    }
    check(byId('employerDashboard').hidden&&byId('companyWorkspace').hidden,'Guest employer controls hidden');
+
+   const historical=suffix=>byId('adminQuotationTrends'+suffix);
+   const verifyClosedHistoricalReporting=label=>{
+     for(const suffix of ['Controls','Start','End','Period','Load','Compare','Export','ComparisonExport']){
+       const node=historical(suffix);check(node&&node.disabled&&node.matches(':disabled'),label+' historical control closed '+suffix);
+     }
+     for(const suffix of ['Load','Compare','Export','ComparisonExport'])historical(suffix).click();
+     for(const suffix of ['Status','Summary','Comparison','Intelligence','Chart','Table'])check(historical(suffix)&&historical(suffix).textContent.trim()==='',label+' no reporting evidence '+suffix);
+   };
+   verifyClosedHistoricalReporting('Guest');
+   for(const suffix of ['Start','End','Period'])check(Boolean(document.querySelector('label[for="adminQuotationTrends'+suffix+'"]')),suffix+' reporting accessible label');
+   for(const suffix of ['Status','Comparison','Intelligence'])check(historical(suffix).getAttribute('aria-live')==='polite',suffix+' reporting announcement');
+   for(const suffix of ['Comparison','Table'])check(historical(suffix).tabIndex===0&&historical(suffix).getAttribute('role')==='region',suffix+' keyboard report region');
+   for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
+     setLocale(lang);verifyClosedHistoricalReporting(lang);
+     for(const suffix of ['Heading','Load','Compare','Export','ComparisonExport']){
+       const node=historical(suffix);check(Boolean(node.dataset[key])&&node.textContent===node.dataset[key],suffix+' localization '+lang);
+     }
+   }
    check(byId('adminVerificationWorkspace').hidden&&byId('adminVacancyWorkspace').hidden,'Guest administrator controls hidden');
    check(byId('adminMenuEntry').hidden&&getComputedStyle(byId('adminMenuEntry')).display==='none','Guest administrator menu hidden');
    check(openAdministratorCenter()===false&&!byId('pkaiTools').open,'Guest direct administrator navigation denied');
@@ -89,6 +108,7 @@ window.addEventListener('load',()=>{
      ]){
        currentUser={id:'browser-fixture',name:'Offline Test',email:'test@example.invalid',verifiedRoles:roles,rolesVerified:verified};
        updateAuthUI();
+       verifyClosedHistoricalReporting(name);
        for(const id of ['employerDashboard','companyWorkspace','employerVacancies'])check(byId(id).hidden===!employer,name+' employer visibility '+id);
        for(const id of ['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'])check(byId(id).hidden===!admin,name+' administrator visibility '+id);
        check(byId('adminMenuEntry').hidden===!admin,name+' administrator shortcut visibility');
