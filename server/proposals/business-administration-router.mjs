@@ -12,6 +12,7 @@ import {createServiceReviewDirectory} from './service-review-directory.mjs';
 import {createFinancialAuditDirectory} from './financial-audit-directory.mjs';
 import {createFinancialReviewHandler} from './financial-review-http.mjs';
 import {createBusinessPerformanceHandler} from './business-performance-http.mjs';
+import {createBusinessQuotationTrendsHandler} from './business-quotation-trends-http.mjs';
 import {createIntegratedBusinessReview} from './integrated-business-review.mjs';
 import {createIntegratedSponsorshipReport,createIntegratedSponsorshipPeriods} from './integrated-sponsorship-report.mjs';
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
@@ -21,6 +22,7 @@ const routes=new Map([
  ['/business/sponsorship-report/month','sponsorshipPeriods'],
  ['/business/sponsorship-report/year','sponsorshipPeriods'],
  ['/business-admin/performance','performance'],
+ ['/business-admin/quotation-trends','quotationTrends'],
  ['/business-review','overview'],
  ['/business-review/export','overview'],
  ['/business-review/decisions','decisions'],
@@ -46,6 +48,7 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
  if(active('sponsorshipPeriods'))handlers.set('sponsorshipPeriods',createIntegratedSponsorshipPeriods(base));
  if(active('performance'))handlers.set('performance',createBusinessPerformanceHandler(base));
+ if(active('quotationTrends'))handlers.set('quotationTrends',createBusinessQuotationTrendsHandler(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
  if(active('entitlementReviewInspect')||active('entitlementReviewDecision')||active('entitlementReviewHistory')||active('serviceLifecycleReview')){
