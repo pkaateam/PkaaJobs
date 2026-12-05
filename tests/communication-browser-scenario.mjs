@@ -44,7 +44,7 @@ try{
  for(const role of ['candidate','employer']){
   const owner=role==='candidate'?candidate:employer,other=role==='candidate'?employer:candidate;
   session={owner,generation:role==='candidate'?1:2,role,verified:true,accessToken:credential};unread=1;blocked=false;reported=false;messages=[{id:messageId,application_id:app,sender_id:other,body:incoming,created_at}];
-  const view=mountApplicationInboxDashboard({...config,loadDirectory:async s=>{check(s.owner===owner&&s.role===role&&s.ids.length===1&&s.ids[0]===app,'directory scope');return [{id:app,title}];}});
+  const view=mountApplicationInboxDashboard({...config,loadDirectory:async s=>{check(s.owner===owner&&s.role===role&&s.ids.length===1&&s.ids[0]===app,'directory scope');return [{id:app,title,status:'submitted'}];}});
   check(view.sync(),'participant mount');click('Load conversations');await until(()=>btn(title),'inbox loaded');click(title);await until(()=>btn('Check block status'),'conversation loaded');
   check(root.textContent.includes(incoming),'literal message');layout();click('Check block status');await until(()=>root.querySelector('textarea[aria-label="Write a message"]'),'composer enabled');
   const draft=root.querySelector('textarea[aria-label="Write a message"]');change(draft,'Synthetic unsent draft');view.sync();check(root.contains(draft)&&draft.value==='Synthetic unsent draft','draft retained');
