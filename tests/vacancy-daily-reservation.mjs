@@ -840,6 +840,57 @@ import {prepareReconciliationAudit,createReconciliationReview} from '../server/p
 }
 console.log('PASS independent reconciliation audit preparation: deterministic digest, exact terminal evidence, fresh termination and reviewer preflight');
 
+{
+ const ref={invocationId:session,startedAt:dispatchAt},review={...ref,reviewId:batchId,confirmation:true};
+ const binding={...ref,workerRunId:batchId,supervisorId:scheduleRevision};
+ const payload={...binding,evidenceId:scheduleRevision,terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',permanentTermination:true,executionAuthorityRevoked:true,inFlightWorkDrained:true};
+ const key=makeSupervisorKeyPair('ed25519'),signature=signSupervisorAttestation(null,terminationSigningBytes(payload),key.privateKey).toString('base64url');
+ const now=()=>Date.parse('2026-12-04T10:05:20.000Z');
+ const item={invocationId:session,ordinal:0,batchId,sourceId:'fixture',scheduleRevision,slotDate:dispatchAt.slice(0,10),plannedAt:dispatchAt};
+ for(const scenario of ['success','binding-changed','duplicate-audit','wrong-audit-receipt','commit-loss']){
+  let checkouts=0,writes=0;const releases=[],commits=[],rollbacks=[];
+  const run=createReconciliationReview({enabled:true,reviewerId:session,schedulerActorId:actor,supervisorId:scheduleRevision,publicKey:key.publicKey.export({type:'spki',format:'pem'}),now,
+   verifyCredential:async()=>({sub:session,session_id:batchId,role:'authenticated',is_anonymous:false,exp:now()/1000+3600}),
+   loadAttestation:async b=>{assert.deepEqual(b,binding);return {payload,signature};},
+   connect:async()=>{const tx=++checkouts;return {release:async discard=>{releases.push([tx,discard]);},query:async(q,p)=>{
+    if(q==='begin')return {command:'BEGIN'};
+    if(q==='commit'){commits.push(tx);if(tx===2&&scenario==='commit-loss')throw Error('Synthetic lost commit');return {command:'COMMIT'};}
+    if(q==='rollback'){rollbacks.push(tx);return {command:'ROLLBACK'};}
+    if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+    if(q.includes('from auth.users'))return {rows:[{id:session}]};
+    if(q.includes('from auth.sessions'))return {rows:[{id:batchId}]};
+    if(q.includes('private.is_admin()'))return {rows:[{actor:session,active:true,administrator:true}]};
+    if(q.includes('from private.vacancy_scheduler_worker_bindings where')){
+     assert.deepEqual(p,[ref.invocationId,ref.startedAt]);
+     return {rows:tx===1?[binding]:[{worker_run_id:scenario==='binding-changed'?actor:binding.workerRunId,supervisor_id:binding.supervisorId}]};
+    }
+    if(q.includes('from private.vacancy_scheduler_invocations where'))return {rows:[{...ref,actorId:actor,state:'unconfirmed',maxSources:1}]};
+    if(q.includes('from private.vacancy_scheduler_dispatch_items where'))return {rows:[item]};
+    if(q.includes('from private.vacancy_sync_attempts where'))return {rows:[{batchId,sourceId:'fixture',actorId:actor,state:'empty',startedAt:dispatchAt}]};
+    if(q.includes('from private.vacancy_sync_daily_slots d where'))return {rows:[{batchId,sourceId:'fixture',scheduleRevision,slotDate:item.slotDate,exactAttempt:true}]};
+    if(q.includes('from private.vacancy_import_batches where')||q.includes('from private.vacancy_import_review_rows where'))return {rows:[]};
+    if(q.startsWith('insert into private.vacancy_scheduler_reconciliation_reviews')){
+     writes++;assert.deepEqual(p.slice(0,8),[batchId,session,dispatchAt,session,scheduleRevision,payload.terminatedAt,payload.observedAt,new Date(now()).toISOString()]);
+     assert.match(p[8],/^[0-9a-f]{64}$/);assert.deepEqual(p.slice(9),[0,1]);
+     if(scenario==='duplicate-audit')throw Error('Synthetic unique conflict');
+     return {rows:[{review_id:scenario==='wrong-audit-receipt'?actor:p[0],invocation_id:p[1],evidence_id:p[4],evidence_digest:p[8]}]};
+    }
+    throw Error('Unexpected reconciliation transaction query');
+   }};}
+  });
+  if(scenario==='success'){
+   const result=await run('token',session,review);assert.equal(result.status,'review-recorded');assert.equal(result.reviewId,batchId);assert.equal(result.admissionHeld,true);
+   for(const k of ['reconciliationAuthorized','admissionReleaseAuthorized','executionAuthorized','retryAuthorized','publicationEnabled'])assert.equal(result[k],false);
+  }else await assert.rejects(run('token',session,review));
+  assert.equal(checkouts,2);assert.equal(writes,scenario==='binding-changed'?0:1);
+  assert.deepEqual(commits,['success','commit-loss'].includes(scenario)?[1,2]:[1]);
+  assert.deepEqual(rollbacks,scenario==='success'?[]:[2]);
+  assert.deepEqual(releases,[[1,false],[2,scenario!=='success']]);
+ }
+}
+console.log('PASS signed reconciliation audit transaction: binding recheck, exact insert, duplicate denial and ambiguous commit disposal');
+
+
 import {createReconciliationReviewHandler} from '../server/proposals/vacancy-scheduler-reconciliation-review-http.mjs';
 import {createReconciliationReceipt,projectReconciliationReceipt,reviewFlags} from '../server/proposals/vacancy-scheduler-reconciliation-receipt.mjs';
 {
