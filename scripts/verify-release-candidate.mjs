@@ -78,7 +78,10 @@ async function verify(sha,get){
   for(const job of jobs){
    if(!Object.hasOwn(required,job.name)||names.has(job.name)||job.run_id!==run.id||job.run_attempt!==run.run_attempt||job.head_sha!==sha||!passed(job)||!Array.isArray(job.steps))throw Error('Unverified job: '+file);
    names.add(job.name);
-   for(const step of required[job.name]){
+   // Every reported step must have a valid name, including platform-generated steps.
+   const requiredNames=new Set(required[job.name]);
+   if(job.steps.some(s=>typeof s?.name!=='string'||!s.name.trim()))throw Error('Invalid step identity: '+file);
+   for(const step of requiredNames){
     const matches=job.steps.filter(s=>s.name===step);
     if(matches.length!==1||!passed(matches[0]))throw Error('Required step not successful: '+step);
    }
@@ -148,6 +151,14 @@ async function selfTest(){
   const jobs=Object.entries(specs[i][2]).map(([name,steps])=>({...ok,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,conclusion:name===skipStep||(mode==='skipped'&&j===0)||(mode==='mini-app-skipped'&&name==='Offline Telegram Mini App Chromium acceptance')||(mode==='telegram-skipped'&&name==='Telegram bot proposal fixture checks')||(mode==='privacy-skipped'&&name==='Composed privacy workflow checks')||(mode==='quota-skipped'&&name==='Private privacy review proposal checks')||(mode==='founder-skipped'&&name==='Founder publication dashboard checks')||(mode==='entitlement-audit-skipped'&&name==='Founder entitlement audit directory checks')||(mode==='credentials-skipped'&&name==='Resolve local runtime credentials without exposing them')?'skipped':'success'}))}));
   return {total_count:jobs.length,jobs};
  };
+ // Malformed step entries must fail closed even when all required checks pass.
+ const malformed=async path=>{
+  const payload=await get(path);
+  if(Array.isArray(payload.jobs))payload.jobs[0].steps.push({status:'completed',conclusion:'success',name:''});
+  return payload;
+ };
+ await assert.rejects(()=>verify(sha,malformed),/Invalid step identity/);
+ selections.clear();
  const result=await verify(sha,get);assert.equal(result.workflows.length,3);assert.equal(result.productionApproved,false);
  for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved','rerun','mini-app-skipped','telegram-skipped','privacy-skipped','quota-skipped','founder-skipped','entitlement-audit-skipped','credentials-skipped','refresh-renumbered','refresh-wrong-name','refresh-wrong-path','late-renumbered','late-rerun','late-new-run']){mode=failure;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get));}
  // Every newly required check must fail closed when skipped, even if the job reports success.
