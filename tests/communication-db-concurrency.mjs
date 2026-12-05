@@ -471,7 +471,13 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   assert.throws(()=>sql(scoped+"select replay_key from private.telegram_identity_replays;commit;"));
   assert.throws(()=>sql(scoped+"select event_id from private.telegram_provider_reauth_events;commit;"));
  }
- outcome(restricted(employer,es),"select count(*) from private.telegram_reauthentication_proofs;",'0');
+ // The earlier association race deliberately retains both consumed proofs.
+ // Verify isolation, not a globally empty employer history.
+ outcome(restricted(employer,es),"select count(*) from private.telegram_reauthentication_proofs where user_id='"+candidate+"';",'0');
+ outcome(restricted(employer,es),"select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(181)+"' and user_id='"+employer+"' and session_id='"+es+"' and consumed_at is not null;",'1');
+ outcome(restricted(employer,es),"select count(*) from private.telegram_reauthentication_proofs where user_id<>'"+employer+"' or session_id<>'"+es+"';",'0');
+ outcome(restricted(candidate,cs),"select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(181)+"';",'0');
+ outcome(restricted(candidate,cs),"select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(180)+"' and user_id='"+candidate+"' and session_id='"+cs+"' and consumed_at is not null;",'1');
  assert.equal(sql("select count(*) from private.telegram_notification_preferences where enabled;"),'0');
  sql("delete from private.telegram_account_links where user_id in ('"+candidate+"','"+employer+"');");
  console.log('PASS Telegram restricted account owner: no caller execution, no Foundation writes, no issuance, and cross-account forced RLS isolation in synthetic fixture');
