@@ -19,3 +19,22 @@ await reject({readSessionEvidence:async()=>{throw Error('private fixture detail'
 const employer=await create({...opts,readRoles:async()=>({ownerId,roles:['employer']}),readSessionEvidence:async()=>({...evidence,role:'employer'})})(token);
 assert.equal(employer.role,'employer');
 console.log('PASS Telegram account authorization synthetic reauthentication and session boundaries');
+
+
+import {telegramOperationDigest as digest} from '../server/proposals/telegram-operation-digest.mjs';
+{
+ const scope={userId:ownerId,sessionId,role:'candidate'};
+ const unlink={...scope,operation:'unlink'};
+ const link={...scope,operation:'link',telegramUserId:'9007199254740991',replayKey:'a'.repeat(64),authDate:1796256000};
+ const preferences={...scope,operation:'preferences',enabled:false,locale:'km'};
+ // Independent SHA-256 vectors for the exact v1 newline-framed UTF-8 format.
+ assert.equal(digest(unlink),'051ef97048a9b14d3a3635cf4383e7dd25f6d8143d95002dfeb39c280a8aeafa');
+ assert.equal(digest(link),'be8d470a05d4af3d1c033996e0f004e68f9da5692dc2710bac3cac7a97c6da9a');
+ assert.equal(digest(preferences),'1af67c9f36cc4ec79fc755440ab36bd9f108c159697b0263773d6d50567dbae0');
+ assert.equal(digest(Object.fromEntries(Object.entries(link).reverse())),digest(link));
+ for(const patch of [{userId:other},{sessionId:other},{role:'employer'},{telegramUserId:'1'},{replayKey:'b'.repeat(64)},{authDate:0}])assert.notEqual(digest({...link,...patch}),digest(link));
+ for(const patch of [{enabled:true},{locale:'zh'}])assert.notEqual(digest({...preferences,...patch}),digest(preferences));
+ assert.equal(new Set([digest(unlink),digest(link),digest(preferences)]).size,3);
+ for(const input of [null,[],{...unlink,role:'admin'},{...unlink,operation:'link'},{...unlink,enabled:false},{...unlink,extra:undefined},{...unlink,[Symbol('extra')]:true},{...link,telegramUserId:'9007199254740992'},{...link,telegramUserId:'01'},{...link,telegramUserId:1},{...link,replayKey:'A'.repeat(64)},{...link,authDate:-1},{...link,authDate:1.5},{...link,authDate:1000000000000},{...preferences,enabled:'false'},{...preferences,locale:'en\nkm'}])assert.throws(()=>digest(input));
+}
+console.log('PASS Telegram account operation digest fixed vectors, identity binding and strict argument boundaries');
