@@ -37,7 +37,7 @@ export function mountFounderGovernanceOverview({enabled=false,founderId,document
    const section=document.getElementById(target);
    if(configured&&section&&!section.closest('[hidden]')){
     const button=add(row,'button',title[i]);button.type='button';
-    button.addEventListener('click',()=>{if(v!==version||current()!==identity||blockedIdentity===identity)return;const fresh=getGates();if(!fresh||!Object.hasOwn(fresh,key)||fresh[key]!==true||section.closest('[hidden]'))return;section.tabIndex=-1;section.focus();section.scrollIntoView({block:'start'});});
+    button.addEventListener('click',()=>{if(v!==version||current()!==identity||blockedIdentity===identity)return;let fresh;try{fresh=getGates();}catch{return;}if(!fresh||!Object.hasOwn(fresh,key)||fresh[key]!==true||section.closest('[hidden]'))return;section.tabIndex=-1;section.focus();section.scrollIntoView({block:'start'});});
    }else add(row,'span',title[i]);
    add(row,'span',' — '+words[configured?'configured':'closed'][i]);
   }
