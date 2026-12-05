@@ -26,3 +26,16 @@ session={...initial,owner:id(51)};const before=calls.length;await assert.rejects
 session=initial;mode='pending';let task=client.load(filter);await new Promise(resolve=>setImmediate(resolve));client.cancel();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).options.signal.aborted,true);
 task=client.load(filter);await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:2,verifiedAdmin:false};client.sync();pending();await assert.rejects(()=>task);assert.equal(calls.at(-1).options.signal.aborted,true);
 console.log('PASS founder historical notification browser: aggregate reconciliation, UTC windows, CSV privacy, bounded transport and session isolation');
+
+ // Denied analytics responses must be disposed without reading or parsing.
+ for(const failure of ['stale-session','wrong-content-type','non-success']){
+  session={...initial,generation:10};let unreadAnalyticsCancelled=0;
+  const denied=create({...config,enabled:true,fetchImpl:async()=>{
+   if(failure==='stale-session')session={...session,generation:11};
+   const stream=new ReadableStream({cancel(){unreadAnalyticsCancelled++;}});
+   return new Response(stream,{status:failure==='non-success'?403:200,headers:{'content-type':failure==='wrong-content-type'?'text/plain':'application/json'}});
+  }});
+  await assert.rejects(()=>denied.load(filter));assert.equal(unreadAnalyticsCancelled,1);
+ }
+ console.log('PASS founder analytics denied response stream disposal');
+
