@@ -15,7 +15,11 @@ begin
  if not coalesce(private.telegram_consume_proof_via_foundation(p_proof_id,p_session_id,p_role,'unlink',digest),false) then return false;end if;
  -- No caller-supplied actor, cross-account deletion or raw replay access.
  -- The Foundation actor lock serializes the reviewed account operations.
- if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then return false;end if;
+ -- A proof has already been consumed. Expiry is transactional failure,
+ -- not a business denial that may commit the consumed proof.
+ if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
+  raise exception 'Foundation unlink authorization elapsed before delete' using errcode='42501';
+ end if;
  delete from private.telegram_account_links where user_id=actor returning true into removed;
  -- Foreign-key cascade can wait on a concurrent queue or receipt lock.
  -- Revalidate after the entire deletion, including its cascades. Do not
@@ -45,7 +49,11 @@ begin
  -- No timestamp, locale fallback, or caller-supplied recipient identity.
  perform 1 from private.telegram_notification_preferences where user_id=actor for update;
  if not found then return false;end if;
- if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then return false;end if;
+ -- A proof has already been consumed. Expiry is transactional failure,
+ -- not a business denial that may commit the consumed proof.
+ if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
+  raise exception 'Foundation preference authorization elapsed before update' using errcode='42501';
+ end if;
  update private.telegram_notification_preferences set enabled=p_enabled,locale=p_locale
  where user_id=actor returning true into changed;
  -- A trigger or constraint may block after the pre-update check.
