@@ -1551,6 +1551,19 @@ import {createTelegramAuthorityRevocationReceiptStore} from '../server/proposals
  assert.deepEqual(ok.queries.find(x=>x.q.startsWith('select private.telegram_read_authority_revocation')).args,[event.eventId,event.challengeId,event.userId,event.sessionId,event.role,event.operation,event.operationDigest,issuer,envelope.signature,new Date(event.revokedAt).toISOString()]);
  assert.equal(ok.queries.some(x=>x.q==='commit'||x.q.includes('set_config')||x.q.includes('telegram_apply_authority_revocation')),false);
  const missing=await exercise({result:{...receipt,status:'unconfirmed'}});assert.deepEqual(missing.answer,{...receipt,status:'unconfirmed'});assert.deepEqual(missing.releases,[false]);
+ assert.equal(ok.queries.at(-1).q,'rollback');
+ assert.equal(missing.queries.at(-1).q,'rollback');
+ const unavailableReceipt=await exercise({result:{status:'unavailable'}});
+ assert.deepEqual(unavailableReceipt.answer,{status:'unavailable'});assert.deepEqual(unavailableReceipt.releases,[false]);
+ assert.equal(unavailableReceipt.queries.at(-1).q,'rollback');
+ for(const opts of [{queryError:true},{badRollback:true},{identityPatch:{clean_context:false}}]){
+  const failed=await exercise(opts);assert.deepEqual(failed.answer,{status:'unavailable'});assert.deepEqual(failed.releases,[true]);
+  assert.ok(failed.queries.filter(x=>x.q.startsWith('select private.telegram_read_authority_revocation')).length<=1);
+ }
+ for(const opts of [{clockBack:true},{releaseError:true}]){
+  const failed=await exercise(opts);assert.deepEqual(failed.answer,{status:'unavailable'});assert.deepEqual(failed.releases,[false]);
+  assert.equal(failed.queries.at(-1).q,'rollback');
+ }
  for(const input of [{...envelope,event:{...event,challengeId:ownerId}},sign({...event,issuer:'foreign'}),{...envelope,signature:'invalid'},{...envelope,credential:token}]){
   const r=await exercise({input});assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.length,0);
  }
