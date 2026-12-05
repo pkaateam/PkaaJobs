@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true ]] || { echo "Recovery drill requires GitHub Actions"; exit 1; }
 case "${GITHUB_REF:-}" in
-  refs/heads/develop/build-006-authentication|refs/heads/develop/integration|refs/heads/develop/consolidation-validation|refs/heads/develop/consolidation-rc03-preparation|refs/heads/develop/consolidation-rc04-preparation|refs/heads/develop/consolidation-rc04b-preparation) ;;
+  refs/heads/develop/build-006-authentication|refs/heads/develop/integration|refs/heads/develop/consolidation-validation|refs/heads/develop/consolidation-rc03-preparation|refs/heads/develop/consolidation-rc04-preparation|refs/heads/develop/consolidation-rc04b-preparation|refs/heads/develop/consolidation-rc05-preparation) ;;
   *) echo "Unapproved disposable recovery branch"; exit 1 ;;
 esac
 [[ "${PK_LOCAL_DB_MARKER:-}" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
