@@ -107,7 +107,11 @@ jobs:
             # Insert explicit grants to postgres only, within this rolled-back
             # transaction; no bot-to-bot or runtime caller memberships.
             awk '{print} /^create role pkaa_telegram_(user_bot|founder_bot|user_ai|founder_ai) nologin / {printf "GRANT %s TO postgres WITH INHERIT FALSE, SET TRUE;\n",$3}' database/review/telegram-server-capabilities.sql
-            awk '{print} /^create role pkaa_tg_(user|founder)_(admission|quota)_owner nologin / {printf "GRANT %s TO postgres WITH INHERIT FALSE, SET TRUE;\n",$3}' database/review/telegram-role-bound-admission.sql
+            cat database/review/telegram-role-bound-admission.sql
+            # The proposal revokes installer SET permission after ownership
+            # transfer. Regrant only the two admission-owner roles exercised
+            # by the forced-RLS fixture, after that revocation, until rollback.
+            printf '%s\n' 'GRANT pkaa_tg_user_admission_owner,pkaa_tg_founder_admission_owner TO postgres WITH INHERIT FALSE, SET TRUE;'
             cat tests/telegram-role-bound-acceptance.sql
             printf '\nROLLBACK;\n'
           } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
