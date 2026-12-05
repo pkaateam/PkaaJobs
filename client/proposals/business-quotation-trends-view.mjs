@@ -1,7 +1,9 @@
 // Accessible read-only historical quotation dashboard; explicitly mounted.
 import {createBusinessQuotationTrendsClient,quotationTrendFilter} from './business-quotation-trends-client.mjs';
 import {previousQuotationFilter,compareQuotationTrends} from './business-quotation-trends-comparison.mjs';
+import {exportQuotationTrendsCsv,exportQuotationComparisonCsv} from './business-quotation-trends-export.mjs';
 const labels={
+ exportError:['Export unavailable. Reload the report or retry.','មិនអាចនាំចេញរបាយការណ៍បាន។ សូមផ្ទុកឡើងវិញ ឬព្យាយាមម្ដងទៀត។','导出暂不可用，请重新加载或重试。'],
  compare:['Compare previous equal-duration period','ប្រៀបធៀបរយៈពេលមុនដែលមានចំនួនថ្ងៃស្មើគ្នា','比较前一个等长期间'],
  comparison:['Historical quotation comparison','ប្រៀបធៀបប្រវត្តិសម្រង់តម្លៃ','历史报价对比'],
  compareNote:['Separate report snapshots; equal-duration creation cohorts, not sales or revenue growth.','របាយការណ៍ដាច់ដោយឡែក តាមរយៈពេលបង្កើតស្មើគ្នា មិនមែនកំណើនការលក់ ឬចំណូលទេ។','独立报告快照；等长创建期间，不代表销售或收入增长。'],
@@ -26,7 +28,7 @@ const labels={
  end:['End (exclusive)','បញ្ចប់ (មិនរាប់បញ្ចូល)','结束（不含）'],
  chart:['Quotation volume by creation period','ចំនួនសម្រង់តម្លៃតាមរយៈពេលបង្កើត','按创建期间统计报价数量']
 };
-export function mountBusinessQuotationTrendsView({enabled=false,origin,document,getSession,ensureSession,getLocale=()=> 'en',fetchImpl}={}){
+export function mountBusinessQuotationTrendsView({enabled=false,origin,document,getSession,ensureSession,getLocale=()=> 'en',fetchImpl,saveFile}={}){
  const names=['Controls','Start','End','Period','Load','Status','Summary','Chart','Table'];
  const n=Object.fromEntries(names.map(k=>[k,document.getElementById('adminQuotationTrends'+k)]));
  if(Object.values(n).some(v=>!v))throw Error('Historical report controls missing');
@@ -34,25 +36,32 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
  const compareButton=document.getElementById('adminQuotationTrendsCompare'),comparePanel=document.getElementById('adminQuotationTrendsComparison');
  const hasCompare=Boolean(compareButton&&comparePanel);
  let comparison=null,compareState='idle';
+ const exportButton=document.getElementById('adminQuotationTrendsExport'),comparisonExportButton=document.getElementById('adminQuotationTrendsComparisonExport');
+ if((exportButton||comparisonExportButton)&&typeof saveFile!=='function')throw Error('Trusted export callback required');
+ let previousReport=null,exportState='idle';
+
 
  const client=createBusinessQuotationTrendsClient({enabled,origin,getSession:()=>destroyed?null:getSession(),ensureSession,fetchImpl});
  const tr=k=>labels[k][getLocale()==='km'?1:String(getLocale()).startsWith('zh')?2:0];
  const node=(tag,value)=>{const e=document.createElement(tag);if(value!==undefined)e.textContent=String(value);return e;};
  const raw=()=>({startDate:n.Start.value,endDate:n.End.value,period:n.Period.value});
  function filter(){try{const v=raw();quotationTrendFilter(v);return v;}catch{return null;}}
- function invalidate(){sequence++;client.cancel();report=null;state='idle';comparison=null;compareState='idle';}
+ function invalidate(){sequence++;client.cancel();report=null;state='idle';comparison=null;previousReport=null;compareState='idle';exportState='idle';}
  function render(){
   const active=client.sync(),s=active?getSession():null,next=s?s.owner+':'+s.generation:null;
   if(next!==identity||!next){identity=next;invalidate();n.Start.value='';n.End.value='';n.Period.value='month';selection=null;}
   const chosen=filter(),key=chosen?JSON.stringify(chosen):null;
   if(key!==selection){selection=key;invalidate();}
   for(const k of ['Controls','Start','End','Period'])n[k].disabled=!active;
-  n.Load.disabled=!active||!chosen||state==='loading'||compareState==='loading';
+  n.Load.disabled=!active||!chosen||state==='loading'||compareState==='loading'||exportState==='loading';
   for(const k of ['Status','Summary','Chart','Table'])n[k].replaceChildren();
-  if(hasCompare){compareButton.disabled=!active||!report||state==='loading'||compareState==='loading';comparePanel.replaceChildren();if(!compareButton.disabled){try{previousQuotationFilter(chosen);}catch{compareButton.disabled=true;}}}
+  if(hasCompare){compareButton.disabled=!active||!report||state==='loading'||compareState==='loading'||exportState==='loading';comparePanel.replaceChildren();if(!compareButton.disabled){try{previousQuotationFilter(chosen);}catch{compareButton.disabled=true;}}}
+  if(exportButton)exportButton.disabled=!active||!report||state==='loading'||compareState==='loading'||exportState==='loading';
+  if(comparisonExportButton)comparisonExportButton.disabled=!active||!report||!comparison||!previousReport||state==='loading'||compareState==='loading'||exportState==='loading';
   if(!active)return;
   if(!report){n.Status.append(node('p',tr(state==='idle'&&!chosen&&(n.Start.value||n.End.value)?'invalid':state)));return;}
   n.Status.append(node('p',tr('note')));
+  if(exportState==='error'||exportState==='loading')n.Status.append(node('p',tr(exportState==='error'?'exportError':'loading')));
   if(!report.requestCount)n.Status.append(node('p',tr('empty')));
   const summary=node('dl'),metrics=['requests','paidRequests','currentlyCancelled','distinctRequestingCompanies'];
   for(const k of metrics){const value=k==='requests'?report.requestCount:k==='distinctRequestingCompanies'?report.distinctRequestingCompanies:report.buckets.reduce((total,b)=>total+b[k],0);summary.append(node('dt',tr(k)),node('dd',value));}
@@ -88,17 +97,33 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
  async function compare(){
   render();if(!hasCompare||compareButton.disabled||!report)return;
   const chosen=filter(),current=report,original=identity,key=selection,request=++sequence;
-  comparison=null;compareState='loading';render();
+  comparison=null;previousReport=null;exportState='idle';compareState='loading';render();
   try{
    const prior=await client.load(previousQuotationFilter(chosen));
-   if(sequence===request&&identity===original&&selection===key&&report===current&&JSON.stringify(filter())===key){comparison=compareQuotationTrends(current,prior);compareState='idle';}
+   if(sequence===request&&identity===original&&selection===key&&report===current&&JSON.stringify(filter())===key){comparison=compareQuotationTrends(current,prior);previousReport=prior;compareState='idle';}
   }catch{if(sequence===request&&identity===original&&selection===key)compareState='error';}
   finally{if(sequence===request&&compareState==='loading')compareState='idle';render();}
  }
+
+ async function exportReport(kind){
+  render();const button=kind==='comparison'?comparisonExportButton:exportButton;
+  if(!button||button.disabled||!report)return;
+  const snapshot=report,prior=previousReport,chosen=filter(),original=identity,key=selection,request=++sequence;
+  exportState='loading';render();
+  try{
+   await ensureSession();
+   const s=getSession();
+   if(!client.sync()||!s||s.owner+':'+s.generation!==original||identity!==original||sequence!==request||selection!==key||JSON.stringify(filter())!==key||report!==snapshot||kind==='comparison'&&previousReport!==prior)return;
+   const file=kind==='comparison'?exportQuotationComparisonCsv(snapshot,prior,chosen):exportQuotationTrendsCsv(snapshot,chosen);
+   saveFile(file.filename,file.content);exportState='idle';
+  }catch{if(sequence===request&&identity===original)exportState='error';}
+  finally{if(sequence===request&&exportState==='loading')exportState='idle';render();}
+ }
+ const exportTrends=()=>exportReport('trends'),exportComparison=()=>exportReport('comparison');
  function change(){invalidate();selection=null;render();}
  async function load(){
   render();const chosen=filter();if(n.Load.disabled||!chosen)return;
-  const original=identity,key=selection,request=++sequence;comparison=null;compareState='idle';report=null;state='loading';render();
+  const original=identity,key=selection,request=++sequence;comparison=null;previousReport=null;exportState='idle';compareState='idle';report=null;state='loading';render();
   try{const result=await client.load(chosen);if(sequence===request&&identity===original&&selection===key&&JSON.stringify(filter())===key){report=result;state='idle';}}
   catch{if(sequence===request&&identity===original&&selection===key)state='error';}
   finally{if(sequence===request&&state==='loading')state='idle';render();}
@@ -106,6 +131,8 @@ export function mountBusinessQuotationTrendsView({enabled=false,origin,document,
  for(const k of ['Start','End'])n[k].addEventListener('input',change);
  n.Period.addEventListener('change',change);n.Load.addEventListener('click',load);
  if(hasCompare)compareButton.addEventListener('click',compare);
+ if(exportButton)exportButton.addEventListener('click',exportTrends);
+ if(comparisonExportButton)comparisonExportButton.addEventListener('click',exportComparison);
  render();
- return Object.freeze({sync:render,destroy:()=>{destroyed=true;if(hasCompare)compareButton.removeEventListener('click',compare);for(const k of ['Start','End'])n[k].removeEventListener('input',change);n.Period.removeEventListener('change',change);n.Load.removeEventListener('click',load);render();}});
+ return Object.freeze({sync:render,destroy:()=>{destroyed=true;if(exportButton)exportButton.removeEventListener('click',exportTrends);if(comparisonExportButton)comparisonExportButton.removeEventListener('click',exportComparison);if(hasCompare)compareButton.removeEventListener('click',compare);for(const k of ['Start','End'])n[k].removeEventListener('input',change);n.Period.removeEventListener('change',change);n.Load.removeEventListener('click',load);render();}});
 }
