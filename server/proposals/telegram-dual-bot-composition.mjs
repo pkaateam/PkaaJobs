@@ -32,12 +32,14 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
    const time=clock();if(!Number.isFinite(time))return {enabled:false};
    const reportDate=new Date(time).toISOString().slice(0,10);
    const safe=async fn=>{try{return await fn();}catch{return null;}};
-   const [business,financial,development]=await Promise.all([
+   const securityEvaluation=Object.hasOwn(gates,'securityIncidentSummary')&&gates.securityIncidentSummary===true;
+   const [business,financial,development,security]=await Promise.all([
     safe(()=>readSummary({intent:'business'})),
     safe(()=>readSummary({intent:'financial'})),
-    safe(()=>readGithubSummary({intent:'development'}))
+    safe(()=>readGithubSummary({intent:'development'})),
+    securityEvaluation?safe(()=>readSummary({intent:'incidents'})):null
    ]);
-   return {enabled:true,reportDate,business,financial,development};
+   return {enabled:true,reportDate,business,financial,development,securityEvaluation,security};
   }
   if(intent==='incidents'){
    if(!founderOn||!Object.hasOwn(gates,'securityIncidentSummary')||gates.securityIncidentSummary!==true||typeof founder.readIncidentSnapshot!=='function')return {complete:false};
