@@ -966,6 +966,138 @@ function database(env){
     }
    }
   },
+  async verifyTelegramLifecycleRaces(claims){
+   assert.ok(verified);
+   const {telegramNotificationLifecycleRacePlan}=await import('./telegram-notification-lifecycle-race-plan.mjs');
+   const plan=telegramNotificationLifecycleRacePlan(claims),actor=claims.candidate.sub;
+   assert.match(actor,uuid);
+   const roles=['pkaa_fixture_tg_user_life','pkaa_fixture_tg_founder_life','pkaa_tg_user_notice_owner','pkaa_tg_founder_notice_owner','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','pkaa_telegram_user_ai','pkaa_telegram_founder_ai'];
+   const tables=['telegram_delivery_receipts','telegram_notification_queue','telegram_notification_preferences','telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_ai_quota'];
+   const functions=['telegram_user_notice_authorize(uuid,uuid,bigint,text,text)','telegram_founder_notice_authorize(uuid,uuid,bigint,text,text,bigint)','telegram_user_notice_deny(uuid,uuid)','telegram_founder_notice_deny(uuid,uuid)','telegram_user_notice_claim(uuid)','telegram_user_notice_complete(uuid,text)','telegram_founder_notice_claim(uuid,bigint)','telegram_founder_notice_complete(uuid,text)','telegram_lock_notice_recipient(uuid)','telegram_claim_user_notification(uuid)','telegram_claim_founder_notification(uuid,bigint)','telegram_complete_delivery(text,uuid,text)','telegram_admit_update(text,bigint)','telegram_reserve_ai_unit(text)','telegram_link_account(uuid,text,bigint,text,bigint)','telegram_unlink_account(uuid,text)','telegram_set_notification_preferences(uuid,text,boolean,text)'];
+   const absent="IF "+[...roles.map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...functions.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected notification lifecycle race residue'; END IF;";
+   // Refuse to modify even a synthetic fixture with pre-existing access state.
+   // The suspension scenario may create only a new row for this exact actor.
+   const cleanActor="IF EXISTS(SELECT 1 FROM private.account_access_state WHERE user_id='"+actor+"') THEN RAISE EXCEPTION 'Notification race requires fresh synthetic access state'; END IF;";
+   const ddl=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability','telegram-notification-delivery-authorization','telegram-notification-denial','telegram-notification-delivery-completion'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   // Catalog installation deliberately revokes the installer's owner SET
+   // path. Use the same narrow, temporary grantor sequence as the passing
+   // sequential behavior fixture, before starting independent connections.
+   const setup=`
+    CREATE ROLE pkaa_fixture_tg_user_life NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    CREATE ROLE pkaa_fixture_tg_founder_life NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    GRANT pkaa_fixture_tg_user_life,pkaa_fixture_tg_founder_life TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+    GRANT USAGE ON SCHEMA private TO pkaa_fixture_tg_user_life,pkaa_fixture_tg_founder_life;
+    GRANT pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+    SET LOCAL ROLE pkaa_tg_user_notice_owner;
+    GRANT EXECUTE ON FUNCTION private.telegram_user_notice_authorize(uuid,uuid,bigint,text,text),private.telegram_user_notice_deny(uuid,uuid),private.telegram_user_notice_complete(uuid,text) TO pkaa_fixture_tg_user_life;
+    RESET ROLE;
+    SET LOCAL ROLE pkaa_tg_founder_notice_owner;
+    GRANT EXECUTE ON FUNCTION private.telegram_founder_notice_authorize(uuid,uuid,bigint,text,text,bigint),private.telegram_founder_notice_deny(uuid,uuid),private.telegram_founder_notice_complete(uuid,text) TO pkaa_fixture_tg_founder_life;
+    RESET ROLE;
+    REVOKE pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner FROM CURRENT_USER;
+    DO $notice_race_grants$ DECLARE r text; o text; f text; BEGIN
+     FOREACH r IN ARRAY ARRAY['user','founder'] LOOP
+      o:='pkaa_fixture_tg_'||r||'_life';
+      IF NOT has_schema_privilege(o,'private','USAGE') OR pg_has_role(o,'pkaa_tg_'||r||'_notice_owner','MEMBER') THEN RAISE EXCEPTION 'Unsafe notice race caller'; END IF;
+      f:='private.telegram_'||r||'_notice_authorize(uuid,uuid,bigint,text,text'||CASE WHEN r='user' THEN '' ELSE ',bigint' END||')';
+      IF NOT has_function_privilege(o,f,'EXECUTE') OR NOT has_function_privilege(o,'private.telegram_'||r||'_notice_deny(uuid,uuid)','EXECUTE') OR NOT has_function_privilege(o,'private.telegram_'||r||'_notice_complete(uuid,text)','EXECUTE') THEN RAISE EXCEPTION 'Notice race wrapper grant ineffective' USING ERRCODE='42501'; END IF;
+     END LOOP;
+     IF has_function_privilege('pkaa_fixture_tg_user_life','private.telegram_founder_notice_authorize(uuid,uuid,bigint,text,text,bigint)','EXECUTE') OR has_function_privilege('pkaa_fixture_tg_founder_life','private.telegram_user_notice_authorize(uuid,uuid,bigint,text,text)','EXECUTE') OR has_function_privilege('pkaa_fixture_tg_user_life','private.telegram_founder_notice_deny(uuid,uuid)','EXECUTE') OR has_function_privilege('pkaa_fixture_tg_founder_life','private.telegram_user_notice_deny(uuid,uuid)','EXECUTE') THEN RAISE EXCEPTION 'Cross-bot race capability exposed'; END IF;
+     IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND (pg_has_role(current_user,'pkaa_tg_user_notice_owner','SET') OR pg_has_role(current_user,'pkaa_tg_founder_notice_owner','SET')) THEN RAISE EXCEPTION 'Notice race installer SET path retained'; END IF;
+    END $notice_race_grants$;`;
+   const args=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'];
+   const guarded=body=>'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+' END $fixture$;\n'+body+'\nCOMMIT;';
+   const sync=input=>execFileSync('docker',args,{input,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000,maxBuffer:65536}).trim();
+   const execute=query=>new Promise((resolve,reject)=>{
+    const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},(error,stdout,stderr)=>{
+     if(error){const state=String(stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];if(state)console.error('Telegram notification lifecycle race sqlstate='+state);reject(Error('Notification lifecycle race connection failed'));}else resolve(stdout.trim().split(/\r?\n/).at(-1));
+    });
+    child.stdin.on('error',()=>{});
+    child.stdin.end(query.replace('BEGIN;','BEGIN; DO $fixture$ BEGIN '+guard+' END $fixture$;'));
+   });
+   // Wrappers belong to the restricted owners, not necessarily to the
+   // non-superuser installer. Reacquire SET only during guarded cleanup.
+   // All these roles were checked absent before the disposable fixture.
+   const ownedWrappers={
+    pkaa_tg_user_notice_owner:['telegram_user_notice_authorize(uuid,uuid,bigint,text,text)','telegram_user_notice_deny(uuid,uuid)','telegram_user_notice_claim(uuid)','telegram_user_notice_complete(uuid,text)'],
+    pkaa_tg_founder_notice_owner:['telegram_founder_notice_authorize(uuid,uuid,bigint,text,text,bigint)','telegram_founder_notice_deny(uuid,uuid)','telegram_founder_notice_claim(uuid,bigint)','telegram_founder_notice_complete(uuid,text)']
+   };
+   const wrapperNames=new Set(Object.values(ownedWrappers).flat());
+   // All dependencies are enumerated. Drop wrappers as their actual owners,
+   // then remove the reviewed tables/routines and explicit schema grants.
+   // Avoid broad DROP OWNED: restricted roles cannot necessarily perform
+   // its cross-object ACL cleanup on the managed provider. DROP ROLE itself
+   // must reject any unenumerated dependency; nothing is silently ignored.
+   const teardown='GRANT pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; '+
+    "SELECT 'NOTICE_CLEANUP=wrappers'; "+
+    Object.entries(ownedWrappers).map(([owner,names])=>'SET LOCAL ROLE '+owner+'; DROP FUNCTION '+names.map(n=>'private.'+n).join(',')+'; RESET ROLE;').join(' ')+
+    " SELECT 'NOTICE_CLEANUP=routines'; DROP FUNCTION "+functions.filter(n=>!wrapperNames.has(n)).map(n=>'private.'+n).join(',')+'; '+
+    " SELECT 'NOTICE_CLEANUP=tables'; DROP TABLE "+tables.map(n=>'private.'+n).join(',')+'; '+
+    " SELECT 'NOTICE_CLEANUP=schema-grants'; REVOKE USAGE ON SCHEMA private FROM pkaa_fixture_tg_user_life,pkaa_fixture_tg_founder_life,pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner; "+
+    " SELECT 'NOTICE_CLEANUP=memberships'; REVOKE pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner,pkaa_fixture_tg_user_life,pkaa_fixture_tg_founder_life FROM CURRENT_USER; "+
+    " SELECT 'NOTICE_CLEANUP=roles'; DROP ROLE "+roles.join(',')+';';
+   for(const scenario of plan){
+    console.log('Telegram notification lifecycle race scenario='+scenario.name+' phase=preflight');
+    sql(absent+cleanActor);
+    try{sync(guarded(ddl+'\n'+setup));}
+    catch(error){
+     const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+     console.error('Telegram notification lifecycle race setup sqlstate='+(state??'unknown'));
+     sql(absent+cleanActor);throw Error('Notification lifecycle race setup failed');
+    }
+    try{
+     console.log('Telegram notification lifecycle race scenario='+scenario.name+' phase=seed');
+     sync(guarded(scenario.seed));
+     console.log('Telegram notification lifecycle race scenario='+scenario.name+' phase=concurrent-execution');
+     let settled;
+     if(scenario.blocker){
+      const tag='pkaa-notice-race-'+randomUUID();
+      const blocker=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},()=>{});
+      blocker.stdin.on('error',()=>{});
+      let output='',workers=[];
+      blocker.stdout.on('data',chunk=>{output=(output+String(chunk)).slice(-4096);});
+      const exited=new Promise(resolve=>blocker.once('close',resolve));
+      try{
+       blocker.stdin.write("BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN "+guard+" END $fixture$; "+scenario.blocker+" SELECT 'NOTICE_LOCK_READY';\n");
+       for(let i=0;i<100&&!output.includes('NOTICE_LOCK_READY');i++)await new Promise(resolve=>setTimeout(resolve,50));
+       assert.ok(output.includes('NOTICE_LOCK_READY'),'Notification race blocker not ready');
+       workers=scenario.queries.map((query,i)=>execute(query.replace('BEGIN;',"BEGIN; SET LOCAL application_name='"+tag+"-"+i+"';")));
+       const results=Promise.allSettled(workers);
+       let waiting=false;
+       for(let i=0;i<60&&!waiting;i++){
+        waiting=sync(guarded("SELECT count(*)=2 FROM pg_catalog.pg_stat_activity WHERE application_name IN ('"+tag+"-0','"+tag+"-1') AND wait_event_type='Lock';"))==='t';
+        if(!waiting)await new Promise(resolve=>setTimeout(resolve,100));
+       }
+       assert.ok(waiting,'Both restricted notification workers must reach lock contention');
+       blocker.stdin.end('ROLLBACK;\n');await exited;settled=await results;
+      }finally{
+       if(!blocker.stdin.destroyed&&!blocker.stdin.writableEnded)blocker.stdin.end('ROLLBACK;\n');
+       await exited;await Promise.allSettled(workers);
+      }
+     }else settled=await Promise.allSettled(scenario.queries.map(execute));
+     if(settled.some(x=>x.status!=='fulfilled'))throw Error('Notification lifecycle race failed: '+scenario.name);
+     const actual=settled.map(x=>x.value);
+     assert.ok(scenario.allowed.some(pair=>JSON.stringify(pair)===JSON.stringify(actual)),'Unexpected notification lifecycle race outcome: '+scenario.name);
+     const verification=scenario.verifyByOutcome?scenario.verifyByOutcome.find(entry=>JSON.stringify(entry.outcome)===JSON.stringify(actual))?.sql:scenario.verify;
+     assert.ok(verification,'Missing ordered lifecycle outcome verification');
+     const checks=sync(guarded(verification)).split(/\r?\n/);
+     assert.ok(checks.length>0&&checks.every(value=>value==='t'),'Persisted lifecycle state must match every expected outcome');
+     if(scenario.after)assert.equal(await execute(scenario.after),'t');
+     console.log('PASS Telegram notification lifecycle race: '+scenario.name);
+    }finally{
+     // Only a freshly created synthetic state row may be removed.
+     if(scenario.requiresFreshAccessState)sync(guarded("DELETE FROM private.account_access_state WHERE user_id='"+actor+"';"));
+     console.log('Telegram notification lifecycle race scenario='+scenario.name+' phase=cleanup');
+     try{sync(guarded(teardown));sql(absent+cleanActor);}
+     catch(error){
+      const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+      const phase=[...String(error?.stdout??'').matchAll(/^NOTICE_CLEANUP=(wrappers|routines|tables|schema-grants|memberships|roles)\r?$/gm)].at(-1)?.[1]??'preflight';
+      console.error('Telegram notification lifecycle race cleanup phase='+phase+' sqlstate='+(state??'unknown'));
+      throw Error('Notification lifecycle race cleanup unconfirmed');
+     }
+    }
+   }
+  },
   async verifyTelegramNotificationLifecycle(claims){
    assert.ok(verified);
    const {telegramNotificationLifecycleSql}=await import('./telegram-notification-lifecycle-acceptance.mjs');
@@ -1688,6 +1820,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   await db.verifyTelegramNotificationLifecycle({candidate:await verifyCredential(candidate.token)});
   stage='telegram-restricted-notification-race-acceptance';
   await db.verifyTelegramRestrictedNotificationRaces({candidate:await verifyCredential(candidate.token)});
+  await db.verifyTelegramLifecycleRaces({candidate:await verifyCredential(candidate.token)});
   stage='telegram-restricted-account-capability-acceptance';
   await db.verifyTelegramAccountCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-proof-behavior-acceptance';
