@@ -38,3 +38,39 @@ import {telegramOperationDigest as digest} from '../server/proposals/telegram-op
  for(const input of [null,[],{...unlink,role:'admin'},{...unlink,operation:'link'},{...unlink,enabled:false},{...unlink,extra:undefined},{...unlink,[Symbol('extra')]:true},{...link,telegramUserId:'9007199254740992'},{...link,telegramUserId:'01'},{...link,telegramUserId:1},{...link,replayKey:'A'.repeat(64)},{...link,authDate:-1},{...link,authDate:1.5},{...link,authDate:1000000000000},{...preferences,enabled:'false'},{...preferences,locale:'en\nkm'}])assert.throws(()=>digest(input));
 }
 console.log('PASS Telegram account operation digest fixed vectors, identity binding and strict argument boundaries');
+
+
+import {createTelegramProofIssuer} from '../server/proposals/telegram-proof-issuer.mjs';
+{
+ const confirmationId='00000000-0000-4000-8000-000000000010',eventId='00000000-0000-4000-8000-000000000011';
+ const scope={userId:ownerId,sessionId,role:'candidate',operation:'preferences'};
+ const operationDigest=digest({...scope,enabled:true,locale:'km'});
+ const bound={...scope,operationDigest};
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const confirmation={...bound,confirmationId,confirmed:true,revoked:false,consumed:false};
+ const provider={...bound,eventId,verified:true,revoked:false,consumed:false,source:'provider-reauthentication',reauthenticatedAt:now-1000};
+ const input={credential:token,operation:'preferences',confirmationId,enabled:true,locale:'km'};
+ let calls=0;
+ const used=new Set();
+ const settings={enabled:true,now:()=>now,verifySession:async c=>{assert.equal(c,token);return actor;},readConfirmation:async v=>{assert.deepEqual(v,{...bound,confirmationId});return confirmation;},readProviderEvidence:async v=>{assert.deepEqual(v,{...bound,credential:token});return provider;},store:{issueAtomic:async v=>{
+  calls++;assert.ok(Object.isFrozen(v));assert.match(v.proofId,/^[0-9a-f-]{36}$/);
+  assert.deepEqual({...v,proofId:null},{...bound,proofId:null,confirmationId,eventId,reauthenticatedAt:now-1000,issuedAt:now,expiresAt:now+299000});
+  if(used.has(v.eventId)||used.has(v.confirmationId))return {status:'denied'};
+  used.add(v.eventId);used.add(v.confirmationId);return {status:'issued',proofId:v.proofId};
+ }}};
+ const run=(patch={},request=input)=>createTelegramProofIssuer({...settings,...patch})(request);
+ assert.deepEqual(await run({enabled:false}),{status:'unavailable'});
+ assert.deepEqual(await run({store:null}),{status:'unavailable'});
+ for(const request of [{...input,confirmation:true},{...input,locale:'zh'},{...input,enabled:'true'},{...input,operation:'unlink'},{...input,confirmationId:'invalid'}])assert.deepEqual(await run({},request),{status:'denied'});
+ for(const patch of [{confirmed:false},{revoked:true},{consumed:true},{operationDigest:'b'.repeat(64)},{confirmationId:other}])assert.deepEqual(await run({readConfirmation:async()=>({...confirmation,...patch})}),{status:'denied'});
+ for(const patch of [{verified:false},{revoked:true},{consumed:true},{source:'token-refresh'},{eventId:'invalid'},{reauthenticatedAt:now-300000},{reauthenticatedAt:now+1},{sessionId:other}])assert.deepEqual(await run({readProviderEvidence:async()=>({...provider,...patch})}),{status:'denied'});
+ let reads=0;
+ assert.deepEqual(await run({verifySession:async()=>++reads===1?actor:{...actor,sessionId:other}}),{status:'denied'});
+ let ticks=0;
+ assert.deepEqual(await run({now:()=>++ticks===1?now:now+299000}),{status:'denied'});
+ assert.equal(calls,0);
+ const issued=await run();assert.equal(issued.status,'issued');assert.equal(issued.expiresAt,now+299000);assert.deepEqual(Object.keys(issued).sort(),['expiresAt','proofId','status']);
+ assert.deepEqual(await run(),{status:'denied'});assert.equal(calls,2);
+ for(const store of [{issueAtomic:async()=>{throw Error('private storage detail');}},{issueAtomic:async()=>({status:'issued',proofId:other})},{issueAtomic:async()=>({status:'uncertain'})}])assert.deepEqual(await run({store}),{status:'denied'});
+}
+console.log('PASS Telegram proof issuer: exact confirmation and provider evidence, expiry, identity recheck, synthetic replay denial and ambiguous persistence');
