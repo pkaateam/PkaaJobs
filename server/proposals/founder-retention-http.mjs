@@ -34,6 +34,13 @@ export function createFounderRetentionHandler({enabled=false,origin,founderId,co
    committed=true;
    return report===null?reply(429,{status:'rate_limited'}):reply(200,{status:'ok',report});
   }catch{return reply(503,{status:'unavailable'});}
-  finally{if(db)await db.release(!committed||isTransactionConnectionPoisoned(db));}
+  finally{
+   if(db){
+    // Do not expose a report or an uncaught pool error when connection
+    // release is unconfirmed. Never retry the transaction or release.
+    try{await db.release(!committed||isTransactionConnectionPoisoned(db));}
+    catch{return reply(503,{status:'unavailable'});}
+   }
+  }
  };
 }
