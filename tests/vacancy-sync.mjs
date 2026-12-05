@@ -17,7 +17,7 @@ console.log('PASS manual sync composition: disabled boundary, source binding, hi
 
 import {createIntegratedScheduledVacancySync} from '../server/proposals/vacancy-sync.mjs';
 const session='94000000-0000-4000-8000-000000000003',revision='94000000-0000-4000-8000-000000000004',utc='2026-12-04T10:05:00.000Z';
-for(const scenario of ['recorded','empty','changed-during-dns','changed-during-fetch','changed-before-storage','permission-changed-during-dns','permission-changed-during-fetch','window-closed-during-dns','window-closed-during-fetch','empty-revision-changed','empty-permission-changed','empty-window-closed','empty-journal-role-loss','empty-journal-update-failure','transport-failure','replay']){
+for(const scenario of ['recorded','empty','changed-during-dns','changed-during-fetch','changed-before-storage','permission-changed-during-dns','permission-changed-during-fetch','window-closed-during-dns','window-closed-during-fetch','empty-revision-changed','empty-permission-changed','empty-window-closed','empty-journal-role-loss','empty-journal-update-failure','empty-journal-revision-change','empty-journal-source-disabled','empty-journal-feed-disabled','empty-journal-receipt-missing','transport-failure','replay']){
  let attempt=null,slot=null,batch=null,rowsSaved=0,fetches=0,revisionNow=revision,checks=0,clock=Date.parse(utc);
  const source={source_id:sourceId,origin:evidence.origin,permission_reference:evidence.permissionReference,permission_through:evidence.permissionThrough,import_allowed:true,feed_url:evidence.feedUrl,retrieval_allowed:true};
  const connect=async()=>{let draft=null,locks=[],emptyAuthorized=false;return {release:async()=>{},query:async(q,p)=>{
@@ -35,7 +35,9 @@ for(const scenario of ['recorded','empty','changed-during-dns','changed-during-f
   if(q.startsWith('insert into private.vacancy_sync_daily_slots')){draft.slot=true;return {rows:[{source_id:sourceId,batch_id:batchId,schedule_revision:revision,slot_date:'2026-12-04'}]};}
   if(q.startsWith('select d.source_id')){
    assert.equal(draft.slot,true);checks++;
-   if(scenario==='changed-before-storage'&&checks===3)revisionNow=session;
+   if(['changed-before-storage','empty-journal-revision-change'].includes(scenario)&&checks===3)revisionNow=session;
+   if(checks===3&&scenario==='empty-journal-source-disabled')source.import_allowed=false;
+   if(checks===3&&scenario==='empty-journal-feed-disabled')source.retrieval_allowed=false;
    if(checks===3){const empty=scenario==='empty'||scenario.startsWith('empty-');assert.ok(locks.includes('lock table private.vacancy_import_batches in '+(empty?'share':'share row exclusive')+' mode'));if(empty){assert.ok(locks.includes('lock table private.vacancy_sync_attempts in share row exclusive mode'));emptyAuthorized=true;}}
    return {rows:[{...source,batch_id:batchId,schedule_revision:revision,slot_date:'2026-12-04',actor_id:actor,state:draft.attempt,started_at:utc,revision:revisionNow,enabled:true,utc_minute:600,batch_exists:draft.batch!==null}]};
   }
@@ -45,7 +47,7 @@ for(const scenario of ['recorded','empty','changed-during-dns','changed-during-f
   if(q.startsWith('insert into private.vacancy_import_batches')){draft.batch=batchId;return {rows:[{batch_id:batchId}]};}
   if(q.startsWith('insert into private.vacancy_import_review_rows')){draft.rowsSaved++;return {rows:[{row_index:p[1]}]};}
   if(q.startsWith('select batch_id,actor_id,feed_source_id'))return {rows:draft.batch?[{batch_id:batchId,actor_id:actor,feed_source_id:sourceId}]:[]};
-  if(q.startsWith('update private.vacancy_sync_attempts')){if(p[3]==='empty'){assert.equal(emptyAuthorized,true,'Empty update must share authorization transaction');if(scenario==='empty-journal-update-failure')throw Error('Synthetic update failure');}draft.attempt=p[3];return {rows:[{batch_id:batchId,source_id:sourceId,state:p[3]}]};}
+  if(q.startsWith('update private.vacancy_sync_attempts')){if(p[3]==='empty'){assert.equal(emptyAuthorized,true,'Empty update must share authorization transaction');if(scenario==='empty-journal-update-failure')throw Error('Synthetic update failure');if(scenario==='empty-journal-receipt-missing'){draft.attempt='empty';return {rows:[]};}}draft.attempt=p[3];return {rows:[{batch_id:batchId,source_id:sourceId,state:p[3]}]};}
   throw Error('Unexpected integrated SQL: '+q);
  }};};
  const run=createIntegratedScheduledVacancySync({enabled:true,schedulerActorId:actor,connect,now:()=>clock,
