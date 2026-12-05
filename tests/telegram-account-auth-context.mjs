@@ -982,3 +982,30 @@ console.log('PASS Telegram preparation receipt browser transport: fixed route, e
  const missing=fixture();const m=createTelegramConfirmationView({...missing.config,prepareAttempt:undefined});assert.equal(await m.review({operation:'unlink'}),false);assert.equal(missing.counts().legacy,0);
 }
 console.log('PASS Telegram attempt-bound browser recovery: reserve before dispatch, exact response binding, no legacy fallback, historical preparation display and persistent lock preservation');
+
+
+import {createTelegramPreparationHandler} from '../server/proposals/telegram-confirmation-preparation-http.mjs';
+{
+ const origin='https://fixture.invalid',path='/telegram/prepare-attempt',attemptId='00000000-0000-4000-8000-000000000091';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const input={operation:'preferences',enabled:true,locale:'km',attemptId};
+ const positive={status:'challenge',attemptId,challengeId:other,expiresAt:now+60000,details:{operation:'preferences',enabled:true,locale:'km'}};
+ async function exercise({body=JSON.stringify(input),result=positive,method='POST',url=origin+path,headers={},actorPatch={},admitted=true,changedAt=0,enabled=true,throws=false,late=false}={}){
+  let checks=0,writes=0,admissions=0,time=now;
+  const handler=createTelegramPreparationHandler({enabled,origin,now:()=>time,verifySession:async c=>{assert.equal(c,token);return {...actor,...actorPatch,...(++checks===changedAt?{sessionId:other}:{})};},admit:async s=>{admissions++;assert.deepEqual(s,{userId:ownerId,sessionId,role:'candidate',operation:'telegram-preparation-attempt-write'});return admitted;},prepareAttempt:async v=>{writes++;assert.deepEqual(v,{...input,credential:token});assert.ok(Object.isFrozen(v));if(throws)throw Error('Private failure');if(late)time=now+300000;return result;}});
+  const r=await handler(new Request(url,{method,headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},...(method==='GET'?{}:{body})}));
+  return {status:r.status,data:await r.json(),headers:r.headers,writes,admissions};
+ }
+ const ok=await exercise();assert.equal(ok.status,200);assert.deepEqual(ok.data,positive);assert.equal(ok.writes,1);assert.equal(ok.admissions,1);assert.equal(ok.headers.get('cache-control'),'no-store, private');
+ for(const [options,expected] of [[{enabled:false},503],[{method:'GET'},405],[{url:origin+'/telegram/prepare'},404],[{url:origin+path+'?a=b'},400],[{headers:{origin:'https://foreign.invalid'}},403],[{headers:{authorization:'Bearer bad'}},401],[{headers:{'content-type':'text/plain'}},400],[{body:JSON.stringify({...input,credential:token})},400],[{body:JSON.stringify({...input,approved:true})},400],[{body:JSON.stringify({...input,attemptId:'invalid'})},400],[{body:' '.repeat(65537)},400],[{actorPatch:{role:'admin'}},403],[{admitted:false},429],[{changedAt:2},403],[{changedAt:3},403]]){
+  const r=await exercise(options);assert.equal(r.status,expected);assert.equal(r.writes,0);
+ }
+ for(const result of [{...positive,attemptId:ownerId},{...positive,challengeId:attemptId},{...positive,expiresAt:now},{...positive,expiresAt:now+300001},{...positive,details:{...positive.details,locale:'zh'}},{...positive,credential:token},{status:'denied',extra:true},{status:'uncertain'}]){
+  const r=await exercise({result});assert.equal(r.status,503);assert.deepEqual(r.data,{status:'uncertain'});assert.equal(r.writes,1);
+ }
+ for(const opts of [{throws:true},{late:true},{changedAt:4}]){
+  const r=await exercise(opts);assert.equal(r.status,503);assert.deepEqual(r.data,{status:'uncertain'});assert.equal(r.writes,1);
+ }
+ const denied=await exercise({result:{status:'denied'}});assert.equal(denied.status,409);assert.deepEqual(denied.data,{status:'denied'});assert.equal(denied.writes,1);
+}
+console.log('PASS Telegram preparation submission HTTP: fixed route, exact attempt binding, admission, session revalidation and uncertainty without retries');
