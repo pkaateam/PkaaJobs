@@ -7,6 +7,7 @@ on:
       - develop/consolidation-validation
       - develop/consolidation-rc01
       - develop/consolidation-rc03-preparation
+      - develop/consolidation-rc04-preparation
   pull_request:
     branches:
       - main
@@ -37,6 +38,9 @@ jobs:
       - name: RC03 historical dashboard checks
         if: ${{ !cancelled() }}
         run: node tests/business-quotation-trends.mjs
+      - name: RC04 founder quotation adapter checks
+        if: ${{ !cancelled() }}
+        run: node tests/rc04-founder-quotation-adapter.mjs
       - name: Authentication behavior checks
         if: ${{ !cancelled() }}
         run: node tests/auth-behavior.mjs
