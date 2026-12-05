@@ -609,7 +609,7 @@ console.log('PASS scheduler runtime clock fault isolation');
 {
  const admission={invocationId:session,startedAt:dispatchAt,maxSources:1,state:'running'};
  const item={ordinal:0,batchId,sourceId:'fixture',scheduleRevision,slotDate:'2026-12-04'};
- for(const scenario of ['closed','foreign-actor','wrong-day','wrong-ordinal','wrong-receipt','success','lost-commit']){
+ for(const scenario of ['closed','foreign-actor','wrong-day','wrong-ordinal','missing-binding','future-binding','wrong-receipt','success','lost-commit']){
   let checkouts=0,writes=0;
   const coordinator=createSchedulerCoordination({enabled:scenario!=='closed',schedulerActorId:actor,now:dispatchNow,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>{checkouts++;return {release:async()=>{},query:async(q,p)=>{
    if(['begin','commit','rollback'].includes(q)){if(q==='commit'&&scenario==='lost-commit')throw Error('Commit unavailable');return {command:q.toUpperCase()};}
@@ -617,14 +617,14 @@ console.log('PASS scheduler runtime clock fault isolation');
    if(q.includes('from auth.users'))return {rows:[{id:actor}]};
    if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
    if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
-   assert.ok(q.startsWith('insert into private.vacancy_scheduler_dispatch_items'));assert.ok(q.includes("i.state='running'"));assert.ok(q.includes('count(*)'));writes++;
+   assert.ok(q.startsWith('insert into private.vacancy_scheduler_dispatch_items'));assert.ok(q.includes("i.state='running'"));assert.ok(q.includes('count(*)'));assert.ok(q.includes('exists(select 1 from private.vacancy_scheduler_worker_bindings w where w.invocation_id=i.invocation_id and w.started_at=i.started_at and w.bound_at<=$10::timestamptz)'));writes++;
    assert.deepEqual(p,[session,actor,dispatchAt,1,0,batchId,'fixture',scheduleRevision,'2026-12-04',dispatchAt]);
-   return {rows:[{invocation_id:session,ordinal:0,batch_id:batchId,source_id:scenario==='wrong-receipt'?'other':'fixture',schedule_revision:scheduleRevision,slot_date:'2026-12-04'}]};
+   return {rows:['missing-binding','future-binding'].includes(scenario)?[]:[{invocation_id:session,ordinal:0,batch_id:batchId,source_id:scenario==='wrong-receipt'?'other':'fixture',schedule_revision:scheduleRevision,slot_date:'2026-12-04'}]};
   }};}});
   const ref=scenario==='wrong-day'?{...item,slotDate:'2026-12-05'}:scenario==='wrong-ordinal'?{...item,ordinal:1}:item;
   if(scenario==='success')assert.deepEqual(await coordinator.recordIntent('token',actor,admission,ref),{invocationId:session,...item});
   else await assert.rejects(coordinator.recordIntent('token',scenario==='foreign-actor'?session:actor,admission,ref));
-  assert.equal(writes,['success','wrong-receipt','lost-commit'].includes(scenario)?1:0);
+  assert.equal(writes,['success','missing-binding','future-binding','wrong-receipt','lost-commit'].includes(scenario)?1:0);
   assert.equal(checkouts,writes);
  }
  for(const scenario of ['confirmed','denied','exception','window-closed']){
