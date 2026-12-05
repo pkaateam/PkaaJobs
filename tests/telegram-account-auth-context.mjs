@@ -1284,3 +1284,44 @@ import {generateKeyPairSync as approvalKeys,sign as signApprovalEvidence} from '
  const wrongReference=await exercise({byReference:true,input:{...scope,approvalReference:ownerId}});assert.equal(wrongReference.result,null);assert.equal(wrongReference.statusChecks,0);
 }
 console.log('PASS Telegram independent signed approval resolver: pinned Ed25519 key, exact actor and operation binding, live status, expiry and reference recheck');
+
+
+import {createTelegramApprovalEvidenceStore} from '../server/proposals/telegram-approval-evidence-store.mjs';
+{
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const scope={userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),challengeId:other};
+ const approvalReference='00000000-0000-4000-8000-000000000098';
+ const evidence={issuer:'synthetic-authority',audience:'pkaajobs.telegram.explicit-approval.v1',...scope,approvalReference,source:'explicit-operation-confirmation',approvedAt:now-1000,expiresAt:now+60000};
+ const envelope={evidence,signature:Buffer.alloc(64,1).toString('base64url')};
+ const identity={capability:'pkaa_telegram_approval_read',login:'fixture_approval_reader',capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const prefix of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[prefix+flag]=false;
+ async function exercise({input=scope,result=envelope,enabled=true,changedAt=0,identityPatch={},badRollback=false,releaseError=false,late=false,check=false}={}){
+  const queries=[],releases=[];let checks=0,time=now;
+  const store=createTelegramApprovalEvidenceStore({enabled,expectedLogin:identity.login,now:()=>time,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},
+   connect:async()=>({query:async(q,args)=>{queries.push({q,args});
+    if(q.includes('current_user::text as capability'))return {rows:[{...identity,...identityPatch}]};
+    if(q.startsWith('select private.telegram_read_verified_approval'))return {rows:[{envelope:result}]};
+    if(q==='rollback'){if(late)time=now+60000;return {command:badRollback?'UNKNOWN':'ROLLBACK'};}
+    return {rows:[]};},release:async discard=>{releases.push(discard);if(releaseError)throw Error('Release unavailable');}})});
+  const answer=await (check?store.checkActive:store.readEvidence)(input,token);
+  return {answer,queries,releases,checks};
+ }
+ const ok=await exercise();assert.deepEqual(ok.answer,envelope);assert.ok(Object.isFrozen(ok.answer.evidence));assert.deepEqual(ok.releases,[false]);assert.equal(ok.checks,4);
+ const q=ok.queries.find(x=>x.q.startsWith('select private.telegram_read_verified_approval'));
+ assert.deepEqual(q.args,[sessionId,'candidate','unlink',scope.operationDigest,other,null]);assert.equal(ok.queries.some(x=>x.q==='commit'),false);
+ assert.equal(JSON.stringify(ok.queries).includes(token),false);
+ const exactRef=await exercise({input:{...scope,approvalReference}});assert.deepEqual(exactRef.answer,envelope);assert.equal(exactRef.queries.find(x=>x.q.startsWith('select private.telegram_read_verified_approval')).args[5],approvalReference);
+ for(const input of [{...scope,approved:true},{...scope,approvalReference:'bad'},{...scope,userId:other},{...scope,operationDigest:'bad'}]){
+  const r=await exercise({input});assert.equal(r.answer,null);assert.equal(r.queries.length,0);
+ }
+ for(const result of [null,{...envelope,signature:'invalid'},{...envelope,evidence:{...evidence,challengeId:ownerId}},{...envelope,evidence:{...evidence,expiresAt:now}},{...envelope,evidence:{...evidence,extra:true}}]){
+  const r=await exercise({result});assert.equal(r.answer,null);
+ }
+ for(const opts of [{enabled:false},{changedAt:2},{changedAt:3},{changedAt:4},{badRollback:true},{releaseError:true},{late:true},{identityPatch:{capability:'pkaa_telegram_approval_consume'}}]){
+  const r=await exercise(opts);assert.equal(r.answer,null);assert.equal(r.queries.some(x=>x.q==='commit'),false);
+ }
+ assert.equal((await exercise({input:evidence,check:true})).answer,true);
+ assert.equal((await exercise({input:evidence,check:true,result:null})).answer,false);
+ assert.equal((await exercise({input:evidence,check:true,result:{...envelope,evidence:{...evidence,expiresAt:now+50000}}})).answer,false);
+}
+console.log('PASS Telegram approval evidence store: guarded read, exact scope, rollback, credential isolation and active evidence recheck');
