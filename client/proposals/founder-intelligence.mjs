@@ -18,3 +18,21 @@ export function deriveFounderInsights(input){
  }
  return Object.freeze({method:'deterministic_rules',scope:'Current recorded quotation snapshot only',insights:Object.freeze(insights),automatedActionsEnabled:false,externalAIEnabled:false});
 }
+
+ // Ratios describe the recorded quotation population, not conversions to sales.
+ // Preserve the exact denominator and use integer basis points for display.
+export function deriveFounderKpis(input){
+ const r=projectBusinessPerformance(input),recurring=r.recurring,review=recurring.currentReview;
+ const open=recurring.requests-recurring.cancelled;
+ const paid=r.plans.filter(p=>p.planId!=='free-employer');
+ const paidRequests=paid.reduce((n,p)=>n+p.requests,0),paidOpen=paid.reduce((n,p)=>n+p.awaitingReview,0);
+ const ratio=(code,numerator,denominator)=>Object.freeze({code,numerator,denominator,basisPoints:denominator===0?null:Math.round(numerator*10000/denominator)});
+ return Object.freeze({scope:'Recorded quotation snapshot; not sales or revenue',metrics:Object.freeze([
+  ratio('quotation_cancellation_share',r.cancelled,r.requestCount),
+  ratio('paid_quotation_share',paidRequests,r.requestCount),
+  ratio('paid_quotation_open_share',paidOpen,paidRequests),
+  ratio('recurring_review_coverage',open-review.unreviewed,open),
+  ratio('recurring_review_backlog',review.unreviewed+review.defer,open),
+  ratio('recurring_further_review_share',review.eligible_for_review,open)
+ ]),salesConversionVerified:false,revenueVerified:false,automatedActionsEnabled:false});
+}
