@@ -271,6 +271,32 @@ console.log('PASS structured metadata takes precedence over legacy description')
  console.log('PASS executive business performance preview, trilingual read-only controls and closed session lifecycle gate');
 }
 
+// Historical quotation reporting is read-only and follows Cambodia's calendar.
+{
+ const start=source.indexOf('<section id="adminQuotationTrendsPreview"'),end=source.indexOf('</section>',start);
+ assert.ok(start>=0&&end>start);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('<fieldset id="adminQuotationTrendsControls" disabled>'));
+ const controls=[...panel.matchAll(/<(?:input|select|button|textarea)\b[^>]*>/g)];
+ assert.deepEqual(controls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]),['adminQuotationTrendsStart','adminQuotationTrendsEnd','adminQuotationTrendsPeriod','adminQuotationTrendsLoad']);
+ for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
+ for(const [tag] of controls.slice(0,2))assert.match(tag,/type="date" min="2000-01-01" max="2099-12-31"/);
+ assert.deepEqual([...panel.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]),['day','week','month','year']);
+ assert.ok(panel.includes('<option value="month" selected'));
+ assert.ok(panel.includes('Start date (inclusive)')&&panel.includes('End date (exclusive)')&&panel.includes('UTC+7'));
+ assert.ok(panel.includes('id="adminQuotationTrendsStatus" aria-live="polite"'));
+ for(const id of ['adminQuotationTrendsSummary','adminQuotationTrendsChart','adminQuotationTrendsTable'])assert.ok(panel.includes('id="'+id+'"'));
+ assert.match(panel,/<div id="adminQuotationTrendsTable"[^>]*tabindex="0" role="region" aria-labelledby="adminQuotationTrendsHeading"/);
+ const labels=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(labels.length,10);
+ for(const [,en,km,zh] of labels)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ const gateStart=source.indexOf('let quotationTrendsView=null;'),gateEnd=source.indexOf('// Native recruitment host:',gateStart);
+ assert.ok(gateStart>=0&&gateEnd>gateStart);
+ const gate=source.slice(gateStart,gateEnd);
+ for(const token of ['if(businessAdministrationReleased===true&&businessPerformanceReleased===true)',"import('./client/proposals/business-quotation-trends-view.mjs')",'getSession:businessPerformanceSession','pkaa-business-auth-change','pkaa-auth-locale','pkaa-business-reset','quotationTrendsView?.destroy()'])assert.ok(gate.includes(token));
+ console.log('PASS historical quotation trends preview, Cambodia calendar, trilingual accessibility and closed release gate');
+}
+
 
 // Employer commercial preview is scoped to the verified employer dashboard.
 {
