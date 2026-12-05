@@ -444,6 +444,17 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(asWriter(confirmationOwner),recordConfirmation(110),'f');
  assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(110)+"' and consumed_at is not null;"),'1');
  assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(110)+"' and consumed_at is not null;"),'1');
+ // Direct insertion under the isolated writer roles must still enforce
+ // actor and session RLS independently of routine-level validation.
+ for(const [user,sid] of [[employer,cs],[candidate,es]]){
+  const providerInsert="insert into private.telegram_provider_reauth_events(event_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,recorded_at) values('"+event(111)+"','"+user+"','"+sid+"','candidate','unlink',"+digest+",statement_timestamp(),statement_timestamp());";
+  const confirmationInsert="insert into private.telegram_operation_confirmations(confirmation_id,user_id,session_id,participant_role,operation,operation_digest,confirmed_at,expires_at) values('"+confirmation(111)+"','"+user+"','"+sid+"','candidate','unlink',"+digest+",statement_timestamp(),statement_timestamp()+interval '1 minute');";
+  assert.throws(()=>sql(asWriter(providerOwner)+providerInsert+'commit;'));
+  assert.throws(()=>sql(asWriter(confirmationOwner)+confirmationInsert+'commit;'));
+ }
+ assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(111)+"';"),'0');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(111)+"';"),'0');
+ console.log('PASS Telegram writer direct cross-scope insertion denied by independent RLS boundaries');
  console.log('PASS Telegram isolated insert-only writers: role separation, no evidence reads, rollback, issuer handoff and terminal replay denial');
 
 
