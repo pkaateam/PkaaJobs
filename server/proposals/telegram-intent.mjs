@@ -6,6 +6,7 @@ const founder=new Map(Object.entries({
  '/security':'security','security status':'security','/release':'release','release readiness':'release',
  '/business':'business','business performance':'business','business review':'business','លទ្ធផលអាជីវកម្ម':'business','业务表现':'business',
  '/financial':'financial','financial review':'financial','financial discrepancies':'financial','ពិនិត្យហិរញ្ញវត្ថុ':'financial','财务审核':'financial',
+ '/report':'report','executive report':'report','របាយការណ៍ស្ថាបនិក':'report','创始人报告':'report',
  'ស្ថានភាពប្រព័ន្ធ':'platform','ស្ថានភាពអភិវឌ្ឍន៍':'development','ស្ថានភាពសុវត្ថិភាព':'security','ភាពរួចរាល់សម្រាប់ចេញផ្សាយ':'release',
  '平台状态':'platform','开发进度':'development','安全状态':'security','发布准备情况':'release'
 }));
