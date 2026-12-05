@@ -947,6 +947,26 @@ import {startVacancySchedulerReconciliation} from '../client/proposals/vacancy-s
  assert.equal(calls,1);assert.deepEqual(JSON.parse(stored),{invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId});
  assert.ok(find('button','Check historical receipt'));assert.equal(find('button','Record review'),undefined);
  view.destroy();assert.equal(root.children.length,0);
+ // A pending review must remain recoverable after the write gate closes.
+ const recoveredRef={invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId};
+ let receiptCalls=0,receiptMode='absent',viewer={owner:actor,generation:2,verifiedAdmin:true,accessToken:'a.b.c'};
+ const recovery=startVacancySchedulerReconciliation({enabled:true,allowReview:false,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new ConsentNode(t)},getSession:()=>viewer,ensureSession:async()=>{},makeId:()=>{throw Error('Receipt-only mode must not generate review identities');},getStorage:()=>({getItem:()=>stored,setItem:()=>{throw Error('Receipt-only mode must not write pending references');},removeItem:()=>{stored=null;}}),fetchImpl:async(url,o)=>{
+  receiptCalls++;assert.equal(url,'https://fixture.invalid/vacancy-import/scheduler-reconciliation-receipt');assert.deepEqual(JSON.parse(o.body),recoveredRef);
+  const receipt=receiptMode==='absent'?{...recoveredRef,status:'not-observed',historicalOnly:true,workerTerminationVerified:false,...reviewFlags}:{...recoveredRef,status:'review-recorded',historicalOnly:true,workerTerminationVerified:true,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,...reviewFlags};
+  if(receiptMode==='mismatch')receipt.reviewId=session;
+  return new Response(JSON.stringify(receipt),{headers:{'content-type':'application/json'}});
+ }});
+ assert.ok(find('p',recoveredRef.reviewId));assert.ok(find('button','Check historical receipt'));assert.equal(find('button','Record review'),undefined);
+ const tick=async()=>{await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));};
+ for(const mode of ['absent','mismatch']){
+  receiptMode=mode;find('button','Check historical receipt').click();await tick();
+  assert.deepEqual(JSON.parse(stored),recoveredRef);assert.equal(find('button','Record review'),undefined);assert.ok(find('p',recoveredRef.reviewId));
+ }
+ viewer={...viewer,verifiedAdmin:false};recovery.sync();assert.equal(root.children.length,0);assert.deepEqual(JSON.parse(stored),recoveredRef);
+ viewer={...viewer,generation:3,verifiedAdmin:true};recovery.sync();receiptMode='confirmed';find('button','Check historical receipt').click();await tick();
+ assert.equal(receiptCalls,3);assert.equal(stored,null);assert.ok(find('dd','a'.repeat(64)));assert.equal(find('button','Record review'),undefined);
+ recovery.destroy();assert.equal(root.children.length,0);
 }
 console.log('PASS reconciliation review consent reset on edited reference; renewed consent and exact recovery identity required');
+console.log('PASS receipt-only reconciliation recovery preserves pending identity on absent or mismatched receipts and clears only matching confirmed audit');
 
