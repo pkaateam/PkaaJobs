@@ -44,7 +44,12 @@ export async function verifySyntheticFoundationAccountRaces({container,claims}){
      else resolve(stdout.trim().split(/\r?\n/).at(-1));
     });
     child.stdin.on('error',()=>{});
-    child.stdin.end(query.replace('BEGIN;','BEGIN; DO $fixture$ BEGIN '+guard+' END $fixture$;'));
+    // Synthetic auth.uid() uses fixture.actor, while native auth.uid()
+    // reads request.jwt.claim.sub. Bind both to the same exact verified
+    // synthetic actor before switching to the restricted caller.
+    const claim=query.match(/SET LOCAL request\.jwt\.claim\.sub='([0-9a-f-]{36})';/);
+    assert.ok(claim&&[claims.candidate.sub,claims.employer.sub].includes(claim[1]),'Missing exact synthetic worker actor');
+    child.stdin.end(query.replace('BEGIN;',()=> 'BEGIN; DO $fixture$ BEGIN '+guard+" END $fixture$; SET LOCAL fixture.actor='"+claim[1]+"';"));
    });
    const dbEpoch=()=>{
     const value=sync(guarded('SELECT floor(extract(epoch from clock_timestamp()))::bigint;'));
