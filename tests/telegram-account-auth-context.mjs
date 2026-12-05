@@ -1635,3 +1635,46 @@ await import('./telegram-authority-receipt-readonly-regression.mjs');
 
 // Mandatory durable admission and receipt-only recovery regression.
 await import('./telegram-authority-delivery-orchestration.mjs');
+
+
+import {createTelegramAuthorityRevocationReservationStore} from '../server/proposals/telegram-authority-revocation-reservation-store.mjs';
+{
+ const input={eventId:'00000000-0000-4000-8000-000000000126',challengeId:'00000000-0000-4000-8000-000000000127',deliveryDigest:'a'.repeat(64)};
+ const receipt={status:'reserved',...input};
+ const identity={capability:'pkaa_telegram_authority_reserve',login:'fixture_authority_reserve',capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const p of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[p+flag]=false;
+ async function exercise({request=input,result=receipt,enabled=true,badCommit=false,badRollback=false,releaseError=false,identityPatch={},queryError=false,durabilityError=false}={}){
+  const queries=[],releases=[];
+  const store=createTelegramAuthorityRevocationReservationStore({enabled,expectedLogin:identity.login,connect:async()=>({query:async(q,args)=>{
+   queries.push({q,args});
+   if(q.includes('current_user::text as capability'))return {rows:[{...identity,...identityPatch}]};
+   if(q==="set local synchronous_commit = 'on'"&&durabilityError)throw Error('Durability unavailable');
+   if(q.startsWith('select private.telegram_admit_authority_delivery')){if(queryError)throw Error('Reservation unavailable');return {rows:[{receipt:result}]};}
+   if(q==='commit')return {command:badCommit?'UNKNOWN':'COMMIT'};
+   if(q==='rollback')return {command:badRollback?'UNKNOWN':'ROLLBACK'};
+   return {rows:[]};
+  },release:async discard=>{releases.push(discard);if(releaseError)throw Error('Release unavailable');}})});
+  return {answer:await store.reserveDelivery(request),queries,releases};
+ }
+ const ok=await exercise();assert.deepEqual(ok.answer,receipt);assert.ok(Object.isFrozen(ok.answer));assert.deepEqual(ok.releases,[false]);
+ assert.deepEqual(ok.queries.find(x=>x.q.startsWith('select private.telegram_admit_authority_delivery')).args,[input.eventId,input.challengeId,input.deliveryDigest]);
+ assert.ok(ok.queries.findIndex(x=>x.q==="set local synchronous_commit = 'on'")<ok.queries.findIndex(x=>x.q.startsWith('select private.telegram_admit_authority_delivery')));
+ assert.equal(ok.queries.filter(x=>x.q==='commit').length,1);
+ assert.equal(ok.queries.some(x=>x.q.includes('set_config')||x.q.includes('telegram_apply_authority_revocation')||x.q.includes('telegram_reserve_authority_delivery')),false);
+ for(const result of [{...receipt,status:'existing'},{status:'conflict'},{status:'unavailable'}]){
+  const r=await exercise({result});assert.deepEqual(r.answer,result);assert.equal(r.queries.some(x=>x.q==='commit'),false);assert.deepEqual(r.releases,[false]);
+ }
+ for(const request of [null,{...input,eventId:'bad'},{...input,deliveryDigest:'x'.repeat(64)},{...input,extra:true}]){
+  const r=await exercise({request});assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.length,0);
+ }
+ for(const result of [null,{...receipt,eventId:'00000000-0000-4000-8000-000000000128'},{...receipt,deliveryDigest:'b'.repeat(64)},{...receipt,retryAuthorized:true},{status:'reserved'}]){
+  const r=await exercise({result});assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.some(x=>x.q==='commit'),false);
+ }
+ for(const opts of [{enabled:false},{identityPatch:{clean_context:false}},{identityPatch:{capability:'pkaa_telegram_authority_revoke'}},{identityPatch:{login_super:true}},{queryError:true},{durabilityError:true},{result:{...receipt,status:'existing'},badRollback:true}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.some(x=>x.q==='commit'),false);
+ }
+ for(const opts of [{badCommit:true},{releaseError:true}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'uncertain');assert.equal(r.queries.filter(x=>x.q==='commit').length,1);
+ }
+}
+console.log('PASS Telegram durable authority reservation store: guarded checkout, synchronous commit, strict receipt, no repeated dispatch on uncertainty');
