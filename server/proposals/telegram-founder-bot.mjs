@@ -43,7 +43,7 @@ export function createTelegramFounderBotProposal({enabled=false,webhookSecret,us
    if(intent==='financial')return reply(formatFounderFinancialSummary(s));
    if(intent==='report'){
     const locale=typeof m.from.language_code==='string'?m.from.language_code.toLowerCase().split('-')[0]:'en';
-    return reply(formatFounderExecutiveReport(s,{locale}));
+    return reply(formatFounderExecutiveReport(s,{locale,now}));
    }
    // Only explicitly shaped aggregate data, not arbitrary model output or logs.
    if(!s||!['verified','pending','unavailable'].includes(s.status))throw Error('Invalid summary');
