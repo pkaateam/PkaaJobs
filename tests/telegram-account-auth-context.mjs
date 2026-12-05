@@ -56,7 +56,7 @@ import {createTelegramProofIssuer} from '../server/proposals/telegram-proof-issu
   calls++;assert.ok(Object.isFrozen(v));assert.match(v.proofId,/^[0-9a-f-]{36}$/);
   assert.deepEqual({...v,proofId:null},{...bound,proofId:null,confirmationId,eventId,reauthenticatedAt:now-1000,issuedAt:now,expiresAt:now+299000});
   if(used.has(v.eventId)||used.has(v.confirmationId))return {status:'denied'};
-  used.add(v.eventId);used.add(v.confirmationId);return {status:'issued',proofId:v.proofId};
+  used.add(v.eventId);used.add(v.confirmationId);return {status:'issued',proofId:v.proofId,expiresAt:now+60000};
  }}};
  const run=(patch={},request=input)=>createTelegramProofIssuer({...settings,...patch})(request);
  assert.deepEqual(await run({enabled:false}),{status:'unavailable'});
@@ -69,8 +69,20 @@ import {createTelegramProofIssuer} from '../server/proposals/telegram-proof-issu
  let ticks=0;
  assert.deepEqual(await run({now:()=>++ticks===1?now:now+299000}),{status:'denied'});
  assert.equal(calls,0);
- const issued=await run();assert.equal(issued.status,'issued');assert.equal(issued.expiresAt,now+299000);assert.deepEqual(Object.keys(issued).sort(),['expiresAt','proofId','status']);
+ const issued=await run();assert.equal(issued.status,'issued');assert.equal(issued.expiresAt,now+60000);assert.deepEqual(Object.keys(issued).sort(),['expiresAt','proofId','status']);
  assert.deepEqual(await run(),{status:'denied'});assert.equal(calls,2);
  for(const store of [{issueAtomic:async()=>{throw Error('private storage detail');}},{issueAtomic:async()=>({status:'issued',proofId:other})},{issueAtomic:async()=>({status:'uncertain'})}])assert.deepEqual(await run({store}),{status:'denied'});
+
+ for(const expiry of [undefined,null,'1796256060000',NaN,Infinity,now,now-1,now+299001,now+1.5]){
+  assert.deepEqual(await run({store:{issueAtomic:async v=>({status:'issued',proofId:v.proofId,expiresAt:expiry})}}),{status:'denied'});
+ }
+ const databaseExpiry=now+5000;
+ let responseTicks=0;
+ assert.deepEqual(await run({now:()=>++responseTicks<=2?now:databaseExpiry,store:{issueAtomic:async v=>({status:'issued',proofId:v.proofId,expiresAt:databaseExpiry})}}),{status:'denied'});
+ responseTicks=0;
+ assert.deepEqual(await run({now:()=>++responseTicks<=2?now:now-1,store:{issueAtomic:async v=>({status:'issued',proofId:v.proofId,expiresAt:databaseExpiry})}}),{status:'denied'});
+ const atCap=await run({store:{issueAtomic:async v=>({status:'issued',proofId:v.proofId,expiresAt:now+299000,private:'hidden'})}});
+ assert.equal(atCap.expiresAt,now+299000);assert.deepEqual(Object.keys(atCap).sort(),['expiresAt','proofId','status']);
+
 }
 console.log('PASS Telegram proof issuer: exact confirmation and provider evidence, expiry, identity recheck, synthetic replay denial and ambiguous persistence');
