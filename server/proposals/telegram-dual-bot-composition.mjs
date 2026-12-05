@@ -39,6 +39,11 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
    ]);
    return {enabled:true,reportDate,business,financial,development};
   }
+  if(intent==='incidents'){
+   if(!founderOn||!Object.hasOwn(gates,'securityIncidentSummary')||gates.securityIncidentSummary!==true||typeof founder.readIncidentSnapshot!=='function')return {complete:false};
+   // Trusted founder-bound adapter only; never forward chat text or actor overrides.
+   return founder.readIncidentSnapshot();
+  }
   if(intent==='financial'){
    if(!founderOn||!Object.hasOwn(gates,'financialSummary')||gates.financialSummary!==true||typeof founder.readFinancialSnapshot!=='function')return {complete:false};
    return founder.readFinancialSnapshot();
@@ -52,7 +57,7 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
  // Presentation is an internal review capability, not a webhook or arbitrary AI endpoint.
  return Object.freeze({
   userWebhook:createTelegramBotProposal({enabled:userOn,webhookSecret:user.webhookSecret,readPublicJobs,admitUpdate:admit('user',user.admitUpdate),now:user.now}),
-  founderWebhook:createTelegramFounderBotProposal({enabled:founderOn,webhookSecret:founder.webhookSecret,userBotWebhookSecret:user.webhookSecret,founderId:founder.id,admitUpdate:admit('founder',founder.admitUpdate),readSummary}),
+  founderWebhook:createTelegramFounderBotProposal({enabled:founderOn,webhookSecret:founder.webhookSecret,userBotWebhookSecret:user.webhookSecret,founderId:founder.id,admitUpdate:admit('founder',founder.admitUpdate),readSummary,now:founder.now}),
   accountLink:createTelegramAccountLink({enabled:gates.accountLink===true,userBotToken:account.userBotToken,verifySession:account.verifySession,store:account.store,now:account.now}),
   userNotification:createTelegramNotificationDispatch({enabled:gates.userNotification===true,role:'user',store:user.notificationStore,deliver:user.deliver}),
   founderNotification:createTelegramNotificationDispatch({enabled:gates.founderNotification===true,role:'founder',founderId:founder.id,store:founder.notificationStore,deliver:founder.deliver}),
