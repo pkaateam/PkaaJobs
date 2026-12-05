@@ -31,3 +31,21 @@ export function prepareFounderExecutiveAlerts({enabled=false,reportDate,business
  const complete=Object.values(sources).every(s=>s==='available');
  return Object.freeze({status:complete?'prepared':'partial',reportDate,timeZone:'UTC',scope:'Current recorded snapshots, not daily activity or security clearance.',sources:Object.freeze(sources),alerts:Object.freeze(alerts),development:ci,business:b?Object.freeze({requestCount:b.requestCount,distinctRequestingCompanies:b.distinctRequestingCompanies,openQuotations:b.awaitingReview,cancelled:b.cancelled}):null,financial:f,securityIncidentEvidence:'not_evaluated',deliveryEnabled:false,automatedActionsEnabled:false,productionReleaseAuthorized:false});
 }
+
+const reportLabels={
+ en:{title:'PkaaJobs | Executive report',prepared:'All three reporting sources available',partial:'Partial evidence',none:'No alerts in supplied evidence',security:'Security incidents not evaluated.',note:'Current snapshots, not daily activity. Review only; no release or delivery authorization.',sources:'Evidence',business:'Business',financial:'Financial',development:'Development',available:'available',unavailable:'unavailable',development_evidence_unavailable:'Development evidence unavailable',development_failure:'Failed workflows',development_pending:'Pending workflows',financial_evidence_unavailable:'Financial evidence unavailable',financial_records_review:'Financial records requiring review',financial_statements_review:'Unmatched statement rows',business_evidence_unavailable:'Business evidence unavailable',recurring_review_backlog:'Unreviewed recurring quotations',recurring_deferred_review:'Deferred recurring reviews',quotation_cancellations:'Cancelled quotations'},
+ km:{title:'PkaaJobs | របាយការណ៍ស្ថាបនិក',prepared:'មានទិន្នន័យប្រភពទាំងបី',partial:'ទិន្នន័យមិនពេញលេញ',none:'មិនមានការជូនដំណឹងក្នុងទិន្នន័យដែលបានផ្តល់',security:'មិនទាន់វាយតម្លៃឧបទ្ទវហេតុសុវត្ថិភាព។',note:'ទិន្នន័យបច្ចុប្បន្ន មិនមែនសកម្មភាពប្រចាំថ្ងៃ។ សម្រាប់ពិនិត្យប៉ុណ្ណោះ មិនអនុញ្ញាតឱ្យចេញផ្សាយ ឬផ្ញើដោយស្វ័យប្រវត្តិ។',sources:'ប្រភពទិន្នន័យ',business:'អាជីវកម្ម',financial:'ហិរញ្ញវត្ថុ',development:'ការអភិវឌ្ឍ',available:'មាន',unavailable:'មិនមាន',development_evidence_unavailable:'មិនមានទិន្នន័យផ្ទៀងផ្ទាត់',development_failure:'ការផ្ទៀងផ្ទាត់បរាជ័យ',development_pending:'ការផ្ទៀងផ្ទាត់មិនទាន់បញ្ចប់',financial_evidence_unavailable:'មិនមានទិន្នន័យហិរញ្ញវត្ថុ',financial_records_review:'កំណត់ត្រាហិរញ្ញវត្ថុត្រូវពិនិត្យ',financial_statements_review:'របាយការណ៍មិនត្រូវគ្នា',business_evidence_unavailable:'មិនមានទិន្នន័យអាជីវកម្ម',recurring_review_backlog:'សម្រង់តម្លៃប្រចាំកាលមិនទាន់ពិនិត្យ',recurring_deferred_review:'ការពិនិត្យដែលបានពន្យារ',quotation_cancellations:'សម្រង់តម្លៃដែលបានលុបចោល'},
+ zh:{title:'PkaaJobs | 创始人报告',prepared:'三个报告来源均可用',partial:'部分证据',none:'所提供证据中无提醒',security:'尚未评估安全事件。',note:'当前快照，并非每日活动。仅供审核，不授权发布或自动发送。',sources:'证据来源',business:'业务',financial:'财务',development:'开发',available:'可用',unavailable:'不可用',development_evidence_unavailable:'开发验证证据不可用',development_failure:'失败的工作流',development_pending:'待完成的工作流',financial_evidence_unavailable:'财务证据不可用',financial_records_review:'待审核财务记录',financial_statements_review:'未匹配账单记录',business_evidence_unavailable:'业务证据不可用',recurring_review_backlog:'未审核周期性报价',recurring_deferred_review:'暂缓的周期性审核',quotation_cancellations:'已取消报价'}
+};
+export function formatFounderExecutiveReport(input,{locale='en'}={}){
+ // Recompute from source evidence, never accept caller-provided alert text or priority.
+ const r=prepareFounderExecutiveAlerts(input);
+ if(r.status==='unavailable')throw Error('Executive report unavailable');
+ const l=Object.hasOwn(reportLabels,locale)?reportLabels[locale]:reportLabels.en;
+ const lines=[l.title+' | '+r.reportDate+' UTC',l[r.status],l.sources+': '+['development','financial','business'].map(k=>l[k]+' '+l[r.sources[k]]).join(' · ')];
+ if(r.development)lines.push('CI: '+r.development.passed+'/3 · '+r.development.revision);
+ for(const a of r.alerts)lines.push(a.priority+' | '+l[a.code]+(a.count===null?'':': '+a.count));
+ if(!r.alerts.length)lines.push(l.none);
+ lines.push(l.security,l.note);
+ return lines.join('\n');
+}
