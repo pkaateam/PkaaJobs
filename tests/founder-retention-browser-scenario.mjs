@@ -23,8 +23,9 @@ try{
  check(button()&&!button().disabled,'founder refresh available');button().focus();check(document.activeElement===button(),'keyboard focus available');
  button().click();await until(()=>root.textContent.includes('Pending requests: 7'),'report loaded');
  check(root.textContent.includes('0 / 12')&&!root.textContent.includes('PRIVATE-FIXTURE'),'projected assessment');layout();
- for(const lang of ['km','zh-Hans','en']){locale=lang;view.sync();check(lang==='en'?button().textContent==='Refresh review':lang==='km'?/\p{Script=Khmer}/u.test(button().textContent):/\p{Script=Han}/u.test(button().textContent),'locale '+lang);layout();}
- const stale=button();wait=true;button().click();await until(()=>typeof resolveFetch==='function','pending report');check(button().disabled,'duplicate refresh disabled');
+ check(document.activeElement===button(),'focus restored after refresh');
+ for(const lang of ['km','zh-Hans','en']){locale=lang;view.sync();check(document.activeElement===button(),'focus retained after locale change');check(lang==='en'?button().textContent==='Refresh review':lang==='km'?/\p{Script=Khmer}/u.test(button().textContent):/\p{Script=Han}/u.test(button().textContent),'locale '+lang);layout();}
+ const stale=button();wait=true;button().click();await until(()=>typeof resolveFetch==='function','pending report');check(button().disabled,'duplicate refresh disabled');check(document.activeElement===root.querySelector('[role="status"]'),'loading status receives focus');
  session={owner:other,verifiedAdmin:true,generation:2,accessToken:token};view.sync();check(signal.aborted&&!root.childElementCount,'foreign administrator clears and aborts');resolveFetch(json());await new Promise(r=>setTimeout(r,50));check(!root.childElementCount,'late response ignored');
  session={owner:founderId,verifiedAdmin:true,generation:3,accessToken:token};view.sync();check(!root.textContent.includes('Pending requests: 7'),'new session no stale data');
  const before=calls;stale.click();check(calls===before,'stale button inert');
