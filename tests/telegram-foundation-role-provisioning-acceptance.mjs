@@ -26,13 +26,23 @@ export function telegramFoundationRoleProvisioningAcceptance(sql){
  // The former creator must not recover authority after cleanup. Reject
  // both self-grants and grants to another synthetic CREATEROLE role.
  const noRegrant="SET LOCAL ROLE "+installer+"; DO $regrant$ DECLARE owner_name text; member_name text; BEGIN FOREACH owner_name IN ARRAY ARRAY['"+account+"','"+replay+"'] LOOP FOREACH member_name IN ARRAY ARRAY['"+installer+"','"+other+"'] LOOP BEGIN EXECUTE format('GRANT %I TO %I WITH SET TRUE, INHERIT FALSE',owner_name,member_name); RAISE EXCEPTION 'Former installer recreated owner membership' USING ERRCODE='PZ091'; EXCEPTION WHEN insufficient_privilege THEN NULL; END; END LOOP; END LOOP; END $regrant$; RESET ROLE;";
+ // Exercise RESTRICT independently with a genuine grant dependent on
+ // the installer bootstrap ADMIN edge. The closure itself rejects any
+ // unexpected edge before revocation; both checks must preserve all rows.
+ const dependent="SET LOCAL ROLE "+installer+"; GRANT "+replay+" TO "+other+" WITH ADMIN FALSE, SET TRUE, INHERIT FALSE; RESET ROLE;";
+ const dependentState="SELECT count(*)=3 AND count(*) FILTER(WHERE roleid=to_regrole('"+replay+"') AND member=to_regrole('"+other+"') AND grantor=to_regrole('"+installer+"') AND NOT admin_option AND set_option AND NOT inherit_option)=1 AND count(*) FILTER(WHERE member=to_regrole('"+installer+"') AND admin_option AND NOT set_option AND NOT inherit_option)=2 FROM pg_catalog.pg_auth_members WHERE "+edges+";";
+ // Run one successful revocation followed by a blocked dependent
+ // revocation in a subtransaction; the first must roll back as well.
+ const atomicRestrict="DO $atomic$ BEGIN BEGIN EXECUTE format('REVOKE %I FROM %I RESTRICT','"+account+"','"+installer+"'); EXECUTE format('REVOKE %I FROM %I RESTRICT','"+replay+"','"+installer+"'); RAISE EXCEPTION 'Dependent grant unexpectedly revoked' USING ERRCODE='PZ092'; EXCEPTION WHEN dependent_objects_still_exist THEN NULL; END; END $atomic$;";
  checks(bootstrap+grantor+closure+zero+noRegrant+zero);
+ // Keep the existing five-scenario runner contract; exercise this
+ // additional subcase under the unexpected-grant scenario below.
  checks(bootstrap+"SET LOCAL ROLE "+installer+"; "+deny('Foundation provisioning authority unavailable','42501')+" RESET ROLE; "+bootstrap);
- checks(bootstrap+"GRANT "+account+" TO "+other+" WITH SET TRUE, INHERIT FALSE; "+deny('Foundation provisioning unexpected grant edge')+" SELECT count(*)=3 FROM pg_catalog.pg_auth_members WHERE "+edges+";");
+ checks(bootstrap+"GRANT "+account+" TO "+other+" WITH SET TRUE, INHERIT FALSE; "+deny('Foundation provisioning unexpected grant edge')+" SELECT count(*)=3 FROM pg_catalog.pg_auth_members WHERE "+edges+"; REVOKE "+account+" FROM "+other+" RESTRICT; "+bootstrap+dependent+dependentState+deny('Foundation provisioning unexpected grant edge')+dependentState+atomicRestrict+dependentState);
  checks(bootstrap+"GRANT "+other+" TO "+account+" WITH SET FALSE, INHERIT FALSE; "+deny('Foundation provisioning unexpected owner membership')+" SELECT count(*)=3 FROM pg_catalog.pg_auth_members WHERE "+edges+";");
  checks(bootstrap+"GRANT "+account+" TO "+other+" WITH ADMIN TRUE, SET FALSE, INHERIT FALSE; "+deny('Foundation provisioning ambiguous installer')+" SELECT count(*)=3 FROM pg_catalog.pg_auth_members WHERE "+edges+";");
  return 5;
 }
-// Dependent grant rejection needs an additional fixture; the exact
-// bootstrap grantor and post-revocation authority are verified above.
+// Dependent grants, grantor identity, atomic RESTRICT rollback and
+// former installer authority are exercised within the five scenarios.
 // No claim that this synthetic authority exists on Supabase.
