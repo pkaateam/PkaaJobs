@@ -280,6 +280,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  "if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') then raise exception 'Deleted queue resurrected from replay';end if;"+
  "if not exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') then raise exception 'Source replay evidence lost';end if;"+
  "end $source$;";
+ sql(owner+sourceFixture+"insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);do $suspended_source$ begin if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') or exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') then raise exception 'Suspended candidate source admitted';end if;end $suspended_source$;rollback;");
  sql(owner+sourceFixture+sourceTest+"rollback;");
  assert.equal(sql("select to_regclass('private.telegram_status_admissions') is null and to_regclass('public.application_status_history') is null and to_regprocedure('private.telegram_admit_recruitment_status(uuid)') is null;"),'t');
  console.log('PASS recruitment status source admission: derived recipient, rejected invalid audit, deduplication after queue removal and disposable rollback');
@@ -293,6 +294,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  "insert into public.application_documents values('"+submissionEvent+"','"+app+"','"+candidate+"','"+candidate+"/"+app+"/cv.pdf','application/pdf',statement_timestamp());";
  const submitSource="select private.telegram_admit_recruitment_submission('"+submissionEvent+"');";
  const submissionCases=[
+  ["insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f'],
   ["update public.application_documents set owner_id='"+employer+"';",'f'],
   ["update public.application_documents set storage_path='wrong-path';",'f'],
   ["update public.application_documents set content_type='text/plain';",'f'],
@@ -323,6 +325,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   [candidateConsent+"update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",'t'],
   [candidateConsent+"update public.application_documents set owner_id='"+employer+"';",'f'],
   [candidateConsent+"update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+candidate+"';",'f'],
+  [candidateConsent+"insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);",'f'],
   [candidateConsent+"update public.applications set status='draft';",'f']
  ]){
   const result=sql(owner+submissionFixture+patch+acknowledge+"select count(*) from private.telegram_notification_queue where user_id='"+candidate+"' and kind='recruitment_submission';rollback;").split('\n');
@@ -355,6 +358,8 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   ["update public.job_review_events set reviewer_id=null;",'f','vacancy_review'],
   ["update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+admin+"';",'f','vacancy_review'],
   ["update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",'f','vacancy_review'],
+  ["insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f','vacancy_review'],
+  [expiration+"insert into private.account_access_state(user_id,suspended) values('"+employer+"',true);",'f','vacancy_expiry'],
   [expiration,'t','vacancy_expiry'],
   [expiration+"update public.jobs set expires_at=statement_timestamp()+interval '1 hour';",'f','vacancy_expiry'],
   [expiration+"update public.job_review_events set reviewer_id='"+admin+"';",'f','vacancy_expiry']

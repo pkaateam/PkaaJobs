@@ -34,6 +34,8 @@ begin
  perform 1 from auth.users u where u.id=recipient and not u.is_anonymous
  and (u.banned_until is null or u.banned_until<=clock_timestamp()) for update;
  if not found then return false;end if;
+ -- Check the reviewed account gate under the same recipient row lock.
+ if exists(select 1 from private.account_access_state a where a.user_id=recipient and a.suspended) then return false;end if;
  if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
  or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text='employer') then return false;end if;
  perform 1 from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
@@ -87,6 +89,8 @@ begin
  perform 1 from auth.users u where u.id=recipient and not u.is_anonymous
  and (u.banned_until is null or u.banned_until<=clock_timestamp()) for update;
  if not found then return false;end if;
+ -- Check the reviewed account gate under the same recipient row lock.
+ if exists(select 1 from private.account_access_state a where a.user_id=recipient and a.suspended) then return false;end if;
  if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
  or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text='candidate') then return false;end if;
  perform 1 from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
