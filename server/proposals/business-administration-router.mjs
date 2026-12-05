@@ -11,6 +11,7 @@ import {createServiceCancellationDirectory} from './service-cancellation-directo
 import {createServiceReviewDirectory} from './service-review-directory.mjs';
 import {createFinancialAuditDirectory} from './financial-audit-directory.mjs';
 import {createFinancialReviewHandler} from './financial-review-http.mjs';
+import {createBusinessQuotationTrendsHandler} from './business-quotation-trends-http.mjs';
 import {createIntegratedBusinessReview} from './integrated-business-review.mjs';
 import {createIntegratedSponsorshipReport,createIntegratedSponsorshipPeriods} from './integrated-sponsorship-report.mjs';
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
@@ -24,6 +25,7 @@ const routes=new Map([
  ['/business-review/decisions','decisions'],
  ['/business-review/history','history'],
  ['/business-admin/financial-audit','history'],
+ ['/business-admin/quotation-trends','quotationTrends'],
  ['/business-admin/service-requests','services'],
  ['/business-admin/service-cancellations','cancellations'],
  ['/business-admin/price-revisions','priceHistory'],
@@ -39,6 +41,7 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features))throw Error('Trusted business configuration required');
  const handlers=new Map(),base={enabled:true,origin,connect,verifyCredential,now};
  const active=feature=>enabled===true&&Object.hasOwn(features,feature)&&features[feature]===true;
+ if(active('quotationTrends'))handlers.set('quotationTrends',createBusinessQuotationTrendsHandler(base));
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
  if(active('sponsorshipPeriods'))handlers.set('sponsorshipPeriods',createIntegratedSponsorshipPeriods(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
