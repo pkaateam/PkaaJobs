@@ -1697,6 +1697,39 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   console.log('PASS Telegram signed authority end-to-end: restricted checkout, real commit, replay denial, lost acknowledgement reconciliation, fixture grants removed');
  }
 
+ // Monitoring is intentionally closed to all runtime roles; this privileged
+ // fixture exercises aggregate semantics only, not founder authorization.
+ {
+  sql(read('database/review/telegram-authority-delivery-monitoring.sql'));
+  const monitorSignature='telegram_authority_delivery_summary(timestamptz,timestamptz)';
+  const summary=(from,to)=>"select private.telegram_authority_delivery_summary("+from+","+to+");";
+  const runSummary=(from,to)=>JSON.parse(sql("begin read only;"+summary(from,to)+"rollback;").split('\n').at(-1));
+  const before=sql("select clock_timestamp()::text;");
+  assert.match(before,/^[0-9:+. -]+$/);
+  const from="'"+before+"'::timestamptz";
+  for(const n of [370,371,373])outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+  outcome(authorityTx,admitReservation(370),'reserved');
+  outcome(authorityTx,applyAuthority(370),'t');
+  outcome(authorityTx,admitReservation(371),'reserved');
+  outcome(authorityTx,admitReservation(372,373),'reserved');
+  outcome(authorityTx,applyAuthority(373),'t');
+  const expected={status:'observed',reservationCount:3,matchingMarkerCount:1,conflictingMarkerCount:1,unresolvedCount:1,historicalReceiptVerified:false,retryAuthorized:false,accountChangeConfirmed:false};
+  const end="statement_timestamp()";
+  assert.deepEqual(runSummary(from,end),expected);
+  assert.deepEqual(runSummary(from,end),expected);
+  for(const n of [370,371,372])assert.equal(reservationCount(n),'1');
+  assert.equal(revocations(370),'1');assert.equal(revocations(371),'0');assert.equal(revocations(372),'0');assert.equal(revocations(373),'1');
+  for(const n of [370,371,373])assert.equal(confirmationCount(n),'0');
+  assert.deepEqual(runSummary("statement_timestamp()-interval '2 days'","statement_timestamp()-interval '2 days'+interval '1 hour'"),{...expected,reservationCount:0,matchingMarkerCount:0,conflictingMarkerCount:0,unresolvedCount:0});
+  for(const [a,b] of [['null',end],[end,end],["statement_timestamp()-interval '25 hours'",end],[from,"statement_timestamp()+interval '1 minute'"],["'-infinity'::timestamptz",end]])assert.deepEqual(runSummary(a,b),{status:'unavailable'});
+  assert.deepEqual(JSON.parse(sql(owner+summary(from,end)+'rollback;').split('\n').at(-1)),{status:'unavailable'});
+  for(const role of [...callers,...approvalOwners,...approvalCallers,authorityOwner,authorityCaller,authorityReceiptOwner,authorityReceiptCaller,reservationOwner,reservationCaller]){
+   assert.equal(sql("select has_function_privilege('"+role+"','private."+monitorSignature+"','EXECUTE');"),'f');
+  }
+  console.log('PASS Telegram closed authority recovery monitoring: bounded aggregate counts, explicit non-authorization, participant and runtime role denial');
+ }
+
+
 
 
 
