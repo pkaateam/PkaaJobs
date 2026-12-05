@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {createVerifiedTransaction,isTransactionConnectionPoisoned} from './verified-admin-transaction.mjs';
 import {reviewServiceEntitlement,fingerprintServiceEntitlement} from './service-entitlement-review.mjs';
 import {reviewServiceLifecycle} from './service-lifecycle-review.mjs';
+import {prepareServiceExpirationNotifications} from './service-expiration-notification-review.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const plans=Object.freeze({'featured-single':'job','featured-weekly':'job','sponsorship-monthly':'advertisement'});
@@ -10,15 +11,16 @@ const decisions=new Set(['eligible_for_further_review','defer','reject']);
 const one=(r)=>{if(r?.rows?.length!==1)throw Error('Evidence unavailable');return r.rows[0];};
 const optional=r=>{if(!Array.isArray(r?.rows)||r.rows.length>1)throw Error('Evidence unconfirmed');return r.rows[0]??null;};
 const inactive={entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false};
-export function createFounderEntitlementReviewStore({enabled=false,founderId,connect,verifyCredential,now=Date.now}={}){
+export function createFounderEntitlementReviewStore({enabled=false,allowExpirationRecords=false,founderId,connect,verifyCredential,now=Date.now}={}){
  if(!id(founderId)||[connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted founder configuration required');
  const transaction=createVerifiedTransaction({verifyCredential,now});
- async function run(credential,actorId,input,write,lifecycle=false){
-  if(enabled!==true||actorId!==founderId)throw Error('Entitlement review unavailable');
-  const keys=['companyId','requestId','targetId','targetKind',...(write?['eventId','expectedPreviousEventId','expectedFingerprint','decision','reason','confirmed']:lifecycle?['noticeDays']:[])];
+ async function run(credential,actorId,input,write,lifecycle=false,recordExpiration=false){
+  if(enabled!==true||actorId!==founderId||recordExpiration&&allowExpirationRecords!==true)throw Error('Entitlement review unavailable');
+  const keys=['companyId','requestId','targetId','targetKind',...(write?['eventId','expectedPreviousEventId','expectedFingerprint','decision','reason','confirmed']:lifecycle?['noticeDays',...(recordExpiration?['confirmed']:[])]:[])];
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||!keys.every(k=>Object.hasOwn(input,k))||![input.companyId,input.requestId,input.targetId].every(id)||!['job','advertisement'].includes(input.targetKind))throw Error('Invalid review request');
   if(write&&(!id(input.eventId)||input.expectedPreviousEventId!==null&&!id(input.expectedPreviousEventId)||input.eventId===input.expectedPreviousEventId||!hash(input.expectedFingerprint)||!decisions.has(input.decision)||input.confirmed!==true||typeof input.reason!=='string'||input.reason.trim().length<10||input.reason.trim().length>500||/[\x00-\x1f\x7f]/.test(input.reason)))throw Error('Invalid review decision');
   if(lifecycle&&(!Number.isInteger(input.noticeDays)||input.noticeDays<1||input.noticeDays>30))throw Error('Invalid expiry review horizon');
+  if(recordExpiration&&input.confirmed!==true)throw Error('Explicit review recording confirmation required');
   const {companyId,requestId,targetId,targetKind}=input;
   const client=await connect();let committed=false;
   try{
@@ -53,6 +55,24 @@ export function createFounderEntitlementReviewStore({enabled=false,founderId,con
     if(lifecycle){
      const latestReview=head?{eventId:head.event_id,requestId:head.request_id,companyId:head.company_id,planId:head.plan_id,priceRevision:head.price_revision,targetId:head.target_id,targetKind:head.target_kind,decision:head.decision,createdAt:head.created_at}:null;
      output=reviewServiceLifecycle({evidence,latestReview,noticeDays:input.noticeDays});
+     if(recordExpiration){
+      const preparation=prepareServiceExpirationNotifications({enabled:true,evidence,latestReview,noticeDays:input.noticeDays});
+      const recorded=[];let duplicates=0;
+      for(const proposal of preparation.proposals){
+       const values=[proposal.key,proposal.audience,companyId,proposal.audience==='employer'?company.ownerId:null,targetKind,targetId,proposal.targetExpiresAt,proposal.code];
+       // Company and target evidence is locked above. Database constraints also
+       // protect against concurrent writers using the same semantic scope.
+       const row=optional(await db.query('insert into private.business_expiration_notice_reviews(notice_key,audience,company_id,owner_id,target_kind,target_id,target_expires_at,notice_code) values($1,$2,$3::uuid,$4::uuid,$5,$6::uuid,$7::timestamptz,$8) on conflict do nothing returning notice_key,audience,company_id,owner_id,target_kind,target_id,notice_code',values));
+       const fields=['notice_key','audience','company_id','owner_id','target_kind','target_id'];
+       if(row){if(fields.some((k,i)=>row[k]!==values[i])||row.notice_code!==proposal.code)throw Error('Expiry review record unconfirmed');recorded.push(proposal);}
+       else{
+        // Do not mistake a hash collision or mismatched persisted scope for a duplicate.
+        const prior=one(await db.query('select notice_key,audience,company_id,owner_id,target_kind,target_id,notice_code from private.business_expiration_notice_reviews where notice_key=$1 and audience=$2 and company_id=$3::uuid and owner_id is not distinct from $4::uuid and target_kind=$5 and target_id=$6::uuid and target_expires_at=$7::timestamptz and notice_code=$8 for share',values));
+        if(fields.some((k,i)=>prior[k]!==values[i])||prior.notice_code!==proposal.code)throw Error('Expiry review duplicate unconfirmed');duplicates++;
+       }
+      }
+      output=Object.freeze({companyId,requestId,targetId,targetKind,noticeDays:input.noticeDays,status:recorded.length?'recorded':duplicates?'duplicate_review_suppressed':'no_notice_required',records:Object.freeze(recorded),suppressedDuplicates:duplicates,deliveryEnabled:false,notificationSent:false,renewalAuthorized:false,renewalCreated:false,...inactive});
+     }
     }
     if(write){
      if(input.expectedPreviousEventId!==previousEventId||input.expectedFingerprint!==fingerprint||input.decision==='eligible_for_further_review'&&!readiness.eligibleForFurtherReview)throw Error('Review evidence changed');
@@ -71,5 +91,5 @@ export function createFounderEntitlementReviewStore({enabled=false,founderId,con
    });committed=true;return result;
   }finally{await client.release(!committed||isTransactionConnectionPoisoned(client));}
  }
- return Object.freeze({inspect:(credential,actorId,input)=>run(credential,actorId,input,false),decide:(credential,actorId,input)=>run(credential,actorId,input,true),lifecycle:(credential,actorId,input)=>run(credential,actorId,input,false,true)});
+ return Object.freeze({inspect:(credential,actorId,input)=>run(credential,actorId,input,false),decide:(credential,actorId,input)=>run(credential,actorId,input,true),lifecycle:(credential,actorId,input)=>run(credential,actorId,input,false,true),recordExpirationReviews:(credential,actorId,input)=>run(credential,actorId,input,false,true,true)});
 }
