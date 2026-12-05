@@ -14,8 +14,10 @@ const directoryStart=html.indexOf('  async function loadInboxDirectory(',session
 assert.ok(inboxStart>=0&&sessionStart>inboxStart&&sessionEnd>sessionStart&&directoryStart>sessionEnd&&directoryEnd>directoryStart);
 const scopedRow={id:applicationId,applicant_id:owner,status:'submitted',jobs:{title:'Synthetic vacancy',companies:{owner_id:participantId,verification_status:'verified'}}};
 let directoryRows=[scopedRow],directoryRequests=[],pendingDirectory=null;
-const state={account:{user:{id:owner},access_token:'synthetic.fixture.token'},currentUser:{id:owner},sessionGeneration:1,resetPending:false,panels:{candidate:{open:true},employer:{open:true}},candidate:true,employer:false,URLSearchParams,
+const state={account:{user:{id:owner},access_token:'synthetic.fixture.token'},currentUser:{id:owner},sessionGeneration:1,resetPending:false,panels:{candidate:{open:true,hidden:false},employer:{open:true,hidden:false}},candidate:true,employer:false,URLSearchParams,
  api:async path=>{directoryRequests.push(new URL(path,'https://review.example.invalid'));return pendingDirectory?await pendingDirectory:directoryRows;}};
+state.workspaceDialog={open:true};state.workspaceSettings={open:true};
+state.el=id=>id==='pkaiTools'?state.workspaceDialog:id==='cloudSettings'?state.workspaceSettings:null;
 state.canApplyAsCandidate=()=>state.candidate;state.canPostAsEmployer=()=>state.employer;
 const native=runInNewContext(html.slice(sessionStart,sessionEnd)+html.slice(directoryStart,directoryEnd)+'\n({sessionFor,loadInboxDirectory});',state);
 const scope={owner,generation:1,role:'candidate',ids:[applicationId],signal:new AbortController().signal};
