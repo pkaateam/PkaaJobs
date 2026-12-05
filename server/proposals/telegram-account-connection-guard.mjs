@@ -59,3 +59,6 @@ export const guardTelegramApprovalRecordConnection=options=>guardConnection('pka
 export const guardTelegramApprovalReadConnection=options=>guardConnection('pkaa_telegram_approval_read',options);
 export const guardTelegramApprovalRevokeConnection=options=>guardConnection('pkaa_telegram_approval_revoke',options);
 export const guardTelegramApprovalConsumeConnection=options=>guardConnection('pkaa_telegram_approval_consume',options);
+
+// Authority cancellation never impersonates a participant.
+export const guardTelegramAuthorityRevocationConnection=options=>guardConnection('pkaa_telegram_authority_revoke',options);
