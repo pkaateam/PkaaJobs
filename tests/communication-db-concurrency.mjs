@@ -1484,6 +1484,37 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.throws(()=>sql(readOnly+"select * from auth.sessions;commit;"));
  console.log('PASS Telegram historical authority revocation receipt: exact signed event, closed read-only capability, no mutation or retry authorization');
 
+ // A receipt is historical evidence only. Observe the same exact event from
+ // a separate read-only connection before and after writer closure.
+ for(const [n,closure] of [[324,'rollback'],[325,'commit']]){
+  outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+  // Choose the signed fixture time after issuance; do not recompute it per read.
+  const stamp=sql("select date_trunc('milliseconds',clock_timestamp()+interval '1 millisecond')::text from pg_sleep(0.01);");
+  assert.match(stamp,/^[0-9:+. -]+$/);
+  const at="'"+stamp+"'::timestamptz";
+  const exactLookup=authorityReceipt(n,n,candidate,cs,digest,at);
+  const readTransaction="begin isolation level read committed read only;set local statement_timeout='3s';set local role "+authorityReceiptOwner+";";
+  const observe=()=>JSON.parse(sql(readTransaction+exactLookup+'rollback;').split('\n').at(-1));
+  assert.deepEqual(observe(),unconfirmed(n));
+  const writer=connection('pkaa_tg_receipt_writer');
+  try{
+   writer.send(authorityTx+applyAuthority(n,n,candidate,cs,digest,at)+"select 'RECEIPT_WRITER_HELD';");
+   await until(()=>writer.output().includes('RECEIPT_WRITER_HELD'),'Cancellation writer did not reach barrier');
+   assert.ok(writer.output().split('\n').includes('t'),'Cancellation not staged');
+   // Must return without waiting for the writer or observing its uncommitted row.
+   assert.deepEqual(observe(),unconfirmed(n));
+   assert.equal(revocations(n),'0');
+   writer.send(closure+';');writer.end();
+   const closed=await writer.done;assert.equal(closed.code,0,closed.err);
+   assert.deepEqual(observe(),closure==='commit'?{...unconfirmed(n),status:'revocation-recorded'}:unconfirmed(n));
+   assert.equal(revocations(n),closure==='commit'?'1':'0');
+   assert.equal(sql("select revoked_at is not null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(n)+"';"),closure==='commit'?'t':'f');
+   assert.equal(confirmationCount(n),'0');
+  }finally{writer.child.kill();}
+ }
+ console.log('PASS Telegram authority receipt MVCC visibility: read-only separate connection, no dirty receipt, rollback and commit distinction');
+
+
 
 
 
