@@ -839,7 +839,8 @@ function database(env){
   async verifyTelegramNotificationCapability(claims){
    assert.ok(verified);
    const {telegramNotificationBehaviorSql}=await import('./telegram-notification-behavior-acceptance.mjs');
-   const stages=['telegram-persistence','telegram-atomic-admission','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability'];
+   // The shared capability catalog checks account routines as well as notification routines.
+   const stages=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability'];
    const stage=n=>'\\echo TG_NOTICE_STAGE='+n+'\n';
    const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
    const acceptance=readFileSync(new URL('./telegram-notification-capability-acceptance.sql',import.meta.url),'utf8');
