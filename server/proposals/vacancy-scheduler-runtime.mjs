@@ -2,13 +2,15 @@
 // environment-secret reader, provider provisioning, or automatic retry.
 import {createIntegratedScheduledDispatcher} from './vacancy-scheduler-dispatch.mjs';
 import {createSchedulerCoordination} from './vacancy-scheduler-coordination.mjs';
+import {createWorkerBindingStore} from './vacancy-scheduler-worker-binding.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 const validClock=v=>Number.isSafeInteger(v)&&v>=0&&v<=8640000000000000;
 const source=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,99}$/.test(v);
-export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxPerTick=1,minimumIntervalMs=60000,acquireCredential,verifyCredential,dispatch,coordination=null,now=Date.now}={}){
+export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxPerTick=1,minimumIntervalMs=60000,acquireCredential,verifyCredential,dispatch,coordination=null,bindWorker=null,now=Date.now}={}){
  if(typeof enabled!=='boolean'||!Number.isInteger(maxPerTick)||maxPerTick<1||maxPerTick>5||!Number.isInteger(minimumIntervalMs)||minimumIntervalMs<60000||minimumIntervalMs>900000||[acquireCredential,verifyCredential,dispatch,now].some(f=>typeof f!=='function')||enabled&&!id(schedulerActorId))throw Error('Trusted runtime configuration required');
  if(coordination!==null&&[coordination.admit,coordination.finish].some(f=>typeof f!=='function'))throw Error('Trusted coordination required');
+ if(bindWorker!==null&&(typeof bindWorker!=='function'||!coordination))throw Error('Trusted worker binding required');
  let running=false,lastStarted=null,lastFinished=null,lastStatus='never-invoked',lastCounts=null;
  // In-memory operational telemetry, not a durable execution receipt.
  const health=()=>({configured:enabled&&id(schedulerActorId),running,lastStarted,lastFinished,lastStatus,lastCounts:lastCounts===null?null:{...lastCounts},scope:'process-local-scheduler-health',executionAuthorized:false,retryAuthorized:false,publicationEnabled:false});
@@ -29,6 +31,10 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
     const a=await coordination.admit(credential,schedulerActorId);
     if(!id(a?.invocationId)||!stamp(a.startedAt)||a.state!=='running'||a.maxSources!==maxPerTick||Date.parse(a.startedAt)<start||Date.parse(a.startedAt)>now())throw Error('Unconfirmed global admission');
     admission=a;
+   }
+   if(bindWorker){
+    const binding=await bindWorker(credential,schedulerActorId,{invocationId:admission.invocationId,startedAt:admission.startedAt});
+    if(binding?.invocationId!==admission.invocationId||binding.startedAt!==admission.startedAt||!id(binding.workerRunId)||!id(binding.supervisorId))throw Error('Unconfirmed worker binding');
    }
    // Dispatch independently revalidates the live session and database role.
    const beforeExecute=admission&&typeof coordination.recordIntent==='function'?async item=>{
@@ -61,8 +67,15 @@ export function createSchedulerRuntime({enabled=false,schedulerActorId=null,maxP
  function healthResult(){return {status:lastStatus,counts:{...lastCounts},executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};}
  return Object.freeze({tick,health});
 }
-export function createIntegratedSchedulerRuntime({enabled=false,schedulerActorId=null,maxPerTick=1,minimumIntervalMs=60000,acquireCredential,verifyCredential,connect,verifyPermission,now=Date.now,resolveHost,transport}={}){
+export function createIntegratedSchedulerRuntime({enabled=false,schedulerActorId=null,maxPerTick=1,minimumIntervalMs=60000,acquireCredential,verifyCredential,connect,verifyPermission,supervisorId=null,identifyWorker=null,now=Date.now,resolveHost,transport}={}){
+ if(enabled===true&&(!id(supervisorId)||typeof identifyWorker!=='function'))throw Error('Independent supervisor identity required');
  const dispatch=createIntegratedScheduledDispatcher({enabled,schedulerActorId,maxPerTick,connect,verifyCredential,verifyPermission,now,resolveHost,transport});
  const coordination=createSchedulerCoordination({enabled,schedulerActorId,maxPerTick,minimumIntervalMs,connect,verifyCredential,now});
- return createSchedulerRuntime({enabled,schedulerActorId,maxPerTick,minimumIntervalMs,acquireCredential,verifyCredential,dispatch,coordination,now});
+ const bindings=createWorkerBindingStore({enabled,schedulerActorId,supervisorId,connect,verifyCredential,now});
+ const bindWorker=async(credential,actorId,ref)=>{
+  const identity=await identifyWorker(ref);
+  if(!identity||Object.keys(identity).sort().join(',')!=='invocationId,startedAt,supervisorId,workerRunId'||identity.invocationId!==ref.invocationId||identity.startedAt!==ref.startedAt||identity.supervisorId!==supervisorId||!id(identity.workerRunId))throw Error('Independent worker identity unavailable');
+  return bindings.bind(credential,actorId,identity);
+ };
+ return createSchedulerRuntime({enabled,schedulerActorId,maxPerTick,minimumIntervalMs,acquireCredential,verifyCredential,dispatch,coordination,bindWorker,now});
 }
