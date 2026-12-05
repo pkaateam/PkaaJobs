@@ -34,8 +34,17 @@ export function telegramFoundationAccountRacePlan({candidate,employer}){
  const revokedState=n=>"SELECT count(*)=1 AND count(*) FILTER (WHERE proof_id="+id(n)+" AND revoked_at IS NOT NULL AND consumed_at IS NULL)=1 FROM private.telegram_reauthentication_proofs;";
  const revokeProof=n=>"UPDATE private.telegram_reauthentication_proofs SET revoked_at=clock_timestamp() WHERE proof_id="+id(n)+" AND consumed_at IS NULL AND revoked_at IS NULL;";
  const emptyAccount="SELECT count(*)=0 FROM private.telegram_account_links; SELECT count(*)=0 FROM private.telegram_notification_preferences; SELECT count(*)=0 FROM private.telegram_identity_replays;";
+ const queued="INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind) VALUES("+id(1803)+",'user',"+q(candidate.sub)+",'recruitment_status'); INSERT INTO private.telegram_delivery_receipts(receipt_id,bot_role,event_id) VALUES("+id(1804)+",'user',"+id(1803)+");";
+ const deniedUnlink=()=>{
+  const expr="private.telegram_execute_foundation_unlink("+id(1801)+","+q(candidate.session_id)+",'candidate')";
+  return "BEGIN; SET LOCAL statement_timeout='15s'; "+ctx(candidate)+" DO $call$ BEGIN BEGIN PERFORM set_config('pkaa.fixture.account_result',CASE WHEN "+expr+" THEN 't' ELSE 'f' END,true); EXCEPTION WHEN insufficient_privilege THEN PERFORM set_config('pkaa.fixture.account_result','f',true); END; END $call$; SELECT current_setting('pkaa.fixture.account_result'); COMMIT;";
+ };
  const both=[['t','f'],['f','t']];
  return [
+  // The first caller reaches a blocked FK cascade; the second waits on
+  // the same actor lock. The runner must verify actual lock waits and the
+  // exact synthetic session expiry before releasing the queue-row blocker.
+  {name:'session-expiry-during-unlink-cascade',sessionExpiry:true,seed:existing+seed(1801,candidate,'candidate','unlink')+queued,blocker:"SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id="+id(1804)+" FOR UPDATE;",queries:[deniedUnlink(),deniedUnlink()],allowed:[['f','f']],verify:proofState([],[1801]).replace("proof_id IN ()","false")+linksState(candidate,951)+"SELECT count(*)=0 FROM private.telegram_identity_replays;"+"SELECT count(*)=1 AND count(*) FILTER (WHERE event_id="+id(1803)+" AND user_id="+q(candidate.sub)+")=1 FROM private.telegram_notification_queue; SELECT count(*)=1 AND count(*) FILTER (WHERE receipt_id="+id(1804)+" AND event_id="+id(1803)+" AND outcome='claimed')=1 FROM private.telegram_delivery_receipts;"},
   // The revocation transaction owns the proof row before either caller
   // starts. Both must be observed waiting, then the blocker commits.
   {name:'revoked-proof-contention',seed:seedLink(1801,candidate,'candidate',951,'a'),blocker:revokeProof(1801),release:'COMMIT',queries:[link(1801,candidate,'candidate',951,'a'),link(1801,candidate,'candidate',951,'a')],allowed:[['f','f']],verify:revokedState(1801)+emptyAccount},
