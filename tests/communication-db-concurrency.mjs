@@ -808,6 +808,34 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(sql("select row_to_json(c)::text from private.telegram_confirmation_challenges c where challenge_id='"+confirmation(170)+"';"),before);
  console.log('PASS Telegram historical confirmation receipt: exact session scope, positive durable evidence, rollback absence, no write or retry authority');
 
+ sql(read('database/review/telegram-confirmation-receipt-capability.sql'));
+ const receiptOwner='pkaa_tg_confirmation_receipt_owner',receiptCaller='pkaa_telegram_confirmation_receipt';
+ const receiptWrapper='telegram_read_confirmation_receipt(uuid,text,uuid)';
+ const asReceipt=(role,user=candidate,sid=cs)=>context(user,sid)+"set local role "+role+";";
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller,challengePrepareOwner,challengeConfirmOwner,providerCaller,receiptCaller]){
+  for(const signature of [receiptSignature,receiptWrapper])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const table of ['private.telegram_confirmation_challenges','private.telegram_operation_confirmations','private.telegram_provider_reauth_events','private.telegram_reauthentication_proofs','auth.users','auth.sessions','public.user_roles']){
+  for(const role of [receiptOwner,receiptCaller]){
+   assert.equal(sql("select has_any_column_privilege('"+role+"','"+table+"','INSERT,UPDATE,REFERENCES') or has_table_privilege('"+role+"','"+table+"','DELETE,TRUNCATE,TRIGGER');"),'f');
+  }
+ }
+ for(const table of ['telegram_provider_reauth_events','telegram_reauthentication_proofs']){
+  assert.throws(()=>sql(asReceipt(receiptOwner)+"select count(*) from private."+table+";commit;"));
+ }
+ assert.throws(()=>sql(asReceipt(receiptCaller)+readConfirmationReceipt(150)+'commit;'));
+ const throughReceiptWrapper=(n,sid=cs,role='candidate')=>readConfirmationReceipt(n,sid,role).replace('telegram_confirmation_receipt','telegram_read_confirmation_receipt');
+ assert.throws(()=>sql(asReceipt(receiptCaller)+throughReceiptWrapper(150)+'commit;'));
+ assert.deepEqual(receipt(asReceipt(receiptOwner),readConfirmationReceipt(150)),expectedReceipt(150,'confirmation-recorded'));
+ assert.deepEqual(receipt(asReceipt(receiptOwner,employer,es),readConfirmationReceipt(150,es,'employer')),expectedReceipt(150,'unconfirmed'));
+ assert.deepEqual(receipt(owner,throughReceiptWrapper(150)),expectedReceipt(150,'confirmation-recorded'));
+ assert.deepEqual(receipt(foreign,throughReceiptWrapper(150,es,'employer')),expectedReceipt(150,'unconfirmed'));
+ assert.deepEqual(receipt(owner,throughReceiptWrapper(171)),expectedReceipt(171,'unconfirmed'));
+ assert.throws(()=>sql(asReceipt(receiptOwner)+"update private.telegram_confirmation_challenges set consumed_at=clock_timestamp();commit;"));
+ assert.throws(()=>sql(asReceipt(receiptOwner)+consumeViaWrapper(150)+'commit;'));
+ console.log('PASS Telegram isolated receipt capability: read-only owner, actor and session isolation, ungranted wrapper, no confirmation or proof mutation');
+
+
 
 
 
