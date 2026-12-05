@@ -1,0 +1,58 @@
+name: Telegram Foundation account review
+on:
+  push:
+    branches:
+      - develop/build-006-authentication
+    paths:
+      - '.github/workflows/telegram-foundation-account-review.yml'
+      - 'database/review/telegram-*.sql'
+      - 'database/review/communication-*.sql'
+      - 'database/review/application-messaging.sql'
+      - 'database/proposals/account-access-gate.sql'
+      - 'tests/communication-db-concurrency.mjs'
+      - 'tests/telegram-account-foundation-execution-acceptance.mjs'
+      - 'server/proposals/communication-connection-guard.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: telegram-foundation-account-review-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  isolated-account-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-schema-fixture
+          POSTGRES_DB: pkaa_foundation_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pkaa_foundation_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check focused fixture syntax
+        run: |
+          node --check tests/communication-db-concurrency.mjs
+          node --check tests/telegram-account-foundation-execution-acceptance.mjs
+      - name: Compile synthetic Foundation prerequisites
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node tests/foundation-schema-fixture.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-reference.mjs --emit-review-sql | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-fixture-assertions.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+      - name: Restricted account provisioning and lifecycle review only
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/communication-db-concurrency.mjs --foundation-account-only
