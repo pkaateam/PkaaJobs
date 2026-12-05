@@ -315,6 +315,30 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  sql(owner+submissionFixture+submissionReplay+"rollback;");
  assert.equal(sql("select to_regclass('private.telegram_submission_admissions') is null and to_regclass('public.application_documents') is null and to_regprocedure('private.telegram_admit_recruitment_submission(uuid)') is null;"),'t');
  console.log('PASS recruitment submission source admission: document association, employer ownership, consent, replacement replay and rollback');
+ // Candidate acknowledgment is independent of the employer's notification consent.
+ const acknowledge="select private.telegram_admit_candidate_submission('"+submissionEvent+"');";
+ const candidateConsent="update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';";
+ for(const [patch,expected] of [
+  ["",'f'],
+  [candidateConsent+"update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",'t'],
+  [candidateConsent+"update public.application_documents set owner_id='"+employer+"';",'f'],
+  [candidateConsent+"update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+candidate+"';",'f'],
+  [candidateConsent+"update public.applications set status='draft';",'f']
+ ]){
+  const result=sql(owner+submissionFixture+patch+acknowledge+"select count(*) from private.telegram_notification_queue where user_id='"+candidate+"' and kind='recruitment_submission';rollback;").split('\n');
+  assert.deepEqual(result.slice(-2),[expected,expected==='t'?'1':'0']);
+ }
+ const bothRecipients="do $ack$ begin "+
+ "if private.telegram_admit_recruitment_submission('"+submissionEvent+"') is distinct from true or private.telegram_admit_candidate_submission('"+submissionEvent+"') is distinct from true then raise exception 'Independent recipient admission failed';end if;"+
+ "if (select count(*) from private.telegram_notification_queue where kind='recruitment_submission')<>2 or (select count(distinct user_id) from private.telegram_notification_queue where kind='recruitment_submission')<>2 then raise exception 'Recipient isolation failed';end if;"+
+ "delete from private.telegram_notification_queue where user_id='"+candidate+"' and kind='recruitment_submission';"+
+ "update public.application_documents set id='"+replacementDocument+"' where id='"+submissionEvent+"';"+
+ "if private.telegram_admit_candidate_submission('"+replacementDocument+"') or private.telegram_admit_recruitment_submission('"+replacementDocument+"') then raise exception 'Replacement replay admitted';end if;"+
+ "if (select count(*) from private.telegram_candidate_submission_admissions)<>1 or (select count(*) from private.telegram_submission_admissions)<>1 then raise exception 'Admission evidence mismatch';end if;end $ack$;";
+ sql(owner+submissionFixture+candidateConsent+bothRecipients+"rollback;");
+ assert.equal(sql("select to_regclass('private.telegram_candidate_submission_admissions') is null and to_regprocedure('private.telegram_admit_candidate_submission(uuid)') is null;"),'t');
+ console.log('PASS candidate acknowledgment: independent consent, separate recipient queue, replay denial and rollback');
+
 
 
  // Seed disposable claimed receipts to isolate the durable completion transition.
