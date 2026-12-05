@@ -38,6 +38,13 @@ begin
   insert into private.telegram_notification_preferences(user_id,enabled,locale)
   values(actor,false,'en');
   -- A newly linked account never inherits consent from a previous link.
+  -- The preference insert can itself block on a constraint or trigger.
+  -- Revalidate after initialization, not merely after link insertion.
+  if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
+   raise exception 'Association initialization expired' using errcode='PZ082';end if;
+  epoch_now:=floor(extract(epoch from pg_catalog.clock_timestamp()))::bigint;
+  if p_auth_date<epoch_now-300 or p_auth_date>epoch_now+30 then
+   raise exception 'Association initialization freshness elapsed' using errcode='PZ082';end if;
  exception when sqlstate 'PZ082' then return false;
  end;
  return true;
