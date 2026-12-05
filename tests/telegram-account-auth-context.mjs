@@ -550,5 +550,23 @@ import {createTelegramConfirmationRecovery} from '../client/proposals/telegram-c
  lockDenied=false;await a.clearConfirmed(ownerId,ref,fresh);assert.equal(b.read(ownerId),null);
  const bad=createTelegramConfirmationRecovery({...options,getLocks:()=>null});await assert.rejects(()=>bad.reserve(ownerId,'prepare',null,fresh));assert.equal(values.size,0);
  const key='pkaajobs:telegram-confirmation-pending:v1:'+ownerId;values.set(key,'not-json');assert.throws(()=>a.read(ownerId));await assert.rejects(()=>a.reserve(ownerId,'prepare',null,fresh));assert.equal(values.get(key),'not-json');
+ values.delete(key);
+ // A storage adapter can silently ignore a write or removal. Never report a
+ // durable reservation or successful release without exact read-back.
+ const silentStorageWrite=createTelegramConfirmationRecovery({...options,getStorage:()=>({...storage,setItem:()=>{}})});
+ await assert.rejects(()=>silentStorageWrite.reserve(ownerId,'prepare',null,fresh));
+ assert.equal(a.read(ownerId),null);
+ const ownerRef=await a.reserve(ownerId,'confirm',sessionId,fresh);
+ const silentStorageRemoval=createTelegramConfirmationRecovery({...options,getStorage:()=>({...storage,removeItem:()=>{}})});
+ await assert.rejects(()=>silentStorageRemoval.clearConfirmed(ownerId,ownerRef,fresh));
+ assert.deepEqual(a.read(ownerId),ownerRef);
+ // Recovery remains scoped to the verified account even if attempt IDs match.
+ const separateRef=await b.reserve(other,'prepare',null,fresh);
+ assert.deepEqual(a.read(ownerId),ownerRef);assert.deepEqual(b.read(other),separateRef);
+ await assert.rejects(()=>b.clearConfirmed(other,ownerRef,fresh));
+ await b.clearConfirmed(other,separateRef,fresh);
+ assert.deepEqual(a.read(ownerId),ownerRef);
+ await a.clearConfirmed(ownerId,ownerRef,fresh);
+ assert.equal(values.size,0);
 }
 console.log('PASS durable Telegram confirmation recovery: cross-tab reservation, exact-reference clearing, corrupt storage and lock failure denial');
