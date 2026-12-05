@@ -954,6 +954,26 @@ function database(env){
     const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
     console.error('Telegram notification capability stage='+(allowedStages.has(failedStage)?failedStage:'unknown'));
     if(state)console.error('Telegram notification capability sqlstate='+state);
+    // Fixed error categories only; do not emit raw database errors, claims or identifiers.
+    const detail=String(error?.stderr??'');
+    const category=[
+     [/permission denied for schema auth/i,'auth-schema'],
+     [/permission denied for schema private/i,'private-schema'],
+     [/permission denied for table users/i,'auth-users'],
+     [/permission denied for table user_roles/i,'foundation-roles'],
+     [/permission denied for table account_access_state/i,'account-access-state'],
+     [/permission denied for table telegram_notification_queue/i,'queue-table'],
+     [/permission denied for table telegram_delivery_receipts/i,'receipt-table'],
+     [/permission denied for table telegram_account_links/i,'account-links-table'],
+     [/permission denied for table telegram_notification_preferences/i,'preferences-table'],
+     [/permission denied for function telegram_lock_notice_recipient/i,'recipient-lock-helper'],
+     [/permission denied for function telegram_complete_delivery/i,'completion-helper'],
+     [/permission denied for function telegram_(user|founder)_notice_(claim|complete)/i,'notice-wrapper'],
+     [/permission denied to set role/i,'fixture-role-switch'],
+     [/new row violates row-level security policy/i,'row-policy-denial'],
+     [/permission denied to grant|must be owner/i,'fixture-grant-authority']
+    ].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
+    console.error('Telegram notification capability category='+category);
     throw Error('Disposable Telegram notification capability catalog or behavioral acceptance failed');
    }
    sql(absent+dependencyAbsent);
