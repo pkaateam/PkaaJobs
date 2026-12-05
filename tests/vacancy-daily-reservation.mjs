@@ -1075,5 +1075,51 @@ console.log('PASS reconciliation recovery storage warning persists during refere
 }
 console.log('PASS competing or corrupt recovery reservation blocks review transport and preserves storage');
 
+
+{
+ class RevokedLockNode{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(){}
+  addEventListener(k,fn){this.events[k]=fn;}
+ }
+ const ref={invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId};
+ for(const operation of ['reserve','clear']){
+  for(const transition of ['logout','generation','destroy']){
+   const root=new RevokedLockNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)];
+   let stored=operation==='clear'?JSON.stringify(ref):null,writes=0,removes=0,calls=0,grant=null;
+   let viewer={owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'};
+   const locks={request:async(name,options,callback)=>{
+    assert.equal(name,'pkaajobs:scheduler-reconciliation-pending:v1:'+actor);
+    assert.deepEqual(options,{mode:'exclusive',ifAvailable:true});
+    await new Promise(resolve=>{grant=resolve;});
+    return callback({name,mode:'exclusive'});
+   }};
+   const view=startVacancySchedulerReconciliation({getLocks:()=>locks,enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new RevokedLockNode(t)},getSession:()=>viewer,ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:(k,v)=>{writes++;stored=v;},removeItem:()=>{removes++;stored=null;}}),fetchImpl:async(url,o)=>{
+    calls++;assert.equal(operation,'clear');assert.equal(url,'https://fixture.invalid/vacancy-import/scheduler-reconciliation-receipt');assert.deepEqual(JSON.parse(o.body),ref);
+    return new Response(JSON.stringify({...ref,status:'review-recorded',historicalOnly:true,workerTerminationVerified:true,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,...reviewFlags}),{headers:{'content-type':'application/json'}});
+   }});
+   if(operation==='reserve'){
+    const fields=all().filter(n=>n.type==='text');
+    for(const [i,value] of [ref.invocationId,ref.startedAt].entries()){fields[i].value=value;fields[i].events.input();}
+    all().find(n=>n.type==='checkbox').checked=true;
+   }
+   all().find(n=>n.tag==='button'&&n.textContent===(operation==='reserve'?'Record review':'Check historical receipt')).events.click();
+   await new Promise(r=>setImmediate(r));
+   assert.equal(typeof grant,'function');assert.equal(writes,0);assert.equal(removes,0);
+   if(transition==='destroy')view.destroy();
+   else {viewer={...viewer,...(transition==='logout'?{verifiedAdmin:false}:{generation:2})};view.sync();}
+   grant();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+   assert.equal(writes,0);assert.equal(removes,0);assert.equal(calls,operation==='clear'?1:0);
+   assert.equal(stored,operation==='clear'?JSON.stringify(ref):null);
+   assert.equal(all().some(n=>n.tag==='dd'&&n.textContent==='a'.repeat(64)),false);
+   if(transition!=='generation')assert.equal(root.children.length,0);
+   view.destroy();
+  }
+ }
+}
+console.log('PASS delayed recovery lock cannot reserve or clear after logout, generation change or destroy');
+
 console.log('PASS receipt-only reconciliation recovery preserves pending identity on absent or mismatched receipts and clears only matching confirmed audit');
 
