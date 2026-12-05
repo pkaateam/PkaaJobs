@@ -941,6 +941,7 @@ function database(env){
      const actual=settled.map(x=>x.value).sort();
      assert.ok(scenario.allowed.some(pair=>JSON.stringify(pair)===JSON.stringify(actual)),'Unexpected restricted notification race outcome: '+scenario.name);
      assert.equal(sync(guarded(scenario.verify)),'t');
+     if(scenario.verifyOutcome)assert.equal(sync(guarded(scenario.verifyOutcome(settled[0].value))),'t','Persisted claim must match worker outcome');
      if(scenario.after)assert.equal(await execute(scenario.after),'t');
      console.log('PASS Telegram restricted notification race: '+scenario.name);
     }finally{
