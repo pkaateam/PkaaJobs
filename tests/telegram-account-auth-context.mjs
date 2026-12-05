@@ -411,3 +411,45 @@ import {createTelegramConfirmationChallengeStore} from '../server/proposals/tele
  const disabled=await exercise({enabled:false});assert.deepEqual(disabled.result,{status:'unavailable'});assert.equal(disabled.checkouts,0);
 }
 console.log('PASS Telegram guarded confirmation challenge store: dedicated role, scoped parameters, authoritative receipts, rollback and no automatic retry');
+
+
+import {createTelegramProviderEvidenceStore} from '../server/proposals/telegram-provider-evidence-store.mjs';
+{
+ const login='pkaa_fixture_provider_evidence_login';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const identity={capability:'pkaa_telegram_provider_evidence',login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
+ const input={userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),eventId:other,reauthenticatedAt:now-1000};
+ async function exercise({v=input,receipt=true,identityPatch={},changedAt=0,commitFails=false,releaseFails=false,enabled=true,clock=()=>now}={}){
+  const log=[],releases=[];let checks=0,checkouts=0;
+  const record=createTelegramProviderEvidenceStore({enabled,expectedLogin:login,now:clock,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
+   checkouts++;return {query:async(q,args)=>{
+    log.push({q,args});
+    if(q.includes('current_user'))return {rows:[{...identity,...identityPatch}]};
+    if(q.includes('private.telegram_'))return {rows:[{recorded:receipt}]};
+    if(q==='commit'){if(commitFails)throw Error('private commit error');return {command:'COMMIT'};}
+    return {rows:[]};
+   },release:async discard=>{releases.push(discard);if(releaseFails)throw Error('private release error');}};
+  }});
+  return {result:await record(v,token),log,releases,checks,checkouts};
+ }
+ const ok=await exercise();assert.deepEqual(ok.result,{status:'recorded',eventId:other});assert.equal(ok.checks,3);assert.deepEqual(ok.releases,[false]);assert.equal(ok.log.at(-1).q,'commit');
+ const mutation=ok.log.find(x=>x.q.includes('private.telegram_'));
+ assert.match(mutation.q,/telegram_write_provider_evidence/);
+ assert.deepEqual(mutation.args,[other,sessionId,'candidate','unlink',input.operationDigest,new Date(input.reauthenticatedAt).toISOString()]);
+ assert.ok(!JSON.stringify(ok.log).includes(token));
+ const duplicate=await exercise({receipt:false});assert.deepEqual(duplicate.result,{status:'denied'});assert.equal(duplicate.log.at(-1).q,'commit');
+ for(const receipt of [null,'true',1]){const r=await exercise({receipt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');}
+ for(const changedAt of [2,3]){const r=await exercise({changedAt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');}
+ for(const opts of [{commitFails:true},{releaseFails:true},{commitFails:true,releaseFails:true}]){
+  const r=await exercise(opts);assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.log.filter(x=>x.q.includes('private.telegram_')).length,1);assert.equal(r.log.filter(x=>x.q==='commit').length,1);
+ }
+ for(const identityPatch of [{capability:'pkaa_telegram_account'},{capability:'pkaa_tg_provider_writer_owner'},{clean_context:false},{extra_login_memberships:true}]){
+  const r=await exercise({identityPatch});assert.deepEqual(r.result,{status:'denied'});assert.deepEqual(r.releases,[true]);assert.equal(r.log.length,1);
+ }
+ for(const v of [{...input,extra:true},{...input,role:'admin'},{...input,eventId:'invalid'},{...input,operationDigest:'invalid'},{...input,reauthenticatedAt:now+1},{...input,reauthenticatedAt:now-300000}]){
+  const r=await exercise({v});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.checkouts,0);
+ }
+ const disabled=await exercise({enabled:false});assert.deepEqual(disabled.result,{status:'unavailable'});assert.equal(disabled.checkouts,0);
+}
+console.log('PASS Telegram provider evidence store: dedicated checkout, exact parameters, freshness, session recheck, commit uncertainty and no retry');
