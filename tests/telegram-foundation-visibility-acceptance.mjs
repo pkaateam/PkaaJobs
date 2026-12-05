@@ -19,7 +19,19 @@ export function telegramFoundationVisibilitySql({candidate,employer,admin=null})
  IF EXISTS(SELECT 1 FROM public.user_roles WHERE user_id<>'${c.sub}') THEN RAISE EXCEPTION 'Foreign Foundation roles visible'; END IF;
  IF NOT EXISTS(SELECT 1 FROM auth.sessions WHERE id='${c.session_id}' AND user_id='${c.sub}') THEN RAISE EXCEPTION 'Own Foundation session invisible'; END IF;
  IF EXISTS(SELECT 1 FROM auth.sessions WHERE id<>'${c.session_id}' OR user_id<>'${c.sub}') THEN RAISE EXCEPTION 'Foreign Foundation sessions visible'; END IF;
- END $visibility$;`;
+ END $visibility$;
+ ${role==='admin'?'':`DO $participant_lock$
+ BEGIN
+ IF private.communication_lock_participant_session('${c.session_id}','${role}') IS DISTINCT FROM true THEN RAISE EXCEPTION 'Own participant session lock denied'; END IF;
+ BEGIN
+ PERFORM private.communication_lock_participant_session('${c.session_id}','${role==='candidate'?'employer':'candidate'}');
+ RAISE EXCEPTION 'Opposite participant role admitted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+ PERFORM private.communication_lock_participant_session('${other.session_id}','${role}');
+ RAISE EXCEPTION 'Foreign participant session admitted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ END $participant_lock$;`}`;
  return `
  -- Managed Auth RLS is a hard gate. Never enable it here just to pass.
  DO $rls_guard$ BEGIN
