@@ -294,3 +294,28 @@ import {createTelegramProofIssuanceStore} from '../server/proposals/telegram-pro
  }
 }
 console.log('PASS Telegram dedicated proof issuance store: scoped credentials, authoritative receipt, rollback, role isolation and no automatic retry');
+
+
+import {createTelegramProviderEvidenceAdapter} from '../server/proposals/telegram-provider-evidence-adapter.mjs';
+{
+ const eventReference='00000000-0000-4000-8000-000000000041',eventId='00000000-0000-4000-8000-000000000042';
+ const scope={userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'})};
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const event={...scope,eventReference,eventId,verified:true,completed:true,revoked:false,source:'provider-reauthentication',reauthenticatedAt:now-1000};
+ const request={credential:token,eventReference,operation:scope.operation,operationDigest:scope.operationDigest};
+ let writes=0;
+ const settings={enabled:true,now:()=>now,verifySession:async c=>{assert.equal(c,token);return actor;},verifyProviderEvent:async (v,c)=>{assert.equal(c,token);assert.deepEqual(v,{...scope,eventReference});return event;},recordEvidence:async (v,c)=>{
+  writes++;assert.equal(c,token);assert.deepEqual(v,{...scope,eventId,reauthenticatedAt:now-1000});assert.ok(Object.isFrozen(v));return {status:writes===1?'recorded':'denied',eventId};
+ }};
+ const run=(patch={},input=request)=>createTelegramProviderEvidenceAdapter({...settings,...patch})(input);
+ assert.deepEqual(await run({enabled:false}),{status:'unavailable'});
+ assert.deepEqual(await run({verifyProviderEvent:null}),{status:'unavailable'});
+ for(const input of [{...request,verified:true},{...request,eventReference:'invalid'},{...request,operation:'admin'},{...request,operationDigest:'invalid'}])assert.deepEqual(await run({},input),{status:'denied'});
+ for(const patch of [{verified:false},{completed:false},{revoked:true},{source:'token-refresh'},{source:'jwt-iat'},{eventId:null},{eventReference:other},{userId:other},{sessionId:other},{role:'employer'},{operation:'link'},{operationDigest:'d'.repeat(64)},{reauthenticatedAt:now-300000},{reauthenticatedAt:now+1}])assert.deepEqual(await run({verifyProviderEvent:async()=>({...event,...patch})}),{status:'denied'});
+ let reads=0;assert.deepEqual(await run({verifySession:async()=>++reads===1?actor:{...actor,sessionId:other}}),{status:'denied'});
+ let ticks=0;assert.deepEqual(await run({now:()=>++ticks===1?now:now+299000}),{status:'denied'});
+ assert.equal(writes,0);
+ assert.deepEqual(await run(),{status:'recorded'});assert.deepEqual(await run(),{status:'denied'});assert.equal(writes,2);
+ for(const recordEvidence of [async()=>({status:'uncertain',eventId}),async()=>({status:'recorded',eventId:other}),async()=>{throw Error('private provider error');}])assert.deepEqual(await run({recordEvidence}),{status:'denied'});
+}
+console.log('PASS Telegram provider evidence boundary: genuine event source, exact scope, freshness, session recheck and confirmed persistence');
