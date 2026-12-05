@@ -21,3 +21,25 @@ assert.throws(()=>startRecruitmentAdmin({...deps,enabled:true,marketRoot:importR
 const view=startRecruitmentAdmin({...deps,enabled:true});assert.equal(view.sync(),true);assert.ok(importRoot.children.length&&marketRoot.children.length);
 session={...session,verifiedAdmin:false,generation:2};assert.equal(view.sync(),false);assert.equal(importRoot.children.length,0);assert.equal(marketRoot.children.length,0);view.destroy();assert.equal(view.sync(),false);
 console.log('PASS inactive recruitment composition, independent feature gates, no publication and shared lifecycle cleanup');
+
+ // Scheduler operational monitoring has its own gate and distinct read-only root.
+const schedulerRoot=new El('main'),schedulerPath='/vacancy-import/scheduler-history';
+assert.equal((await disabled(request(schedulerPath))).status,503);
+assert.equal((await router(request(schedulerPath))).status,503);
+const schedulerRouter=createRecruitmentAdminRouter({origin,enabled:true,features:{schedulerHistory:true},connect:async()=>{connections++;throw Error('Unexpected connection');},verifyCredential:async()=>{throw Error('Unexpected credential verification');}});
+assert.equal((await schedulerRouter(request(schedulerPath,'https://foreign.invalid'))).status,403);
+assert.equal((await schedulerRouter(request(schedulerPath))).status,401);
+for(const route of ['/vacancy-import/scheduler-dispatch','/vacancy-import/scheduler-retry','/vacancy-import/scheduler-unlock'])assert.equal((await schedulerRouter(request(route))).status,404);
+assert.equal(connections,0);
+session={...session,verifiedAdmin:true,generation:3};
+const schedulerOpts={...deps,features:{schedulerHistory:true},schedulerHistoryRoot:schedulerRoot};
+assert.equal(startRecruitmentAdmin(schedulerOpts).sync(),false);
+assert.equal(schedulerRoot.children.length,0);
+assert.throws(()=>startRecruitmentAdmin({...schedulerOpts,enabled:true,schedulerHistoryRoot:null}),/Distinct dashboard roots/);
+assert.throws(()=>startRecruitmentAdmin({...schedulerOpts,enabled:true,features:{imports:true,schedulerHistory:true},schedulerHistoryRoot:importRoot}),/Distinct dashboard roots/);
+const closedScheduler=startRecruitmentAdmin({...schedulerOpts,enabled:true,features:{schedulerHistory:false}});assert.equal(closedScheduler.sync(),false);assert.equal(schedulerRoot.children.length,0);closedScheduler.destroy();
+const schedulerView=startRecruitmentAdmin({...schedulerOpts,enabled:true});assert.equal(schedulerView.sync(),true);assert.ok(schedulerRoot.children.length);
+session={...session,verifiedAdmin:false,generation:4};assert.equal(schedulerView.sync(),false);assert.equal(schedulerRoot.children.length,0);
+schedulerView.destroy();
+console.log('PASS scheduler history composition: independent server and browser gates, distinct roots, no dispatch routes and role-loss cleanup');
+
