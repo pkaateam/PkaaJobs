@@ -123,6 +123,9 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  const fixtureDigest=sql("select private.telegram_operation_digest('"+candidate+"','"+cs+"','candidate','unlink');");
  assert.match(fixtureDigest,/^[0-9a-f]{64}$/);
  const digest="'"+fixtureDigest+"'";
+ const fixtureEmployerDigest=sql("select private.telegram_operation_digest('"+employer+"','"+es+"','employer','unlink');");
+ assert.match(fixtureEmployerDigest,/^[0-9a-f]{64}$/);
+ const employerDigest="'"+fixtureEmployerDigest+"'";
  const context=(user,sid)=>"begin;set local lock_timeout='12s';set local statement_timeout='15s';select set_config('fixture.actor','"+user+"',true);select set_config('request.jwt.claims','"+JSON.stringify({sub:user,session_id:sid,role:'authenticated',is_anonymous:false})+"',true);";
  const owner=context(candidate,cs),foreign=context(employer,es);
  const consume=(n,sid=cs,participant='candidate',operation='unlink',hash=digest)=>"select private.telegram_consume_reauthentication_proof('"+proof(n)+"','"+sid+"','"+participant+"','"+operation+"',"+hash+");";
@@ -656,7 +659,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(owner,recordEvent(96),'t');
  outcome(owner,recordEvent(96),'f');
  outcome(owner,recordEvent(96,"clock_timestamp()-interval '1 second'",cs,'candidate','preferences',"repeat('d',64)"),'f');
- outcome(foreign,recordEvent(96,"clock_timestamp()-interval '1 second'",es,'employer','unlink',"private.telegram_operation_digest('"+employer+"','"+es+"','employer','unlink')"),'f');
+ outcome(foreign,recordEvent(96,"clock_timestamp()-interval '1 second'",es,'employer','unlink',employerDigest),'f');
  assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(96)+"' and user_id='"+candidate+"' and operation='unlink' and operation_digest="+digest+" and consumed_at is null and revoked_at is null;"),'1');
  const writerRace=await race(owner+recordEvent(97),owner+recordEvent(97),'f');
  assert.ok(writerRace.split('\n').includes('t'));
@@ -692,7 +695,7 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(owner,recordConfirmation(100),'t');
  outcome(owner,recordConfirmation(100,undefined,"statement_timestamp()+interval '2 minutes'"),'f');
  outcome(owner,recordConfirmation(100,undefined,undefined,cs,'candidate','preferences',"repeat('d',64)"),'f');
- outcome(foreign,recordConfirmation(100,undefined,undefined,es,'employer','unlink',"private.telegram_operation_digest('"+employer+"','"+es+"','employer','unlink')"),'f');
+ outcome(foreign,recordConfirmation(100,undefined,undefined,es,'employer','unlink',employerDigest),'f');
  assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(100)+"' and user_id='"+candidate+"' and operation='unlink' and operation_digest="+digest+" and consumed_at is null and revoked_at is null;"),'1');
  sql("update private.telegram_operation_confirmations set revoked_at=clock_timestamp() where confirmation_id='"+confirmation(100)+"';");
  outcome(owner,recordConfirmation(100),'f');
