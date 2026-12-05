@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {mountBusinessPerformanceView} from '../client/proposals/business-performance-view.mjs';
+import {summarizeBusinessPerformance} from '../server/proposals/business-performance-report.mjs';
+class Element{
+ constructor(){this.value='';this.disabled=true;this.children=[];this.events=new Map();this.textContent='';}
+ setAttribute(k,v){this[k]=v;}
+ replaceChildren(...nodes){this.children=nodes;}
+ append(...nodes){this.children.push(...nodes);}
+ addEventListener(k,fn){this.events.set(k,fn);}
+ removeEventListener(k,fn){if(this.events.get(k)===fn)this.events.delete(k);}
+ fire(k){if(!this.disabled)return this.events.get(k)?.();}
+}
+const names=['Controls','Load','Status','Summary','Services','Recurring'];
+const nodes=new Map(names.map(k=>['adminBusinessPerformance'+k,new Element()]));
+const n=k=>nodes.get('adminBusinessPerformance'+k),document={getElementById:k=>nodes.get(k),createElement:()=>new Element()};
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const quotes=[{requestId:id(2),companyId:id(3),planId:'featured-weekly',status:'quote_review'},{requestId:id(4),companyId:id(3),planId:'sponsorship-monthly',status:'cancelled'}];
+const report=summarizeBusinessPerformance({quotes,reviewHeads:[{...quotes[0],decision:'eligible_for_review'}],complete:true});
+const empty=summarizeBusinessPerformance({quotes:[],reviewHeads:[],complete:true});
+const initial={owner:id(1),generation:1,verifiedAdmin:true,accessToken:'synthetic.fixture.token'};
+let session=initial,locale='en',mode='normal',calls=[],pending;
+const config={origin:'https://fixture.invalid',document,getSession:()=>session,getLocale:()=>locale,ensureSession:async()=>{},fetchImpl:async(url,options)=>{
+ calls.push({url,options});if(mode==='pending')await new Promise(resolve=>pending=resolve);
+ if(mode==='fail')throw Error('Unavailable');
+ return new Response(JSON.stringify({status:'ok',report:mode==='empty'?empty:report}),{status:200,headers:{'content-type':'application/json'}});
+}};
+let view=mountBusinessPerformanceView(config);assert.equal(n('Load').disabled,true);view.destroy();
+view=mountBusinessPerformanceView({...config,enabled:true});assert.equal(n('Load').disabled,false);assert.equal(calls.length,0);
+await n('Load').fire('click');
+assert.match(n('Status').children[0].textContent,/Not sales/);
+assert.equal(n('Summary').children[0].children[1].textContent,'2');assert.equal(n('Summary').children[0].children[3].textContent,'1');
+assert.equal(n('Services').children.length,5);assert.equal(n('Services').children[3].children[1].value,1);
+assert.equal(n('Recurring').children[5].value,1);
+locale='zh';view.sync();assert.match(n('Summary').children[0].children[0].textContent,/报价申请/);
+mode='empty';await n('Load').fire('click');assert.match(n('Status').children[1].textContent,/没有报价记录/);assert.equal(n('Summary').children[0].children[1].textContent,'0');
+locale='en';mode='fail';await n('Load').fire('click');assert.match(n('Status').children[0].textContent,/unavailable/);assert.equal(n('Summary').children.length,0);
+mode='pending';const task=n('Load').fire('click');await new Promise(resolve=>setImmediate(resolve));assert.equal(n('Load').disabled,true);
+session={...initial,generation:2,verifiedAdmin:false};view.sync();pending();await task;assert.equal(calls.at(-1).options.signal.aborted,true);
+for(const k of ['Status','Summary','Services','Recurring'])assert.equal(n(k).children.length,0);
+assert.equal(n('Load').disabled,true);view.destroy();assert.equal(n('Load').events.size,0);
+console.log('PASS executive dashboard summary, service comparisons, recurring review, localization and session isolation');
