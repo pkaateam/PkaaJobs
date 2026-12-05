@@ -76,6 +76,17 @@ button('Mark displayed messages as read').events.click();await tick();
 assert.equal(calls.filter(url=>url.endsWith('/application-inbox')).length,before);assert.ok(all().some(n=>n.textContent==='Unread on this page: 3'));
 mode='normal';button('Mark displayed messages as read').events.click();await tick();
 assert.equal(calls.filter(url=>url.endsWith('/application-inbox')).length,before+1);assert.ok(all().some(n=>n.textContent==='Unread on this page: 2'));assert.ok(all().some(n=>n.textContent==='Synthetic incoming'));assert.ok(all().includes(draft));assert.equal(draft.value,'Unsent draft');
+// A successful read refresh must discard the open thread and draft if the
+// authoritative application status changed while the conversation was mounted.
+mode='terminal';
+button('Mark displayed messages as read').events.click();await tick();await tick();
+assert.ok(!all().some(n=>n.textContent==='Synthetic incoming'),'Changed application status must close the preserved conversation');
+assert.ok(!all().includes(draft),'Changed status must discard the old composer');
+assert.equal(button('Close conversation'),undefined);
+assert.ok(button(title),'Refreshed directory remains accessible');
+mode='normal';assert.equal(await view.refresh(),true);
+button(title).events.click();await tick();
+assert.ok(all().some(n=>n.textContent==='Synthetic incoming'));
 button('Close conversation').events.click();await tick();assert.ok(!all().some(n=>n.textContent==='Synthetic incoming'));
 locale='km';view.sync();assert.ok(all().some(n=>n.attributes.lang==='km'));
 mode='wrong';assert.equal(await view.refresh(),false);assert.ok(!button(title));
