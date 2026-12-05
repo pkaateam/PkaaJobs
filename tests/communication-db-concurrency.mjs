@@ -160,7 +160,15 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
    "DO $fixture_authority$ BEGIN IF current_database()<>'pkaa_communication_fixture' OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) THEN RAISE EXCEPTION 'Isolated authorized provisioning required';END IF;END $fixture_authority$;",
    "CREATE ROLE pkaa_fixture_tg_provisioning_probe NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;",
    "GRANT pkaa_tg_account_owner,pkaa_tg_replay_owner TO pkaa_fixture_tg_provisioning_probe WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;",
-   rejected('Composed Foundation owner membership retained'),
+   rejected('Composed Foundation owner ADMIN membership retained'),
+   "REVOKE pkaa_tg_account_owner,pkaa_tg_replay_owner FROM pkaa_fixture_tg_provisioning_probe RESTRICT;",
+   closure,
+   "GRANT pkaa_tg_account_owner TO pkaa_fixture_tg_provisioning_probe WITH ADMIN FALSE, SET TRUE, INHERIT FALSE;",
+   rejected('Composed Foundation owner SET membership retained'),
+   "REVOKE pkaa_tg_account_owner FROM pkaa_fixture_tg_provisioning_probe RESTRICT;",
+   closure,
+   "GRANT pkaa_tg_replay_owner TO pkaa_fixture_tg_provisioning_probe WITH ADMIN FALSE, SET FALSE, INHERIT TRUE;",
+   rejected('Composed Foundation owner INHERIT membership retained'),
    "REVOKE pkaa_tg_account_owner,pkaa_tg_replay_owner FROM pkaa_fixture_tg_provisioning_probe RESTRICT;",
    closure,
    "GRANT pkaa_tg_account_owner TO pkaa_tg_replay_owner WITH SET TRUE, INHERIT FALSE;",
@@ -173,8 +181,10 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
   sql("begin; set local statement_timeout='12s'; do $fixture$ begin if current_database()<>'pkaa_communication_fixture' or to_regclass('auth.users') is null then raise exception 'Not synthetic composition fixture';end if;end $fixture$;\n"+fixtureUid+"\n"+ddl+"\n\\echo FOUNDATION_COMPOSITION_STAGE=provisioning\n"+provisioning+"\n\\echo FOUNDATION_COMPOSITION_STAGE=behavior\n"+behavior+"\nrollback;");
  }catch(error){
   const stage=[...String(error?.stdout??'').matchAll(/^FOUNDATION_COMPOSITION_STAGE=([a-z-]+)\r?$/gm)].at(-1)?.[1];
-  const detail=String(error?.stderr??'');
-  const categories=[[/Unsafe Foundation execution wrapper/i,'wrapper-catalog'],[/Incompatible Foundation execution prerequisites/i,'incompatible-prerequisites'],[/helper grant ineffective/i,'helper-grant'],[/membership retained/i,'retained-membership'],[/owner attributes/i,'owner-attributes'],[/execution bypass/i,'execution-bypass'],[/insert-only boundary/i,'replay-insert-only'],[/direct identity table capability/i,'identity-table-access'],[/schema capability/i,'schema-access'],[/owner exceeds capability/i,'owner-boundary'],[/forced RLS/i,'forced-rls'],[/SET path retained/i,'installer-set-path'],[/inherits account capability/i,'owner-membership']];
+  // Only classify the primary PostgreSQL error, not echoed SQL/CONTEXT
+  // containing other guard messages.
+  const detail=String(error?.stderr??'').split(/\r?\n/).find(line=>/^(?:psql:.*?:\s*)?(?:ERROR|FATAL):\s/.test(line))??'';
+  const categories=[[/bootstrap admin membership retained/i,'bootstrap-admin-membership-retained'],[/owner ADMIN membership retained/i,'owner-admin-membership-retained'],[/owner SET membership retained/i,'owner-set-membership-retained'],[/owner INHERIT membership retained/i,'owner-inherit-membership-retained'],[/Unsafe Foundation execution wrapper/i,'wrapper-catalog'],[/Incompatible Foundation execution prerequisites/i,'incompatible-prerequisites'],[/helper grant ineffective/i,'helper-grant'],[/membership retained/i,'retained-membership'],[/owner attributes/i,'owner-attributes'],[/execution bypass/i,'execution-bypass'],[/insert-only boundary/i,'replay-insert-only'],[/direct identity table capability/i,'identity-table-access'],[/schema capability/i,'schema-access'],[/owner exceeds capability/i,'owner-boundary'],[/forced RLS/i,'forced-rls'],[/SET path retained/i,'installer-set-path'],[/inherits account capability/i,'owner-membership']];
   const category=categories.find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
   console.error('Synthetic Foundation composition stage='+([...stages,'provisioning','behavior'].includes(stage)?stage:'unknown')+' category='+category);
   assert.equal(sql(absent),'t','Composition rollback residue');
