@@ -52,6 +52,31 @@ sql("grant pkaa_communication_moderator to pkaa_fixture_comm_participant;");
 assert.deepEqual(await checkout('participant','pkaa_fixture_comm_participant','pkaa_communication_participant'),{accepted:false,destroyed:true});
 sql("revoke pkaa_communication_moderator from pkaa_fixture_comm_participant;");
 console.log('PASS dedicated connection identity checks against real PostgreSQL login and capability roles');
+
+// Isolate composed installation from the longer native Auth/browser run.
+// Synthetic PostgreSQL only; exact review DDL and guards, no runtime grants.
+{
+ const stages=['telegram-persistence','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'];
+ const roles=['pkaa_tg_account_owner','pkaa_tg_replay_owner'];
+ const functions=['telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_unlink(uuid,uuid,text)','telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text)','telegram_reserve_replay_via_foundation(uuid,text,text,bigint)'];
+ const absent='select '+[...roles.map(r=>"to_regrole('"+r+"') is null"),...functions.map(f=>"to_regprocedure('private."+f+"') is null"),"to_regclass('private.telegram_reauthentication_proofs') is null","to_regclass('private.telegram_account_links') is null"].join(' and ')+';';
+ assert.equal(sql(absent),'t');
+ const ddl=stages.map(n=>'\\echo FOUNDATION_COMPOSITION_STAGE='+n+'\n'+read('database/review/'+n+'.sql')).join('\n');
+ try{
+  sql("begin; set local statement_timeout='12s'; do $fixture$ begin if current_database()<>'pkaa_communication_fixture' or to_regclass('auth.users') is null then raise exception 'Not synthetic composition fixture';end if;end $fixture$;\n"+ddl+"\nrollback;");
+ }catch(error){
+  const stage=[...String(error?.stdout??'').matchAll(/^FOUNDATION_COMPOSITION_STAGE=([a-z-]+)\r?$/gm)].at(-1)?.[1];
+  const detail=String(error?.stderr??'');
+  const categories=[[/Unsafe Foundation execution wrapper/i,'wrapper-catalog'],[/Incompatible Foundation execution prerequisites/i,'incompatible-prerequisites'],[/helper grant ineffective/i,'helper-grant'],[/membership retained/i,'retained-membership'],[/owner attributes/i,'owner-attributes'],[/execution bypass/i,'execution-bypass'],[/insert-only boundary/i,'replay-insert-only'],[/direct identity table capability/i,'identity-table-access'],[/schema capability/i,'schema-access'],[/owner exceeds capability/i,'owner-boundary'],[/forced RLS/i,'forced-rls'],[/SET path retained/i,'installer-set-path'],[/inherits account capability/i,'owner-membership']];
+  const category=categories.find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
+  console.error('Synthetic Foundation composition stage='+(stages.includes(stage)?stage:'unknown')+' category='+category);
+  assert.equal(sql(absent),'t','Composition rollback residue');
+  throw Error('Isolated Foundation account execution composition failed');
+ }
+ assert.equal(sql(absent),'t');
+ console.log('PASS isolated Foundation account execution composition and rollback in synthetic PostgreSQL');
+}
+
 const session=(actor,sid,role)=>{
  const claims=JSON.stringify({sub:actor,session_id:sid,role:'authenticated',is_anonymous:false});
  return "begin;set local lock_timeout='12s';set local statement_timeout='15s';set local role "+(role==='admin'?'pkaa_communication_moderator':'pkaa_communication_participant')+";select set_config('fixture.actor','"+actor+"',true);select set_config('request.jwt.claims','"+claims+"',true);";
