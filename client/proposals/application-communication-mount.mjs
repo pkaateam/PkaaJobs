@@ -12,11 +12,11 @@ export function mountApplicationCommunication({enabled=false,safetyEnabled=false
  if(!root?.replaceChildren||!document?.createElement||!id(applicationId)||[getSession,ensureSession,getLocale,allowSend,onReadConfirmed].some(f=>typeof f!=='function'))throw Error('Trusted application mount required');
  let destroyed=false,visible=false,key=null,state=null;
  let unsubscribeReceipt=null;
- let paintedState=null,paintedLocale=null,ownBlocked=null;
+ let paintedState=null,paintedLocale=null,paintedWritable=null,ownBlocked=null;
  const chatRoot=safetyEnabled?document.createElement('div'):root,safetyRoot=document.createElement('div');
  const session=()=>destroyed?null:getSession();
  const client=createApplicationMessagingClient({enabled,origin,getSession:session,ensureSession,fetchImpl,recoveryStorage});
- const writable=()=>allowSend()===true;
+ const writable=()=>{try{return allowSend()===true;}catch{return false;}};
  const lang=()=>getLocale()==='km'?'km':['zh','zh-Hans','zh-CN'].includes(getLocale())?'zh':'en';
  const safetyRequest=createApplicationSafetyClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
  const inbox=createApplicationInboxClient({enabled:enabled&&safetyEnabled,origin,getSession:session,ensureSession,fetchImpl});
@@ -38,17 +38,17 @@ export function mountApplicationCommunication({enabled=false,safetyEnabled=false
  }});
  const paint=()=>{
   if(visible&&key&&identity(session())===key&&state){
-   const locale=lang();
+   const locale=lang(),canWrite=writable();
    // A no-op host sync must not replace an active textarea or its unsent draft.
-   if(paintedState===state&&paintedLocale===locale)return;
+   if(paintedState===state&&paintedLocale===locale&&paintedWritable===canWrite)return;
    if(safetyEnabled){
     if(paintedState!==state){safetyControls.reset();ownBlocked=null;}
     root.replaceChildren(chatRoot,safetyRoot);
-    workspace.render({...state,canSend:writable()&&state.canSend&&ownBlocked===false},locale);
+    workspace.render({...state,canSend:canWrite&&state.canSend&&ownBlocked===false},locale);
     if(state.status==='ready'&&state.thread)safetyControls.render(state.thread,locale);else safetyControls.reset();
-   }else workspace.render({...state,canSend:writable()&&state.canSend},locale);
-   paintedState=state;paintedLocale=locale;
-  }else{paintedState=null;paintedLocale=null;ownBlocked=null;safetyControls.reset();workspace.reset();root.replaceChildren();}
+   }else workspace.render({...state,canSend:canWrite&&state.canSend},locale);
+   paintedState=state;paintedLocale=locale;paintedWritable=canWrite;
+  }else{paintedState=null;paintedLocale=null;paintedWritable=null;ownBlocked=null;safetyControls.reset();workspace.reset();root.replaceChildren();}
  };
  const controller=createApplicationMessagingController({enabled,client,getSession:session,render:value=>{state=value;paint();}});
  const workspace=createApplicationMessagingWorkspace({enabled,document,root:chatRoot,getSession:session,actions:{latest:controller.latest,older:controller.older,send:body=>writable()?controller.send(body):false,...(recoveryStorage!==null?{recover:controller.recover}:{})}});
