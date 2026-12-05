@@ -1498,6 +1498,31 @@ function database(env){
    sql(absent);
    console.log('PASS Telegram Foundation replay reservation, restricted caller, duplicate denial and atomic rollback; no signature provenance or live activation claim');
   },
+  async verifyTelegramAccountFoundationExecution(claims){
+   assert.ok(verified);
+   const {telegramAccountFoundationExecutionSql}=await import('./telegram-account-foundation-execution-acceptance.mjs');
+   const stages=['telegram-persistence','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'];
+   const stage=n=>'\\echo TG_FOUNDATION_EXEC_STAGE='+n+'\n';
+   const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const roles=['pkaa_tg_account_owner','pkaa_tg_replay_owner','pkaa_fixture_tg_foundation_exec'];
+   const tables=['telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_notification_preferences','telegram_notification_queue','telegram_delivery_receipts','telegram_ai_quota','telegram_reauthentication_proofs'];
+   const funcs=['telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)','telegram_foundation_participant(uuid,text)','telegram_foundation_claim_identity()','telegram_foundation_owns_actor(uuid)','telegram_foundation_owns_session(uuid,uuid)','telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','telegram_reserve_replay_via_foundation(uuid,text,text,bigint)','telegram_link_via_foundation_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_via_foundation_proof(uuid,uuid,text)','telegram_preferences_via_foundation_proof(uuid,uuid,text,boolean,text)','telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_unlink(uuid,uuid,text)','telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text)'];
+   const absent="IF "+[...roles.map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...funcs.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation account execution residue'; END IF;";
+   const check=absent+" IF to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Missing reviewed participant session lock'; END IF;";
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('preflight')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('behavior')+telegramAccountFoundationExecutionSql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+   }catch(error){
+    const detail=String(error?.stderr??'');
+    const state=detail.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+    const phase=[...String(error?.stdout??'').matchAll(/^TG_FOUNDATION_EXEC_STAGE=([a-z-]+)\r?$/gm)].at(-1)?.[1];
+    const category=[[/permission denied for schema auth/i,'provider-auth-schema'],[/permission denied for table telegram_identity_replays/i,'replay-table'],[/permission denied for table telegram_account_links/i,'link-table'],[/permission denied for table telegram_notification_preferences/i,'preference-table'],[/permission denied for table telegram_reauthentication_proofs/i,'proof-table'],[/row-level security policy/i,'row-policy'],[/grant ineffective/i,'fixture-grant'],[/Fixture bypass exposed/i,'caller-boundary'],[/state mismatch/i,'persisted-state'],[/rollback fixture failed|denied after rollback/i,'rollback']].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
+    console.error('Telegram Foundation account execution stage='+(['preflight',...stages,'behavior','rollback'].includes(phase)?phase:'unknown')+' sqlstate='+(state??'unknown')+' category='+category);
+    sql(absent);
+    throw Error('Disposable Telegram Foundation account execution acceptance failed');
+   }
+   sql(absent);
+   console.log('PASS Telegram split-owner Foundation account linking, unlinking, preferences, global replay, association conflict and rollback through restricted wrappers; no issuance provenance or live grant');
+  },
   async verifyTelegramAccountCapability(claims){
    assert.ok(verified);
    const {telegramFoundationVisibilitySql}=await import('./telegram-foundation-visibility-acceptance.mjs');
@@ -2136,6 +2161,9 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   await db.verifyTelegramAccountFoundationRls({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-foundation-replay-acceptance';
   await db.verifyTelegramFoundationReplay({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
+  stage='telegram-restricted-account-capability-acceptance';
+  stage='telegram-foundation-account-execution-acceptance';
+  await db.verifyTelegramAccountFoundationExecution({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-restricted-account-capability-acceptance';
   await db.verifyTelegramAccountCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-proof-behavior-acceptance';
