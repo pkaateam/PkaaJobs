@@ -886,6 +886,20 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
    stage='restricted-communication-authenticated-browser';
    const {verifyLocalCommunicationBrowser}=await import('./local-communication-browser.mjs');
    for(const width of [1440,390])await verifyLocalCommunicationBrowser({candidate,employer,admin,applicationId:application,bodies:historicalBody.messages.map(m=>m.body),reportBody:reply.body,communication,width});
+   // Exercise actual website authentication, role-derived directory and native
+   // inbox mounting with the same real backend. Browser logout rotates only
+   // this synthetic participant's API session before subsequent acceptance.
+   stage='native-website-communication-candidate';
+   const nativeEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
+   const nativeCommunication={applicationId:application,title:'Synthetic release vacancy',body:reply.body,verifyCredential,communication};
+   for(const [kind,viewport] of [['candidate','390,844'],['employer','1440,900']]){
+    stage='native-website-communication-'+kind;
+    await lifecycle.runParticipantBrowser(kind,identity=>runAuthenticatedBrowser({env:nativeEnv,identity,viewport,nativeCommunication}));
+    const actor=fixtures[kind],after=await comm(actor,'/communication/application-thread',{applicationId:application,before:null,limit:25});
+    assert.equal(after.status,200);const persisted=await after.json();assert.deepEqual(persisted.messages,historicalBody.messages,'Read-only native browser must preserve message history');
+    console.log('PASS real native website '+kind+' communication inbox, thread, logout and rotated API session');
+   }
+
   }
 
   stage='recruitment-notifications';
