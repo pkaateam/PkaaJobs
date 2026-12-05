@@ -109,6 +109,24 @@ import {createTelegramNotificationTransactionStore} from '../server/proposals/te
   assert.deepEqual(await store.claimAtomic({eventId,role:'user'}),{status:'uncertain'});
   assert.deepEqual(released,[true]);
   assert.equal(calls.filter(([q])=>q.includes('_notice_claim(')).length,failure==='identity'?0:1);
+  assert.equal(calls.filter(([q])=>q==='rollback').length,failure==='substitution'?1:0);
+  assert.equal(calls.filter(([q])=>q==='commit').length,failure==='commit'?1:0);
+ }
+ // A lost authorization commit must not produce a transport permission.
+ // An ambiguous authorization must not roll back or retry the attempted commit.
+ for(const role of ['user','founder']){
+  const {store,calls,released,fixture}=make(role,'commit');
+  const {status,authorized,...scope}=fixture;
+  assert.deepEqual(await store.authorizeDeliveryAtomic(scope),{status:'uncertain'});
+  assert.equal(calls.filter(([q])=>q.includes('_notice_decide(')).length,1);
+  assert.equal(calls.filter(([q])=>q==='commit').length,1);
+  assert.equal(calls.filter(([q])=>q==='rollback').length,0);
+  assert.deepEqual(released,[true]);
+  assert.equal(await store.completeAtomic({receiptId,role,outcome:'delivered'}),false);
+  assert.equal(calls.filter(([q])=>q.includes('_notice_complete(')).length,1);
+  assert.equal(calls.filter(([q])=>q==='commit').length,2);
+  assert.equal(calls.filter(([q])=>q==='rollback').length,0);
+  assert.deepEqual(released,[true,true]);
  }
 }
 console.log('PASS review notification transaction store: fixed bot scope, exact result binding, commit acknowledgment and fail-closed checkout');
