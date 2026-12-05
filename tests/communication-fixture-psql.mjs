@@ -5,6 +5,8 @@ import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const literal=v=>{
  if(v===null)return 'NULL';
+ // Preserve typed boolean parameters for disposable preference transactions.
+ if(typeof v==='boolean')return v?'TRUE':'FALSE';
  if(Number.isSafeInteger(v))return String(v);
  if(Array.isArray(v))return 'ARRAY['+v.map(literal).join(',')+']';
  if(typeof v==='string'&&!/[\u0000\r\n]/.test(v))return "'"+v.replaceAll("'","''")+"'";
