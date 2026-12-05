@@ -479,3 +479,17 @@ console.log('PASS structured metadata takes precedence over legacy description')
  for(const token of ['const founderRetentionReleased=false;','const configuredFounderPricingId=null;','!founderRetentionReset&&session.verifiedAdmin&&session.owner===configuredFounderPricingId','verifiedAdmin?session.accessToken:undefined','founderRetentionReleased===true','import(\'./client/proposals/founder-retention-view.mjs\')','import(\'./client/proposals/founder-retention-client.mjs\')','getSession:founderRetentionSession','pkaa-business-auth-change','pkaa-auth-locale','pkaa-business-reset','founderRetentionReset=true','founderRetentionView?.reset()'])assert.ok(gate.includes(token),token);
  console.log('PASS founder retention main website mount');
 }
+
+// Founder financial review must remain hidden and inaccessible until independently released.
+{
+ const start=source.indexOf('<section id="executiveFinancialPreview" hidden'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),overview=source.indexOf('<section id="founderGovernancePreview"');
+ assert.ok(admin>=0&&start>admin&&end>start&&overview>end);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('id="executiveFinancialRoot"'));assert.ok(!/<(?:form|button|input|select|textarea)\b/.test(panel));
+ assert.match(panel,/data-profile-en="[^"]+" data-profile-km="[^"]+" data-profile-zh="[^"]+"/);
+ const gate=source.slice(source.indexOf('const executiveFinancialReleased='),source.indexOf('const founderGovernanceReleased='));
+ for(const token of ['const executiveFinancialReleased=false;','!executiveFinancialReset&&session.verifiedAdmin&&session.owner===configuredFounderPricingId','verifiedAdmin?session.accessToken:undefined','executiveFinancialReleased===true','import(\'./client/proposals/executive-financial-client.mjs\')','import(\'./client/proposals/executive-financial-view.mjs\')','getSession:executiveFinancialSession','pkaa-business-auth-change','pkaa-auth-locale','pkaa-business-reset','executiveFinancialReset=true','executiveFinancialView?.reset()','text/csv;charset=utf-8'])assert.ok(gate.includes(token),token);
+ assert.ok(source.includes('executiveFinancial:executiveFinancialReleased'));
+ console.log('PASS executive financial website mount');
+}
