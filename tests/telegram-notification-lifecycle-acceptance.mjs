@@ -56,6 +56,19 @@ export function telegramNotificationLifecycleSql({candidate}){
  INSERT INTO private.telegram_account_links(user_id,telegram_user_id) VALUES('${candidate.sub}',951);
  INSERT INTO private.telegram_notification_preferences(user_id,enabled,locale) VALUES('${candidate.sub}',true,'km');
  ${seed}
+ -- The uninterrupted opt-in timestamp must be database-managed. Confirm
+ -- locale-only changes and attempts to inject an earlier or later stamp
+ -- cannot alter it, even when issued by the synthetic fixture installer.
+ DO $consent_stamp_integrity$ DECLARE stamp timestamptz;
+ BEGIN
+ SELECT consent_since INTO STRICT stamp FROM private.telegram_notification_preferences WHERE user_id='${candidate.sub}' AND enabled;
+ IF stamp IS NULL OR NOT pg_catalog.isfinite(stamp) THEN RAISE EXCEPTION 'Missing initial consent stamp';END IF;
+ IF EXISTS(SELECT 1 FROM private.telegram_notification_queue WHERE bot_role='user' AND user_id='${candidate.sub}' AND created_at<stamp) THEN RAISE EXCEPTION 'Lifecycle seed predates consent';END IF;
+ UPDATE private.telegram_notification_preferences SET locale='en',consent_since=stamp-interval '1 day' WHERE user_id='${candidate.sub}';
+ IF NOT EXISTS(SELECT 1 FROM private.telegram_notification_preferences WHERE user_id='${candidate.sub}' AND enabled AND locale='en' AND consent_since=stamp) THEN RAISE EXCEPTION 'Backdated consent or locale renewal accepted';END IF;
+ UPDATE private.telegram_notification_preferences SET locale='km',consent_since=stamp+interval '1 day' WHERE user_id='${candidate.sub}';
+ IF NOT EXISTS(SELECT 1 FROM private.telegram_notification_preferences WHERE user_id='${candidate.sub}' AND enabled AND locale='km' AND consent_since=stamp) THEN RAISE EXCEPTION 'Future consent stamp accepted';END IF;
+ END $consent_stamp_integrity$;
  -- Test the actual database constraint independently of wrapper checks.
  -- An accidental privileged write must not manufacture a transport outcome
  -- for an unattempted receipt. Each failed update rolls back its subtransaction.
