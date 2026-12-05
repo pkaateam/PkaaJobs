@@ -956,6 +956,31 @@ function database(env){
     }
    }
   },
+  async verifyTelegramNotificationLifecycle(claims){
+   assert.ok(verified);
+   const {telegramNotificationLifecycleSql}=await import('./telegram-notification-lifecycle-acceptance.mjs');
+   const stages=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-founder-notification-capability','telegram-user-notification-capability','telegram-notification-delivery-authorization','telegram-notification-denial','telegram-notification-delivery-completion'];
+   const stage=n=>'\\echo TG_LIFECYCLE_STAGE='+n+'\n';
+   const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const roles=['pkaa_fixture_tg_user_life','pkaa_fixture_tg_founder_life','pkaa_tg_user_notice_owner','pkaa_tg_founder_notice_owner','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','pkaa_telegram_user_ai','pkaa_telegram_founder_ai'];
+   const tables=['telegram_delivery_receipts','telegram_notification_queue','telegram_notification_preferences','telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_ai_quota'];
+   const functions=['telegram_user_notice_authorize(uuid,uuid,bigint,text,text)','telegram_founder_notice_authorize(uuid,uuid,bigint,text,text,bigint)','telegram_user_notice_deny(uuid,uuid)','telegram_founder_notice_deny(uuid,uuid)','telegram_user_notice_claim(uuid)','telegram_user_notice_complete(uuid,text)','telegram_founder_notice_claim(uuid,bigint)','telegram_founder_notice_complete(uuid,text)','telegram_lock_notice_recipient(uuid)','telegram_claim_user_notification(uuid)','telegram_claim_founder_notification(uuid,bigint)','telegram_complete_delivery(text,uuid,text)','telegram_admit_update(text,bigint)','telegram_reserve_ai_unit(text)','telegram_link_account(uuid,text,bigint,text,bigint)','telegram_unlink_account(uuid,text)','telegram_set_notification_preferences(uuid,text,boolean,text)'];
+   const absent="IF "+[...roles.map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...functions.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Telegram lifecycle residue'; END IF;";
+   const check=absent+" IF to_regclass('private.account_access_state') IS NULL THEN RAISE EXCEPTION 'Missing reviewed account access fixture'; END IF;";
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('behavior')+telegramNotificationLifecycleSql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+   }catch(error){
+    const allowedStages=new Set(['prerequisites',...stages,'behavior','rollback']);
+    const failedStage=[...String(error?.stdout??'').matchAll(/^TG_LIFECYCLE_STAGE=([a-z-]+)\r?$/gm)].at(-1)?.[1];
+    const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+    console.error('Telegram notification lifecycle stage='+(allowedStages.has(failedStage)?failedStage:'unknown'));
+    if(state)console.error('Telegram notification lifecycle sqlstate='+state);
+    sql(absent);
+    throw Error('Disposable Telegram notification lifecycle acceptance failed');
+   }
+   sql(absent);
+   console.log('PASS Telegram restricted notification authorization, denial and completion lifecycle with disposable rollback; no live delivery or source provenance claim');
+  },
   async verifyTelegramNotificationCapability(claims){
    assert.ok(verified);
    const {telegramNotificationBehaviorSql}=await import('./telegram-notification-behavior-acceptance.mjs');
@@ -1650,6 +1675,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   await db.verifyTelegramAccountAcceptance({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='telegram-notification-capability-acceptance';
   await db.verifyTelegramNotificationCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  await db.verifyTelegramNotificationLifecycle({candidate:await verifyCredential(candidate.token)});
   stage='telegram-restricted-notification-race-acceptance';
   await db.verifyTelegramRestrictedNotificationRaces({candidate:await verifyCredential(candidate.token)});
   stage='telegram-restricted-account-capability-acceptance';
