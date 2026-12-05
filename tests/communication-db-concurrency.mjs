@@ -266,6 +266,24 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   assert.equal(sql("select count(*) from private.telegram_delivery_receipts where event_id='"+eligibilityEvent+"';"),'0');
  }
  console.log('PASS Telegram notification eligibility: banned, anonymous, ambiguous and missing roles, opt-out and positive cases; fixture rollback confirmed');
+ // Disposable Foundation source audit fixture; no real notifications are sent.
+ const statusEvent=id('a',210),badStatusEvent=id('a',211),foreignStatusEvent=id('a',212);
+ const sourceFixture="create table public.application_status_history(id uuid primary key,application_id uuid not null,changed_by uuid,old_status text,new_status text not null,created_at timestamptz not null);"+read('database/review/telegram-recruitment-status-admission.sql')+"\n"+
+ "update public.applications set status='reviewing' where id='"+app+"';update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';"+
+ "insert into public.application_status_history values('"+statusEvent+"','"+app+"','"+employer+"','submitted','reviewing',statement_timestamp()),('"+badStatusEvent+"','"+app+"','"+employer+"','reviewing','reviewing',statement_timestamp()),('"+foreignStatusEvent+"','"+app+"','"+candidate+"','submitted','reviewing',statement_timestamp());";
+ const sourceTest="do $source$ begin "+
+ "if private.telegram_admit_recruitment_status('"+badStatusEvent+"') or private.telegram_admit_recruitment_status('"+foreignStatusEvent+"') or private.telegram_admit_recruitment_status(gen_random_uuid()) then raise exception 'Untrusted source admitted';end if;"+
+ "if private.telegram_admit_recruitment_status('"+statusEvent+"') is distinct from true then raise exception 'Authorized source denied';end if;"+
+ "if private.telegram_admit_recruitment_status('"+statusEvent+"') then raise exception 'Duplicate source admitted';end if;"+
+ "if not exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"' and bot_role='user' and user_id='"+candidate+"' and kind='recruitment_status') or (select count(*) from private.telegram_status_admissions)<>1 then raise exception 'Source queue ownership mismatch';end if;"+
+ "delete from private.telegram_notification_queue where event_id='"+statusEvent+"';"+
+ "if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') then raise exception 'Deleted queue resurrected from replay';end if;"+
+ "if not exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') then raise exception 'Source replay evidence lost';end if;"+
+ "end $source$;";
+ sql(owner+sourceFixture+sourceTest+"rollback;");
+ assert.equal(sql("select to_regclass('private.telegram_status_admissions') is null and to_regclass('public.application_status_history') is null and to_regprocedure('private.telegram_admit_recruitment_status(uuid)') is null;"),'t');
+ console.log('PASS recruitment status source admission: derived recipient, rejected invalid audit, deduplication after queue removal and disposable rollback');
+
  // Seed disposable claimed receipts to isolate the durable completion transition.
  const deliveryEvent=id('a',190),userReceipt=id('a',191),founderReceipt=id('a',192);
  sql("insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind) values('"+deliveryEvent+"','user','"+candidate+"','recruitment_status'),('"+deliveryEvent+"','founder',null,'ci_result');insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id) values('"+userReceipt+"','user','"+deliveryEvent+"'),('"+founderReceipt+"','founder','"+deliveryEvent+"');");
