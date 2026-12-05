@@ -1493,3 +1493,40 @@ import {createTelegramAuthorityRevocationVerifier} from '../server/proposals/tel
  assert.equal(verify({...envelope,signature:foreignDomain}),null);
 }
 console.log('PASS Telegram signed authority cancellation verifier: pinned Ed25519 key, domain separation, exact signed scope, delayed cancellation and fail-closed validation');
+
+
+import {createTelegramAuthorityRevocationStore} from '../server/proposals/telegram-authority-revocation-store.mjs';
+{
+ const {publicKey,privateKey}=approvalKeys('ed25519'),issuer='synthetic-cancellation-store',audience='pkaajobs.telegram.authority-revocation.v1';
+ const event={issuer,audience,eventId:'00000000-0000-4000-8000-000000000123',challengeId:other,userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),source:'authority-challenge-cancellation',revokedAt:now-86400000};
+ const sign=v=>({event:v,signature:signApprovalEvidence(null,Buffer.from(JSON.stringify([audience,v.issuer,v.audience,v.eventId,v.challengeId,v.userId,v.sessionId,v.role,v.operation,v.operationDigest,v.source,v.revokedAt]),'utf8'),privateKey).toString('base64url')});
+ const envelope=sign(event),identity={capability:'pkaa_telegram_authority_revoke',login:'fixture_authority_revoke',capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const p of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[p+flag]=false;
+ async function exercise({input=envelope,enabled=true,result=true,identityPatch={},badCommit=false,badRollback=false,releaseError=false,clockBack=false,queryError=false}={}){
+  const queries=[],releases=[];let time=now;
+  const store=createTelegramAuthorityRevocationStore({enabled,issuer,publicKey:publicKey.export({type:'spki',format:'pem'}),expectedLogin:identity.login,now:()=>time,
+   connect:async()=>({query:async(q,args)=>{queries.push({q,args});
+    if(q.includes('current_user::text as capability'))return {rows:[{...identity,...identityPatch}]};
+    if(q.startsWith('select private.telegram_apply_authority_revocation')){if(queryError)throw Error('synthetic query failure');return {rows:[{recorded:result}]};}
+    if(q==='commit'){if(clockBack)time=now-1;return {command:badCommit?'UNKNOWN':'COMMIT'};}
+    if(q==='rollback')return {command:badRollback?'UNKNOWN':'ROLLBACK'};
+    return {rows:[]};},release:async discard=>{releases.push(discard);if(releaseError)throw Error('synthetic release failure');}})});
+  return {answer:await store.apply(input),queries,releases};
+ }
+ const ok=await exercise();assert.deepEqual(ok.answer,{status:'recorded',eventId:event.eventId,challengeId:event.challengeId});assert.deepEqual(ok.releases,[false]);
+ assert.deepEqual(ok.queries.find(x=>x.q.startsWith('select private.telegram_apply_authority_revocation')).args,[event.eventId,event.challengeId,event.userId,event.sessionId,event.role,event.operation,event.operationDigest,issuer,envelope.signature,new Date(event.revokedAt).toISOString()]);
+ assert.equal(ok.queries.some(x=>x.q.includes('set_config')||x.q.includes('telegram_record_authority_revocation')),false);
+ assert.equal(JSON.stringify(ok.queries).includes(token),false);
+ for(const input of [{...envelope,event:{...event,challengeId:ownerId}},sign({...event,issuer:'foreign'}),sign({...event,revokedAt:now+1}),{...envelope,signature:'invalid'},{...envelope,credential:token}]){
+  const r=await exercise({input});assert.equal(r.answer.status,'denied');assert.equal(r.queries.length,0);
+ }
+ const duplicate=await exercise({result:false});assert.equal(duplicate.answer.status,'unconfirmed');assert.deepEqual(duplicate.releases,[false]);assert.equal(duplicate.queries.some(x=>x.q==='commit'),false);
+ for(const opts of [{identityPatch:{clean_context:false}},{identityPatch:{capability:'pkaa_telegram_approval_revoke'}},{identityPatch:{login_super:true}},{result:'true'},{queryError:true},{result:false,badRollback:true}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.some(x=>x.q==='commit'),false);assert.deepEqual(r.releases,[true]);
+ }
+ for(const opts of [{badCommit:true},{clockBack:true},{releaseError:true}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'uncertain');assert.equal(r.queries.filter(x=>x.q==='commit').length,1);
+ }
+ assert.equal((await exercise({enabled:false})).answer.status,'unavailable');
+}
+console.log('PASS Telegram authority revocation transaction store: verified signed event, dedicated clean connection, exact receipt, rollback and uncertain delivery');
