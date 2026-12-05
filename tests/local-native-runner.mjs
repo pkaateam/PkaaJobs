@@ -1388,6 +1388,25 @@ function database(env){
    sql(absent+dependencyAbsent);
    console.log('PASS Telegram dual notification capability catalogs and synthetic restricted notification behavior with disposable rollback; no source provenance or live delivery claim');
   },
+  async verifyTelegramFoundationBridge(claims){
+   assert.ok(verified);
+   const {telegramFoundationBridgeSql}=await import('./telegram-foundation-bridge-acceptance.mjs');
+   const ddl=readFileSync(new URL('../database/review/telegram-foundation-participant-bridge.sql',import.meta.url),'utf8');
+   const absent="IF to_regprocedure('private.telegram_foundation_participant(uuid,text)') IS NOT NULL OR to_regrole('pkaa_fixture_tg_foundation_bridge') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Foundation bridge fixture residue'; END IF;";
+   const check=absent+" IF to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Missing reviewed participant session lock'; END IF;";
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+telegramFoundationBridgeSql(claims)+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+   }catch(error){
+    const detail=String(error?.stderr??'');
+    const state=detail.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+    const category=[[/permission denied for schema auth/i,'provider-auth-schema'],[/permission denied for table (sessions|users|user_roles)/i,'foundation-table'],[/Bridge fixture grant ineffective/i,'fixture-grant'],[/Unexpected bridge fixture direct Foundation capability/i,'direct-foundation-capability'],[/Bridge (candidate|employer) identity mismatch/i,'positive-control'],[/Bridge admitted unauthorized participant/i,'negative-control']].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
+    console.error('Telegram Foundation bridge sqlstate='+(state??'unknown')+' category='+category);
+    sql(absent);
+    throw Error('Disposable Telegram Foundation bridge acceptance failed');
+   }
+   sql(absent);
+   console.log('PASS Telegram Foundation participant bridge with verified synthetic identities, invalid claim denial and no direct Auth schema or table capability; disposable rollback only');
+  },
   async verifyTelegramAccountCapability(claims){
    assert.ok(verified);
    const {telegramFoundationVisibilitySql}=await import('./telegram-foundation-visibility-acceptance.mjs');
@@ -2014,6 +2033,9 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   await db.verifyTelegramRestrictedNotificationRaces({candidate:await verifyCredential(candidate.token)});
   await db.verifyTelegramLifecycleRaces({candidate:await verifyCredential(candidate.token)});
   await db.verifyTelegramDecisionRaces({candidate:await verifyCredential(candidate.token)});
+  stage='telegram-restricted-account-capability-acceptance';
+  stage='telegram-foundation-bridge-acceptance';
+  await db.verifyTelegramFoundationBridge({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-restricted-account-capability-acceptance';
   await db.verifyTelegramAccountCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
   stage='telegram-proof-behavior-acceptance';
