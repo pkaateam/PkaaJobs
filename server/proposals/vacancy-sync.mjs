@@ -56,7 +56,15 @@ export function createIntegratedVacancySync({enabled=false,connect,verifyCredent
 export function createIntegratedScheduledVacancySync({enabled=false,schedulerActorId=null,connect,verifyCredential,verifyPermission,now=Date.now,resolveHost,transport}={}){
  const deps={enabled,schedulerActorId,connect,verifyCredential,verifyPermission,now};
  const reserve=createVacancyDailyReservation(deps),verifyBeforeRetrieval=createScheduledRetrievalVerifier(deps);
- const finalize=createVacancySyncJournal(deps);
+ // Keep exact feed evidence local to one invocation, never shared between workers.
+ return async(credential,actorId,input)=>{
+ let emptyEvidence=null;
+ const finalize=createVacancySyncJournal({...deps,authorizeEmpty:async(db,owner,manual)=>{
+  if(!emptyEvidence||owner!==actorId||manual.batchId!==emptyEvidence.ref.batchId||manual.sourceId!==emptyEvidence.ref.sourceId)throw Error('Scheduled empty journal scope mismatch');
+  const boundary=await verifyScheduledReservationInTransaction(db,owner,emptyEvidence.ref,{expectedSource:emptyEvidence.evidence,verifyPermission,now,writeAttempt:true});
+  if(now()<boundary.start||now()>=boundary.end)throw Error('Scheduled empty journal window closed');
+  return true;
+ }});
  return createScheduledVacancyExecution({enabled,schedulerActorId,reserve,verifyBeforeRetrieval,finalize,now,
   synchronize:async(credential,actorId,input,ref)=>{
    let transportChecked=false;
@@ -71,13 +79,16 @@ export function createIntegratedScheduledVacancySync({enabled=false,schedulerAct
     if(now()>=boundary.end)throw Error('Scheduled batch window closed');
     return true;
    };
-   // Empty feeds bypass the batch writer; independently recheck their source
-   // evidence and live reservation after retrieval, before terminal recording.
+   // Empty feeds bypass the batch writer. Capture evidence for the journal's
+   // atomic authorization and terminal update, without exposing it in results.
    const authorizeEmpty=async(token,owner,batch)=>{
     if(!transportChecked||token!==credential||owner!==actorId||batch.batchId!==ref.batchId||batch.sourceId!==ref.sourceId)throw Error('Scheduled empty feed scope mismatch');
-    return verifyBeforeRetrieval(token,owner,ref,batch.feedEvidence);
+    if(emptyEvidence!==null||!batch.feedEvidence||batch.feedEvidence.sourceId!==ref.sourceId)throw Error('Unconfirmed empty feed evidence');
+    emptyEvidence={ref:{...ref},evidence:{...batch.feedEvidence}};
+    return true;
    };
    return createIntegratedSyncCore({...deps,resolveHost,transport,beforeTransport,authorizeFeedBatch,authorizeEmpty})(credential,actorId,input);
   }
- });
+ })(credential,actorId,input);
+ };
 }
