@@ -204,6 +204,46 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  }
  console.log('PASS Telegram durable proof issuance: exact digest, expiry, revocation, atomic rollback, concurrent replay denial and execution restriction');
 
+ // Install the inactive capability proposal only in this disposable fixture.
+ // The equivalent proof-bound SQL is already installed above; do not apply
+ // both copies of those function definitions.
+ sql(['telegram-server-capabilities','telegram-account-capability'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
+ const accountOwner='pkaa_tg_account_owner';
+ const callers=['anon','authenticated','service_role','pkaa_communication_participant','pkaa_communication_moderator','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_ai','pkaa_telegram_founder_ai','pkaa_telegram_user_notice','pkaa_telegram_founder_notice'];
+ const protectedFunctions=['telegram_link_account_with_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_account_with_proof(uuid,uuid,text)','telegram_set_preferences_with_proof(uuid,uuid,text,boolean,text)','telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_link_account(uuid,text,bigint,text,bigint)','telegram_unlink_account(uuid,text)','telegram_set_notification_preferences(uuid,text,boolean,text)','telegram_issue_reauthentication_proof(uuid,uuid,text,text,text,uuid,uuid)'];
+ assert.equal(sql("select not(rolcanlogin or rolinherit or rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls) from pg_roles where rolname='"+accountOwner+"';"),'t');
+ assert.equal(sql("select has_schema_privilege('"+accountOwner+"','private','CREATE');"),'f');
+ for(const role of callers){
+  assert.equal(sql("select pg_has_role('"+role+"','"+accountOwner+"','MEMBER') or pg_has_role('"+accountOwner+"','"+role+"','MEMBER');"),'f');
+  for(const signature of protectedFunctions)assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const signature of [...protectedFunctions.slice(0,3),protectedFunctions.at(-1),'telegram_revoke_reauthentication_proof(uuid,uuid,text)','telegram_cleanup_reauthentication_proofs(integer)']){
+  assert.equal(sql("select has_function_privilege('"+accountOwner+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const table of ['auth.users','auth.sessions','public.user_roles']){
+  assert.equal(sql("select has_any_column_privilege('"+accountOwner+"','"+table+"','INSERT,UPDATE') or has_table_privilege('"+accountOwner+"','"+table+"','DELETE,TRUNCATE');"),'f');
+ }
+ for(const table of ['telegram_identity_replays','telegram_provider_reauth_events','telegram_operation_confirmations']){
+  assert.equal(sql("select has_any_column_privilege('"+accountOwner+"','private."+table+"','SELECT');"),'f');
+ }
+ sql("insert into private.telegram_account_links(user_id,telegram_user_id) values('"+candidate+"',72001),('"+employer+"',72002);");
+ sql("insert into private.telegram_notification_preferences(user_id) values('"+candidate+"'),('"+employer+"');");
+ const restricted=(user,sid)=>context(user,sid)+"set local role "+accountOwner+";";
+ for(const [user,sid,otherUser] of [[candidate,cs,employer],[employer,es,candidate]]){
+  const scoped=restricted(user,sid);
+  outcome(scoped,"select count(*) from private.telegram_account_links where user_id='"+user+"';",'1');
+  outcome(scoped,"select count(*) from private.telegram_account_links where user_id='"+otherUser+"';",'0');
+  outcome(scoped,"select count(*) from private.telegram_notification_preferences;",'1');
+  outcome(scoped,"with changed as (update private.telegram_notification_preferences set enabled=true where user_id='"+otherUser+"' returning user_id) select count(*) from changed;",'0');
+  assert.throws(()=>sql(scoped+"select replay_key from private.telegram_identity_replays;commit;"));
+  assert.throws(()=>sql(scoped+"select event_id from private.telegram_provider_reauth_events;commit;"));
+ }
+ outcome(restricted(employer,es),"select count(*) from private.telegram_reauthentication_proofs;",'0');
+ assert.equal(sql("select count(*) from private.telegram_notification_preferences where enabled;"),'0');
+ sql("delete from private.telegram_account_links where user_id in ('"+candidate+"','"+employer+"');");
+ console.log('PASS Telegram restricted account owner: no caller execution, no Foundation writes, no issuance, and cross-account forced RLS isolation in synthetic fixture');
+
+
 
 }
 
