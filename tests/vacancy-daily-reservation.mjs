@@ -968,5 +968,29 @@ import {startVacancySchedulerReconciliation} from '../client/proposals/vacancy-s
  recovery.destroy();assert.equal(root.children.length,0);
 }
 console.log('PASS reconciliation review consent reset on edited reference; renewed consent and exact recovery identity required');
+
+{
+ class RecoveryWarningNode{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';this.attributes={};}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(k,fn){this.events[k]=fn;}
+ }
+ const root=new RecoveryWarningNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)];
+ let calls=0;
+ const view=startVacancySchedulerReconciliation({enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new RecoveryWarningNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},getStorage:()=>{throw Error('storage unavailable');},fetchImpl:async()=>{calls++;throw Error('unexpected transport');}});
+ const warning=()=>all().find(n=>n.attributes.role==='alert');
+ assert.match(warning().textContent,/new reviews blocked/);
+ for(const input of all().filter(n=>n.type==='text')){
+  input.value=input.maxLength===24?dispatchAt:session;input.events.input();
+  assert.match(warning().textContent,/new reviews blocked/);
+ }
+ assert.equal(all().some(n=>n.tag==='button'&&n.textContent==='Record review'),false);
+ assert.equal(calls,0);
+ view.destroy();assert.equal(root.children.length,0);
+}
+console.log('PASS reconciliation recovery storage warning persists during reference edits without write authority');
+
 console.log('PASS receipt-only reconciliation recovery preserves pending identity on absent or mismatched receipts and clears only matching confirmed audit');
 
