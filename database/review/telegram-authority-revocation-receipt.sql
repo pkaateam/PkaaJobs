@@ -74,7 +74,7 @@ begin
   or exists(select 1 from pg_catalog.pg_auth_members m join pg_catalog.pg_roles p on p.oid=m.roleid or p.oid=m.member where p.rolname=r)
   or has_schema_privilege(r,'private','CREATE') or has_schema_privilege(r,'auth','USAGE,CREATE') or has_schema_privilege(r,'public','CREATE')
   then raise exception 'Unsafe authority receipt role';end if;
-  foreach t in array array['auth.users','auth.sessions','public.user_roles','private.telegram_approval_evidence','private.telegram_operation_confirmations','private.telegram_reauthentication_proofs','private.telegram_account_links'] loop
+  foreach t in array array['auth.users','auth.sessions','public.user_roles','private.telegram_approval_evidence','private.telegram_operation_confirmations','private.telegram_reauthentication_proofs','private.telegram_account_links','private.telegram_confirmation_preparation_attempts','private.telegram_provider_reauth_events','private.telegram_identity_replays','private.telegram_notification_preferences','private.telegram_notification_queue','private.telegram_delivery_receipts'] loop
    if has_any_column_privilege(r,t,'SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege(r,t,'DELETE,TRUNCATE,TRIGGER')
    then raise exception 'Authority receipt unrelated data access';end if;
   end loop;
@@ -85,6 +85,11 @@ begin
   foreach f in array array['telegram_record_authority_revocation(uuid,uuid,uuid,uuid,text,text,text,text,text,timestamptz)','telegram_apply_authority_revocation(uuid,uuid,uuid,uuid,text,text,text,text,text,timestamptz)','telegram_consume_verified_approval(uuid,uuid,text,text,text,uuid,timestamptz)','telegram_issue_account_proof(uuid,uuid,text,text,text,uuid,uuid)'] loop
    if has_function_privilege(r,'private.'||f,'EXECUTE') then raise exception 'Authority receipt write execution';end if;
   end loop;
+ end loop;
+ -- Exact-event recovery relies on both tables retaining forced RLS.
+ foreach t in array array['private.telegram_authority_revocations','private.telegram_confirmation_challenges'] loop
+  if not exists(select 1 from pg_catalog.pg_class p where p.oid=to_regclass(t) and p.relrowsecurity and p.relforcerowsecurity)
+  then raise exception 'Authority receipt requires forced RLS';end if;
  end loop;
  if has_schema_privilege(c,'private','USAGE') or has_function_privilege(c,s,'EXECUTE') or has_function_privilege(c,raw,'EXECUTE')
  then raise exception 'Authority receipt prematurely activated';end if;
