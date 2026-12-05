@@ -1266,6 +1266,20 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
       assert.ok([403,503].includes(deniedReceipt.status),'Unrelated native message receipt accepted');await deniedReceipt.body?.cancel();
      }
      console.log('PASS real native candidate message recorded once, persisted for both participants after reload and API session rotation, with receipt ownership enforced');
+     stage='native-active-candidate-send-replay';
+     const nativeReplay=await comm(actor,'/communication/application-messages',{applicationId:id,requestId:nativeRequestId,body:sendBody});
+     assert.equal(nativeReplay.status,200);
+     const nativeReplayReceipt=await nativeReplay.json();
+     assert.equal(nativeReplayReceipt.status,'recorded');
+     assert.deepEqual(nativeReplayReceipt.message,recordedMessage);
+     const nativeConflict=await comm(actor,'/communication/application-messages',{applicationId:id,requestId:nativeRequestId,body:sendBody+' changed'});
+     assert.equal(nativeConflict.status,409);await nativeConflict.body?.cancel();
+     for(const participant of [actor,employer]){
+      const replayHistory=await comm(participant,'/communication/application-thread',{applicationId:id,before:null,limit:25});
+      assert.equal(replayHistory.status,200);
+      assert.deepEqual((await replayHistory.json()).messages,[...persisted,recordedMessage]);
+     }
+     console.log('PASS native candidate message API replay and conflicting payload preserve single persisted record');
      stage='native-active-candidate-read-denial';
      // Only the recipient can mark this native candidate message as read.
      for(const reader of [actor,candidate,admin]){
