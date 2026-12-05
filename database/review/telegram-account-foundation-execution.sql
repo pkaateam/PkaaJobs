@@ -8,6 +8,10 @@ begin
  if to_regrole('pkaa_tg_account_owner') is null or to_regrole('pkaa_tg_replay_owner') is null
  or to_regprocedure('private.telegram_execute_account_link(uuid,uuid,text,bigint,text,bigint)') is not null
  or to_regprocedure('private.telegram_link_via_foundation_with_proof(uuid,uuid,text,bigint,text,bigint)') is not null
+ or to_regrole('pkaa_tg_foundation_account_owner') is not null
+ or to_regprocedure('private.telegram_execute_foundation_account_link(uuid,uuid,text,bigint,text,bigint)') is not null
+ or to_regprocedure('private.telegram_execute_foundation_account_unlink(uuid,uuid,text)') is not null
+ or to_regprocedure('private.telegram_execute_foundation_account_preferences(uuid,uuid,text,boolean,text)') is not null
  then raise exception 'Incompatible Foundation execution prerequisites';end if;
 end;
 $preflight$;
@@ -67,6 +71,9 @@ begin
  if (select count(*) from pg_catalog.pg_roles where rolname in (r,'pkaa_tg_replay_owner') and not(rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication))<>2
  then raise exception 'Unsafe composed Foundation owner attributes';end if;
  if pg_has_role('pkaa_tg_replay_owner',r,'MEMBER') then raise exception 'Replay owner inherits account capability';end if;
+ if exists(select 1 from pg_catalog.pg_auth_members m where m.roleid in (to_regrole(r),to_regrole('pkaa_tg_replay_owner')) or m.member in (to_regrole(r),to_regrole('pkaa_tg_replay_owner'))) then raise exception 'Composed Foundation owner membership retained';end if;
+ if has_function_privilege('pkaa_tg_replay_owner','private.telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint)','EXECUTE') or has_function_privilege('pkaa_tg_replay_owner','private.telegram_execute_foundation_unlink(uuid,uuid,text)','EXECUTE') or has_function_privilege('pkaa_tg_replay_owner','private.telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text)','EXECUTE') or has_function_privilege('pkaa_tg_replay_owner','private.telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','EXECUTE') then raise exception 'Replay owner account execution bypass';end if;
+ if not has_column_privilege('pkaa_tg_replay_owner','private.telegram_identity_replays','replay_key','INSERT') or not has_column_privilege('pkaa_tg_replay_owner','private.telegram_identity_replays','expires_at','INSERT') or has_any_column_privilege('pkaa_tg_replay_owner','private.telegram_identity_replays','SELECT,UPDATE,REFERENCES') or has_table_privilege('pkaa_tg_replay_owner','private.telegram_identity_replays','DELETE,TRUNCATE,TRIGGER') then raise exception 'Composed replay insert-only boundary failed';end if;
  foreach t in array array['auth.users','auth.sessions','public.user_roles'] loop
   if has_any_column_privilege(r,t,'SELECT,INSERT,UPDATE,REFERENCES')
   or has_table_privilege(r,t,'DELETE,TRUNCATE,TRIGGER')
