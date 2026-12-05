@@ -89,7 +89,7 @@ import {createTelegramNotificationTransactionStore} from '../server/proposals/te
   const identity={capability:cap,login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
   for(const prefix of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[prefix+flag]=false;
   const fixture={...claim,role,chatId:role==='founder'?99:42,kind:role==='founder'?'ci_result':'recruitment_status'};
-  const client={query:async(q,p)=>{calls.push([q,p]);if(q.includes('current_user::text'))return {rows:[failure==='identity'?{...identity,extra_login_memberships:true}:identity]};if(q==='commit'){if(failure==='commit')throw Error('ambiguous');return {command:'COMMIT'};}if(q.includes('_notice_claim('))return {rows:[{result:failure==='substitution'?{...fixture,eventId:receiptId}:fixture}]};if(q.includes('_notice_decide('))return {rows:[{result:{...fixture,status:'authorized'}}]};if(q.includes('_notice_complete('))return {rows:[{result:true}]};return {};},release:async discard=>{released.push(discard);}};
+  const client={query:async(q,p)=>{calls.push([q,p]);if(q.includes('current_user::text'))return {rows:[failure==='identity'?{...identity,extra_login_memberships:true}:identity]};if(q==='commit'){if(failure==='commit')throw Error('ambiguous');return {command:'COMMIT'};}if(q.includes('_notice_claim('))return {rows:[{result:failure==='substitution'?{...fixture,eventId:receiptId}:fixture}]};if(q.includes('_notice_decide('))return {rows:[{result:{...fixture,status:'authorized',...(failure==='authorization-substitution'?{chatId:fixture.chatId+1}:failure==='authorization-extra'?{private:'unexpected'}:{})}}]};if(q.includes('_notice_complete('))return {rows:[{result:failure==='completion-malformed'?'true':true}]};return {};},release:async discard=>{released.push(discard);}};
   return {store:createTelegramNotificationTransactionStore({enabled:true,role,founderId:99,expectedLogin:login,connect:async()=>client}),calls,released,fixture};
  };
  for(const role of ['user','founder']){
@@ -127,6 +127,22 @@ import {createTelegramNotificationTransactionStore} from '../server/proposals/te
   assert.equal(calls.filter(([q])=>q==='commit').length,2);
   assert.equal(calls.filter(([q])=>q==='rollback').length,0);
   assert.deepEqual(released,[true,true]);
+ }
+ for(const role of ['user','founder']){
+  for(const failure of ['authorization-substitution','authorization-extra']){
+   const {store,calls,released}=make(role,failure);
+   const {status,authorized,...scope}=await store.claimAtomic({eventId,role});
+   assert.deepEqual(await store.authorizeDeliveryAtomic(scope),{status:'uncertain'});
+   assert.deepEqual(released,[false,true]);
+   assert.equal(calls.filter(([q])=>q.includes('_notice_decide(')).length,1);
+   assert.equal(calls.at(-1)[0],'rollback');
+   assert.equal(calls.filter(([q])=>q.includes('_notice_complete(')).length,0);
+  }
+  const {store,calls,released}=make(role,'completion-malformed');
+  assert.equal(await store.completeAtomic({receiptId,role,outcome:'delivered'}),false);
+  assert.deepEqual(released,[true]);
+  assert.equal(calls.at(-1)[0],'rollback');
+  assert.equal(calls.filter(([q])=>q.includes('_notice_complete(')).length,1);
  }
 }
 console.log('PASS review notification transaction store: fixed bot scope, exact result binding, commit acknowledgment and fail-closed checkout');
