@@ -1034,5 +1034,41 @@ console.log('PASS reconciliation review consent reset on edited reference; renew
 }
 console.log('PASS reconciliation recovery storage warning persists during reference edits without write authority');
 
+
+{
+ class CompetingReservationNode{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';this.attributes={};}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(k,fn){this.events[k]=fn;}
+ }
+ const competing={invocationId:session,startedAt:dispatchAt,reviewId:session};
+ assert.notEqual(competing.reviewId,batchId);
+ for(const scenario of ['occupied-before-submit','replaced-on-write','corrupt-on-write']){
+  const root=new CompetingReservationNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)];
+  let stored=null,writes=0,removes=0,calls=0;
+  const view=startVacancySchedulerReconciliation({enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',root,document:{createElement:t=>new CompetingReservationNode(t)},getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:()=>{writes++;stored=scenario==='corrupt-on-write'?'invalid-json':JSON.stringify(competing);},removeItem:()=>{removes++;stored=null;}}),fetchImpl:async()=>{calls++;throw Error('Unexpected review transport');}});
+  const fields=all().filter(n=>n.type==='text');
+  for(const [i,value] of [scheduleRevision,dispatchAt].entries()){fields[i].value=value;fields[i].events.input();}
+  all().find(n=>n.type==='checkbox').checked=true;
+  if(scenario==='occupied-before-submit')stored=JSON.stringify(competing);
+  all().find(n=>n.tag==='button'&&n.textContent==='Record review').events.click();
+  await new Promise(r=>setImmediate(r));
+  assert.equal(calls,0);assert.equal(removes,0);
+  assert.equal(writes,scenario==='occupied-before-submit'?0:1);
+  assert.equal(all().some(n=>n.tag==='button'&&n.textContent==='Record review'),false);
+  if(scenario==='corrupt-on-write'){
+   assert.equal(stored,'invalid-json');
+   assert.match(all().find(n=>n.attributes.role==='alert').textContent,/new reviews blocked/);
+  }else{
+   assert.deepEqual(JSON.parse(stored),competing);
+   assert.ok(all().some(n=>n.tag==='p'&&n.textContent===competing.reviewId));
+  }
+  view.destroy();assert.equal(root.children.length,0);
+ }
+}
+console.log('PASS competing or corrupt recovery reservation blocks review transport and preserves storage');
+
 console.log('PASS receipt-only reconciliation recovery preserves pending identity on absent or mismatched receipts and clears only matching confirmed audit');
 
