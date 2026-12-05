@@ -159,3 +159,41 @@ const localized=formatFounderExecutiveReport({enabled:true,reportDate:'2026-12-0
 assert.match(localized,/របាយការណ៍ស្ថាបនិក/);assert.doesNotMatch(localized,/PRIVATE/);
 assert.equal((await reportService.founderNotification({})).status,'unavailable');
 console.log('PASS founder executive report composition, independent gate, locale, partial evidence and replay protection');
+
+const {founderQuotationFilters,formatFounderQuotationSummary}=await import('../server/proposals/telegram-founder-quotation-summary.mjs');
+const {summarizeQuotationTrends}=await import('../server/proposals/business-quotation-trends.mjs');
+const trendClock=()=>Date.parse('2026-12-05T08:00:00Z');
+const expectedRanges={day:['2026-12-04','2026-12-05'],week:['2026-11-23','2026-11-30'],month:['2026-11-01','2026-12-01'],year:['2025-01-01','2026-01-01']};
+for(const [period,range] of Object.entries(expectedRanges)){
+ const filters=founderQuotationFilters(period,trendClock());
+ assert.deepEqual([filters.current.startDate,filters.current.endDate],range);
+ assert.equal(filters.previous.endDate,filters.current.startDate);
+ assert.equal(Date.parse(filters.current.endDate)-Date.parse(filters.current.startDate),Date.parse(filters.previous.endDate)-Date.parse(filters.previous.startDate));
+}
+assert.equal(founderQuotationFilters('day',Date.parse('2026-12-04T17:00:00Z')).current.endDate,'2026-12-05');
+assert.throws(()=>founderQuotationFilters('hour',trendClock()));
+let trendReads=0,trendMode='normal';
+const trendConfig={...config,founder:{...config.founder,now:trendClock,readQuotationTrendsSnapshot:async filters=>{
+ trendReads++;assert.ok(Object.isFrozen(filters)&&Object.isFrozen(filters.current));
+ const current=summarizeQuotationTrends({...filters.current,quotes:[],complete:true}),previous=summarizeQuotationTrends({...filters.previous,quotes:[],complete:true});
+ if(trendMode==='throw')throw Error('PRIVATE');
+ return {complete:trendMode!=='incomplete',current:{...current,privateNote:'PRIVATE',revenueVerified:trendMode==='unsafe'},previous:trendMode==='partial'?null:trendMode==='wrongRange'?current:previous};
+}}};
+const trendBefore=[github,models];
+assert.equal((await create(trendConfig).founderWebhook(request(founderSecret,310,42,'/trends_day'))).body.text,'Summary unavailable.');
+assert.equal((await create({...trendConfig,gates:Object.assign(Object.create({quotationTrendsSummary:true}),trendConfig.gates)}).founderWebhook(request(founderSecret,311,42,'/trends_day'))).body.text,'Summary unavailable.');
+const trendService=create({...trendConfig,gates:{...trendConfig.gates,quotationTrendsSummary:true}});
+assert.equal((await trendService.founderWebhook(request(founderSecret,312,7,'/trends_day'))).body,null);
+assert.equal((await trendService.founderWebhook(request(userSecret,313,42,'/trends_day'))).status,403);
+await trendService.userWebhook(request(userSecret,314,7,'/trends_day'));assert.equal(trendReads,0);
+for(const [i,[period,range]] of Object.entries(expectedRanges).entries()){
+ const res=await trendService.founderWebhook(request(founderSecret,320+i,42,'/trends_'+period));
+ assert.equal(res.body.chat_id,42);assert.ok(res.body.text.includes(range.join(' – ')));assert.match(res.body.text,/zero baseline/);assert.match(res.body.text,/not sales or revenue/);assert.doesNotMatch(res.body.text,/PRIVATE/);
+}
+assert.equal((await trendService.founderWebhook(request(founderSecret,320,42,'/trends_day'))).body,null);assert.equal(trendReads,4);
+for(const [i,bad] of ['throw','incomplete','unsafe','wrongRange'].entries()){trendMode=bad;assert.equal((await trendService.founderWebhook(request(founderSecret,330+i,42,'/trends_day'))).body.text,'Summary unavailable.');}
+trendMode='partial';assert.match((await trendService.founderWebhook(request(founderSecret,340,42,'/trends_day'))).body.text,/Comparison unavailable/);
+trendMode='normal';const chinese=request(founderSecret,341,42,'/trends_month');const chineseBody=JSON.parse(chinese.body);chineseBody.message.from.language_code='zh-CN';chinese.body=JSON.stringify(chineseBody);
+assert.match((await trendService.founderWebhook(chinese)).body.text,/历史报价分析/);
+assert.deepEqual([github,models],trendBefore);assert.equal((await trendService.founderNotification({})).status,'unavailable');
+console.log('PASS founder historical quotation command integration: completed calendar periods, independent gate, replay, privacy and no automated delivery');
