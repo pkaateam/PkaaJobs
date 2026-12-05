@@ -40,9 +40,10 @@ export function createTelegramNotificationDispatch({enabled=false,role,founderId
   }catch{return {status:'uncertain'};}
   const exact=authorization&&typeof authorization==='object'&&!Array.isArray(authorization)&&authorization.receiptId===claim.receiptId&&authorization.eventId===eventId&&authorization.role===role;
   if(!exact)return {status:'uncertain'};
-  if(authorization.status==='denied'){
-   try{return {status:await store.completeAtomic({receiptId:claim.receiptId,role,outcome:'not_sent'})===true?'not_sent':'uncertain'};}catch{return {status:'uncertain'};}
-  }
+  // A denial is not proof that another worker has not already authorized
+  // this receipt. Do not finalize it through a separate completion call.
+  // A future atomic denial transition must establish its own terminal state.
+  if(authorization.status==='denied')return {status:'uncertain'};
   if(authorization.status!=='authorized'||authorization.authorized!==true||authorization.chatId!==claim.chatId||authorization.kind!==claim.kind||authorization.locale!==claim.locale)return {status:'uncertain'};
   // This recheck alone cannot eliminate the race between database commit and
   // external transmission. Keep live delivery disabled pending protocol review.
