@@ -135,4 +135,36 @@ begin
  raise notice 'PASS daily slot: private, exact journal binding, UTC date and durable uniqueness';
 end $$;
 
+
+-- Reconciliation digest constraint acceptance: review records cannot release admission.
+do $$
+declare
+ a uuid:='94000000-0000-4000-8000-000000000001';
+ i uuid:='94000000-0000-4000-8000-000000000071';
+ v uuid:='94000000-0000-4000-8000-000000000072';
+ e uuid:='94000000-0000-4000-8000-000000000073';
+ started timestamptz:='2026-12-04 10:05:00+00';
+ digest text; r text; p text;
+begin
+ if not (select relrowsecurity from pg_class where oid='private.vacancy_scheduler_reconciliation_reviews'::regclass) then raise exception 'Reconciliation review RLS missing'; end if;
+ foreach r in array array['anon','authenticated','service_role'] loop
+  foreach p in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
+   if has_table_privilege(r,'private.vacancy_scheduler_reconciliation_reviews',p) then raise exception 'Unexpected reconciliation review privilege % %',r,p; end if;
+  end loop;
+ end loop;
+ insert into private.vacancy_scheduler_invocations(invocation_id,actor_id,started_at,max_sources) values(i,a,started,1);
+ foreach digest in array array[repeat('a',63),repeat('a',65),repeat('A',64),repeat('g',64),'prefix'||repeat('a',64)] loop
+  begin
+   insert into private.vacancy_scheduler_reconciliation_reviews(review_id,invocation_id,started_at,reviewer_id,evidence_id,terminated_at,observed_at,reviewed_at,evidence_digest,recorded_count,empty_count)
+   values(v,i,started,a,e,started+interval '1 second',started+interval '2 seconds',started+interval '3 seconds',digest,1,0);
+   raise exception 'Invalid reconciliation digest accepted';
+  exception when check_violation then null; end;
+ end loop;
+ insert into private.vacancy_scheduler_reconciliation_reviews(review_id,invocation_id,started_at,reviewer_id,evidence_id,terminated_at,observed_at,reviewed_at,evidence_digest,recorded_count,empty_count)
+ values(v,i,started,a,e,started+interval '1 second',started+interval '2 seconds',started+interval '3 seconds',repeat('a',64),1,0);
+ if (select count(*) from private.vacancy_scheduler_reconciliation_reviews where invocation_id=i)<>1 then raise exception 'Audit persistence mismatch'; end if;
+ if (select state from private.vacancy_scheduler_invocations where invocation_id=i) is distinct from 'running' then raise exception 'Audit changed invocation state'; end if;
+ raise notice 'PASS reconciliation digest format, private audit privileges and held admission';
+end $$;
+
 rollback;
