@@ -27,6 +27,9 @@ export function createTelegramNotificationDispatch({enabled=false,role,founderId
    // No recipient or notification text supplied by external callers.
    claim=await store.claimAtomic({eventId,role});
   }catch{return {status:'unavailable'};}
+  // A lost claim commit may have durably reserved this event. Do not
+  // misreport uncertainty as a confirmed duplicate or eligibility denial.
+  if(claim?.status==='uncertain')return {status:'uncertain'};
   if(!claim||claim.status!=='claimed')return {status:'skipped'};
   if(typeof claim!=='object'||Array.isArray(claim)||typeof claim.receiptId!=='string'||!uuid.test(claim.receiptId)||claim.role!==role||claim.eventId!==eventId||claim.authorized!==true||!Number.isSafeInteger(claim.chatId)||claim.chatId<=0||typeof claim.kind!=='string'||!Object.hasOwn(templates[role],claim.kind)||!['en','km','zh'].includes(claim.locale)||(role==='founder'&&claim.chatId!==founderId))return {status:'uncertain'};
   // Snapshot only validated primitive fields before an asynchronous boundary.
@@ -44,6 +47,12 @@ export function createTelegramNotificationDispatch({enabled=false,role,founderId
   // this receipt. Do not finalize it through a separate completion call.
   // A future atomic denial transition must establish its own terminal state.
   if(authorization.status==='denied')return {status:'uncertain'};
+  // The reviewed decision wrapper can atomically close an expired receipt.
+  // Only the exact committed terminal result is a definitive not_sent.
+  if(authorization.status==='not_sent'){
+   const fields=['status','receiptId','eventId','role'];
+   return {status:Reflect.ownKeys(authorization).length===fields.length&&fields.every(k=>Object.hasOwn(authorization,k))?'not_sent':'uncertain'};
+  }
   if(authorization.status!=='authorized'||authorization.authorized!==true||authorization.chatId!==claim.chatId||authorization.kind!==claim.kind||authorization.locale!==claim.locale)return {status:'uncertain'};
   // This recheck alone cannot eliminate the race between database commit and
   // external transmission. Keep live delivery disabled pending protocol review.

@@ -146,3 +146,36 @@ import {createTelegramNotificationTransactionStore} from '../server/proposals/te
  }
 }
 console.log('PASS review notification transaction store: fixed bot scope, exact result binding, commit acknowledgment and fail-closed checkout');
+
+ // Exercise the actual dispatcher + actual transaction adapter with a
+ // synthetic SQL connection. No production database or Telegram transport.
+{
+ for(const role of ['user','founder']){
+  for(const mode of ['success','claim-commit-lost','authorization-commit-lost','completion-commit-lost','expired','substituted-expiry','duplicate']){
+   const founderId=99,login='fixture_'+role,cap='pkaa_telegram_'+role+'_notice';
+   const identity={capability:cap,login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+   for(const prefix of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[prefix+flag]=false;
+   const fixture={...claim,role,chatId:role==='founder'?founderId:42,kind:role==='founder'?'ci_result':'recruitment_status'};
+   const phases=[],discarded=[];let attempts=0;
+   const connect=async()=>{
+    let phase;
+    return {query:async(q,p)=>{
+     if(q.includes('current_user::text'))return {rows:[identity]};
+     if(q.includes('_notice_claim(')){phase='claim';phases.push(phase);return {rows:[{result:mode==='duplicate'?{status:'skipped'}:fixture}]};}
+     if(q.includes('_notice_decide(')){phase='authorization';phases.push(phase);return {rows:[{result:mode==='expired'||mode==='substituted-expiry'?{status:'not_sent',receiptId:mode==='substituted-expiry'?eventId:receiptId,eventId,role}:{...fixture,status:'authorized'}}]};}
+     if(q.includes('_notice_complete(')){phase='completion';phases.push(phase);assert.deepEqual(p,[receiptId,'delivered']);return {rows:[{result:true}]};}
+     if(q==='commit'){if(mode===phase+'-commit-lost')throw Error('Commit acknowledgment lost');return {command:'COMMIT'};}
+     return {};
+    },release:async discard=>{discarded.push(discard);}};
+   };
+   const store=createTelegramNotificationTransactionStore({enabled:true,role,founderId,expectedLogin:login,connect});
+   const dispatch=create({enabled:true,role,founderId,store,deliver:async v=>{attempts++;assert.equal(v.chatId,fixture.chatId);return {status:'delivered'};}});
+   const expected=mode==='success'?'delivered':mode==='expired'?'not_sent':mode==='duplicate'?'skipped':'uncertain';
+   assert.deepEqual(await dispatch({eventId}),{status:expected},role+':'+mode);
+   assert.equal(attempts,['success','completion-commit-lost'].includes(mode)?1:0);
+   assert.deepEqual(phases,['claim',...(['duplicate','claim-commit-lost'].includes(mode)?[]:['authorization']),...(['success','completion-commit-lost'].includes(mode)?['completion']:[])]);
+   assert.equal(discarded.filter(Boolean).length,mode.endsWith('-commit-lost')||mode==='substituted-expiry'?1:0);
+  }
+ }
+}
+console.log('PASS integrated notification adapter and dispatcher: committed expiry, ambiguous claim/authorization/completion, cross-role binding and no unconfirmed send');
