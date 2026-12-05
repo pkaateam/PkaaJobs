@@ -764,7 +764,7 @@ import {createWorkerBindingStore} from '../server/proposals/vacancy-scheduler-wo
 }
 console.log('PASS durable worker binding: exact identities, preflight denial, insert-only evidence and ambiguous commit refusal');
 
-import {createWorkerBindingStore} from '../server/proposals/vacancy-scheduler-worker-binding.mjs';
+
 {
  const ref={invocationId:session,startedAt:dispatchAt},binding={...ref,workerRunId:batchId,supervisorId:actor};
  for(const scenario of ['closed','wrong-actor','wrong-supervisor','wrong-invocation','no-binding','lost-commit','success']){
