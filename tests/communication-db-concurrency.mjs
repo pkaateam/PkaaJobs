@@ -574,6 +574,44 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(owner,issueQuery(130),'issued');
  console.log('PASS Telegram durable confirmation challenge: forced RLS, exact binding, atomic confirmation, rollback, global approval replay denial and concurrent consumption');
 
+ sql(read('database/review/telegram-confirmation-challenge-capabilities.sql'));
+ const challengePrepareOwner='pkaa_tg_challenge_prepare_owner',challengeConfirmOwner='pkaa_tg_challenge_confirm_owner',challengeCaller='pkaa_telegram_confirmation_challenge';
+ const asChallenge=(role,user=candidate,sid=cs)=>context(user,sid)+"set local role "+role+";";
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller]){
+  for(const signature of [challengeCreateSignature,challengeConfirmSignature])assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const role of [challengePrepareOwner,challengeConfirmOwner]){
+  for(const table of ['auth.users','auth.sessions','public.user_roles']){
+   assert.equal(sql("select has_any_column_privilege('"+role+"','"+table+"','INSERT,UPDATE') or has_table_privilege('"+role+"','"+table+"','DELETE,TRUNCATE');"),'f');
+  }
+  for(const table of ['telegram_provider_reauth_events','telegram_operation_confirmations','telegram_reauthentication_proofs']){
+   assert.throws(()=>sql(asChallenge(role)+"select count(*) from private."+table+";commit;"));
+  }
+ }
+ assert.throws(()=>sql(asChallenge(challengePrepareOwner)+confirmChallenge(140)+'commit;'));
+ assert.throws(()=>sql(asChallenge(challengeConfirmOwner)+createChallenge(140)+'commit;'));
+ assert.throws(()=>sql(asChallenge(challengeCaller)+createChallenge(140)+'commit;'));
+ outcome(asChallenge(challengePrepareOwner),createChallenge(140),'created','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_confirmation_challenges where challenge_id='"+confirmation(140)+"';"),'0');
+ outcome(asChallenge(challengePrepareOwner),createChallenge(140),'created');
+ outcome(asChallenge(challengePrepareOwner),createChallenge(140),'denied');
+ outcome(asChallenge(challengeConfirmOwner,employer,es),"select count(*) from private.telegram_confirmation_challenges where challenge_id='"+confirmation(140)+"';",'0');
+ outcome(asChallenge(challengeConfirmOwner),confirmChallenge(140,140,"repeat('d',64)"),'denied');
+ outcome(asChallenge(challengeConfirmOwner),confirmChallenge(140),'confirmed','rollback;');
+ assert.equal(sql("select consumed_at is null and approval_reference is null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(140)+"';"),'t');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(140)+"';"),'0');
+ outcome(asChallenge(challengeConfirmOwner),confirmChallenge(140),'confirmed');
+ outcome(asChallenge(challengeConfirmOwner),confirmChallenge(140),'denied');
+ outcome(asChallenge(challengePrepareOwner),createChallenge(141),'created');
+ outcome(asChallenge(challengeConfirmOwner),confirmChallenge(141,140),'denied');
+ assert.equal(sql("select consumed_at is null and approval_reference is null from private.telegram_confirmation_challenges where challenge_id='"+confirmation(141)+"';"),'t');
+ assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(141)+"';"),'0');
+ outcome(asChallenge(challengeConfirmOwner),confirmChallenge(141),'confirmed');
+ outcome(owner,recordEvent(140),'t');
+ outcome(issuerContext(candidate,cs),issueQuery(140),'issued');
+ console.log('PASS Telegram isolated challenge capabilities: separate preparation and consumption, cross-account RLS, no direct evidence access, rollback and issuer handoff');
+
+
 
 
 
