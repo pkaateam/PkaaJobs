@@ -33,6 +33,16 @@ window.addEventListener('load',()=>{
      check(location.top>=keyword.bottom,'Mobile hero search stacks controls');
    }
    check(byId('employerDashboard').hidden&&byId('companyWorkspace').hidden,'Guest employer controls hidden');
+   const promotionControls=['employerEntitlementControls','employerEntitlementRequest','employerEntitlementTarget','employerEntitlementLoad'];
+   const verifyClosedPromotion=label=>{
+     for(const id of promotionControls)check(byId(id)&&byId(id).matches(':disabled'),label+' Closed employer promotion controls '+id);
+     check(byId('employerEntitlementStatus').textContent.trim()==='',label+' No historical promotion evidence');
+   };
+   verifyClosedPromotion('Guest');
+   for(const id of ['employerEntitlementRequest','employerEntitlementTarget'])check(Boolean(document.querySelector('label[for="'+id+'"]')),id+' accessible label');
+   check(byId('employerEntitlementStatus').getAttribute('aria-live')==='polite','Employer promotion status announcement');
+   check(byId('employerEntitlementTarget').maxLength===36,'Employer promotion target ID length');
+
    check(byId('adminVerificationWorkspace').hidden&&byId('adminVacancyWorkspace').hidden,'Guest administrator controls hidden');
    check(byId('adminMenuEntry').hidden&&getComputedStyle(byId('adminMenuEntry')).display==='none','Guest administrator menu hidden');
    check(openAdministratorCenter()===false&&!byId('pkaiTools').open,'Guest direct administrator navigation denied');
@@ -44,6 +54,13 @@ window.addEventListener('load',()=>{
      check(JSON.parse(localStorage.getItem('pkaajobs_locale'))===lang,'Locale switch '+lang);
    }
    check(document.documentElement.lang==='en','Document language follows selection');
+   for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
+     setLocale(lang);
+     const button=byId('employerEntitlementLoad');
+     check(Boolean(button.dataset[key])&&button.textContent===button.dataset[key],'Employer promotion action localized '+lang);
+     verifyClosedPromotion(lang);
+   }
+
    const careerControls=['smartUseProfileSkills','smartCompare','smartPreferLocation','smartPreferType','smartPreferMode','smartSavePreferences','smartRestorePreferences','smartDeletePreferences','smartCareerAlerts','smartCloudPrefSave','smartCloudPrefRestore','smartCloudPrefDelete','smartCareerRefresh','smartRecommend'];
    for(const id of careerControls)check(Boolean(byId(id)),id+' exists');
    for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
@@ -89,6 +106,7 @@ window.addEventListener('load',()=>{
      ]){
        currentUser={id:'browser-fixture',name:'Offline Test',email:'test@example.invalid',verifiedRoles:roles,rolesVerified:verified};
        updateAuthUI();
+       verifyClosedPromotion(name);
        for(const id of ['employerDashboard','companyWorkspace','employerVacancies'])check(byId(id).hidden===!employer,name+' employer visibility '+id);
        for(const id of ['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'])check(byId(id).hidden===!admin,name+' administrator visibility '+id);
        check(byId('adminMenuEntry').hidden===!admin,name+' administrator shortcut visibility');
