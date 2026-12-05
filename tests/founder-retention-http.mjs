@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createPrivacyRouter} from '../server/proposals/privacy-router.mjs';
 import {readFileSync} from 'node:fs';
 import {createFounderRetentionHandler} from '../server/proposals/founder-retention-http.mjs';
 import {createFounderRetentionClient} from '../client/proposals/founder-retention-client.mjs';
@@ -59,3 +60,26 @@ console.log('PASS founder retention HTTP/client composition: founder-only, close
  }
  console.log('PASS founder retention denied response streams cancelled without parsing');
 
+
+const gateConfig={...config,loadRetentionManifest:config.loadManifest};
+const disabled=createPrivacyRouter({origin,features:{retention:true}});
+const independent=createPrivacyRouter({...gateConfig,features:{}});
+const beforeRouter=connections;
+assert.equal((await disabled(req())).status,503);
+assert.equal((await independent(req())).status,503);
+assert.equal(connections,beforeRouter);
+assert.throws(()=>createPrivacyRouter({...gateConfig,features:{retention:true},founderId:undefined}));
+assert.throws(()=>createPrivacyRouter({...gateConfig,features:{retention:true},loadRetentionManifest:undefined}));
+const routed=createPrivacyRouter({...gateConfig,features:{retention:true}});
+assert.equal((await routed(req('/privacy-admin/requests'))).status,503);
+assert.equal((await routed(req('/privacy/requests'))).status,503);
+assert.equal((await routed(req('/privacy-founder/delete'))).status,404);
+assert.equal((await routed(req(path,{headers:{origin,authorization:'Bearer other.fixture.token'}}))).status,403);
+assert.equal(connections,beforeRouter);
+mode='normal';
+const routedResponse=await routed(req());
+assert.equal(routedResponse.status,200);
+assert.deepEqual((await routedResponse.json()).report,output.report);
+mode='revoked';assert.equal((await routed(req())).status,503);
+mode='limited';assert.equal((await routed(req())).status,429);
+console.log('PASS retention router gate: independent activation, required trusted configuration, founder isolation and read-only report');
