@@ -232,6 +232,8 @@ jobs:
         run: node tests/founder-subscription-review-store.mjs
       - name: Service entitlement readiness checks
         run: node tests/service-entitlement-review.mjs
+      - name: Service lifecycle review and expiration checks
+        run: node tests/service-lifecycle-review.mjs
       - name: Founder entitlement transaction checks
         run: node tests/founder-entitlement-review-store.mjs
       - name: Founder entitlement audit directory checks
