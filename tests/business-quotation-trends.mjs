@@ -281,3 +281,31 @@ insightMode='emptyCurrent';await tn('Load').fire('click');assert.match(observati
 insightMode='normal';await tn('Load').fire('click');insightMode='pending';const pendingInsight=tn('Compare').fire('click');await new Promise(resolve=>setImmediate(resolve));tn('End').value='2026-12-05';tn('End').fire('input');assert.equal(tn('Intelligence').children.length,0);insightPending();await pendingInsight;assert.equal(tn('Intelligence').children.length,0);
 insightMode='normal';chooseTrend();await tn('Load').fire('click');session={...initial,generation:11,verifiedAdmin:false};trendView.sync();assert.equal(tn('Intelligence').children.length,0);trendView.destroy();
 console.log('PASS strategic intelligence dashboard rendering, evidence, locale, zero baseline, stale filters and logout');
+
+const {founderQuotationFilters,formatFounderQuotationSummary}=await import('../server/proposals/telegram-founder-quotation-summary.mjs');
+{
+ const boundary=Date.parse('2026-12-05T17:00:00.000Z');
+ assert.deepEqual(founderQuotationFilters('day',boundary-1).current,{startDate:'2026-12-04',endDate:'2026-12-05',period:'day'});
+ assert.deepEqual(founderQuotationFilters('day',boundary).current,{startDate:'2026-12-05',endDate:'2026-12-06',period:'day'});
+ assert.deepEqual(founderQuotationFilters('week',boundary).current,{startDate:'2026-11-23',endDate:'2026-11-30',period:'week'});
+ assert.deepEqual(founderQuotationFilters('week',Date.parse('2026-12-06T17:00:00Z')).current,{startDate:'2026-11-30',endDate:'2026-12-07',period:'week'});
+ assert.deepEqual(founderQuotationFilters('month',boundary).current,{startDate:'2026-11-01',endDate:'2026-12-01',period:'month'});
+ assert.deepEqual(founderQuotationFilters('year',boundary).current,{startDate:'2025-01-01',endDate:'2026-01-01',period:'year'});
+ assert.deepEqual(founderQuotationFilters('month',Date.parse('2024-03-01T00:00:00Z')).previous,{startDate:'2024-01-03',endDate:'2024-02-01',period:'month'});
+ for(const invalid of [NaN,Infinity,-1,1.5,8640000000000000])assert.throws(()=>founderQuotationFilters('day',invalid));
+ assert.throws(()=>founderQuotationFilters('hour',boundary));
+ const filters={current:window,previous:prior},snapshot={complete:true,current:{...result,privateNote:'PRIVATE'},previous};
+ const summary=formatFounderQuotationSummary(snapshot,{filters});
+ assert.match(summary,/Quotation activity change: \+50%/);
+ assert.match(summary,/Cancellation status is current, not historical cancellation events/);
+ assert.match(summary,/not sales or revenue/);
+ assert.doesNotMatch(summary,/PRIVATE/);
+ assert.ok(!summary.includes(id(90)));
+ assert.match(formatFounderQuotationSummary(snapshot,{filters,locale:'km'}),/\p{Script=Khmer}/u);
+ assert.match(formatFounderQuotationSummary(snapshot,{filters,locale:'zh'}),/历史报价分析/);
+ assert.match(formatFounderQuotationSummary({...snapshot,previous:noPrior},{filters}),/zero baseline/);
+ assert.match(formatFounderQuotationSummary({...snapshot,previous:null},{filters}),/Comparison unavailable/);
+ for(const bad of [{...snapshot,complete:false},{...snapshot,current:{...result,revenueVerified:true}},{...snapshot,previous:result}])assert.throws(()=>formatFounderQuotationSummary(bad,{filters}));
+ assert.throws(()=>formatFounderQuotationSummary(snapshot,{filters:{current:window,previous:window}}));
+}
+console.log('PASS founder historical quotation summaries: Cambodia midnight and week boundaries, leap month, comparison scope, localization and aggregate privacy');
