@@ -1585,9 +1585,11 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   const {connectFixturePsql}=await import('./communication-fixture-psql.mjs');
   const {createTelegramAuthorityRevocationStore}=await import('../server/proposals/telegram-authority-revocation-store.mjs');
   const {createTelegramAuthorityRevocationReceiptStore}=await import('../server/proposals/telegram-authority-revocation-receipt-store.mjs');
+  const {createTelegramAuthorityReservationStore}=await import('../server/proposals/telegram-authority-reservation-store.mjs');
+  const {createTelegramAuthorityDeliveryOrchestrator}=await import('../server/proposals/telegram-authority-delivery-orchestrator.mjs');
   const {privateKey,publicKey}=generateKeyPairSync('ed25519');
   const issuer='synthetic-authority-e2e',audience='pkaajobs.telegram.authority-revocation.v1';
-  const roles=[[authorityCaller,'pkaa_fixture_tg_authority_revoke',authorityWrapper],[authorityReceiptCaller,'pkaa_fixture_tg_authority_receipt',authorityReceiptSignature]];
+  const roles=[[authorityCaller,'pkaa_fixture_tg_authority_revoke',authorityWrapper],[authorityReceiptCaller,'pkaa_fixture_tg_authority_receipt',authorityReceiptSignature],[reservationCaller,'pkaa_fixture_tg_authority_reserve',reservationWrapper]];
   assert.equal(sql("select current_database()='pkaa_communication_fixture' and current_user='postgres';"),'t');
   for(const [cap,login,routine] of roles){
    assert.equal(sql("select to_regrole('"+login+"') is null;"),'t');
@@ -1634,6 +1636,57 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
    // Supplying the wrong fixed capability cannot open the read boundary.
    const wrongReader=createTelegramAuthorityRevocationReceiptStore({...config,expectedLogin:roles[0][1],connect:writerConnect});
    assert.deepEqual(await wrongReader.lookup(envelope),{status:'unavailable'});
+
+   // All three real adapters, each on a distinct fixed-capability connection.
+   // No retry or replacement may dispatch after a reservation is committed.
+   const reserveConnect=()=>connectFixturePsql(container,'authorityReserve');
+   const reservation=createTelegramAuthorityReservationStore({...config,expectedLogin:roles[2][1],connect:reserveConnect});
+   const flow=(res=reservation,cancel=writer)=>createTelegramAuthorityDeliveryOrchestrator({...config,reservation:res,cancellation:cancel,receipt:reader});
+   const projected=status=>({status,retryAuthorized:false});
+   const assertState=(n,reserved,revoked)=>{
+    assert.equal(reservationCount(n),String(reserved));assert.equal(revocations(n),String(revoked));assert.equal(confirmationCount(n),'0');
+   };
+   let dispatches=0;
+   const countedWriter={apply:async signed=>{dispatches++;return writer.apply(signed);}};
+   const delivery=flow(reservation,countedWriter);
+   const concurrent=await signedFixture(360);
+   const outcomes=await Promise.all([delivery.deliver(concurrent),delivery.deliver(concurrent)]);
+   assert.ok(outcomes.some(v=>v.status==='revocation-recorded'));
+   for(const v of outcomes){assert.ok(['revocation-recorded','unconfirmed'].includes(v.status));assert.equal(v.retryAuthorized,false);}
+   assert.equal(dispatches,1);assertState(360,1,1);
+   assert.deepEqual(await delivery.deliver(concurrent),projected('revocation-recorded'));assert.equal(dispatches,1);
+   // Even a separately signed replacement event for the same challenge is denied.
+   const replacement={...concurrent.event,eventId:revocationEvent(364)};
+   const signingKeys=['issuer','audience','eventId','challengeId','userId','sessionId','role','operation','operationDigest','source','revokedAt'];
+   const replacementEnvelope={event:replacement,signature:sign(null,Buffer.from(JSON.stringify([audience,...signingKeys.map(k=>replacement[k])]),'utf8'),privateKey).toString('base64url')};
+   assert.deepEqual(await delivery.deliver(replacementEnvelope),projected('conflict'));
+   assert.equal(dispatches,1);assertState(364,0,0);
+   // Reservation committed but acknowledgement lost: no write may follow,
+   // including a later delivery through a newly constructed orchestrator.
+   const lost=await signedFixture(361);
+   const lostReservation=createTelegramAuthorityReservationStore({...config,expectedLogin:roles[2][1],connect:async()=>{
+    const client=await reserveConnect();
+    return {query:async(q,p)=>{const result=await client.query(q,p);if(q==='commit')throw Error('Synthetic lost reservation acknowledgement');return result;},release:discard=>client.release(discard)};
+   }});
+   assert.deepEqual(await flow(lostReservation,countedWriter).deliver(lost),projected('unconfirmed'));
+   assert.equal(dispatches,1);assertState(361,1,0);
+   assert.deepEqual(await flow(reservation,countedWriter).deliver(lost),projected('unconfirmed'));
+   assert.equal(dispatches,1);assertState(361,1,0);
+   // Cancellation committed but acknowledgement lost: recover the receipt,
+   // not a second cancellation. The original reservation remains immutable.
+   const lostWrite=await signedFixture(362);
+   let uncertainDispatches=0;
+   const countedUncertain={apply:async signed=>{uncertainDispatches++;return uncertainWriter.apply(signed);}};
+   assert.deepEqual(await flow(reservation,countedUncertain).deliver(lostWrite),projected('revocation-recorded'));
+   assert.deepEqual(await flow(reservation,countedUncertain).deliver(lostWrite),projected('revocation-recorded'));
+   assert.equal(uncertainDispatches,1);assertState(362,1,1);
+   // A different capability cannot reserve a new event.
+   const wrong=await signedFixture(363);
+   const wrongReserve=createTelegramAuthorityReservationStore({...config,expectedLogin:roles[0][1],connect:writerConnect});
+   assert.deepEqual(await flow(wrongReserve,countedWriter).deliver(wrong),projected('unavailable'));
+   assert.equal(dispatches,1);assertState(363,0,0);
+   console.log('PASS Telegram durable delivery orchestration against real PostgreSQL: concurrent dispatch, immutable reservation, lost acknowledgements and read-only recovery');
+
   }finally{
    sql("begin;"+roles.map(([cap,login,routine])=>"revoke execute on function private."+routine+" from "+cap+"; revoke usage on schema private from "+cap+"; revoke "+cap+" from "+login+"; drop role "+login+";").join('')+"commit;");
    for(const [cap,login,routine] of roles){
