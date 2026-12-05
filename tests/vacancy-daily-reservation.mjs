@@ -839,3 +839,44 @@ import {prepareReconciliationAudit,createReconciliationReview} from '../server/p
  assert.equal(connects,0);assert.equal(loads,0);
 }
 console.log('PASS independent reconciliation audit preparation: deterministic digest, exact terminal evidence, fresh termination and reviewer preflight');
+
+import {createReconciliationReviewHandler} from '../server/proposals/vacancy-scheduler-reconciliation-review-http.mjs';
+import {createReconciliationReceipt,projectReconciliationReceipt,reviewFlags} from '../server/proposals/vacancy-scheduler-reconciliation-receipt.mjs';
+{
+ const origin='https://fixture.invalid',ref={invocationId:session,startedAt:dispatchAt,reviewId:batchId};
+ const record={...ref,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0,reviewerId:actor,private:'SECRET'};
+ const historical=projectReconciliationReceipt(record,ref),absent=projectReconciliationReceipt(null,ref);
+ const success={...ref,status:'review-recorded',admissionHeld:true,workerTerminationVerified:true,...reviewFlags};
+ for(const bad of [{...record,reviewId:session},{...record,evidenceDigest:'invalid'},{...record,recordedCount:6},{...record,recordedCount:0},{...record,reviewedAt:'2026-12-04T10:06:16.000Z'}])assert.throws(()=>projectReconciliationReceipt(bad,ref));
+ for(const [scenario,expected] of [['closed',503],['cross-origin',403],['get',405],['query',400],['unknown',404],['no-token',401],['wrong-actor',403],['rate-limit',429],['invalid-confirmation',400],['extra-field',400],['oversized',400],['receipt-only',503],['review-only',503],['bad-review',503],['bad-receipt',503],['bad-digest',503],['review',200],['receipt',200],['absent',200]]){
+  let calls=0;
+  const receiptMode=['receipt','absent','review-only','bad-receipt','bad-digest'].includes(scenario);
+  const handler=createReconciliationReviewHandler({enabled:scenario!=='closed',origin,reviewerId:actor,authorizeRequest:async()=>({actorId:scenario==='wrong-actor'?session:actor,allowed:scenario!=='rate-limit'}),
+   review:scenario==='receipt-only'?null:async(t,a,input)=>{calls++;assert.equal(a,actor);assert.deepEqual(input,{...ref,confirmation:true});return {...success,private:'SECRET',...(scenario==='bad-review'?{admissionReleaseAuthorized:true}:{})};},
+   receipt:scenario==='review-only'?null:async(t,a,input)=>{calls++;assert.equal(a,actor);assert.deepEqual(input,ref);return {...(scenario==='absent'?absent:historical),private:'SECRET',...(scenario==='bad-receipt'?{retryAuthorized:true}:scenario==='bad-digest'?{evidenceDigest:'invalid'}:{})};}
+  });
+  const route=scenario==='unknown'?'/unknown':'/vacancy-import/scheduler-reconciliation-'+(receiptMode?'receipt':'review');
+  const body=receiptMode?ref:{...ref,confirmation:scenario!=='invalid-confirmation',...(scenario==='extra-field'?{actorId:actor}:scenario==='oversized'?{padding:'a'.repeat(1024)}:{})};
+  const headers={origin:scenario==='cross-origin'?'https://other.invalid':origin,'content-type':'application/json',...(scenario==='no-token'?{}:{authorization:'Bearer a.b.c'})};
+  const response=await handler(new Request(origin+route+(scenario==='query'?'?x=1':''),{method:scenario==='get'?'GET':'POST',headers,...(scenario==='get'?{}:{body:JSON.stringify(body)})}));
+  assert.equal(response.status,expected,scenario);assert.equal(response.headers.get('cache-control'),'no-store, private');
+  const result=await response.json();assert.ok(!JSON.stringify(result).includes('SECRET'));
+  assert.equal(calls,['bad-review','bad-receipt','bad-digest','review','receipt','absent'].includes(scenario)?1:0);
+  if(expected===200){assert.deepEqual(result,scenario==='review'?success:scenario==='receipt'?historical:absent);for(const k of Object.keys(reviewFlags))assert.equal(result[k],false);}
+ }
+ for(const scenario of ['closed','foreign','recorded','absent','commit-loss']){
+  let queries=0;
+  const lookup=createReconciliationReceipt({enabled:scenario!=='closed',reviewerId:actor,now:dispatchNow,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>({release:async()=>{},query:async(q,p)=>{
+   if(['begin','commit','rollback'].includes(q)){if(q==='commit'&&scenario==='commit-loss')throw Error('Lost commit');return {command:q.toUpperCase()};}
+   if(q.startsWith('select set_config'))return {rows:[]};
+   if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+   if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+   if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+   assert.ok(q.startsWith('select invocation_id'));assert.ok(q.includes('reviewer_id=$4::uuid'));assert.deepEqual(p,[session,dispatchAt,batchId,actor]);queries++;return {rows:scenario==='absent'?[]:[record]};
+  }})});
+  if(scenario==='recorded'||scenario==='absent')assert.deepEqual(await lookup('token',actor,ref),scenario==='recorded'?historical:absent);
+  else await assert.rejects(lookup('token',scenario==='foreign'?session:actor,ref));
+  assert.equal(queries,['closed','foreign'].includes(scenario)?0:1);
+ }
+}
+console.log('PASS reconciliation API and historical receipt boundaries: independent gates, exact reviewer, minimized outcomes and no retry');
