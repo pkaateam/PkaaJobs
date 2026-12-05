@@ -1225,6 +1225,26 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(readApproval(owner,293),null);
  console.log('PASS Telegram scoped signed approval lookup: exact signed envelope, isolated read owner, revoked consumed and expired denial, concurrent revocation');
 
+ sql(read('database/review/telegram-approval-evidence-callers.sql'));
+ const approvalCallers=['pkaa_telegram_approval_record','pkaa_telegram_approval_read','pkaa_telegram_approval_revoke','pkaa_telegram_approval_consume'];
+ for(const r of approvalCallers){
+  assert.equal(sql("select not(rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication) from pg_roles where rolname='"+r+"';"),'t');
+  assert.equal(sql("select count(*) from pg_auth_members m join pg_roles a on a.oid=m.member or a.oid=m.roleid where a.rolname='"+r+"';"),'0');
+  assert.equal(sql("select has_schema_privilege('"+r+"','private','CREATE,USAGE');"),'f');
+  for(const fn of [...approvalFunctions,...approvalWrappers,lookupSignature,readSignature]){
+   assert.equal(sql("select has_function_privilege('"+r+"','private."+fn+"','EXECUTE');"),'f');
+  }
+  for(const t of ['telegram_approval_evidence','telegram_confirmation_challenges','telegram_operation_confirmations','telegram_reauthentication_proofs','telegram_account_links']){
+   assert.equal(sql("select has_any_column_privilege('"+r+"','private."+t+"','SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege('"+r+"','private."+t+"','DELETE,TRUNCATE,TRIGGER');"),'f');
+  }
+  assert.throws(()=>sql(asApproval(r)+lookupApproval(290)+'commit;'));
+  assert.throws(()=>sql(asApproval(r)+writeApproval(290,290,digest,signedExpiry)+'commit;'));
+  assert.throws(()=>sql(asApproval(r)+cancelApproval(290)+'commit;'));
+  assert.throws(()=>sql(asApproval(r)+consumeApproval(290,290,digest,"statement_timestamp()")+'commit;'));
+ }
+ console.log('PASS Telegram closed approval caller capabilities: four isolated non-login roles, no memberships, direct access or execution grants');
+
+
 
 
 
