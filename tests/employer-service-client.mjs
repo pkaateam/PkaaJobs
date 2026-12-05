@@ -241,3 +241,50 @@ for(const failure of ['foreign','wrongRequest','wrongTarget','wrongKind','wrongP
 promotionMode='pending';const promotionTask=promotionClient.entitlementReviewStatus(promotionScope);await new Promise(r=>setImmediate(r));
 await assert.rejects(()=>promotionClient.catalog({companyId:company}));session={...initial,generation:71,verifiedEmployer:false};promotionClient.sync();pending();await assert.rejects(()=>promotionTask);assert.equal(promotionCalls.at(-1).options.signal.aborted,true);
 console.log('PASS employer promotion historical status client ownership, response projection, nonactivation and session isolation');
+
+
+// Employer lifecycle is a bounded read-only operation with exact scope.
+session={...initial,generation:110};let lifecycleMode='normal',lifecycleCalls=[];
+const lifecycleScope={companyId:company,requestId:id(110),targetKind:'job',targetId:id(111),noticeDays:7};
+const lifecycleConfig={...config,enabled:true,fetchImpl:async(url,options)=>{
+ const body=JSON.parse(options.body);lifecycleCalls.push({url,options});
+ if(lifecycleMode==='pending')await new Promise(resolve=>pending=resolve);
+ const review={...body,planId:body.targetKind==='job'?'featured-weekly':'sponsorship-monthly',quotedPrice:{revision:'v1',amount:'12.50',currency:'USD'},quoteStatus:'quote_review',targetWindow:'expiring_within_horizon',targetStartsAt:null,targetExpiresAt:'2026-12-12T02:00:00.000Z',targetExpiryReviewNeeded:true,renewalReview:'verified_service_period_required',lastReviewedAt:'2026-12-05T01:00:00.000001Z',historicalReviewOnly:true,currentEligibilityVerified:false,servicePeriodVerified:false,renewalAuthorized:false,renewalCreated:false,entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false,notificationSent:false,startsAt:null,expiresAt:null,reason:'PRIVATE',evidenceFingerprint:'PRIVATE'};
+ if(lifecycleMode==='foreign')review.companyId=id(99);
+ if(lifecycleMode==='wrongTarget')review.targetId=id(99);
+ if(lifecycleMode==='horizon')review.noticeDays=30;
+ if(lifecycleMode==='wrongPlan')review.planId='sponsorship-monthly';
+ if(lifecycleMode==='zero')review.quotedPrice.amount='0.00';
+ if(lifecycleMode==='activation')review.entitlementGranted=true;
+ if(lifecycleMode==='renewal')review.renewalAuthorized=true;
+ if(lifecycleMode==='notification')review.notificationSent=true;
+ if(lifecycleMode==='wrongWindow')review.targetExpiryReviewNeeded=false;
+ if(lifecycleMode==='invalidDate')review.targetExpiresAt='2026-02-30T02:00:00.000Z';
+ if(lifecycleMode==='noHistory')review.lastReviewedAt=null;
+ if(lifecycleMode==='wrongRenewal')review.renewalReview='target_ended';
+ if(lifecycleMode==='cancelled'){review.quoteStatus='cancelled';review.renewalReview='quotation_cancelled';}
+ if(lifecycleMode==='ended'){review.targetWindow='ended';review.renewalReview='target_ended';}
+ if(lifecycleMode==='empty'){review.lastReviewedAt=null;review.renewalReview='founder_review_required';}
+ return new Response(JSON.stringify({status:'ok',review}),{status:200,headers:{'content-type':'application/json'}});
+}};
+await assert.rejects(()=>createEmployerServiceClient({...lifecycleConfig,enabled:false}).lifecycleReview(lifecycleScope));
+const lifecycleClient=createEmployerServiceClient(lifecycleConfig);
+await assert.rejects(()=>lifecycleClient.lifecycleReview({...lifecycleScope,companyId:id(99)}));
+for(const noticeDays of [0,31,1.5,'7'])await assert.rejects(()=>lifecycleClient.lifecycleReview({...lifecycleScope,noticeDays}));
+assert.equal(lifecycleCalls.length,0);
+const lifecycleResult=await lifecycleClient.lifecycleReview(lifecycleScope);
+assert.equal(lifecycleCalls[0].url,origin+'/business/employer/service-lifecycle-review');
+assert.deepEqual(JSON.parse(lifecycleCalls[0].options.body),lifecycleScope);
+assert.equal(lifecycleResult.renewalReview,'verified_service_period_required');assert.equal(lifecycleResult.targetExpiryReviewNeeded,true);
+assert.ok(Object.isFrozen(lifecycleResult)&&Object.isFrozen(lifecycleResult.quotedPrice));assert.ok(!JSON.stringify(lifecycleResult).includes('PRIVATE'));
+for(const k of ['currentEligibilityVerified','servicePeriodVerified','renewalAuthorized','renewalCreated','entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled','notificationSent'])assert.equal(lifecycleResult[k],false);
+for(const m of ['foreign','wrongTarget','horizon','wrongPlan','zero','activation','renewal','notification','wrongWindow','invalidDate','noHistory','wrongRenewal']){
+ lifecycleMode=m;await assert.rejects(()=>lifecycleClient.lifecycleReview(lifecycleScope));
+}
+for(const [m,status] of [['cancelled','quotation_cancelled'],['ended','target_ended'],['empty','founder_review_required']]){
+ lifecycleMode=m;assert.equal((await lifecycleClient.lifecycleReview(lifecycleScope)).renewalReview,status);
+}
+lifecycleMode='pending';const lifecycleTask=lifecycleClient.lifecycleReview(lifecycleScope);await new Promise(r=>setImmediate(r));
+await assert.rejects(()=>lifecycleClient.catalog({companyId:company}));
+session={...initial,generation:111,verifiedEmployer:false};lifecycleClient.sync();pending();await assert.rejects(()=>lifecycleTask);assert.equal(lifecycleCalls.at(-1).options.signal.aborted,true);
+console.log('PASS employer lifecycle browser client exact scope, expiry consistency, privacy, nonactivation and session isolation');
