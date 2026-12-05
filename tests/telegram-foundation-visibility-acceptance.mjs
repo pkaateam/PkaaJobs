@@ -13,6 +13,12 @@ export function telegramFoundationVisibilitySql({candidate,employer,admin}){
  assert.notEqual(admin.sub,candidate.sub);assert.notEqual(admin.sub,employer.sub);assert.notEqual(admin.session_id,candidate.session_id);assert.notEqual(admin.session_id,employer.session_id);
  const q=s=>"'"+s.replaceAll("'","''")+"'";
  const claims=(c,anonymous=false,session=c.session_id,role='authenticated')=>"SET LOCAL request.jwt.claims="+q(JSON.stringify({sub:c.sub,session_id:session,role,is_anonymous:anonymous}))+"; SET LOCAL request.jwt.claim.sub="+q(c.sub)+";";
+ const denyClaimLock=(session,label)=>`DO $claim_lock$ BEGIN
+ BEGIN
+ PERFORM private.communication_lock_participant_session('${session}','candidate');
+ RAISE EXCEPTION '${label} admitted to participant lock';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ END $claim_lock$;`;
  const check=(c,other,role)=>`DO $visibility$
  BEGIN
  IF current_user<>'pkaa_tg_account_owner' THEN RAISE EXCEPTION 'Wrong account owner test role'; END IF;
@@ -66,24 +72,29 @@ export function telegramFoundationVisibilitySql({candidate,employer,admin}){
  DO $foreign_session$ BEGIN
  IF EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Foreign session claim exposed session rows'; END IF;
  END $foreign_session$;
+ ${denyClaimLock(employer.session_id,'Foreign session claim')}
  ${claims(candidate,true)}
  DO $anonymous$ BEGIN
  IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Anonymous claims exposed Foundation rows'; END IF;
  END $anonymous$;
+ ${denyClaimLock(candidate.session_id,'Anonymous claim')}
  -- A valid synthetic identity must not expose rows under elevated, guest or
  -- incomplete JWT claims. Do not change provider roles or Auth RLS settings.
  ${claims(candidate,false,candidate.session_id,'service_role')}
  DO $service_claim$ BEGIN
  IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Service role claim exposed Foundation rows'; END IF;
  END $service_claim$;
+ ${denyClaimLock(candidate.session_id,'Service role claim')}
  ${claims(candidate,false,candidate.session_id,'anon')}
  DO $anon_claim$ BEGIN
  IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Guest role claim exposed Foundation rows'; END IF;
  END $anon_claim$;
+ ${denyClaimLock(candidate.session_id,'Guest claim')}
  ${claims(candidate,null)}
  DO $missing_anonymous$ BEGIN
  IF EXISTS(SELECT 1 FROM public.user_roles) OR EXISTS(SELECT 1 FROM auth.sessions) THEN RAISE EXCEPTION 'Incomplete anonymity claim exposed Foundation rows'; END IF;
  END $missing_anonymous$;
+ ${denyClaimLock(candidate.session_id,'Incomplete anonymity claim')}
  RESET ROLE;
  REVOKE pkaa_tg_account_owner FROM CURRENT_USER;
  DO $cleanup$ BEGIN
