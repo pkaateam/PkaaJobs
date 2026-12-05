@@ -71,6 +71,18 @@ begin
  if (select count(*) from pg_catalog.pg_roles where rolname in (r,'pkaa_tg_replay_owner') and not(rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication))<>2
  then raise exception 'Unsafe composed Foundation owner attributes';end if;
  if pg_has_role('pkaa_tg_replay_owner',r,'MEMBER') then raise exception 'Replay owner inherits account capability';end if;
+ -- PostgreSQL 16+ automatically grants ADMIN on a role created by a
+ -- non-superuser CREATEROLE installer. Revoking the installer's temporary
+ -- SET grant does not necessarily remove that bootstrap-granted membership.
+ -- Diagnose this boundary separately, without accepting ADMIN-only grants:
+ -- ADMIN can recreate SET/INHERIT access. A provider-authorized provisioning
+ -- path must remove it; never mutate pg_auth_members or grant superuser.
+ if exists(select 1 from pg_catalog.pg_auth_members m
+  join pg_catalog.pg_roles grantor on grantor.oid=m.grantor
+  where m.roleid in (to_regrole(r),to_regrole('pkaa_tg_replay_owner'))
+  and m.member=to_regrole(current_user) and m.admin_option
+  and not m.set_option and not m.inherit_option and grantor.rolsuper)
+ then raise exception 'Composed Foundation bootstrap admin membership retained';end if;
  if exists(select 1 from pg_catalog.pg_auth_members m where m.roleid in (to_regrole(r),to_regrole('pkaa_tg_replay_owner')) or m.member in (to_regrole(r),to_regrole('pkaa_tg_replay_owner'))) then raise exception 'Composed Foundation owner membership retained';end if;
  if has_function_privilege('pkaa_tg_replay_owner','private.telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint)','EXECUTE') or has_function_privilege('pkaa_tg_replay_owner','private.telegram_execute_foundation_unlink(uuid,uuid,text)','EXECUTE') or has_function_privilege('pkaa_tg_replay_owner','private.telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text)','EXECUTE') or has_function_privilege('pkaa_tg_replay_owner','private.telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','EXECUTE') then raise exception 'Replay owner account execution bypass';end if;
  if not has_column_privilege('pkaa_tg_replay_owner','private.telegram_identity_replays','replay_key','INSERT') or not has_column_privilege('pkaa_tg_replay_owner','private.telegram_identity_replays','expires_at','INSERT') or has_any_column_privilege('pkaa_tg_replay_owner','private.telegram_identity_replays','SELECT,UPDATE,REFERENCES') or has_table_privilege('pkaa_tg_replay_owner','private.telegram_identity_replays','DELETE,TRUNCATE,TRIGGER') then raise exception 'Composed replay insert-only boundary failed';end if;
