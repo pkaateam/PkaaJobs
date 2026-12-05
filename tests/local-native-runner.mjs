@@ -752,6 +752,22 @@ function database(env){
    }catch(error){
     const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
     if(state)console.error('Telegram account capability and Foundation visibility sqlstate='+state);
+    // Fixed categories only: never emit raw SQL, provider claims, UUIDs or stderr.
+    const detail=String(error?.stderr??'');
+    const category=[
+     [/permission denied for table user_roles/i,'foundation-role-table'],
+     [/permission denied for table sessions/i,'foundation-session-table'],
+     [/must be owner of table sessions/i,'managed-session-policy-owner'],
+     [/must be owner of table user_roles/i,'foundation-role-policy-owner'],
+     [/permission denied for schema auth/i,'auth-schema'],
+     [/permission denied for schema private/i,'private-schema'],
+     [/permission denied for function auth|permission denied for function (uid|jwt)\b/i,'auth-claim-function'],
+     [/permission denied for function communication_lock_participant_session/i,'participant-session-lock'],
+     [/permission denied to set role/i,'fixture-role-switch'],
+     [/permission denied to grant role|permission denied to grant privileges/i,'fixture-grant'],
+     [/Communication (actor|role|session) unavailable/i,'participant-session-denial']
+    ].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
+    console.error('Telegram restricted visibility failure category='+category);
     throw Error('Disposable Telegram account capability and Foundation visibility acceptance failed');
    }
    sql("IF to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_provider_reauth_events') IS NOT NULL OR to_regclass('private.telegram_operation_confirmations') IS NOT NULL OR to_regrole('pkaa_tg_account_owner') IS NOT NULL OR to_regrole('pkaa_telegram_account') IS NOT NULL THEN RAISE EXCEPTION 'Telegram account capability rollback unconfirmed'; END IF;");
