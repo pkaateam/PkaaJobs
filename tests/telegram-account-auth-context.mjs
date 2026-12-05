@@ -1043,3 +1043,49 @@ import {createTelegramPreparationClient} from '../client/proposals/telegram-conf
  client.destroy();assert.deepEqual(await client.prepareAttempt(input),unavailable);
 }
 console.log('PASS Telegram preparation submission browser transport: fixed endpoint, exact attempt response, no retries and session cancellation');
+
+
+import {createTelegramIntegratedConfirmationView} from '../client/proposals/telegram-confirmation-view.mjs';
+{
+ class Element{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.attributes={};this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(k,f){this.events[k]=f;}
+  set innerHTML(v){throw Error('Unsafe HTML');}
+ }
+ const attemptId='00000000-0000-4000-8000-000000000093',key='pkaajobs:telegram-confirmation-pending:v1:'+ownerId;
+ const session={owner:ownerId,sessionId,role:'candidate',verified:true,generation:1,accessToken:token};
+ const prepared={status:'challenge',attemptId,challengeId:other,expiresAt:now+60000,details:{operation:'unlink'}};
+ const observed={status:'preparation-recorded',attemptId,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json'}});
+ const fixture=()=>{
+  const root=new Element('main'),document={createElement:t=>new Element(t)},values=new Map(),requests=[];
+  const storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+  let current={...session},preparation=()=>json(prepared),approvals=0;
+  const config={enabled:true,document,root,getSession:()=>current,ensureSession:async()=>{},origin:'https://fixture.invalid',now:()=>now,getStorage:()=>storage,getLocks:()=>({request:async(k,o,fn)=>fn({name:k})}),makeId:()=>attemptId,
+   approve:async()=>{approvals++;throw Error('No trusted approval');},
+   fetchImpl:async(url,opts)=>{
+    const body=JSON.parse(opts.body);requests.push({url,body,signal:opts.signal});
+    assert.equal(opts.headers.Authorization,'Bearer '+token);
+    assert.equal(values.get(key),JSON.stringify({attemptId,phase:'prepare',challengeId:null}));
+    if(url.endsWith('/prepare-attempt')){assert.deepEqual(body,{operation:'unlink',attemptId});return preparation();}
+    assert.equal(url,'https://fixture.invalid/telegram/preparation-receipt');assert.deepEqual(body,{attemptId});return json(observed);
+   }};
+  const all=(n=root)=>[n,...n.children.flatMap(c=>all(c))];
+  return {config,root,values,requests,find:(tag,t)=>all().find(x=>x.tag===tag&&x.textContent===t),setSession:s=>{current=s;},setPreparation:f=>{preparation=f;},approvals:()=>approvals};
+ };
+ const a=fixture(),view=createTelegramIntegratedConfirmationView({...a.config,requireAttemptBinding:false,prepareAttempt:()=>{throw Error('Override forbidden');}});
+ assert.equal(await view.review({operation:'unlink'}),true);assert.equal(a.requests.length,1);assert.equal(a.values.size,0);assert.ok(a.find('button','Confirm this exact operation'));assert.equal(a.approvals(),0);view.destroy();assert.equal(a.root.children.length,0);
+ const b=fixture();b.setPreparation(()=>json({status:'denied'},409));const first=createTelegramIntegratedConfirmationView(b.config);
+ assert.equal(await first.review({operation:'unlink'}),false);assert.equal(b.values.size,1);assert.equal(await first.review({operation:'unlink'}),false);assert.equal(b.requests.length,1);first.destroy();
+ const recovered=createTelegramIntegratedConfirmationView(b.config);await b.find('button','Check historical preparation receipt').events.click();
+ assert.ok(b.find('p','Historical preparation recorded. Recovery remains blocked; do not resubmit.'));assert.equal(b.values.size,1);assert.equal(b.requests.length,2);assert.equal(b.approvals(),0);recovered.destroy();
+ const c=fixture();let resolve;c.setPreparation(()=>new Promise(r=>resolve=r));const pendingView=createTelegramIntegratedConfirmationView(c.config),pending=pendingView.review({operation:'unlink'});
+ await new Promise(r=>setImmediate(r));assert.equal(typeof resolve,'function');c.setSession({...session,generation:2});pendingView.sync();resolve(json(prepared));assert.equal(await pending,false);assert.equal(c.requests[0].signal.aborted,true);assert.equal(c.values.size,1);pendingView.destroy();
+ for(const overrides of [{enabled:false},{approve:undefined},{origin:'http://fixture.invalid'}]){
+  const x=fixture(),v=createTelegramIntegratedConfirmationView({...x.config,...overrides});assert.equal(await v.review({operation:'unlink'}),false);assert.equal(x.requests.length,0);assert.equal(x.values.size,0);v.destroy();
+ }
+}
+console.log('PASS Telegram integrated confirmation view: fixed preparation transport, reservation before dispatch, historical recovery and lifecycle cancellation');
