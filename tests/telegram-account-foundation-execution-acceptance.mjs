@@ -58,22 +58,41 @@ export function telegramAccountFoundationExecutionSql({candidate,employer,admin}
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  END $suspended$;
  RESET ROLE;
- UPDATE private.account_access_state SET suspended=false,sessions_valid_after=statement_timestamp() WHERE user_id='${candidate.sub}';
+ ${[1,0].map(offset=>` UPDATE private.account_access_state SET suspended=false,sessions_valid_after=(
+  SELECT created_at+interval '${offset} microseconds' FROM auth.sessions
+  WHERE id='${candidate.session_id}' AND user_id='${candidate.sub}'
+ ) WHERE user_id='${candidate.sub}';
  SET LOCAL ROLE pkaa_fixture_tg_foundation_exec;
  ${context(candidate)}
  DO $stale$ BEGIN
  BEGIN
  PERFORM ${link(candidate,'candidate',901,901,'a')};
- RAISE EXCEPTION 'Pre-restoration session was not denied';
+ RAISE EXCEPTION 'Session at or before restoration cutoff was not denied';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  END $stale$;
  RESET ROLE;
+`).join('\n')}
  DO $denied_state$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM private.telegram_reauthentication_proofs WHERE proof_id=${proof(901)} AND consumed_at IS NULL)
  OR EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${candidate.sub}')
  OR EXISTS(SELECT 1 FROM private.telegram_identity_replays WHERE replay_key=repeat('a',64))
  THEN RAISE EXCEPTION 'Denied account link changed persisted state'; END IF;
  END $denied_state$;
+ -- Advance eligibility by one PostgreSQL timestamp tick with the same session.
+ UPDATE private.account_access_state SET sessions_valid_after=sessions_valid_after-interval '1 microsecond'
+ WHERE user_id='${candidate.sub}';
+ SET LOCAL ROLE pkaa_fixture_tg_foundation_exec;
+ ${context(candidate)}
+ DO $restored$ BEGIN
+ IF ${link(candidate,'candidate',901,901,'a')} IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'Eligible session could not link after restoration'; END IF;
+ END $restored$;
+ RESET ROLE;
+ DO $restored_state$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM private.telegram_account_links WHERE user_id='${candidate.sub}' AND telegram_user_id=901)
+ OR NOT EXISTS(SELECT 1 FROM private.telegram_reauthentication_proofs WHERE proof_id=${proof(901)} AND consumed_at IS NOT NULL)
+ THEN RAISE EXCEPTION 'Restored account link or proof state mismatch'; END IF;
+ END $restored_state$;
  ROLLBACK TO SAVEPOINT account_state_fixture;
  RELEASE SAVEPOINT account_state_fixture;
 
