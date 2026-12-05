@@ -130,6 +130,15 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
  console.log('PASS isolated Foundation bootstrap role provisioning, authorized revocation and zero membership; synthetic only');
 }
 
+// Exercise the exact separately reviewed provisioning closure, including
+// rejection and rollback paths. Both focused and full suites must pass.
+{
+ const {telegramFoundationRoleProvisioningAcceptance}=await import('./telegram-foundation-role-provisioning-acceptance.mjs');
+ const count=telegramFoundationRoleProvisioningAcceptance(sql);
+ assert.equal(count,5,'Mandatory provisioning scenario coverage changed');
+ console.log('PASS five isolated Foundation provisioning closure scenarios; no managed provider authority claim');
+}
+
 // Isolate composed installation from the longer native Auth/browser run.
 // Synthetic PostgreSQL only; exact review DDL and guards, no runtime grants.
 {
