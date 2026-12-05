@@ -213,6 +213,28 @@ async function verifyRecruitment(env,fixtures,db){
   const unchangedDraft=await row(employer,jobPath);
   assert.equal(unchangedDraft.status,'draft');assert.equal(unchangedDraft.published_at,null);
   await denied(await call(null,jobPath));
+  stage='vacancy-draft-edit';
+  // Preserve the exact title, company and owner used by guarded cleanup.
+  const draftFields={location:'Phnom Penh',salary_min:500,salary_max:800,currency:'USD',description:'Synthetic edited vacancy'};
+  const checkEditedDraft=record=>{
+   assert.equal(record.id,job);assert.equal(record.company_id,company);assert.equal(record.created_by,employer.id);
+   assert.equal(record.title,'Synthetic release vacancy');assert.equal(record.status,'draft');assert.equal(record.published_at,null);
+   for(const [key,value] of Object.entries(draftFields))assert.equal(record[key],value,'Draft field mismatch: '+key);
+  };
+  checkEditedDraft(await row(employer,jobPath,'PATCH',draftFields));
+  checkEditedDraft(await row(employer,jobPath));
+  for(const actor of [null,candidate,other]){
+   await denied(await call(actor,jobPath,'PATCH',{description:'Unauthorized draft edit'}));
+   checkEditedDraft(await row(employer,jobPath));
+  }
+  for(const invalid of [{salary_min:-1},{salary_max:499}]){
+   const response=await call(employer,jobPath,'PATCH',invalid);
+   assert.equal(response.status,400,'Invalid salary accepted or unexpected response');
+   const error=await response.json();assert.equal(error.code,'23514','Unexpected salary validation failure');
+   checkEditedDraft(await row(employer,jobPath));
+  }
+  for(const actor of [null,candidate,other])await denied(await call(actor,jobPath));
+  console.log('PASS populated vacancy draft edit, salary constraints, foreign write denial and continued draft privacy');
   stage='vacancy-draft-submit';
   const vacancy=await row(employer,jobPath,'PATCH',{status:'pending'});
   stage='vacancy-draft-submit-response';
