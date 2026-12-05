@@ -60,7 +60,7 @@ export function createTelegramAccountTransactionStore({enabled=false,connect,exp
    if(started){try{await client.query('rollback');}catch{}}
    answer=status(commitAttempted?'uncertain':'denied');
   }finally{
-   if(client){try{await client.release(!committed);}catch{answer=status(committed?'uncertain':'denied');}}
+   if(client){try{await client.release(!committed);}catch{answer=status(commitAttempted?'uncertain':'denied');}}
   }
   return answer;
  };
