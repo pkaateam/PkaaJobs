@@ -763,3 +763,34 @@ import {createWorkerBindingStore} from '../server/proposals/vacancy-scheduler-wo
  }
 }
 console.log('PASS durable worker binding: exact identities, preflight denial, insert-only evidence and ambiguous commit refusal');
+
+import {createWorkerBindingStore} from '../server/proposals/vacancy-scheduler-worker-binding.mjs';
+{
+ const ref={invocationId:session,startedAt:dispatchAt},binding={...ref,workerRunId:batchId,supervisorId:actor};
+ for(const scenario of ['closed','wrong-actor','wrong-supervisor','wrong-invocation','no-binding','lost-commit','success']){
+  let writes=0,loads=0;
+  const store=createWorkerBindingStore({enabled:scenario!=='closed',schedulerActorId:actor,supervisorId:actor,now:dispatchNow,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>({release:async()=>{},query:async(q,p)=>{
+   if(['begin','commit','rollback'].includes(q)){if(q==='commit'&&scenario==='lost-commit')throw Error('Commit response lost');return {command:q.toUpperCase()};}
+   if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+   if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+   if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+   if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+   if(q.startsWith('insert into private.vacancy_scheduler_worker_bindings')){
+    writes++;assert.ok(q.includes("i.state='running'"));assert.ok(q.includes('not exists(select 1 from private.vacancy_scheduler_dispatch_items'));assert.deepEqual(p,[session,dispatchAt,actor,batchId,actor,dispatchAt]);
+    return {rows:scenario==='no-binding'?[]:[scenario==='wrong-invocation'?{...binding,invocationId:batchId}:binding]};
+   }
+   if(q.includes('from private.vacancy_scheduler_worker_bindings where')){loads++;assert.deepEqual(p,[session,dispatchAt]);return {rows:[binding]};}
+   throw Error('Unexpected binding query');
+  }})});
+  if(scenario==='success'){assert.deepEqual(await store.bind('token',actor,binding),binding);assert.deepEqual(await store.load('token',actor,ref),binding);}
+  else await assert.rejects(store.bind('token',scenario==='wrong-actor'?session:actor,scenario==='wrong-supervisor'?{...binding,supervisorId:session}:binding));
+  assert.equal(writes,['closed','wrong-actor','wrong-supervisor'].includes(scenario)?0:1);assert.equal(loads,scenario==='success'?1:0);
+ }
+ for(const scenario of ['confirmed','missing','mismatched','failed']){
+  let bound=0,dispatched=0,finished=0;
+  const runtime=createSchedulerRuntime({enabled:true,schedulerActorId:actor,now:dispatchNow,acquireCredential:async()=> 'token',verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),coordination:{admit:async()=>({...ref,maxSources:1,state:'running'}),finish:async(t,a,v,status)=>{finished++;return {invocationId:v.invocationId,state:status};}},bindWorker:async(t,a,r)=>{bound++;assert.deepEqual(r,ref);if(scenario==='failed')throw Error('Unconfirmed commit');return scenario==='missing'?null:scenario==='mismatched'?{...binding,startedAt:'2026-12-04T10:00:00.000Z'}:binding;},dispatch:async()=>{dispatched++;assert.equal(bound,1);return {asOf:dispatchAt,records:[],stopped:false,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};}});
+  if(scenario==='confirmed')assert.equal((await runtime.tick()).status,'completed');else await assert.rejects(runtime.tick());
+  assert.equal(bound,1);assert.equal(dispatched,scenario==='confirmed'?1:0);assert.equal(finished,1);
+ }
+}
+console.log('PASS durable supervisor worker binding: exact identity, private insert-only scope, confirmed commit required before dispatch');
