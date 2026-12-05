@@ -62,3 +62,6 @@ export const guardTelegramApprovalConsumeConnection=options=>guardConnection('pk
 
 // Authority cancellation never impersonates a participant.
 export const guardTelegramAuthorityRevocationConnection=options=>guardConnection('pkaa_telegram_authority_revoke',options);
+
+// Historical authority receipt lookup is isolated from the cancellation writer.
+export const guardTelegramAuthorityReceiptConnection=options=>guardConnection('pkaa_telegram_authority_receipt',options);
