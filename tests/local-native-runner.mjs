@@ -481,6 +481,57 @@ function database(env){
     assert.equal(lookups,2);
     assert.equal(runSync(`SELECT count(*) FROM ${reconciliationTable};`).trim(),'1');
     console.log('PASS real local Auth to persisted reconciliation receipt HTTP boundary, scoped client and foreign credential denial');
+
+    // Exercise the actual HTTP 429 boundary with a committed database debit.
+    // The bridge is deliberately scratch-only; no production adapter is installed.
+    const rateCounters=schema+'.account_access_rate_limits',rateFunction=schema+'.consume_account_access_rate_limit()';
+    let rateLookups=0,rateDebits=0;
+    const rateHandler=createReconciliationReviewHandler({enabled:true,origin:receiptOrigin,reviewerId:actor,
+     authorizeRequest:async credential=>{
+      const verifiedClaims=await verifyCredential(credential);
+      const roles=await readRoles({credential,ownerId:verifiedClaims.sub});
+      if(verifiedClaims.sub!==actor||roles.roles.length!==1||roles.roles[0]!=='admin')throw Error('Fixture administrator required');
+      assert.match(verifiedClaims.session_id,uuid);assert.equal(verifiedClaims.role,'authenticated');assert.equal(verifiedClaims.is_anonymous,false);
+      const minimal={sub:actor,session_id:verifiedClaims.session_id,role:'authenticated',is_anonymous:false};
+      const result=runSync(`DO $rate_http_identity$ BEGIN
+       PERFORM set_config('request.jwt.claims','${JSON.stringify(minimal)}',true);
+       PERFORM set_config('request.jwt.claim.sub','${actor}',true);
+       PERFORM set_config('request.jwt.claim.role','authenticated',true);
+       END $rate_http_identity$;
+       SELECT ${rateFunction};`).trim();
+      assert.ok(['t','f'].includes(result));rateDebits++;return {actorId:actor,allowed:result==='t'};
+     },
+     receipt:async(credential,ownerId,input)=>{
+      assert.equal(ownerId,actor);assert.equal(credential,identities.admin.token);rateLookups++;
+      return projectReconciliationReceipt(getReceipt(input.invocationId,input.reviewId,ownerId,input.startedAt),input);
+     }
+    });
+    const rateRequest=token=>rateHandler(new Request(receiptOrigin+receiptPath,{method:'POST',headers:{origin:receiptOrigin,'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(receiptRef)}));
+    for(const token of [identities.candidate.token,identities.employer.token,tampered]){
+     const denied=await rateRequest(token);assert.equal(denied.status,403);await denied.body?.cancel();
+    }
+    assert.equal(rateDebits,0);assert.equal(rateLookups,0);
+    let rateBoundaryVerified=false;
+    for(let attempt=0;attempt<3;attempt++){
+     const bucket=runSync(`DELETE FROM ${rateCounters}; INSERT INTO ${rateCounters}(actor_id,window_start,request_count) VALUES ('${actor}',date_trunc('minute',clock_timestamp(),'UTC'),9) RETURNING floor(extract(epoch from window_start)/60)::bigint;`).trim();
+     assert.match(bucket,/^\d+$/);
+     const beforeLookups=rateLookups,beforeDebits=rateDebits;
+     const responses=[await rateRequest(identities.admin.token),await rateRequest(identities.admin.token)];
+     const bodies=await Promise.all(responses.map(r=>r.json()));
+     const observed=runSync('SELECT floor(extract(epoch from clock_timestamp())/60)::bigint;').trim();
+     if(observed!==bucket)continue;
+     assert.deepEqual(responses.map(r=>r.status),[200,429]);
+     assert.deepEqual(bodies[0],projectReconciliationReceipt(persisted,receiptRef));
+     assert.deepEqual(bodies[1],{status:'rate_limited'});
+     assert.equal(responses[1].headers.get('cache-control'),'no-store, private');
+     assert.equal(rateDebits-beforeDebits,2);assert.equal(rateLookups-beforeLookups,1,'Rate-limited request must not read audit data');
+     assert.equal(runSync(`SELECT request_count FROM ${rateCounters} WHERE actor_id='${actor}';`).trim(),'10');
+     rateBoundaryVerified=true;break;
+    }
+    assert.ok(rateBoundaryVerified,'HTTP rate boundary not verified within a single UTC minute');
+    assert.equal(runSync(`SELECT count(*) FROM ${reconciliationTable};`).trim(),'1','Receipt rate limiting must not mutate audit history');
+    console.log('PASS real PostgreSQL rate debit through reconciliation receipt HTTP: tenth accepted, eleventh denied before lookup, foreign credentials excluded');
+
    }finally{
     // Only this randomly named, marker-verified scratch schema is removed.
     runSync('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
