@@ -39,7 +39,9 @@ export function startVacancySchedulerReconciliation({enabled=false,allowReview=f
   const button=(k,fn,disabled=false)=>{const b=node('button',tr(k));b.type='button';b.disabled=disabled;b.addEventListener('click',()=>{if(live()&&!b.disabled)fn();});return b;};
   root.append(node('h3',tr('title')),node('p',tr('note')));
   const detailsRoot=node('section');let confirmation=null;
-  const msg=node('p',status?tr(status):'');msg.setAttribute('role','status');root.append(msg);
+  // Keep the write-block reason visible even while editing or reading historical receipts.
+  if(blocked){const warning=node('p',tr('blocked'));warning.setAttribute('role','alert');root.append(warning);}
+  const msg=node('p',status&&status!=='blocked'?tr(status):'');msg.setAttribute('role','status');root.append(msg);
   if(uncertain){
    root.append(node('p',uncertain.invocationId),node('p',uncertain.startedAt),node('p',uncertain.reviewId));
    if(allowReceipt===true)root.append(button('lookup',()=>lookup(uncertain,true),Boolean(pending)));
