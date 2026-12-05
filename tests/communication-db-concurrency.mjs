@@ -400,6 +400,16 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  const confirmationRace=await race(owner+recordConfirmation(101),owner+recordConfirmation(101),'f');
  assert.ok(confirmationRace.split('\n').includes('t'));
  assert.equal(sql("select count(*) from private.telegram_operation_confirmations where confirmation_id='"+confirmation(101)+"';"),'1');
+ // Terminal confirmations must retain their original binding and timestamps.
+ for(const n of [90,100]){
+  const snapshot="select row_to_json(c)::text from private.telegram_operation_confirmations c where confirmation_id='"+confirmation(n)+"';";
+  const before=JSON.parse(sql(snapshot));
+  assert.ok(n===90?before.consumed_at&&!before.revoked_at:before.revoked_at&&!before.consumed_at);
+  outcome(owner,recordConfirmation(n),'f');
+  outcome(owner,recordConfirmation(n,undefined,"statement_timestamp()+interval '2 minutes'",cs,'candidate','preferences',"repeat('d',64)"),'f');
+  assert.deepEqual(JSON.parse(sql(snapshot)),before,'Confirmation replay changed terminal evidence');
+ }
+ console.log('PASS confirmation writer cannot resurrect consumed or revoked confirmation or change its binding');
  console.log('PASS Telegram confirmation writer: expiry bounds, identity binding, duplicate denial, rollback, revocation preservation and concurrent uniqueness');
 
 
