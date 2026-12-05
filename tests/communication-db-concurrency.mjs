@@ -245,6 +245,27 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  }
  sql("insert into private.telegram_account_links(user_id,telegram_user_id) values('"+candidate+"',72001),('"+employer+"',72002);");
  sql("insert into private.telegram_notification_preferences(user_id) values('"+candidate+"'),('"+employer+"');");
+ // Recipient eligibility must be checked before a claim creates a receipt.
+ const eligibilityEvent=id('a',195);
+ const seedEligibility="update private.telegram_notification_preferences set enabled=true where user_id='"+candidate+"';insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind) values('"+eligibilityEvent+"','user','"+candidate+"','recruitment_status');";
+ const eligibilityClaim="select private.telegram_claim_user_notification('"+eligibilityEvent+"')->>'status';";
+ const eligibilityCases=[
+  ["update auth.users set banned_until=clock_timestamp()+interval '1 hour' where id='"+candidate+"';",'skipped'],
+  ["update auth.users set is_anonymous=true where id='"+candidate+"';",'skipped'],
+  ["insert into public.user_roles(user_id,role) values('"+candidate+"','employer');",'skipped'],
+  ["insert into public.user_roles(user_id,role) values('"+candidate+"','admin');",'skipped'],
+  ["delete from public.user_roles where user_id='"+candidate+"';",'skipped'],
+  ["update private.telegram_notification_preferences set enabled=false where user_id='"+candidate+"';",'skipped'],
+  ["update auth.users set banned_until=clock_timestamp()-interval '1 hour' where id='"+candidate+"';",'claimed'],
+  ["",'claimed']
+ ];
+ for(const [patch,expected] of eligibilityCases){
+  const result=sql(owner+seedEligibility+patch+eligibilityClaim+"select count(*) from private.telegram_delivery_receipts where event_id='"+eligibilityEvent+"';rollback;").split('\n');
+  assert.deepEqual(result.slice(-2),[expected,expected==='claimed'?'1':'0']);
+  assert.equal(sql("select count(*) from private.telegram_notification_queue where event_id='"+eligibilityEvent+"';"),'0');
+  assert.equal(sql("select count(*) from private.telegram_delivery_receipts where event_id='"+eligibilityEvent+"';"),'0');
+ }
+ console.log('PASS Telegram notification eligibility: banned, anonymous, ambiguous and missing roles, opt-out and positive cases; fixture rollback confirmed');
  // Seed disposable claimed receipts to isolate the durable completion transition.
  const deliveryEvent=id('a',190),userReceipt=id('a',191),founderReceipt=id('a',192);
  sql("insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind) values('"+deliveryEvent+"','user','"+candidate+"','recruitment_status'),('"+deliveryEvent+"','founder',null,'ci_result');insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id) values('"+userReceipt+"','user','"+deliveryEvent+"'),('"+founderReceipt+"','founder','"+deliveryEvent+"');");

@@ -12,7 +12,8 @@ begin
  where q.bot_role='user' and q.event_id=p_event_id;
  if not found then return jsonb_build_object('status','skipped');end if;
  -- Match account transaction lock order: actor, link, preference, queue, receipt.
- perform 1 from auth.users u where u.id=recipient and not u.is_anonymous for update;
+ perform 1 from auth.users u where u.id=recipient and not u.is_anonymous
+ and (u.banned_until is null or u.banned_until<=pg_catalog.clock_timestamp()) for update;
  if not found then return jsonb_build_object('status','skipped');end if;
  -- A missing or ambiguous Foundation role is not notification authorization.
  if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
