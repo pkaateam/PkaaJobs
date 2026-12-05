@@ -570,3 +570,49 @@ import {createTelegramConfirmationRecovery} from '../client/proposals/telegram-c
  assert.equal(values.size,0);
 }
 console.log('PASS durable Telegram confirmation recovery: cross-tab reservation, exact-reference clearing, corrupt storage and lock failure denial');
+
+
+import {createTelegramConfirmationReceiptStore} from '../server/proposals/telegram-confirmation-receipt-store.mjs';
+{
+ const login='pkaa_fixture_confirmation_receipt_login';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const identity={capability:'pkaa_telegram_confirmation_receipt',login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])identity[prefix+flag]=false;
+ const positive={status:'confirmation-recorded',challengeId:other,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ async function exercise({input={challengeId:other},credential=token,receipt=positive,enabled=true,identityPatch={},changedAt=0,rollbackFails=false,releaseFails=false}={}){
+  const log=[],releases=[];let checks=0,checkouts=0;
+  const lookup=createTelegramConfirmationReceiptStore({enabled,expectedLogin:login,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
+   checkouts++;return {query:async(q,args)=>{
+    log.push({q,args});
+    if(q.includes('current_user'))return {rows:[{...identity,...identityPatch}]};
+    if(q.includes('private.telegram_'))return {rows:[{receipt}]};
+    if(q==='rollback'){if(rollbackFails)throw Error('private rollback error');return {command:'ROLLBACK'};}
+    return {rows:[]};
+   },release:async discard=>{releases.push(discard);if(releaseFails)throw Error('private release error');}};
+  }});
+  return {result:await lookup(input,credential),log,releases,checks,checkouts};
+ }
+ const ok=await exercise();assert.deepEqual(ok.result,positive);assert.ok(Object.isFrozen(ok.result));assert.equal(ok.checks,4);assert.deepEqual(ok.releases,[false]);assert.equal(ok.log.at(-1).q,'rollback');
+ const query=ok.log.find(x=>x.q.includes('private.telegram_'));assert.match(query.q,/telegram_read_confirmation_receipt/);assert.deepEqual(query.args,[sessionId,'candidate',other]);
+ assert.ok(!JSON.stringify(ok.log).includes(token));assert.ok(!ok.log.some(x=>x.q==='commit'));
+ assert.deepEqual((await exercise({receipt:{...positive,status:'unconfirmed'}})).result,{...positive,status:'unconfirmed'});
+ assert.deepEqual((await exercise({receipt:{status:'unavailable'}})).result,{status:'unavailable'});
+ for(const receipt of [null,{...positive,retryAuthorized:true},{...positive,accountChangeConfirmed:true},{...positive,historicalOnly:false},{...positive,challengeId:ownerId},{...positive,proofId:other},{...positive,status:'confirmed'}]){
+  const r=await exercise({receipt});assert.deepEqual(r.result,{status:'unavailable'});assert.equal(r.log.at(-1).q,'rollback');assert.deepEqual(r.releases,[true]);
+ }
+ for(const changedAt of [2,3,4]){
+  const r=await exercise({changedAt});assert.deepEqual(r.result,{status:'unavailable'});assert.equal(r.log.at(-1).q,'rollback');assert.ok(!r.log.some(x=>x.q==='commit'));
+ }
+ for(const identityPatch of [{capability:'pkaa_telegram_account'},{capability:'pkaa_tg_confirmation_receipt_owner'},{clean_context:false},{extra_capability_memberships:true}]){
+  const r=await exercise({identityPatch});assert.deepEqual(r.result,{status:'unavailable'});assert.deepEqual(r.releases,[true]);assert.equal(r.log.length,1);
+ }
+ for(const input of [{challengeId:other,sessionId},{challengeId:'invalid'},{}]){
+  const r=await exercise({input});assert.deepEqual(r.result,{status:'unavailable'});assert.equal(r.checkouts,0);
+ }
+ for(const options of [{rollbackFails:true},{releaseFails:true},{enabled:false}]){
+  const r=await exercise(options);assert.deepEqual(r.result,{status:'unavailable'});assert.ok(!r.log.some(x=>x.q==='commit'));
+  if(options.rollbackFails)assert.deepEqual(r.releases,[true]);
+  if(options.enabled===false)assert.equal(r.checkouts,0);
+ }
+}
+console.log('PASS Telegram historical receipt store: exact projection, guarded checkout, live session rechecks, rollback-only closure and no retry authority');
