@@ -59,10 +59,21 @@ begin
  or not exists(select 1 from auth.sessions s where s.id=p_session and s.user_id=actor
  and (s.not_after is null or s.not_after>=p_expires_at))
  then return false;end if;
- insert into private.telegram_approval_evidence(approval_reference,challenge_id,user_id,session_id,participant_role,operation,operation_digest,issuer,signature,approved_at,expires_at,recorded_at)
- values(p_reference,p_challenge,actor,p_session,p_role,p_operation,p_digest,p_issuer,p_signature,p_approved_at,p_expires_at,stamp)
- on conflict do nothing returning approval_reference into stored;
- return stored is not null;
+ -- A conflicting reference can block on another transaction. Never retain
+ -- a newly inserted approval if the signed expiry elapsed during that wait.
+ begin
+  insert into private.telegram_approval_evidence(approval_reference,challenge_id,user_id,session_id,participant_role,operation,operation_digest,issuer,signature,approved_at,expires_at,recorded_at)
+  values(p_reference,p_challenge,actor,p_session,p_role,p_operation,p_digest,p_issuer,p_signature,p_approved_at,p_expires_at,stamp)
+  on conflict do nothing returning approval_reference into stored;
+  if stored is null then return false;end if;
+  stamp:=pg_catalog.clock_timestamp();
+  if p_expires_at<=stamp or ch.expires_at<=stamp
+  or not exists(select 1 from auth.sessions s where s.id=p_session and s.user_id=actor
+   and (s.not_after is null or s.not_after>=p_expires_at))
+  then raise exception 'Approval freshness elapsed' using errcode='PZ082';end if;
+ exception when sqlstate 'PZ082' then return false;
+ end;
+ return true;
 end;
 $fn$;
 
