@@ -129,3 +129,33 @@ import {prepareFounderExecutiveAlerts} from '../server/proposals/telegram-founde
  assert.equal(clean.status,'prepared');assert.deepEqual(clean.alerts,[]);assert.equal(clean.securityIncidentEvidence,'not_evaluated');assert.equal(clean.productionReleaseAuthorized,false);
 }
 console.log('PASS offline founder executive alerts: evidence isolation, explicit UTC date, severity ordering, privacy and no delivery');
+
+import {formatFounderExecutiveReport} from '../server/proposals/telegram-founder-executive-alerts.mjs';
+businessMode='normal';financialMode='normal';
+const reportConfig={...financialConfig,founder:{...financialConfig.founder,now:()=>Date.parse('2026-12-05T08:00:00Z')},gates:{...financialConfig.gates,businessSummary:true,financialSummary:true}};
+const readsBefore=[businessReads,financialReads,github];
+assert.equal((await create(reportConfig).founderWebhook(request(founderSecret,200,42,'/report'))).body.text,'Summary unavailable.');
+assert.deepEqual([businessReads,financialReads,github],readsBefore);
+const reportService=create({...reportConfig,gates:{...reportConfig.gates,executiveReport:true}});
+assert.equal((await reportService.founderWebhook(request(founderSecret,201,7,'/report'))).body,null);
+assert.equal((await reportService.founderWebhook(request(userSecret,202,42,'/report'))).status,403);
+await reportService.userWebhook(request(userSecret,203,7,'/report'));
+assert.deepEqual([businessReads,financialReads,github],readsBefore);
+const executive=await reportService.founderWebhook(request(founderSecret,204,42,'/report'));
+assert.equal(executive.status,200);assert.equal(executive.body.chat_id,42);
+assert.match(executive.body.text,/Executive report.*2026-12-05 UTC/);
+assert.match(executive.body.text,/All three reporting sources available/);
+assert.match(executive.body.text,/Financial records requiring review: 1/);
+assert.match(executive.body.text,/Security incidents not evaluated/);
+assert.doesNotMatch(executive.body.text,/PRIVATE/);
+assert.equal((await reportService.founderWebhook(request(founderSecret,204,42,'/report'))).body,null);
+assert.deepEqual([businessReads,financialReads,github],[readsBefore[0]+1,readsBefore[1]+1,readsBefore[2]+3]);
+businessMode='error';
+const reportRequest=request(founderSecret,205,42,'创始人报告');
+const payload=JSON.parse(reportRequest.body);payload.message.from.language_code='zh-CN';reportRequest.body=JSON.stringify(payload);
+const partialReport=await reportService.founderWebhook(reportRequest);
+assert.match(partialReport.body.text,/部分证据/);assert.match(partialReport.body.text,/业务证据不可用/);assert.match(partialReport.body.text,/尚未评估安全事件/);
+const localized=formatFounderExecutiveReport({enabled:true,reportDate:'2026-12-05',alerts:[{code:'PRIVATE'}]},{locale:'km'});
+assert.match(localized,/របាយការណ៍ស្ថាបនិក/);assert.doesNotMatch(localized,/PRIVATE/);
+assert.equal((await reportService.founderNotification({})).status,'unavailable');
+console.log('PASS founder executive report composition, independent gate, locale, partial evidence and replay protection');
