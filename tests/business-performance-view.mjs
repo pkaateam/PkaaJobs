@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {deriveFounderInsights} from '../client/proposals/founder-intelligence.mjs';
+import {deriveFounderInsights,deriveFounderKpis} from '../client/proposals/founder-intelligence.mjs';
 import {mountBusinessPerformanceView} from '../client/proposals/business-performance-view.mjs';
 import {summarizeBusinessPerformance} from '../server/proposals/business-performance-report.mjs';
 class Element{
@@ -40,13 +40,15 @@ assert.deepEqual(insights.insights.find(x=>x.code==='service_interest').planIds,
 assert.equal(deriveFounderInsights(empty).insights[0].code,'no_records');
 assert.throws(()=>deriveFounderInsights({...report,paymentActionsEnabled:true}));
 assert.match(n('Insights').children[0].textContent,/rule-based/);
+assert.match(n('Insights').children[3].children[1].textContent,/50% \(1 \/ 2\)/);
 assert.ok(n('Insights').children[1].children.some(x=>x.textContent.includes('Consider further manual review')));
 assert.ok(n('Insights').children[1].children.some(x=>x.textContent.includes('not sales')));
 locale='zh';view.sync();assert.match(n('Summary').children[0].children[0].textContent,/报价申请/);assert.match(n('Insights').children[0].textContent,/规则分析/);
 locale='km';view.sync();assert.match(n('Insights').children[0].textContent,/\p{Script=Khmer}/u);
 locale='zh';view.sync();
 mode='empty';await n('Load').fire('click');assert.match(n('Status').children[1].textContent,/没有报价记录/);assert.equal(n('Summary').children[0].children[1].textContent,'0');
-assert.equal(n('Insights').children[1].children.length,1);assert.match(n('Insights').children[1].children[0].textContent,/暂无记录/);
+assert.equal(n('Insights').children[1].children.length,1);
+assert.match(n('Insights').children[3].children[1].textContent,/不适用/);assert.match(n('Insights').children[1].children[0].textContent,/暂无记录/);
 locale='en';mode='fail';await n('Load').fire('click');assert.match(n('Status').children[0].textContent,/unavailable/);assert.equal(n('Summary').children.length,0);assert.equal(n('Insights').children.length,0);
 mode='pending';const task=n('Load').fire('click');await new Promise(resolve=>setImmediate(resolve));assert.equal(n('Load').disabled,true);
 session={...initial,generation:2,verifiedAdmin:false};view.sync();pending();await task;assert.equal(calls.at(-1).options.signal.aborted,true);
@@ -59,3 +61,17 @@ const tied=deriveFounderInsights(summarizeBusinessPerformance({quotes:tiedQuotes
 assert.deepEqual(tied.insights.find(x=>x.code==='service_interest').planIds,['featured-single','featured-weekly','sponsorship-monthly']);
 assert.equal(tied.insights.find(x=>x.code==='review_backlog').count,2);
 console.log('PASS deterministic founder insights, tied service interest, empty evidence and protected rendering');
+
+const indicators=deriveFounderKpis(report);
+assert.deepEqual(indicators.metrics.map(x=>x.basisPoints),[5000,10000,5000,10000,0,10000]);
+assert.equal(indicators.salesConversionVerified,false);assert.equal(indicators.revenueVerified,false);
+assert.ok(Object.isFrozen(indicators.metrics)&&Object.isFrozen(indicators.metrics[0]));
+assert.ok(deriveFounderKpis(empty).metrics.every(x=>x.basisPoints===null&&x.denominator===0));
+const freeOnly=summarizeBusinessPerformance({quotes:[{...quotes[0],planId:'free-employer'}],reviewHeads:[],complete:true});
+assert.deepEqual(deriveFounderKpis(freeOnly).metrics.map(x=>x.basisPoints),[0,0,null,null,null,null]);
+const thirds=summarizeBusinessPerformance({quotes:tiedQuotes,reviewHeads:[],complete:true});
+assert.equal(deriveFounderKpis(thirds).metrics.find(x=>x.code==='recurring_review_backlog').basisPoints,10000);
+const rounding=summarizeBusinessPerformance({quotes:[...tiedQuotes.slice(0,2),{...tiedQuotes[2],status:'cancelled'}],reviewHeads:[],complete:true});
+assert.equal(deriveFounderKpis(rounding).metrics[0].basisPoints,3333);
+assert.throws(()=>deriveFounderKpis({...report,awaitingReview:9}));
+console.log('PASS denominator-aware founder KPIs, zero populations, rounding, localization and no revenue inference');
