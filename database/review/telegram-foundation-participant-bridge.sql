@@ -38,6 +38,18 @@ begin
  if exists(select 1 from pg_catalog.pg_proc x cross join lateral aclexplode(coalesce(x.proacl,acldefault('f',x.proowner))) a
  where x.oid=p and a.grantee=0 and a.privilege_type='EXECUTE')
  then raise exception 'Public Foundation bridge exposed';end if;
+ -- The bridge may use only the already reviewed Foundation lock trust
+ -- boundary. Do not accept a different installer/owner silently.
+ if not exists(select 1 from pg_catalog.pg_proc x
+ join pg_catalog.pg_proc l on l.oid=to_regprocedure('private.communication_lock_participant_session(uuid,text)')
+ where x.oid=p and x.proowner=l.proowner and l.prosecdef
+ and l.proconfig @> array['search_path=""'])
+ then raise exception 'Unexpected Foundation bridge owner';end if;
+ -- Closed ACL must apply to every non-owner role, not just the named
+ -- application roles. Reject default privileges and unlisted grantors too.
+ if exists(select 1 from pg_catalog.pg_proc x cross join lateral aclexplode(coalesce(x.proacl,acldefault('f',x.proowner))) a
+ where x.oid=p and a.privilege_type='EXECUTE' and a.grantee<>x.proowner)
+ then raise exception 'Unexpected non-owner Foundation bridge execution ACL';end if;
  foreach r in array array['anon','authenticated','service_role','pkaa_communication_participant','pkaa_communication_moderator','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_tg_account_owner'] loop
   if to_regrole(r) is not null then
    if has_function_privilege(r,p,'EXECUTE') then raise exception 'Premature Foundation bridge execution grant';end if;
