@@ -30,8 +30,17 @@ export function telegramFoundationAccountRacePlan({candidate,employer}){
  const replayState=keys=>"SELECT count(*)="+keys.length+" AND count(*) FILTER (WHERE replay_key IN ("+keys.map(key).join(',')+"))="+keys.length+" FROM private.telegram_identity_replays;";
  const linksState=(c,t)=>"SELECT count(*)=1 AND count(*) FILTER (WHERE user_id="+q(c.sub)+" AND telegram_user_id="+t+")=1 FROM private.telegram_account_links; SELECT count(*)=1 AND count(*) FILTER (WHERE user_id="+q(c.sub)+" AND NOT enabled AND locale='en')=1 FROM private.telegram_notification_preferences;";
  const existing="INSERT INTO private.telegram_account_links(user_id,telegram_user_id) VALUES("+q(candidate.sub)+",951); INSERT INTO private.telegram_notification_preferences(user_id,enabled,locale) VALUES("+q(candidate.sub)+",false,'en');";
+
+ const revokedState=n=>"SELECT count(*)=1 AND count(*) FILTER (WHERE proof_id="+id(n)+" AND revoked_at IS NOT NULL AND consumed_at IS NULL)=1 FROM private.telegram_reauthentication_proofs;";
+ const revokeProof=n=>"UPDATE private.telegram_reauthentication_proofs SET revoked_at=clock_timestamp() WHERE proof_id="+id(n)+" AND consumed_at IS NULL AND revoked_at IS NULL;";
+ const emptyAccount="SELECT count(*)=0 FROM private.telegram_account_links; SELECT count(*)=0 FROM private.telegram_notification_preferences; SELECT count(*)=0 FROM private.telegram_identity_replays;";
  const both=[['t','f'],['f','t']];
  return [
+  // The revocation transaction owns the proof row before either caller
+  // starts. Both must be observed waiting, then the blocker commits.
+  {name:'revoked-proof-contention',seed:seedLink(1801,candidate,'candidate',951,'a'),blocker:revokeProof(1801),release:'COMMIT',queries:[link(1801,candidate,'candidate',951,'a'),link(1801,candidate,'candidate',951,'a')],allowed:[['f','f']],verify:revokedState(1801)+emptyAccount},
+  // An already expired proof cannot be revived by concurrent submission.
+  {name:'expired-proof-contention',seed:seedLink(1801,candidate,'candidate',951,'a')+"UPDATE private.telegram_reauthentication_proofs SET reauthenticated_at=transaction_timestamp()-interval '5 minutes',issued_at=transaction_timestamp()-interval '4 minutes',expires_at=transaction_timestamp()-interval '1 minute' WHERE proof_id="+id(1801)+";",blocker:actorLock,queries:[link(1801,candidate,'candidate',951,'a'),link(1801,candidate,'candidate',951,'a')],allowed:[['f','f']],verify:proofState([],[1801]).replace("proof_id IN ()","false")+"SELECT count(*)=1 AND count(*) FILTER (WHERE expires_at<=clock_timestamp() AND revoked_at IS NULL)=1 FROM private.telegram_reauthentication_proofs;"+emptyAccount},
   {name:'same-proof-single-consumption',seed:seedLink(1801,candidate,'candidate',951,'a'),blocker:actorLock,queries:[link(1801,candidate,'candidate',951,'a'),link(1801,candidate,'candidate',951,'a')],allowed:both,verify:proofState([1801])+replayState(['a'])+linksState(candidate,951)},
   {name:'same-account-competing-identities',seed:seedLink(1801,candidate,'candidate',951,'a')+seedLink(1802,candidate,'candidate',952,'b'),blocker:actorLock,queries:[link(1801,candidate,'candidate',951,'a'),link(1802,candidate,'candidate',952,'b')],allowed:both,verifyByOutcome:[{outcome:['t','f'],sql:proofState([1801,1802])+replayState(['a','b'])+linksState(candidate,951)},{outcome:['f','t'],sql:proofState([1801,1802])+replayState(['a','b'])+linksState(candidate,952)}]},
   {name:'cross-account-shared-replay',seed:seedLink(1801,candidate,'candidate',951,'a')+seedLink(1802,employer,'employer',952,'a'),blocker:keyLock('a'),queries:[link(1801,candidate,'candidate',951,'a'),link(1802,employer,'employer',952,'a')],allowed:both,verifyByOutcome:[{outcome:['t','f'],sql:proofState([1801,1802])+replayState(['a'])+linksState(candidate,951)},{outcome:['f','t'],sql:proofState([1801,1802])+replayState(['a'])+linksState(employer,952)}]},
@@ -47,5 +56,5 @@ export function telegramFoundationAccountRacePlan({candidate,employer}){
 // three entry points as actual owner, no raw helper or table access; verify
 // clean state before and after each scenario; use real separate connections;
 // substitute a validated DB epoch everywhere, observe both lock waits when
-// blocker exists, roll back blockers, retain positional results and require
+// blocker exists, roll back blockers except the explicitly scoped committed proof revocation, retain positional results and require
 // every persisted SQL check to return true. No automatic retry or live grants.
