@@ -962,7 +962,7 @@ export function createNativeCommunicationReadBridge({localOrigin,owner,applicati
    let body;try{body=JSON.parse(raw);}catch{return reply(400,'invalid_request');}
    if(!body||typeof body!=='object'||Array.isArray(body))return reply(400,'invalid_request');
    if(path!=='/communication/application-inbox'&&body.applicationId!==applicationId||path.endsWith('/application-safety')&&body.action!=='status')return reply(403,'denied');
-   if(explicitRead&&(!Array.isArray(body.messageIds)||body.messageIds.length===0||body.messageIds.length>allowedReadIds.size||new Set(body.messageIds).size!==body.messageIds.length||!Array.from(body.messageIds).every(id=>allowedReadIds.has(id))))return reply(403,'denied');
+   if(explicitRead&&(Object.keys(body).sort().join(',')!=='applicationId,messageIds'||!Array.isArray(body.messageIds)||body.messageIds.length===0||body.messageIds.length>allowedReadIds.size||new Set(body.messageIds).size!==body.messageIds.length||!Array.from(body.messageIds).every(id=>allowedReadIds.has(id))))return reply(403,'denied');
    const response=await communication(new Request(target+path,{method:'POST',headers:{origin:target,authorization:'Bearer '+token,'content-type':'application/json'},body:raw}));
    // The synthetic account must have only the expected application in this
    // read-only fixture; never expose a different directory through the bridge.
@@ -1034,7 +1034,7 @@ async function verifyNativeCommunicationReadBridge(){
  for(const token of ['foreign','anonymous','expired','privileged','invalidsession'])assert.equal((await mark({applicationId,messageIds:[sessionId]},{authorization:'Bearer '+token+'.fixture.token'})).status,403);
  assert.equal((await mark({applicationId,messageIds:[sessionId]},{origin:'https://foreign.example.invalid'})).status,403);
  assert.equal((await mark({applicationId,messageIds:[sessionId]},{authorization:'Bearer invalid'})).status,401);
- for(const body of [{applicationId,messageIds:[]},{applicationId,messageIds:[owner]},{applicationId,messageIds:[sessionId,sessionId]},{applicationId:owner,messageIds:[sessionId]},{applicationId},{applicationId,messageIds:null},{applicationId,messageIds:sessionId},{applicationId,messageIds:{0:sessionId}},{applicationId,messageIds:[null]},{applicationId,messageIds:[{id:sessionId}]}])assert.equal((await mark(body)).status,403);
+ for(const body of [{applicationId,messageIds:[]},{applicationId,messageIds:[owner]},{applicationId,messageIds:[sessionId,sessionId]},{applicationId:owner,messageIds:[sessionId]},{applicationId},{applicationId,messageIds:null},{applicationId,messageIds:sessionId},{applicationId,messageIds:{0:sessionId}},{applicationId,messageIds:[null]},{applicationId,messageIds:[{id:sessionId}]},{applicationId,messageIds:[sessionId],action:'send'},{applicationId,messageIds:[sessionId],owner}])assert.equal((await mark(body)).status,403);
  // Enabled read markers still require valid bounded JSON transport.
  const readUrl=localOrigin+'/native-communication/communication/application-read';
  for(const [body,status] of [['{',400],['null',400],['[]',400],[JSON.stringify({applicationId,messageIds:[sessionId],padding:'x'.repeat(8192)}),400]])assert.equal((await readBridge(new Request(readUrl,{method:'POST',headers:baseHeaders,body}))).status,status);
