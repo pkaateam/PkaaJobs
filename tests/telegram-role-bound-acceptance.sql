@@ -127,5 +127,31 @@ begin
 end;
 $test$;
 
+-- Confirm wrapper ownership, owner restrictions and forced-RLS remain intact
+-- after installing the narrow EXECUTE grants. No cross-role membership.
+do $owners$
+declare f text; o text; r text; t text; actual_owner text; is_definer boolean;
+begin
+ for f,o in select * from (values
+  ('telegram_user_admit_update(bigint)','pkaa_tg_user_admission_owner'),
+  ('telegram_user_reserve_ai()','pkaa_tg_user_quota_owner'),
+  ('telegram_founder_admit_update(bigint)','pkaa_tg_founder_admission_owner'),
+  ('telegram_founder_reserve_ai()','pkaa_tg_founder_quota_owner')
+ ) as pairs(fn,owner_role) loop
+  select pg_get_userbyid(p.proowner),p.prosecdef into actual_owner,is_definer
+   from pg_proc p where p.oid=to_regprocedure('private.'||f);
+  if actual_owner is distinct from o or is_definer is distinct from true then raise exception 'Wrapper ownership mismatch: %',f;end if;
+  if not exists(select 1 from pg_roles where rolname=o and not (rolcanlogin or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication or rolinherit)) then raise exception 'Unsafe wrapper owner: %',o;end if;
+  if has_schema_privilege(o,'private','CREATE') then raise exception 'Temporary schema CREATE retained: %',o;end if;
+  foreach r in array array['anon','authenticated','service_role','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_ai','pkaa_telegram_founder_ai','pkaa_telegram_account','pkaa_telegram_user_notice','pkaa_telegram_founder_notice'] loop
+   if pg_has_role(r,o,'MEMBER') or pg_has_role(o,r,'MEMBER') then raise exception 'Unexpected wrapper owner membership: % / %',r,o;end if;
+  end loop;
+ end loop;
+ foreach t in array array['telegram_webhook_receipts','telegram_ai_quota'] loop
+  if not exists(select 1 from pg_class where oid=to_regclass('private.'||t) and relrowsecurity and relforcerowsecurity) then raise exception 'Forced RLS missing: %',t;end if;
+ end loop;
+end;
+$owners$;
+
 -- Restore installer-only role boundary before the outer fixture rollback.
 revoke set option for pkaa_telegram_user_bot,pkaa_telegram_user_ai,pkaa_telegram_founder_bot,pkaa_telegram_founder_ai,pkaa_tg_user_admission_owner,pkaa_tg_founder_admission_owner from current_user;
