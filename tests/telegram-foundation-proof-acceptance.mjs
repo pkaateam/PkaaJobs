@@ -35,6 +35,13 @@ export function telegramFoundationProofSql({candidate,employer,admin}){
  SET LOCAL ROLE ${owner};
  ${ctx(candidate)}
  DO $candidate$ BEGIN
+ IF private.telegram_consume_proof_via_foundation(NULL,'${candidate.session_id}','candidate','unlink',${digest}) IS DISTINCT FROM false
+ OR private.telegram_consume_proof_via_foundation(${id(1601)},NULL,'candidate','unlink',${digest}) IS DISTINCT FROM false
+ OR private.telegram_consume_proof_via_foundation(${id(1601)},'${candidate.session_id}',NULL,'unlink',${digest}) IS DISTINCT FROM false
+ OR private.telegram_consume_proof_via_foundation(${id(1601)},'${candidate.session_id}','candidate',NULL,${digest}) IS DISTINCT FROM false
+ OR private.telegram_consume_proof_via_foundation(${id(1601)},'${candidate.session_id}','candidate','unlink',NULL) IS DISTINCT FROM false
+ OR ${consume(1601,candidate,'candidate','unlink',"'invalid'")} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Malformed Foundation proof request accepted';END IF;
+ IF NOT EXISTS(SELECT 1 FROM private.telegram_reauthentication_proofs WHERE proof_id=${id(1601)} AND consumed_at IS NULL AND revoked_at IS NULL) THEN RAISE EXCEPTION 'Malformed request changed eligible proof';END IF;
  IF EXISTS(SELECT 1 FROM private.telegram_reauthentication_proofs WHERE user_id<>'${candidate.sub}' OR session_id<>'${candidate.session_id}') THEN RAISE EXCEPTION 'Foreign proof visible';END IF;
  UPDATE private.telegram_reauthentication_proofs SET consumed_at=pg_catalog.clock_timestamp() WHERE proof_id=${id(1602)};
  IF FOUND THEN RAISE EXCEPTION 'Candidate modified foreign employer proof';END IF;
