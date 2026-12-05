@@ -40,6 +40,13 @@ export function telegramProofBehaviorSql({candidate,employer}){
  if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',602,repeat('e',64),epoch) is distinct from false then raise exception 'Identity substitution admitted';end if;
  if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('f',64),epoch) is distinct from false then raise exception 'Replay key substitution admitted';end if;
  if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('e',64),epoch-1) is distinct from false then raise exception 'Signed timestamp substitution admitted';end if;
+ -- Exercise rollback after all link-side writes, including replay admission.
+ begin
+  if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('e',64),epoch) is distinct from true then raise exception 'Link rollback fixture failed';end if;
+  if not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and not enabled and locale='en') or not exists(select 1 from private.telegram_identity_replays where replay_key=repeat('e',64)) then raise exception 'Link rollback fixture writes missing';end if;
+  raise exception 'Intentional link rollback' using errcode='PZ002';
+ exception when sqlstate 'PZ002' then null;end;
+ if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p and consumed_at is null and revoked_at is null) or exists(select 1 from private.telegram_account_links where user_id=auth.uid()) or exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid()) or exists(select 1 from private.telegram_identity_replays where replay_key=repeat('e',64)) then raise exception 'Link rollback did not restore proof and account state';end if;
  if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('e',64),epoch) is distinct from true then raise exception 'Authorized link denied';end if;
  if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('e',64),epoch) is distinct from false then raise exception 'Consumed proof reused';end if;
  d2:=private.telegram_operation_digest(auth.uid(),${session(candidate)},'candidate','preferences',null,null,null,true,'km');
@@ -53,6 +60,13 @@ export function telegramProofBehaviorSql({candidate,employer}){
  if private.telegram_issue_reauthentication_proof(p2,${session(candidate)},'candidate','preferences',d2,e2,c2)->>'status' is distinct from 'issued' then raise exception 'Preference proof issuance failed';end if;
  if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',true,'zh') is distinct from false then raise exception 'Locale substitution admitted';end if;
  if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',false,'km') is distinct from false then raise exception 'Notification consent substitution admitted';end if;
+ -- Roll back the confirmed preference change and proof consumption together.
+ begin
+  if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',true,'km') is distinct from true then raise exception 'Preference rollback fixture failed';end if;
+  if not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and enabled and locale='km') then raise exception 'Preference rollback fixture writes missing';end if;
+  raise exception 'Intentional preference rollback' using errcode='PZ003';
+ exception when sqlstate 'PZ003' then null;end;
+ if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p2 and consumed_at is null and revoked_at is null) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and not enabled and locale='en') then raise exception 'Preference rollback did not restore proof and consent';end if;
  if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',true,'km') is distinct from true then raise exception 'Confirmed preference denied';end if;
  if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',true,'km') is distinct from false then raise exception 'Consumed preference proof reused';end if;
  d3:=private.telegram_operation_digest(auth.uid(),${session(candidate)},'candidate','unlink');
