@@ -1648,12 +1648,17 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   const communicationOrigin='https://review.example.invalid';
   stage='telegram-real-account-acceptance';
   await db.verifyTelegramAccountAcceptance({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  stage='telegram-notification-capability-acceptance';
   await db.verifyTelegramNotificationCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  stage='telegram-restricted-notification-race-acceptance';
   await db.verifyTelegramRestrictedNotificationRaces({candidate:await verifyCredential(candidate.token)});
+  stage='telegram-restricted-account-capability-acceptance';
   await db.verifyTelegramAccountCapability({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token),admin:await verifyCredential(admin.token)});
+  stage='telegram-proof-behavior-acceptance';
   await db.verifyTelegramProofBehavior({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='telegram-account-race-acceptance';
   await db.verifyTelegramAccountRaces({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  stage='telegram-proof-race-acceptance';
   await db.verifyTelegramProofRaces({candidate:await verifyCredential(candidate.token)});
   stage='restricted-communication-router-construction';
   const communication=createIntegratedCommunication({enabled:true,origin:communicationOrigin,...connections,verifyCredential,readRoles,durableAdmission:true,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true}});
