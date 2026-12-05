@@ -16,8 +16,27 @@ export function telegramNotificationBehaviorSql({candidate,employer}){
  CREATE ROLE pkaa_fixture_tg_founder_notice NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
  GRANT pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
  GRANT USAGE ON SCHEMA private TO pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice;
+ -- Wrapper ownership has already been transferred and installer SET paths
+ -- revoked by the catalog. Use only temporary non-inheriting fixture owner
+ -- membership to issue these test-only grants as the actual function owners.
+ -- A non-owner GRANT may otherwise silently grant nothing.
+ GRANT pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+ SET LOCAL ROLE pkaa_tg_user_notice_owner;
  GRANT EXECUTE ON FUNCTION private.telegram_user_notice_claim(uuid),private.telegram_user_notice_complete(uuid,text) TO pkaa_fixture_tg_user_notice;
+ RESET ROLE;
+ SET LOCAL ROLE pkaa_tg_founder_notice_owner;
  GRANT EXECUTE ON FUNCTION private.telegram_founder_notice_claim(uuid,bigint),private.telegram_founder_notice_complete(uuid,text) TO pkaa_fixture_tg_founder_notice;
+ RESET ROLE;
+ REVOKE pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner FROM CURRENT_USER;
+ DO $fixture_notice_grants$ BEGIN
+ IF NOT has_schema_privilege('pkaa_fixture_tg_user_notice','private','USAGE') OR NOT has_schema_privilege('pkaa_fixture_tg_founder_notice','private','USAGE')
+ OR NOT has_function_privilege('pkaa_fixture_tg_user_notice','private.telegram_user_notice_claim(uuid)','EXECUTE')
+ OR NOT has_function_privilege('pkaa_fixture_tg_user_notice','private.telegram_user_notice_complete(uuid,text)','EXECUTE')
+ OR NOT has_function_privilege('pkaa_fixture_tg_founder_notice','private.telegram_founder_notice_claim(uuid,bigint)','EXECUTE')
+ OR NOT has_function_privilege('pkaa_fixture_tg_founder_notice','private.telegram_founder_notice_complete(uuid,text)','EXECUTE') THEN RAISE EXCEPTION 'Disposable notice caller grant ineffective' USING ERRCODE='42501'; END IF;
+ IF pg_has_role('pkaa_fixture_tg_user_notice','pkaa_tg_user_notice_owner','MEMBER') OR pg_has_role('pkaa_fixture_tg_founder_notice','pkaa_tg_founder_notice_owner','MEMBER') THEN RAISE EXCEPTION 'Disposable notice caller owner membership exposed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND (pg_has_role(current_user,'pkaa_tg_user_notice_owner','SET') OR pg_has_role(current_user,'pkaa_tg_founder_notice_owner','SET')) THEN RAISE EXCEPTION 'Disposable notice installer SET path retained'; END IF;
+ END $fixture_notice_grants$;
  INSERT INTO private.telegram_account_links(user_id,telegram_user_id) VALUES('${candidate.sub}',951),('${employer.sub}',952);
  INSERT INTO private.telegram_notification_preferences(user_id,enabled,locale) VALUES('${candidate.sub}',true,'km'),('${employer.sub}',false,'en');
  INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind,created_at) VALUES
@@ -69,8 +88,14 @@ export function telegramNotificationBehaviorSql({candidate,employer}){
  DO $final$ BEGIN
  IF (SELECT count(*) FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${user} AND outcome='uncertain')<>1 OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE bot_role='founder' AND event_id=${founder} AND outcome='delivered')<>1 OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE event_id=${shared} AND outcome='claimed')<>2 OR EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE event_id IN (${disabled},${expired},${suspended})) THEN RAISE EXCEPTION 'Notification final state mismatch';END IF;
  END $final$;
+ GRANT pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+ SET LOCAL ROLE pkaa_tg_user_notice_owner;
  REVOKE EXECUTE ON FUNCTION private.telegram_user_notice_claim(uuid),private.telegram_user_notice_complete(uuid,text) FROM pkaa_fixture_tg_user_notice;
+ RESET ROLE;
+ SET LOCAL ROLE pkaa_tg_founder_notice_owner;
  REVOKE EXECUTE ON FUNCTION private.telegram_founder_notice_claim(uuid,bigint),private.telegram_founder_notice_complete(uuid,text) FROM pkaa_fixture_tg_founder_notice;
+ RESET ROLE;
+ REVOKE pkaa_tg_user_notice_owner,pkaa_tg_founder_notice_owner FROM CURRENT_USER;
  REVOKE USAGE ON SCHEMA private FROM pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice;
  REVOKE pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice FROM CURRENT_USER;
  DROP ROLE pkaa_fixture_tg_user_notice,pkaa_fixture_tg_founder_notice;
