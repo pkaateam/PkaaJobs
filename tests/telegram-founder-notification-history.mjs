@@ -21,3 +21,31 @@ mode='foreign';await assert.rejects(()=>read(token,{limit:3}));assert.equal(read
 mode='revoked';checks=0;await assert.rejects(()=>read(token,{limit:3}));assert.equal(checks,2);
 mode='mixed';await assert.rejects(()=>read(token,{limit:3}));assert.equal(reads,3);
 console.log('PASS founder receipt audit history: scope, cursor, privacy, ambiguous outcomes and authorization recheck');
+
+import {createFounderNotificationHistoryHandler} from '../server/proposals/telegram-founder-notification-history-http.mjs';
+import {createBusinessAdministrationRouter} from '../server/proposals/business-administration-router.mjs';
+{
+ const origin='https://fixture.invalid',jwt='synthetic.fixture.token';
+ let admissions=0,authorizations=0,loads=0,mode='normal';
+ const httpConfig={enabled:true,origin,founderId,authorizeRequest:async credential=>{assert.equal(credential,jwt);admissions++;return {actorId:mode==='foreign'?id(99):founderId,allowed:mode!=='limited'};},authorizeFounder:async credential=>{assert.equal(credential,jwt);authorizations++;return {id:founderId,verified:true,active:!(mode==='revoked'&&authorizations===2),role:'admin'};},loadPage:async scope=>{loads++;assert.equal(scope.botRole,'founder');assert.equal(scope.limit,4);return mode==='mixed'?[{...rows[0],botRole:'user'}]:rows;}};
+ const req=({url=origin+'/business-admin/notification-history',method='POST',headerOrigin=origin,credential=jwt,body='{"limit":3}',contentType='application/json'}={})=>new Request(url,{method,headers:{origin:headerOrigin,authorization:'Bearer '+credential,'content-type':contentType},...(method==='POST'?{body}:{})});
+ const handler=createFounderNotificationHistoryHandler(httpConfig);
+ assert.equal((await createFounderNotificationHistoryHandler({...httpConfig,enabled:false})(req())).status,503);
+ assert.equal((await createBusinessAdministrationRouter({enabled:true,origin})(req())).status,503);
+ assert.equal((await handler(req({url:'https://foreign.invalid/business-admin/notification-history'}))).status,403);
+ assert.equal((await handler(req({headerOrigin:'https://foreign.invalid'}))).status,403);
+ assert.equal((await handler(req({method:'GET'}))).status,405);
+ assert.equal((await handler(req({url:origin+'/business-admin/notification-history?actor=forged'}))).status,400);
+ assert.equal((await handler(req({credential:'invalid'}))).status,401);
+ assert.equal(admissions,0);
+ for(const body of ['null','[]','{"limit":51}','{"actorId":"forged"}','x'.repeat(2049)])assert.equal((await handler(req({body}))).status,400);
+ assert.equal((await handler(req({contentType:'text/plain'}))).status,400);
+ assert.equal(loads,0);assert.equal(authorizations,0);
+ const response=await handler(req());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual((await response.json()).page,page);
+ assert.equal(loads,1);assert.equal(authorizations,2);
+ mode='foreign';assert.equal((await handler(req())).status,403);assert.equal(loads,1);
+ mode='limited';assert.equal((await handler(req())).status,429);assert.equal(loads,1);
+ mode='revoked';authorizations=0;assert.equal((await handler(req())).status,503);assert.equal(loads,2);
+ mode='mixed';assert.equal((await handler(req())).status,503);assert.equal(loads,3);
+}
+console.log('PASS founder notification history HTTP: closed route, exact origin, admission, filters, privacy and revocation');
