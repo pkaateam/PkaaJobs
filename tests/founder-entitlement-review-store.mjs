@@ -125,3 +125,42 @@ mode='limited';await assert.rejects(()=>browser.inspect(scope));
 mode='normal';const fresh=await browser.inspect(scope);assert.equal(fresh.previousEventId,id(30));assert.notEqual(fresh.evidenceFingerprint,evidence.evidenceFingerprint);
 const beforeLogout=connections;browserSession={...browserSession,generation:2,verifiedAdmin:false};await assert.rejects(()=>browser.inspect(scope));assert.equal(connections,beforeLogout);
 console.log('PASS composed founder promotion client, router, rate limit, lost response recovery and closed release gates (synthetic database)');
+
+const {createEmployerEntitlementReviewHandler}=await import('../server/proposals/employer-entitlement-review-http.mjs');
+const {createEmployerEntitlementHandler}=await import('../server/proposals/employer-entitlement-http.mjs');
+const {createEmployerServiceClient}=await import('../client/proposals/employer-service-client.mjs');
+assert.equal(createEmployerEntitlementHandler,createEmployerEntitlementReviewHandler);
+const employerToken='employer.fixture.token',employerSessionId=id(40);
+let employerMode='normal',employerCalls=[],employerConnections=0;
+const employerConfig={enabled:true,origin,now,authorizeRequest:async supplied=>{assert.equal(supplied,employerToken);return {actorId:owner,allowed:employerMode!=='limited'};},verifyCredential:async supplied=>{assert.equal(supplied,employerToken);return {sub:owner,session_id:employerSessionId,role:'authenticated',is_anonymous:false,exp:now()/1000+60};},connect:async()=>{employerConnections++;return {query:async(sql,p=[])=>{
+ employerCalls.push(sql);
+ if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users'))return {rows:[{id:owner}]};
+ if(sql.startsWith('select id from auth.sessions'))return {rows:[{id:employerSessionId}]};
+ if(sql.startsWith('select user_id from public.user_roles'))return {rows:[{user_id:owner}]};
+ if(sql.startsWith('select id from public.companies'))return {rows:employerMode==='foreignCompany'?[]:[{id:companyId}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor:owner,active:employerMode!=='revoked',employer:true,session:true,company:true}]};
+ if(sql.includes('from private.business_service_requests r'))return {rows:[{id:requestId,company_id:companyId,requested_by:owner,plan_id:'featured-weekly',price_revision:'v1',status:employerMode==='cancelled'?'cancelled':'quote_review',amount:'12.50',currency:'USD'}]};
+ if(sql.includes('from public.jobs'))return {rows:[{id:targetId,company_id:employerMode==='foreignTarget'?id(99):companyId}]};
+ if(sql.includes('from private.business_entitlement_review_events e'))return {rows:auditRow?[auditRow]:[]};
+ throw Error('Unexpected employer query');
+ },release:async()=>{}};}};
+const employerHandler=createEmployerEntitlementReviewHandler(employerConfig);
+let employerBrowserSession={owner,generation:1,verifiedEmployer:true,accessToken:employerToken,companies:[{id:companyId,owner_id:owner,verification_status:'verified'}]};
+const employerBrowser=createEmployerServiceClient({enabled:true,origin,getSession:()=>employerBrowserSession,ensureSession:async()=>{},fetchImpl:async(url,options)=>{
+ const headers=new Headers(options.headers);headers.set('origin',origin);return employerHandler(new Request(url,{...options,headers}));
+}});
+const earlier=await employerBrowser.entitlementReviewStatus(scope);assert.equal(earlier.reviewStatus,'review_deferred');assert.equal(earlier.historicalReviewOnly,true);assert.equal(earlier.currentEligibilityVerified,false);
+for(const k of ['reason','eventId','actorId','evidenceFingerprint'])assert.ok(!Object.hasOwn(earlier,k));
+assert.ok(!JSON.stringify(earlier).includes('Integrated promotion review'));
+const nextEvidence=await store.inspect(token,founder,scope);
+const rejected=await store.decide(token,founder,{...scope,eventId:id(31),expectedPreviousEventId:nextEvidence.previousEventId,expectedFingerprint:nextEvidence.evidenceFingerprint,decision:'reject',reason:'Private subsequent founder decision',confirmed:true});
+assert.equal(rejected.recorded,true);assert.equal(auditRow.previous_event_id,id(30));
+const newer=await employerBrowser.entitlementReviewStatus(scope);assert.equal(newer.reviewStatus,'review_rejected');assert.equal(newer.promotionActivated,false);assert.equal(newer.paymentCollected,false);
+assert.ok(!JSON.stringify(newer).includes('Private subsequent founder decision'));
+employerMode='cancelled';assert.equal((await employerBrowser.entitlementReviewStatus(scope)).reviewStatus,'quotation_cancelled');
+for(const failure of ['foreignCompany','foreignTarget','revoked','limited']){employerMode=failure;await assert.rejects(()=>employerBrowser.entitlementReviewStatus(scope));}
+assert.ok(!employerCalls.some(sql=>/^(insert|update|delete) /i.test(sql)));
+const beforeEmployerLogout=employerConnections;employerBrowserSession={...employerBrowserSession,generation:2,verifiedEmployer:false};await assert.rejects(()=>employerBrowser.entitlementReviewStatus(scope));assert.equal(employerConnections,beforeEmployerLogout);
+console.log('PASS shared founder employer promotion lifecycle: decisions, scoped historical status, privacy, cancellation and no activation (synthetic database)');
