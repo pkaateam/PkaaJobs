@@ -13,6 +13,14 @@ assert.ok(!csv.content.includes('PRIVATE'));assert.ok(!csv.content.includes(id(4
 assert.ok(csv.content.includes('reconciliation,,evidence-unavailable,,'));
 assert.ok(!csv.content.includes('reconciliation,,matchedRecords,0,'));
 for(const mutate of [r=>r.paymentActionsEnabled=true,r=>r.recognizedRevenue=0,r=>r.recordedPayments.recordCount=3,r=>r.recordedPayments.currencies[0].currency='=SUM(A1)',r=>r.recordedPayments.currencies[0].statuses.paid.recordedAmount='=1+1',r=>r.audit.eventCount=1,r=>r.reconciliation.matchedRecords=0,r=>r.pipeline.requestCount=9]){const r=structuredClone(raw);mutate(r);assert.throws(()=>projectExecutiveFinancialSummary(r));}
+// An empty aggregate with a missing currency slot is not a verified empty report.
+const emptyFinancial=buildExecutiveFinancialSummary({...fixture,payments:[]});
+assert.equal(projectExecutiveFinancialSummary(emptyFinancial).recordedPayments.recordCount,0);
+for(const currencies of [new Array(1),new Array(2),[raw.recordedPayments.currencies[0],,]]){
+ const malformed={...emptyFinancial,recordedPayments:{...emptyFinancial.recordedPayments,currencies,recordCount:currencies[0]?1:0}};
+ assert.throws(()=>projectExecutiveFinancialSummary(malformed));
+ assert.throws(()=>exportExecutiveFinancialReview(malformed));
+}
 const reviewed=buildExecutiveFinancialSummary({...fixture,statements:[]});assert.equal(projectExecutiveFinancialSummary(reviewed).reconciliation.recordsRequiringReview,2);
 class Element{
  constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.events={};}
