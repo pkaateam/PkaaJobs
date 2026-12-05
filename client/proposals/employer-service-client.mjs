@@ -173,7 +173,29 @@ export function createEmployerServiceClient({enabled=false,origin,getSession,ens
    return Object.freeze({...scope,planId:r.planId,quotedPrice:Object.freeze({revision:p.revision,amount:p.amount,currency:p.currency}),quoteStatus:r.quoteStatus,reviewStatus:r.reviewStatus,lastReviewedAt:r.lastReviewedAt,historicalReviewOnly:true,currentEligibilityVerified:false,entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false,startsAt:null,expiresAt:null});
   }catch{throw Error('Entitlement review unavailable');}finally{if(operation===controller)operation=null;}
  }
+ // Review-only target validity and historical renewal status.
+ async function lifecycleReview({companyId,requestId,targetKind,targetId,noticeDays=7}={}){
+  if(!sync()||![companyId,requestId,targetId].every(uuid)||!['job','advertisement'].includes(targetKind)||!Number.isInteger(noticeDays)||noticeDays<1||noticeDays>30||operation)throw Error('Lifecycle review unavailable');
+  const original=identity,controller=new AbortController();operation=controller;
+  const guard=()=>{const s=getSession();if(!sync()||identity!==original||operation!==controller||controller.signal.aborted||!Array.isArray(s.companies)||!s.companies.some(c=>c?.id===companyId&&c.owner_id===s.owner&&c.verification_status==='verified'))throw Error('Employer session changed');return s;};
+  try{
+   guard();await ensureSession();const token=guard().accessToken;
+   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Employer credential unavailable');
+   const scope={companyId,requestId,targetKind,targetId,noticeDays};
+   const response=await fetchImpl(origin+'/business/employer/service-lifecycle-review',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(scope),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
+   guard();if(response.status!==200)throw Error('Review unavailable');
+   const data=await readJson(response,guard);guard();const r=data?.review,p=r?.quotedPrice;
+   const kinds={'featured-single':'job','featured-weekly':'job','sponsorship-monthly':'advertisement'};
+   const date=v=>v===null||typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,19)===v.slice(0,19);
+   const inactive=['currentEligibilityVerified','servicePeriodVerified','renewalAuthorized','renewalCreated','entitlementGranted','promotionActivated','paymentCollected','autoRenewalEnabled','notificationSent'];
+   if(data?.status!=='ok'||!r||Object.keys(scope).some(k=>r[k]!==scope[k])||!Object.hasOwn(kinds,r.planId)||kinds[r.planId]!==targetKind||!revision(p?.revision)||!price(p?.amount)||!/[1-9]/.test(p.amount)||!['USD','KHR'].includes(p.currency)||!['quote_review','cancelled'].includes(r.quoteStatus)||!['ended','scheduled','no_expiry_recorded','expiring_within_horizon','not_due'].includes(r.targetWindow)||!date(r.targetStartsAt)||!date(r.targetExpiresAt)||targetKind==='job'&&r.targetStartsAt!==null||r.targetStartsAt!==null&&r.targetExpiresAt!==null&&Date.parse(r.targetStartsAt)>=Date.parse(r.targetExpiresAt)||typeof r.targetExpiryReviewNeeded!=='boolean'||!['not_recurring','quotation_cancelled','target_ended','founder_review_required','historical_review_rejected','historical_review_deferred','verified_service_period_required'].includes(r.renewalReview)||r.lastReviewedAt!==null&&!stamp(r.lastReviewedAt)||r.historicalReviewOnly!==true||inactive.some(k=>r[k]!==false)||r.startsAt!==null||r.expiresAt!==null)throw Error('Invalid lifecycle review');
+   if(r.targetWindow==='scheduled'&&(targetKind!=='advertisement'||r.targetStartsAt===null)||r.targetWindow==='no_expiry_recorded'&&r.targetExpiresAt!==null||['not_due','expiring_within_horizon'].includes(r.targetWindow)&&r.targetExpiresAt===null||['ended','expiring_within_horizon'].includes(r.targetWindow)&&!r.targetExpiryReviewNeeded||['not_due','no_expiry_recorded'].includes(r.targetWindow)&&r.targetExpiryReviewNeeded)throw Error('Inconsistent target validity');
+   const allowed=r.planId==='featured-single'?['not_recurring']:r.quoteStatus==='cancelled'?['quotation_cancelled']:r.targetWindow==='ended'?['target_ended']:r.lastReviewedAt===null?['founder_review_required']:['historical_review_rejected','historical_review_deferred','verified_service_period_required'];
+   if(!allowed.includes(r.renewalReview))throw Error('Inconsistent renewal review');
+   return Object.freeze({...scope,planId:r.planId,quotedPrice:Object.freeze({revision:p.revision,amount:p.amount,currency:p.currency}),quoteStatus:r.quoteStatus,targetWindow:r.targetWindow,targetStartsAt:r.targetStartsAt,targetExpiresAt:r.targetExpiresAt,targetExpiryReviewNeeded:r.targetExpiryReviewNeeded,renewalReview:r.renewalReview,lastReviewedAt:r.lastReviewedAt,historicalReviewOnly:true,currentEligibilityVerified:false,servicePeriodVerified:false,renewalAuthorized:false,renewalCreated:false,entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false,notificationSent:false,startsAt:null,expiresAt:null});
+  }catch{throw Error('Lifecycle review unavailable');}finally{if(operation===controller)operation=null;}
+ }
  function cancellationStatus(companyId,requestId){if(!sync())return null;const value=cancellations.get(requestId);return value?.companyId===companyId?{eventId:value.eventId,state:value.state}:null;}
  function status(companyId,planId){if(!sync())return null;const value=attempts.get(companyId+':'+planId);return value?{requestId:value.requestId,state:value.state}:null;}
- return Object.freeze({catalog,submit,history,cancel,subscriptionReadiness,entitlementReviewStatus,cancellationStatus,status,sync});
+ return Object.freeze({catalog,submit,history,cancel,subscriptionReadiness,entitlementReviewStatus,lifecycleReview,cancellationStatus,status,sync});
 }
