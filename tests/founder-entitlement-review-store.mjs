@@ -310,3 +310,30 @@ assert.equal((await recipientStore.reviewExpirationRecipient(token,founder,{...r
 mode='revoked';checks=0;await assert.rejects(()=>recipientStore.reviewExpirationRecipient(token,founder,recipientInput));assert.equal(calls.at(-1).sql,'rollback');
 assert.equal(expirationRecords.size,2);
 console.log('PASS trusted expiration recipient database review, owner scope, consent continuity and no delivery (synthetic database)');
+
+
+// Preview preparation repeats locked eligibility/consent checks; it cannot
+// turn a prior successful review into permission to queue or send a message.
+const previewConfig={verified:true,userId:founder,chatId:654321,enabled:true,configuredSince:new Date(clock-2000).toISOString(),consentSince:new Date(clock-2000).toISOString(),locale:'zh'};
+const previewStore=createFounderEntitlementReviewStore({...config,enabled:true,allowRecipientReview:true,allowExpirationPreview:true,founderConfig:previewConfig});
+const beforePreview=connections;
+await assert.rejects(()=>recipientStore.prepareExpirationPreview(token,founder,recipientInput));
+await assert.rejects(()=>previewStore.prepareExpirationPreview(token,id(99),recipientInput));
+await assert.rejects(()=>previewStore.prepareExpirationPreview(token,founder,{...recipientInput,text:'Unsafe supplied text'}));
+assert.equal(connections,beforePreview);
+for(const [key,botRole,locale] of [[employerKey,'user','km'],[founderKey,'founder','zh']]){
+ mode='normal';checks=0;calls=[];
+ const r=await previewStore.prepareExpirationPreview(token,founder,{...scope,noticeKey:key});
+ assert.equal(r.status,'preview_prepared');assert.equal(r.previewOnly,true);assert.equal(r.preview.botRole,botRole);assert.equal(r.preview.locale,locale);
+ assert.equal(r.preview.code,'target_expiring');assert.equal(r.preview.targetKind,'job');assert.match(r.preview.text,/PkaaJobs/);
+ assert.ok(Object.isFrozen(r.preview));assert.deepEqual(Object.keys(r.preview).sort(),['botRole','code','locale','targetKind','text']);
+ for(const k of ['deliveryEnabled','deliveryAuthorized','queueCreated','notificationSent','renewalAuthorized','paymentCollected','promotionActivated'])assert.equal(r[k],false);
+ assert.ok(!calls.some(c=>/^(insert|update|delete) /i.test(c.sql)));
+ assert.ok(!JSON.stringify(r).includes('123456')&&!JSON.stringify(r).includes('654321'));
+}
+for(const failure of ['recipientBanned','recipientUnlinked','recipientOptedOut','recipientReoptedIn','cancelled']){
+ mode=failure;checks=0;const r=await previewStore.prepareExpirationPreview(token,founder,recipientInput);
+ assert.notEqual(r.status,'preview_prepared');assert.equal(r.preview,null);
+}
+mode='revoked';checks=0;await assert.rejects(()=>previewStore.prepareExpirationPreview(token,founder,recipientInput));assert.equal(calls.at(-1).sql,'rollback');
+console.log('PASS locked dual-bot preview: role separation, locale, consent recheck, privacy and no queue or send');
