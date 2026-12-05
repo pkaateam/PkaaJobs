@@ -540,6 +540,34 @@ const conflictResponse=await conflictHandler(new Request('https://fixture.invali
 assert.equal(conflictResponse.status,503);assert.deepEqual(await conflictResponse.json(),{status:'unavailable'});
 console.log('PASS scheduler history rejects repeated invocation identities and contradictory global admission evidence');
 
+import {startVacancySchedulerHistory} from '../client/proposals/vacancy-scheduler-history-view.mjs';
+{
+ const root=new MonitorNode('main'),nodes=()=>monitorNodes(root),find=(tag,value)=>nodes().find(n=>n.tag===tag&&n.textContent===value);
+ let viewer={owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'},locale='en',calls=0,hold=false,release;
+ const filter={...invocationFilter,state:'all',cursor:null,limit:25};
+ const page=projectSchedulerHistory([invocationRow],[invocationBlocker],filter);
+ const deps={root,document:monitorDocument,origin:historyOrigin,getSession:()=>viewer,ensureSession:async()=>{},getLocale:()=>locale,fetchImpl:async(url,o)=>{
+  assert.equal(url,historyOrigin+'/vacancy-import/scheduler-history');assert.deepEqual(JSON.parse(o.body),filter);calls++;
+  const response=new Response(JSON.stringify({status:'ok',page:{...page,blocker:{...page.blocker,actorId:actor,private:'SECRET'},records:page.records.map(r=>({...r,private:'SECRET'}))}}),{headers:{'content-type':'application/json'}});
+  if(hold)return new Promise(resolve=>release=()=>resolve(response));return response;
+ }};
+ assert.equal(startVacancySchedulerHistory(deps).sync(),false);assert.equal(calls,0);
+ const view=startVacancySchedulerHistory({...deps,enabled:true});
+ assert.ok(find('p','Global admission status not confirmed'));
+ find('button','Load invocations').click();assert.equal(calls,0);assert.ok(find('p','Enter a valid UTC date range of at most 366 days.'));
+ const dates=nodes().filter(n=>n.type==='date');dates[0].value=filter.from;dates[0].events.input();dates[1].value=filter.through;dates[1].events.input();
+ find('button','Load invocations').click();await monitorTick();await monitorTick();assert.equal(calls,1);
+ assert.ok(find('p','Global admission blocked by unresolved invocation'));assert.ok(find('h4',session));assert.ok(find('h4',batchId));assert.ok(find('p','Outcome counts unknown'));
+ assert.ok(!nodes().some(n=>n.textContent.includes('SECRET')||n.textContent===actor));
+ assert.deepEqual(nodes().filter(n=>n.tag==='button').map(n=>n.textContent),['Load invocations','Next page']);
+ const stale=find('button','Load invocations');locale='zh';view.sync();stale.click();await monitorTick();assert.equal(calls,1);assert.ok(find('h3','调度运行监控'));
+ locale='en';view.sync();hold=true;find('button','Load invocations').click();await monitorTick();assert.equal(calls,2);
+ viewer={...viewer,generation:2,verifiedAdmin:false};view.sync();release();await monitorTick();await monitorTick();assert.equal(root.children.length,0);
+ view.destroy();
+}
+console.log('PASS scheduler monitoring workspace: global blocker beyond filters, unknown counts, minimized records, read-only controls and session isolation');
+
+
 
  // Clock faults must fail before dispatch and never strand local overlap state.
 for(const fault of ['invalid-start','invalid-current','finish-clock-failure']){
