@@ -243,6 +243,38 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  sql("delete from private.telegram_account_links where user_id in ('"+candidate+"','"+employer+"');");
  console.log('PASS Telegram restricted account owner: no caller execution, no Foundation writes, no issuance, and cross-account forced RLS isolation in synthetic fixture');
 
+ // The issuer owner and caller remain separate. Exercise only the isolated owner
+ // using the fixture superuser's transaction-local SET ROLE.
+ sql(read('database/review/telegram-proof-issuer-capability.sql'));
+ const issuerOwner='pkaa_tg_proof_issuer_owner',issuerCaller='pkaa_telegram_proof_issuer';
+ const issueSignature='telegram_issue_reauthentication_proof(uuid,uuid,text,text,text,uuid,uuid)';
+ for(const role of [...callers,accountOwner,issuerCaller]){
+  assert.equal(sql("select has_function_privilege('"+role+"','private."+issueSignature+"','EXECUTE');"),'f');
+  assert.equal(sql("select pg_has_role('"+role+"','"+issuerOwner+"','MEMBER') or pg_has_role('"+issuerOwner+"','"+role+"','MEMBER');"),'f');
+ }
+ for(const signature of protectedFunctions.filter(s=>s!==issueSignature)){
+  assert.equal(sql("select has_function_privilege('"+issuerOwner+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const table of ['telegram_provider_reauth_events','telegram_operation_confirmations']){
+  assert.equal(sql("select has_any_column_privilege('"+issuerOwner+"','private."+table+"','INSERT') or has_table_privilege('"+issuerOwner+"','private."+table+"','DELETE,TRUNCATE') or has_column_privilege('"+issuerOwner+"','private."+table+"','revoked_at','UPDATE');"),'f');
+ }
+ for(const table of ['auth.users','auth.sessions','public.user_roles']){
+  assert.equal(sql("select has_any_column_privilege('"+issuerOwner+"','"+table+"','INSERT,UPDATE') or has_table_privilege('"+issuerOwner+"','"+table+"','DELETE,TRUNCATE');"),'f');
+ }
+ const issuerContext=(user,sid)=>context(user,sid)+"set local role "+issuerOwner+";";
+ outcome(issuerContext(employer,es),"select count(*) from private.telegram_provider_reauth_events;",'0');
+ outcome(issuerContext(employer,es),"select count(*) from private.telegram_operation_confirmations;",'0');
+ assert.throws(()=>sql(issuerContext(candidate,cs)+"select user_id from private.telegram_account_links;commit;"));
+ assert.throws(()=>sql(issuerContext(candidate,cs)+"select proof_id from private.telegram_reauthentication_proofs;commit;"));
+ seedIssuance(90);
+ outcome(issuerContext(candidate,cs),issueQuery(90),'issued','rollback;');
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(90)+"';"),'0');
+ outcome(issuerContext(candidate,cs),issueQuery(90),'issued');
+ outcome(issuerContext(candidate,cs),issueQuery(91,90,90),'denied');
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(90)+"';"),'1');
+ console.log('PASS Telegram restricted proof issuer owner: scoped evidence, atomic issuance, rollback, replay denial and caller isolation');
+
+
 
 
 }
