@@ -41,3 +41,32 @@ mode='pending';const task=n('Load').fire('click');await new Promise(resolve=>set
 assert.equal(calls.at(-1).options.signal.aborted,true);for(const k of ['Status','Summary','Records'])assert.equal(n(k).children.length,0);
 assert.equal(n('Load').disabled,true);assert.equal(n('Outcome').value,'');view.destroy();assert.equal(n('Load').events.size,0);
 console.log('PASS founder notification history dashboard: page counts, filters, locale, navigation and session cleanup');
+
+ // Verify export re-reads the exact visible page and cannot disclose stale
+ // records after a change, failed read, or loss of founder authorization.
+ {
+  const exportedFiles=[];
+  nodes.set('founderNoticeHistoryExport',new Element());
+  session={...initial,generation:3};mode='normal';locale='en';
+  assert.throws(()=>mountFounderNotificationHistoryView({...config,enabled:true}),/Trusted export callback required/);
+  const audit=mountFounderNotificationHistoryView({...config,enabled:true,saveFile:(filename,content)=>exportedFiles.push({filename,content})});
+  assert.equal(n('Export').disabled,true);
+  await n('Load').fire('click');assert.equal(n('Export').disabled,false);
+  const before=calls.length;
+  await n('Export').fire('click');
+  assert.equal(calls.length,before+1);assert.deepEqual(calls.at(-1).filter,calls.at(-2).filter);
+  assert.equal(exportedFiles.length,1);assert.match(exportedFiles[0].filename,/\.csv$/);
+  assert.ok(exportedFiles[0].content.includes(rows[0].receiptId));
+  const original=rows[0].outcome;rows[0].outcome='delivered';
+  await n('Export').fire('click');assert.equal(exportedFiles.length,1);
+  await n('Export').fire('click');assert.equal(exportedFiles.length,2);
+  rows[0].outcome=original;
+  mode='fail';await n('Export').fire('click');assert.equal(exportedFiles.length,2);assert.equal(n('Export').disabled,true);
+  mode='normal';await n('Load').fire('click');
+  mode='pending';const exporting=n('Export').fire('click');await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(n('Export').disabled,true);assert.equal(n('Kind').disabled,true);assert.equal(n('Outcome').disabled,true);
+  session={...initial,generation:4,verifiedAdmin:false};audit.sync();pending();await exporting;
+  assert.equal(exportedFiles.length,2);assert.equal(calls.at(-1).options.signal.aborted,true);assert.equal(n('Records').children.length,0);
+  assert.equal(n('Export').disabled,true);audit.destroy();assert.equal(n('Export').events.size,0);
+ }
+ console.log('PASS founder CSV export: fresh unchanged page, changed evidence, failed read, session loss and handler cleanup');
