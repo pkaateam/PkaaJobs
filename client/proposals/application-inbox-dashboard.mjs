@@ -38,14 +38,14 @@ export function mountApplicationInboxDashboard({enabled=false,recoveryStorage=nu
  }
  async function load(before=null,preserve=false){
   if(!sync()||op)return false;
-  const current=key,controller=new AbortController(),rev=++revision;op=controller;page=null;directory=[];error=false;if(!preserve)close();paint();
+  const current=key,controller=new AbortController(),rev=++revision,previousStatus=directory.find(r=>r.id===selected)?.status;op=controller;page=null;directory=[];error=false;if(!preserve)close();paint();
   const valid=()=>op===controller&&revision===rev&&identity(session())===current&&!controller.signal.aborted;
   try{
    const result=await client.list({before,limit:25});if(!valid())return false;
    const ids=result.rows.map(r=>r.application_id),records=await loadDirectory({owner:result.owner,generation:result.generation,role:result.role,ids,signal:controller.signal});
    if(!valid())return false;
    if(!Array.isArray(records)||records.length!==ids.length||new Set(records.map(r=>r?.id)).size!==ids.length||records.some(r=>!ids.includes(r.id)||typeof r.title!=='string'||!r.title.trim()||r.title.length>300))throw Error('Directory mismatch');
-   page=result;pageBefore=before;directory=records.map(r=>({id:r.id,title:r.title,status:r.status}));if(selected&&!ids.includes(selected))close();return true;
+   page=result;pageBefore=before;directory=records.map(r=>({id:r.id,title:r.title,status:r.status}));if(selected&&(!ids.includes(selected)||previousStatus!==directory.find(r=>r.id===selected)?.status))close();return true;
   }catch{if(valid()){page=null;directory=[];error=true;close();}return false;}
   finally{if(valid()){op=null;paint();}else if(op===controller)reset();}
  }
