@@ -1787,6 +1787,49 @@ function database(env){
    sql("IF to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Telegram rollback unconfirmed'; END IF;");
    console.log('PASS Telegram sequential account association and replay assertions using verified fixture claims; owner-level SQL only');
   },
+  async verifyRestoredCandidateSignIn(adapter){
+   assert.ok(verified);
+   const credentials={email:'pkaajobs-admin-test-candidate-'+randomUUID()+'@example.invalid',password:randomBytes(32).toString('base64url')+'Aa1!'};
+   const {verifyCredential}=localCommunicationAuthDependencies(env);
+   const user=await adapter.createUser({...credentials,email_confirm:true});
+   let latestToken;
+   try{
+    assert.match(user.id,uuid);
+    await adapter.assignRole(user.id,'candidate',credentials.email);
+    const signIn=async()=>{
+     const session=await adapter.signIn(credentials);
+     latestToken=session.access_token;
+     const claims=await verifyCredential(latestToken);
+     assert.equal(claims.sub,user.id);
+     assert.match(claims.session_id,uuid);
+     return claims.session_id;
+    };
+    const checkAccess=(sessionId,expected)=>{
+     const claims=JSON.stringify({sub:user.id,session_id:sessionId,role:'authenticated',is_anonymous:false});
+     sql(`PERFORM set_config('request.jwt.claims','${claims}',true);
+      PERFORM set_config('request.jwt.claim.sub','${user.id}',true);
+      IF NOT EXISTS(SELECT 1 FROM auth.sessions WHERE id='${sessionId}' AND user_id='${user.id}')
+      OR private.account_access_allowed() IS DISTINCT FROM ${expected}
+      THEN RAISE EXCEPTION 'Unexpected restored candidate access'; END IF;`);
+    };
+    const oldSession=await signIn();
+    checkAccess(oldSession,true);
+    sql(`INSERT INTO private.account_access_state(user_id,suspended) VALUES('${user.id}',true);`);
+    checkAccess(oldSession,false);
+    sql(`UPDATE private.account_access_state SET suspended=false,sessions_valid_after=clock_timestamp()
+     WHERE user_id='${user.id}' AND suspended;
+     IF NOT FOUND THEN RAISE EXCEPTION 'Fixture restoration failed'; END IF;`);
+    checkAccess(oldSession,false);
+    const freshSession=await signIn();
+    assert.notEqual(freshSession,oldSession);
+    checkAccess(freshSession,true);
+    checkAccess(oldSession,false);
+   }finally{
+    try{if(latestToken)await adapter.signOut(latestToken);}
+    finally{await adapter.deleteUser(user.id,credentials.email);}
+   }
+   console.log('PASS restored synthetic candidate signs in with a new eligible session while the earlier session remains blocked');
+  },
   async installRestrictedCommunication(){
    assert.ok(verified);
    const gate=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
@@ -1880,7 +1923,7 @@ async function verifyPopulatedProfiles(env,fixtures){
  console.log('PASS populated candidate profile HTTP save/read, cross-account and anonymous denial');
 }
 // Actual Auth tokens and Storage bytes; no production or persistent fixture data.
-async function verifyRecruitment(env,fixtures,db,lifecycle){
+async function verifyRecruitment(env,fixtures,db,lifecycle,adapter){
  const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
  const {admin,candidate,employer}=fixtures,other=fixtures['storage-other'];
  for(const f of [admin,candidate,employer,other])assert.match(f.id,uuid);
@@ -2327,6 +2370,8 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   console.log('PASS withdrawn application messaging is read-only');
   stage='restricted-communication-cutover';
   const connections=await db.installRestrictedCommunication();
+  stage='restored-candidate-sign-in';
+  await db.verifyRestoredCandidateSignIn(adapter);
   stage='restricted-communication-auth-dependencies';
   const {verifyCredential,readRoles}=localCommunicationAuthDependencies(env);
   const {createIntegratedCommunication}=await import('../server/proposals/integrated-communication.mjs');
@@ -3164,7 +3209,7 @@ async function main(){
   }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle);await verifyNotificationPrivacy(env,fixtures);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
