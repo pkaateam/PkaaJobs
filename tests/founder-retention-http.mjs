@@ -45,3 +45,17 @@ const late=createFounderRetentionClient({...clientOptions,fetchImpl:async()=>{se
 await assert.rejects(late());
 session={...session,owner:id(3)};await assert.rejects(client());assert.equal(calls,1);
 console.log('PASS founder retention HTTP/client composition: founder-only, closed gate, rate admission, live-session revalidation, minimized report and stale-session denial');
+
+ // Cancellation must dispose the unread stream, not merely refuse to display it.
+ for(const failure of ['stale-session','wrong-content-type','non-success']){
+  session={owner:founderId,verifiedAdmin:true,generation:5,accessToken:token};
+  let cancelled=0;
+  const denied=createFounderRetentionClient({...clientOptions,fetchImpl:async()=>{
+   if(failure==='stale-session')session={...session,generation:6};
+   const stream=new ReadableStream({cancel(){cancelled++;}});
+   return new Response(stream,{status:failure==='non-success'?403:200,headers:{'content-type':failure==='wrong-content-type'?'text/plain':'application/json'}});
+  }});
+  await assert.rejects(denied());assert.equal(cancelled,1);
+ }
+ console.log('PASS founder retention denied response streams cancelled without parsing');
+
