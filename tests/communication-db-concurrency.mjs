@@ -7,6 +7,8 @@ import {execFileSync,spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 const container=process.env.FIXTURE_CONTAINER||'';
 assert.match(container,/^[a-f0-9]{64}$/);assert.equal(process.env.GITHUB_ACTIONS,'true');
+const foundationAccountOnly=process.argv.includes('--foundation-account-only');
+assert.ok(process.argv.slice(2).every(arg=>arg==='--foundation-account-only'),'Unknown communication acceptance mode');
 const db='pkaa_communication_fixture',args=['psql','-X','-qAt','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'];
 const sql=input=>execFileSync('docker',['exec','-i',container,...args],{input,encoding:'utf8',timeout:15000}).trim();
 execFileSync('docker',['exec',container,'createdb','-U','postgres',db],{timeout:15000});
@@ -178,6 +180,14 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
  }
  assert.equal(sql(absent),'t');
  console.log('PASS isolated Foundation account execution composition, restricted lifecycle and rollback in synthetic PostgreSQL');
+}
+
+// The dedicated focused workflow runs only the provisioning and composed
+// account acceptance above. Full authentication CI still executes every
+// remaining scenario; this mode is not a substitute for release acceptance.
+if(foundationAccountOnly){
+ console.log('PASS focused synthetic Foundation account acceptance; managed provider and full communication acceptance remain separate');
+ process.exit(0);
 }
 
 const session=(actor,sid,role)=>{
