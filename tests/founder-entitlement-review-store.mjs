@@ -4,6 +4,7 @@ import {fingerprintServiceEntitlement} from '../server/proposals/service-entitle
 import {createFounderEntitlementReviewStore} from '../server/proposals/founder-entitlement-review-store.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const founder=id(1),owner=id(2),companyId=id(3),requestId=id(4),targetId=id(5),session=id(6),publicationId=id(7),subscriptionId=id(8),eventId=id(9),token='synthetic.fixture.token';
+let integrated=false,auditRow=null;
 let clock=Date.parse('2026-12-03T12:00:00Z'),mode='normal',head=null,checks=0,connections=0,calls=[],releases=[];
 const now=()=>clock,scope={companyId,requestId,targetId,targetKind:'job'};
 const fields=['event_id','request_id','company_id','plan_id','price_revision','target_kind','target_id','publication_event_id','subscription_review_event_id','previous_event_id','actor_id','decision','reason','evidence_fingerprint'];
@@ -11,7 +12,12 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
  calls.push({sql,p});
  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
  if(sql.startsWith('select set_config')||sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
+ if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
+ if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
+ if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:founder,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&checks===2)}]};}
+ if(sql.startsWith('select id from public.companies'))return {rows:[{id:companyId}]};
+ if(sql.startsWith('select id,company_id,plan_id,price_revision'))return {rows:[{id:requestId,company_id:companyId,plan_id:'featured-weekly',price_revision:'v1'}]};
  if(sql.startsWith('select id,owner_id'))return {rows:[{id:companyId,owner_id:owner,verification_status:'verified'}]};
  if(sql.startsWith('select id,company_id,requested_by'))return {rows:[{id:requestId,company_id:companyId,requested_by:owner,plan_id:'featured-weekly',price_revision:'v1',status:mode==='cancelled'?'cancelled':'quote_review'}]};
  if(sql.startsWith('select plan_id,revision'))return {rows:[{plan_id:'featured-weekly',revision:'v1',amount:'12.50',currency:'USD'}]};
@@ -19,8 +25,16 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
  if(sql.includes('from public.jobs'))return {rows:[{id:targetId,company_id:mode==='foreign'?id(90):companyId,status:'approved',is_sponsored:mode==='sponsored',expires_at:'2026-12-10T12:00:00.000Z'}]};
  if(sql.includes('from private.business_price_publication_heads'))return {rows:[{event_id:publicationId,plan_id:'featured-weekly',revision:mode==='newPrice'?'v2':'v1',decision:mode==='withdrawn'?'withdraw':'publish',amount:'12.50',currency:'USD'}]};
  if(sql.includes('from private.business_subscription_review_events e'))return {rows:[{event_id:subscriptionId,request_id:requestId,company_id:companyId,plan_id:'featured-weekly',price_revision:'v1',decision:mode==='rejected'?'reject':'eligible_for_review'}]};
- if(sql.includes('from private.business_entitlement_review_events e'))return {rows:head?[head]:[]};
- if(sql.startsWith('insert into private.business_entitlement_review_events'))return {rows:mode==='writeFailed'?[]:[Object.fromEntries(fields.map((k,i)=>[k,p[i]]))]};
+ if(sql.includes('from private.business_entitlement_review_events e')){
+  if(integrated&&sql.includes('e.evidence_fingerprint'))return {rows:auditRow&&(!sql.includes('($5::uuid')||p[4]===null||p[4]===auditRow.event_id)?[auditRow]:[]};
+  return {rows:head?[head]:[]};
+ }
+ if(sql.startsWith('insert into private.business_entitlement_review_events')){
+  if(mode==='writeFailed')return {rows:[]};
+  const row=Object.fromEntries(fields.map((k,i)=>[k,p[i]]));
+  if(integrated){auditRow={...row,created_at:'2026-12-03T12:00:01.000001Z'};head={event_id:row.event_id,decision:row.decision};}
+  return {rows:[row]};
+ }
  throw Error('Unexpected query: '+sql);
  },release:async destroy=>releases.push(destroy)};}};
 await assert.rejects(()=>createFounderEntitlementReviewStore(config).inspect(token,founder,scope));
@@ -83,3 +97,31 @@ const httpEvent=(await response.json()).event;assert.equal(httpEvent.recorded,tr
 const disabledRouter=createBusinessAdministrationRouter({...httpConfig,features:{entitlementReviewInspect:true,entitlementReviewDecision:true}});
 assert.equal((await disabledRouter(req(inspectPath))).status,503);assert.equal((await disabledRouter(req(decisionPath,decision))).status,503);
 console.log('PASS founder entitlement HTTP authorization, separate feature gates, exact input and nonactivation');
+
+const {createFounderEntitlementReviewClient}=await import('../client/proposals/founder-entitlement-review-client.mjs');
+integrated=true;head=null;auditRow=null;mode='normal';checks=0;calls=[];
+const features={entitlementReviewInspect:true,entitlementReviewDecision:true,entitlementReviewHistory:true};
+let router=createBusinessAdministrationRouter({...config,origin,features});
+let browserSession={owner:founder,generation:1,verifiedAdmin:true,accessToken:token},loseResponse=false;
+const browser=createFounderEntitlementReviewClient({enabled:true,origin,founderId:founder,getSession:()=>browserSession,ensureSession:async()=>{},newId:()=>id(30),fetchImpl:async(url,options)=>{
+ const headers=new Headers(options.headers);headers.set('origin',origin);
+ const result=await router(new Request(url,{...options,headers}));
+ if(loseResponse&&url.endsWith('/entitlement-review-decision')&&result.status===201)throw Error('Synthetic lost response after successful transaction');
+ return result;
+}});
+const beforeClosed=connections;await assert.rejects(()=>browser.inspect(scope));assert.equal(connections,beforeClosed);
+router=createBusinessAdministrationRouter({...config,origin,enabled:true,features});
+const evidence=await browser.inspect(scope);assert.equal(evidence.readiness.eligibleForFurtherReview,true);
+const choice={...scope,expectedFingerprint:evidence.evidenceFingerprint,expectedPreviousEventId:evidence.previousEventId,decision:'defer',reason:'Integrated promotion review',confirmed:true};
+loseResponse=true;await assert.rejects(()=>browser.decide(choice));assert.equal(browser.status(scope).state,'unconfirmed');
+assert.equal(auditRow.event_id,id(30));assert.equal(calls.filter(c=>c.sql.startsWith('insert into')).length,1);
+await assert.rejects(()=>browser.decide(choice));
+loseResponse=false;const recovered=await browser.history({...scope,eventId:id(30),limit:1});
+assert.equal(recovered.records[0].eventId,id(30));assert.equal(browser.status(scope).state,'recorded');
+assert.equal(recovered.promotionActivated,false);assert.equal(recovered.paymentCollected,false);
+await assert.rejects(()=>browser.decide(choice));
+assert.equal(calls.filter(c=>c.sql.startsWith('insert into')).length,1);
+mode='limited';await assert.rejects(()=>browser.inspect(scope));
+mode='normal';const fresh=await browser.inspect(scope);assert.equal(fresh.previousEventId,id(30));assert.notEqual(fresh.evidenceFingerprint,evidence.evidenceFingerprint);
+const beforeLogout=connections;browserSession={...browserSession,generation:2,verifiedAdmin:false};await assert.rejects(()=>browser.inspect(scope));assert.equal(connections,beforeLogout);
+console.log('PASS composed founder promotion client, router, rate limit, lost response recovery and closed release gates (synthetic database)');
