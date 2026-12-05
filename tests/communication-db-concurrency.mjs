@@ -298,6 +298,39 @@ console.log('PASS real PostgreSQL communication router/client integration with s
  assert.deepEqual(failing.status(),{accepting:false,inFlight:0,drained:true});
  assert.equal((await failing.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
  console.log('PASS communication drain releases failed admitted work without retry or reopening');
+ // A replacement must be separately selected; the retired host must never
+ // resume admission. This tests a host-local restart, not distributed fencing.
+ const recordsBeforeRestart=sql("select count(*) from public.application_messages;");
+ const requestsBeforeRestart=sql("select count(*) from private.application_message_requests;");
+ const auditsBeforeRestart=sql("select count(*) from public.application_message_report_events;");
+ const inactiveReplacement=createCommunicationDrainGate({handler:router});
+ assert.equal((await inactiveReplacement.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
+ await inactiveReplacement.close();
+ const replacement=createCommunicationDrainGate({enabled:true,handler:router});
+ try{
+  actor=employer;sid=es;role='employer';generation++;
+  const recovered=await replacement.handle(lifecycleRequest(receiptPath,receiptInput));
+  assert.equal(recovered.status,200);
+  assert.deepEqual(await recovered.json(),{status:'recorded',...receiptInput,messageId:incoming.id,deliveryConfirmed:false,readConfirmed:false});
+  assert.equal((await lifecycle.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
+  actor=candidate;sid=cs;role='candidate';generation++;
+  const candidateHistory=await replacement.handle(lifecycleRequest('/communication/application-thread',{applicationId:app,before:null,limit:25}));
+  assert.equal(candidateHistory.status,200);
+  assert.ok((await candidateHistory.json()).messages.some(m=>m.id===incoming.id));
+  // Quota exhaustion survives a new host: the earlier saturated candidate
+  // write bucket still denies a new block without changing the database.
+  const quotaStillDenied=await replacement.handle(lifecycleRequest(safety,{applicationId:app,action:'block'}));
+  assert.equal(quotaStillDenied.status,429);
+  await quotaStillDenied.body?.cancel();
+  assert.equal(sql("select count(*) from public.application_message_blocks;"),'0');
+  assert.equal(sql("select count(*) from public.application_messages;"),recordsBeforeRestart);
+  assert.equal(sql("select count(*) from private.application_message_requests;"),requestsBeforeRestart);
+  assert.equal(sql("select count(*) from public.application_message_report_events;"),auditsBeforeRestart);
+ }finally{await replacement.close();}
+ assert.deepEqual(replacement.status(),{accepting:false,inFlight:0,drained:true});
+ assert.equal((await lifecycle.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
+ console.log('PASS communication lifecycle replacement: explicitly selected fresh host, retired host stays closed, receipts and history preserved, durable quota still enforced');
+
 
 
 
