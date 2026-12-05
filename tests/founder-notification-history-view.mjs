@@ -63,7 +63,12 @@ console.log('PASS founder notification history dashboard: page counts, filters, 
   await n('Export').fire('click');
   assert.equal(calls.length,before+1);assert.deepEqual(calls.at(-1).filter,calls.at(-2).filter);
   assert.equal(exportedFiles.length,1);assert.match(exportedFiles[0].filename,/\.csv$/);
-  assert.ok(exportedFiles[0].content.includes(rows[0].receiptId));
+  // The CSV is aggregate-safe receipt metadata, not a copy of private IDs.
+  assert.match(exportedFiles[0].content,/displayed_page_only,daily_report,uncertain,/);
+  for(const row of rows)for(const identifier of [row.receiptId,row.eventId])assert.ok(!exportedFiles[0].content.includes(identifier));
+  assert.ok(!exportedFiles[0].content.includes(founderId));
+  assert.ok(!exportedFiles[0].content.includes(initial.accessToken));
+  assert.equal(exportedFiles[0].content.trimEnd().split('\r\n').length,26);
   const original=rows[0].outcome;rows[0].outcome='delivered';
   await n('Export').fire('click');assert.equal(exportedFiles.length,1);
   await n('Export').fire('click');assert.equal(exportedFiles.length,2);
