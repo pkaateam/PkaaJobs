@@ -1,0 +1,55 @@
+// Read-only executive reporting. Explicit mount; no commercial activation.
+import {createBusinessPerformanceClient} from './business-performance-client.mjs';
+const labels={
+ idle:['Load business performance.','ផ្ទុកលទ្ធផលអាជីវកម្ម។','加载业务表现。'],loading:['Loading…','កំពុងផ្ទុក…','正在加载…'],error:['Report unavailable. Please retry.','មិនអាចផ្ទុករបាយការណ៍បាន។ សូមព្យាយាមម្តងទៀត។','报告暂不可用，请重试。'],
+ note:['Recorded quotation activity and current review decisions only. Not sales, active subscriptions or recognized revenue.','សកម្មភាពសម្រង់តម្លៃ និងការសម្រេចពិនិត្យបច្ចុប្បន្នប៉ុណ្ណោះ។ មិនមែនការលក់ ការជាវសកម្ម ឬចំណូលទេ។','仅显示已记录的报价活动及当前审核决定，不代表销售、有效订阅或确认收入。'],
+ requestCount:['Quotation requests','សំណើសម្រង់តម្លៃ','报价申请'],distinctRequestingCompanies:['Distinct requesting companies','ក្រុមហ៊ុនដែលបានស្នើ','申请公司数'],awaitingReview:['Open quotations','សម្រង់តម្លៃមិនទាន់បិទ','未取消报价'],cancelled:['Cancelled quotations','សម្រង់តម្លៃដែលបានលុបចោល','已取消报价'],
+ services:['Service comparison','ប្រៀបធៀបសេវា','服务对比'],recurring:['Recurring quotation review','ពិនិត្យសម្រង់តម្លៃប្រចាំកាល','周期性报价审核'],
+ 'free-employer':['Free employer','និយោជកឥតគិតថ្លៃ','免费雇主'],'featured-single':['Single placement','ការផ្សាយម្តង','单次推广'],'featured-weekly':['Weekly featured jobs','ការងារពិសេសប្រចាំសប្តាហ៍','每周精选职位'],'sponsorship-monthly':['Monthly sponsorship','ការឧបត្ថម្ភប្រចាំខែ','每月赞助'],
+ unreviewed:['Unreviewed','មិនទាន់ពិនិត្យ','未审核'],eligible_for_review:['Eligible for further review','មានសិទ្ធិពិនិត្យបន្ថែម','符合进一步审核条件'],defer:['Deferred','បានពន្យារ','暂缓'],reject:['Rejected','បានបដិសេធ','已拒绝'],
+ empty:['No quotation records.','មិនមានកំណត់ត្រាសម្រង់តម្លៃ។','没有报价记录。']
+};
+export function mountBusinessPerformanceView({enabled=false,origin,document,getSession,ensureSession,getLocale=()=> 'en',fetchImpl}={}){
+ const n=Object.fromEntries(['Controls','Load','Status','Summary','Services','Recurring'].map(k=>[k,document.getElementById('adminBusinessPerformance'+k)]));
+ if(Object.values(n).some(v=>!v))throw Error('Business performance controls missing');
+ let destroyed=false,identity=null,report=null,state='idle',sequence=0;
+ const client=createBusinessPerformanceClient({enabled,origin,getSession:()=>destroyed?null:getSession(),ensureSession,fetchImpl});
+ const tr=k=>labels[k][getLocale()==='km'?1:['zh','zh-Hans','zh-CN','zh-Hant'].includes(getLocale())?2:0];
+ const node=(tag,text)=>{const p=document.createElement(tag);p.textContent=text;return p;};
+ const metric=(parent,k,value)=>{parent.append(node('dt',tr(k)),node('dd',String(value)));};
+ function meter(parent,k,value,max){
+  const label=tr(k)+': '+value,p=node('p',label),m=document.createElement('meter');m.min=0;m.max=Math.max(1,max);m.value=value;m.setAttribute('aria-label',label);parent.append(p,m);
+ }
+ function render(){
+  const active=client.sync(),s=active?getSession():null,next=s?s.owner+':'+s.generation:null;
+  if(next!==identity||!next){identity=next;sequence++;report=null;state='idle';}
+  n.Controls.disabled=!active;n.Load.disabled=!active||state==='loading';
+  for(const k of ['Status','Summary','Services','Recurring'])n[k].replaceChildren();
+  if(!active)return;
+  if(!report){n.Status.append(node('p',tr(state)));return;}
+  n.Status.append(node('p',tr('note')));
+  if(!report.requestCount)n.Status.append(node('p',tr('empty')));
+  const summary=document.createElement('dl');
+  for(const k of ['requestCount','distinctRequestingCompanies','awaitingReview','cancelled'])metric(summary,k,report[k]);
+  n.Summary.append(summary);
+  n.Services.append(node('h5',tr('services')));
+  const maximum=Math.max(1,...report.plans.map(p=>p.requests));
+  for(const p of report.plans){
+   const section=document.createElement('section'),details=document.createElement('dl');
+   meter(section,p.planId,p.requests,maximum);metric(details,'awaitingReview',p.awaitingReview);metric(details,'cancelled',p.cancelled);section.append(details);n.Services.append(section);
+  }
+  n.Recurring.append(node('h5',tr('recurring')));
+  const totals=document.createElement('dl');metric(totals,'requestCount',report.recurring.requests);metric(totals,'distinctRequestingCompanies',report.recurring.distinctRequestingCompanies);metric(totals,'cancelled',report.recurring.cancelled);n.Recurring.append(totals);
+  const open=report.recurring.requests-report.recurring.cancelled;
+  for(const k of ['unreviewed','eligible_for_review','defer','reject'])meter(n.Recurring,k,report.recurring.currentReview[k],open);
+ }
+ async function load(){
+  render();if(n.Load.disabled)return;
+  const original=identity,request=++sequence;report=null;state='loading';render();
+  try{const result=await client.load();if(sequence===request&&identity===original){report=result;state='idle';}}
+  catch{if(sequence===request&&identity===original)state='error';}
+  finally{render();}
+ }
+ n.Load.addEventListener('click',load);
+ render();return Object.freeze({sync:render,destroy:()=>{destroyed=true;n.Load.removeEventListener('click',load);render();}});
+}
