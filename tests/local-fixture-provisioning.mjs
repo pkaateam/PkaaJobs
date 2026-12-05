@@ -47,7 +47,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    stage='read-roles';const actual=await adapter.readRoles(user.id,entry.token);
    assert.ok(Array.isArray(actual)&&actual.length===1&&actual[0]===role);
    fixtures[kind]={id:user.id,token:entry.token};
-   if(browserWork&&['candidate','employer'].includes(kind))browserCredentials.set(kind,{email,password});
+   if(browserWork&&['candidate','employer','storage-owner'].includes(kind))browserCredentials.set(kind,{email,password});
   }
   // Only the designated disposable storage-owner identity can be logged out
   // early by integrated communication acceptance. Confirmed logout consumes
@@ -63,13 +63,14 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
   // Rotate that exact fixture's API session before/after the browser; never
   // hand out passwords in the fixture map or touch unrelated accounts.
   const runParticipantBrowser=async(kind,runBrowser)=>{
-   assert.ok(browserWork&&['candidate','employer'].includes(kind)&&typeof runBrowser==='function');
+   assert.ok(browserWork&&['candidate','employer','storage-owner'].includes(kind)&&typeof runBrowser==='function');
    const fixture=fixtures[kind],credentials=browserCredentials.get(kind);
    const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
    assert.ok(entry&&credentials&&entry.email===credentials.email);
    browserCredentials.delete(kind); // one replay per participant
    await adapter.signOut(entry.token);delete entry.token;delete fixture.token;
-   const identity={id:entry.id,email:entry.email,password:credentials.password,role:kind};
+   const role=kind==='storage-owner'?'candidate':kind;
+   const identity={id:entry.id,email:entry.email,password:credentials.password,role};
    try{await runBrowser(identity);}
    finally{
     delete identity.password;
@@ -79,7 +80,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
     const verified=await adapter.getUser(entry.token);
     assert.ok(verified?.id===entry.id&&verified.email===entry.email&&verified.is_anonymous===false);
     const roles=await adapter.readRoles(entry.id,entry.token);
-    assert.deepEqual(roles,[kind]);fixture.token=entry.token;
+    assert.deepEqual(roles,[role]);fixture.token=entry.token;
    }
   };
   fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser});
@@ -152,6 +153,11 @@ async function selfTest(){
   assert.equal(f.employer.token,employerToken);assert.equal(tokens.get(employerToken),f.employer.id);
   await assert.rejects(lifecycle.runParticipantBrowser('candidate',async()=>{}));
   await assert.rejects(lifecycle.runParticipantBrowser('admin',async()=>{}));
+  await assert.rejects(lifecycle.runParticipantBrowser('storage-other',async()=>{}));
+  const ownerBefore=f['storage-owner'].token;
+  await lifecycle.runParticipantBrowser('storage-owner',async i=>{assert.equal(i.role,'candidate');assert.equal(i.id,f['storage-owner'].id);assert.equal(tokens.has(ownerBefore),false);});
+  assert.notEqual(f['storage-owner'].token,ownerBefore);assert.equal(tokens.get(f['storage-owner'].token),f['storage-owner'].id);
+  await assert.rejects(lifecycle.runParticipantBrowser('storage-owner',async()=>{}));
   const before=f.employer.token;await assert.rejects(lifecycle.runParticipantBrowser('employer',async()=>{throw Error('Browser failed');}));
   assert.notEqual(f.employer.token,before);assert.equal(tokens.get(f.employer.token),f.employer.id);
  }});
