@@ -50,10 +50,11 @@ export function createTelegramConfirmationChallenge({enabled=false,userBotToken,
   try{
    const v=await parse(request,true);if(!v)return status('denied');
    const bound=Object.freeze({...v.scope,challengeId:v.challengeId,approvalReference:v.approvalReference});
-   const a=await verifyApproval(bound,v.credential),stamp=now();
+   // Copy the trusted approval result before another asynchronous dependency runs.
+   const result=await verifyApproval(bound,v.credential),a=result&&Object.freeze({...result}),stamp=now();
    if(!a||!Object.keys(bound).every(k=>a[k]===bound[k])||a.verified!==true||a.approved!==true||a.revoked!==false||a.source!=='explicit-operation-confirmation'||!clock(a.approvedAt)||!clock(stamp)||a.approvedAt>stamp||stamp-a.approvedAt>=300000||stamp<v.stamp)return status('denied');
    if(!matches(await verifySession(v.credential),v.scope))return status('denied');
-   const finish=now();if(!clock(finish)||finish<stamp||finish-a.approvedAt>=300000)return status('denied');
+   const finish=now();if(!clock(finish)||finish<stamp||finish<a.approvedAt||finish-a.approvedAt>=300000)return status('denied');
    // Store MUST lock and consume the exact durable challenge and approval
    // reference once, check its expiry and live actor, then insert the durable
    // confirmation atomically. Never treat a duplicate as fresh approval.
