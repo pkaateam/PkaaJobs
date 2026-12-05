@@ -202,3 +202,42 @@ entitlementMode='pending';const entitlementTask=entitlementClient.entitlementRev
 await assert.rejects(()=>entitlementClient.catalog({companyId:company}));
 session={...initial,generation:101};entitlementClient.sync();pending();await assert.rejects(()=>entitlementTask);assert.equal(entitlementCalls.at(-1).options.signal.aborted,true);
 console.log('PASS employer entitlement status client: ownership, historical state, privacy, no activation and logout cleanup');
+
+session={...initial,generation:70};mode='normal';let promotionMode='normal',promotionCalls=[];
+const promotionScope={companyId:company,requestId:id(89),targetKind:'job',targetId:id(91)};
+const promotionConfig={...config,fetchImpl:async(url,options)=>{
+ const scope=JSON.parse(options.body);promotionCalls.push({url,options});
+ if(promotionMode==='pending')await new Promise(resolve=>pending=resolve);
+ const review={...scope,planId:scope.targetKind==='job'?'featured-weekly':'sponsorship-monthly',quotedPrice:{revision:'v1',amount:'12.50',currency:'USD',internal:'discard'},quoteStatus:'quote_review',reviewStatus:'further_review_required',lastReviewedAt:'2026-12-05T01:00:00.000001Z',historicalReviewOnly:true,currentEligibilityVerified:false,entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false,startsAt:null,expiresAt:null,reason:'PRIVATE',evidenceFingerprint:'PRIVATE'};
+ if(promotionMode==='cancelled'){review.quoteStatus='cancelled';review.reviewStatus='quotation_cancelled';}
+ if(promotionMode==='empty'){review.reviewStatus='not_reviewed';review.lastReviewedAt=null;}
+ if(promotionMode==='foreign')review.companyId=id(99);
+ if(promotionMode==='wrongRequest')review.requestId=id(99);
+ if(promotionMode==='wrongTarget')review.targetId=id(99);
+ if(promotionMode==='wrongKind')review.targetKind='advertisement';
+ if(promotionMode==='wrongPlan')review.planId='sponsorship-monthly';
+ if(promotionMode==='zero')review.quotedPrice.amount='0.00';
+ if(promotionMode==='currency')review.quotedPrice.currency='EUR';
+ if(promotionMode==='activation')review.promotionActivated=true;
+ if(promotionMode==='payment')review.paymentCollected=true;
+ if(promotionMode==='eligibility')review.currentEligibilityVerified=true;
+ if(promotionMode==='notHistorical')review.historicalReviewOnly=false;
+ if(promotionMode==='missingTime')review.lastReviewedAt=null;
+ if(promotionMode==='invalidTime')review.lastReviewedAt='2026-02-30T01:00:00.000001Z';
+ if(promotionMode==='cancelMismatch')review.quoteStatus='cancelled';
+ if(promotionMode==='expiry')review.expiresAt='2026-12-31T00:00:00Z';
+ return new Response(JSON.stringify({status:'ok',review}),{status:200,headers:{'content-type':'application/json'}});
+}};
+await assert.rejects(()=>createEmployerServiceClient(promotionConfig).entitlementReviewStatus(promotionScope));
+const promotionClient=createEmployerServiceClient({...promotionConfig,enabled:true});
+await assert.rejects(()=>promotionClient.entitlementReviewStatus({...promotionScope,companyId:id(99)}));
+await assert.rejects(()=>promotionClient.entitlementReviewStatus({...promotionScope,targetKind:'unknown'}));assert.equal(promotionCalls.length,0);
+const promotion=await promotionClient.entitlementReviewStatus(promotionScope);
+assert.equal(promotionCalls[0].url,origin+'/business/employer/entitlement-review-status');assert.deepEqual(JSON.parse(promotionCalls[0].options.body),promotionScope);
+assert.equal(promotion.reviewStatus,'further_review_required');assert.equal(promotion.historicalReviewOnly,true);assert.equal(promotion.currentEligibilityVerified,false);assert.ok(!JSON.stringify(promotion).includes('PRIVATE'));assert.ok(!Object.hasOwn(promotion.quotedPrice,'internal'));assert.ok(Object.isFrozen(promotion)&&Object.isFrozen(promotion.quotedPrice));
+const ad=await promotionClient.entitlementReviewStatus({...promotionScope,targetKind:'advertisement'});assert.equal(ad.planId,'sponsorship-monthly');
+for(const [m,status] of [['cancelled','quotation_cancelled'],['empty','not_reviewed']]){promotionMode=m;assert.equal((await promotionClient.entitlementReviewStatus(promotionScope)).reviewStatus,status);}
+for(const failure of ['foreign','wrongRequest','wrongTarget','wrongKind','wrongPlan','zero','currency','activation','payment','eligibility','notHistorical','missingTime','invalidTime','cancelMismatch','expiry']){promotionMode=failure;await assert.rejects(()=>promotionClient.entitlementReviewStatus(promotionScope));}
+promotionMode='pending';const promotionTask=promotionClient.entitlementReviewStatus(promotionScope);await new Promise(r=>setImmediate(r));
+await assert.rejects(()=>promotionClient.catalog({companyId:company}));session={...initial,generation:71,verifiedEmployer:false};promotionClient.sync();pending();await assert.rejects(()=>promotionTask);assert.equal(promotionCalls.at(-1).options.signal.aborted,true);
+console.log('PASS employer promotion historical status client ownership, response projection, nonactivation and session isolation');
