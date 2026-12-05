@@ -1218,8 +1218,14 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
      stage='native-active-candidate-send';
      const nativeEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
      const sendBody='Synthetic native active message candidate';
-     let sendCount=0,recordedMessage=null;
+     let sendCount=0,recordedMessage=null,nativeRequestId=null;
      const nativeRouter=async request=>{
+      if(new URL(request.url).pathname==='/communication/application-messages'){
+       const payload=await request.clone().json();
+       assert.equal(payload.applicationId,id);assert.equal(payload.body,sendBody);
+       assert.match(payload.requestId,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+       nativeRequestId=payload.requestId;
+      }
       const response=await communication(request);
       if(new URL(request.url).pathname==='/communication/application-messages'){
        assert.equal(response.status,201);
@@ -1240,7 +1246,19 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
       assert.deepEqual((await after.json()).messages,[...persisted,recordedMessage]);
      }
      await assertUnread(0);
-     console.log('PASS real native candidate message recorded once, persisted for both participants after reload and API session rotation');
+     stage='native-active-candidate-receipt-isolation';
+     assert.ok(nativeRequestId);
+     const senderReceipt=await comm(actor,'/communication/application-receipt',{applicationId:id,requestId:nativeRequestId});
+     assert.equal(senderReceipt.status,200);
+     assert.deepEqual(await senderReceipt.json(),{status:'recorded',applicationId:id,requestId:nativeRequestId,messageId:recordedMessage.id,deliveryConfirmed:false,readConfirmed:false});
+     const recipientReceipt=await comm(employer,'/communication/application-receipt',{applicationId:id,requestId:nativeRequestId});
+     assert.equal(recipientReceipt.status,200);
+     assert.deepEqual(await recipientReceipt.json(),{status:'unconfirmed',applicationId:id,requestId:nativeRequestId,messageId:null,deliveryConfirmed:false,readConfirmed:false});
+     for(const outsider of [candidate,admin]){
+      const deniedReceipt=await comm(outsider,'/communication/application-receipt',{applicationId:id,requestId:nativeRequestId});
+      assert.ok([403,503].includes(deniedReceipt.status),'Unrelated native message receipt accepted');await deniedReceipt.body?.cancel();
+     }
+     console.log('PASS real native candidate message recorded once, persisted for both participants after reload and API session rotation, with receipt ownership enforced');
 
 
     }
