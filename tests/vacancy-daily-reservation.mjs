@@ -605,3 +605,33 @@ for(const fault of ['invalid-start','invalid-current','finish-clock-failure']){
  assert.equal(runtime.health().retryAuthorized,false);
 }
 console.log('PASS scheduler runtime clock fault isolation');
+
+{
+ const admission={invocationId:session,startedAt:dispatchAt,maxSources:1,state:'running'};
+ const item={ordinal:0,batchId,sourceId:'fixture',scheduleRevision,slotDate:'2026-12-04'};
+ for(const scenario of ['closed','foreign-actor','wrong-day','wrong-ordinal','wrong-receipt','success','lost-commit']){
+  let checkouts=0,writes=0;
+  const coordinator=createSchedulerCoordination({enabled:scenario!=='closed',schedulerActorId:actor,now:dispatchNow,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600}),connect:async()=>{checkouts++;return {release:async()=>{},query:async(q,p)=>{
+   if(['begin','commit','rollback'].includes(q)){if(q==='commit'&&scenario==='lost-commit')throw Error('Commit unavailable');return {command:q.toUpperCase()};}
+   if(q.startsWith('select set_config')||q.startsWith('lock table'))return {rows:[]};
+   if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+   if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+   if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+   assert.ok(q.startsWith('insert into private.vacancy_scheduler_dispatch_items'));assert.ok(q.includes("i.state='running'"));assert.ok(q.includes('count(*)'));writes++;
+   assert.deepEqual(p,[session,actor,dispatchAt,1,0,batchId,'fixture',scheduleRevision,'2026-12-04',dispatchAt]);
+   return {rows:[{invocation_id:session,ordinal:0,batch_id:batchId,source_id:scenario==='wrong-receipt'?'other':'fixture',schedule_revision:scheduleRevision,slot_date:'2026-12-04'}]};
+  }};}});
+  const ref=scenario==='wrong-day'?{...item,slotDate:'2026-12-05'}:scenario==='wrong-ordinal'?{...item,ordinal:1}:item;
+  if(scenario==='success')assert.deepEqual(await coordinator.recordIntent('token',actor,admission,ref),{invocationId:session,...item});
+  else await assert.rejects(coordinator.recordIntent('token',scenario==='foreign-actor'?session:actor,admission,ref));
+  assert.equal(writes,['success','wrong-receipt','lost-commit'].includes(scenario)?1:0);
+  assert.equal(checkouts,writes);
+ }
+ for(const scenario of ['confirmed','denied','exception','window-closed']){
+  let writes=0,executions=0,clock=dispatchNow();
+  const dispatch=createScheduledDispatcher({enabled:true,schedulerActorId:actor,maxPerTick:1,now:()=>clock,newBatchId:()=>batchId,selectCandidates:async()=>({asOf:dispatchAt,candidates:[dispatchCandidates[0]],executionAuthorized:false}),execute:async(t,a,input)=>{assert.equal(writes,1);executions++;return {...input,slotDate:item.slotDate,status:'recorded',persisted:true,retryAuthorized:false,publicationEnabled:false};}});
+  const outcome=await dispatch('token',async intent=>{writes++;assert.deepEqual(intent,item);if(scenario==='exception')throw Error('Unconfirmed evidence');if(scenario==='window-closed')clock=Date.parse(dispatchEnd);return scenario!=='denied';});
+  assert.equal(writes,1);assert.equal(executions,scenario==='confirmed'?1:0);assert.equal(outcome.records[0].status,scenario==='confirmed'?'recorded':'unconfirmed');assert.equal(outcome.retryAuthorized,false);
+ }
+}
+console.log('PASS dispatch intent admission: exact evidence, ownership, ambiguous commit, pre-execution denial and expiry');
