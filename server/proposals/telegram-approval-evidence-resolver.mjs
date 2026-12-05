@@ -25,7 +25,7 @@ export function createTelegramApprovalEvidenceResolver({enabled=false,issuer,pub
    if(!exact(input,[...scopeKeys,...(byReference?['approvalReference']:[])])||!validScope(input)||byReference&&!uuid(input.approvalReference)||typeof credential!=='string'||credential.length<20||credential.length>8192)return null;
    const scope=Object.freeze({...input}),start=now();
    if(!clock(start)||!actorMatches(await verifySession(credential),scope))return null;
-   const raw=await readEvidence(scope),envelope=raw&&Object.freeze({...raw});
+   const raw=await readEvidence(scope,credential),envelope=raw&&Object.freeze({...raw});
    if(!exact(envelope,['evidence','signature'])||!exact(envelope.evidence,evidenceKeys)||typeof envelope.signature!=='string'||!/^[A-Za-z0-9_-]{86}$/.test(envelope.signature))return null;
    const v=Object.freeze({...envelope.evidence}),stamp=now();
    if(!Object.keys(scope).every(k=>v[k]===scope[k])||v.issuer!==issuer||v.audience!==audience||v.source!==source||!uuid(v.approvalReference)||!clock(stamp)||stamp<start||
@@ -34,7 +34,7 @@ export function createTelegramApprovalEvidenceResolver({enabled=false,issuer,pub
    if(sig.length!==64||sig.toString('base64url')!==envelope.signature||!verify(null,signedBytes(v),key,sig))return null;
    // A signed but revoked/consumed approval is not usable. A trusted live
    // status reader must check the exact signed record, never browser state.
-   if(await checkActive(v)!==true||!actorMatches(await verifySession(credential),scope))return null;
+   if(await checkActive(v,credential)!==true||!actorMatches(await verifySession(credential),scope))return null;
    const finish=now();if(!clock(finish)||finish<stamp||finish>=v.expiresAt)return null;
    return Object.freeze({...Object.fromEntries(scopeKeys.map(k=>[k,v[k]])),approvalReference:v.approvalReference,verified:true,approved:true,revoked:false,source,approvedAt:v.approvedAt});
   }catch{return null;}
