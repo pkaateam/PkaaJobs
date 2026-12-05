@@ -3,6 +3,14 @@
 do $guard$
 declare r text; f text; t text;
 begin
+ -- Verify the actual catalog flags, not merely denial by missing grants.
+ foreach t in array array['telegram_webhook_receipts','telegram_ai_quota','telegram_account_links','telegram_notification_queue','telegram_delivery_receipts','telegram_notification_preferences','telegram_identity_replays'] loop
+  if not exists(select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relname=t and c.relrowsecurity and c.relforcerowsecurity) then raise exception 'Forced RLS missing: %',t; end if;
+ end loop;
+ foreach r in array array['pkaa_tg_user_admission_owner','pkaa_tg_user_quota_owner','pkaa_tg_founder_admission_owner','pkaa_tg_founder_quota_owner'] loop
+  if not exists(select 1 from pg_catalog.pg_roles where rolname=r and not (rolcanlogin or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication or rolinherit)) then raise exception 'Unsafe wrapper owner: %',r; end if;
+  if pg_catalog.has_schema_privilege(r,'private','CREATE') then raise exception 'Temporary owner CREATE privilege retained: %',r; end if;
+ end loop;
  foreach r in array array['anon','authenticated','service_role','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_ai','pkaa_telegram_founder_ai','pkaa_telegram_account','pkaa_telegram_user_notice','pkaa_telegram_founder_notice'] loop
   foreach t in array array['telegram_webhook_receipts','telegram_ai_quota','telegram_account_links','telegram_notification_queue','telegram_delivery_receipts','telegram_notification_preferences','telegram_identity_replays'] loop
    if has_table_privilege(r,'private.'||t,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') or has_any_column_privilege(r,'private.'||t,'SELECT,INSERT,UPDATE,REFERENCES') then raise exception 'Unexpected caller table access: % %',r,t; end if;
