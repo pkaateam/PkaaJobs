@@ -224,6 +224,8 @@ jobs:
         run: node tests/founder-entitlement-review-store.mjs
       - name: Founder entitlement audit directory checks
         run: node tests/founder-entitlement-review-directory.mjs
+      - name: Founder entitlement browser client checks
+        run: node tests/founder-entitlement-review-client.mjs
       - name: Founder entitlement history HTTP checks
         run: node tests/founder-entitlement-history-http.mjs
       - name: Founder subscription review directory checks
