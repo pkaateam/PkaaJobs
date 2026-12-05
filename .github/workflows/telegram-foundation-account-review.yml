@@ -10,6 +10,9 @@ on:
       - 'database/review/application-messaging.sql'
       - 'database/proposals/account-access-gate.sql'
       - 'tests/communication-db-concurrency.mjs'
+      - 'tests/foundation-schema-fixture.mjs'
+      - 'tests/foundation-schema-reference.mjs'
+      - 'tests/foundation-schema-fixture-assertions.mjs'
       - 'tests/telegram-account-foundation-execution-acceptance.mjs'
       - 'server/proposals/communication-connection-guard.mjs'
   workflow_dispatch:
@@ -20,6 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   isolated-account-review:
+    if: github.ref == 'refs/heads/develop/build-006-authentication'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     services:
