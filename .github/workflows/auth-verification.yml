@@ -5,6 +5,7 @@ on:
       - develop/build-006-authentication
       - develop/integration
       - develop/consolidation-validation
+      - develop/consolidation-rc01
   pull_request:
     branches:
       - main
@@ -26,6 +27,9 @@ jobs:
           node-version: '22'
       - name: Static authentication checks
         run: node tests/auth-static.mjs
+      - name: RC01 quotation core checks
+        if: ${{ !cancelled() }}
+        run: node tests/rc01-quotation-core.mjs
       - name: Authentication behavior checks
         if: ${{ !cancelled() }}
         run: node tests/auth-behavior.mjs
