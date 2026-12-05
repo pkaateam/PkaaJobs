@@ -936,6 +936,12 @@ import {startVacancySchedulerReconciliation} from '../client/proposals/vacancy-s
  edit(0,session);edit(1,dispatchAt);consent().checked=true;
  edit(0,scheduleRevision);assert.equal(consent().checked,false);
  find('button','Record review').click();assert.equal(calls,0);assert.equal(stored,null);
+ // Each editable reference field independently invalidates existing consent.
+ consent().checked=true;edit(1,'2026-12-05T00:00:00.000Z');assert.equal(consent().checked,false);
+ find('button','Record review').click();assert.equal(calls,0);assert.equal(stored,null);
+ consent().checked=true;edit(1,dispatchAt);assert.equal(consent().checked,false);
+ consent().checked=true;edit(2,batchId);assert.equal(consent().checked,false);
+ find('button','Record review').click();assert.equal(calls,0);assert.equal(stored,null);
  consent().checked=true;find('button','Record review').click();
  await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
  assert.equal(calls,1);assert.deepEqual(JSON.parse(stored),{invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId});
