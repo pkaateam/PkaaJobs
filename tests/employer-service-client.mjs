@@ -165,3 +165,40 @@ reviewMode='cancelled';assert.equal((await reviewClient.subscriptionReadiness(re
 for(const failure of ['foreign','unsafe','zero','mismatch']){reviewMode=failure;await assert.rejects(()=>reviewClient.subscriptionReadiness(reviewRequest));}
 reviewMode='pending';const reviewTask=reviewClient.subscriptionReadiness(reviewRequest);await new Promise(r=>setImmediate(r));await assert.rejects(()=>reviewClient.catalog({companyId:company}));session={...initial,generation:61};reviewClient.sync();pending();await assert.rejects(()=>reviewTask);assert.equal(reviewCalls.at(-1).options.signal.aborted,true);
 console.log('PASS subscription readiness client: owner isolation, strict response, no activation and session cancellation');
+
+
+// Historical entitlement status is scoped, read-only and never proof of eligibility.
+session={...initial,generation:100};let entitlementMode='normal',entitlementCalls=[];
+const entitlementScope={companyId:company,requestId:id(91),targetKind:'job',targetId:id(92)};
+const entitlementConfig={...config,enabled:true,fetchImpl:async(url,options)=>{
+ entitlementCalls.push({url,options});
+ if(entitlementMode==='pending')await new Promise(resolve=>pending=resolve);
+ const review={...entitlementScope,planId:'featured-weekly',quotedPrice:{revision:'v1',amount:'12.50',currency:'USD'},quoteStatus:'quote_review',reviewStatus:'further_review_required',lastReviewedAt:'2026-12-05T01:00:00.000001Z',historicalReviewOnly:true,currentEligibilityVerified:false,entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false,startsAt:null,expiresAt:null,reason:'PRIVATE',actorId:id(99)};
+ if(entitlementMode==='foreign')review.companyId=id(99);
+ if(entitlementMode==='foreignTarget')review.targetId=id(99);
+ if(entitlementMode==='foreignQuote')review.requestId=id(99);
+ if(entitlementMode==='plan')review.planId='sponsorship-monthly';
+ if(entitlementMode==='activated')review.entitlementGranted=true;
+ if(entitlementMode==='eligible')review.currentEligibilityVerified=true;
+ if(entitlementMode==='zero')review.quotedPrice.amount='0.00';
+ if(entitlementMode==='badTimestamp')review.lastReviewedAt='2026-02-30T01:00:00.000001Z';
+ if(entitlementMode==='inconsistent')review.quoteStatus='cancelled';
+ if(entitlementMode==='cancelled'){review.quoteStatus='cancelled';review.reviewStatus='quotation_cancelled';}
+ if(entitlementMode==='empty'){review.reviewStatus='not_reviewed';review.lastReviewedAt=null;}
+ return new Response(JSON.stringify({status:'ok',review}),{status:200,headers:{'content-type':'application/json'}});
+}};
+await assert.rejects(()=>createEmployerServiceClient({...entitlementConfig,enabled:false}).entitlementReviewStatus(entitlementScope));
+const entitlementClient=createEmployerServiceClient(entitlementConfig);
+await assert.rejects(()=>entitlementClient.entitlementReviewStatus({...entitlementScope,companyId:id(99)}));assert.equal(entitlementCalls.length,0);
+const entitlement=await entitlementClient.entitlementReviewStatus(entitlementScope);
+assert.equal(entitlementCalls[0].url,origin+'/business/employer/entitlement-review-status');
+assert.deepEqual(JSON.parse(entitlementCalls[0].options.body),entitlementScope);
+assert.equal(entitlement.reviewStatus,'further_review_required');assert.equal(entitlement.currentEligibilityVerified,false);
+assert.ok(!JSON.stringify(entitlement).includes('PRIVATE'));assert.ok(!Object.hasOwn(entitlement,'actorId'));assert.ok(Object.isFrozen(entitlement.quotedPrice));
+for(const mode of ['foreign','foreignTarget','foreignQuote','plan','activated','eligible','zero','badTimestamp','inconsistent']){entitlementMode=mode;await assert.rejects(()=>entitlementClient.entitlementReviewStatus(entitlementScope));}
+entitlementMode='cancelled';assert.equal((await entitlementClient.entitlementReviewStatus(entitlementScope)).reviewStatus,'quotation_cancelled');
+entitlementMode='empty';assert.equal((await entitlementClient.entitlementReviewStatus(entitlementScope)).lastReviewedAt,null);
+entitlementMode='pending';const entitlementTask=entitlementClient.entitlementReviewStatus(entitlementScope);await new Promise(r=>setImmediate(r));
+await assert.rejects(()=>entitlementClient.catalog({companyId:company}));
+session={...initial,generation:101};entitlementClient.sync();pending();await assert.rejects(()=>entitlementTask);assert.equal(entitlementCalls.at(-1).options.signal.aborted,true);
+console.log('PASS employer entitlement status client: ownership, historical state, privacy, no activation and logout cleanup');
