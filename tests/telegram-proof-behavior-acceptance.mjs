@@ -1,0 +1,56 @@
+// Disposable owner-level proof lifecycle tests using provider-verified fixture claims.
+// Evidence rows are synthetic; this does not establish genuine reauthentication
+// provenance or restricted-role execution. Caller must wrap in rollback.
+import assert from 'node:assert/strict';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export function telegramProofBehaviorSql({candidate,employer}){
+ for(const c of [candidate,employer]){
+  assert.match(c.sub,uuid);assert.match(c.session_id,uuid);
+  assert.equal(c.role,'authenticated');assert.equal(c.is_anonymous,false);
+ }
+ assert.notEqual(candidate.sub,employer.sub);assert.notEqual(candidate.session_id,employer.session_id);
+ const q=s=>"'"+s.replaceAll("'","''")+"'";
+ const session=c=>q(c.session_id)+'::uuid';
+ const actor=c=>"perform set_config('request.jwt.claims',"+q(JSON.stringify({sub:c.sub,session_id:c.session_id,role:'authenticated',is_anonymous:false}))+",true); perform set_config('request.jwt.claim.sub',"+q(c.sub)+",true);";
+ return `do $proof_behavior$
+ declare p uuid:=gen_random_uuid(); e uuid:=gen_random_uuid(); c uuid:=gen_random_uuid();
+ p2 uuid:=gen_random_uuid(); e2 uuid:=gen_random_uuid(); c2 uuid:=gen_random_uuid();
+ p3 uuid:=gen_random_uuid(); e3 uuid:=gen_random_uuid(); c3 uuid:=gen_random_uuid();
+ stamp timestamptz:=clock_timestamp(); epoch bigint:=floor(extract(epoch from stamp))::bigint;
+ d text; d2 text; d3 text; result jsonb;
+ begin
+ ${actor(candidate)}
+ d:=private.telegram_operation_digest(auth.uid(),${session(candidate)},'candidate','link',601,repeat('e',64),epoch);
+ insert into private.telegram_provider_reauth_events(event_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,recorded_at)
+ values(e,auth.uid(),${session(candidate)},'candidate','link',d,stamp,stamp);
+ insert into private.telegram_operation_confirmations(confirmation_id,user_id,session_id,participant_role,operation,operation_digest,confirmed_at,expires_at)
+ values(c,auth.uid(),${session(candidate)},'candidate','link',d,stamp,stamp+interval '4 minutes');
+ result:=private.telegram_issue_reauthentication_proof(p,${session(candidate)},'candidate','link',d,e,c);
+ if result->>'status' is distinct from 'issued' or result->>'proofId' is distinct from p::text or (result->>'expiresAt')::bigint is distinct from floor(extract(epoch from stamp+interval '4 minutes')*1000)::bigint then raise exception 'Proof issuance mismatch';end if;
+ if private.telegram_issue_reauthentication_proof(gen_random_uuid(),${session(candidate)},'candidate','link',d,e,c)->>'status' is distinct from 'denied' then raise exception 'Evidence replay admitted';end if;
+ ${actor(employer)}
+ if private.telegram_link_account_with_proof(p,${session(employer)},'employer',601,repeat('e',64),epoch) is distinct from false then raise exception 'Foreign account proof admitted';end if;
+ ${actor(candidate)}
+ begin
+ perform private.telegram_link_account_with_proof(p,${session(employer)},'candidate',601,repeat('e',64),epoch);
+ raise exception 'Foreign session admitted';exception when insufficient_privilege then null;end;
+ if private.telegram_unlink_account_with_proof(p,${session(candidate)},'candidate') is distinct from false then raise exception 'Operation substitution admitted';end if;
+ if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',602,repeat('e',64),epoch) is distinct from false then raise exception 'Identity substitution admitted';end if;
+ if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('e',64),epoch) is distinct from true then raise exception 'Authorized link denied';end if;
+ if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('e',64),epoch) is distinct from false then raise exception 'Consumed proof reused';end if;
+ d2:=private.telegram_operation_digest(auth.uid(),${session(candidate)},'candidate','preferences',null,null,null,true,'km');
+ insert into private.telegram_provider_reauth_events(event_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,recorded_at) values(e2,auth.uid(),${session(candidate)},'candidate','preferences',d2,stamp,stamp);
+ insert into private.telegram_operation_confirmations(confirmation_id,user_id,session_id,participant_role,operation,operation_digest,confirmed_at,expires_at) values(c2,auth.uid(),${session(candidate)},'candidate','preferences',d2,stamp,stamp+interval '4 minutes');
+ if private.telegram_issue_reauthentication_proof(p2,${session(candidate)},'candidate','preferences',d2,e2,c2)->>'status' is distinct from 'issued' then raise exception 'Preference proof issuance failed';end if;
+ if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',true,'zh') is distinct from false then raise exception 'Locale substitution admitted';end if;
+ if private.telegram_set_preferences_with_proof(p2,${session(candidate)},'candidate',true,'km') is distinct from true then raise exception 'Confirmed preference denied';end if;
+ d3:=private.telegram_operation_digest(auth.uid(),${session(candidate)},'candidate','unlink');
+ insert into private.telegram_provider_reauth_events(event_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,recorded_at) values(e3,auth.uid(),${session(candidate)},'candidate','unlink',d3,stamp,stamp);
+ insert into private.telegram_operation_confirmations(confirmation_id,user_id,session_id,participant_role,operation,operation_digest,confirmed_at,expires_at) values(c3,auth.uid(),${session(candidate)},'candidate','unlink',d3,stamp,stamp+interval '4 minutes');
+ if private.telegram_issue_reauthentication_proof(p3,${session(candidate)},'candidate','unlink',d3,e3,c3)->>'status' is distinct from 'issued' then raise exception 'Unlink proof issuance failed';end if;
+ if private.telegram_revoke_reauthentication_proof(p3,${session(candidate)},'candidate') is distinct from true then raise exception 'Proof revocation failed';end if;
+ if private.telegram_unlink_account_with_proof(p3,${session(candidate)},'candidate') is distinct from false then raise exception 'Revoked proof admitted';end if;
+ if not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and enabled and locale='km') then raise exception 'Final account state mismatch';end if;
+ end;
+ $proof_behavior$;`;
+}
