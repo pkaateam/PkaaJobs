@@ -136,6 +136,60 @@ function database(env){
   async verifyDailySlotConcurrency(actor,identities){
    assert.ok(verified);assert.match(actor,uuid);
    assert.equal(identities?.admin?.id,actor);assert.match(identities?.candidate?.id,uuid);assert.match(identities?.employer?.id,uuid);
+
+   // Exercise the exact inactive rate-limit proposal with real local Auth
+   // claims. Roll back both the schema and counters; never install a live gate.
+   {
+    const {verifyCredential:verifyRateCredential}=localCommunicationAuthDependencies(env);
+    const adminClaims=await verifyRateCredential(identities.admin.token),candidateClaims=await verifyRateCredential(identities.candidate.token);
+    for(const [claims,identity] of [[adminClaims,identities.admin],[candidateClaims,identities.candidate]]){
+     assert.equal(claims.sub,identity.id);assert.match(claims.sub,uuid);assert.match(claims.session_id,uuid);assert.equal(claims.role,'authenticated');assert.equal(claims.is_anonymous,false);
+    }
+    const gate=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
+    const start=gate.indexOf('create table private.account_access_state'),end=gate.indexOf('-- Restrictive policies intersect',start);
+    assert.ok(start>=0&&end>start);
+    const rate=readFileSync(new URL('../database/proposals/account-access-rate-limit.sql',import.meta.url),'utf8').trim();
+    assert.ok(rate.startsWith('/*')&&rate.endsWith('*/')&&rate.includes('create function private.consume_account_access_rate_limit()'));
+    const identitySql=claims=>`PERFORM set_config('request.jwt.claims','${JSON.stringify({sub:claims.sub,session_id:claims.session_id,role:'authenticated',is_anonymous:false})}',true);
+     PERFORM set_config('request.jwt.claim.sub','${claims.sub}',true);PERFORM set_config('request.jwt.claim.role','authenticated',true);`;
+    const test=`DO $rate_fixture$
+     DECLARE bucket timestamptz; accepted boolean; verified_window boolean:=false; i integer; attempt integer; r text;
+     BEGIN
+      ${identitySql(candidateClaims)}
+      BEGIN
+       PERFORM private.consume_account_access_rate_limit();RAISE EXCEPTION 'Nonadministrator rate debit accepted';
+      EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+      IF EXISTS(SELECT 1 FROM private.account_access_rate_limits) THEN RAISE EXCEPTION 'Unauthorized debit persisted'; END IF;
+      ${identitySql(adminClaims)}
+      IF NOT private.account_access_allowed() OR NOT private.is_admin() THEN RAISE EXCEPTION 'Synthetic administrator not authorized'; END IF;
+      -- Retry only the test setup if the real UTC minute rolls over mid-check.
+      FOR attempt IN 1..3 LOOP
+       DELETE FROM private.account_access_rate_limits WHERE actor_id='${actor}'::uuid;
+       bucket:=date_trunc('minute',clock_timestamp(),'UTC');
+       FOR i IN 1..11 LOOP
+        accepted:=private.consume_account_access_rate_limit();
+        IF date_trunc('minute',clock_timestamp(),'UTC')<>bucket THEN EXIT; END IF;
+        IF accepted IS DISTINCT FROM (i<=10) THEN RAISE EXCEPTION 'Fixed window debit mismatch'; END IF;
+       END LOOP;
+       IF date_trunc('minute',clock_timestamp(),'UTC')=bucket THEN
+        IF NOT EXISTS(SELECT 1 FROM private.account_access_rate_limits WHERE actor_id='${actor}' AND window_start=bucket AND request_count=10) THEN RAISE EXCEPTION 'Rate counter mismatch'; END IF;
+        verified_window:=true;EXIT;
+       END IF;
+      END LOOP;
+      IF NOT verified_window THEN RAISE EXCEPTION 'Rate window verification incomplete'; END IF;
+      UPDATE private.account_access_rate_limits SET window_start=date_trunc('minute',clock_timestamp(),'UTC')-interval '1 minute' WHERE actor_id='${actor}';
+      IF private.consume_account_access_rate_limit() IS DISTINCT FROM true OR NOT EXISTS(SELECT 1 FROM private.account_access_rate_limits WHERE actor_id='${actor}' AND request_count=1) THEN RAISE EXCEPTION 'Rate window renewal failed'; END IF;
+      FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+       IF has_table_privilege(r,'private.account_access_rate_limits','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r,'private.account_access_rate_limits','SELECT,INSERT,UPDATE,REFERENCES') OR has_function_privilege(r,'private.consume_account_access_rate_limit()','EXECUTE') THEN RAISE EXCEPTION 'Unexpected rate limit API privilege'; END IF;
+      END LOOP;
+     END $rate_fixture$;`;
+    const absentRate="IF to_regclass('private.account_access_state') IS NOT NULL OR to_regclass('private.account_access_rate_limits') IS NOT NULL OR to_regprocedure('private.consume_account_access_rate_limit()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected rate fixture schema'; END IF;";
+    try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:'BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+absentRate+' END $fixture$;\n'+gate.slice(start,end)+'\n'+rate.slice(2,-2)+'\n'+test+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
+    catch{throw Error('Disposable administrator rate-limit fixture failed');}
+    sql(absentRate);
+    console.log('PASS real PostgreSQL administrator rate-limit fixture: verified Auth claims, ten debits, eleventh denied, window renewal, nonadmin denial and schema rollback');
+   }
+
    // Separate committed scratch schema, because independent connections cannot
    // see the uncommitted review schema in verifyDailySlotSchema.
    const schema='pkaa_slot_fixture_'+randomUUID().replaceAll('-','');
