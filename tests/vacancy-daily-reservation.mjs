@@ -973,8 +973,20 @@ import {startVacancySchedulerReconciliation} from '../client/proposals/vacancy-s
  finishReceipt();await tick();assert.equal(root.children.length,0);assert.deepEqual(JSON.parse(stored),recoveredRef);
  viewer={...viewer,owner:actor,generation:4,verifiedAdmin:true};recovery.sync();
  assert.ok(find('p',recoveredRef.reviewId));assert.equal(find('dd','a'.repeat(64)),undefined);
+ // Simulate another tab replacing the pending reference while a receipt is in flight.
+ receiptMode='deferred';finishReceipt=null;find('button','Check historical receipt').click();await tick();
+ assert.equal(receiptCalls,4);assert.equal(typeof finishReceipt,'function');
+ const competingRef={...recoveredRef,reviewId:session};
+ assert.notEqual(competingRef.reviewId,recoveredRef.reviewId);
+ stored=JSON.stringify(competingRef);
+ finishReceipt();await tick();
+ assert.deepEqual(JSON.parse(stored),competingRef);
+ assert.ok(find('p',recoveredRef.reviewId));assert.equal(find('dd','a'.repeat(64)),undefined);
+ assert.equal(find('button','Record review'),undefined);
+ // Restore the original fixture reference explicitly; only its matching receipt may clear it.
+ stored=JSON.stringify(recoveredRef);
  receiptMode='confirmed';find('button','Check historical receipt').click();await tick();
- assert.equal(receiptCalls,4);assert.equal(stored,null);assert.ok(find('dd','a'.repeat(64)));assert.equal(find('button','Record review'),undefined);
+ assert.equal(receiptCalls,5);assert.equal(stored,null);assert.ok(find('dd','a'.repeat(64)));assert.equal(find('button','Record review'),undefined);
  recovery.destroy();assert.equal(root.children.length,0);
 }
 console.log('PASS reconciliation review consent reset on edited reference; renewed consent and exact recovery identity required');
