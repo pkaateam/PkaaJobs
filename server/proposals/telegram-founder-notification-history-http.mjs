@@ -1,5 +1,6 @@
 // Founder-only read-only notification audit endpoint. No deployment or new privileges.
 import {createFounderNotificationHistoryReader,projectFounderNotificationHistory} from './telegram-founder-notification-history.mjs';
+import {createFounderNotificationHistoryDatabaseReader} from './telegram-founder-notification-history-db.mjs';
 const id=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin, Authorization','Referrer-Policy':'no-referrer'}});
 async function readFilter(request){
@@ -12,9 +13,10 @@ async function readFilter(request){
  projectFounderNotificationHistory([],filter);
  return filter;
 }
-export function createFounderNotificationHistoryHandler({enabled=false,origin,founderId,authorizeRequest,authorizeFounder,loadPage}={}){
+export function createFounderNotificationHistoryHandler({enabled=false,origin,founderId,authorizeRequest,authorizeFounder,loadPage,historyConnect,verifyCredential,now=Date.now}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!id(founderId)||typeof authorizeRequest!=='function')throw Error('Trusted founder notification configuration required');
- const read=createFounderNotificationHistoryReader({enabled,founderId,authorizeFounder,loadPage});
+ // Dedicated database connection is explicit; never fall back to a delivery pool.
+ const read=typeof historyConnect==='function'?createFounderNotificationHistoryDatabaseReader({enabled,founderId,connect:historyConnect,verifyCredential,now}):createFounderNotificationHistoryReader({enabled,founderId,authorizeFounder,loadPage});
  return async request=>{
   const url=new URL(request.url);
   if(url.pathname!=='/business-admin/notification-history')return reply(404,{status:'not_found'});
