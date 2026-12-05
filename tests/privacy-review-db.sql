@@ -112,7 +112,7 @@ begin
  raise notice 'PASS private privacy schema, owner-bound identity, constrained states/events, no direct client permissions';
 end $$;
 
-do $
+do $$
 declare
  a uuid := '92000000-0000-4000-8000-000000000001';
  b uuid := '92000000-0000-4000-8000-000000000002';
@@ -139,5 +139,5 @@ begin
  if has_function_privilege('anon','private.privacy_retention_inventory()','EXECUTE') or has_function_privilege('authenticated','private.privacy_retention_inventory()','EXECUTE') or has_function_privilege('service_role','private.privacy_retention_inventory()','EXECUTE') then raise exception 'Unexpected retention inventory grant';end if;
  if not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='private' and p.proname='privacy_retention_inventory' and p.provolatile='s' and not p.prosecdef) then raise exception 'Retention inventory privilege or volatility mismatch';end if;
  raise notice 'PASS aggregate retention inventory, no deletion, no client grants';
-end $;
+end $$;
 rollback;
