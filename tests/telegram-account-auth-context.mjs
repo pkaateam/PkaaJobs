@@ -740,16 +740,16 @@ console.log('PASS Telegram recovery receipt interface: exact reference, authenti
  const v={...actor,operation:'unlink',operationDigest:'a'.repeat(64),challengeId:other,attemptId,issuedAt:now-1000,expiresAt:now+60000};
  delete v.verified;delete v.active;
  const positive={status:'created',challengeId:other,attemptId,expiresAt:now+30000};
- async function exercise({input=v,receipt=positive,commitFails=false,late=false,changedAt=0,enabled=true}={}){
+ async function exercise({input=v,receipt=positive,commitFails=false,commitUnconfirmed=false,releaseFails=false,late=false,receiptExpired=false,changedAt=0,enabled=true}={}){
   const log=[],releases=[];let checks=0,checkouts=0,time=now;
   const store=createTelegramConfirmationChallengeStore({enabled,expectedLogin:login,now:()=>time,verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},connect:async()=>{
    checkouts++;return {query:async(q,args)=>{
     log.push({q,args});
     if(q.includes('current_user'))return {rows:[identity]};
     if(q.includes('private.telegram_'))return {rows:[{receipt}]};
-    if(q==='commit'){if(commitFails)throw Error('Unconfirmed');if(late)time=now+60000;return {command:'COMMIT'};}
+    if(q==='commit'){if(commitFails)throw Error('Unconfirmed');if(late)time=now+60000;if(receiptExpired)time=positive.expiresAt;return {command:commitUnconfirmed?'ROLLBACK':'COMMIT'};}
     return {rows:[]};
-   },release:async d=>releases.push(d)};
+   },release:async d=>{releases.push(d);if(releaseFails)throw Error('Synthetic release failure');}};
   }});
   return {result:await store.createAttemptAtomic(input,token),log,releases,checkouts};
  }
@@ -764,8 +764,10 @@ console.log('PASS Telegram recovery receipt interface: exact reference, authenti
   const r=await exercise({receipt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');
  }
  const denial=await exercise({receipt:{status:'denied'}});assert.deepEqual(denial.result,{status:'denied'});assert.equal(denial.log.at(-1).q,'commit');
- for(const opts of [{late:true},{commitFails:true}]){
+ for(const opts of [{late:true},{receiptExpired:true},{commitFails:true},{commitUnconfirmed:true},{releaseFails:true}]){
   const r=await exercise(opts);assert.deepEqual(r.result,{status:'uncertain'});assert.equal(r.log.filter(x=>x.q==='commit').length,1);
+  assert.equal(r.log.filter(x=>x.q.includes('private.telegram_')).length,1,'Uncertain preparation must not execute twice');
+  assert.deepEqual(r.releases,[Boolean(opts.commitFails||opts.commitUnconfirmed)]);
  }
  for(const changedAt of [2,3]){const r=await exercise({changedAt});assert.deepEqual(r.result,{status:'denied'});assert.equal(r.log.at(-1).q,'rollback');}
  assert.equal((await exercise({enabled:false})).checkouts,0);
