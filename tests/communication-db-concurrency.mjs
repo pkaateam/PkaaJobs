@@ -344,6 +344,18 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  const writerRace=await race(owner+recordEvent(97),owner+recordEvent(97),'f');
  assert.ok(writerRace.split('\n').includes('t'));
  assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(97)+"';"),'1');
+ // A provider retry must never resurrect consumed or revoked evidence.
+ outcome(owner,recordEvent(98),'t');
+ sql("update private.telegram_provider_reauth_events set revoked_at=clock_timestamp() where event_id='"+event(98)+"';");
+ for(const n of [90,98]){
+  const snapshot="select row_to_json(e)::text from private.telegram_provider_reauth_events e where event_id='"+event(n)+"';";
+  const before=JSON.parse(sql(snapshot));
+  assert.ok(before.consumed_at||before.revoked_at);
+  outcome(owner,recordEvent(n),'f');
+  outcome(owner,recordEvent(n,"clock_timestamp()-interval '1 second'",cs,'candidate','preferences',"repeat('d',64)"),'f');
+  assert.deepEqual(JSON.parse(sql(snapshot)),before,'Provider replay changed terminal evidence');
+ }
+ console.log('PASS provider writer cannot resurrect terminal evidence or change its original binding');
  console.log('PASS Telegram provider evidence writer: freshness, global event uniqueness, actor binding, rollback, concurrent replay denial and execution restriction');
 
 
