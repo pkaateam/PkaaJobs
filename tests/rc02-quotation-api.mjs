@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import {quotationTrendWindow,summarizeQuotationTrends} from '../server/proposals/business-quotation-trends.mjs';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const q=(n,c,createdAt,planId='featured-weekly',status='quote_review')=>({requestId:id(n),companyId:id(c),createdAt,planId,status,privateNote:'PRIVATE'});
+const window={startDate:'2026-12-01',endDate:'2026-12-04',period:'day'};
+assert.equal(quotationTrendWindow(window).startUtc,'2026-11-30T17:00:00.000Z');
+assert.equal(quotationTrendWindow(window).endUtc,'2026-12-03T17:00:00.000Z');
+const quotes=[q(1,90,'2026-11-30T17:00:00.000000Z'),q(2,90,'2026-12-01T16:59:59.999999Z','free-employer','cancelled'),q(3,91,'2026-12-02T17:00:00.000000Z')];
+const input={...window,quotes,complete:true},result=summarizeQuotationTrends(input);
+assert.deepEqual(result.buckets.map(b=>[b.requests,b.currentlyCancelled,b.paidRequests,b.distinctRequestingCompanies]),[[2,1,1,1],[0,0,0,0],[1,0,1,1]]);
+assert.equal(result.requestCount,3);assert.equal(result.distinctRequestingCompanies,2);
+assert.ok(!JSON.stringify(result).includes('PRIVATE'));assert.ok(!JSON.stringify(result).includes(id(90)));
+assert.equal(result.revenueVerified,false);assert.equal(result.salesVerified,false);assert.equal(result.activationEnabled,false);
+assert.deepEqual(summarizeQuotationTrends({...input,quotes:[...quotes].reverse()}),result);
+assert.deepEqual(quotationTrendWindow({startDate:'2026-12-05',endDate:'2026-12-15',period:'week'}).buckets.map(b=>b.endDate),['2026-12-07','2026-12-14','2026-12-15']);
+assert.deepEqual(quotationTrendWindow({startDate:'2024-02-28',endDate:'2024-04-02',period:'month'}).buckets.map(b=>b.endDate),['2024-03-01','2024-04-01','2024-04-02']);
+assert.deepEqual(quotationTrendWindow({startDate:'2025-12-31',endDate:'2027-01-02',period:'year'}).buckets.map(b=>b.endDate),['2026-01-01','2027-01-01','2027-01-02']);
+for(const invalid of [{...input,complete:false},{...input,quotes:[...quotes,quotes[0]]},{...input,quotes:[q(4,90,'2026-12-03T17:00:00.000000Z')]},{...input,quotes:[q(4,90,'2026-11-30T16:59:59.999999Z')]},{...input,quotes:[q(4,90,'2026-02-30T00:00:00.000000Z')]},{...input,startDate:'2026-02-30'},{...input,endDate:window.startDate},{...input,endDate:'2029-12-04'},{...input,period:'hour'}])assert.throws(()=>summarizeQuotationTrends(invalid));
+assert.ok(summarizeQuotationTrends({...input,quotes:[]}).buckets.every(b=>b.requests===0));
+console.log('PASS Cambodia calendar quotation cohorts, exact boundaries, empty periods, privacy and nonactivation');
+
+const {createBusinessQuotationTrendsHandler}=await import('../server/proposals/business-quotation-trends-http.mjs');
+const {createBusinessAdministrationRouter}=await import('../server/proposals/business-administration-router.mjs');
+const actor=id(100),origin='https://fixture.invalid',token='synthetic.fixture.token',clock=Date.parse('2026-12-05T12:00:00Z');
+const rows=quotes.map(q=>({id:q.requestId,company_id:q.companyId,plan_id:q.planId,status:q.status,created_at:q.createdAt,privateNote:'PRIVATE'}));
+let mode='normal',connections=0,queries=[],released=[];
+const config={origin,now:()=>clock,verifyCredential:async supplied=>{assert.equal(supplied,token);return {sub:actor,session_id:id(101),role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{
+ const connection=++connections;let checks=0;
+ return {query:async(sql,p=[])=>{
+  queries.push(sql);
+  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
+  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
+  if(sql.startsWith('select set_config'))return {rows:[{}]};
+  if(sql.startsWith('select id from auth.users')){assert.deepEqual(p,[actor]);return {rows:mode==='missingAccount'?[]:[{id:actor}]};}
+  if(sql.startsWith('select id from auth.sessions')){assert.deepEqual(p,[id(101),actor]);return {rows:mode==='noSession'||(mode==='sessionRevoked'&&checks===2)?[]:[{id:id(101)}]};}
+  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
+  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
+  if(sql.startsWith('select id,company_id,plan_id,status,')){
+   assert.deepEqual(p,['2026-11-30T17:00:00.000Z','2026-12-03T17:00:00.000Z']);
+   assert.match(sql,/limit 10001$/);
+   return {rows:mode==='overflow'?Array(10001).fill(rows[0]):mode==='duplicate'?[...rows,rows[0]]:mode==='outside'?[{...rows[0],created_at:'2026-12-03T17:00:00.000000Z'}]:rows};
+  }
+  throw Error('Unexpected SQL');
+ },release:async destroy=>released.push(destroy)};
+}};
+const endpoint='/business-admin/quotation-trends';
+const req=(body=window,options={})=>new Request(origin+(options.path??endpoint),{method:options.method??'POST',headers:{origin:options.origin??origin,authorization:options.authorization??'Bearer '+token,'content-type':'application/json'},...(options.method==='GET'?{}:{body:JSON.stringify(body)})});
+assert.equal((await createBusinessQuotationTrendsHandler(config)(req())).status,503);
+assert.equal((await createBusinessAdministrationRouter({...config,enabled:true})(req())).status,503);
+const router=createBusinessAdministrationRouter({...config,enabled:true,features:{quotationTrends:true}});
+assert.equal((await router(req(window,{method:'GET'}))).status,405);
+assert.equal((await router(req(window,{origin:'https://foreign.invalid'}))).status,403);
+assert.equal((await router(req(window,{authorization:'invalid'}))).status,401);
+assert.equal((await router(req(window,{path:endpoint+'?actor=forged'}))).status,400);
+assert.equal(connections,0);
+assert.equal((await router(req({...window,actorId:actor}))).status,400);
+assert.equal((await router(req({...window,startDate:'2026-02-30'}))).status,400);
+connections=0;queries=[];released=[];
+let response=await router(req());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store, private');assert.deepEqual((await response.json()).report,result);assert.equal(connections,2);
+assert.ok(!queries.some(sql=>/^(insert|update|delete) /i.test(sql)));
+for(const [failure,status,expected] of [['denied',403,1],['limited',429,1],['revoked',503,2],['missingAccount',503,2],['noSession',503,2],['sessionRevoked',503,2],['duplicate',503,2],['overflow',503,2],['outside',503,2]]){
+ mode=failure;connections=0;queries=[];released=[];response=await router(req());assert.equal(response.status,status);assert.equal(connections,expected);assert.ok(!(await response.text()).includes('PRIVATE'));
+ if(expected===2){assert.equal(queries.at(-1),'rollback');assert.equal(released.at(-1),true);}
+}
+console.log('PASS protected quotation trends API, exact UTC scope, aggregate privacy and authorization');
+
+ // A report is private even after a successful query. If disposal of the
+ // report connection fails, the endpoint must not disclose its contents
+ // or retry the rate-limit debit or reporting transaction.
+ mode='normal';connections=0;queries=[];released=[];
+ let quotationReportReleaseAttempts=0;
+ const failedRelease=createBusinessQuotationTrendsHandler({...config,enabled:true,connect:async()=>{
+  const db=await config.connect();
+  if(connections!==2)return db;
+  return {...db,release:async discard=>{
+   quotationReportReleaseAttempts++;assert.equal(discard,false);
+   throw Error('Report connection release unconfirmed');
+  }};
+ }});
+ const releaseDenied=await failedRelease(req());
+ assert.equal(releaseDenied.status,503);
+ assert.deepEqual(await releaseDenied.json(),{status:'unavailable'});
+ assert.equal(connections,2);assert.equal(quotationReportReleaseAttempts,1);
+ assert.equal(queries.filter(q=>q.startsWith('select private.consume_account_access_rate_limit')).length,1);
+ assert.equal(queries.filter(q=>q.startsWith('select id,company_id,plan_id,status,')).length,1);
+ console.log('PASS historical quotation report release failure: private response withheld and no retry');
+
+
+
+const {createBusinessQuotationTrendsClient,projectQuotationTrends}=await import('../client/proposals/business-quotation-trends-client.mjs');
+mode='normal';connections=0;queries=[];released=[];
+const client=createBusinessQuotationTrendsClient({enabled:true,origin,getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:token}),ensureSession:async()=>{},fetchImpl:async(url,options)=>{
+ const headers=new Headers(options.headers);headers.set('origin',origin);
+ return router(new Request(url,{...options,headers}));
+}});
+assert.deepEqual(await client.load(window),projectQuotationTrends(result,window));
+assert.equal(connections,2);
+mode='noSession';connections=0;await assert.rejects(()=>client.load(window));
+assert.equal(connections,2);
+console.log('PASS RC02 protected route to browser client and revoked session denial');
