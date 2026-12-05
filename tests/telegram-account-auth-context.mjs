@@ -1530,3 +1530,35 @@ import {createTelegramAuthorityRevocationStore} from '../server/proposals/telegr
  assert.equal((await exercise({enabled:false})).answer.status,'unavailable');
 }
 console.log('PASS Telegram authority revocation transaction store: verified signed event, dedicated clean connection, exact receipt, rollback and uncertain delivery');
+
+
+import {createTelegramAuthorityRevocationReceiptStore} from '../server/proposals/telegram-authority-revocation-receipt-store.mjs';
+{
+ const {publicKey,privateKey}=approvalKeys('ed25519'),issuer='synthetic-receipt-authority',audience='pkaajobs.telegram.authority-revocation.v1';
+ const event={issuer,audience,eventId:'00000000-0000-4000-8000-000000000124',challengeId:other,userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),source:'authority-challenge-cancellation',revokedAt:now-86400000};
+ const sign=v=>({event:v,signature:signApprovalEvidence(null,Buffer.from(JSON.stringify([audience,v.issuer,v.audience,v.eventId,v.challengeId,v.userId,v.sessionId,v.role,v.operation,v.operationDigest,v.source,v.revokedAt]),'utf8'),privateKey).toString('base64url')});
+ const envelope=sign(event),receipt={status:'revocation-recorded',eventId:event.eventId,challengeId:event.challengeId,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ const identity={capability:'pkaa_telegram_authority_receipt',login:'fixture_authority_receipt',capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const p of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[p+flag]=false;
+ async function exercise({input=envelope,enabled=true,result=receipt,identityPatch={},badRollback=false,releaseError=false,clockBack=false,queryError=false}={}){
+  const queries=[],releases=[];let time=now;
+  const store=createTelegramAuthorityRevocationReceiptStore({enabled,issuer,publicKey:publicKey.export({type:'spki',format:'pem'}),expectedLogin:identity.login,now:()=>time,
+   connect:async()=>({query:async(q,args)=>{queries.push({q,args});if(q.includes('current_user::text as capability'))return {rows:[{...identity,...identityPatch}]};if(q.startsWith('select private.telegram_read_authority_revocation')){if(queryError)throw Error('synthetic failure');return {rows:[{receipt:result}]};}if(q==='rollback'){if(clockBack)time=now-1;return {command:badRollback?'UNKNOWN':'ROLLBACK'};}return {rows:[]};},release:async discard=>{releases.push(discard);if(releaseError)throw Error('synthetic release failure');}})});
+  return {answer:await store.lookup(input),queries,releases};
+ }
+ const ok=await exercise();assert.deepEqual(ok.answer,receipt);assert.ok(Object.isFrozen(ok.answer));assert.deepEqual(ok.releases,[false]);
+ assert.ok(ok.queries.some(x=>x.q==='set transaction isolation level read committed read only'));
+ assert.deepEqual(ok.queries.find(x=>x.q.startsWith('select private.telegram_read_authority_revocation')).args,[event.eventId,event.challengeId,event.userId,event.sessionId,event.role,event.operation,event.operationDigest,issuer,envelope.signature,new Date(event.revokedAt).toISOString()]);
+ assert.equal(ok.queries.some(x=>x.q==='commit'||x.q.includes('set_config')||x.q.includes('telegram_apply_authority_revocation')),false);
+ const missing=await exercise({result:{...receipt,status:'unconfirmed'}});assert.deepEqual(missing.answer,{...receipt,status:'unconfirmed'});assert.deepEqual(missing.releases,[false]);
+ for(const input of [{...envelope,event:{...event,challengeId:ownerId}},sign({...event,issuer:'foreign'}),{...envelope,signature:'invalid'},{...envelope,credential:token}]){
+  const r=await exercise({input});assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.length,0);
+ }
+ for(const result of [null,{...receipt,eventId:ownerId},{...receipt,challengeId:ownerId},{...receipt,retryAuthorized:true},{...receipt,historicalOnly:false},{...receipt,accountChangeConfirmed:true},{...receipt,signature:envelope.signature},{...receipt,status:'recorded'}]){
+  const r=await exercise({result});assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.some(x=>x.q==='commit'),false);
+ }
+ for(const opts of [{identityPatch:{clean_context:false}},{identityPatch:{capability:'pkaa_telegram_authority_revoke'}},{identityPatch:{login_super:true}},{queryError:true},{badRollback:true},{releaseError:true},{clockBack:true},{enabled:false}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.some(x=>x.q==='commit'),false);
+ }
+}
+console.log('PASS Telegram authority historical receipt adapter: signed exact event, read-only checkout, strict receipt, no retry or mutation');
