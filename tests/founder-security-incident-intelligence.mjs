@@ -10,6 +10,11 @@ assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
 for(const k of ['automatedActionsEnabled','deliveryEnabled','productionReleaseAuthorized'])assert.equal(result[k],false);
 for(const invalid of [{total:8},{active_high:5},{created_24h:10},{open:-1},{open:'3'},{as_of:'2026-12-05T03:41:00Z'},{as_of:'2026-12-05T03:34:59Z'},{as_of:'2026-02-30T00:00:00Z'},{as_of:'2026-12-05T10:39:00+07:00'}])assert.throws(()=>project({complete:true,summary:{...summary,...invalid}},options));
 assert.throws(()=>project({...snapshot,complete:false},options));assert.throws(()=>project(snapshot,{now,maxAgeMs:300001}));assert.throws(()=>project(snapshot,{now:()=>NaN}));
+// PostgreSQL microseconds must not turn future evidence into current evidence.
+for(const as_of of ['2026-12-05T03:40:00.000001Z','2026-12-05T03:40:00.000999+00:00'])assert.throws(()=>project({complete:true,summary:{...summary,as_of}},options));
+for(const as_of of ['2026-12-05T03:40:00.000000Z','2026-12-05T03:39:59.999999Z','2026-12-05T03:35:00.000001Z','2026-12-05T03:35:00.000000Z'])assert.equal(project({complete:true,summary:{...summary,as_of}},options).total,9);
+assert.throws(()=>project({complete:true,summary:{...summary,as_of:'2026-12-05T03:34:59.999999Z'}},options));
+assert.throws(()=>project(snapshot,{now:()=>8640000000000001}));
 const zero=derive({complete:true,summary:{as_of:'2026-12-05T03:40:00Z',total:0,open:0,investigating:0,resolved:0,active_critical:0,active_high:0,created_24h:0}},options);
 assert.deepEqual(zero.alerts,[]);assert.match(zero.scope,/not confirmed breaches/);assert.equal(zero.productionReleaseAuthorized,false);
 console.log('PASS founder incident intelligence: fresh evidence, reconciled counts, priorities, privacy and no security clearance');
