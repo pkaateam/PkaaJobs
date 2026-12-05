@@ -1188,6 +1188,38 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(owner,consumeApproval(281),'denied');outcome(owner,cancelApproval(281),'f');
  console.log('PASS Telegram closed approval evidence wrappers: restricted ownership, no caller execution, atomic rollback and no replay');
 
+ sql(read('database/review/telegram-approval-evidence-lookup.sql'));
+ const lookupSignature='telegram_lookup_verified_approval(uuid,text,text,text,uuid,uuid)';
+ const readSignature='telegram_read_verified_approval(uuid,text,text,text,uuid,uuid)';
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller,challengePrepareOwner,challengeConfirmOwner,providerCaller,receiptOwner,receiptCaller,...approvalOwners]){
+  if(role!==approvalReadOwner)for(const sig of [lookupSignature,readSignature])assert.equal(sql("select has_function_privilege('"+role+"','private."+sig+"','EXECUTE');"),'f');
+ }
+ const lookupApproval=(n,ref=null,hash=digest,sid=cs,role='candidate',fn='telegram_read_verified_approval')=>"select coalesce(private."+fn+"('"+sid+"','"+role+"','unlink',"+hash+",'"+confirmation(n)+"',"+(ref===null?"null":"'"+approval(ref)+"'")+")::text,'null');";
+ const readApproval=(prefix,...args)=>JSON.parse(sql(prefix+lookupApproval(...args)+'commit;').split('\n').at(-1));
+ for(const n of [290,291,292,293])outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+ assert.equal(readApproval(owner,290),null);
+ outcome(owner,writeApproval(290,290,digest,signedExpiry),'t');
+ const e=readApproval(owner,290);
+ assert.deepEqual(Object.keys(e).sort(),['evidence','signature']);
+ assert.deepEqual(e.evidence,{issuer:'synthetic-authority',audience:'pkaajobs.telegram.explicit-approval.v1',userId:candidate,sessionId:cs,role:'candidate',operation:'unlink',operationDigest:sql("select "+digest+";"),challengeId:confirmation(290),approvalReference:approval(290),source:'explicit-operation-confirmation',approvedAt:Number(sql("select floor(extract(epoch from approved_at)*1000)::bigint from private.telegram_approval_evidence where approval_reference='"+approval(290)+"';")),expiresAt:Number(sql("select floor(extract(epoch from expires_at)*1000)::bigint from private.telegram_approval_evidence where approval_reference='"+approval(290)+"';"))});
+ assert.equal(e.signature,'a'.repeat(86));
+ assert.deepEqual(readApproval(owner,290,290),e);
+ assert.deepEqual(readApproval(asApproval(approvalReadOwner),290,290,digest,cs,'candidate','telegram_lookup_verified_approval'),e);
+ assert.equal(readApproval(owner,290,291),null);assert.equal(readApproval(owner,290,290,"repeat('b',64)"),null);
+ assert.equal(readApproval(foreign,290,290,digest,es,'employer'),null);
+ assert.throws(()=>sql(foreign+lookupApproval(290)+'commit;'));
+ assert.throws(()=>sql(asApproval(approvalRecordOwner)+lookupApproval(290)+'commit;'));
+ assert.throws(()=>sql(asApproval(approvalReadOwner)+"update private.telegram_confirmation_challenges set consumed_at=clock_timestamp();commit;"));
+ outcome(owner,cancelApproval(290),'t');assert.equal(readApproval(owner,290),null);
+ outcome(owner,writeApproval(291,291,digest,signedExpiry),'t');outcome(owner,consumeApproval(291),'confirmed');assert.equal(readApproval(owner,291),null);
+ outcome(owner,writeApproval(292,292,digest,"date_trunc('milliseconds',statement_timestamp()+interval '4 seconds')"),'t');
+ sql("select pg_sleep(4.2);");assert.equal(readApproval(owner,292),null);
+ outcome(owner,writeApproval(293,293,digest,signedExpiry),'t');
+ const readRace=await race(owner+cancelApproval(293),owner+lookupApproval(293),'null');assert.ok(readRace.split('\n').includes('t'));
+ assert.equal(readApproval(owner,293),null);
+ console.log('PASS Telegram scoped signed approval lookup: exact signed envelope, isolated read owner, revoked consumed and expired denial, concurrent revocation');
+
+
 
 
 
