@@ -34,10 +34,16 @@ export async function runTelegramAdapterFixture({claims,credential,verifyCredent
  console.log('Telegram adapter fixture: verified provider and database checkout');
  assert.equal((await store(link)).status,'linked');
  console.log('Telegram adapter fixture: link committed');
- assert.equal((await store(link)).status,'denied');
+ const replayStatus=(await store(link)).status;
+ console.log('Telegram adapter fixture: replay result='+(['denied','linked','uncertain','unavailable'].includes(replayStatus)?replayStatus:'unexpected'));
+ assert.equal(replayStatus,'denied');
  const options={enabled:true,locale:'km'};
+ console.log('Telegram adapter fixture: seed preferences proof');
  const preferences={operation:'preferences',credential,...options,proofId:proof('preferences',options)};
- assert.equal((await store(preferences)).status,'updated');
+ console.log('Telegram adapter fixture: preferences proof seeded');
+ const preferenceStatus=(await store(preferences)).status;
+ console.log('Telegram adapter fixture: preferences result='+(['updated','denied','uncertain','unavailable'].includes(preferenceStatus)?preferenceStatus:'unexpected'));
+ assert.equal(preferenceStatus,'updated');
  console.log('Telegram adapter fixture: preferences committed');
  const unlink={operation:'unlink',credential,proofId:proof('unlink')};
  sql(`INSERT INTO private.account_access_state(user_id,sessions_valid_after) VALUES('${scope.userId}',clock_timestamp());`);
