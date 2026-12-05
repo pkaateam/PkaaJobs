@@ -234,6 +234,55 @@ console.log('PASS real PostgreSQL communication router/client integration with s
  console.log('PASS real quota rollover and backward clock refusal; minute/day counters reset independently and future slots fail closed');
  const {verifyCommunicationRecovery}=await import('./communication-recovery-drill.mjs');
  verifyCommunicationRecovery({container,candidate,employer,admin,candidateSession:cs,adminSession:as,applicationId:app,requestId:req});
+ // Rehearse a host-local admission shutdown without changing the DB schema
+ // or re-opening the old instance. An admitted receipt read is held at the
+ // response boundary after its real transaction commits.
+ const {createCommunicationDrainGate}=await import('../server/proposals/communication-drain-gate.mjs');
+ const closedInitially=createCommunicationDrainGate({handler:()=>{throw Error('Disabled lifecycle invoked handler');}});
+ const lifecycleRequest=(path,body)=>new Request(origin+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
+ assert.equal((await closedInitially.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
+ actor=employer;sid=es;role='employer';generation++;
+ let finishResponse,arrived;
+ const responseHeld=new Promise(r=>finishResponse=r),arrivedAtBoundary=new Promise(r=>arrived=r);
+ let calls=0;
+ const lifecycle=createCommunicationDrainGate({enabled:true,handler:async req=>{
+  calls++;const response=await router(req);arrived(response.status);await responseHeld;return response;
+ }});
+ const inflight=lifecycle.handle(lifecycleRequest(receiptPath,receiptInput));
+ try{
+  assert.equal(await arrivedAtBoundary,200);
+  const tables=['public.application_messages','public.application_message_blocks','public.application_message_reports','public.application_message_report_events','private.application_message_requests','private.application_message_reads','private.application_message_quota','private.communication_admission','public.applications','public.jobs','public.companies'];
+  const fingerprint=()=>sql(tables.map(t=>"select count(*)||':'||md5(coalesce(string_agg(to_jsonb(x)::text,'' order by to_jsonb(x)::text),'')) from "+t+" x;").join('\n'));
+  const beforeClose=fingerprint();
+  let drained=false;
+  const closing=lifecycle.close().then(()=>{drained=true;});
+  assert.deepEqual(lifecycle.status(),{accepting:false,inFlight:1,drained:false});
+  const closingAgain=lifecycle.close();
+  const denied=[
+   ['/communication/application-thread',{applicationId:app,before:null,limit:25}],
+   ['/communication/application-messages',{applicationId:app,requestId:id('7',99),body:'Synthetic denied after shutdown'}],
+   ['/communication/application-inbox',{before:null,limit:25}],
+   ['/communication/application-read',{applicationId:app,messageIds:[incoming.id]}],
+   [safety,{applicationId:app,action:'block'}],[receiptPath,receiptInput],
+   ['/communication-admin/reports',{status:null,category:null,before:null,limit:25}],
+   ['/communication-admin/evidence',{reportId}],[reviewPath,reviewInput],
+   ['/communication-admin/audit',{reportId}]
+  ];
+  for(const [path,input] of denied){
+   const response=await lifecycle.handle(lifecycleRequest(path,input));
+   assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});
+  }
+  assert.equal(calls,1);assert.equal(drained,false);assert.equal(fingerprint(),beforeClose);
+  finishResponse();
+  const result=await inflight;assert.equal(result.status,200);assert.equal((await result.json()).messageId,incoming.id);
+  await Promise.all([closing,closingAgain]);
+  assert.deepEqual(lifecycle.status(),{accepting:false,inFlight:0,drained:true});
+  assert.equal((await lifecycle.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
+  assert.equal(fingerprint(),beforeClose);
+  assert.equal(sql("select status from public.applications where id='"+app+"';"),'submitted');
+  console.log('PASS communication shutdown: closed default, ten routes denied without admission, in-flight receipt drained, committed communication and recruitment data unchanged');
+ }finally{finishResponse();await inflight.catch(()=>{});await lifecycle.close();}
+
 
 
 
