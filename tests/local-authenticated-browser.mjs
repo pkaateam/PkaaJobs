@@ -1003,11 +1003,26 @@ async function verifyNativeCommunicationReadBridge(){
  other=true;assert.equal((await request('/communication/application-inbox',{before:null,limit:25})).status,403);
  assert.equal(calls,4);
  // Explicit read markers are opt-in and scoped to known incoming message IDs.
- const readBridge=createNativeCommunicationReadBridge({localOrigin,owner,applicationId,incomingMessageIds:[sessionId],verifyCredential:async()=>({sub:owner,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:Math.floor(Date.now()/1000)+60}),communication:async req=>{
+ const readBridge=createNativeCommunicationReadBridge({localOrigin,owner,applicationId,incomingMessageIds:[sessionId],verifyCredential:async token=>{
+  const claims={sub:owner,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:Math.floor(Date.now()/1000)+60};
+  switch(token){
+   case 'foreign.fixture.token': return {...claims,sub:applicationId};
+   case 'anonymous.fixture.token': return {...claims,is_anonymous:true};
+   case 'expired.fixture.token': return {...claims,exp:Math.floor(Date.now()/1000)-60};
+   case 'privileged.fixture.token': return {...claims,role:'service_role'};
+   case 'invalidsession.fixture.token': return {...claims,session_id:'invalid'};
+   case 'synthetic.fixture.token': return claims;
+   default: throw Error('Invalid fixture token');
+  }
+ },communication:async req=>{
   calls++;assert.equal(new URL(req.url).pathname,'/communication/application-read');assert.deepEqual(await req.json(),{applicationId,messageIds:[sessionId]});
   return new Response(JSON.stringify({status:'recorded',applicationId,marked:0}),{status:200,headers:{'content-type':'application/json'}});
  }});
- const mark=body=>readBridge(new Request(localOrigin+'/native-communication/communication/application-read',{method:'POST',headers:baseHeaders,body:JSON.stringify(body)}));
+ const mark=(body,headers={})=>readBridge(new Request(localOrigin+'/native-communication/communication/application-read',{method:'POST',headers:{...baseHeaders,...headers},body:JSON.stringify(body)}));
+ // Opting in to explicit reads must not relax authentication or origin checks.
+ for(const token of ['foreign','anonymous','expired','privileged','invalidsession'])assert.equal((await mark({applicationId,messageIds:[sessionId]},{authorization:'Bearer '+token+'.fixture.token'})).status,403);
+ assert.equal((await mark({applicationId,messageIds:[sessionId]},{origin:'https://foreign.example.invalid'})).status,403);
+ assert.equal((await mark({applicationId,messageIds:[sessionId]},{authorization:'Bearer invalid'})).status,401);
  for(const body of [{applicationId,messageIds:[]},{applicationId,messageIds:[owner]},{applicationId,messageIds:[sessionId,sessionId]},{applicationId:owner,messageIds:[sessionId]}])assert.equal((await mark(body)).status,403);
  assert.equal(calls,4);
  assert.equal((await mark({applicationId,messageIds:[sessionId]})).status,200);assert.equal(calls,5);
