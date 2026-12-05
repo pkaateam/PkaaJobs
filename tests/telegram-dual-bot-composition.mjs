@@ -219,6 +219,10 @@ const adapterConfig={founderId:founderActor,now:trendClock,getCredential:async()
   if(sql.startsWith('select id from auth.sessions'))return {rows:adapterMode==='noSession'?[]:[{id:founderSession}]};
   if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:founderActor,active:true,administrator:adapterMode!=='denied'&&!(adapterMode==='revoked'&&connection===2&&checks===2)}]};}
   if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:adapterMode!=='limited'}]};
+  if(sql.startsWith('select id,company_id,plan_id,status,')){
+   const start=Date.parse(p[0]),end=Date.parse(p[1]);
+   return {rows:[currentRow,priorRow].filter(r=>Date.parse(r.created_at)>=start&&Date.parse(r.created_at)<end)};
+  }
   if(sql.startsWith("select * from (select 'current'")){
    assert.deepEqual(p,['2026-12-03T17:00:00.000Z','2026-12-04T17:00:00.000Z','2026-12-02T17:00:00.000Z','2026-12-03T17:00:00.000Z']);
    assert.equal(sql.split('limit 10001').length,3);
@@ -245,3 +249,29 @@ const adapterReply=await adapterService.founderWebhook(request(founderSecret,351
 assert.match(adapterReply.body.text,/Quotation requests: 1/);assert.match(adapterReply.body.text,/1 → 1/);assert.doesNotMatch(adapterReply.body.text,/PRIVATE/);assert.equal(adapterConnections,2);
 assert.equal((await adapterService.founderWebhook(request(founderSecret,351,42,'/trends_day'))).body,null);assert.equal(adapterConnections,2);
 console.log('PASS trusted founder quotation database adapter: live session, bounded single snapshot, role recheck and bot composition');
+
+const {createBusinessQuotationTrendsHandler}=await import('../server/proposals/business-quotation-trends-http.mjs');
+const {createBusinessQuotationTrendsClient}=await import('../client/proposals/business-quotation-trends-client.mjs');
+const {compareQuotationTrends}=await import('../client/proposals/business-quotation-trends-comparison.mjs');
+const {exportQuotationComparisonCsv}=await import('../client/proposals/business-quotation-trends-export.mjs');
+const {deriveQuotationStrategicInsights}=await import('../client/proposals/business-quotation-trends-intelligence.mjs');
+const parityOrigin='https://fixture.invalid';
+const parityHandler=createBusinessQuotationTrendsHandler({...adapterConfig,origin:parityOrigin,enabled:true});
+const parityClient=createBusinessQuotationTrendsClient({enabled:true,origin:parityOrigin,getSession:()=>({owner:founderActor,generation:1,verifiedAdmin:true,accessToken:founderCredential}),ensureSession:async()=>{},fetchImpl:async(url,options)=>{
+ const headers=new Headers(options.headers);headers.set('origin',parityOrigin);
+ return parityHandler(new Request(url,{...options,headers}));
+}});
+adapterMode='normal';adapterConnections=0;
+const browserCurrent=await parityClient.load(dailyFilters.current),browserPrior=await parityClient.load(dailyFilters.previous);
+const sharedSnapshot=await adapterReader(dailyFilters);
+assert.equal(sharedSnapshot.complete,true);
+const {projectQuotationTrends}=await import('../client/proposals/business-quotation-trends-client.mjs');
+assert.deepEqual(browserCurrent,projectQuotationTrends(sharedSnapshot.current,dailyFilters.current));
+assert.deepEqual(browserPrior,projectQuotationTrends(sharedSnapshot.previous,dailyFilters.previous));
+assert.deepEqual(compareQuotationTrends(browserCurrent,browserPrior),compareQuotationTrends(sharedSnapshot.current,sharedSnapshot.previous));
+assert.deepEqual(deriveQuotationStrategicInsights(browserCurrent,dailyFilters.current,browserPrior),deriveQuotationStrategicInsights(sharedSnapshot.current,dailyFilters.current,sharedSnapshot.previous));
+assert.deepEqual(exportQuotationComparisonCsv(browserCurrent,browserPrior,dailyFilters.current),exportQuotationComparisonCsv(sharedSnapshot.current,sharedSnapshot.previous,dailyFilters.current));
+assert.match(formatFounderQuotationSummary(sharedSnapshot,{filters:dailyFilters}),/Quotation requests: 1/);
+assert.equal(adapterConnections,6);
+adapterMode='noSession';await assert.rejects(()=>parityClient.load(dailyFilters.current));assert.deepEqual(await adapterReader(dailyFilters),{complete:false});
+console.log('PASS founder browser and Telegram quotation parity: shared records, reports, comparison, CSV, insights and revoked-session denial');
