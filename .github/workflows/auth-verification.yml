@@ -63,6 +63,9 @@ jobs:
       - name: Executive business performance client checks
         if: ${{ !cancelled() }}
         run: node tests/business-performance-client.mjs
+      - name: Executive business performance dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-performance-view.mjs
       - name: Employer service catalog checks
         if: ${{ !cancelled() }}
         run: node tests/employer-service-catalog.mjs
