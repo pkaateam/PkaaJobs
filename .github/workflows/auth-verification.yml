@@ -210,6 +210,9 @@ jobs:
       - name: Founder executive alert preparation checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-founder-executive-alerts.mjs
+      - name: Founder notification receipt history acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-notification-history.mjs
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
