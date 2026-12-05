@@ -133,8 +133,9 @@ function database(env){
    const q=x=>"'"+x+"'::uuid";
    sql("UPDATE public.jobs SET expires_at=now()-interval '1 day' WHERE id="+q(job)+" AND company_id="+q(company)+" AND created_by="+q(owner)+" AND title='Synthetic release vacancy' AND status='approved'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic vacancy unavailable for expiry'; END IF;");
   },
-  async verifyDailySlotConcurrency(actor){
+  async verifyDailySlotConcurrency(actor,identities){
    assert.ok(verified);assert.match(actor,uuid);
+   assert.equal(identities?.admin?.id,actor);assert.match(identities?.candidate?.id,uuid);assert.match(identities?.employer?.id,uuid);
    // Separate committed scratch schema, because independent connections cannot
    // see the uncommitted review schema in verifyDailySlotSchema.
    const schema='pkaa_slot_fixture_'+randomUUID().replaceAll('-','');
@@ -320,6 +321,49 @@ function database(env){
      END LOOP;
      END $review_privileges$;`);
     console.log('PASS persisted PostgreSQL reconciliation receipt projection, exact four-part lookup, absence and API privilege denial');
+
+    // Real provider Auth and role checks, actual HTTP handler and client, real
+    // committed PostgreSQL rows. The authorizer and lookup bridge below are
+    // fixture-only: they do not claim integrated rate-limit/transaction acceptance.
+    const {verifyCredential,readRoles}=localCommunicationAuthDependencies(env);
+    const {createReconciliationReviewHandler}=await import('../server/proposals/vacancy-scheduler-reconciliation-review-http.mjs');
+    const {createVacancyImportAdminClient}=await import('../client/proposals/vacancy-import-admin-client.mjs');
+    const receiptOrigin='https://review.example.invalid',receiptPath='/vacancy-import/scheduler-reconciliation-receipt';
+    let lookups=0;
+    const receiptHandler=createReconciliationReviewHandler({enabled:true,origin:receiptOrigin,reviewerId:actor,
+     authorizeRequest:async credential=>{
+      const claims=await verifyCredential(credential);
+      const roles=await readRoles({credential,ownerId:claims.sub});
+      if(roles.roles.length!==1||roles.roles[0]!=='admin')throw Error('Fixture administrator required');
+      return {actorId:claims.sub,allowed:true};
+     },
+     receipt:async(credential,ownerId,input)=>{
+      assert.equal(ownerId,actor);assert.equal(credential,identities.admin.token);lookups++;
+      return projectReconciliationReceipt(getReceipt(input.invocationId,input.reviewId,ownerId,input.startedAt),input);
+     }
+    });
+    const requestReceipt=(token,input=receiptRef,origin=receiptOrigin,path=receiptPath)=>receiptHandler(new Request(receiptOrigin+path,{method:'POST',headers:{origin,'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify(input)}));
+    const parts=identities.candidate.token.split('.');
+    const claims=JSON.parse(Buffer.from(parts[1],'base64url'));
+    const tampered=[parts[0],Buffer.from(JSON.stringify({...claims,sub:actor})).toString('base64url'),parts[2]].join('.');
+    for(const [token,origin,path,status] of [
+     [null,receiptOrigin,receiptPath,401],
+     [identities.candidate.token,receiptOrigin,receiptPath,403],
+     [identities.employer.token,receiptOrigin,receiptPath,403],
+     [tampered,receiptOrigin,receiptPath,403],
+     [identities.admin.token,'https://foreign.example.invalid',receiptPath,403],
+     [identities.admin.token,receiptOrigin,'/vacancy-import/scheduler-reconciliation-review',503]
+    ]){
+     const response=await requestReceipt(token,receiptRef,origin,path);assert.equal(response.status,status);assert.equal(response.headers.get('cache-control'),'no-store, private');await response.body?.cancel();
+    }
+    assert.equal(lookups,0);
+    const receiptClient=createVacancyImportAdminClient({enabled:true,origin:receiptOrigin,getSession:()=>({owner:actor,generation:1,verifiedAdmin:true,accessToken:identities.admin.token}),ensureSession:async()=>{},fetchImpl:(url,options)=>receiptHandler(new Request(url,{...options,headers:{...options.headers,origin:receiptOrigin}}))});
+    assert.deepEqual(await receiptClient('schedulerReconciliationReceipt',receiptRef),projectReconciliationReceipt(persisted,receiptRef));
+    const missingRef={...receiptRef,reviewId:reviewRace[0].ok?reviewB:reviewA};
+    assert.deepEqual(await receiptClient('schedulerReconciliationReceipt',missingRef),projectReconciliationReceipt(null,missingRef));
+    assert.equal(lookups,2);
+    assert.equal(runSync(`SELECT count(*) FROM ${reconciliationTable};`).trim(),'1');
+    console.log('PASS real local Auth to persisted reconciliation receipt HTTP boundary, scoped client and foreign credential denial');
    }finally{
     // Only this randomly named, marker-verified scratch schema is removed.
     runSync('DROP SCHEMA IF EXISTS '+schema+' CASCADE;');
@@ -674,7 +718,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
  let stage='analytics-baseline';
  try{
   stage='scheduled-daily-slot-schema';await db.verifyDailySlotSchema(admin.id);
-  stage='scheduled-daily-slot-concurrency';await db.verifyDailySlotConcurrency(admin.id);
+  stage='scheduled-daily-slot-concurrency';await db.verifyDailySlotConcurrency(admin.id,{admin,candidate,employer});
   stage='analytics-baseline';
   for(const path of analyticsPaths)for(const actor of [null,candidate,other,admin])await denied(await call(actor,path,'POST',{}));
   const [dashboardBefore,activityBefore,conversionBefore]=await readAnalytics();
