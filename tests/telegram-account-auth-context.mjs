@@ -1396,6 +1396,19 @@ import {createTelegramApprovalConsumptionStore} from '../server/proposals/telegr
  }
  for(const opts of [{changedAt:4},{badCommit:true},{releaseError:true},{late:true}]){
   const r=await exercise(opts);assert.equal(r.answer.status,'uncertain');assert.equal(r.queries.filter(x=>x.q==='commit').length,1);
+  assert.equal(r.queries.filter(x=>x.q.startsWith('select private.telegram_consume_verified_approval')).length,1);
+  assert.deepEqual(r.releases,[opts.badCommit===true]);
+  assert.equal(r.queries.some(x=>x.q==='rollback'),opts.badCommit===true);
+ }
+ const denied=await exercise({result:{status:'denied'}});
+ assert.deepEqual(denied.answer,{status:'denied'});
+ assert.equal(denied.queries.at(-1).q,'rollback');
+ assert.deepEqual(denied.releases,[false]);
+ for(const result of [{...receipt,challengeId:ownerId},{...receipt,expiresAt:String(receipt.expiresAt)},{...receipt,approvalReference},null]){
+  const r=await exercise({result});assert.equal(r.answer.status,'denied');
+  assert.equal(r.queries.at(-1).q,'rollback');assert.deepEqual(r.releases,[true]);
+  assert.equal(r.queries.filter(x=>x.q.startsWith('select private.telegram_consume_verified_approval')).length,1);
+  assert.equal(r.queries.some(x=>x.q==='commit'),false);
  }
  for(const opts of [{enabled:false},{missing:true}]){const r=await exercise(opts);assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.length,0);}
 }
