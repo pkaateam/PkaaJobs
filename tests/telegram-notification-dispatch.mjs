@@ -27,4 +27,31 @@ const founderClaim={...claim,role:'founder',kind:'ci_result'};
 const founder={...opts,role:'founder',founderId:43,store:{...opts.store,claimAtomic:async()=>founderClaim},deliver:async()=>{throw Error('must not deliver');}};
 assert.deepEqual(await create(founder)(request),{status:'uncertain'});
 assert.deepEqual(await create({...founder,founderId:42,deliver:async x=>{assert.deepEqual(x,{chatId:42,text:'Development verification update.'});return {status:'delivered'};},store:{...founder.store,completeAtomic:async x=>{assert.equal(x.role,'founder');return true;}}})(request),{status:'delivered'});
+// A durable reservation must suppress duplicate sends even if completion is uncertain.
+for(const failure of ['delivered','not_sent','transport_throw','completion_false','completion_throw']){
+ let reserved=false,attempts=0,completeCalls=0;
+ const dispatch=create({enabled:true,role:'user',store:{
+  claimAtomic:async input=>{
+   assert.deepEqual(input,{eventId,role:'user'});
+   if(reserved)return {status:'duplicate'};
+   reserved=true;return {...claim};
+  },
+  completeAtomic:async input=>{
+   completeCalls++;
+   assert.deepEqual(input,{receiptId,role:'user',outcome:failure==='transport_throw'?'uncertain':failure==='not_sent'?'not_sent':'delivered'});
+   if(failure==='completion_throw')throw Error('Synthetic completion acknowledgment lost');
+   return failure!=='completion_false';
+  }
+ },deliver:async input=>{
+  attempts++;assert.deepEqual(input,{chatId:42,text:'Your application status has changed.'});
+  if(failure==='transport_throw')throw Error('Synthetic ambiguous delivery');
+  return {status:failure==='not_sent'?'not_sent':'delivered'};
+ }});
+ const expected=['delivered','not_sent'].includes(failure)?failure:'uncertain';
+ const results=await Promise.all([dispatch({eventId}),dispatch({eventId}),dispatch({eventId})]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[expected,'skipped','skipped'].sort());
+ assert.deepEqual(await dispatch({eventId}),{status:'skipped'});
+ assert.equal(attempts,1);assert.equal(completeCalls,1);
+}
+console.log('PASS notification dispatch: single reservation across concurrent requests and no repeat after uncertain completion');
 console.log('Telegram notification synthetic isolation and delivery boundaries passed');
