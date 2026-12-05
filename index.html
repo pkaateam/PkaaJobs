@@ -5820,7 +5820,7 @@ commit;
        loading??=import('./client/proposals/application-communication-mount.mjs');
        const {mountApplicationCommunication}=await loading;
        if(current!==revision||!getSession())return;
-       mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,recoveryStorage:integratedMessageRecoveryReleased===true?window.sessionStorage:null,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale});
+       mount=mountApplicationCommunication({enabled:true,safetyEnabled:true,recoveryStorage:integratedMessageRecoveryReleased===true?window.sessionStorage:null,origin:window.location.origin,document,root,applicationId:row.id,getSession,ensureSession,getLocale:()=>locale,allowSend:()=>['submitted','reviewing','shortlisted','interview'].includes(row.status)});
        await mount.show();
      }catch{if(current===revision&&getSession())root.textContent=tr('Conversation unavailable.','មិនអាចបើកការសន្ទនា។','对话暂不可用。');}
    });
@@ -6816,7 +6816,7 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
     else params.set('jobs.companies.owner_id','eq.'+owner);
     const rows=await api('/rest/v1/applications?'+params.toString());
     if(!same()||!Array.isArray(rows)||rows.length!==ids.length||new Set(rows.map(r=>r.id)).size!==ids.length||rows.some(r=>!ids.includes(r.id)||r.status==='draft'||r.jobs?.companies?.verification_status!=='verified'||!uuid.test(r.applicant_id)||!uuid.test(r.jobs?.companies?.owner_id)||r.applicant_id===r.jobs.companies.owner_id||(role==='candidate'?r.applicant_id!==owner:r.jobs.companies.owner_id!==owner)||typeof r.jobs?.title!=='string'||!r.jobs.title.trim()||r.jobs.title.length>300))throw Error('Inbox directory unavailable.');
-    return rows.map(r=>({id:r.id,title:r.jobs.title}));
+    return rows.map(r=>({id:r.id,title:r.jobs.title,status:r.status}));
   }
   function syncInbox(){
     for(const role of Object.keys(panels)){
