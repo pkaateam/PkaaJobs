@@ -1632,3 +1632,6 @@ console.log('PASS Telegram integrated authority revocation reconciliation: exact
 
 // Mandatory independent receipt regression; propagate any failure to CI.
 await import('./telegram-authority-receipt-readonly-regression.mjs');
+
+// Mandatory durable admission and receipt-only recovery regression.
+await import('./telegram-authority-delivery-orchestration.mjs');
