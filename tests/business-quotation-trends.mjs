@@ -104,3 +104,46 @@ clientMode='pending';const task=trends.load(window);await new Promise(resolve=>s
 session={...initial,generation:3};clientMode='integrated';mode='normal';connections=0;
 assert.deepEqual(await trends.load(window),projected);assert.equal(connections,2);
 console.log('PASS historical quotation trends browser client: server calendar parity, exact response, privacy, cancellation and protected router integration');
+
+const {mountBusinessQuotationTrendsView}=await import('../client/proposals/business-quotation-trends-view.mjs');
+class TrendElement{
+ constructor(){this.value='';this.disabled=true;this.children=[];this.events=new Map();this.textContent='';}
+ setAttribute(k,v){this[k]=v;}
+ replaceChildren(...nodes){this.children=nodes;}
+ append(...nodes){this.children.push(...nodes);}
+ addEventListener(k,fn){this.events.set(k,fn);}
+ removeEventListener(k,fn){if(this.events.get(k)===fn)this.events.delete(k);}
+ fire(k){if(!this.disabled)return this.events.get(k)?.();}
+}
+const trendNames=['Controls','Start','End','Period','Load','Status','Summary','Chart','Table'];
+const trendNodes=new Map(trendNames.map(k=>['adminQuotationTrends'+k,new TrendElement()]));
+const tn=k=>trendNodes.get('adminQuotationTrends'+k),trendDocument={getElementById:k=>trendNodes.get(k),createElement:()=>new TrendElement()};
+let trendLocale='en',viewMode='normal',viewCalls=[],viewPending;
+session={...initial,generation:4};
+const viewConfig={origin,document:trendDocument,getSession:()=>session,getLocale:()=>trendLocale,ensureSession:async()=>{},fetchImpl:async(url,options)=>{
+ viewCalls.push({url,options});const selected=JSON.parse(options.body);
+ if(viewMode==='pending')await new Promise(resolve=>viewPending=resolve);
+ if(viewMode==='error')throw Error('Unavailable');
+ const report=summarizeQuotationTrends({...selected,quotes:viewMode==='empty'?[]:quotes,complete:true});
+ return new Response(JSON.stringify({status:'ok',report}),{status:200,headers:{'content-type':'application/json'}});
+}};
+let trendView=mountBusinessQuotationTrendsView(viewConfig);assert.equal(tn('Controls').disabled,true);assert.equal(tn('Load').disabled,true);assert.equal(viewCalls.length,0);trendView.destroy();
+trendView=mountBusinessQuotationTrendsView({...viewConfig,enabled:true});assert.equal(tn('Load').disabled,true);
+function chooseTrend(){tn('Start').value=window.startDate;tn('Start').fire('input');tn('End').value=window.endDate;tn('End').fire('input');tn('Period').value='day';tn('Period').fire('change');}
+chooseTrend();assert.equal(tn('Load').disabled,false);
+await tn('Load').fire('click');assert.deepEqual(JSON.parse(viewCalls.at(-1).options.body),window);
+assert.match(tn('Status').children[0].textContent,/Not sales or revenue/);
+assert.equal(tn('Summary').children[0].children[1].textContent,'3');assert.equal(tn('Summary').children[0].children[7].textContent,'2');
+assert.equal(tn('Chart').children.length,4);assert.equal(tn('Chart').children[2].children[1].value,0);assert.match(tn('Chart').children[1].children[1]['aria-label'],/2026-12-01/);
+assert.equal(tn('Table').children[0].children[2].children.length,3);
+trendLocale='zh';trendView.sync();assert.match(tn('Summary').children[0].children[0].textContent,/报价申请/);
+trendLocale='km';trendView.sync();assert.match(tn('Chart').children[0].textContent,/\p{Script=Khmer}/u);
+trendLocale='en';viewMode='empty';await tn('Load').fire('click');assert.match(tn('Status').children[1].textContent,/No quotation records/);assert.equal(tn('Summary').children[0].children[1].textContent,'0');
+viewMode='error';await tn('Load').fire('click');assert.match(tn('Status').children[0].textContent,/unavailable/);assert.equal(tn('Chart').children.length,0);
+viewMode='pending';const staleView=tn('Load').fire('click');await new Promise(resolve=>setImmediate(resolve));assert.equal(tn('Load').disabled,true);
+tn('End').value='2026-12-05';tn('End').fire('input');assert.equal(viewCalls.at(-1).options.signal.aborted,true);viewPending();await staleView;assert.equal(tn('Summary').children.length,0);assert.equal(tn('Load').disabled,false);
+chooseTrend();const logoutView=tn('Load').fire('click');await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:5,verifiedAdmin:false};trendView.sync();viewPending();await logoutView;
+assert.equal(viewCalls.at(-1).options.signal.aborted,true);assert.equal(tn('Start').value,'');assert.equal(tn('Load').disabled,true);
+for(const k of ['Status','Summary','Chart','Table'])assert.equal(tn(k).children.length,0);
+trendView.destroy();assert.equal(tn('Load').events.size,0);assert.equal(tn('Start').events.size,0);
+console.log('PASS historical quotation dashboard controls, locale, accessible chart, filter invalidation and session cleanup');
