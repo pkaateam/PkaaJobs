@@ -39,6 +39,21 @@ end;
 $fn$;
 revoke all on function private.telegram_reserve_authority_delivery(uuid,uuid,text)
  from public,anon,authenticated,service_role,pkaa_communication_participant,pkaa_communication_moderator;
+do $guard$
+declare t oid:=to_regclass('private.telegram_authority_delivery_reservations');
+ f oid:=to_regprocedure('private.telegram_reserve_authority_delivery(uuid,uuid,text)');
+begin
+ if not exists(select 1 from pg_catalog.pg_class where oid=t and relrowsecurity and relforcerowsecurity)
+ or exists(select 1 from pg_catalog.pg_policy where polrelid=t)
+ then raise exception 'Authority reservation must remain closed under forced RLS';end if;
+ if not exists(select 1 from pg_catalog.pg_proc where oid=f and not prosecdef and provolatile='v' and prorettype='jsonb'::regtype and proconfig @> array['search_path=""'])
+ or exists(select 1 from pg_catalog.pg_proc p cross join lateral pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a where p.oid=f and a.privilege_type='EXECUTE' and a.grantee<>p.proowner)
+ then raise exception 'Unsafe authority reservation execution boundary';end if;
+ if exists(select 1 from pg_catalog.pg_class c cross join lateral pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a where c.oid=t and a.grantee<>c.relowner)
+ or exists(select 1 from pg_catalog.pg_attribute c cross join lateral pg_catalog.aclexplode(c.attacl) a where c.attrelid=t and c.attnum>0 and not c.attisdropped)
+ then raise exception 'Premature authority reservation table capability';end if;
+end;
+$guard$;
 -- A reserved result authorizes one dispatch only after acknowledged durable
 -- commit. A lost commit response or existing result never authorizes a write.
 -- One reservation per challenge also denies replacement event identifiers.
