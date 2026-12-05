@@ -306,13 +306,14 @@ function database(env){
   async verifyTelegramAccountRaces(claims){
    assert.ok(verified);
    const {telegramAccountRacePlan}=await import('./telegram-account-race-plan.mjs');
-   const plan=telegramAccountRacePlan(claims);
-   const ddl=['telegram-persistence','telegram-account-transactions'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const {telegramNotificationRacePlan}=await import('./telegram-notification-race-plan.mjs');
+   const plan=[...telegramAccountRacePlan(claims),...telegramNotificationRacePlan(claims)];
+   const ddl=['telegram-persistence','telegram-account-transactions','telegram-notification-reservation'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
    const args=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'];
    const sync=input=>execFileSync('docker',args,{input,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000,maxBuffer:65536}).trim();
    const guarded=body=>'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+' END $fixture$;\n'+body+'\nCOMMIT;';
    const absent="IF to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Telegram test schema'; END IF;";
-   const teardown='DROP FUNCTION private.telegram_link_account(uuid,text,bigint,text,bigint),private.telegram_unlink_account(uuid,text),private.telegram_set_notification_preferences(uuid,text,boolean,text); DROP TABLE private.telegram_delivery_receipts,private.telegram_notification_queue,private.telegram_notification_preferences,private.telegram_account_links,private.telegram_identity_replays,private.telegram_webhook_receipts,private.telegram_ai_quota;';
+   const teardown='DROP FUNCTION private.telegram_claim_user_notification(uuid),private.telegram_claim_founder_notification(uuid,bigint),private.telegram_link_account(uuid,text,bigint,text,bigint),private.telegram_unlink_account(uuid,text),private.telegram_set_notification_preferences(uuid,text,boolean,text); DROP TABLE private.telegram_delivery_receipts,private.telegram_notification_queue,private.telegram_notification_preferences,private.telegram_account_links,private.telegram_identity_replays,private.telegram_webhook_receipts,private.telegram_ai_quota;';
    const execute=query=>new Promise((resolve,reject)=>{
     const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},(error,stdout)=>{if(error)reject(Error('Telegram race connection failed'));else resolve(stdout.trim());});
     child.stdin.on('error',()=>{});
@@ -322,12 +323,18 @@ function database(env){
     sql(absent);
     sync(guarded(ddl));
     try{
+     if(scenario.seed)sync(guarded(scenario.seed));
      const settled=await Promise.allSettled(scenario.queries.map(execute));
      if(settled.some(x=>x.status!=='fulfilled'))throw Error('Telegram race execution failed');
-     assert.deepEqual(settled.map(x=>x.value).sort(),scenario.expected);
+     const actual=settled.map(x=>x.value).sort();
+     if(scenario.allowed)assert.ok(scenario.allowed.some(pair=>JSON.stringify(pair)===JSON.stringify(actual)),'Unexpected notification race outcome');
+     else assert.deepEqual(actual,scenario.expected);
      assert.equal(sync(guarded(scenario.verify)),'t');
-     assert.equal(sync(guarded("SELECT count(*)=1 FROM private.telegram_account_links;")),'t');
-     assert.equal(sync(guarded("SELECT count(*)=1 FROM private.telegram_notification_preferences WHERE enabled=false;")),'t');
+     if(!scenario.seed){
+      assert.equal(sync(guarded("SELECT count(*)=1 FROM private.telegram_account_links;")),'t');
+      assert.equal(sync(guarded("SELECT count(*)=1 FROM private.telegram_notification_preferences WHERE enabled=false;")),'t');
+     }
+     if(scenario.after)assert.equal(await execute(scenario.after),'t');
      console.log('PASS Telegram account race: '+scenario.name);
     }finally{
      sync(guarded(teardown));
