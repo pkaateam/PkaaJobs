@@ -46,11 +46,10 @@ begin
  insert into private.telegram_submission_admissions(application_id,event_id) values(source_application,p_document_id)
  on conflict do nothing returning true into accepted;
  if not coalesce(accepted,false) then return false;end if;
- accepted:=false;
+ -- A conflicting queue identity must abort the admission write as well.
  insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind,created_at)
- values(p_document_id,'user',recipient,'recruitment_submission',source_time)
- on conflict(bot_role,event_id) do nothing returning true into accepted;
- return coalesce(accepted,false);
+ values(p_document_id,'user',recipient,'recruitment_submission',source_time);
+ return true;
 end;
 $fn$;
 revoke all on function private.telegram_admit_recruitment_submission(uuid) from public,anon,authenticated,service_role,pkaa_communication_participant,pkaa_communication_moderator,pkaa_telegram_account,pkaa_telegram_user_bot,pkaa_telegram_founder_bot,pkaa_telegram_user_notice,pkaa_telegram_founder_notice,pkaa_telegram_user_ai,pkaa_telegram_founder_ai;

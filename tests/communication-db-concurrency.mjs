@@ -318,6 +318,12 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  ]){
   sql(owner+sourceFixture+sourcePatch+"do $source_actor$ begin if private.telegram_admit_recruitment_status('"+statusEvent+"') or exists(select 1 from private.telegram_status_admissions) or exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"') then raise exception 'Ineligible originating employer admitted';end if;end $source_actor$;rollback;");
  }
+ // A conflicting pre-existing queue row cannot consume the source replay marker.
+ sql(owner+sourceFixture+"insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind) values('"+statusEvent+"','user','"+employer+"','vacancy_review');do $collision$ begin "+
+ "begin perform private.telegram_admit_recruitment_status('"+statusEvent+"');raise exception 'Queue identity collision was not rejected';exception when unique_violation then null;end;"+
+ "if exists(select 1 from private.telegram_status_admissions where event_id='"+statusEvent+"') or not exists(select 1 from private.telegram_notification_queue where event_id='"+statusEvent+"' and user_id='"+employer+"' and kind='vacancy_review') then raise exception 'Collision changed persisted state';end if;"+
+ "delete from private.telegram_notification_queue where event_id='"+statusEvent+"' and bot_role='user';"+
+ "if private.telegram_admit_recruitment_status('"+statusEvent+"') is distinct from true then raise exception 'Collision consumed source admission';end if;end $collision$;rollback;");
  sql(owner+sourceFixture+sourceTest+"rollback;");
  assert.equal(sql("select to_regclass('private.telegram_status_admissions') is null and to_regclass('public.application_status_history') is null and to_regprocedure('private.telegram_admit_recruitment_status(uuid)') is null;"),'t');
  console.log('PASS recruitment status source admission: derived recipient, rejected invalid audit, deduplication after queue removal and disposable rollback');
@@ -357,6 +363,11 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  "update public.application_documents set id='"+replacementDocument+"' where id='"+submissionEvent+"';"+
  "if private.telegram_admit_recruitment_submission('"+replacementDocument+"') then raise exception 'Replacement document replay admitted';end if;"+
  "if (select count(*) from private.telegram_submission_admissions)<>1 then raise exception 'Submission evidence mismatch';end if;end $submission$;";
+ sql(owner+submissionFixture+"insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind) values('"+submissionEvent+"','user','"+candidate+"','recruitment_status');do $collision$ begin "+
+ "begin perform private.telegram_admit_recruitment_submission('"+submissionEvent+"');raise exception 'Submission queue identity collision was not rejected';exception when unique_violation then null;end;"+
+ "if exists(select 1 from private.telegram_submission_admissions where application_id='"+app+"') or not exists(select 1 from private.telegram_notification_queue where event_id='"+submissionEvent+"' and user_id='"+candidate+"' and kind='recruitment_status') then raise exception 'Submission collision changed persisted state';end if;"+
+ "delete from private.telegram_notification_queue where event_id='"+submissionEvent+"' and bot_role='user';"+
+ "if private.telegram_admit_recruitment_submission('"+submissionEvent+"') is distinct from true then raise exception 'Collision consumed submission admission';end if;end $collision$;rollback;");
  sql(owner+submissionFixture+submissionReplay+"rollback;");
  assert.equal(sql("select to_regclass('private.telegram_submission_admissions') is null and to_regclass('public.application_documents') is null and to_regprocedure('private.telegram_admit_recruitment_submission(uuid)') is null;"),'t');
  console.log('PASS recruitment submission source admission: document association, employer ownership, consent, replacement replay and rollback');
