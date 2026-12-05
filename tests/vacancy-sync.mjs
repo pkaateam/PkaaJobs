@@ -64,7 +64,10 @@ for(const scenario of ['recorded','empty','changed-during-dns','changed-during-f
  // Changed source permission is rejected by the feed reader's own post-transport
  // snapshot comparison before the empty journal transaction is reached.
  if(scenario==='empty-permission-changed'){assert.equal(checks,2);assert.equal(attempt,'uncertain');assert.equal(batch,null);}
- else if(scenario.startsWith('empty-'))assert.equal(checks,3,'Empty retrieval must be revalidated after transport');
+ else // The feed reader rejects changed permission evidence before the empty
+ // journal is reached. All other empty-finalization failures must reach
+ // the locked revalidation; every failure above retains the uncertain slot.
+ if(scenario.startsWith('empty-'))assert.equal(checks,scenario==='empty-permission-changed'?2:3,'Empty retrieval must fail at the appropriate authorization boundary');
  assert.equal(slot,true);
 }
 console.log('PASS integrated scheduled synchronization: transport denial, locked persistence authorization, empty/recorded results and replay suppression');
