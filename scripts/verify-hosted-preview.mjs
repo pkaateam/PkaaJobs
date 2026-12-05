@@ -89,12 +89,16 @@ export async function observePreviewHealth(origin,manifest,fetchImpl=fetch){
 }
 // Strict opt-in hosted check: require the independently verified manifest
 // for the chosen revision. A revision label is not a signed Git attestation.
-export async function observeRevisionPreviewHealth(origin,manifest,revision,fetchImpl=fetch){
+function validateRevisionManifest(manifest,revision){
  if(typeof revision!=='string'||! /^[a-f0-9]{40}$/.test(revision))throw Error('Full lowercase commit SHA required');
  validateManifest(manifest);
  if(manifest.revision!==revision||manifest.revisionScope!=='five-public-assets-match-commit-tree'||manifest.productionApproved!==false)throw Error('Invalid revision-bound manifest identity');
  const host=manifest.hostConfiguration;
  if(host?.name!=='_headers'||host.scope!=='committed-host-configuration-not-public-asset'||!Number.isSafeInteger(host.bytes)||host.bytes<1||host.bytes>65536||typeof host.sha256!=='string'||! /^[a-f0-9]{64}$/.test(host.sha256)||host.reviewedBaselinePassed!==true||host.hostedEnforcementVerified!==false)throw Error('Invalid reviewed host configuration evidence');
+ return host;
+}
+export async function observeRevisionPreviewHealth(origin,manifest,revision,fetchImpl=fetch){
+ const host=validateRevisionManifest(manifest,revision);
  const report=await observePreviewHealth(origin,manifest,fetchImpl);
  return {...report,scope:'one-shot-revision-bound-preview-health',revision,
   revisionManifestMatched:true,committedHostConfigurationSha256:host.sha256,
@@ -108,6 +112,19 @@ export async function observeRecoveryHealth(origin,prior,current,fetchImpl=fetch
   priorSnapshotVerified:report.checks.assetIntegrity==='passed',
   recoveryBaselinePassed:report.status==='baseline-passed',rollbackPerformed:false,
   limitations:'Separate sequential observations of prior public asset bytes and hosting boundaries; no rollback action, deployment history, database compatibility, hosted authentication, continuous monitoring or production approval verified.'};
+}
+// Both independently trusted revision manifests must be validated before
+// probing the host. Distinct revisions alone do not demonstrate recovery.
+export async function observeRevisionRecoveryHealth(origin,prior,current,priorRevision,currentRevision,fetchImpl=fetch){
+ const priorHost=validateRevisionManifest(prior,priorRevision),currentHost=validateRevisionManifest(current,currentRevision);
+ if(priorRevision===currentRevision)throw Error('Recovery requires distinct revisions');
+ const changedAssets=distinctSnapshots(prior,current);
+ const report=await observeRevisionPreviewHealth(origin,prior,priorRevision,fetchImpl);
+ return {...report,scope:'one-shot-revision-bound-post-recovery-health',priorRevision,currentRevision,changedAssets,
+  hostConfigurationChanged:priorHost.sha256!==currentHost.sha256,
+  priorSnapshotVerified:report.checks.assetIntegrity==='passed',
+  recoveryBaselinePassed:report.status==='baseline-passed',rollbackPerformed:false,
+  limitations:'Independently trusted prior and current revision manifests required. Observes prior public bytes and restricted hosting headers, not rollback execution, actual provider configuration identity, database compatibility, hosted Auth or production approval.'};
 }
 async function selfTest(){
  const assets=Object.fromEntries(Object.keys(types).map(name=>[name,Buffer.from('fixture:'+name)]));
@@ -165,6 +182,21 @@ async function selfTest(){
  assert.equal(calls,beforeBound);
  const boundStale=await observeRevisionPreviewHealth(origin,bound,revision,async(url,opts)=>new URL(url).pathname==='/index.html'?new Response('stale',{headers:{'content-type':'text/html'}}):healthMock(url,opts));
  assert.equal(boundStale.status,'attention-required');assert.equal(boundStale.productionApproved,false);
+ const currentRevision='c'.repeat(40);
+ const currentBound={...bound,revision:currentRevision,files:next.files,hostConfiguration:{...bound.hostConfiguration,sha256:'d'.repeat(64)}};
+ const boundRecovered=await observeRevisionRecoveryHealth(origin,bound,currentBound,revision,currentRevision,healthMock);
+ assert.equal(boundRecovered.recoveryBaselinePassed,true);assert.equal(boundRecovered.priorSnapshotVerified,true);
+ assert.equal(boundRecovered.priorRevision,revision);assert.equal(boundRecovered.currentRevision,currentRevision);
+ assert.equal(boundRecovered.hostConfigurationChanged,true);assert.deepEqual(boundRecovered.changedAssets,['index.html']);
+ assert.equal(boundRecovered.rollbackPerformed,false);assert.equal(boundRecovered.productionApproved,false);
+ const beforeBoundRecovery=calls;
+ await assert.rejects(()=>observeRevisionRecoveryHealth(origin,bound,currentBound,revision,revision,healthMock),/Invalid revision-bound/);
+ await assert.rejects(()=>observeRevisionRecoveryHealth(origin,bound,{...currentBound,revision},revision,revision,healthMock),/distinct revisions/);
+ await assert.rejects(()=>observeRevisionRecoveryHealth(origin,bound,{...currentBound,files:bound.files},revision,currentRevision,healthMock),/indistinguishable/);
+ await assert.rejects(()=>observeRevisionRecoveryHealth(origin,bound,{...currentBound,hostConfiguration:null},revision,currentRevision,healthMock),/Invalid reviewed host/);
+ assert.equal(calls,beforeBoundRecovery);
+ const wrongBoundRecovery=await observeRevisionRecoveryHealth(origin,bound,currentBound,revision,currentRevision,async(url,opts)=>new URL(url).pathname==='/index.html'?new Response(replacement,{headers:{'content-type':'text/html'}}):healthMock(url,opts));
+ assert.equal(wrongBoundRecovery.recoveryBaselinePassed,false);assert.equal(wrongBoundRecovery.priorSnapshotVerified,false);
  // A later safe header probe must not mask an unsafe integrity response.
  let rootReads=0;
  const inconsistent=await observePreviewHealth(origin,manifest,async(url,opts)=>{
@@ -229,6 +261,10 @@ else if(process.argv[2]==='--health'&&process.argv.length===5){
  try{const report=await observePreviewHealth(process.argv[3],loadTrustedManifest(process.argv[4]));console.log(JSON.stringify(report,null,2));if(report.status!=='baseline-passed')process.exitCode=1;}
  catch{console.error('Combined preview health verification failed');process.exitCode=1;}
 }
+else if(process.argv[2]==='--health-restored-revisions'&&process.argv.length===8){
+ try{const report=await observeRevisionRecoveryHealth(process.argv[5],loadTrustedManifest(process.argv[6]),loadTrustedManifest(process.argv[7]),process.argv[3],process.argv[4]);console.log(JSON.stringify(report,null,2));if(!report.recoveryBaselinePassed)process.exitCode=1;}
+ catch{console.error('Revision-bound recovery health verification failed');process.exitCode=1;}
+}
 else if(process.argv[2]==='--health-restored'&&process.argv.length===6){
  try{const report=await observeRecoveryHealth(process.argv[3],loadTrustedManifest(process.argv[4]),loadTrustedManifest(process.argv[5]));console.log(JSON.stringify(report,null,2));if(!report.recoveryBaselinePassed)process.exitCode=1;}
  catch{console.error('Combined recovery health verification failed');process.exitCode=1;}
@@ -239,4 +275,4 @@ else if(process.argv[2]==='--check-restored'&&process.argv.length===6){
 }
 else if(process.argv[2]==='--check'&&process.argv.length===5){
  try{console.log(JSON.stringify(await verifyHostedPreview(process.argv[3],loadTrustedManifest(process.argv[4])),null,2));}catch(e){console.error('Hosted preview verification failed: '+e.message);process.exitCode=1;}
-}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --health-revision <full-commit-sha> <https-origin> <trusted-manifest> | --health <https-origin> <trusted-manifest> | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest> | --health-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');
+}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --health-revision <full-commit-sha> <https-origin> <trusted-manifest> | --health <https-origin> <trusted-manifest> | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest> | --health-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest> | --health-restored-revisions <prior-sha> <current-sha> <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');
