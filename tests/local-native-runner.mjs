@@ -971,6 +971,7 @@ function database(env){
      [/permission denied for function telegram_(user|founder)_notice_(claim|complete)/i,'notice-wrapper'],
      [/permission denied to set role/i,'fixture-role-switch'],
      [/new row violates row-level security policy/i,'row-policy-denial'],
+     [/Disposable notice caller grant ineffective/i,'fixture-wrapper-grant-ineffective'],
      [/permission denied to grant|must be owner/i,'fixture-grant-authority']
     ].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
     console.error('Telegram notification capability category='+category);
