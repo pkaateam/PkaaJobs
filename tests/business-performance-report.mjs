@@ -15,3 +15,41 @@ assert.deepEqual(summarize({...input,quotes:[...quotes].reverse(),reviewHeads:[.
 assert.equal(summarize({quotes:[],reviewHeads:[],complete:true}).requestCount,0);
 for(const bad of [{...input,complete:false},{...input,quotes:[...quotes,quotes[0]]},{...input,quotes:[...quotes,{...quotes[0],requestId:id(99),status:'paid'}]},{...input,reviewHeads:[...reviewHeads,reviewHeads[0]]},{...input,reviewHeads:[head(quotes[0],'defer')]},{...input,reviewHeads:[{...reviewHeads[0],companyId:id(99)}]},{...input,reviewHeads:[{...reviewHeads[0],requestId:id(99)}]},{...input,reviewHeads:[{...reviewHeads[0],decision:'activate'}]}])assert.throws(()=>summarize(bad));
 console.log('PASS aggregate business performance, deduplicated companies, recurring review states, cancelled quotation separation and nonactivation');
+
+import {createBusinessPerformanceHandler} from '../server/proposals/business-performance-http.mjs';
+import {createBusinessAdministrationRouter} from '../server/proposals/business-administration-router.mjs';
+const actor=id(100),origin='https://fixture.invalid',token='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z');
+const dbRows=quotes.map(q=>{
+ const h=reviewHeads.find(h=>h.requestId===q.requestId);
+ return {id:q.requestId,company_id:q.companyId,plan_id:q.planId,status:q.status,event_id:h?id(200+quotes.indexOf(q)):null,review_request_id:h?.requestId??null,review_company_id:h?.companyId??null,review_plan_id:h?.planId??null,decision:h?.decision??null,reason:'PRIVATE'};
+});
+let mode='normal',connections=0,queries=[],released=[];
+const config={origin,now:()=>clock,verifyCredential:async supplied=>{assert.equal(supplied,token);return {sub:actor,session_id:id(101),role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{
+ const connection=++connections;let checks=0;
+ return {query:async(sql)=>{
+  queries.push(sql);
+  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
+  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
+  if(sql.startsWith('select set_config'))return {rows:[{}]};
+  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
+  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
+  if(sql.startsWith('select q.id,q.company_id'))return {rows:mode==='duplicate'?[...dbRows,dbRows[0]]:mode==='overflow'?Array(10001).fill(dbRows[0]):mode==='inconsistent'?[{...dbRows[0],decision:'defer'}]:dbRows};
+  throw Error('Unexpected SQL');
+ },release:async destroy=>released.push(destroy)};
+}};
+const req=(urlOrigin=origin,path='/business-admin/performance',method='POST')=>new Request(urlOrigin+path,{method,headers:{origin,authorization:'Bearer '+token}});
+assert.equal((await createBusinessPerformanceHandler(config)(req())).status,503);
+assert.equal((await createBusinessAdministrationRouter({...config,enabled:true})(req())).status,503);
+const router=createBusinessAdministrationRouter({...config,enabled:true,features:{performance:true}});
+assert.equal((await router(req('https://foreign.invalid'))).status,403);
+assert.equal((await router(req(origin,'/business-admin/performance?actor=forged'))).status,400);
+assert.equal((await router(req(origin,'/business-admin/performance','GET'))).status,405);
+assert.equal(connections,0);
+let response=await router(req());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual((await response.json()).report,result);assert.equal(connections,2);
+assert.ok(!queries.some(sql=>/^(insert|update|delete) /i.test(sql)));
+for(const [failure,status,expected] of [['denied',403,1],['limited',429,1],['revoked',503,2],['duplicate',503,2],['overflow',503,2],['inconsistent',503,2]]){
+ mode=failure;connections=0;queries=[];released=[];response=await router(req());assert.equal(response.status,status);assert.equal(connections,expected);assert.ok(!(await response.text()).includes('PRIVATE'));
+ if(expected===2){assert.equal(queries.at(-1),'rollback');assert.equal(released.at(-1),true);}
+}
+console.log('PASS integrated business performance API, release gate, authorization, bounded snapshot and aggregate privacy');
