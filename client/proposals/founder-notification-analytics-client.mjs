@@ -54,7 +54,11 @@ export function createFounderNotificationAnalyticsClient({enabled=false,origin,f
    await ensureSession();const token=guard().accessToken;
    if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Credential unavailable');
    const response=await fetchImpl(origin+'/business-admin/notification-analytics',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:controller.signal});
-   guard();if(response.status!==200||!response.body||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw Error('Report unavailable');
+   // Cancel unread private response bodies on stale authorization or an
+   // invalid response envelope; never parse an unauthorized report.
+   try{
+    guard();if(response.status!==200||!response.body||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw Error('Report unavailable');
+   }catch(error){try{await response.body?.cancel();}catch{}throw error;}
    const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,raw='';
    try{while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>262144)throw Error('Report too large');raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();}
    catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
