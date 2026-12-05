@@ -384,6 +384,21 @@ function database(env){
     }
    }
   },
+  async verifyTelegramProofBehavior(claims){
+   assert.ok(verified);
+   const {telegramProofBehaviorSql}=await import('./telegram-proof-behavior-acceptance.mjs');
+   const ddl=['telegram-persistence','telegram-account-transactions','telegram-reauthentication-proofs','telegram-reauthentication-lifecycle','telegram-reauthentication-issuance','telegram-operation-digest','telegram-proof-bound-account'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const check="IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Unexpected Telegram proof behavior prerequisites'; END IF;";
+   try{
+    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+telegramProofBehaviorSql(claims)+'\nROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+   }catch(error){
+    const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];
+    if(state)console.error('Telegram proof behavior sqlstate='+state);
+    throw Error('Disposable Telegram proof behavior acceptance failed');
+   }
+   sql("IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regclass('private.telegram_provider_reauth_events') IS NOT NULL OR to_regclass('private.telegram_operation_confirmations') IS NOT NULL THEN RAISE EXCEPTION 'Telegram proof behavior rollback unconfirmed'; END IF;");
+   console.log('PASS Telegram proof issuance, substitution, consumption and revocation with verified synthetic sessions; owner-level SQL and synthetic evidence only');
+  },
   async verifyTelegramAccountCapability(){
    assert.ok(verified);
    const ddl=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-reauthentication-proofs','telegram-reauthentication-issuance','telegram-operation-digest','telegram-proof-bound-account','telegram-account-capability'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
@@ -957,6 +972,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   stage='telegram-real-account-acceptance';
   await db.verifyTelegramAccountAcceptance({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   await db.verifyTelegramAccountCapability();
+  await db.verifyTelegramProofBehavior({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='telegram-account-race-acceptance';
   await db.verifyTelegramAccountRaces({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='restricted-communication-router-construction';
