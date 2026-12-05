@@ -15,7 +15,7 @@ export function createFounderEntitlementReviewDirectory({enabled=false,founderId
   if(enabled!==true||actorId!==founderId)throw Error('Entitlement history unavailable');
   if(!filter||typeof filter!=='object'||Array.isArray(filter)||Object.keys(filter).some(k=>!['companyId','requestId','targetKind','targetId','eventId','cursor','limit'].includes(k)))throw Error('Invalid history filter');
   const {companyId,requestId,targetKind,targetId,eventId=null,cursor=null,limit=25}=filter;
-  if(![companyId,requestId,targetId].every(id)||!['job','advertisement'].includes(targetKind)||!nullableId(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!cursor||typeof cursor!=='object'||Array.isArray(cursor)||Object.keys(cursor).length!==2||!id(cursor.event_id)||!stamp(cursor.created_at))||eventId!==null&&cursor!==null)throw Error('Invalid history filter');
+  if(![companyId,requestId,targetId].every(id)||!['job','advertisement'].includes(targetKind)||!nullableId(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!cursor||typeof cursor!=='object'||Array.isArray(cursor)||Object.keys(cursor).length!==2||!Object.hasOwn(cursor,'event_id')||!Object.hasOwn(cursor,'created_at')||!id(cursor.event_id)||!stamp(cursor.created_at))||eventId!==null&&cursor!==null)throw Error('Invalid history filter');
   const client=await connect();let committed=false;
   try{
    const result=await transaction(client,credential,actorId,async db=>{
