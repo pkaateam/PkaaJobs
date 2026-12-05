@@ -199,5 +199,22 @@ create table private.vacancy_scheduler_invocations (
 create unique index vacancy_scheduler_one_unresolved_invocation on private.vacancy_scheduler_invocations ((1)) where state in ('running','unconfirmed');
 alter table private.vacancy_scheduler_invocations enable row level security;
 revoke all on private.vacancy_scheduler_invocations from public,anon,authenticated,service_role;
+-- Exact dispatch intent is persisted before calling the synchronization adapter.
+-- A planned item is evidence of possible execution, never proof of completion.
+create table private.vacancy_scheduler_dispatch_items (
+ invocation_id uuid not null references private.vacancy_scheduler_invocations(invocation_id) on delete restrict,
+ ordinal integer not null check(ordinal between 0 and 4),
+ batch_id uuid not null unique,
+ source_id text not null,
+ schedule_revision uuid not null,
+ slot_date date not null,
+ planned_at timestamptz not null,
+ primary key(invocation_id,ordinal),
+ unique(invocation_id,source_id),
+ foreign key(schedule_revision,source_id) references private.vacancy_sync_schedule_events(event_id,source_id) on delete restrict,
+ check(slot_date=(planned_at at time zone 'UTC')::date)
+);
+alter table private.vacancy_scheduler_dispatch_items enable row level security;
+revoke all on private.vacancy_scheduler_dispatch_items from public,anon,authenticated,service_role;
 -- No scheduler principal, public API, cleanup, expiry or execution grants.
 commit;
