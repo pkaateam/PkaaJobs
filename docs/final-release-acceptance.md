@@ -272,3 +272,21 @@ Static scope observation: the five-file preview allowlist remains index.html, ma
 CI for the inspected revision was queued/in progress when checked (authentication 47381491459, exact layout 47381491343, runtime 47381491350). Do not treat earlier passing revisions as acceptance for this revision. No branch freeze, tag, merge, deployment, hosted SQL, protected release activation or spend performed.
 
 Release actions: reconcile the full inventory against approved scope and MDM; complete review of public bundle, private module exposure, database change approval, secret scanning, hosted configuration and remaining acceptance gates. Freeze only after an exact final revision is chosen, mandatory CI passes and scope is agreed. Recompute this comparison if either base or candidate changes. Founder authorization and all FRA gates remain mandatory. Documentation changes also require fresh exact-revision CI.
+
+
+## Revision-bound package and hosting configuration checkpoint — 5 December 2026 (Cambodia)
+
+Exact historical candidate [5f83f07](https://github.com/pkaateam/PkaaJobs/commit/5f83f077dd2dc1ef178f83836cb9d82cf673eb77) passed [authentication 47394984871](https://github.com/pkaateam/PkaaJobs/actions/runs/47394984871), [exact layout 47394985101](https://github.com/pkaateam/PkaaJobs/actions/runs/47394985101), and [isolated runtime 47394984751](https://github.com/pkaateam/PkaaJobs/actions/runs/47394984751). Authentication job [145258014864](https://github.com/pkaateam/PkaaJobs/actions/runs/47394984871/job/145258014864) passed restricted preview package checks, exact release evidence self-test, hosted preview verifier self-test and hosted boundary self-test. Its emitted revision-bound manifest and independent committed-byte verification agree on the revision, five public assets and separate host configuration. The package was temporary; no deployment artifact was published.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| index.html | 910207 | f607235da673404c8a728524522030ab9f9c980aa25fc70fc38ab466f95fe253 |
+| manifest.webmanifest | 667 | 9e2f1cab80d74e31d01179eb8beed2deac14da8d21aa3d4d50c541e29c6684a9 |
+| apple-touch-icon.png | 97453 | 98d206828891993e02f5ce13efb45453dd29ccc774649eefd92cba30004f2eef |
+| pkaajobs-app-icon.svg | 14037 | aba8aa6c6956b8923444942791154ce186636c2f92a446908b54dfa353870f6b |
+| pkaajobs-maskable-icon.svg | 14031 | 8c54d17ff31a41843160bbc3604aa2b7d87cda422e72ac4a820c0900043533f9 |
+| _headers (separate, not a public asset) | 565 | 9ddd570281727c94e3ad3b0a22910af10bef0a32ffbdf79e39b37edb1ff4fea0 |
+
+Public bytes: 1,036,395 raw, 322,852 gzip, 280,496 Brotli (offline compression estimates; not hosted transfer). HTML: 910,207 raw and 258,016 gzip bytes. All three proposed budgets were met; 180x180 Apple touch icon matches the proposed dimensions. Independent verification reported five files, reviewedBaselinePassed=true, hostedEnforcementVerified=false, productionApproved=false. These are scoped observations, not a production SLA, signed attestation or release authorization.
+
+For subsequent authorized hosted acceptance, regenerate the restricted package from the chosen exact checkout with `node scripts/package-preview.mjs --output-revision <full-sha> <new-directory-outside-checkout>` and preserve its manifest independently of the hosting origin. Verify it with `--verify-revision <full-sha> <directory> <trusted-manifest>`. Review the separately committed _headers configuration; do not serve it as an ordinary public asset. Run `node scripts/verify-hosted-preview.mjs --health <authorized-https-origin> <trusted-manifest>` only after the candidate has been made available under explicit authorization. No hosted probe or deployment performed for this checkpoint. An approved hosting configuration, provider authentication and real role-based acceptance, recovery evidence, privacy/legal and MDM approval and founder release authorization remain mandatory. Do not infer current head acceptance or a frozen release candidate from this historical result. This documentation commit requires fresh exact-revision CI.
