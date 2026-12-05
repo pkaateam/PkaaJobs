@@ -149,6 +149,22 @@ async function verifyRecruitment(env,fixtures,db){
   stage='company';
   assert.equal((await row(employer,'/rest/v1/companies','POST',{id:company,owner_id:employer.id,name})).id,company);
   await denied(await call(other,companyPath));
+  stage='company-profile-edit';
+  // Reuse the guarded disposable company and keep its cleanup identity unchanged.
+  const companyProfile={description:'Synthetic profile description',industry:'Engineering',address:'Synthetic address',website:'https://example.invalid'};
+  const assertCompanyProfile=record=>{
+   assert.equal(record.id,company);assert.equal(record.owner_id,employer.id);
+   assert.equal(record.name,name);assert.equal(record.verification_status,'unverified');
+   for(const [key,value] of Object.entries(companyProfile))assert.equal(record[key],value,'Company profile field mismatch: '+key);
+  };
+  const ownedCompanyPath=companyPath+'&owner_id=eq.'+employer.id;
+  assertCompanyProfile(await row(employer,ownedCompanyPath,'PATCH',companyProfile));
+  assertCompanyProfile(await row(employer,ownedCompanyPath));
+  for(const actor of [candidate,other,null]){
+   await denied(await call(actor,companyPath,'PATCH',{description:'Unauthorized fixture edit'}));
+   assertCompanyProfile(await row(employer,ownedCompanyPath));
+  }
+  console.log('PASS populated company profile update, independent readback and foreign or anonymous write denial');
   stage='verification-rejection';
   const rejectedPath='/rest/v1/employer_verifications?id=eq.'+rejectedRequest;
   const reviewPath='/rest/v1/rpc/review_employer_verification';
