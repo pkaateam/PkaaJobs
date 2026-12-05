@@ -72,4 +72,8 @@ assert.equal(ownershipReview.proposals.length,1);
 assert.equal(ownershipReview.proposals[0].audience,'employer');
 assert.ok(!keys.includes(ownershipReview.proposals[0].key));
 assert.ok(!Object.hasOwn(ownershipReview.proposals[0],'ownerId'));
+// A previous owner's quotation cannot authorize a review for the successor.
+assert.equal(prepare({evidence:{...evidence,company:{...company,ownerId:id(98)}},previousKeys:keys,latestReview:null}).proposals.length,0);
+// Equivalent UTC timestamps must not produce duplicate review proposals.
+assert.equal(prepare({evidence:{...evidence,target:{...target,expiresAt:target.expiresAt.replace('.000Z','Z')}},previousKeys:keys}).status,'duplicate_review_suppressed');
 console.log('PASS expiry notification planning: exact target expiry, audience deduplication, consent pending and no delivery');
