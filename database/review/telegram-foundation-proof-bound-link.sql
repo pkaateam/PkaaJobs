@@ -20,18 +20,26 @@ begin
  if not coalesce(private.telegram_consume_proof_via_foundation(p_proof_id,p_session_id,p_role,'link',digest),false) then return false;end if;
  -- Reserve the global replay key only after the exact proof is consumed.
  -- No replay table reads or writes by this invoker.
- if not coalesce(private.telegram_reserve_replay_via_foundation(p_session_id,p_role,p_replay_key,p_auth_date),false) then return false;end if;
+ if not coalesce(private.telegram_reserve_replay_via_foundation(p_session_id,p_role,p_replay_key,p_auth_date),false) then
+  if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
+   raise exception 'Association authorization elapsed during replay reservation' using errcode='42501';end if;
+  return false;
+ end if;
  -- Valid proof and replay reservation are spent on a business conflict.
  -- Never overwrite or transfer an existing Telegram identity.
  begin
   insert into private.telegram_account_links(user_id,telegram_user_id)
   values(actor,p_telegram_id) on conflict do nothing;
   get diagnostics changed=row_count;
+  -- Check the live session even when a competing insert won. An expired
+  -- session is a transactional authorization failure, not a business
+  -- conflict: the consumed proof and replay reservation must roll back.
+  if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
+   raise exception 'Association session no longer valid' using errcode='42501';end if;
   if changed<>1 then return false;end if;
   -- A uniqueness wait must not allow a stale signature or expired session
-  -- to establish a new association. Roll back only the provisional link.
-  if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
-   raise exception 'Association session no longer valid' using errcode='PZ082';end if;
+  -- to establish a new association. Signature freshness failure retains
+  -- the spent proof/replay; session expiry rolls back the entire operation.
   epoch_now:=floor(extract(epoch from pg_catalog.clock_timestamp()))::bigint;
   if p_auth_date<epoch_now-300 or p_auth_date>epoch_now+30 then
    raise exception 'Association freshness elapsed' using errcode='PZ082';end if;
@@ -41,7 +49,7 @@ begin
   -- The preference insert can itself block on a constraint or trigger.
   -- Revalidate after initialization, not merely after link insertion.
   if private.telegram_foundation_participant(p_session_id,p_role) is distinct from actor then
-   raise exception 'Association initialization expired' using errcode='PZ082';end if;
+   raise exception 'Association initialization expired' using errcode='42501';end if;
   epoch_now:=floor(extract(epoch from pg_catalog.clock_timestamp()))::bigint;
   if p_auth_date<epoch_now-300 or p_auth_date>epoch_now+30 then
    raise exception 'Association initialization freshness elapsed' using errcode='PZ082';end if;
