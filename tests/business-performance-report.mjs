@@ -34,7 +34,7 @@ const config={origin,now:()=>clock,verifyCredential:async supplied=>{assert.equa
   if(sql.startsWith('select set_config'))return {rows:[{}]};
   if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
   if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
-  if(sql.startsWith('select q.id,q.company_id'))return {rows:mode==='duplicate'?[...dbRows,dbRows[0]]:mode==='overflow'?Array(10001).fill(dbRows[0]):mode==='inconsistent'?[{...dbRows[0],decision:'defer'}]:dbRows};
+  if(sql.startsWith('select q.id,q.company_id'))return {rows:mode==='duplicate'?[...dbRows,dbRows[0]]:mode==='overflow'?Array(10001).fill(dbRows[0]):mode==='inconsistent'?[{...dbRows[0],decision:'defer'}]:mode==='swappedHeads'?dbRows.map((r,i)=>i===2||i===3?{...r,...Object.fromEntries(['event_id','review_request_id','review_company_id','review_plan_id','decision'].map(k=>[k,dbRows[i===2?3:2][k]]))}:r):mode==='duplicateEvent'?dbRows.map((r,i)=>i===3?{...r,event_id:dbRows[2].event_id}:r):dbRows};
   throw Error('Unexpected SQL');
  },release:async destroy=>released.push(destroy)};
 }};
@@ -48,7 +48,7 @@ assert.equal((await router(req(origin,'/business-admin/performance','GET'))).sta
 assert.equal(connections,0);
 let response=await router(req());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.deepEqual((await response.json()).report,result);assert.equal(connections,2);
 assert.ok(!queries.some(sql=>/^(insert|update|delete) /i.test(sql)));
-for(const [failure,status,expected] of [['denied',403,1],['limited',429,1],['revoked',503,2],['duplicate',503,2],['overflow',503,2],['inconsistent',503,2]]){
+for(const [failure,status,expected] of [['denied',403,1],['limited',429,1],['revoked',503,2],['duplicate',503,2],['overflow',503,2],['inconsistent',503,2],['swappedHeads',503,2],['duplicateEvent',503,2]]){
  mode=failure;connections=0;queries=[];released=[];response=await router(req());assert.equal(response.status,status);assert.equal(connections,expected);assert.ok(!(await response.text()).includes('PRIVATE'));
  if(expected===2){assert.equal(queries.at(-1),'rollback');assert.equal(released.at(-1),true);}
 }
