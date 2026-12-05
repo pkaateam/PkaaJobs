@@ -20,7 +20,7 @@ const startedAt='2026-12-04T10:05:00.000Z';
 let view,calls=0,receiptCalls=0,release=null;
 const flags={reconciliationAuthorized:false,admissionReleaseAuthorized:false,executionAuthorized:false,retryAuthorized:false,publicationEnabled:false};
 const find=text=>[...root.querySelectorAll('button')].find(b=>b.textContent===text);
-const response=value=>new Response(JSON.stringify(value),{status:201,headers:{'content-type':'application/json'}});
+const response=value=>new Response(JSON.stringify(value),{status:200,headers:{'content-type':'application/json'}});
 function mount(){
  view?.destroy();
  view=startVacancySchedulerReconciliation({enabled:true,allowReview:true,allowReceipt:true,reviewerId:cfg.actor,origin:'https://fixture.invalid',document,root,getSession:()=>({owner:cfg.actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'}),ensureSession:async()=>{},makeId:()=>reviewId,fetchImpl:async(url,o)=>{
