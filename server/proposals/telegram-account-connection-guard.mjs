@@ -44,3 +44,5 @@ function guardConnection(role,{enabled=false,connect,expectedLogin}={}){
 
 export const guardTelegramAccountConnection=options=>guardConnection('pkaa_telegram_account',options);
 export const guardTelegramProofIssuerConnection=options=>guardConnection('pkaa_telegram_proof_issuer',options);
+
+export const guardTelegramConfirmationChallengeConnection=options=>guardConnection('pkaa_telegram_confirmation_challenge',options);
