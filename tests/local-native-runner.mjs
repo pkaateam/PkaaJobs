@@ -885,7 +885,19 @@ function database(env){
     child.stdin.on('error',()=>{});
     child.stdin.end(query.replace('BEGIN;','BEGIN; DO $fixture$ BEGIN '+guard+' END $fixture$;'));
    });
-   const teardown='DROP FUNCTION '+functions.map(n=>'private.'+n).join(',')+'; DROP TABLE '+tables.map(n=>'private.'+n).join(',')+'; '+roles.map(n=>'DROP OWNED BY '+n+';').join(' ')+' DROP ROLE '+roles.join(',')+';';
+   // Wrappers belong to the restricted owners, not necessarily to the
+   // non-superuser installer. Reacquire SET only during guarded cleanup.
+   // All these roles were checked absent before the disposable fixture.
+   const ownedWrappers={
+    pkaa_tg_user_notice_owner:['telegram_user_notice_claim(uuid)','telegram_user_notice_complete(uuid,text)'],
+    pkaa_tg_founder_notice_owner:['telegram_founder_notice_claim(uuid,bigint)','telegram_founder_notice_complete(uuid,text)']
+   };
+   const wrapperNames=new Set(Object.values(ownedWrappers).flat());
+   const teardown='GRANT '+roles.join(',')+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; '+
+    Object.entries(ownedWrappers).map(([owner,names])=>'SET LOCAL ROLE '+owner+'; DROP FUNCTION '+names.map(n=>'private.'+n).join(',')+'; RESET ROLE;').join(' ')+
+    ' DROP FUNCTION '+functions.filter(n=>!wrapperNames.has(n)).map(n=>'private.'+n).join(',')+'; DROP TABLE '+tables.map(n=>'private.'+n).join(',')+'; '+
+    roles.map(n=>'SET LOCAL ROLE '+n+'; DROP OWNED BY CURRENT_USER; RESET ROLE;').join(' ')+
+    ' REVOKE '+roles.join(',')+' FROM CURRENT_USER; DROP ROLE '+roles.join(',')+';';
    for(const scenario of plan){
     console.log('Telegram restricted notice race scenario='+scenario.name+' phase=preflight');
     sql(absent+cleanActor);
