@@ -58,3 +58,24 @@ for(const [i,mode] of ['incomplete','unsafe','error'].entries()){businessMode=mo
 assert.equal(businessReads,4);assert.equal(github,beforeGithub);assert.equal(models,beforeModels);
 assert.equal((await businessService.founderNotification({})).status,'unavailable');
 console.log('PASS founder business adapter composition, independent gate, replay isolation and aggregate-only reports');
+
+import {formatFounderFinancialSummary} from '../server/proposals/telegram-founder-financial-summary.mjs';
+import {summarizeSponsorshipRecords} from '../server/proposals/sponsorship-reporting.mjs';
+const finance={paymentActionsEnabled:false,financial:summarizeSponsorshipRecords([{id:businessId(10),currency:'USD',amount:'12.50',status:'paid'},{id:businessId(11),currency:'KHR',amount:'4000.00',status:'pending'}],{complete:true}),reviewWorkload:{matchedRecords:1,recordsWithDiscrepancies:1,unmatchedStatementRows:2,hasDiscrepancies:true},privateNote:'PRIVATE'};
+const financialText=formatFounderFinancialSummary({complete:true,report:finance});
+assert.match(financialText,/Recorded payments: 2/);assert.match(financialText,/USD.*paid: 1 \/ 12.50/);assert.match(financialText,/KHR.*pending: 1 \/ 4000.00/);assert.match(financialText,/Manual discrepancy review required/);assert.doesNotMatch(financialText,/PRIVATE/);
+for(const bad of [{...finance,paymentActionsEnabled:true},{...finance,reviewWorkload:{...finance.reviewWorkload,matchedRecords:2}},{...finance,reviewWorkload:{...finance.reviewWorkload,hasDiscrepancies:false}},{...finance,financial:{...finance.financial,currencies:[finance.financial.currencies[0],finance.financial.currencies[0]]}}])assert.throws(()=>formatFounderFinancialSummary({complete:true,report:bad}));
+assert.throws(()=>formatFounderFinancialSummary({complete:false,report:finance}));
+let financialReads=0,financialMode='normal';
+const financialConfig={...businessConfig,founder:{...businessConfig.founder,readFinancialSnapshot:async(...args)=>{assert.equal(args.length,0);financialReads++;return {complete:financialMode!=='incomplete',report:financialMode==='unsafe'?{...finance,paymentActionsEnabled:true}:finance};}}};
+assert.equal((await create(financialConfig).founderWebhook(request(founderSecret,120,42,'/financial'))).body.text,'Summary unavailable.');
+const financialService=create({...financialConfig,gates:{...financialConfig.gates,financialSummary:true}});
+assert.equal((await financialService.founderWebhook(request(founderSecret,121,7,'/financial'))).body,null);
+assert.equal((await financialService.founderWebhook(request(userSecret,122,42,'/financial'))).status,403);
+await financialService.userWebhook(request(userSecret,123,7,'/financial'));assert.equal(financialReads,0);
+for(const [i,command] of ['/financial','financial discrepancies','ពិនិត្យហិរញ្ញវត្ថុ','财务审核'].entries())assert.equal((await financialService.founderWebhook(request(founderSecret,124+i,42,command))).body.text,financialText);
+assert.equal((await financialService.founderWebhook(request(founderSecret,124,42,'/financial'))).body,null);assert.equal(financialReads,4);
+for(const [i,mode] of ['incomplete','unsafe'].entries()){financialMode=mode;assert.equal((await financialService.founderWebhook(request(founderSecret,130+i,42,'/financial'))).body.text,'Summary unavailable.');}
+assert.equal(github,beforeGithub);assert.equal(models,beforeModels);
+assert.equal((await financialService.founderNotification({})).status,'unavailable');
+console.log('PASS founder financial summary composition, independent gate, consistency and privacy');
