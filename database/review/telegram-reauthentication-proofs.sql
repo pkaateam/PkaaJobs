@@ -16,7 +16,9 @@ create table private.telegram_reauthentication_proofs (
  revoked_at timestamptz,
  check(reauthenticated_at<=issued_at and issued_at<expires_at and expires_at<=reauthenticated_at+interval '5 minutes'),
  check(consumed_at is null or (consumed_at>=issued_at and consumed_at<expires_at)),
- check(revoked_at is null or revoked_at>=issued_at)
+ check(revoked_at is null or revoked_at>=issued_at),
+ -- Terminal proof states are mutually exclusive, including direct internal writes.
+ constraint telegram_proof_single_terminal_state check(consumed_at is null or revoked_at is null)
 );
 alter table private.telegram_reauthentication_proofs enable row level security;
 alter table private.telegram_reauthentication_proofs force row level security;
