@@ -782,6 +782,33 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(160)+"';"),'0');
  console.log('PASS Telegram reserved provider evidence caller: no runtime execution or direct evidence access');
 
+ sql(read('database/review/telegram-confirmation-receipts.sql'));
+ const receiptSignature='telegram_confirmation_receipt(uuid,text,uuid)';
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller,challengePrepareOwner,challengeConfirmOwner,providerCaller]){
+  assert.equal(sql("select has_function_privilege('"+role+"','private."+receiptSignature+"','EXECUTE');"),'f');
+ }
+ const readConfirmationReceipt=(n,sid=cs,role='candidate')=>"select private.telegram_confirmation_receipt('"+sid+"','"+role+"','"+confirmation(n)+"');";
+ const expectedReceipt=(n,status)=>({status,challengeId:confirmation(n),historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false});
+ const receipt=(prefix,query)=>JSON.parse(sql(prefix+query+'commit;').split('\n').at(-1));
+ assert.deepEqual(receipt(owner,readConfirmationReceipt(150)),expectedReceipt(150,'confirmation-recorded'));
+ assert.deepEqual(receipt(owner,readConfirmationReceipt(170)),expectedReceipt(170,'unconfirmed'));
+ assert.deepEqual(receipt(foreign,readConfirmationReceipt(150,es,'employer')),expectedReceipt(150,'unconfirmed'));
+ assert.throws(()=>sql(foreign+readConfirmationReceipt(150)+'commit;'));
+ outcome(owner,prepareViaWrapper(170),'created');
+ assert.deepEqual(receipt(owner,readConfirmationReceipt(170)),expectedReceipt(170,'unconfirmed'));
+ outcome(owner,consumeViaWrapper(170),'confirmed','rollback;');
+ assert.deepEqual(receipt(owner,readConfirmationReceipt(170)),expectedReceipt(170,'unconfirmed'));
+ outcome(owner,consumeViaWrapper(170),'confirmed');
+ assert.deepEqual(receipt(owner,readConfirmationReceipt(170)),expectedReceipt(170,'confirmation-recorded'));
+ // A standalone confirmation record is not evidence of a consumed challenge.
+ outcome(owner,recordConfirmation(171),'t');
+ assert.deepEqual(receipt(owner,readConfirmationReceipt(171)),expectedReceipt(171,'unconfirmed'));
+ const before=sql("select row_to_json(c)::text from private.telegram_confirmation_challenges c where challenge_id='"+confirmation(170)+"';");
+ assert.deepEqual(receipt(owner,readConfirmationReceipt(170)),expectedReceipt(170,'confirmation-recorded'));
+ assert.equal(sql("select row_to_json(c)::text from private.telegram_confirmation_challenges c where challenge_id='"+confirmation(170)+"';"),before);
+ console.log('PASS Telegram historical confirmation receipt: exact session scope, positive durable evidence, rollback absence, no write or retry authority');
+
+
 
 
 
