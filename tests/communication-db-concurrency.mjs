@@ -267,9 +267,18 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.throws(()=>sql(issuerContext(candidate,cs)+"select user_id from private.telegram_account_links;commit;"));
  assert.throws(()=>sql(issuerContext(candidate,cs)+"select proof_id from private.telegram_reauthentication_proofs;commit;"));
  seedIssuance(90);
+ // The isolated issuer must neither consume foreign evidence nor lose evidence on rollback.
+ for(const [table,key,value] of [['telegram_provider_reauth_events','event_id',event(90)],['telegram_operation_confirmations','confirmation_id',confirmation(90)]]){
+  outcome(issuerContext(employer,es),"with changed as (update private."+table+" set consumed_at=clock_timestamp() where "+key+"='"+value+"' returning "+key+") select count(*) from changed;",'0');
+  assert.equal(sql("select consumed_at is null and revoked_at is null from private."+table+" where "+key+"='"+value+"';"),'t');
+ }
  outcome(issuerContext(candidate,cs),issueQuery(90),'issued','rollback;');
  assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(90)+"';"),'0');
+ assert.equal(sql("select consumed_at is null from private.telegram_provider_reauth_events where event_id='"+event(90)+"';"),'t');
+ assert.equal(sql("select consumed_at is null from private.telegram_operation_confirmations where confirmation_id='"+confirmation(90)+"';"),'t');
  outcome(issuerContext(candidate,cs),issueQuery(90),'issued');
+ assert.equal(sql("select consumed_at is not null from private.telegram_provider_reauth_events where event_id='"+event(90)+"';"),'t');
+ assert.equal(sql("select consumed_at is not null from private.telegram_operation_confirmations where confirmation_id='"+confirmation(90)+"';"),'t');
  outcome(issuerContext(candidate,cs),issueQuery(91,90,90),'denied');
  assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(90)+"';"),'1');
  console.log('PASS Telegram restricted proof issuer owner: scoped evidence, atomic issuance, rollback, replay denial and caller isolation');
