@@ -1,6 +1,24 @@
 -- REVIEW ONLY. Run after all four Telegram review SQL files in disposable CI.
 -- No LOGIN, memberships, grants, ownership changes, public RPC or hosted activation.
 -- Do not grant invoker functions without their reviewed underlying RLS policies.
+-- Check the complete dependency inventory before creating any roles. An
+-- omitted account/notification fragment must fail as a prerequisite error,
+-- rather than as an ambiguous privilege lookup on a nonexistent routine.
+do $telegram_capability_prerequisites$
+declare t text; f text;
+begin
+ foreach t in array array['telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_notification_preferences','telegram_notification_queue','telegram_delivery_receipts','telegram_ai_quota'] loop
+  if pg_catalog.to_regclass('private.'||t) is null then
+   raise exception 'Missing Telegram capability table prerequisite: %',t using errcode='55000';
+  end if;
+ end loop;
+ foreach f in array array['telegram_admit_update(text,bigint)','telegram_reserve_ai_unit(text)','telegram_complete_delivery(text,uuid,text)','telegram_link_account(uuid,text,bigint,text,bigint)','telegram_unlink_account(uuid,text)','telegram_set_notification_preferences(uuid,text,boolean,text)','telegram_claim_user_notification(uuid)','telegram_claim_founder_notification(uuid,bigint)'] loop
+  if pg_catalog.to_regprocedure('private.'||f) is null then
+   raise exception 'Missing Telegram capability routine prerequisite: %',f using errcode='55000';
+  end if;
+ end loop;
+end;
+$telegram_capability_prerequisites$;
 create role pkaa_telegram_user_bot nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 create role pkaa_telegram_founder_bot nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 create role pkaa_telegram_account nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
