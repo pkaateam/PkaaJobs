@@ -171,6 +171,11 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
    rejected('Composed Foundation owner INHERIT membership retained'),
    "REVOKE pkaa_tg_account_owner,pkaa_tg_replay_owner FROM pkaa_fixture_tg_provisioning_probe RESTRICT;",
    closure,
+   // Even a membership with all options disabled violates zero membership.
+   "GRANT pkaa_tg_account_owner TO pkaa_fixture_tg_provisioning_probe WITH ADMIN FALSE, SET FALSE, INHERIT FALSE;",
+   rejected('Composed Foundation owner membership retained'),
+   "REVOKE pkaa_tg_account_owner FROM pkaa_fixture_tg_provisioning_probe RESTRICT;",
+   closure,
    "GRANT pkaa_tg_account_owner TO pkaa_tg_replay_owner WITH SET TRUE, INHERIT FALSE;",
    rejected('Replay owner inherits account capability'),
    "REVOKE pkaa_tg_account_owner FROM pkaa_tg_replay_owner RESTRICT;",
