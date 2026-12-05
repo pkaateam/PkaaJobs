@@ -1677,7 +1677,7 @@ function database(env){
        for(let i=0;i<100&&!output.includes('ACCOUNT_LOCK_READY');i++)await new Promise(resolve=>setTimeout(resolve,50));
        assert.ok(output.includes('ACCOUNT_LOCK_READY'),'Account race blocker not ready');
        if(scenario.sessionExpiry){
-        assert.equal(scenario.name,'session-expiry-during-unlink-cascade');
+        assert.ok(['session-expiry-during-unlink-cascade','session-expiry-during-preference-lock','session-expiry-during-link-uniqueness'].includes(scenario.name),'Unexpected session expiry scenario');
         const deadline=dbEpoch()+8;
         assert.ok(Number.isSafeInteger(deadline));
         sql("PERFORM 1 FROM auth.users WHERE id='"+claims.candidate.sub+"' AND email ~ '^pkaajobs-admin-test-candidate-[0-9a-f-]{36}@example[.]invalid$' AND is_anonymous=false FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic candidate missing'; END IF; UPDATE auth.sessions SET not_after=to_timestamp("+deadline+") WHERE "+sessionMatch+" AND not_after IS NULL; IF NOT FOUND THEN RAISE EXCEPTION 'Expected fresh synthetic candidate session'; END IF;");
