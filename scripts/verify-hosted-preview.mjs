@@ -87,6 +87,19 @@ export async function observePreviewHealth(origin,manifest,fetchImpl=fetch){
   checks,integrity,boundaries,productionApproved:false,continuousMonitoring:false,
   limitations:'Separate sequential observations, not an atomic snapshot, hosted authentication test, capacity forecast or production approval. Raw exceptions and response contents are not reported.'};
 }
+// Strict opt-in hosted check: require the independently verified manifest
+// for the chosen revision. A revision label is not a signed Git attestation.
+export async function observeRevisionPreviewHealth(origin,manifest,revision,fetchImpl=fetch){
+ if(typeof revision!=='string'||! /^[a-f0-9]{40}$/.test(revision))throw Error('Full lowercase commit SHA required');
+ validateManifest(manifest);
+ if(manifest.revision!==revision||manifest.revisionScope!=='five-public-assets-match-commit-tree'||manifest.productionApproved!==false)throw Error('Invalid revision-bound manifest identity');
+ const host=manifest.hostConfiguration;
+ if(host?.name!=='_headers'||host.scope!=='committed-host-configuration-not-public-asset'||!Number.isSafeInteger(host.bytes)||host.bytes<1||host.bytes>65536||typeof host.sha256!=='string'||! /^[a-f0-9]{64}$/.test(host.sha256)||host.reviewedBaselinePassed!==true||host.hostedEnforcementVerified!==false)throw Error('Invalid reviewed host configuration evidence');
+ const report=await observePreviewHealth(origin,manifest,fetchImpl);
+ return {...report,scope:'one-shot-revision-bound-preview-health',revision,
+  revisionManifestMatched:true,committedHostConfigurationSha256:host.sha256,
+  limitations:'Requires an independently trusted and Git-verified manifest; matches hosted bytes and observed headers against the restricted preview baseline, not Git provenance, provider configuration identity, hosted Auth, atomic state or production approval.'};
+}
 // Combine prior snapshot evidence with the restricted hosting baseline.
 export async function observeRecoveryHealth(origin,prior,current,fetchImpl=fetch){
  const changedAssets=distinctSnapshots(prior,current);
@@ -138,6 +151,20 @@ async function selfTest(){
  };
  const healthy=await observePreviewHealth(origin,manifest,healthMock);
  assert.equal(healthy.status,'baseline-passed');assert.equal(healthy.productionApproved,false);
+ const revision='a'.repeat(40);
+ const bound={...manifest,revision,revisionScope:'five-public-assets-match-commit-tree',productionApproved:false,hostConfiguration:{name:'_headers',bytes:565,sha256:'b'.repeat(64),scope:'committed-host-configuration-not-public-asset',reviewedBaselinePassed:true,hostedEnforcementVerified:false}};
+ const boundHealth=await observeRevisionPreviewHealth(origin,bound,revision,healthMock);
+ assert.equal(boundHealth.status,'baseline-passed');assert.equal(boundHealth.revision,revision);
+ assert.equal(boundHealth.revisionManifestMatched,true);assert.equal(boundHealth.productionApproved,false);
+ assert.equal(boundHealth.committedHostConfigurationSha256,'b'.repeat(64));
+ const beforeBound=calls;
+ for(const bad of [manifest,{...bound,revision:'c'.repeat(40)},{...bound,productionApproved:true},{...bound,hostConfiguration:null},{...bound,hostConfiguration:{...bound.hostConfiguration,reviewedBaselinePassed:false}},{...bound,hostConfiguration:{...bound.hostConfiguration,hostedEnforcementVerified:true}},{...bound,hostConfiguration:{...bound.hostConfiguration,sha256:'invalid'}}]){
+  await assert.rejects(()=>observeRevisionPreviewHealth(origin,bad,revision,healthMock));
+ }
+ await assert.rejects(()=>observeRevisionPreviewHealth(origin,bound,'main',healthMock));
+ assert.equal(calls,beforeBound);
+ const boundStale=await observeRevisionPreviewHealth(origin,bound,revision,async(url,opts)=>new URL(url).pathname==='/index.html'?new Response('stale',{headers:{'content-type':'text/html'}}):healthMock(url,opts));
+ assert.equal(boundStale.status,'attention-required');assert.equal(boundStale.productionApproved,false);
  // A later safe header probe must not mask an unsafe integrity response.
  let rootReads=0;
  const inconsistent=await observePreviewHealth(origin,manifest,async(url,opts)=>{
@@ -194,6 +221,10 @@ function loadTrustedManifest(file){
  return JSON.parse(readFileSync(file,'utf8'));
 }
 if(process.argv[2]==='--self-test'&&process.argv.length===3)await selfTest();
+else if(process.argv[2]==='--health-revision'&&process.argv.length===6){
+ try{const report=await observeRevisionPreviewHealth(process.argv[4],loadTrustedManifest(process.argv[5]),process.argv[3]);console.log(JSON.stringify(report,null,2));if(report.status!=='baseline-passed')process.exitCode=1;}
+ catch{console.error('Revision-bound preview health verification failed');process.exitCode=1;}
+}
 else if(process.argv[2]==='--health'&&process.argv.length===5){
  try{const report=await observePreviewHealth(process.argv[3],loadTrustedManifest(process.argv[4]));console.log(JSON.stringify(report,null,2));if(report.status!=='baseline-passed')process.exitCode=1;}
  catch{console.error('Combined preview health verification failed');process.exitCode=1;}
@@ -208,4 +239,4 @@ else if(process.argv[2]==='--check-restored'&&process.argv.length===6){
 }
 else if(process.argv[2]==='--check'&&process.argv.length===5){
  try{console.log(JSON.stringify(await verifyHostedPreview(process.argv[3],loadTrustedManifest(process.argv[4])),null,2));}catch(e){console.error('Hosted preview verification failed: '+e.message);process.exitCode=1;}
-}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --health <https-origin> <trusted-manifest> | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest> | --health-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');
+}else throw Error('Usage: node scripts/verify-hosted-preview.mjs --self-test | --health-revision <full-commit-sha> <https-origin> <trusted-manifest> | --health <https-origin> <trusted-manifest> | --check <https-origin> <trusted-manifest> | --check-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest> | --health-restored <https-origin> <trusted-prior-manifest> <trusted-current-manifest>');
