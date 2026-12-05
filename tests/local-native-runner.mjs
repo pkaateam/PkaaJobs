@@ -1246,6 +1246,13 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
       assert.deepEqual((await after.json()).messages,[...persisted,recordedMessage]);
      }
      await assertUnread(0);
+     stage='native-active-candidate-recipient-unread';
+     const recipientInbox=await comm(employer,'/communication/application-inbox',{before:null,limit:25});
+     assert.equal(recipientInbox.status,200);
+     const recipientRows=(await recipientInbox.json()).rows.filter(row=>row.application_id===id);
+     assert.equal(recipientRows.length,1);
+     assert.equal(recipientRows[0].unread_count,1,'Native candidate message must create exactly one unread message for the employer');
+     console.log('PASS native candidate send creates exactly one recipient unread message');
      stage='native-active-candidate-receipt-isolation';
      assert.ok(nativeRequestId);
      const senderReceipt=await comm(actor,'/communication/application-receipt',{applicationId:id,requestId:nativeRequestId});
