@@ -289,6 +289,17 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(issuerContext(candidate,cs),issueQuery(92),'issued');
  assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(92)+"';"),'1');
  console.log('PASS restricted issuer proof collision rolls back without consuming unused evidence and permits fresh proof ID');
+ // A consumed record must be immutable even for the scoped issuer owner.
+ for(const [table,key,value] of [['telegram_provider_reauth_events','event_id',event(92)],['telegram_operation_confirmations','confirmation_id',confirmation(92)]]){
+  const before=sql("select consumed_at::text from private."+table+" where "+key+"='"+value+"';");
+  assert.ok(before);
+  for(const replacement of ['null','clock_timestamp()']){
+   outcome(issuerContext(candidate,cs),"with changed as (update private."+table+" set consumed_at="+replacement+" where "+key+"='"+value+"' returning "+key+") select count(*) from changed;",'0');
+  }
+  assert.equal(sql("select consumed_at::text from private."+table+" where "+key+"='"+value+"';"),before);
+  outcome(issuerContext(employer,es),"select count(*) from private."+table+" where "+key+"='"+value+"';",'0');
+ }
+ console.log('PASS restricted issuer terminal evidence is immutable and invisible to foreign sessions');
  console.log('PASS Telegram restricted proof issuer owner: scoped evidence, atomic issuance, rollback, replay denial and caller isolation');
 
 
