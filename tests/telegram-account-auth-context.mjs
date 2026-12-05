@@ -481,3 +481,46 @@ import {createTelegramProviderEvidenceStore} from '../server/proposals/telegram-
  const disabled=await exercise({enabled:false});assert.deepEqual(disabled.result,{status:'unavailable'});assert.equal(disabled.checkouts,0);
 }
 console.log('PASS Telegram provider evidence store: dedicated checkout, exact parameters, freshness, session recheck, commit uncertainty and no retry');
+
+
+import {createTelegramConfirmationView} from '../client/proposals/telegram-confirmation-view.mjs';
+{
+ class Element{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.attributes={};this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(k,f){this.events[k]=f;}
+  set innerHTML(v){throw Error('Unsafe HTML');}
+ }
+ const root=new Element('main'),document={createElement:t=>new Element(t)},all=(n=root)=>[n,...n.children.flatMap(c=>all(c))],find=(tag,t)=>all().find(x=>x.tag===tag&&x.textContent===t);
+ let session={owner:ownerId,role:'candidate',verified:true,generation:1},locale='en',time=now,mode='normal',prepares=0,approvals=0,held;
+ const challenge={status:'challenge',challengeId:other,expiresAt:now+60000,details:{operation:'preferences',enabled:false,locale:'km'}};
+ const config={enabled:true,root,document,getSession:()=>session,getLocale:()=>locale,now:()=>time,prepare:async v=>{
+  prepares++;assert.ok(Object.isFrozen(v));
+  if(mode==='hold')return new Promise(r=>held=r);
+  return mode==='mismatch'?{...challenge,details:{...challenge.details,enabled:true}}:mode==='uncertain'?{status:'uncertain'}:challenge;
+ },approve:async v=>{
+  approvals++;assert.deepEqual(v,{operation:'preferences',enabled:false,locale:'km',challengeId:other});
+  return {status:mode==='uncertain'?'uncertain':'confirmed',confirmationId:other,expiresAt:now+30000};
+ }};
+ const draft={operation:'preferences',enabled:false,locale:'km'};
+ const disabled=createTelegramConfirmationView({...config,enabled:false});assert.equal(await disabled.review(draft),false);assert.equal(prepares,0);
+ const view=createTelegramConfirmationView(config);
+ assert.equal(await view.review({...draft,approved:true}),false);assert.equal(prepares,0);
+ assert.equal(await view.review(draft),true);assert.equal(approvals,0);
+ assert.ok(find('p','Notifications off'));assert.ok(find('p','Notification language: km'));
+ const stale=find('button','Confirm this exact operation');await find('button','Cancel').events.click();await stale.events.click();assert.equal(approvals,0);
+ mode='mismatch';assert.equal(await view.review(draft),false);assert.equal(find('button','Confirm this exact operation'),undefined);
+ mode='normal';assert.equal(await view.review(draft),true);
+ time=now+60000;await find('button','Confirm this exact operation').events.click();assert.equal(approvals,0);assert.ok(find('p','Confirmation expired. Review the operation again.'));
+ // Fresh mount and clock for the remaining synthetic scenarios.
+ view.destroy();time=now;const v=createTelegramConfirmationView(config);
+ assert.equal(await v.review(draft),true);locale='km';v.sync();assert.ok(find('h3','ការបញ្ជាក់គណនី Telegram'));locale='zh-Hans';v.sync();assert.ok(find('h3','Telegram 账户确认'));locale='en';v.sync();
+ const button=find('button','Confirm this exact operation');await button.events.click();await button.events.click();assert.equal(approvals,1);assert.ok(find('p','Confirmation recorded. Account change not yet performed.'));
+ assert.equal(await v.review(draft),true);mode='uncertain';await find('button','Confirm this exact operation').events.click();assert.ok(find('p','Outcome unconfirmed. Do not resubmit.'));
+ const count=prepares;session={...session,generation:2};v.sync();assert.equal(await v.review(draft),false);assert.equal(prepares,count);
+ session={owner:other,role:'employer',verified:true,generation:3};mode='hold';const pending=v.review(draft);session=null;v.sync();held(challenge);assert.equal(await pending,false);assert.equal(root.children.length,0);
+ v.destroy();assert.equal(v.sync(),false);
+}
+console.log('PASS Telegram confirmation view: explicit operation review, cancellation, expiry, multilingual status, stale control denial and mount-local uncertain outcome block');
