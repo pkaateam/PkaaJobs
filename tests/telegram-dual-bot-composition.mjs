@@ -275,3 +275,28 @@ assert.match(formatFounderQuotationSummary(sharedSnapshot,{filters:dailyFilters}
 assert.equal(adapterConnections,6);
 adapterMode='noSession';await assert.rejects(()=>parityClient.load(dailyFilters.current));assert.deepEqual(await adapterReader(dailyFilters),{complete:false});
 console.log('PASS founder browser and Telegram quotation parity: shared records, reports, comparison, CSV, insights and revoked-session denial');
+
+{
+ let reads=0,mode='normal';
+ const clock=()=>Date.parse('2026-12-05T08:00:00Z'),summary={as_of:'2026-12-05T07:59:00Z',total:4,open:2,investigating:1,resolved:1,active_critical:1,active_high:1,created_24h:2,privateNote:'PRIVATE'};
+ const incidentConfig={...config,founder:{...config.founder,now:clock,readIncidentSnapshot:async(...args)=>{
+  assert.equal(args.length,0);reads++;
+  if(mode==='throw')throw Error('PRIVATE');
+  return {complete:mode!=='incomplete',summary:mode==='stale'?{...summary,as_of:'2026-12-04T00:00:00Z'}:mode==='invalid'?{...summary,total:0}:summary};
+ }}};
+ const before=[github,models];
+ assert.equal((await create(incidentConfig).founderWebhook(request(founderSecret,410,42,'/incidents'))).body.text,'Summary unavailable.');
+ assert.equal((await create({...incidentConfig,gates:Object.assign(Object.create({securityIncidentSummary:true}),incidentConfig.gates)}).founderWebhook(request(founderSecret,411,42,'/incidents'))).body.text,'Summary unavailable.');
+ const service=create({...incidentConfig,gates:{...incidentConfig.gates,securityIncidentSummary:true}});
+ assert.equal((await service.founderWebhook(request(founderSecret,412,7,'/incidents'))).body,null);
+ assert.equal((await service.founderWebhook(request(userSecret,413,42,'/incidents'))).status,403);
+ await service.userWebhook(request(userSecret,414,7,'/incidents'));assert.equal(reads,0);
+ const result=await service.founderWebhook(request(founderSecret,415,42,'/incidents'));
+ assert.equal(result.body.chat_id,42);assert.match(result.body.text,/P0 \| Active critical: 1/);assert.match(result.body.text,/not confirmed breaches/);assert.doesNotMatch(result.body.text,/PRIVATE/);
+ assert.equal((await service.founderWebhook(request(founderSecret,415,42,'/incidents'))).body,null);assert.equal(reads,1);
+ const localized=request(founderSecret,416,42,'安全事件'),payload=JSON.parse(localized.body);payload.message.from.language_code='zh-CN';localized.body=JSON.stringify(payload);
+ assert.match((await service.founderWebhook(localized)).body.text,/已记录安全事件/);
+ for(const [i,bad] of ['throw','incomplete','stale','invalid'].entries()){mode=bad;assert.equal((await service.founderWebhook(request(founderSecret,420+i,42,'/incidents'))).body.text,'Summary unavailable.');}
+ assert.deepEqual([github,models],before);assert.equal((await service.founderNotification({})).status,'unavailable');
+}
+console.log('PASS founder recorded incident command integration: independent gate, authorized private chat, replay, locale, freshness and no automatic delivery');
