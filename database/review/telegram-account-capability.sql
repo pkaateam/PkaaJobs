@@ -11,6 +11,18 @@ grant execute on function private.communication_lock_participant_session(uuid,te
 -- execution fails closed. Do not grant broad access or alter protected policies.
 grant select(user_id,role) on public.user_roles to pkaa_tg_account_owner;
 grant select(id,user_id,not_after) on auth.sessions to pkaa_tg_account_owner;
+-- The Foundation role SELECT policy applies only to authenticated. A narrow
+-- additional policy exposes the actor's own role rows to this owner, including
+-- admin membership. No membership in authenticated and no Foundation writes.
+create policy tg_account_foundation_roles_read on public.user_roles for select to pkaa_tg_account_owner
+ using(user_id=auth.uid() and auth.jwt()->>'role'='authenticated' and auth.jwt()->>'is_anonymous'='false');
+-- Managed Auth may enable RLS. Keep any newly permitted session visibility
+-- limited to the exact actor and verified session claim. If RLS is disabled,
+-- the owner still has SELECT privileges only on the three required columns;
+-- the application functions explicitly filter both IDs. Review this managed
+-- table configuration before activation; do not alter provider RLS settings.
+create policy tg_account_foundation_session_read on auth.sessions for select to pkaa_tg_account_owner
+ using(user_id=auth.uid() and id::text=auth.jwt()->>'session_id' and auth.jwt()->>'role'='authenticated' and auth.jwt()->>'is_anonymous'='false');
 grant select(proof_id,user_id,session_id,participant_role,operation,operation_digest,issued_at,expires_at,consumed_at,revoked_at),
  update(consumed_at) on private.telegram_reauthentication_proofs to pkaa_tg_account_owner;
 create policy tg_account_proof_read on private.telegram_reauthentication_proofs for select to pkaa_tg_account_owner
