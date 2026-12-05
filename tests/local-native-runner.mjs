@@ -785,6 +785,25 @@ async function verifyNotificationPrivacy(env,fixtures){
   await denied(await call(other,notice));
   const read=await one(candidate,notice,'PATCH',{read_at:new Date().toISOString()});
   assert.ok(Number.isFinite(Date.parse(read.read_at)));assert.equal((await one(candidate,notice)).read_at,read.read_at);
+  // Compare all stored fields after denied changes, including the authorized read timestamp.
+  const readSnapshot=await one(candidate,notice);
+  for(const actor of [candidate,admin]){
+   for(const patch of [{title:'Unauthorized synthetic title'},{type:'unauthorized-synthetic-type'},{message:'Unauthorized synthetic content'}]){
+    await denied(await call(actor,notice,'PATCH',patch));
+    assert.deepEqual(await one(candidate,notice),readSnapshot,'Denied content edit changed notification');
+   }
+  }
+  for(const actor of [null,employer,other]){
+   await denied(await call(actor,notice,'PATCH',{read_at:null}));
+   assert.deepEqual(await one(candidate,notice),readSnapshot,'Foreign read-state update changed notification');
+   await denied(await call(actor,notice));
+  }
+  const preferenceSnapshot=await one(candidate,prefs);
+  for(const actor of [null,employer,other,admin]){
+   await denied(await call(actor,prefs,'PATCH',{in_app_enabled:false}));
+   assert.deepEqual(await one(candidate,prefs),preferenceSnapshot,'Foreign opt-out changed notification preferences');
+  }
+  console.log('PASS notification content and read-state integrity, foreign opt-out denial and independent readback');
   console.log('PASS real notification preference persistence, inbox ownership, preference isolation and opt-out persistence, recipient reassignment and deletion denial, admin direct insert denial, content immutability and read-state update');
  }catch{console.error('FAIL notification acceptance stage '+stage);throw Error('Notification acceptance failed');}
  finally{
