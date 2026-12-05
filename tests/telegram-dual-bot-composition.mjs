@@ -99,3 +99,33 @@ for(const [i,mode] of ['incomplete','unsafe'].entries()){financialMode=mode;asse
 assert.equal(github,beforeGithub);assert.equal(models,beforeModels);
 assert.equal((await financialService.founderNotification({})).status,'unavailable');
 console.log('PASS founder financial summary composition, independent gate, consistency and privacy');
+
+import {prepareFounderExecutiveAlerts} from '../server/proposals/telegram-founder-executive-alerts.mjs';
+{
+ const input={enabled:true,reportDate:'2026-12-05',business:{complete:true,report:businessReport},financial:{complete:true,report:finance},development:{status:'pending',revision:'a'.repeat(40),passed:1,failed:1,pending:1}};
+ const prepared=prepareFounderExecutiveAlerts(input);
+ assert.equal(prepared.status,'prepared');
+ assert.deepEqual(prepared.alerts.map(a=>[a.code,a.priority,a.count]),[
+  ['development_failure','P0',1],['development_pending','P1',1],
+  ['financial_records_review','P1',1],['financial_statements_review','P1',2],['recurring_review_backlog','P2',1]
+ ]);
+ assert.equal(prepared.securityIncidentEvidence,'not_evaluated');
+ for(const k of ['deliveryEnabled','automatedActionsEnabled','productionReleaseAuthorized'])assert.equal(prepared[k],false);
+ assert.ok(Object.isFrozen(prepared.alerts)&&prepared.alerts.every(Object.isFrozen));
+ assert.doesNotMatch(JSON.stringify(prepared),/PRIVATE/);
+ assert.deepEqual(prepareFounderExecutiveAlerts({...input,enabled:false}),{status:'unavailable',deliveryEnabled:false});
+ for(const reportDate of ['2026-02-30','2026-12-05T00:00:00Z','invalid'])assert.throws(()=>prepareFounderExecutiveAlerts({...input,reportDate}));
+ for(const [field,invalid,code] of [
+  ['business',{complete:false,report:businessReport},'business_evidence_unavailable'],
+  ['financial',{complete:true,report:{...finance,paymentActionsEnabled:true}},'financial_evidence_unavailable'],
+  ['development',{...input.development,status:'verified'},'development_evidence_unavailable']
+ ]){
+  const partial=prepareFounderExecutiveAlerts({...input,[field]:invalid});
+  assert.equal(partial.status,'partial');assert.equal(partial.sources[field],'unavailable');assert.equal(partial[field],null);
+  assert.ok(partial.alerts.some(a=>a.code===code&&a.count===null));
+  for(const other of ['business','financial','development'].filter(k=>k!==field))assert.equal(partial.sources[other],'available');
+ }
+ const clean=prepareFounderExecutiveAlerts({...input,business:{complete:true,report:summarizeBusinessPerformance({quotes:[],reviewHeads:[],complete:true})},financial:{complete:true,report:emptyFinance},development:{status:'verified',revision:'b'.repeat(40),passed:3,failed:0,pending:0}});
+ assert.equal(clean.status,'prepared');assert.deepEqual(clean.alerts,[]);assert.equal(clean.securityIncidentEvidence,'not_evaluated');assert.equal(clean.productionReleaseAuthorized,false);
+}
+console.log('PASS offline founder executive alerts: evidence isolation, explicit UTC date, severity ordering, privacy and no delivery');
