@@ -13,6 +13,7 @@ on:
       - develop/consolidation-rc05b-preparation
       - develop/consolidation-rc05c-preparation
       - develop/consolidation-rc05d-preparation
+      - develop/consolidation-rc05e-preparation
   pull_request:
     branches:
       - main
@@ -49,6 +50,12 @@ jobs:
       - name: RC04B dual bot composition checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-dual-bot-composition.mjs
+      - name: RC05E vacancy intake and feed checks
+        if: ${{ !cancelled() }}
+        run: |
+          node tests/vacancy-import-plan.mjs
+          node tests/vacancy-csv-intake.mjs
+          node tests/vacancy-feed-reader.mjs
       - name: Authentication behavior checks
         if: ${{ !cancelled() }}
         run: node tests/auth-behavior.mjs
