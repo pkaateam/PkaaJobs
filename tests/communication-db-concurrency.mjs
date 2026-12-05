@@ -160,6 +160,22 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
 
 
  sql(['telegram-persistence','telegram-account-transactions','telegram-proof-bound-transactions'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
+
+ // Install the insert-only replay proposal only in a disposable transaction.
+ const replayDdl=['telegram-foundation-participant-bridge','telegram-foundation-replay'].map(n=>read('database/review/'+n+'.sql')).join('\n');
+ const replayOwner='pkaa_tg_replay_owner';
+ const reserveReplay=(key,stamp="floor(extract(epoch from clock_timestamp()))::bigint",sid=cs,role='candidate')=>"private.telegram_reserve_replay_via_foundation('"+sid+"','"+role+"',"+key+","+stamp+")";
+ const freshReplay="repeat('d',64)";
+ sql(owner+replayDdl+
+ "grant "+replayOwner+" to current_user with set true,inherit false;set local role "+replayOwner+";"+
+ "do $replay$ begin "+
+ "if "+reserveReplay("repeat('D',64)")+" is distinct from false or "+reserveReplay("repeat('e',64)","floor(extract(epoch from clock_timestamp()))::bigint-301")+" is distinct from false or "+reserveReplay("repeat('f',64)","floor(extract(epoch from clock_timestamp()))::bigint+31")+" is distinct from false then raise exception 'Invalid replay reservation admitted';end if;"+
+ "if "+reserveReplay(freshReplay)+" is distinct from true or "+reserveReplay(freshReplay)+" is distinct from false then raise exception 'Replay reservation or duplicate denial failed';end if;"+
+ "begin perform replay_key from private.telegram_identity_replays;raise exception 'Replay key disclosed';exception when insufficient_privilege then null;end;"+
+ "end $replay$;reset role;"+
+ "do $replay_state$ begin if (select count(*) from private.telegram_identity_replays)<>1 or not exists(select 1 from private.telegram_identity_replays where replay_key="+freshReplay+" and expires_at>clock_timestamp()) then raise exception 'Replay persistence mismatch';end if;end $replay_state$;rollback;");
+ assert.equal(sql("select to_regrole('"+replayOwner+"') is null and to_regprocedure('private.telegram_reserve_replay_via_foundation(uuid,text,text,bigint)') is null and not exists(select 1 from private.telegram_identity_replays);"),'t');
+ console.log('PASS Foundation replay reservation: insert-only capability, invalid freshness, duplicate denial, no key visibility and disposable rollback');
  const epoch=Number(sql("select floor(extract(epoch from clock_timestamp()))::bigint;"));
  const linkArgs="70001,repeat('c',64),"+epoch;
  const scope="'"+candidate+"','"+cs+"','candidate',";
