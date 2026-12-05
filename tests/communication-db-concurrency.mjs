@@ -281,6 +281,14 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(sql("select consumed_at is not null from private.telegram_operation_confirmations where confirmation_id='"+confirmation(90)+"';"),'t');
  outcome(issuerContext(candidate,cs),issueQuery(91,90,90),'denied');
  assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(90)+"';"),'1');
+ seedIssuance(92);
+ assert.throws(()=>sql(issuerContext(candidate,cs)+issueQuery(90,92,92)+'commit;'));
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(90)+"';"),'1');
+ assert.equal(sql("select consumed_at is null and revoked_at is null from private.telegram_provider_reauth_events where event_id='"+event(92)+"';"),'t');
+ assert.equal(sql("select consumed_at is null and revoked_at is null from private.telegram_operation_confirmations where confirmation_id='"+confirmation(92)+"';"),'t');
+ outcome(issuerContext(candidate,cs),issueQuery(92),'issued');
+ assert.equal(sql("select count(*) from private.telegram_reauthentication_proofs where proof_id='"+proof(92)+"';"),'1');
+ console.log('PASS restricted issuer proof collision rolls back without consuming unused evidence and permits fresh proof ID');
  console.log('PASS Telegram restricted proof issuer owner: scoped evidence, atomic issuance, rollback, replay denial and caller isolation');
 
 
