@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {projectFounderSecurityIncidentSummary as project,deriveFounderSecurityIncidentInsights as derive} from '../server/proposals/founder-security-incident-intelligence.mjs';
+const now=()=>Date.parse('2026-12-05T03:40:00Z'),options={now};
+const summary={as_of:'2026-12-05T03:39:00.123456+00:00',total:9,open:3,investigating:2,resolved:4,active_critical:1,active_high:2,created_24h:2,privateNote:'PRIVATE'};
+const snapshot={complete:true,summary},result=derive(snapshot,options);
+assert.equal(result.summary.active,5);assert.equal(result.summary.otherActive,2);assert.equal(result.summary.asOf,'2026-12-05T03:39:00.123Z');
+assert.deepEqual(result.alerts.map(x=>[x.code,x.priority,x.count]),[['active_critical_review','P0',1],['active_high_review','P1',2],['other_active_review','P2',2],['recent_record_review','P2',2]]);
+assert.ok(Object.isFrozen(result.summary)&&Object.isFrozen(result.alerts[0]));
+assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+for(const k of ['automatedActionsEnabled','deliveryEnabled','productionReleaseAuthorized'])assert.equal(result[k],false);
+for(const invalid of [{total:8},{active_high:5},{created_24h:10},{open:-1},{open:'3'},{as_of:'2026-12-05T03:41:00Z'},{as_of:'2026-12-05T03:34:59Z'},{as_of:'2026-02-30T00:00:00Z'},{as_of:'2026-12-05T10:39:00+07:00'}])assert.throws(()=>project({complete:true,summary:{...summary,...invalid}},options));
+assert.throws(()=>project({...snapshot,complete:false},options));assert.throws(()=>project(snapshot,{now,maxAgeMs:300001}));assert.throws(()=>project(snapshot,{now:()=>NaN}));
+const zero=derive({complete:true,summary:{as_of:'2026-12-05T03:40:00Z',total:0,open:0,investigating:0,resolved:0,active_critical:0,active_high:0,created_24h:0}},options);
+assert.deepEqual(zero.alerts,[]);assert.match(zero.scope,/not confirmed breaches/);assert.equal(zero.productionReleaseAuthorized,false);
+console.log('PASS founder incident intelligence: fresh evidence, reconciled counts, priorities, privacy and no security clearance');
