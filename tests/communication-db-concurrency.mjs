@@ -1159,6 +1159,36 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.throws(()=>sql(asApproval(approvalReadOwner)+recordApproval(272)+'commit;'));
  console.log('PASS Telegram restricted approval evidence capabilities: isolated recording, read, revoke and consume, lock-only challenge access, scoped RLS and no legacy execution');
 
+ sql(read('database/review/telegram-approval-evidence-wrappers.sql'));
+ const approvalWrappers=['telegram_write_verified_approval(uuid,uuid,uuid,text,text,text,text,text,timestamptz,timestamptz)','telegram_cancel_verified_approval(uuid,text,uuid,uuid)','telegram_consume_verified_approval(uuid,uuid,text,text,text,uuid,timestamptz)'];
+ const wrapperOwners=[approvalRecordOwner,approvalRevokeOwner,approvalConsumeOwner];
+ for(let i=0;i<approvalWrappers.length;i++){
+  const signature='private.'+approvalWrappers[i],role=wrapperOwners[i];
+  assert.equal(sql("select p.prosecdef and p.proconfig @> array['search_path=\"\"'] and r.rolname='"+role+"' and not(r.rolcanlogin or r.rolbypassrls or r.rolsuper) from pg_proc p join pg_roles r on r.oid=p.proowner where p.oid='"+signature+"'::regprocedure;"),'t');
+  for(const r of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller,challengePrepareOwner,challengeConfirmOwner,providerCaller,receiptOwner,receiptCaller,...approvalOwners]){
+   if(r!==role)assert.equal(sql("select has_function_privilege('"+r+"','"+signature+"','EXECUTE');"),'f');
+  }
+  assert.equal(sql("select has_schema_privilege('"+role+"','private','CREATE');"),'f');
+  assert.equal(sql("select count(*) from pg_auth_members m join pg_roles r on r.oid=m.roleid or r.oid=m.member where r.rolname='"+role+"';"),'0');
+ }
+ const writeApproval=(...args)=>recordApproval(...args).replace('telegram_record_verified_approval','telegram_write_verified_approval');
+ const cancelApproval=(...args)=>revokeApproval(...args).replace('telegram_revoke_verified_approval','telegram_cancel_verified_approval');
+ const consumeApproval=(...args)=>consumeEvidence(...args).replace('telegram_confirm_verified_approval','telegram_consume_verified_approval');
+ for(const n of [280,281,282])outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+ assert.throws(()=>sql(asApproval(approvalReadOwner)+writeApproval(280,280,digest,signedExpiry)+'commit;'));
+ assert.throws(()=>sql(asApproval(approvalRevokeOwner)+writeApproval(280,280,digest,signedExpiry)+'commit;'));
+ outcome(owner,writeApproval(280,280,digest,signedExpiry),'t','rollback;');assert.equal(approvalCount(280),'0');
+ outcome(owner,writeApproval(280,280,digest,signedExpiry),'t');
+ assert.throws(()=>sql(asApproval(approvalRecordOwner)+cancelApproval(280)+'commit;'));
+ assert.throws(()=>sql(asApproval(approvalRecordOwner)+consumeApproval(280,280,digest,"statement_timestamp()")+'commit;'));
+ outcome(owner,cancelApproval(280),'t');outcome(owner,consumeApproval(280),'denied');assert.equal(confirmationCount(280),'0');
+ outcome(owner,writeApproval(281,281,digest,signedExpiry),'t');
+ outcome(owner,consumeApproval(281),'confirmed','rollback;');assert.equal(evidenceState(281),'active');assert.equal(confirmationCount(281),'0');
+ outcome(owner,consumeApproval(281),'confirmed');assert.equal(evidenceState(281),'consumed');assert.equal(confirmationCount(281),'1');
+ outcome(owner,consumeApproval(281),'denied');outcome(owner,cancelApproval(281),'f');
+ console.log('PASS Telegram closed approval evidence wrappers: restricted ownership, no caller execution, atomic rollback and no replay');
+
+
 
 
 
