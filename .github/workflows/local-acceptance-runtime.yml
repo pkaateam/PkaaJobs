@@ -80,6 +80,7 @@ jobs:
             printf '%s\n' 'CREATE ROLE pkaa_telegram_user_bot NOLOGIN; CREATE ROLE pkaa_telegram_founder_bot NOLOGIN; CREATE ROLE pkaa_telegram_account NOLOGIN; CREATE ROLE pkaa_telegram_user_notice NOLOGIN; CREATE ROLE pkaa_telegram_founder_notice NOLOGIN; CREATE ROLE pkaa_telegram_user_ai NOLOGIN; CREATE ROLE pkaa_telegram_founder_ai NOLOGIN;'
             cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-retention.sql tests/telegram-database-acceptance.sql
             cat database/review/telegram-operation-digest.sql
+            node tests/telegram-operation-digest.mjs --emit-sql
             cat <<'SQL'
           DO $digest_test$
           DECLARE
