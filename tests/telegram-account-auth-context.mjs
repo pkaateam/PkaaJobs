@@ -1325,3 +1325,38 @@ import {createTelegramApprovalEvidenceStore} from '../server/proposals/telegram-
  assert.equal((await exercise({input:evidence,check:true,result:{...envelope,evidence:{...evidence,expiresAt:now+50000}}})).answer,false);
 }
 console.log('PASS Telegram approval evidence store: guarded read, exact scope, rollback, credential isolation and active evidence recheck');
+
+
+import {createTelegramApprovalEvidenceIngestion} from '../server/proposals/telegram-approval-evidence-ingestion.mjs';
+{
+ const {publicKey,privateKey}=approvalKeys('ed25519');
+ const issuer='synthetic-ingestion-authority',audience='pkaajobs.telegram.explicit-approval.v1';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const approvalReference='00000000-0000-4000-8000-000000000099';
+ const e={issuer,audience,userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'}),challengeId:other,approvalReference,source:'explicit-operation-confirmation',approvedAt:now-1000,expiresAt:now+60000};
+ const sign=v=>({evidence:v,signature:signApprovalEvidence(null,Buffer.from(JSON.stringify([audience,v.issuer,v.audience,v.userId,v.sessionId,v.role,v.operation,v.operationDigest,v.challengeId,v.approvalReference,v.source,v.approvedAt,v.expiresAt]),'utf8'),privateKey).toString('base64url')});
+ const envelope=sign(e);
+ const identity={capability:'pkaa_telegram_approval_record',login:'fixture_approval_recorder',capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const prefix of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[prefix+flag]=false;
+ async function exercise({input=envelope,enabled=true,changedAt=0,authorityDenialAt=0,result=true,badCommit=false,releaseError=false,late=false,identityPatch={}}={}){
+  let checks=0,active=0,time=now;const queries=[],releases=[];
+  const ingest=createTelegramApprovalEvidenceIngestion({enabled,issuer,publicKey:publicKey.export({type:'spki',format:'pem'}),expectedLogin:identity.login,now:()=>time,
+   verifySession:async c=>{assert.equal(c,token);return ++checks===changedAt?{...actor,sessionId:other}:actor;},checkAuthorityActive:async v=>{assert.ok(Object.isFrozen(v)&&Object.isFrozen(v.evidence));return ++active!==authorityDenialAt;},
+   connect:async()=>({query:async(q,args)=>{queries.push({q,args});if(q.includes('current_user::text as capability'))return {rows:[{...identity,...identityPatch}]};if(q.startsWith('select private.telegram_write_verified_approval'))return {rows:[{recorded:result}]};if(q==='commit'){if(late)time=now+60000;return {command:badCommit?'UNKNOWN':'COMMIT'};}if(q==='rollback')return {command:'ROLLBACK'};return {rows:[]};},release:async discard=>{releases.push(discard);if(releaseError)throw Error('Release unavailable');}})});
+  return {answer:await ingest(input,token),queries,releases,checks,active};
+ }
+ const ok=await exercise();assert.deepEqual(ok.answer,{status:'recorded',approvalReference});assert.equal(ok.checks,4);assert.equal(ok.active,2);assert.deepEqual(ok.releases,[false]);
+ assert.deepEqual(ok.queries.find(x=>x.q.startsWith('select private.telegram_write_verified_approval')).args,[approvalReference,other,sessionId,'candidate','unlink',e.operationDigest,issuer,envelope.signature,new Date(e.approvedAt).toISOString(),new Date(e.expiresAt).toISOString()]);
+ assert.equal(JSON.stringify(ok.queries).includes(token),false);
+ for(const input of [{...envelope,evidence:{...e,operation:'link'}},{...envelope,signature:'x'.repeat(86)},sign({...e,source:'browser-click'}),sign({...e,issuer:'foreign'}),sign({...e,expiresAt:now}),sign({...e,approvedAt:now+1}),sign({...e,userId:other}),sign({...e,extra:true})]){
+  const r=await exercise({input});assert.equal(r.answer.status,'denied');assert.equal(r.queries.length,0);
+ }
+ for(const opts of [{changedAt:1},{authorityDenialAt:1},{changedAt:2},{changedAt:3},{authorityDenialAt:2},{result:false},{result:'true'},{identityPatch:{capability:'pkaa_telegram_approval_consume'}}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'denied');assert.equal(r.queries.some(x=>x.q==='commit'),false);
+ }
+ for(const opts of [{changedAt:4},{badCommit:true},{releaseError:true},{late:true}]){
+  const r=await exercise(opts);assert.equal(r.answer.status,'uncertain');assert.equal(r.queries.filter(x=>x.q==='commit').length,1);
+ }
+ assert.deepEqual((await exercise({enabled:false})).answer,{status:'unavailable'});
+}
+console.log('PASS Telegram signature-verified approval ingestion: pinned authority, exact actor, guarded write, expiry, revocation and uncertain commit');
