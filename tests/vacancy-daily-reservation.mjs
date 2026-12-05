@@ -891,7 +891,7 @@ console.log('PASS independent reconciliation audit preparation: deterministic di
 console.log('PASS signed reconciliation audit transaction: binding recheck, exact insert, duplicate denial and ambiguous commit disposal');
 
 
-import {createReconciliationReviewHandler} from '../server/proposals/vacancy-scheduler-reconciliation-review-http.mjs';
+import {createReconciliationReviewHandler,createIntegratedReconciliationReview} from '../server/proposals/vacancy-scheduler-reconciliation-review-http.mjs';
 import {createReconciliationReceipt,projectReconciliationReceipt,reviewFlags} from '../server/proposals/vacancy-scheduler-reconciliation-receipt.mjs';
 {
  const origin='https://fixture.invalid',ref={invocationId:session,startedAt:dispatchAt,reviewId:batchId};
@@ -935,6 +935,47 @@ import {createReconciliationReceipt,projectReconciliationReceipt,reviewFlags} fr
  }
 }
 console.log('PASS reconciliation API and historical receipt boundaries: independent gates, exact reviewer, minimized outcomes and no retry');
+
+{
+ const origin='https://fixture.invalid',ref={invocationId:session,startedAt:dispatchAt,reviewId:batchId};
+ const record={...ref,reviewedAt:'2026-12-04T10:05:20.000Z',terminatedAt:'2026-12-04T10:05:10.000Z',observedAt:'2026-12-04T10:05:15.000Z',evidenceDigest:'a'.repeat(64),recordedCount:1,emptyCount:0};
+ for(const [scenario,expected] of [['disabled',503],['receipt-disabled',503],['review-disabled',503],['invalid-token',403],['lock-busy',403],['rate-limited',429],['malformed-limit',403],['limit-commit-loss',403],['unlock-loss',403],['session-revoked',503],['recorded',200],['absent',200]]){
+  let connects=0,debits=0,lookups=0;const commits=[],rollbacks=[],releases=[],locks=[];
+  const handler=createIntegratedReconciliationReview({enabled:scenario!=='disabled',allowReview:false,allowReceipt:scenario!=='receipt-disabled',origin,reviewerId:actor,now:dispatchNow,
+   verifyCredential:async token=>{assert.equal(token,'a.b.c');if(scenario==='invalid-token')throw Error('Invalid fixture token');return {sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:dispatchNow()/1000+3600};},
+   connect:async()=>{const tx=++connects;return {release:async discard=>{releases.push([tx,discard]);},query:async(q,p)=>{
+    if(q.startsWith('select pg_try_advisory_lock')){assert.equal(tx,1);assert.deepEqual(p,['pkaajobs:account-access:'+actor]);locks.push('acquire');return {rows:[{acquired:scenario!=='lock-busy'}]};}
+    if(q.startsWith('select pg_advisory_unlock')){assert.equal(tx,1);assert.deepEqual(p,['pkaajobs:account-access:'+actor]);locks.push('release');return {rows:[{released:scenario!=='unlock-loss'}]};}
+    if(q==='begin')return {command:'BEGIN'};
+    if(q==='commit'){commits.push(tx);if(tx===1&&scenario==='limit-commit-loss')throw Error('Unconfirmed rate debit');return {command:'COMMIT'};}
+    if(q==='rollback'){rollbacks.push(tx);return {command:'ROLLBACK'};}
+    if(q.startsWith('select set_config'))return {rows:[]};
+    if(q.includes('from auth.users')){assert.equal(tx,2);return {rows:[{id:actor}]};}
+    if(q.includes('from auth.sessions')){assert.equal(tx,2);return {rows:scenario==='session-revoked'?[]:[{id:session}]};}
+    if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+    if(q==='select private.consume_account_access_rate_limit() as allowed'){assert.equal(tx,1);debits++;return {rows:[{allowed:scenario==='malformed-limit'?'true':scenario!=='rate-limited'}]};}
+    assert.equal(tx,2);assert.ok(q.startsWith('select invocation_id'));assert.deepEqual(p,[session,dispatchAt,batchId,actor]);lookups++;return {rows:scenario==='absent'?[]:[record]};
+   }};}
+  });
+  const path='/vacancy-import/scheduler-reconciliation-'+(scenario==='review-disabled'?'review':'receipt');
+  const response=await handler(new Request(origin+path,{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(ref)}));
+  assert.equal(response.status,expected,scenario);
+  const result=await response.json();
+  if(expected===200)assert.deepEqual(result,projectReconciliationReceipt(scenario==='absent'?null:record,ref));
+  else assert.deepEqual(Object.keys(result),['status']);
+  const preflight=['disabled','receipt-disabled','review-disabled','invalid-token'].includes(scenario);
+  const success=['recorded','absent'].includes(scenario),second=success||scenario==='session-revoked';
+  assert.equal(connects,preflight?0:second?2:1);
+  assert.equal(debits,preflight||scenario==='lock-busy'?0:1);
+  assert.equal(lookups,success?1:0);
+  assert.deepEqual(locks,preflight?[]:['lock-busy','limit-commit-loss'].includes(scenario)?['acquire']:['acquire','release']);
+  assert.deepEqual(commits,preflight||['lock-busy','malformed-limit'].includes(scenario)?[]:success?[1,2]:[1]);
+  assert.deepEqual(rollbacks,['malformed-limit','limit-commit-loss'].includes(scenario)?[1]:scenario==='session-revoked'?[2]:[]);
+  assert.deepEqual(releases,preflight?[]:second?[[1,false],[2,!success]]:[[1,['limit-commit-loss','unlock-loss'].includes(scenario)]]);
+ }
+}
+console.log('PASS integrated reconciliation rate-limit debit, lock quarantine, session recheck and receipt-only boundary');
+
 
 {
  const origin='https://fixture.invalid',ref={invocationId:session,startedAt:dispatchAt,reviewId:batchId};
