@@ -303,6 +303,38 @@ function database(env){
    catch{throw Error('Disposable recruitment notification review install failed');}
    console.log('PASS review-only recruitment notification trigger installed in marker-verified disposable stack with API execute denied');
   },
+  async verifyTelegramAccountRaces(claims){
+   assert.ok(verified);
+   const {telegramAccountRacePlan}=await import('./telegram-account-race-plan.mjs');
+   const plan=telegramAccountRacePlan(claims);
+   const ddl=['telegram-persistence','telegram-account-transactions'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const args=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'];
+   const sync=input=>execFileSync('docker',args,{input,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000,maxBuffer:65536}).trim();
+   const guarded=body=>'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+' END $fixture$;\n'+body+'\nCOMMIT;';
+   const absent="IF to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Telegram test schema'; END IF;";
+   const teardown='DROP FUNCTION private.telegram_link_account(uuid,text,bigint,text,bigint),private.telegram_unlink_account(uuid,text),private.telegram_set_notification_preferences(uuid,text,boolean,text); DROP TABLE private.telegram_delivery_receipts,private.telegram_notification_queue,private.telegram_notification_preferences,private.telegram_account_links,private.telegram_identity_replays,private.telegram_webhook_receipts,private.telegram_ai_quota;';
+   const execute=query=>new Promise((resolve,reject)=>{
+    const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},(error,stdout)=>{if(error)reject(Error('Telegram race connection failed'));else resolve(stdout.trim());});
+    child.stdin.on('error',()=>{});
+    child.stdin.end(query.replace('BEGIN;','BEGIN; DO $fixture$ BEGIN '+guard+' END $fixture$;'));
+   });
+   for(const scenario of plan){
+    sql(absent);
+    sync(guarded(ddl));
+    try{
+     const settled=await Promise.allSettled(scenario.queries.map(execute));
+     if(settled.some(x=>x.status!=='fulfilled'))throw Error('Telegram race execution failed');
+     assert.deepEqual(settled.map(x=>x.value).sort(),scenario.expected);
+     assert.equal(sync(guarded(scenario.verify)),'t');
+     assert.equal(sync(guarded("SELECT count(*)=1 FROM private.telegram_account_links;")),'t');
+     assert.equal(sync(guarded("SELECT count(*)=1 FROM private.telegram_notification_preferences WHERE enabled=false;")),'t');
+     console.log('PASS Telegram account race: '+scenario.name);
+    }finally{
+     sync(guarded(teardown));
+     sql(absent);
+    }
+   }
+  },
   async verifyTelegramAccountAcceptance(claims){
    assert.ok(verified);
    const {telegramAccountAcceptanceSql}=await import('./telegram-real-account-acceptance.mjs');
@@ -860,6 +892,8 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   const communicationOrigin='https://review.example.invalid';
   stage='telegram-real-account-acceptance';
   await db.verifyTelegramAccountAcceptance({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  stage='telegram-account-race-acceptance';
+  await db.verifyTelegramAccountRaces({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='restricted-communication-router-construction';
   const communication=createIntegratedCommunication({enabled:true,origin:communicationOrigin,...connections,verifyCredential,readRoles,durableAdmission:true,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true}});
   const comm=(actor,path,input)=>communication(new Request(communicationOrigin+path,{method:'POST',headers:{origin:communicationOrigin,authorization:'Bearer '+actor.token,'content-type':'application/json'},body:JSON.stringify(input)}));
