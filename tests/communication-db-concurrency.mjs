@@ -1409,6 +1409,39 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.throws(()=>sql(asApproval(approvalRevokeOwner)+authorityCancel(316)+'commit;'));
  console.log('PASS Telegram durable authority challenge revocation: pre-ingestion cancellation, exact scope, rollback, replay denial, ingestion and consumption races');
 
+ sql(read('database/review/telegram-authority-revocation-capability.sql'));
+ const authorityOwner='pkaa_tg_authority_revoke_owner',authorityCaller='pkaa_telegram_authority_revoke';
+ const authorityWrapper='telegram_apply_authority_revocation(uuid,uuid,uuid,uuid,text,text,text,text,text,timestamptz)';
+ const applyAuthority=(...args)=>authorityCancel(...args).replace('telegram_record_authority_revocation','telegram_apply_authority_revocation');
+ for(const r of [...callers,...approvalOwners,...approvalCallers,authorityCaller]){
+  for(const signature of [authoritySignature,authorityWrapper])assert.equal(sql("select has_function_privilege('"+r+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ for(const r of [authorityOwner,authorityCaller]){
+  assert.equal(sql("select not(rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreatedb or rolcreaterole or rolreplication) from pg_roles where rolname='"+r+"';"),'t');
+  assert.equal(sql("select count(*) from pg_auth_members m join pg_roles p on p.oid=m.roleid or p.oid=m.member where p.rolname='"+r+"';"),'0');
+  assert.equal(sql("select has_schema_privilege('"+r+"','private','CREATE');"),'f');
+ }
+ for(const n of [320,321,322,323])outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+ assert.throws(()=>sql(authorityTx+"set local role "+authorityCaller+";"+applyAuthority(320)+'commit;'));
+ outcome(owner,applyAuthority(320),'f');
+ assert.equal(revocations(320),'0');
+ const asAuthority=authorityTx+"set local role "+authorityOwner+";";
+ assert.throws(()=>sql(asAuthority+"update private.telegram_confirmation_challenges set revoked_at=clock_timestamp() where challenge_id='"+confirmation(320)+"';commit;"));
+ assert.throws(()=>sql(asAuthority+"update private.telegram_confirmation_challenges set consumed_at=clock_timestamp();commit;"));
+ assert.throws(()=>sql(asAuthority+"select signature from private.telegram_authority_revocations;commit;"));
+ assert.throws(()=>sql(asAuthority+"select * from private.telegram_approval_evidence;commit;"));
+ outcome(asAuthority,authorityCancel(320),'t','rollback;');assert.equal(revocations(320),'0');
+ outcome(authorityTx,applyAuthority(320),'t');assert.equal(revocations(320),'1');
+ outcome(owner,writeApproval(320,320,digest,signedExpiry),'f');
+ outcome(authorityTx,applyAuthority(320),'f');
+ outcome(owner,writeApproval(321,321,digest,signedExpiry),'t');
+ const authorityRace=await race(authorityTx+applyAuthority(321),owner+consumeApproval(321),'denied');assert.ok(authorityRace.split('\n').includes('t'));assert.equal(confirmationCount(321),'0');
+ outcome(owner,writeApproval(322,322,digest,signedExpiry),'t');outcome(owner,consumeApproval(322),'confirmed');
+ outcome(authorityTx,applyAuthority(322),'f');assert.equal(confirmationCount(322),'1');
+ outcome(authorityTx,applyAuthority(323,323,employer,es),'f');assert.equal(revocations(323),'0');
+ console.log('PASS Telegram isolated authority revocation capability: closed caller, cancellation-only owner, no participant claims, rollback and competing consumption');
+
+
 
 
 
