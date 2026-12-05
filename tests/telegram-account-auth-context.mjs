@@ -319,3 +319,46 @@ import {createTelegramProviderEvidenceAdapter} from '../server/proposals/telegra
  for(const recordEvidence of [async()=>({status:'uncertain',eventId}),async()=>({status:'recorded',eventId:other}),async()=>{throw Error('private provider error');}])assert.deepEqual(await run({recordEvidence}),{status:'denied'});
 }
 console.log('PASS Telegram provider evidence boundary: genuine event source, exact scope, freshness, session recheck and confirmed persistence');
+
+
+import {createTelegramConfirmationChallenge} from '../server/proposals/telegram-confirmation-challenge.mjs';
+{
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const approvalReference='00000000-0000-4000-8000-000000000051';
+ const request={credential:token,operation:'preferences',enabled:true,locale:'km'};
+ const scope={userId:ownerId,sessionId,role:'candidate',operation:'preferences'};
+ const operationDigest=digest({...scope,enabled:true,locale:'km'});
+ const challenges=new Map(),usedApprovals=new Set();
+ const store={
+  createAtomic:async(v,c)=>{assert.equal(c,token);assert.ok(Object.isFrozen(v));challenges.set(v.challengeId,v);return {status:'created',challengeId:v.challengeId,expiresAt:v.expiresAt};},
+  confirmAtomic:async(v,c)=>{assert.equal(c,token);const row=challenges.get(v.challengeId);
+   if(!row||row.expiresAt<=now||v.approvedAt<row.issuedAt||usedApprovals.has(v.approvalReference)||!['userId','sessionId','role','operation','operationDigest'].every(k=>row[k]===v[k]))return {status:'denied'};
+   challenges.delete(v.challengeId);usedApprovals.add(v.approvalReference);
+   return {status:'confirmed',challengeId:v.challengeId,confirmationId:other,expiresAt:now+60000};
+  }
+ };
+ let approvalPatch={};
+ const settings={enabled:true,now:()=>now,verifySession:async c=>{assert.equal(c,token);return actor;},verifyApproval:async(v,c)=>{assert.equal(c,token);return {...v,verified:true,approved:true,revoked:false,source:'explicit-operation-confirmation',approvedAt:now,...approvalPatch};},store};
+ const flow=createTelegramConfirmationChallenge(settings);
+ const issued=await flow.prepare(request);
+ assert.equal(issued.status,'challenge');assert.deepEqual(issued.details,{operation:'preferences',enabled:true,locale:'km'});assert.equal(issued.expiresAt,now+300000);
+ assert.equal(challenges.get(issued.challengeId).operationDigest,operationDigest);
+ const confirm={...request,challengeId:issued.challengeId,approvalReference};
+ for(const invalid of [{...confirm,approved:true},{...confirm,operationDigest},{...confirm,locale:'zh'},{...confirm,enabled:false},{...confirm,challengeId:other}])assert.deepEqual(await flow.confirm(invalid),{status:'denied'});
+ for(const patch of [{verified:false},{approved:false},{revoked:true},{source:'browser-boolean'},{operationDigest:'d'.repeat(64)},{sessionId:other},{approvalReference:other},{approvedAt:now-300000},{approvedAt:now+1}]){
+  approvalPatch=patch;assert.deepEqual(await flow.confirm(confirm),{status:'denied'});
+ }
+ approvalPatch={};
+ assert.deepEqual(await flow.confirm(confirm),{status:'confirmed',confirmationId:other,expiresAt:now+60000});
+ assert.deepEqual(await flow.confirm(confirm),{status:'denied'});
+ const second=await flow.prepare(request);assert.deepEqual(await flow.confirm({...confirm,challengeId:second.challengeId}),{status:'denied'});
+ assert.deepEqual(await createTelegramConfirmationChallenge({...settings,enabled:false}).prepare(request),{status:'unavailable'});
+ assert.deepEqual(await flow.prepare({...request,enabled:'true'}),{status:'denied'});
+ assert.deepEqual(await flow.prepare({credential:token,operation:'link',initData:'invalid'}),{status:'denied'});
+ let checks=0;
+ const changing=createTelegramConfirmationChallenge({...settings,verifySession:async()=>++checks===1?actor:{...actor,sessionId:other}});
+ assert.deepEqual(await changing.prepare(request),{status:'denied'});
+ const uncertain=createTelegramConfirmationChallenge({...settings,store:{...store,createAtomic:async()=>({status:'uncertain'})}});
+ assert.deepEqual(await uncertain.prepare(request),{status:'denied'});
+}
+console.log('PASS Telegram confirmation challenge: exact operation binding, explicit approval provenance, replay rejection and session recheck');
