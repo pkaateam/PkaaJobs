@@ -147,3 +147,21 @@ assert.equal(viewCalls.at(-1).options.signal.aborted,true);assert.equal(tn('Star
 for(const k of ['Status','Summary','Chart','Table'])assert.equal(tn(k).children.length,0);
 trendView.destroy();assert.equal(tn('Load').events.size,0);assert.equal(tn('Start').events.size,0);
 console.log('PASS historical quotation dashboard controls, locale, accessible chart, filter invalidation and session cleanup');
+
+const {previousQuotationFilter,compareQuotationTrends}=await import('../client/proposals/business-quotation-trends-comparison.mjs');
+const prior=previousQuotationFilter(window);
+assert.deepEqual(prior,{startDate:'2026-11-28',endDate:'2026-12-01',period:'day'});
+const priorQuotes=[q(11,90,'2026-11-28T00:00:00.000000Z'),q(12,90,'2026-11-29T00:00:00.000000Z','free-employer','cancelled')];
+const previous=summarizeQuotationTrends({...prior,quotes:priorQuotes,complete:true});
+const comparison=compareQuotationTrends(result,previous);
+assert.equal(comparison.days,3);
+assert.deepEqual(comparison.metrics.map(m=>[m.code,m.current,m.previous,m.change,m.changeBasisPoints]),[['requests',3,2,1,5000],['paidRequests',2,1,1,10000],['distinctRequestingCompanies',2,1,1,10000],['currentlyCancelled',1,1,0,0]]);
+assert.equal(comparison.revenueVerified,false);assert.equal(comparison.salesVerified,false);assert.ok(Object.isFrozen(comparison.metrics));
+const noPrior=summarizeQuotationTrends({...prior,quotes:[],complete:true});
+assert.ok(compareQuotationTrends(result,noPrior).metrics.every(m=>m.changeBasisPoints===null));
+const noCurrent=summarizeQuotationTrends({...window,quotes:[],complete:true});
+assert.ok(compareQuotationTrends(noCurrent,previous).metrics.every(m=>m.changeBasisPoints===-10000));
+assert.throws(()=>compareQuotationTrends(result,result));assert.throws(()=>compareQuotationTrends(result,{...previous,revenueVerified:true}));
+assert.throws(()=>previousQuotationFilter({startDate:'2000-01-01',endDate:'2000-01-02',period:'day'}));
+assert.deepEqual(previousQuotationFilter({startDate:'2024-03-01',endDate:'2024-04-01',period:'month'}),{startDate:'2024-01-30',endDate:'2024-03-01',period:'month'});
+console.log('PASS equal-duration quotation cohort comparison, zero baseline, leap month and non-revenue scope');
