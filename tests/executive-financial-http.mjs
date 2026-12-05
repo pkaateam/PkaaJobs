@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createExecutiveFinancialClient} from '../client/proposals/executive-financial-client.mjs';
 import {createBusinessAdministrationRouter} from '../server/proposals/business-administration-router.mjs';
 import {executiveSnapshotSql} from '../server/proposals/executive-financial-snapshot.mjs';
 import {projectExecutiveFinancialSummary} from '../client/proposals/executive-financial-projection.mjs';
@@ -36,3 +37,24 @@ assert.equal(report.pipeline.requestCount,1);assert.equal(report.recordedPayment
 assert.equal(report.audit.eventCount,1);assert.equal(report.reconciliation.status,'evidence-unavailable');assert.equal(report.recognizedRevenue,null);
 assert.ok(!JSON.stringify(raw).includes(id(5)));assert.equal(release.at(-1),false);
 console.log('PASS executive financial router and snapshot contract: owner isolation, live session, bounded data, rate admission, fail closed and aggregate projection');
+
+mode='normal';
+let session={owner:founderId,generation:1,verifiedAdmin:true,accessToken:token},requests=0;
+const options={enabled:true,origin,founderId,getSession:()=>session,ensureSession:async()=>{},fetchImpl:async(url,opts)=>{
+ requests++;assert.equal(url,origin+route);assert.equal(opts.body,undefined);assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');return router(new Request(url,{...opts,headers:{...opts.headers,origin}}));
+}};
+await assert.rejects(createExecutiveFinancialClient({...options,enabled:false})());assert.equal(requests,0);
+const client=createExecutiveFinancialClient(options);
+const projected=await client();
+assert.equal(projectExecutiveFinancialSummary(projected).recordedPayments.recordCount,1);
+assert.ok(!JSON.stringify(projected).includes(id(5)));
+for(const failure of ['session-change','non-json','denied']){
+ session={owner:founderId,generation:2,verifiedAdmin:true,accessToken:token};let cancelled=0;
+ const denied=createExecutiveFinancialClient({...options,fetchImpl:async()=>{
+  if(failure==='session-change')session={...session,generation:3};
+  return new Response(new ReadableStream({cancel(){cancelled++;}}),{status:failure==='denied'?403:200,headers:{'content-type':failure==='non-json'?'text/plain':'application/json'}});
+ }});
+ await assert.rejects(denied());assert.equal(cancelled,1);
+}
+session={owner:id(9),generation:4,verifiedAdmin:true,accessToken:token};await assert.rejects(client());assert.equal(requests,1);
+console.log('PASS executive financial browser transport: composed router, revalidated projection, denied stream cancellation and founder isolation');
