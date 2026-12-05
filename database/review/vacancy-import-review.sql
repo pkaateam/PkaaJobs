@@ -241,8 +241,7 @@ create table private.vacancy_scheduler_reconciliation_reviews (
  terminated_at timestamptz not null,
  observed_at timestamptz not null,
  reviewed_at timestamptz not null,
- evidence_digest text not null check(evidence_digest ~ '^[0-9a-f]{64}
-),
+ evidence_digest text not null check(evidence_digest ~ '^[0-9a-f]{64}$'),
  recorded_count integer not null check(recorded_count between 0 and 5),
  empty_count integer not null check(empty_count between 0 and 5),
  foreign key(invocation_id,started_at) references private.vacancy_scheduler_invocations(invocation_id,started_at) on delete restrict,
