@@ -43,6 +43,8 @@ export function telegramNotificationLifecycleSql({candidate}){
  result:=${a(r,e)};
  IF result->>'status' IS DISTINCT FROM 'authorized' OR result->>'receiptId' IS DISTINCT FROM ${r}::text OR result->>'eventId' IS DISTINCT FROM ${e}::text OR result->>'role' IS DISTINCT FROM '${b}' OR result->'authorized' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'Valid lifecycle authorization rejected';END IF;
  IF ${a(r,e)}->>'status' IS DISTINCT FROM 'uncertain' OR ${d(r,e)}->>'status' IS DISTINCT FROM 'uncertain' THEN RAISE EXCEPTION 'Authorized attempt reopened or denied';END IF;
+ IF ${c(r,'invalid')} IS DISTINCT FROM false OR private.telegram_${b}_notice_complete(${r},NULL) IS DISTINCT FROM false OR private.telegram_${b}_notice_complete(NULL,'delivered') IS DISTINCT FROM false OR ${c(id(1299),'delivered')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Invalid completion input accepted';END IF;
+ IF ${d(r,deniedE)}->>'status' IS DISTINCT FROM 'uncertain' THEN RAISE EXCEPTION 'Mismatched denial mutated receipt';END IF;
  IF ${c(r,'delivered')} IS DISTINCT FROM true OR ${c(r,'uncertain')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Terminal lifecycle mismatch';END IF;
  IF ${d(deniedR,deniedE)}->>'status' IS DISTINCT FROM 'not_sent' OR ${d(deniedR,deniedE)}->>'status' IS DISTINCT FROM 'uncertain' OR ${a(deniedR,deniedE)}->>'status'='authorized' OR ${c(deniedR,'delivered')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Denied attempt reopened';END IF;
  END $lifecycle$;
