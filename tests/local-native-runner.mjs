@@ -915,7 +915,10 @@ function database(env){
    const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
    const acceptance=readFileSync(new URL('./telegram-notification-capability-acceptance.sql',import.meta.url),'utf8');
    const absent="IF to_regclass('private.telegram_notification_queue') IS NOT NULL OR to_regclass('private.telegram_delivery_receipts') IS NOT NULL OR to_regrole('pkaa_fixture_tg_user_notice') IS NOT NULL OR to_regrole('pkaa_fixture_tg_founder_notice') IS NOT NULL OR to_regrole('pkaa_tg_user_notice_owner') IS NOT NULL OR to_regrole('pkaa_tg_founder_notice_owner') IS NOT NULL OR to_regrole('pkaa_telegram_user_notice') IS NOT NULL OR to_regrole('pkaa_telegram_founder_notice') IS NOT NULL OR to_regprocedure('private.telegram_lock_notice_recipient(uuid)') IS NOT NULL OR to_regprocedure('private.telegram_user_notice_claim(uuid)') IS NOT NULL OR to_regprocedure('private.telegram_user_notice_complete(uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_founder_notice_claim(uuid,bigint)') IS NOT NULL OR to_regprocedure('private.telegram_founder_notice_complete(uuid,text)') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Telegram notification capability residue'; END IF;";
-   const check=absent+" IF to_regclass('private.account_access_state') IS NULL THEN RAISE EXCEPTION 'Missing reviewed account access fixture'; END IF;";
+   // The shared catalog also installs account, admission and AI reservation routines.
+   // Require all those disposable dependencies to be absent before and after the fixture.
+   const dependencyAbsent="IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_identity_replays') IS NOT NULL OR to_regclass('private.telegram_notification_preferences') IS NOT NULL OR to_regclass('private.telegram_webhook_receipts') IS NOT NULL OR to_regclass('private.telegram_ai_quota') IS NOT NULL OR to_regprocedure('private.telegram_link_account(uuid,text,bigint,text,bigint)') IS NOT NULL OR to_regprocedure('private.telegram_unlink_account(uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_set_notification_preferences(uuid,text,boolean,text)') IS NOT NULL OR to_regprocedure('private.telegram_admit_update(text,bigint)') IS NOT NULL OR to_regprocedure('private.telegram_reserve_ai_unit(text)') IS NOT NULL OR to_regprocedure('private.telegram_complete_delivery(text,uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_claim_user_notification(uuid)') IS NOT NULL OR to_regprocedure('private.telegram_claim_founder_notification(uuid,bigint)') IS NOT NULL OR to_regrole('pkaa_telegram_account') IS NOT NULL OR to_regrole('pkaa_telegram_user_bot') IS NOT NULL OR to_regrole('pkaa_telegram_founder_bot') IS NOT NULL OR to_regrole('pkaa_telegram_user_ai') IS NOT NULL OR to_regrole('pkaa_telegram_founder_ai') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Telegram shared dependency residue'; END IF;";
+   const check=absent+dependencyAbsent+" IF to_regclass('private.account_access_state') IS NULL THEN RAISE EXCEPTION 'Missing reviewed account access fixture'; END IF;";
    try{
     execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('behavior')+telegramNotificationBehaviorSql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
    }catch(error){
@@ -926,7 +929,7 @@ function database(env){
     if(state)console.error('Telegram notification capability sqlstate='+state);
     throw Error('Disposable Telegram notification capability catalog or behavioral acceptance failed');
    }
-   sql(absent);
+   sql(absent+dependencyAbsent);
    console.log('PASS Telegram dual notification capability catalogs and synthetic restricted notification behavior with disposable rollback; no source provenance or live delivery claim');
   },
   async verifyTelegramAccountCapability(claims){
