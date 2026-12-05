@@ -16,7 +16,7 @@ async function input(request){
 }
 export function createBusinessQuotationTrendsHandler({enabled=false,origin,connect,verifyCredential,now=Date.now}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||[connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted trends configuration required');
- const authorize=createAdministratorRequestAuthorizer({connect,verifyCredential,now}),transaction=createVerifiedTransaction({verifyCredential,now});
+ const authorize=createAdministratorRequestAuthorizer({connect,verifyCredential,now}),transaction=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  return async request=>{
   const url=new URL(request.url);
   if(url.pathname!=='/business-admin/quotation-trends')return reply(404,{status:'not_found'});
