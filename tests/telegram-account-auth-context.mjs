@@ -1009,3 +1009,37 @@ import {createTelegramPreparationHandler} from '../server/proposals/telegram-con
  const denied=await exercise({result:{status:'denied'}});assert.equal(denied.status,409);assert.deepEqual(denied.data,{status:'denied'});assert.equal(denied.writes,1);
 }
 console.log('PASS Telegram preparation submission HTTP: fixed route, exact attempt binding, admission, session revalidation and uncertainty without retries');
+
+
+import {createTelegramPreparationClient} from '../client/proposals/telegram-confirmation-preparation-client.mjs';
+{
+ const origin='https://fixture.invalid',attemptId='00000000-0000-4000-8000-000000000092';
+ const session={owner:ownerId,sessionId,role:'candidate',verified:true,generation:1,accessToken:token};
+ const input={attemptId,operation:'preferences',enabled:true,locale:'km'};
+ const positive={status:'challenge',attemptId,challengeId:other,expiresAt:now+60000,details:{operation:'preferences',enabled:true,locale:'km'}};
+ const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json'}});
+ let current={...session},calls=[],reply=()=>json(positive),refresh=async()=>{},time=now;
+ const config={enabled:true,origin,getSession:()=>current,ensureSession:()=>refresh(),now:()=>time,fetchImpl:async(url,opts)=>{calls.push({url,opts});return reply();}};
+ const client=createTelegramPreparationClient(config),unavailable={status:'unavailable'},uncertain={status:'uncertain'};
+ assert.deepEqual(await createTelegramPreparationClient({...config,enabled:false}).prepareAttempt(input),unavailable);
+ for(const v of [{...input,attemptId:'invalid'},{...input,approved:true},{...input,credential:token},{...input,enabled:'true'},{...input,locale:'invalid'}])assert.deepEqual(await client.prepareAttempt(v),unavailable);
+ assert.equal(calls.length,0);
+ const result=await client.prepareAttempt(input);assert.deepEqual(result,positive);assert.ok(Object.isFrozen(result));assert.ok(Object.isFrozen(result.details));
+ assert.equal(calls[0].url,origin+'/telegram/prepare-attempt');assert.deepEqual(JSON.parse(calls[0].opts.body),input);assert.equal(calls[0].opts.headers.Authorization,'Bearer '+token);
+ assert.equal(calls[0].opts.credentials,'omit');assert.equal(calls[0].opts.cache,'no-store');assert.equal(calls[0].opts.redirect,'error');
+ for(const v of [{...positive,attemptId:ownerId},{...positive,challengeId:attemptId},{...positive,expiresAt:now},{...positive,expiresAt:now+300001},{...positive,details:{...positive.details,locale:'zh'}},{...positive,secret:'invalid'}]){
+  reply=()=>json(v);assert.deepEqual(await client.prepareAttempt(input),uncertain);
+ }
+ for(const code of [400,401,403,409,429,503]){reply=()=>json({status:'denied'},code);const before=calls.length;assert.deepEqual(await client.prepareAttempt(input),uncertain);assert.equal(calls.length,before+1);}
+ reply=()=>{throw Error('Lost response');};assert.deepEqual(await client.prepareAttempt(input),uncertain);
+ reply=()=>new Response(' '.repeat(2049),{headers:{'content-type':'application/json'}});assert.deepEqual(await client.prepareAttempt(input),uncertain);
+ reply=()=>json(positive);refresh=async()=>{current={...session,sessionId:other};};const before=calls.length;assert.deepEqual(await client.prepareAttempt(input),unavailable);assert.equal(calls.length,before);
+ current={...session};refresh=async()=>{};
+ let resolve;reply=()=>new Promise(r=>resolve=r);
+ const pending=client.prepareAttempt(input);await new Promise(r=>setImmediate(r));assert.equal(typeof resolve,'function');assert.deepEqual(await client.prepareAttempt(input),unavailable);
+ current={...session,generation:2};client.sync();resolve(json(positive));assert.deepEqual(await pending,uncertain);assert.equal(calls.at(-1).opts.signal.aborted,true);
+ current={...session};const abort=new AbortController();const aborted=client.prepareAttempt(input,abort.signal);await new Promise(r=>setImmediate(r));abort.abort();resolve(json(positive));assert.deepEqual(await aborted,uncertain);
+ reply=()=>{time=now+300000;return json(positive);};assert.deepEqual(await client.prepareAttempt(input),uncertain);
+ client.destroy();assert.deepEqual(await client.prepareAttempt(input),unavailable);
+}
+console.log('PASS Telegram preparation submission browser transport: fixed endpoint, exact attempt response, no retries and session cancellation');
