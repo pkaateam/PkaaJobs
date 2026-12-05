@@ -1122,3 +1122,28 @@ import {createTelegramTrustedApprovalSubmission} from '../server/proposals/teleg
  for(const opts of [{enabled:false},{missing:true}]){const r=await exercise(opts);assert.deepEqual(r.result,{status:'unavailable'});assert.equal(r.reads,0);assert.equal(r.writes,0);}
 }
 console.log('PASS Telegram trusted approval submission: independently resolved evidence, exact digest and session, no browser approval flags, post-dispatch uncertainty');
+
+import {createTelegramTrustedApprovalHandler} from '../server/proposals/telegram-trusted-approval-http.mjs';
+{
+ const origin='https://fixture.invalid',path='/telegram/confirm-challenge';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true};
+ const input={challengeId:other,operation:'preferences',enabled:true,locale:'km'};
+ const confirmed={status:'confirmed',confirmationId:other,expiresAt:now+60000};
+ async function exercise({enabled=true,url=origin+path,method='POST',headers={},body=JSON.stringify(input),admitted=true,changedAt=0,result=confirmed,throws=false,late=false}={}){
+  let checks=0,admissions=0,writes=0,time=now;
+  const handler=createTelegramTrustedApprovalHandler({enabled,origin,now:()=>time,verifySession:async c=>{assert.equal(c,token);return {...actor,...(++checks===changedAt?{sessionId:other}:{})};},admit:async v=>{admissions++;assert.deepEqual(v,{userId:ownerId,sessionId,role:'candidate',operation:'telegram-confirmation-challenge-write'});return admitted;},submitApproval:async v=>{writes++;assert.deepEqual(v,{...input,credential:token});assert.ok(Object.isFrozen(v));if(throws)throw Error('Synthetic lost response');if(late)time=now+60000;return result;}});
+  const response=await handler(new Request(url,{method,headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},...(method==='GET'?{}:{body})}));
+  return {status:response.status,data:await response.json(),headers:response.headers,checks,admissions,writes};
+ }
+ const ok=await exercise();assert.equal(ok.status,200);assert.deepEqual(ok.data,confirmed);assert.equal(ok.writes,1);assert.equal(ok.admissions,1);assert.equal(ok.checks,4);assert.equal(ok.headers.get('cache-control'),'no-store, private');
+ for(const [options,status] of [[{enabled:false},503],[{method:'GET'},405],[{url:origin+'/telegram/preparation-receipt'},404],[{url:origin+path+'?x=1'},400],[{headers:{origin:'https://foreign.invalid'}},403],[{headers:{authorization:'Bearer invalid'}},401],[{body:JSON.stringify({...input,approved:true})},400],[{body:JSON.stringify({...input,approvalReference:ownerId})},400],[{body:JSON.stringify({...input,enabled:'true'})},400],[{body:' '.repeat(65537)},400],[{admitted:false},429],[{changedAt:2},403],[{changedAt:3},403]]){
+  const r=await exercise(options);assert.equal(r.status,status);assert.equal(r.writes,0);
+ }
+ for(const result of [{status:'denied'},{status:'uncertain'},{...confirmed,confirmationId:ownerId},{...confirmed,expiresAt:now},{...confirmed,expiresAt:now+300001},{...confirmed,retryAuthorized:true}]){
+  const r=await exercise({result});assert.equal(r.status,503);assert.deepEqual(r.data,{status:'uncertain'});assert.equal(r.writes,1);
+ }
+ for(const options of [{changedAt:4},{throws:true},{late:true}]){
+  const r=await exercise(options);assert.equal(r.status,503);assert.deepEqual(r.data,{status:'uncertain'});assert.equal(r.writes,1);
+ }
+}
+console.log('PASS Telegram trusted approval HTTP: closed gate, authenticated admission, exact confirmation and post-dispatch uncertainty');
