@@ -1603,6 +1603,10 @@ function database(env){
    assert.ok(verified);
    const {telegramFoundationAccountRacePlan}=await import('./telegram-foundation-account-race-plan.mjs');
    const plan=telegramFoundationAccountRacePlan(claims);
+   const required=['same-proof-single-consumption','same-account-competing-identities','cross-account-shared-replay','cross-account-shared-identity','preference-vs-unlink','duplicate-unlink-proof','duplicate-preference-proof','unlink-vs-relink-cascade','competing-preference-proofs'];
+   assert.equal(new Set(plan.map(s=>s.name)).size,plan.length,'Duplicate account race scenario');
+   for(const name of required)assert.ok(plan.some(s=>s.name===name),'Missing mandatory account race: '+name);
+   for(const scenario of plan){assert.equal(scenario.queries.length,2);assert.ok(scenario.allowed.length>0&&scenario.allowed.every(pair=>pair.length===2&&pair.every(v=>v==='t'||v==='f')),'Invalid account race outcome contract');}
    const caller='pkaa_fixture_tg_foundation_exec_race',owner='pkaa_tg_account_owner',replayOwner='pkaa_tg_replay_owner';
    const roles=[caller,owner,replayOwner];
    const tables=['telegram_delivery_receipts','telegram_notification_queue','telegram_notification_preferences','telegram_account_links','telegram_identity_replays','telegram_webhook_receipts','telegram_ai_quota','telegram_reauthentication_proofs'];
@@ -1611,7 +1615,9 @@ function database(env){
    const internal=['telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)','telegram_foundation_participant(uuid,text)','telegram_foundation_claim_identity()','telegram_foundation_owns_actor(uuid)','telegram_foundation_owns_session(uuid,uuid)','telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','telegram_link_via_foundation_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_via_foundation_proof(uuid,uuid,text)','telegram_preferences_via_foundation_proof(uuid,uuid,text,boolean,text)','telegram_stamp_notification_consent()'];
    const routines=[...wrappers,replay,...internal];
    const qualified=names=>names.map(n=>'private.'+n).join(',');
-   const absent="IF "+[...roles.map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...routines.map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation account race residue'; END IF;";
+   const incompatibleRoles=['pkaa_tg_foundation_account_owner'];
+   const incompatibleRoutines=['telegram_execute_foundation_account_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_account_unlink(uuid,uuid,text)','telegram_execute_foundation_account_preferences(uuid,uuid,text,boolean,text)'];
+   const absent="IF "+[...[...roles,...incompatibleRoles].map(n=>"to_regrole('"+n+"') IS NOT NULL"),...tables.map(n=>"to_regclass('private."+n+"') IS NOT NULL"),...[...routines,...incompatibleRoutines].map(n=>"to_regprocedure('private."+n+"') IS NOT NULL")].join(' OR ')+" THEN RAISE EXCEPTION 'Unexpected Foundation account race residue'; END IF;";
    const ddl=['telegram-persistence','telegram-notification-consent-timing','telegram-reauthentication-proofs','telegram-operation-digest','telegram-foundation-participant-bridge','telegram-foundation-identity','telegram-foundation-proof-consumption','telegram-account-foundation-rls','telegram-foundation-replay','telegram-foundation-proof-bound-link','telegram-foundation-proof-bound-preferences','telegram-account-foundation-execution'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
    const setup='CREATE ROLE '+caller+' NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT '+caller+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; GRANT USAGE ON SCHEMA private TO '+caller+'; GRANT '+owner+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE '+owner+'; GRANT EXECUTE ON FUNCTION '+qualified(wrappers)+' TO '+caller+'; RESET ROLE; REVOKE '+owner+' FROM CURRENT_USER; '+
     "DO $acl$ DECLARE t text; f text; BEGIN IF NOT has_schema_privilege('"+caller+"','private','USAGE') OR has_schema_privilege('"+caller+"','auth','USAGE') OR has_schema_privilege('"+caller+"','private','CREATE') OR pg_has_role('"+caller+"','"+owner+"','MEMBER') OR pg_has_role('"+caller+"','"+replayOwner+"','MEMBER') OR pg_has_role('"+caller+"','authenticated','MEMBER') OR pg_has_role('"+caller+"','service_role','MEMBER') THEN RAISE EXCEPTION 'Unsafe account race fixture role'; END IF; "+
@@ -1646,7 +1652,7 @@ function database(env){
     catch(error){const state=String(error?.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Telegram account race setup sqlstate='+(state??'unknown'));sql(absent);throw Error('Foundation account race setup failed');}
     try{
      const epoch=dbEpoch();assert.ok(epoch>0);
-     const bind=q=>q.replaceAll('__ACCOUNT_AUTH_DATE__',String(epoch));
+     const bind=q=>{assert.equal(typeof q,'string');const bound=q.replaceAll('__ACCOUNT_AUTH_DATE__',String(epoch));assert.ok(!bound.includes('__ACCOUNT_AUTH_DATE__'));return bound;};
      sync(guarded(bind(scenario.seed)));
      let settled;
      if(scenario.blocker){
@@ -1683,6 +1689,8 @@ function database(env){
       const match=scenario.verifyByOutcome.find(x=>JSON.stringify(x.outcome)===JSON.stringify(actual));
       assert.ok(match,'Missing account outcome verification');verify(match.sql);
      }else verify(scenario.verify);
+     if(scenario.after){assert.ok(['t','f'].includes(scenario.afterExpected),'Missing post-race outcome contract');assert.equal(await execute(bind(scenario.after)),scenario.afterExpected);}
+     if(scenario.verifyAfter)verify(bind(scenario.verifyAfter));
      console.log('PASS Telegram Foundation account race: '+scenario.name);
     }finally{
      try{sync(guarded(teardown));sql(absent);}
