@@ -4,6 +4,7 @@ const founder=new Map(Object.entries({
  '/start':'help','/help':'help','/status':'platform','platform status':'platform',
  '/development':'development','overall development':'development','github status':'development','ci status':'development','next development':'advice','/next':'advice','下一步开发':'advice','ការអភិវឌ្ឍបន្ទាប់':'advice',
  '/security':'security','security status':'security','/release':'release','release readiness':'release',
+ '/incidents':'incidents','security incidents':'incidents','ហេតុការណ៍សុវត្ថិភាព':'incidents','安全事件':'incidents',
  '/business':'business','business performance':'business','business review':'business','លទ្ធផលអាជីវកម្ម':'business','业务表现':'business',
  '/financial':'financial','financial review':'financial','financial discrepancies':'financial','ពិនិត្យហិរញ្ញវត្ថុ':'financial','财务审核':'financial',
  '/trends_day':'trends_day','/trends_week':'trends_week','/trends_month':'trends_month','/trends_year':'trends_year',
