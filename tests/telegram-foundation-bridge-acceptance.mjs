@@ -105,6 +105,10 @@ export function telegramFoundationBridgeSql({candidate,employer,admin}){
  REVOKE EXECUTE ON FUNCTION private.telegram_foundation_participant(uuid,text) FROM pkaa_fixture_tg_foundation_bridge;
  REVOKE USAGE ON SCHEMA private FROM pkaa_fixture_tg_foundation_bridge;
  REVOKE pkaa_fixture_tg_foundation_bridge FROM CURRENT_USER;
+ DO $cleanup_catalog$ BEGIN
+ IF has_function_privilege('pkaa_fixture_tg_foundation_bridge','private.telegram_foundation_participant(uuid,text)','EXECUTE') OR has_schema_privilege('pkaa_fixture_tg_foundation_bridge','private','USAGE') THEN RAISE EXCEPTION 'Bridge fixture privileges retained'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND pg_has_role(current_user,'pkaa_fixture_tg_foundation_bridge','SET') THEN RAISE EXCEPTION 'Bridge fixture SET path retained'; END IF;
+ END $cleanup_catalog$;
  DROP ROLE pkaa_fixture_tg_foundation_bridge;
  `;
 }
