@@ -1061,6 +1061,13 @@ async function verifyNativeCommunicationReadBridge(){
  for(const bad of [{...exact,applicationId:owner},{...exact,requestId:'bad'},{...exact,body:'different'},{...exact,role:'admin'}])assert.equal((await send(bad)).status,403);
  assert.equal((await send(exact,{authorization:'Bearer foreign.fixture.token'})).status,403);
  assert.equal((await send(exact,{origin:'https://foreign.example.invalid'})).status,403);
+ // Invalid transport must neither reach the handler nor consume the valid send attempt.
+ const sendUrl=localOrigin+'/native-communication/communication/application-messages';
+ for(const [body,status] of [['{',400],['null',400],['[]',400],[JSON.stringify({...exact,body:'x'.repeat(8192)}),400]]){
+  assert.equal((await writeBridge(new Request(sendUrl,{method:'POST',headers:baseHeaders,body}))).status,status);
+ }
+ assert.equal((await send(exact,{'content-type':'text/plain'})).status,400);
+ assert.equal((await send(exact,{authorization:'Bearer invalid'})).status,401);
  assert.equal(writes,0);
  const results=await Promise.all([send(exact),send(exact)]);
  assert.deepEqual(results.map(r=>r.status).sort(),[201,403]);
