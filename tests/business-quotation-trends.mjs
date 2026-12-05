@@ -62,3 +62,45 @@ for(const [failure,status,expected] of [['denied',403,1],['limited',429,1],['rev
  if(expected===2){assert.equal(queries.at(-1),'rollback');assert.equal(released.at(-1),true);}
 }
 console.log('PASS protected quotation trends API, exact UTC scope, aggregate privacy and authorization');
+
+const {createBusinessQuotationTrendsClient,projectQuotationTrends,quotationTrendFilter}=await import('../client/proposals/business-quotation-trends-client.mjs');
+for(const filter of [window,{startDate:'2026-12-05',endDate:'2026-12-15',period:'week'},{startDate:'2024-02-28',endDate:'2024-04-02',period:'month'},{startDate:'2025-12-31',endDate:'2027-01-02',period:'year'}]){
+ assert.deepEqual(quotationTrendFilter(filter).buckets,quotationTrendWindow(filter).buckets);
+ const emptyReport=summarizeQuotationTrends({...filter,quotes:[],complete:true});
+ assert.equal(projectQuotationTrends(emptyReport,filter).requestCount,0);
+}
+const initial={owner:actor,generation:1,verifiedAdmin:true,accessToken:token};let session=initial,clientCalls=[],clientMode='normal',pending;
+const clientConfig={origin,getSession:()=>session,ensureSession:async()=>{},fetchImpl:async(url,options)=>{
+ clientCalls.push({url,options});
+ if(clientMode==='pending')await new Promise(resolve=>pending=resolve);
+ if(clientMode==='integrated'){const headers=new Headers(options.headers);headers.set('origin',origin);return router(new Request(url,{...options,headers}));}
+ const report=structuredClone(result);report.privateNote='PRIVATE';report.buckets[0].privateNote='PRIVATE';
+ if(clientMode==='wrongDate')report.endDate='2026-12-05';
+ if(clientMode==='wrongZone')report.timeZone='UTC';
+ if(clientMode==='wrongPeriod')report.period='week';
+ if(clientMode==='missingBucket')report.buckets.pop();
+ if(clientMode==='swapped')report.buckets.reverse();
+ if(clientMode==='negative')report.buckets[0].requests=-1;
+ if(clientMode==='excess')report.buckets[0].currentlyCancelled=3;
+ if(clientMode==='zeroCompanies')report.buckets[0].distinctRequestingCompanies=0;
+ if(clientMode==='total')report.requestCount=9;
+ if(clientMode==='companies')report.distinctRequestingCompanies=3;
+ if(clientMode==='activation')report.activationEnabled=true;
+ if(clientMode==='revenue')report.revenueVerified=true;
+ if(clientMode==='oversized')report.privateNote='x'.repeat(140000);
+ return new Response(JSON.stringify({status:'ok',report}),{status:200,headers:{'content-type':'application/json'}});
+}};
+await assert.rejects(()=>createBusinessQuotationTrendsClient(clientConfig).load(window));assert.equal(clientCalls.length,0);
+const trends=createBusinessQuotationTrendsClient({...clientConfig,enabled:true});
+for(const invalid of [{...window,actorId:actor},{...window,startDate:'2026-02-30'},{...window,period:'hour'}])await assert.rejects(()=>trends.load(invalid));
+assert.equal(clientCalls.length,0);
+const projected=await trends.load(window);
+assert.equal(projected.requestCount,3);assert.ok(!JSON.stringify(projected).includes('PRIVATE'));assert.ok(Object.isFrozen(projected.buckets)&&Object.isFrozen(projected.buckets[0]));
+assert.equal(clientCalls[0].url,origin+endpoint);assert.deepEqual(JSON.parse(clientCalls[0].options.body),window);assert.equal(clientCalls[0].options.redirect,'error');
+for(const failure of ['wrongDate','wrongZone','wrongPeriod','missingBucket','swapped','negative','excess','zeroCompanies','total','companies','activation','revenue','oversized']){clientMode=failure;await assert.rejects(()=>trends.load(window));}
+clientMode='pending';const old=trends.load(window);await new Promise(resolve=>setImmediate(resolve));const signal=clientCalls.at(-1).options.signal;
+clientMode='normal';const replacement=await trends.load(window);assert.equal(replacement.requestCount,3);assert.equal(signal.aborted,true);pending();await assert.rejects(()=>old);
+clientMode='pending';const task=trends.load(window);await new Promise(resolve=>setImmediate(resolve));session={...initial,generation:2,verifiedAdmin:false};trends.sync();pending();await assert.rejects(()=>task);assert.equal(clientCalls.at(-1).options.signal.aborted,true);
+session={...initial,generation:3};clientMode='integrated';mode='normal';connections=0;
+assert.deepEqual(await trends.load(window),projected);assert.equal(connections,2);
+console.log('PASS historical quotation trends browser client: server calendar parity, exact response, privacy, cancellation and protected router integration');
