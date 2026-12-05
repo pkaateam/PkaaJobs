@@ -923,3 +923,62 @@ import {createTelegramPreparationReceiptClient} from '../client/proposals/telegr
  client.destroy();assert.deepEqual(await client.lookup({attemptId:other}),unavailable);
 }
 console.log('PASS Telegram preparation receipt browser transport: fixed route, exact opaque reference, historical-only result and session cancellation');
+
+
+{
+ class Element{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.attributes={};this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(k,f){this.events[k]=f;}
+  set innerHTML(v){throw Error('Unsafe HTML');}
+ }
+ const attemptId='00000000-0000-4000-8000-000000000081';
+ const key='pkaajobs:telegram-confirmation-pending:v1:'+ownerId;
+ const session={owner:ownerId,sessionId,role:'candidate',verified:true,generation:1,accessToken:token};
+ const positive={status:'preparation-recorded',attemptId,historicalOnly:true,retryAuthorized:false,accountChangeConfirmed:false};
+ const prepared={status:'challenge',attemptId,challengeId:other,expiresAt:now+60000,details:{operation:'unlink'}};
+ const json=v=>new Response(JSON.stringify(v),{headers:{'content-type':'application/json'}});
+ function fixture(mode='success'){
+  const root=new Element('main'),document={createElement:t=>new Element(t)},values=new Map();
+  const storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+  let current={...session},locale='en',writes=0,legacy=0,lookups=0,approvals=0,reply=()=>json(positive),resolve;
+  const config={enabled:true,requireAttemptBinding:true,allowPreparationReceipt:true,origin:'https://fixture.invalid',document,root,getSession:()=>current,getLocale:()=>locale,ensureSession:async()=>{},now:()=>now,getStorage:()=>storage,getLocks:()=>({request:async(k,o,fn)=>fn({name:k})}),makeId:()=>attemptId,
+   prepare:async()=>{legacy++;throw Error('Legacy forbidden');},
+   prepareAttempt:async(v)=>{writes++;assert.deepEqual(v,{operation:'unlink',attemptId});assert.equal(values.get(key),JSON.stringify({attemptId,phase:'prepare',challengeId:null}));
+    if(mode==='uncertain')return {status:'uncertain'};
+    if(mode==='denied')return {status:'denied'};
+    if(mode==='wrong')return {...prepared,attemptId:ownerId};
+    if(mode==='extra')return {...prepared,extra:true};
+    if(mode==='expired')return {...prepared,expiresAt:now};
+    if(mode==='details')return {...prepared,details:{operation:'preferences',enabled:false,locale:'en'}};
+    if(mode==='hold')return new Promise(r=>resolve=r);
+    return prepared;},
+   approve:async()=>{approvals++;throw Error('Unexpected approval');},
+   fetchImpl:async(url,opts)=>{lookups++;assert.equal(url,'https://fixture.invalid/telegram/preparation-receipt');assert.deepEqual(JSON.parse(opts.body),{attemptId});return reply();}};
+  const all=(n=root)=>[n,...n.children.flatMap(c=>all(c))],find=(tag,t)=>all().find(x=>x.tag===tag&&x.textContent===t);
+  return {config,root,values,find,counts:()=>({writes,legacy,lookups,approvals}),setSession:s=>{current=s;},setLocale:v=>{locale=v;},setReply:r=>{reply=r;},resolve:v=>resolve(v)};
+ }
+ const success=fixture();const view=createTelegramConfirmationView(success.config);
+ assert.equal(await view.review({operation:'unlink'}),true);assert.equal(success.values.size,0);assert.ok(success.find('button','Confirm this exact operation'));assert.deepEqual(success.counts(),{writes:1,legacy:0,lookups:0,approvals:0});view.destroy();
+ for(const mode of ['uncertain','denied','wrong','extra','expired','details']){
+  const x=fixture(mode),v=createTelegramConfirmationView(x.config);
+  assert.equal(await v.review({operation:'unlink'}),false);assert.equal(x.values.get(key),JSON.stringify({attemptId,phase:'prepare',challengeId:null}));
+  assert.equal(await v.review({operation:'unlink'}),false);assert.equal(x.counts().writes,1);assert.equal(x.counts().legacy,0);
+  assert.equal(x.find('button','Confirm this exact operation'),undefined);v.destroy();
+ }
+ const x=fixture('uncertain'),first=createTelegramConfirmationView(x.config);
+ await first.review({operation:'unlink'});first.destroy();
+ const recovery=createTelegramConfirmationView(x.config),button=()=>x.find('button','Check historical preparation receipt');
+ assert.ok(button());await button().events.click();assert.ok(x.find('p','Historical preparation recorded. Recovery remains blocked; do not resubmit.'));
+ assert.equal(x.values.size,1);assert.equal(await recovery.review({operation:'unlink'}),false);
+ x.setReply(()=>json({...positive,status:'unconfirmed'}));await button().events.click();assert.ok(x.find('p','No preparation receipt observed. Do not resubmit.'));
+ x.setReply(()=>json({...positive,retryAuthorized:true}));await button().events.click();assert.ok(x.find('p','Historical receipt unavailable. Recovery remains blocked.'));
+ x.setLocale('km');recovery.sync();assert.ok(x.find('button','ពិនិត្យបង្កាន់ដៃរៀបចំប្រវត្តិ'));x.setLocale('zh-Hans');recovery.sync();assert.ok(x.find('button','查询历史准备回执'));
+ x.setLocale('en');recovery.sync();const stale=button();x.values.set(key,JSON.stringify({attemptId:ownerId,phase:'prepare',challengeId:null}));const before=x.counts().lookups;await stale.events.click();assert.equal(x.counts().lookups,before);
+ assert.equal(x.counts().writes,1);assert.equal(x.counts().approvals,0);recovery.destroy();
+ const held=fixture('hold'),h=createTelegramConfirmationView(held.config),pending=h.review({operation:'unlink'});await new Promise(r=>setImmediate(r));held.setSession({...session,generation:2});h.sync();held.resolve(prepared);assert.equal(await pending,false);assert.equal(held.values.size,1);h.destroy();
+ const missing=fixture();const m=createTelegramConfirmationView({...missing.config,prepareAttempt:undefined});assert.equal(await m.review({operation:'unlink'}),false);assert.equal(missing.counts().legacy,0);
+}
+console.log('PASS Telegram attempt-bound browser recovery: reserve before dispatch, exact response binding, no legacy fallback, historical preparation display and persistent lock preservation');
