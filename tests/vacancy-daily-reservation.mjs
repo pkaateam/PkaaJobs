@@ -1121,5 +1121,50 @@ console.log('PASS competing or corrupt recovery reservation blocks review transp
 }
 console.log('PASS delayed recovery lock cannot reserve or clear after logout, generation change or destroy');
 
+{
+ class CommittedLockNode{
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(){}
+  addEventListener(k,fn){this.events[k]=fn;}
+ }
+ const ref={invocationId:scheduleRevision,startedAt:dispatchAt,reviewId:batchId};
+ for(const transition of ['logout','generation','destroy']){
+  const root=new CommittedLockNode('main'),all=(n=root)=>[n,...n.children.flatMap(all)];
+  let stored=null,writes=0,removes=0,calls=0,unlock=null;
+  let viewer={owner:actor,generation:1,verifiedAdmin:true,accessToken:'a.b.c'};
+  const locks={request:async(name,options,callback)=>{
+   assert.equal(name,'pkaajobs:scheduler-reconciliation-pending:v1:'+actor);
+   assert.deepEqual(options,{mode:'exclusive',ifAvailable:true});
+   callback({name,mode:'exclusive'});
+   await new Promise(resolve=>{unlock=resolve;});
+  }};
+  const opts={enabled:true,allowReview:true,allowReceipt:true,reviewerId:actor,origin:'https://fixture.invalid',document:{createElement:t=>new CommittedLockNode(t)},root,getSession:()=>viewer,ensureSession:async()=>{},makeId:()=>batchId,getStorage:()=>({getItem:()=>stored,setItem:(k,v)=>{writes++;stored=v;},removeItem:()=>{removes++;stored=null;}}),fetchImpl:async()=>{calls++;throw Error('Unexpected review transport');}};
+  const view=startVacancySchedulerReconciliation({...opts,getLocks:()=>locks});
+  const fields=all().filter(n=>n.type==='text');
+  for(const [i,value] of [ref.invocationId,ref.startedAt].entries()){fields[i].value=value;fields[i].events.input();}
+  all().find(n=>n.type==='checkbox').checked=true;
+  all().find(n=>n.tag==='button'&&n.textContent==='Record review').events.click();
+  await new Promise(r=>setImmediate(r));
+  assert.equal(typeof unlock,'function');assert.equal(writes,1);assert.deepEqual(JSON.parse(stored),ref);assert.equal(calls,0);
+  if(transition==='destroy')view.destroy();
+  else {viewer={...viewer,...(transition==='logout'?{verifiedAdmin:false}:{generation:2})};view.sync();}
+  unlock();await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  assert.equal(calls,0);assert.equal(writes,1);assert.equal(removes,0);assert.deepEqual(JSON.parse(stored),ref);
+  if(transition!=='generation')assert.equal(root.children.length,0);
+  view.destroy();
+  viewer={...viewer,generation:3,verifiedAdmin:true};
+  const recovered=startVacancySchedulerReconciliation({...opts,getLocks:()=>reconciliationFixtureLocks});
+  assert.ok(all().some(n=>n.tag==='p'&&n.textContent===ref.reviewId));
+  assert.equal(all().some(n=>n.tag==='button'&&n.textContent==='Record review'),false);
+  assert.ok(all().some(n=>n.tag==='button'&&n.textContent==='Check historical receipt'));
+  assert.equal(calls,0);assert.equal(removes,0);
+  recovered.destroy();
+ }
+}
+console.log('PASS committed recovery reservation survives session revocation before lock completion without review transport');
+
+
 console.log('PASS receipt-only reconciliation recovery preserves pending identity on absent or mismatched receipts and clears only matching confirmed audit');
 
