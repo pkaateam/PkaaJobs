@@ -274,11 +274,11 @@ function database(env){
      const minute="floor(extract(epoch from clock_timestamp())/60)::bigint";
      const runDebit=()=>new Promise((resolve,reject)=>{
       const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:15000,maxBuffer:65536},(error,stdout)=>{
-       if(error){reject(Error('Concurrent rate debit transaction failed'));return;}
+       if(error){const state=String(error.stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];console.error('Concurrent rate debit failure sqlstate='+(state??'unknown'));reject(Error('Concurrent rate debit transaction failed'));return;}
        const lines=stdout.trim().split(/\s+/);if(lines.length!==1||!['t','f'].includes(lines[0])){reject(Error('Unexpected rate debit output'));return;}
        resolve(lines[0]);
       });
-      child.stdin.on('error',()=>{});child.stdin.end(prefix+identity+'SELECT '+debit+'; SELECT pg_sleep(1);\nCOMMIT;');
+      child.stdin.on('error',()=>{});child.stdin.end(prefix+identity+'SELECT '+debit+'; DO $rate_hold$ BEGIN PERFORM pg_sleep(1); END $rate_hold$;\nCOMMIT;');
      });
      let verifiedWindow=false;
      for(let attempt=0;attempt<3;attempt++){
@@ -287,7 +287,10 @@ function database(env){
       const rollbackDebit=await competeSql(identity+`DO $rate_rollback$ BEGIN IF ${debit} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Expected accepted debit' USING ERRCODE='22000'; END IF; RAISE EXCEPTION 'Intentional fixture rollback'; END $rate_rollback$;`);
       assert.equal(rollbackDebit.ok,false);assert.equal(rollbackDebit.state,'P0001','Expected intentional debit rollback');
       assert.equal(runSync(`SELECT request_count FROM ${counters} WHERE actor_id='${actor}';`).trim(),'9','Rolled-back debit must not persist');
-      const outcomes=await Promise.all([runDebit(),runDebit()]);
+      // Drain both independent sessions before scratch cleanup, even when one fails.
+      const settled=await Promise.allSettled([runDebit(),runDebit()]);
+      assert.ok(settled.every(r=>r.status==='fulfilled'),'Concurrent rate debit connections did not both complete');
+      const outcomes=settled.map(r=>r.value);
       const observed=runSync('SELECT '+minute+';').trim();
       if(observed!==bucket)continue;
       assert.deepEqual(outcomes.sort(),['f','t'],'Exactly one concurrent tenth debit may commit');
