@@ -14,6 +14,9 @@ on:
       - 'tests/foundation-schema-reference.mjs'
       - 'tests/foundation-schema-fixture-assertions.mjs'
       - 'tests/telegram-account-foundation-execution-acceptance.mjs'
+      - 'tests/telegram-foundation-account-synthetic-races.mjs'
+      - 'tests/telegram-foundation-account-race-plan.mjs'
+      - 'tests/foundation-schema-*.mjs'
       - 'server/proposals/communication-connection-guard.mjs'
   workflow_dispatch:
 permissions:
@@ -48,6 +51,8 @@ jobs:
         run: |
           node --check tests/communication-db-concurrency.mjs
           node --check tests/telegram-account-foundation-execution-acceptance.mjs
+          node --check tests/telegram-foundation-account-synthetic-races.mjs
+          node --check tests/telegram-foundation-account-race-plan.mjs
       - name: Compile synthetic Foundation prerequisites
         env:
           FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
