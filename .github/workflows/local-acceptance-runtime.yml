@@ -10,11 +10,12 @@ on:
       - develop/consolidation-rc03-preparation
       - develop/consolidation-rc04-preparation
       - develop/consolidation-rc04b-preparation
+      - develop/consolidation-rc05-preparation
 permissions:
   contents: read
 jobs:
   runtime:
-    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/integration' || github.ref == 'refs/heads/develop/consolidation-validation' || github.ref == 'refs/heads/develop/consolidation-rc01' || github.ref == 'refs/heads/develop/consolidation-rc03-preparation' || github.ref == 'refs/heads/develop/consolidation-rc04-preparation' || github.ref == 'refs/heads/develop/consolidation-rc04b-preparation'
+    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/integration' || github.ref == 'refs/heads/develop/consolidation-validation' || github.ref == 'refs/heads/develop/consolidation-rc01' || github.ref == 'refs/heads/develop/consolidation-rc03-preparation' || github.ref == 'refs/heads/develop/consolidation-rc04-preparation' || github.ref == 'refs/heads/develop/consolidation-rc04b-preparation' || github.ref == 'refs/heads/develop/consolidation-rc05-preparation'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
