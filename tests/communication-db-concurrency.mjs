@@ -242,13 +242,17 @@ console.log('PASS real PostgreSQL communication router/client integration with s
  const lifecycleRequest=(path,body)=>new Request(origin+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
  assert.equal((await closedInitially.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
  actor=employer;sid=es;role='employer';generation++;
- let finishResponse,arrived;
- const responseHeld=new Promise(r=>finishResponse=r),arrivedAtBoundary=new Promise(r=>arrived=r);
+ let finishResponse,arrived,arrivalFailed;
+ const responseHeld=new Promise(r=>finishResponse=r),arrivedAtBoundary=new Promise((r,j)=>{arrived=r;arrivalFailed=j;});
  let calls=0;
  const lifecycle=createCommunicationDrainGate({enabled:true,handler:async req=>{
-  calls++;const response=await router(req);arrived(response.status);await responseHeld;return response;
+  calls++;
+  try{const response=await router(req);arrived(response.status);await responseHeld;return response;}
+  catch(e){arrivalFailed(e);throw e;}
  }});
  const inflight=lifecycle.handle(lifecycleRequest(receiptPath,receiptInput));
+ // Observe early failure while waiting for the response boundary; never hang the drill.
+ void inflight.catch(()=>{});
  try{
   assert.equal(await arrivedAtBoundary,200);
   const tables=['public.application_messages','public.application_message_blocks','public.application_message_reports','public.application_message_report_events','private.application_message_requests','private.application_message_reads','private.application_message_quota','private.communication_admission','public.applications','public.jobs','public.companies'];
@@ -282,6 +286,18 @@ console.log('PASS real PostgreSQL communication router/client integration with s
   assert.equal(sql("select status from public.applications where id='"+app+"';"),'submitted');
   console.log('PASS communication shutdown: closed default, ten routes denied without admission, in-flight receipt drained, committed communication and recruitment data unchanged');
  }finally{finishResponse();await inflight.catch(()=>{});await lifecycle.close();}
+ // A failed admitted handler must release the drain guard without reopening admission.
+ let rejectWork;
+ const failing=createCommunicationDrainGate({enabled:true,handler:()=>new Promise((_,reject)=>{rejectWork=reject;})});
+ const rejectedWork=failing.handle(lifecycleRequest(receiptPath,receiptInput));
+ const observedFailure=assert.rejects(rejectedWork,/Synthetic handler failure/);
+ const drainedAfterFailure=failing.close();
+ assert.deepEqual(failing.status(),{accepting:false,inFlight:1,drained:false});
+ rejectWork(Error('Synthetic handler failure'));
+ await Promise.all([observedFailure,drainedAfterFailure]);
+ assert.deepEqual(failing.status(),{accepting:false,inFlight:0,drained:true});
+ assert.equal((await failing.handle(lifecycleRequest(receiptPath,receiptInput))).status,503);
+ console.log('PASS communication drain releases failed admitted work without retry or reopening');
 
 
 
