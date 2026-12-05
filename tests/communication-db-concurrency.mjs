@@ -91,6 +91,37 @@ console.log('PASS dedicated connection identity checks against real PostgreSQL l
  console.log('PASS disposable PostgreSQL bootstrap ADMIN retention and authorized removal; no hosted provisioning claim');
 }
 
+// Prove the separate provisioning authority boundary using only new
+// synthetic roles in this disposable database. No provider role changes.
+{
+ const roles=['pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_account','pkaa_fixture_tg_role_replay'];
+ const absent="select "+roles.map(r=>"to_regrole('"+r+"') is null").join(' and ')+";";
+ assert.equal(sql(absent),'t');
+ try{
+  sql("begin; set local statement_timeout='12s'; "+
+   "do $guard$ begin if current_database()<>'pkaa_communication_fixture' or current_setting('server_version_num')::integer<160000 or not exists(select 1 from pg_catalog.pg_roles where rolname=current_user and rolsuper) then raise exception 'Synthetic provisioning requires isolated PostgreSQL 16+ superuser';end if;end $guard$; "+
+   "create role pkaa_fixture_tg_role_installer nologin noinherit nosuperuser nocreatedb createrole noreplication nobypassrls; "+
+   "set local createrole_self_grant=''; set local role pkaa_fixture_tg_role_installer; "+
+   "create role pkaa_fixture_tg_role_account nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls; "+
+   "create role pkaa_fixture_tg_role_replay nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls; "+
+   "grant pkaa_fixture_tg_role_account,pkaa_fixture_tg_role_replay to current_user with set true, inherit false; "+
+   "revoke pkaa_fixture_tg_role_account,pkaa_fixture_tg_role_replay from current_user; reset role; "+
+   "do $bootstrap$ begin if (select count(*) from pg_catalog.pg_auth_members m join pg_catalog.pg_roles g on g.oid=m.grantor where m.roleid in (to_regrole('pkaa_fixture_tg_role_account'),to_regrole('pkaa_fixture_tg_role_replay')) and m.member=to_regrole('pkaa_fixture_tg_role_installer') and m.admin_option and not m.set_option and not m.inherit_option and g.rolsuper)<>2 then raise exception 'Expected retained bootstrap ADMIN memberships not reproduced';end if; "+
+   "if pg_has_role('pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_account','SET') or pg_has_role('pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_replay','SET') then raise exception 'Temporary fixture SET membership retained';end if;end $bootstrap$; "+
+   // Only the already-authorized synthetic superuser performs the revocation.
+   // RESTRICT prevents silently removing dependent grants.
+   "revoke pkaa_fixture_tg_role_account,pkaa_fixture_tg_role_replay from pkaa_fixture_tg_role_installer restrict; "+
+   "do $closed$ begin if exists(select 1 from pg_catalog.pg_auth_members m where m.roleid in (to_regrole('pkaa_fixture_tg_role_account'),to_regrole('pkaa_fixture_tg_role_replay')) or m.member in (to_regrole('pkaa_fixture_tg_role_account'),to_regrole('pkaa_fixture_tg_role_replay'))) then raise exception 'Provisioned fixture owner membership retained';end if; "+
+   "if (select count(*) from pg_catalog.pg_roles where rolname in ('pkaa_fixture_tg_role_account','pkaa_fixture_tg_role_replay') and not(rolcanlogin or rolinherit or rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication))<>2 then raise exception 'Unsafe provisioned fixture owner attributes';end if; "+
+   "if pg_has_role('pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_account','SET') or pg_has_role('pkaa_fixture_tg_role_installer','pkaa_fixture_tg_role_replay','SET') then raise exception 'Provisioned fixture installer retains SET path';end if;end $closed$; rollback;");
+ }catch(error){
+  assert.equal(sql(absent),'t','Provisioning fixture rollback residue');
+  throw Error('Isolated Foundation bootstrap role provisioning failed');
+ }
+ assert.equal(sql(absent),'t','Provisioning fixture role residue');
+ console.log('PASS isolated Foundation bootstrap role provisioning, authorized revocation and zero membership; synthetic only');
+}
+
 // Isolate composed installation from the longer native Auth/browser run.
 // Synthetic PostgreSQL only; exact review DDL and guards, no runtime grants.
 {
