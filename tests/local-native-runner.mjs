@@ -1266,6 +1266,21 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
       assert.ok([403,503].includes(deniedReceipt.status),'Unrelated native message receipt accepted');await deniedReceipt.body?.cancel();
      }
      console.log('PASS real native candidate message recorded once, persisted for both participants after reload and API session rotation, with receipt ownership enforced');
+     stage='native-active-candidate-employer-read';
+     const employerRead=await comm(employer,'/communication/application-read',{applicationId:id,messageIds:[recordedMessage.id]});
+     assert.equal(employerRead.status,200);assert.equal((await employerRead.json()).marked,1);
+     const employerReadReplay=await comm(employer,'/communication/application-read',{applicationId:id,messageIds:[recordedMessage.id]});
+     assert.equal(employerReadReplay.status,200);assert.equal((await employerReadReplay.json()).marked,0);
+     const employerInboxAfterRead=await comm(employer,'/communication/application-inbox',{before:null,limit:25});
+     assert.equal(employerInboxAfterRead.status,200);
+     const employerRowsAfterRead=(await employerInboxAfterRead.json()).rows.filter(row=>row.application_id===id);
+     assert.equal(employerRowsAfterRead.length,1);assert.equal(employerRowsAfterRead[0].unread_count,0);
+     await assertUnread(0);
+     for(const participant of [actor,employer]){
+      const afterRead=await comm(participant,'/communication/application-thread',{applicationId:id,before:null,limit:25});
+      assert.equal(afterRead.status,200);assert.deepEqual((await afterRead.json()).messages,[...persisted,recordedMessage]);
+     }
+     console.log('PASS native candidate message employer read marker, replay and unchanged participant history');
 
 
     }
