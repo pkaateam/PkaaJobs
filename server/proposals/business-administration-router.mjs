@@ -14,6 +14,7 @@ import {createFinancialReviewHandler} from './financial-review-http.mjs';
 import {createFounderNotificationAnalyticsHandler} from './telegram-founder-notification-analytics-http.mjs';
 import {createFounderNotificationHistoryHandler} from './telegram-founder-notification-history-http.mjs';
 import {createBusinessPerformanceHandler} from './business-performance-http.mjs';
+import {createExecutiveFinancialHandler} from './executive-financial-http.mjs';
 import {createBusinessQuotationTrendsHandler} from './business-quotation-trends-http.mjs';
 import {createIntegratedBusinessReview} from './integrated-business-review.mjs';
 import {createIntegratedSponsorshipReport,createIntegratedSponsorshipPeriods} from './integrated-sponsorship-report.mjs';
@@ -24,6 +25,7 @@ const routes=new Map([
  ['/business/sponsorship-report/month','sponsorshipPeriods'],
  ['/business/sponsorship-report/year','sponsorshipPeriods'],
  ['/business-admin/performance','performance'],
+ ['/business-admin/executive-financial-review','executiveFinancialReview'],
  ['/business-admin/notification-history','notificationHistory'],
  ['/business-admin/notification-analytics','notificationAnalytics'],
  ['/business-admin/quotation-trends','quotationTrends'],
@@ -52,6 +54,7 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
  if(active('sponsorshipPeriods'))handlers.set('sponsorshipPeriods',createIntegratedSponsorshipPeriods(base));
  if(active('performance'))handlers.set('performance',createBusinessPerformanceHandler(base));
+ if(active('executiveFinancialReview'))handlers.set('executiveFinancialReview',createExecutiveFinancialHandler({...base,founderId}));
  if(active('notificationHistory'))handlers.set('notificationHistory',createFounderNotificationHistoryHandler({enabled:true,origin,founderId,authorizeRequest:createAdministratorRequestAuthorizer(base),authorizeFounder:notificationHistory?.authorizeFounder,loadPage:notificationHistory?.loadPage,historyConnect:notificationHistory?.connect,verifyCredential,now}));
  if(active('notificationAnalytics'))handlers.set('notificationAnalytics',createFounderNotificationAnalyticsHandler({enabled:true,origin,founderId,authorizeRequest:createAdministratorRequestAuthorizer(base),historyConnect:notificationHistory?.connect,verifyCredential,now}));
  if(active('quotationTrends'))handlers.set('quotationTrends',createBusinessQuotationTrendsHandler(base));
