@@ -1413,3 +1413,48 @@ import {createTelegramApprovalConsumptionStore} from '../server/proposals/telegr
  for(const opts of [{enabled:false},{missing:true}]){const r=await exercise(opts);assert.equal(r.answer.status,'unavailable');assert.equal(r.queries.length,0);}
 }
 console.log('PASS Telegram approval consumption store: independent verification, pinned evidence-bound transaction, exact receipt, rollback and uncertain commit');
+
+
+import {createTelegramEvidenceBoundConfirmation} from '../server/proposals/telegram-evidence-bound-confirmation.mjs';
+{
+ const {publicKey,privateKey}=approvalKeys('ed25519'),issuer='synthetic-composed-authority',audience='pkaajobs.telegram.explicit-approval.v1',origin='https://fixture.invalid';
+ const actor={userId:ownerId,sessionId,role:'candidate',verified:true,active:true},attemptId='00000000-0000-4000-8000-000000000111',approvalReference='00000000-0000-4000-8000-000000000112';
+ const hash=digest({userId:ownerId,sessionId,role:'candidate',operation:'unlink'});
+ const sign=v=>({evidence:v,signature:signApprovalEvidence(null,Buffer.from(JSON.stringify([audience,v.issuer,v.audience,v.userId,v.sessionId,v.role,v.operation,v.operationDigest,v.challengeId,v.approvalReference,v.source,v.approvedAt,v.expiresAt]),'utf8'),privateKey).toString('base64url')});
+ const request=(path,body)=>new Request(origin+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
+ function fixture({enabled=true,authority=true,forged=false,unknownCommit=false,admitted=true,overrides={}}={}){
+  const queries=[],admissions=[],releases=[];let envelope=null,challengeId=null,authorityChecks=0;
+  const connect=kind=>async()=>{
+   const role={prepare:'pkaa_telegram_confirmation_challenge',read:'pkaa_telegram_approval_read',consume:'pkaa_telegram_approval_consume'}[kind],identity={capability:role,login:'fixture_'+kind,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+   for(const p of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[p+flag]=false;
+   return {query:async(q,args)=>{queries.push({kind,q,args});
+    if(q.includes('current_user::text as capability'))return {rows:[identity]};
+    if(q.startsWith('select private.telegram_prepare_account_attempt')){assert.equal(kind,'prepare');assert.equal(args[0],attemptId);assert.equal(args[5],hash);challengeId=args[1];return {rows:[{receipt:{status:'created',attemptId,challengeId,expiresAt:now+60000}}]};}
+    if(q.startsWith('select private.telegram_read_verified_approval')){assert.equal(kind,'read');assert.deepEqual(args.slice(0,5),[sessionId,'candidate','unlink',hash,challengeId]);return {rows:[{envelope}]};}
+    if(q.startsWith('select private.telegram_consume_verified_approval')){assert.equal(kind,'consume');assert.deepEqual(args,[challengeId,sessionId,'candidate','unlink',hash,approvalReference,new Date(now).toISOString()]);return {rows:[{receipt:{status:'confirmed',challengeId,confirmationId:challengeId,expiresAt:now+30000}}]};}
+    if(q==='commit')return {command:kind==='consume'&&unknownCommit?'UNKNOWN':'COMMIT'};
+    if(q==='rollback')return {command:'ROLLBACK'};
+    assert.ok(!q.includes('telegram_consume_account_confirmation')&&!q.includes('telegram_prepare_account_confirmation'));return {rows:[]};
+   },release:async discard=>{releases.push({kind,discard});}};
+  };
+  const service=createTelegramEvidenceBoundConfirmation({enabled,origin,issuer,publicKey:publicKey.export({type:'spki',format:'pem'}),now:()=>now,verifySession:async c=>{assert.equal(c,token);return actor;},admit:async v=>{admissions.push(v);return admitted;},checkAuthorityActive:async v=>{authorityChecks++;assert.equal(v.challengeId,challengeId);return authority;},connectPreparation:connect('prepare'),preparationLogin:'fixture_prepare',connectRead:connect('read'),readLogin:'fixture_read',connectConsume:connect('consume'),consumeLogin:'fixture_consume',...overrides});
+  return {service,queries,admissions,releases,authorityChecks:()=>authorityChecks,async prepare(){const r=await service.prepare(request('/telegram/prepare-attempt',{attemptId,operation:'unlink'}));return {status:r.status,body:await r.json()};},record(){const e={issuer,audience,userId:ownerId,sessionId,role:'candidate',operation:'unlink',operationDigest:hash,challengeId,approvalReference,source:'explicit-operation-confirmation',approvedAt:now,expiresAt:now+30000};envelope=sign(e);if(forged)envelope={...envelope,evidence:{...e,expiresAt:now+40000}};},async confirm(extra={}){const r=await service.confirm(request('/telegram/confirm-challenge',{challengeId:challengeId??other,operation:'unlink',...extra}));return {status:r.status,body:await r.json()};}};
+ }
+ const ok=fixture(),prepared=await ok.prepare();assert.equal(prepared.status,200);assert.equal(prepared.body.status,'challenge');assert.equal(prepared.body.attemptId,attemptId);assert.deepEqual(Object.keys(ok.service).sort(),['confirm','prepare']);
+ // No evidence exists merely because a browser prepared and clicked.
+ assert.equal((await ok.confirm()).status,503);assert.equal(ok.queries.filter(x=>x.kind==='consume').length,0);
+ ok.record();const accepted=await ok.confirm();assert.deepEqual(accepted,{status:200,body:{status:'confirmed',confirmationId:prepared.body.challengeId,expiresAt:now+30000}});
+ assert.equal(ok.authorityChecks(),3);assert.equal(ok.queries.filter(x=>x.q.startsWith('select private.telegram_consume_verified_approval')).length,1);
+ assert.equal(ok.queries.some(x=>x.kind==='read'&&x.q==='commit'),false);
+ assert.equal(JSON.stringify(ok.queries).includes(token),false);
+ assert.equal((await ok.confirm({approvalReference})).status,400);
+ for(const opts of [{authority:false},{forged:true},{unknownCommit:true}]){
+  const f=fixture(opts);assert.equal((await f.prepare()).status,200);f.record();assert.equal((await f.confirm()).status,503);
+  assert.equal(f.queries.filter(x=>x.q.startsWith('select private.telegram_consume_verified_approval')).length,opts.unknownCommit?1:0);
+ }
+ for(const opts of [{enabled:false},{overrides:{readLogin:'fixture_consume'}},{overrides:{checkAuthorityActive:undefined}},{overrides:{publicKey:'invalid'}}]){
+  const f=fixture(opts);assert.equal((await f.prepare()).status,503);assert.equal((await f.confirm()).status,503);assert.equal(f.queries.length,0);
+ }
+ const limited=fixture({admitted:false});assert.equal((await limited.prepare()).status,429);assert.equal(limited.queries.length,0);
+}
+console.log('PASS Telegram composed evidence-bound confirmation: fixed HTTP, signed scoped lookup, dedicated atomic consumption, no legacy fallback and closed prerequisites');
