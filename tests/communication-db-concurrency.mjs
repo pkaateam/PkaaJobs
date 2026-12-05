@@ -1024,6 +1024,47 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.throws(()=>sql(asChallenge(challengePrepareOwner)+"select attempt_id from private.telegram_confirmation_preparation_attempts;commit;"));
  console.log('PASS Telegram restricted preparation attempt capabilities: isolated insert and read, scoped RLS, rollback and ungranted wrappers');
 
+ // Synthetic signature-shaped values exercise storage, not cryptographic
+ // verification. Actual signature verification is tested in the server suite.
+ sql(read('database/review/telegram-approval-evidence.sql'));
+ const recordApproval=(n,ch=n,hash=digest,expires="date_trunc('milliseconds',statement_timestamp()+interval '30 seconds')",approved="date_trunc('milliseconds',statement_timestamp())",issuer="'synthetic-authority'",signature="repeat('a',86)")=>"select private.telegram_record_verified_approval('"+approval(n)+"','"+confirmation(ch)+"','"+cs+"','candidate','unlink',"+hash+","+issuer+","+signature+","+approved+","+expires+");";
+ const revokeApproval=(n,ch=n,sid=cs,role='candidate')=>"select private.telegram_revoke_verified_approval('"+sid+"','"+role+"','"+confirmation(ch)+"','"+approval(n)+"');";
+ const approvalCount=n=>sql("select count(*) from private.telegram_approval_evidence where approval_reference='"+approval(n)+"';");
+ for(const n of [240,241,242,243,244,245])outcome(owner,createChallenge(n,undefined,"statement_timestamp()+interval '2 minutes'"),'created');
+ for(const role of [...callers,accountOwner,issuerOwner,issuerCaller,providerOwner,confirmationOwner,challengeCaller,challengePrepareOwner,challengeConfirmOwner,providerCaller,receiptOwner,receiptCaller]){
+  for(const signature of ['telegram_record_verified_approval(uuid,uuid,uuid,text,text,text,text,text,timestamptz,timestamptz)','telegram_revoke_verified_approval(uuid,text,uuid,uuid)']){
+   assert.equal(sql("select has_function_privilege('"+role+"','private."+signature+"','EXECUTE');"),'f');
+  }
+  assert.equal(sql("select has_any_column_privilege('"+role+"','private.telegram_approval_evidence','SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege('"+role+"','private.telegram_approval_evidence','DELETE,TRUNCATE,TRIGGER');"),'f');
+ }
+ assert.equal(sql("select relrowsecurity and relforcerowsecurity from pg_class where oid='private.telegram_approval_evidence'::regclass;"),'t');
+ outcome(owner,recordApproval(240,240,"repeat('b',64)"),'f');
+ outcome(owner,recordApproval(240,240,digest,"date_trunc('milliseconds',statement_timestamp()-interval '1 second')"),'f');
+ outcome(owner,recordApproval(240,240,digest,"date_trunc('milliseconds',statement_timestamp()+interval '3 minutes')"),'f');
+ outcome(owner,recordApproval(240,240,digest,undefined,"date_trunc('milliseconds',statement_timestamp()+interval '1 second')"),'f');
+ outcome(owner,recordApproval(240,240,digest,undefined,undefined,"'invalid issuer'"),'f');
+ outcome(owner,recordApproval(240,240,digest,undefined,undefined,undefined,"'invalid'"),'f');
+ assert.throws(()=>sql(foreign+recordApproval(240)+'commit;'));
+ outcome(owner,recordApproval(240),'t','rollback;');assert.equal(approvalCount(240),'0');
+ outcome(owner,recordApproval(240),'t');assert.equal(approvalCount(240),'1');
+ outcome(owner,recordApproval(240),'f');
+ outcome(owner,recordApproval(240,241),'f');
+ outcome(owner,recordApproval(241,240),'f');
+ outcome(foreign,revokeApproval(240,240,es,'employer'),'f');
+ outcome(owner,revokeApproval(240,241),'f');
+ outcome(owner,revokeApproval(240),'t','rollback;');
+ assert.equal(sql("select revoked_at is null from private.telegram_approval_evidence where approval_reference='"+approval(240)+"';"),'t');
+ outcome(owner,revokeApproval(240),'t');outcome(owner,revokeApproval(240),'f');outcome(owner,recordApproval(240),'f');
+ assert.equal(sql("select revoked_at is not null and consumed_at is null from private.telegram_approval_evidence where approval_reference='"+approval(240)+"';"),'t');
+ const recordedRace=await race(owner+recordApproval(242,242),owner+recordApproval(243,242),'f');
+ assert.ok(recordedRace.split('\n').includes('t'));
+ assert.equal(sql("select count(*) from private.telegram_approval_evidence where challenge_id='"+confirmation(242)+"';"),'1');
+ outcome(owner,confirmChallenge(244),'confirmed');
+ outcome(owner,recordApproval(244),'f');
+ assert.equal(approvalCount(244),'0');
+ console.log('PASS Telegram durable approval evidence ledger: exact scope, bounded signed expiry, uniqueness, revocation, rollback, concurrency and closed caller access');
+
+
 
 
 
