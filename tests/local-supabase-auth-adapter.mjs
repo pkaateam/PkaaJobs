@@ -31,6 +31,11 @@ export function createLocalSupabaseAuthAdapter({env,createClient,database,transp
  const publicClient=()=>createClient(origin.origin,publicKey,options);
  const created=new Map(),sessions=new Map();
  let isolated=false;
+ function forgetSessions(email){
+  for(const [token,record] of sessions){
+   if(record.email===email)sessions.delete(token);
+  }
+ }
  function ready(){assert.ok(isolated,'Local isolation not verified');}
  function owned(id,email){
   ready();assert.ok(uuid.test(id)&&emailPattern.test(email)&&created.get(id)===email,'Unrecognized fixture identity');
@@ -85,7 +90,7 @@ export function createLocalSupabaseAuthAdapter({env,createClient,database,transp
    ready();const record=sessions.get(token);assert.ok(record,'Unknown fixture session');
    const result=await record.client.auth.signOut({scope:'global'});
    if(result?.error)throw Error('Fixture sign-out failed');
-   sessions.delete(token);
+   forgetSessions(record.email);
   },
   async deleteUser(id,email){
    await currentIdentity(id,email);
@@ -94,6 +99,7 @@ export function createLocalSupabaseAuthAdapter({env,createClient,database,transp
    const after=await admin.getUserById(id);
    // Only explicit not-found is acceptable evidence; other failures are uncertain.
    assert.ok(after?.error&&(after.error.status===404||after.error.code==='user_not_found'),'Fixture deletion unconfirmed');
+   forgetSessions(email);
    created.delete(id);
   }
  };
