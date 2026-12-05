@@ -103,6 +103,17 @@ export function telegramAccountFoundationExecutionSql({candidate,employer,admin}
  IF has_schema_privilege(current_user,'auth','USAGE') OR has_function_privilege(current_user,'private.telegram_link_via_foundation_proof(uuid,uuid,text,bigint,text,bigint)','EXECUTE') OR has_function_privilege(current_user,'private.telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','EXECUTE') OR has_function_privilege(current_user,'private.telegram_reserve_replay_via_foundation(uuid,text,text,bigint)','EXECUTE') OR has_function_privilege(current_user,'private.telegram_foundation_participant(uuid,text)','EXECUTE') OR pg_has_role(current_user,'pkaa_tg_replay_owner','MEMBER') OR has_any_column_privilege(current_user,'private.telegram_account_links','SELECT,INSERT,UPDATE') OR has_any_column_privilege(current_user,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE') OR has_any_column_privilege(current_user,'private.telegram_identity_replays','SELECT,INSERT,UPDATE') THEN RAISE EXCEPTION 'Fixture bypass exposed'; END IF;
  IF ${link(candidate,'candidate',902,902,'b')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Foreign proof admitted'; END IF;
  IF ${link(candidate,'candidate',901,903,'a')} IS DISTINCT FROM false THEN RAISE EXCEPTION 'Substituted identity admitted'; END IF;
+ -- Exact session binding must be enforced at every public-facing wrapper,
+ -- before any proof consumption or replay reservation.
+ IF private.telegram_execute_foundation_link(${proof(901)},'${employer.session_id}','candidate',901,repeat('a',64),${epoch}) IS DISTINCT FROM false
+ OR private.telegram_execute_foundation_preferences(${proof(903)},'${employer.session_id}','candidate',true,'km') IS DISTINCT FROM false
+ OR private.telegram_execute_foundation_unlink(${proof(904)},'${employer.session_id}','candidate') IS DISTINCT FROM false
+ THEN RAISE EXCEPTION 'Cross-session Foundation account operation admitted';END IF;
+ IF private.telegram_execute_foundation_link(${proof(901)},NULL,'candidate',901,repeat('a',64),${epoch}) IS DISTINCT FROM false
+ OR private.telegram_execute_foundation_preferences(${proof(903)},NULL,'candidate',true,'km') IS DISTINCT FROM false
+ OR private.telegram_execute_foundation_unlink(${proof(904)},NULL,'candidate') IS DISTINCT FROM false
+ THEN RAISE EXCEPTION 'Missing Foundation account session admitted';END IF;
+
  BEGIN
  IF ${link(candidate,'candidate',901,901,'a')} IS DISTINCT FROM true THEN RAISE EXCEPTION 'Restricted link rollback fixture failed'; END IF;
  RAISE EXCEPTION 'Intentional rollback' USING ERRCODE='PZ004';
