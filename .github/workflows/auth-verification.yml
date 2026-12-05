@@ -219,6 +219,9 @@ jobs:
       - name: Founder notification history dashboard checks
         if: ${{ !cancelled() }}
         run: node tests/founder-notification-history-view.mjs
+      - name: Founder notification historical analytics checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-notification-analytics.mjs
       - name: Telegram Mini App synthetic identity checks
         if: ${{ !cancelled() }}
         run: node tests/telegram-mini-app-auth.mjs
