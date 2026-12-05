@@ -32,6 +32,8 @@ const config={origin,now:()=>clock,verifyCredential:async supplied=>{assert.equa
   if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
   if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
   if(sql.startsWith('select set_config'))return {rows:[{}]};
+  if(sql.startsWith('select id from auth.users')){assert.deepEqual(p,[actor]);return {rows:mode==='missingAccount'?[]:[{id:actor}]};}
+  if(sql.startsWith('select id from auth.sessions')){assert.deepEqual(p,[id(101),actor]);return {rows:mode==='noSession'||(mode==='sessionRevoked'&&checks===2)?[]:[{id:id(101)}]};}
   if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
   if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
   if(sql.startsWith('select id,company_id,plan_id,status,')){
@@ -57,7 +59,7 @@ assert.equal((await router(req({...window,startDate:'2026-02-30'}))).status,400)
 connections=0;queries=[];released=[];
 let response=await router(req());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store, private');assert.deepEqual((await response.json()).report,result);assert.equal(connections,2);
 assert.ok(!queries.some(sql=>/^(insert|update|delete) /i.test(sql)));
-for(const [failure,status,expected] of [['denied',403,1],['limited',429,1],['revoked',503,2],['duplicate',503,2],['overflow',503,2],['outside',503,2]]){
+for(const [failure,status,expected] of [['denied',403,1],['limited',429,1],['revoked',503,2],['missingAccount',503,2],['noSession',503,2],['sessionRevoked',503,2],['duplicate',503,2],['overflow',503,2],['outside',503,2]]){
  mode=failure;connections=0;queries=[];released=[];response=await router(req());assert.equal(response.status,status);assert.equal(connections,expected);assert.ok(!(await response.text()).includes('PRIVATE'));
  if(expected===2){assert.equal(queries.at(-1),'rollback');assert.equal(released.at(-1),true);}
 }
