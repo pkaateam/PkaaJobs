@@ -280,6 +280,29 @@ function database(env){
       });
       child.stdin.on('error',()=>{});child.stdin.end(prefix+identity+'SELECT '+debit+'; DO $rate_hold$ BEGIN PERFORM pg_sleep(1); END $rate_hold$;\nCOMMIT;');
      });
+
+     // Independently commit a stale exhausted counter, renew it on a second
+     // connection, then inspect the committed result on a third connection.
+     // This avoids the single-command snapshot that caused the earlier failure.
+     console.log('Daily slot acceptance phase=committed-rate-renewal');
+     let renewalVerified=false;
+     for(let attempt=0;attempt<3;attempt++){
+      const oldBucket=runSync(`DELETE FROM ${counters}; INSERT INTO ${counters}(actor_id,window_start,request_count) VALUES ('${actor}',date_trunc('minute',clock_timestamp(),'UTC')-interval '1 minute',10) RETURNING floor(extract(epoch from window_start)/60)::bigint;`).trim();
+      assert.match(oldBucket,/^\d+$/);
+      const before=runSync('SELECT '+minute+';').trim();
+      const accepted=runSync(identity+'SELECT '+debit+';').trim();
+      assert.equal(accepted,'t','An expired exhausted rate window must accept its first request');
+      const persisted=JSON.parse(runSync(`SELECT json_build_object('bucket',floor(extract(epoch from window_start)/60)::bigint::text,'count',request_count) FROM ${counters} WHERE actor_id='${actor}';`));
+      const after=runSync('SELECT '+minute+';').trim();
+      assert.equal(persisted.count,1,'First committed renewal must reset the counter to one');
+      assert.ok(Number(persisted.bucket)>Number(oldBucket),'Renewed window must advance');
+      if(before!==after)continue;
+      assert.equal(persisted.bucket,before,'Renewed window must use the actual UTC minute');
+      renewalVerified=true;break;
+     }
+     assert.ok(renewalVerified,'Committed rate-window renewal not verified');
+     console.log('PASS committed PostgreSQL rate window renewal across separate connections');
+     console.log('Daily slot acceptance phase=concurrent-rate-debit');
      let verifiedWindow=false;
      for(let attempt=0;attempt<3;attempt++){
       const bucket=runSync(`DELETE FROM ${counters}; INSERT INTO ${counters}(actor_id,window_start,request_count) VALUES ('${actor}',date_trunc('minute',clock_timestamp(),'UTC'),9) RETURNING floor(extract(epoch from window_start)/60)::bigint;`).trim();
