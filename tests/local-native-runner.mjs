@@ -76,6 +76,21 @@ function database(env){
   },
   // Future populated approval scenario: only the exact synthetic review may
   // be removed. This never changes the hosted schema or review permissions.
+  async verifyBrowserPublicationEvidence({company,owner,job,reviewer}){
+   assert.ok(verified);for(const id of [company,owner,job,reviewer])assert.match(id,uuid);assert.notEqual(owner,reviewer);
+   const q=x=>"'"+x+"'::uuid";
+   sql("IF (SELECT count(*) FROM public.job_review_events v JOIN public.audit_evidence_register e ON e.source='vacancy' AND e.event_id=v.id AND e.action=v.action AND e.event_at=v.created_at JOIN public.jobs j ON j.id=v.job_id JOIN public.companies c ON c.id=j.company_id WHERE j.id="+q(job)+" AND j.company_id="+q(company)+" AND j.created_by="+q(owner)+" AND j.title='Synthetic browser vacancy "+owner+"' AND j.status='approved' AND c.owner_id="+q(owner)+" AND c.name='Synthetic browser company "+owner+"' AND c.verification_status='verified' AND v.reviewer_id="+q(reviewer)+" AND v.action='approved' AND v.notes='Synthetic browser vacancy approval')<>1 OR (SELECT count(*) FROM public.job_review_events WHERE job_id="+q(job)+")<>1 THEN RAISE EXCEPTION 'Browser vacancy publication audit missing or duplicated'; END IF;");
+  },
+  async cleanupBrowserPublishedVacancy({company,owner,job,reviewer}){
+   assert.ok(verified);for(const id of [company,owner,job,reviewer])assert.match(id,uuid);
+   const q=x=>"'"+x+"'::uuid";
+   sql("IF NOT EXISTS (SELECT 1 FROM public.companies WHERE id="+q(company)+" AND owner_id="+q(owner)+" AND name='Synthetic browser company "+owner+"') OR NOT EXISTS (SELECT 1 FROM auth.users WHERE id="+q(reviewer)+" AND email ~ '^pkaajobs-admin-test-admin-[0-9a-f-]{36}@example[.]invalid$') THEN RAISE EXCEPTION 'Unexpected browser publication scope'; END IF; "+
+   "IF EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND (company_id IS DISTINCT FROM "+q(company)+" OR created_by<>"+q(owner)+" OR title<>'Synthetic browser vacancy "+owner+"' OR status NOT IN ('draft','pending','approved'))) OR EXISTS (SELECT 1 FROM public.job_review_events WHERE job_id="+q(job)+" AND (reviewer_id IS DISTINCT FROM "+q(reviewer)+" OR action<>'approved' OR notes IS DISTINCT FROM 'Synthetic browser vacancy approval')) OR (SELECT count(*) FROM public.job_review_events WHERE job_id="+q(job)+")>1 THEN RAISE EXCEPTION 'Unexpected browser publication fixture'; END IF; "+
+   "IF EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND status='approved') AND NOT EXISTS (SELECT 1 FROM public.job_review_events WHERE job_id="+q(job)+" AND reviewer_id="+q(reviewer)+" AND action='approved' AND notes='Synthetic browser vacancy approval') THEN RAISE EXCEPTION 'Unconfirmed browser publication'; END IF; "+
+   "DELETE FROM public.audit_evidence_register e USING public.job_review_events v WHERE v.job_id="+q(job)+" AND v.reviewer_id="+q(reviewer)+" AND v.action='approved' AND v.notes='Synthetic browser vacancy approval' AND e.source='vacancy' AND e.event_id=v.id AND e.action=v.action AND e.event_at=v.created_at; "+
+   "IF EXISTS (SELECT 1 FROM public.audit_evidence_register e JOIN public.job_review_events v ON e.source='vacancy' AND e.event_id=v.id WHERE v.job_id="+q(job)+") THEN RAISE EXCEPTION 'Browser publication evidence cleanup incomplete'; END IF; "+
+   "DELETE FROM public.jobs WHERE id="+q(job)+" AND company_id="+q(company)+" AND created_by="+q(owner)+" AND status='approved' AND title='Synthetic browser vacancy "+owner+"'; IF EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND status='approved') OR EXISTS (SELECT 1 FROM public.job_review_events WHERE job_id="+q(job)+") THEN RAISE EXCEPTION 'Browser publication cleanup incomplete'; END IF;");
+  },
   async verifyBrowserApprovalEvidence({company,owner,request,reviewer}){
    assert.ok(verified);for(const id of [company,owner,request,reviewer])assert.match(id,uuid);
    assert.notEqual(owner,reviewer);
@@ -1441,7 +1456,7 @@ async function main(){
       await adapter.assignRole(reviewer.id,'admin',reviewerEmail);
       console.log('Browser reviewer fixture stage browser-review');
       console.log('Browser reviewer acceptance stage: run isolated administrator browser');
-      await runAuthenticatedBrowser({env:browserEnv,identity:{id:reviewer.id,email:reviewerEmail,password:reviewerPassword,role:'admin'},viewport,reviewFixture:{company:company.id,owner:identity.id,request:request.id,approveCompany:true}});
+      await runAuthenticatedBrowser({env:browserEnv,identity:{id:reviewer.id,email:reviewerEmail,password:reviewerPassword,role:'admin'},viewport,reviewFixture:{company:company.id,owner:identity.id,request:request.id,approveCompany:true,publishVacancy:true,job:drafts[0].id}});
       console.log('Browser reviewer fixture stage independent-request-check');
       console.log('Browser reviewer acceptance stage: independent verification of persisted decision');
       const unchanged=await call('/rest/v1/employer_verifications?id=eq.'+request.id,'GET');assert.ok(unchanged.ok);const reviewed=await unchanged.json();assert.equal(reviewed.length,1);assert.equal(reviewed[0].status,'approved');assert.equal(reviewed[0].reviewed_by,reviewer.id);assert.equal(reviewed[0].notes,'Synthetic browser company approval');assert.ok(Number.isFinite(Date.parse(reviewed[0].reviewed_at)));
@@ -1451,15 +1466,16 @@ async function main(){
       await dbAdapter.verifyBrowserApprovalEvidence({company:company.id,owner:identity.id,request:request.id,reviewer:reviewer.id});
       console.log('PASS browser company approval audit evidence independently confirmed');
       console.log('Browser reviewer fixture stage independent-vacancy-check');
-      const unchangedJobs=await call(draftPath,'GET');assert.ok(unchangedJobs.ok);const pendingJobs=await unchangedJobs.json();assert.equal(pendingJobs.length,1);assert.equal(pendingJobs[0].status,'pending');
-      // Positive company approval must not automatically publish a pending vacancy.
-      const pendingId=pendingJobs[0].id;assert.match(pendingId,uuid);
-      const publicAfterCompanyApproval=await fetch(acceptanceURL(origin,'/rest/v1/jobs?id=eq.'+pendingId+'&select=id'),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
-      assert.equal(publicAfterCompanyApproval.status,200);assert.deepEqual(await publicAfterCompanyApproval.json(),[],'Approved company must not publish pending vacancy');
-      console.log('PASS company approval alone does not expose pending vacancy to public search');
-      console.log('PASS populated administrator PDF review, company approval and independent verified state; vacancy remains pending');
+      const publishedResponse=await call(draftPath,'GET');assert.ok(publishedResponse.ok);const published=await publishedResponse.json();assert.equal(published.length,1);assert.equal(published[0].id,drafts[0].id);assert.equal(published[0].status,'approved');assert.equal(published[0].description,drafts[0].description);
+      await dbAdapter.verifyBrowserPublicationEvidence({company:company.id,owner:identity.id,job:drafts[0].id,reviewer:reviewer.id});
+      const publicPublished=await fetch(acceptanceURL(origin,'/rest/v1/jobs?id=eq.'+drafts[0].id+'&select=id,title,status'),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
+      assert.equal(publicPublished.status,200);assert.deepEqual(await publicPublished.json(),[{id:drafts[0].id,title:drafts[0].title,status:'approved'}]);
+      console.log('PASS real administrator vacancy publication, independent audit and anonymous visibility');
      }finally{
-      try{console.log('Browser reviewer fixture stage review-cleanup');await dbAdapter.cleanupBrowserApprovedVerification({company:company.id,owner:identity.id,request:request.id,reviewer:reviewer.id});}
+      try{
+       try{await dbAdapter.cleanupBrowserPublishedVacancy({company:company.id,owner:identity.id,job:drafts[0].id,reviewer:reviewer.id});}
+       finally{console.log('Browser reviewer fixture stage review-cleanup');await dbAdapter.cleanupBrowserApprovedVerification({company:company.id,owner:identity.id,request:request.id,reviewer:reviewer.id});}
+      }
       finally{console.log('Browser reviewer fixture stage identity-cleanup');await adapter.deleteUser(reviewer.id,reviewerEmail);}
       console.log('Browser reviewer fixture stage cleanup-complete');
      }
