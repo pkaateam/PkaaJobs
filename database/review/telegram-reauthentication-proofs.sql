@@ -37,6 +37,9 @@ begin
  perform 1 from private.telegram_reauthentication_proofs p where p.proof_id=p_proof_id and p.user_id=actor and p.session_id=p_session_id for update;
  if not found then return false;end if;
  stamp:=pg_catalog.clock_timestamp();
+ -- Waiting on the proof row may outlast the locked session's expiry. Check
+ -- the same clock instant used for consumption, after acquiring the row lock.
+ if not exists(select 1 from auth.sessions s where s.id=p_session_id and s.user_id=actor and (s.not_after is null or s.not_after>stamp)) then return false;end if;
  update private.telegram_reauthentication_proofs p set consumed_at=stamp
  where p.proof_id=p_proof_id and p.user_id=actor and p.session_id=p_session_id and p.participant_role=p_role
  and p.operation=p_operation and p.operation_digest=p_digest and p.consumed_at is null and p.revoked_at is null
