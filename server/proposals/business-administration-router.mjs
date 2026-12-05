@@ -11,6 +11,7 @@ import {createServiceCancellationDirectory} from './service-cancellation-directo
 import {createServiceReviewDirectory} from './service-review-directory.mjs';
 import {createFinancialAuditDirectory} from './financial-audit-directory.mjs';
 import {createFinancialReviewHandler} from './financial-review-http.mjs';
+import {createFounderNotificationHistoryHandler} from './telegram-founder-notification-history-http.mjs';
 import {createBusinessPerformanceHandler} from './business-performance-http.mjs';
 import {createBusinessQuotationTrendsHandler} from './business-quotation-trends-http.mjs';
 import {createIntegratedBusinessReview} from './integrated-business-review.mjs';
@@ -22,6 +23,7 @@ const routes=new Map([
  ['/business/sponsorship-report/month','sponsorshipPeriods'],
  ['/business/sponsorship-report/year','sponsorshipPeriods'],
  ['/business-admin/performance','performance'],
+ ['/business-admin/notification-history','notificationHistory'],
  ['/business-admin/quotation-trends','quotationTrends'],
  ['/business-review','overview'],
  ['/business-review/export','overview'],
@@ -41,13 +43,14 @@ const routes=new Map([
  ['/business-admin/subscription-review-history','subscriptionReviewHistory'],
  ['/business-admin/subscription-review-decision','subscriptionReviewDecision']
 ]);
-export function createBusinessAdministrationRouter({enabled=false,features={},origin,connect,verifyCredential,loadReviewScope,loadEvidence,founderId,now=Date.now}={}){
+export function createBusinessAdministrationRouter({enabled=false,features={},origin,connect,verifyCredential,loadReviewScope,loadEvidence,founderId,notificationHistory,now=Date.now}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!features||typeof features!=='object'||Array.isArray(features))throw Error('Trusted business configuration required');
  const handlers=new Map(),base={enabled:true,origin,connect,verifyCredential,now};
  const active=feature=>enabled===true&&Object.hasOwn(features,feature)&&features[feature]===true;
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
  if(active('sponsorshipPeriods'))handlers.set('sponsorshipPeriods',createIntegratedSponsorshipPeriods(base));
  if(active('performance'))handlers.set('performance',createBusinessPerformanceHandler(base));
+ if(active('notificationHistory'))handlers.set('notificationHistory',createFounderNotificationHistoryHandler({enabled:true,origin,founderId,authorizeRequest:createAdministratorRequestAuthorizer(base),authorizeFounder:notificationHistory?.authorizeFounder,loadPage:notificationHistory?.loadPage}));
  if(active('quotationTrends'))handlers.set('quotationTrends',createBusinessQuotationTrendsHandler(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
