@@ -245,6 +245,32 @@ console.log('PASS structured metadata takes precedence over legacy description')
  console.log('PASS closed business UI bootstrap release gate and auth lifecycle wiring');
 }
 
+// Executive business analytics is a separate, read-only release gate.
+{
+ const start=source.indexOf('<section id="adminBusinessPerformancePreview"'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),next=source.indexOf('<section id="adminVacancyWorkspace"');
+ assert.ok(admin>=0&&start>admin&&end>start&&next>end);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('<fieldset id="adminBusinessPerformanceControls" disabled>'));
+ const controls=[...panel.matchAll(/<(?:button|input|select|textarea)\b[^>]*>/g)];
+ assert.equal(controls.length,1);
+ assert.match(controls[0][0],/id="adminBusinessPerformanceLoad"/);
+ assert.match(controls[0][0],/\bdisabled\b/);
+ assert.ok(!/<form\b/.test(panel));
+ for(const id of ['adminBusinessPerformanceStatus','adminBusinessPerformanceSummary','adminBusinessPerformanceServices','adminBusinessPerformanceRecurring'])assert.ok(panel.includes('id="'+id+'"'));
+ assert.ok(panel.includes('id="adminBusinessPerformanceStatus" aria-live="polite"'));
+ const labels=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(labels.length,3);
+ for(const [,en,km,zh] of labels)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ assert.ok(source.includes('const businessPerformanceReleased=false;'));
+ const gateStart=source.indexOf('if(businessAdministrationReleased===true&&businessPerformanceReleased===true){'),gateEnd=source.indexOf('// Native recruitment host:',gateStart);
+ assert.ok(gateStart>=0&&gateEnd>gateStart);
+ const gate=source.slice(gateStart,gateEnd);
+ for(const token of ["import('./client/proposals/business-performance-view.mjs')","getSession:businessPerformanceSession","ensureSession","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","businessPerformanceReset=true","businessPerformanceView?.destroy()"])assert.ok(gate.includes(token));
+ assert.ok(source.includes('return businessPerformanceReset?{...session,verifiedAdmin:false,accessToken:undefined}:session;'));
+ console.log('PASS executive business performance preview, trilingual read-only controls and closed session lifecycle gate');
+}
+
 
 // Employer commercial preview is scoped to the verified employer dashboard.
 {
