@@ -33,3 +33,29 @@ for(const m of ['foreignCompany','foreignQuote','foreignTarget','wrongRevision',
  mode=m;checks=0;calls=[];await assert.rejects(()=>read(token,owner,scope));assert.equal(calls.at(-1),'rollback');assert.equal(releases.at(-1),true);
 }
 console.log('PASS employer entitlement historical status, ownership, privacy, revocation and no activation');
+
+const {createEmployerEntitlementHandler}=await import('../server/proposals/employer-entitlement-http.mjs');
+const origin='https://fixture.example.invalid',path='/business/employer/entitlement-review-status';
+let admission={actorId:owner,allowed:true};
+const httpConfig={...config,origin,authorizeRequest:async()=>admission};
+const handler=createEmployerEntitlementHandler({...httpConfig,enabled:true});
+const req=(body=scope,options={})=>new Request(origin+(options.path??path),{method:options.method??'POST',headers:{origin:options.origin??origin,authorization:options.authorization??'Bearer '+token,'content-type':'application/json'},...(options.method==='GET'?{}:{body:JSON.stringify(body)})});
+const beforeHttp=connections;
+assert.equal((await createEmployerEntitlementHandler(httpConfig)(req())).status,503);
+assert.equal((await handler(req(scope,{method:'GET'}))).status,405);
+assert.equal((await handler(req(scope,{origin:'https://foreign.invalid'}))).status,403);
+assert.equal((await handler(req(scope,{authorization:'invalid'}))).status,401);
+assert.equal((await handler(req(scope,{path:path+'?x=1'}))).status,400);
+assert.equal((await handler(req({...scope,actorId:owner}))).status,400);
+assert.equal((await handler(req({...scope,targetId:'invalid'}))).status,400);
+admission={actorId:owner,allowed:false};assert.equal((await handler(req())).status,429);
+assert.equal(connections,beforeHttp);
+admission={actorId:owner,allowed:true};
+for(const [m,status] of [['normal','further_review_required'],['empty','not_reviewed'],['cancelled','quotation_cancelled'],['defer','review_deferred'],['reject','review_rejected']]){
+ mode=m;checks=0;const response=await handler(req());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store, private');
+ const data=await response.json(),r=data.review;assert.equal(r.reviewStatus,status);assert.equal(r.historicalReviewOnly,true);assert.equal(r.currentEligibilityVerified,false);assert.equal(r.promotionActivated,false);assert.equal(r.paymentCollected,false);
+ for(const k of ['actorId','actor_id','reason','evidenceFingerprint','evidence_fingerprint','eventId'])assert.ok(!Object.hasOwn(r,k));
+ assert.ok(!JSON.stringify(data).includes('PRIVATE'));
+}
+for(const m of ['foreignCompany','foreignQuote','foreignTarget','revoked','wrongRevision']){mode=m;checks=0;const response=await handler(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});}
+console.log('PASS employer entitlement HTTP owner scope, private response, historical status, and closed activation');
