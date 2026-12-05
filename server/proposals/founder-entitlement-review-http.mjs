@@ -16,7 +16,7 @@ async function readInput(request,write,history){
  if(history){
   if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!['companyId','requestId','targetId','targetKind','eventId','cursor','limit'].includes(k))||![v.companyId,v.requestId,v.targetId].every(id)||!['job','advertisement'].includes(v.targetKind))throw Error('Invalid history scope');
   const {companyId,requestId,targetId,targetKind,eventId=null,cursor=null,limit=25}=v;
-  if(eventId!==null&&!id(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!cursor||typeof cursor!=='object'||Array.isArray(cursor)||Object.keys(cursor).length!==2||!id(cursor.event_id)||!stamp(cursor.created_at))||eventId!==null&&cursor!==null)throw Error('Invalid history filter');
+  if(eventId!==null&&!id(eventId)||!Number.isInteger(limit)||limit<1||limit>50||cursor!==null&&(!cursor||typeof cursor!=='object'||Array.isArray(cursor)||Object.keys(cursor).length!==2||!Object.hasOwn(cursor,'event_id')||!Object.hasOwn(cursor,'created_at')||!id(cursor.event_id)||!stamp(cursor.created_at))||eventId!==null&&cursor!==null)throw Error('Invalid history filter');
   return {companyId,requestId,targetId,targetKind,eventId,cursor,limit};
  }
  const keys=['companyId','requestId','targetId','targetKind',...(write?['eventId','expectedPreviousEventId','expectedFingerprint','decision','reason','confirmed']:[])];
@@ -44,7 +44,8 @@ export function createFounderEntitlementReviewHandler({enabled=false,allowInspec
   try{
    if(history){
     const page=await list(token,founderId,data);
-    if(!inactive(page)||['companyId','requestId','targetId','targetKind'].some(k=>page[k]!==data[k])||!Array.isArray(page.records)||page.records.length>data.limit||data.eventId!==null&&(page.records.length>1||page.nextCursor!==null||page.records.some(e=>e.eventId!==data.eventId)))throw Error('History unconfirmed');
+    const matchesScope=v=>v&&['companyId','requestId','targetId','targetKind'].every(k=>v[k]===data[k]);
+    if(!inactive(page)||!matchesScope(page)||!Array.isArray(page.records)||page.records.length>data.limit||page.records.some(r=>!matchesScope(r))||page.current!==null&&!matchesScope(page.current)||data.eventId!==null&&(page.records.length>1||page.nextCursor!==null||page.records.some(e=>e.eventId!==data.eventId)))throw Error('History unconfirmed');
     return reply(200,{status:'ok',page});
    }
    if(inspect){
