@@ -8,6 +8,12 @@ On 2026-12-05, isolated runtime runs [47471550041](https://github.com/PkaaTeam/P
 
 Subsequent isolated runtime [47472384454](https://github.com/PkaaTeam/PkaaJobs/actions/runs/47472384454) confirmed SQLSTATE P0001, category bootstrap-admin-membership-retained. The composed guard identifies a retained ADMIN-only membership granted by a superuser to the installer, with SET and INHERIT disabled. ADMIN-only access must not be treated as harmless: it can permit regranting SET or INHERIT. The operational provisioning correction and supported hosted grantor path remain unverified.
 
+## Verified isolated composition
+
+Focused PostgreSQL account reviews [47473131180](https://github.com/PkaaTeam/PkaaJobs/actions/runs/47473131180) and [47473188769](https://github.com/PkaaTeam/PkaaJobs/actions/runs/47473188769) completed successfully. The latter explicitly confirms bootstrap ADMIN retention and authorized removal, zero membership, composed account execution, restricted lifecycle and rollback. These runs used a disposable PostgreSQL service with an already authorized superuser, not a hosted provider connection.
+
+Full native-provider runs [47472666513](https://github.com/PkaaTeam/PkaaJobs/actions/runs/47472666513) and [47472820057](https://github.com/PkaaTeam/PkaaJobs/actions/runs/47472820057) still failed the bootstrap ADMIN membership guard. Do not substitute the focused workflow for native-provider acceptance. The reviewed composition is viable under the synthetic authorized provisioning boundary; the provider-supported provisioning path and full concurrent account execution remain blocked.
+
 ## Required provisioning boundary
 
 - Keep the composed account/replay owner membership guard mandatory.
