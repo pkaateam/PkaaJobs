@@ -50,7 +50,7 @@ export function createBusinessAdministrationRouter({enabled=false,features={},or
  if(active('sponsorship'))handlers.set('sponsorship',createIntegratedSponsorshipReport(base));
  if(active('sponsorshipPeriods'))handlers.set('sponsorshipPeriods',createIntegratedSponsorshipPeriods(base));
  if(active('performance'))handlers.set('performance',createBusinessPerformanceHandler(base));
- if(active('notificationHistory'))handlers.set('notificationHistory',createFounderNotificationHistoryHandler({enabled:true,origin,founderId,authorizeRequest:createAdministratorRequestAuthorizer(base),authorizeFounder:notificationHistory?.authorizeFounder,loadPage:notificationHistory?.loadPage}));
+ if(active('notificationHistory'))handlers.set('notificationHistory',createFounderNotificationHistoryHandler({enabled:true,origin,founderId,authorizeRequest:createAdministratorRequestAuthorizer(base),authorizeFounder:notificationHistory?.authorizeFounder,loadPage:notificationHistory?.loadPage,historyConnect:notificationHistory?.connect,verifyCredential,now}));
  if(active('quotationTrends'))handlers.set('quotationTrends',createBusinessQuotationTrendsHandler(base));
  if(active('overview'))handlers.set('overview',createIntegratedBusinessReview({...base,loadReviewScope}));
  if(active('decisions'))handlers.set('decisions',createFinancialReviewHandler({...base,loadEvidence}));
