@@ -15,6 +15,7 @@ export function telegramProofBehaviorSql({candidate,employer}){
  return `do $proof_behavior$
  declare p uuid:=gen_random_uuid(); e uuid:=gen_random_uuid(); c uuid:=gen_random_uuid();
  p2 uuid:=gen_random_uuid(); e2 uuid:=gen_random_uuid(); c2 uuid:=gen_random_uuid();
+ p4 uuid:=gen_random_uuid();
  p3 uuid:=gen_random_uuid(); e3 uuid:=gen_random_uuid(); c3 uuid:=gen_random_uuid();
  stamp timestamptz:=clock_timestamp(); epoch bigint:=floor(extract(epoch from stamp))::bigint;
  d text; d2 text; d3 text; result jsonb;
@@ -63,6 +64,11 @@ export function telegramProofBehaviorSql({candidate,employer}){
  if private.telegram_unlink_account_with_proof(p3,${session(candidate)},'candidate') is distinct from false then raise exception 'Revoked proof admitted';end if;
  if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p3 and revoked_at is not null and consumed_at is null) or not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p2 and consumed_at is not null and revoked_at is null) then raise exception 'Proof terminal state changed';end if;
  if not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and enabled and locale='km') then raise exception 'Final account state mismatch';end if;
+ -- An expired but otherwise exact proof must not unlink or consume evidence.
+ insert into private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at)
+ values(p4,auth.uid(),${session(candidate)},'candidate','unlink',d3,stamp-interval '6 minutes',stamp-interval '6 minutes',stamp-interval '1 minute');
+ if private.telegram_unlink_account_with_proof(p4,${session(candidate)},'candidate') is distinct from false then raise exception 'Expired proof admitted';end if;
+ if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p4 and consumed_at is null and revoked_at is null) or not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) then raise exception 'Expired proof changed account state';end if;
  end;
  $proof_behavior$;`;
 }
