@@ -31,3 +31,38 @@ check({evidence:sponsor},'scheduled','founder_review_required',true);
 for(const change of [{companyId:id(99)},{requestId:id(99)},{priceRevision:'v2'},{targetId:id(99)},{decision:'active'},{createdAt:'2026-12-06T02:00:00.000001Z'}])assert.throws(()=>reviewServiceLifecycle({evidence,latestReview:{...latestReview,...change}}));
 for(const noticeDays of [0,31,1.5,'7'])assert.throws(()=>reviewServiceLifecycle({evidence,noticeDays}));
 console.log('PASS review-only service lifecycle target expiry, renewal safeguards, historical scope and no activation');
+
+
+// Notification planning only: deduplicate by audience and actual target expiry,
+// not quotation, arbitrary time bucket, or selected review horizon.
+const {prepareServiceExpirationNotifications}=await import('../server/proposals/service-expiration-notification-review.mjs');
+const prepare=(overrides={})=>prepareServiceExpirationNotifications({enabled:true,evidence,latestReview,...overrides});
+assert.equal(prepare({enabled:false}).status,'unavailable');
+const prepared=prepare();assert.equal(prepared.status,'prepared');assert.equal(prepared.proposals.length,2);
+assert.deepEqual(prepared.proposals.map(p=>p.audience),['founder','employer']);
+assert.equal(new Set(prepared.proposals.map(p=>p.key)).size,2);
+for(const p of prepared.proposals){
+ assert.equal(p.code,'target_expiring');assert.equal(p.targetExpiresAt,target.expiresAt);
+ assert.equal(p.reviewOnly,true);assert.equal(p.paidServicePeriodVerified,false);assert.equal(p.recipientVerified,false);assert.equal(p.consentVerified,false);
+ for(const k of ['deliveryEnabled','notificationSent','renewalAuthorized','renewalCreated','paymentCollected','entitlementGranted','promotionActivated','autoRenewalEnabled'])assert.equal(p[k],false);
+ for(const k of ['requestId','priceRevision','amount','reason','ownerId','latestReviewEventId'])assert.ok(!Object.hasOwn(p,k));
+ assert.ok(Object.isFrozen(p));
+}
+const keys=prepared.proposals.map(p=>p.key);
+assert.deepEqual(prepare({noticeDays:14}).proposals.map(p=>p.key),keys);
+assert.deepEqual(prepare({evidence:{...evidence,now:now+day}}).proposals.map(p=>p.key),keys);
+const alternateQuote={...quote,requestId:id(90)};
+assert.deepEqual(prepare({evidence:{...evidence,quote:alternateQuote,subscriptionReview:{...subscriptionReview,requestId:alternateQuote.requestId}},latestReview:null}).proposals.map(p=>p.key),keys);
+const duplicate=prepare({previousKeys:keys});assert.equal(duplicate.status,'duplicate_review_suppressed');assert.equal(duplicate.suppressedDuplicates,2);assert.equal(duplicate.proposals.length,0);
+const partial=prepare({previousKeys:[keys[0]]});assert.equal(partial.suppressedDuplicates,1);assert.equal(partial.proposals[0].audience,'employer');
+const expired=prepare({evidence:{...evidence,now:now+7*day},previousKeys:keys});assert.equal(expired.proposals.length,2);assert.equal(expired.proposals[0].code,'target_expired');assert.ok(!keys.includes(expired.proposals[0].key));
+for(const changed of [{...target,status:'closed'},{...target,status:'rejected'},{...target,status:'draft'},{...target,status:'expired'},{...target,expiresAt:null}]){
+ assert.equal(prepare({evidence:{...evidence,target:changed}}).proposals.length,0);
+}
+assert.equal(prepare({noticeDays:6}).proposals.length,0);
+assert.equal(prepare({evidence:{...evidence,quote:{...quote,status:'cancelled'}}}).proposals.length,0);
+assert.equal(prepare({evidence:{...evidence,company:{...company,verified:false}}}).proposals.length,0);
+assert.equal(prepare({evidence:sponsor,latestReview:null}).proposals.length,0);
+const moved=prepare({evidence:{...evidence,target:{...target,expiresAt:new Date(now+6*day).toISOString()}},previousKeys:keys});assert.equal(moved.proposals.length,2);
+for(const previousKeys of [null,['invalid'],[keys[0],keys[0]]])assert.throws(()=>prepare({previousKeys}));
+console.log('PASS expiry notification planning: exact target expiry, audience deduplication, consent pending and no delivery');
