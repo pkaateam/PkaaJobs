@@ -3,13 +3,17 @@ import {projectExecutiveFinancialSummary} from './executive-financial-projection
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 export function createExecutiveFinancialClient({enabled=false,origin,founderId,getSession,ensureSession,fetchImpl=globalThis.fetch}={}){
  if(typeof origin!=='string'||!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(origin)||!uuid(founderId)||[getSession,ensureSession,fetchImpl].some(f=>typeof f!=='function'))throw Error('Trusted executive financial client required');
- const identity=()=>{const s=getSession();return enabled===true&&s?.owner===founderId&&s.verifiedAdmin===true&&Number.isSafeInteger(s.generation)&&s.generation>=0?s.owner+':'+s.generation:null;};
+ const identity=(s=getSession())=>{return enabled===true&&s?.owner===founderId&&s.verifiedAdmin===true&&Number.isSafeInteger(s.generation)&&s.generation>=0?s.owner+':'+s.generation:null;};
  return async function loadReport({signal}={}){
   const initial=identity();if(!initial||signal?.aborted)throw Error('Report unavailable');
   const guard=()=>{if(identity()!==initial||signal?.aborted)throw Error('Founder session changed');};
   await ensureSession();guard();
-  const token=getSession()?.accessToken;
+  // Bind the credential to the same verified session snapshot used for dispatch.
+  const verified=getSession();
+  if(!verified||identity(verified)!==initial)throw Error('Founder session changed');
+  const token=verified.accessToken;
   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Credential unavailable');
+  guard();
   const response=await fetchImpl(origin+'/business-admin/executive-financial-review',{method:'POST',headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
   // Discard unread private response bodies when a session changed during
   // transport or the response is not a permitted report. Never parse them.
