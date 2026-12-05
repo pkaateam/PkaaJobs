@@ -31,7 +31,7 @@ assert.match(init,/not a connected AI model/);
 const recruitmentStart=source.indexOf(' const recruitmentAdministrationReleased=false;'),recruitmentEnd=source.indexOf(' // Founder pricing remains private',recruitmentStart);
 assert.ok(recruitmentStart>=0&&recruitmentEnd>recruitmentStart);
 const recruitmentHost=source.slice(recruitmentStart,recruitmentEnd);
-for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased','recruitmentRenewalReleased','recruitmentRenewalAuditReleased','recruitmentHealthExportReleased','recruitmentRenewalExportReleased','recruitmentScheduleDirectoryReleased','recruitmentScheduleChangeReleased','recruitmentScheduleReceiptReleased','recruitmentScheduledExecutionsReleased','recruitmentScheduledRecoveryReleased','recruitmentSchedulerHistoryReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
+for(const gate of ['recruitmentAdministrationReleased','recruitmentImportReviewReleased','recruitmentCsvIntakeReleased','recruitmentRecoveryReleased','recruitmentSourceMutationReleased','recruitmentFeedMutationReleased','recruitmentRenewalReleased','recruitmentRenewalAuditReleased','recruitmentHealthExportReleased','recruitmentRenewalExportReleased','recruitmentScheduleDirectoryReleased','recruitmentScheduleChangeReleased','recruitmentScheduleReceiptReleased','recruitmentScheduledExecutionsReleased','recruitmentScheduledRecoveryReleased','recruitmentSchedulerHistoryReleased','recruitmentReconciliationReviewReleased','recruitmentReconciliationReceiptReleased'])assert.ok(recruitmentHost.includes('const '+gate+'=false;'));
 runInNewContext(recruitmentHost,{}); // No DOM access or imports with the release gate closed.
 const listeners={},rootsMade=[],panel={append:node=>rootsMade.push(node)};
 let verified=true,mounted,hostOptions,syncCount=0,destroyCount=0;
@@ -45,8 +45,8 @@ const hostContext={
 };
 runInNewContext(recruitmentHost.replace('const recruitmentAdministrationReleased=false;','const recruitmentAdministrationReleased=true;').replace("import('./client/proposals/recruitment-admin-bootstrap.mjs')","mountFixture()"),hostContext);
 await new Promise(resolve=>setImmediate(resolve));
-assert.equal(rootsMade.length,1);assert.equal(rootsMade[0].children.length,11);assert.equal(rootsMade[0].hidden,false);
-assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.features.csv,false);assert.equal(hostOptions.features.feedAttempts,true);assert.equal(hostOptions.features.sourceHealth,true);assert.equal(hostOptions.healthRoot.id,'adminRecruitment-sourceHealth');assert.equal(new Set(rootsMade[0].children.map(n=>n.id)).size,11);
+assert.equal(rootsMade.length,1);assert.equal(rootsMade[0].children.length,12);assert.equal(rootsMade[0].hidden,false);
+assert.equal(hostOptions.features.imports,false);assert.equal(hostOptions.features.csv,false);assert.equal(hostOptions.features.feedAttempts,true);assert.equal(hostOptions.features.sourceHealth,true);assert.equal(hostOptions.healthRoot.id,'adminRecruitment-sourceHealth');assert.equal(new Set(rootsMade[0].children.map(n=>n.id)).size,12);
 assert.ok(Object.values(hostOptions.sourceActions).every(v=>v===false));assert.ok(Object.values(hostOptions.feedActions).every(v=>v===false));assert.equal(hostOptions.allowAttemptRecovery,false);
 assert.equal(hostOptions.allowHealthExport,false);
 assert.equal(hostOptions.features.schedules,false);assert.equal(hostOptions.scheduleRoot.id,'adminRecruitment-schedules');assert.equal(hostOptions.allowScheduleChange,false);assert.equal(hostOptions.allowScheduleReceipt,false);assert.equal(hostOptions.persistentScheduleRecovery,false);
@@ -130,6 +130,29 @@ assert.equal(operationsOptions.allowScheduleChange,false);
 assert.equal(operationsOptions.allowAttemptRecovery,false);
 assert.equal(operationsOptions.schedulerHistoryRoot.id,'adminRecruitment-schedulerHistory');
 assert.equal(operationsOptions.schedulerActorId,null);
+// Reconciliation writes require receipt recovery and a distinct configured reviewer.
+const reviewerFixture='94000000-0000-4000-8000-000000000002',schedulerFixture='94000000-0000-4000-8000-000000000001';
+for(const review of [false,true])for(const receipt of [false,true])for(const reviewer of [null,'invalid',schedulerFixture,reviewerFixture]){
+ const configured=recruitmentHost.replace('const recruitmentAdministrationReleased=false;','const recruitmentAdministrationReleased=true;')
+  .replace('const recruitmentReconciliationReviewReleased=false;','const recruitmentReconciliationReviewReleased='+review+';')
+  .replace('const recruitmentReconciliationReceiptReleased=false;','const recruitmentReconciliationReceiptReleased='+receipt+';')
+  .replace('const configuredRecruitmentSchedulerId=null;','const configuredRecruitmentSchedulerId='+JSON.stringify(schedulerFixture)+';')
+  .replace('const configuredRecruitmentReviewerId=null;','const configuredRecruitmentReviewerId='+JSON.stringify(reviewer)+';')
+  .replace("import('./client/proposals/recruitment-admin-bootstrap.mjs')","mountFixture()");
+ let captured;
+ runInNewContext(configured,{...hostContext,window:{location:{origin:'https://fixture.invalid'},addEventListener:()=>{}},mountFixture:async()=>({startRecruitmentAdmin:opts=>{captured=opts;return {sync:()=>{},destroy:()=>{}};}})});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(captured.features.schedulerReconciliation,receipt&&reviewer===reviewerFixture);
+ assert.equal(captured.allowReconciliationReview,review&&receipt&&reviewer===reviewerFixture);
+ assert.equal(captured.allowReconciliationReceipt,receipt&&reviewer===reviewerFixture);
+ assert.equal(captured.schedulerReconciliationRoot.id,'adminRecruitment-schedulerReconciliation');
+ assert.equal(captured.reconciliationReviewerId,reviewer);
+ assert.equal(captured.allowScheduledRecovery,false);
+ assert.equal(captured.allowScheduleChange,false);
+}
+assert.equal(hostOptions.features.schedulerReconciliation,false);
+assert.equal(hostOptions.allowReconciliationReview,false);
+assert.equal(hostOptions.allowReconciliationReceipt,false);
 listeners['pkaa-business-reset']();assert.equal(rootsMade[0].hidden,true);assert.equal(hostOptions.getSession().accessToken,undefined);
 verified=false;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,true);
 verified=true;listeners['pkaa-business-auth-change']();assert.equal(rootsMade[0].hidden,false);
