@@ -8,6 +8,7 @@ on:
       - develop/consolidation-rc01
       - develop/consolidation-rc03-preparation
       - develop/consolidation-rc04-preparation
+      - develop/consolidation-rc04b-preparation
   pull_request:
     branches:
       - main
