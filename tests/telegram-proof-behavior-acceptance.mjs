@@ -103,6 +103,15 @@ export function telegramProofBehaviorSql({candidate,employer}){
  if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('e',64),epoch) is distinct from false then raise exception 'Previously consumed signature relinked account';end if;
  if not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p and consumed_at is not null and revoked_at is null) then raise exception 'Replay business denial did not consume proof';end if;
  if exists(select 1 from private.telegram_account_links where user_id=auth.uid()) or exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid()) or not exists(select 1 from private.telegram_identity_replays where replay_key=repeat('e',64)) then raise exception 'Replay denial changed unlinked account state';end if;
+ -- A genuinely fresh signed identity with a new authorization can relink,
+ -- but must not restore the old notification opt-in or locale.
+ p:=gen_random_uuid();
+ d:=private.telegram_operation_digest(auth.uid(),${session(candidate)},'candidate','link',601,repeat('f',64),epoch);
+ insert into private.telegram_reauthentication_proofs(proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at)
+ values(p,auth.uid(),${session(candidate)},'candidate','link',d,stamp,stamp,stamp+interval '4 minutes');
+ if private.telegram_link_account_with_proof(p,${session(candidate)},'candidate',601,repeat('f',64),epoch) is distinct from true then raise exception 'Fresh relink denied';end if;
+ if not exists(select 1 from private.telegram_account_links where user_id=auth.uid() and telegram_user_id=601) or not exists(select 1 from private.telegram_notification_preferences where user_id=auth.uid() and enabled=false and locale='en') then raise exception 'Fresh relink did not restore safe defaults';end if;
+ if (select count(*) from private.telegram_identity_replays where replay_key in (repeat('e',64),repeat('f',64)))<>2 or not exists(select 1 from private.telegram_reauthentication_proofs where proof_id=p and consumed_at is not null and revoked_at is null) then raise exception 'Relink replay or proof state mismatch';end if;
  end;
  $proof_behavior$;`;
 }
