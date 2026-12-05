@@ -37,7 +37,8 @@ export function createScheduledCandidateSelector({enabled=false,schedulerActorId
 export function createScheduledDispatcher({enabled=false,schedulerActorId=null,maxPerTick=1,selectCandidates,execute,now=Date.now,newBatchId=randomUUID}={}){
  if([selectCandidates,execute,now,newBatchId].some(f=>typeof f!=='function')||!capacity(maxPerTick)||enabled===true&&!id(schedulerActorId))throw Error('Trusted dispatch dependencies required');
  let running=false;
- return async credential=>{
+ return async (credential,beforeExecute=null)=>{
+  if(beforeExecute!==null&&typeof beforeExecute!=='function')throw Error('Invalid dispatch evidence writer');
   if(enabled!==true||running||typeof credential!=='string'||!credential||credential.length>16384)throw Error('Dispatch unavailable');
   running=true;
   try{
@@ -55,9 +56,14 @@ export function createScheduledDispatcher({enabled=false,schedulerActorId=null,m
     return {c,batchId};
    });
    const records=[];let stopped=false;
-   for(const {c,batchId} of planned){
+   for(const [ordinal,{c,batchId}] of planned.entries()){
     if(now()>=Date.parse(c.windowEnd)||now()-Date.parse(snapshot.asOf)>60000||now()<Date.parse(snapshot.asOf)){stopped=true;break;}
     try{
+     if(beforeExecute){
+      const item={ordinal,batchId,sourceId:c.sourceId,scheduleRevision:c.scheduleRevision,slotDate:snapshot.asOf.slice(0,10)};
+      if(await beforeExecute(item)!==true)throw Error('Dispatch intent unconfirmed');
+      if(now()>=Date.parse(c.windowEnd)||now()-Date.parse(snapshot.asOf)>60000||now()<Date.parse(snapshot.asOf))throw Error('Dispatch window closed after intent');
+     }
      const r=await execute(credential,schedulerActorId,{sourceId:c.sourceId,scheduleRevision:c.scheduleRevision,batchId,confirmation:true});
      if(r?.sourceId!==c.sourceId||r.scheduleRevision!==c.scheduleRevision||r.batchId!==batchId||r.slotDate!==snapshot.asOf.slice(0,10)||!['recorded','empty'].includes(r.status)||r.persisted!==(r.status==='recorded')||r.retryAuthorized!==false||r.publicationEnabled!==false)throw Error('Unconfirmed execution');
      records.push({sourceId:c.sourceId,batchId,status:r.status});
