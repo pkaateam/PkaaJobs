@@ -10,7 +10,7 @@ export async function verifySyntheticFoundationAccountRaces({container,claims}){
    assert.match(container,/^[a-f0-9]{64}$/);
    const {telegramFoundationAccountRacePlan}=await import('./telegram-foundation-account-race-plan.mjs');
    const plan=telegramFoundationAccountRacePlan(claims);
-   const required=['session-expiry-during-unlink-cascade','revoked-proof-contention','expired-proof-contention','same-proof-single-consumption','same-account-competing-identities','cross-account-shared-replay','cross-account-shared-identity','preference-vs-unlink','duplicate-unlink-proof','duplicate-preference-proof','unlink-vs-relink-cascade','competing-preference-proofs'];
+   const required=['session-expiry-during-preference-lock','session-expiry-during-link-uniqueness','session-expiry-during-unlink-cascade','revoked-proof-contention','expired-proof-contention','same-proof-single-consumption','same-account-competing-identities','cross-account-shared-replay','cross-account-shared-identity','preference-vs-unlink','duplicate-unlink-proof','duplicate-preference-proof','unlink-vs-relink-cascade','competing-preference-proofs'];
    assert.equal(new Set(plan.map(s=>s.name)).size,plan.length,'Duplicate account race scenario');
    for(const name of required)assert.ok(plan.some(s=>s.name===name),'Missing mandatory account race: '+name);
    for(const scenario of plan){assert.equal(scenario.queries.length,2);assert.ok(scenario.allowed.length>0&&scenario.allowed.every(pair=>pair.length===2&&pair.every(v=>v==='t'||v==='f')),'Invalid account race outcome contract');}
@@ -52,7 +52,7 @@ export async function verifySyntheticFoundationAccountRaces({container,claims}){
    };
    const verify=query=>{
     const checks=sync(guarded(query)).split(/\r?\n/);
-    assert.ok(checks.length>0&&checks.every(x=>x==='t'),'Persisted account race state mismatch');
+    assert.ok(checks.length>0&&checks.every(x=>x==='t'),'Persisted account race state mismatch; failed assertion positions='+checks.map((v,i)=>v==='t'?null:i+1).filter(v=>v!==null).join(','));
    };
    // Remove only the enumerated disposable objects, never CASCADE or DROP OWNED.
    const teardown='GRANT '+owner+','+replayOwner+' TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE '+owner+'; DROP FUNCTION '+qualified(wrappers)+'; RESET ROLE; SET LOCAL ROLE '+replayOwner+'; DROP FUNCTION private.'+replay+'; RESET ROLE; DROP TABLE '+qualified(tables)+'; DROP FUNCTION '+qualified(internal)+'; REVOKE USAGE ON SCHEMA private FROM '+roles.join(',')+'; REVOKE '+roles.join(',')+' FROM CURRENT_USER; DROP ROLE '+roles.join(',')+';';
@@ -121,8 +121,8 @@ export async function verifySyntheticFoundationAccountRaces({container,claims}){
      assert.ok(scenario.allowed.some(pair=>JSON.stringify(pair)===JSON.stringify(actual)),'Unexpected ordered account race outcome: '+scenario.name);
      if(scenario.verifyByOutcome){
       const match=scenario.verifyByOutcome.find(x=>JSON.stringify(x.outcome)===JSON.stringify(actual));
-      assert.ok(match,'Missing account outcome verification');verify(match.sql);
-     }else verify(scenario.verify);
+      assert.ok(match,'Missing account outcome verification');verify(bind(match.sql));
+     }else verify(bind(scenario.verify));
      if(scenario.after){assert.ok(['t','f'].includes(scenario.afterExpected),'Missing post-race outcome contract');assert.equal(await execute(bind(scenario.after)),scenario.afterExpected);}
      if(scenario.verifyAfter)verify(bind(scenario.verifyAfter));
      console.log('PASS Telegram Foundation account race: '+scenario.name);
