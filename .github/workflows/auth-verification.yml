@@ -428,6 +428,9 @@ jobs:
       - name: Executive financial dashboard checks
         if: ${{ !cancelled() }}
         run: node tests/executive-financial-view.mjs
+      - name: Executive financial backend integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-financial-http.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
