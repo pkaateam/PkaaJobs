@@ -6,6 +6,7 @@ on:
       - develop/integration
       - develop/consolidation-validation
       - develop/consolidation-rc01
+      - develop/consolidation-rc03-preparation
   pull_request:
     branches:
       - main
