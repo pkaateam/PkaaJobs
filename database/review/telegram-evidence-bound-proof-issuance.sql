@@ -3,9 +3,9 @@
 -- No runtime grants, legacy fallback or live migration.
 create table private.telegram_evidence_bound_proof_provenance(
  proof_id uuid primary key references private.telegram_reauthentication_proofs(proof_id) on delete cascade,
- challenge_id uuid not null unique references private.telegram_confirmation_challenges(challenge_id) on delete restrict,
- approval_reference uuid not null unique references private.telegram_approval_evidence(approval_reference) on delete restrict,
- provider_event_id uuid not null unique references private.telegram_provider_reauth_events(event_id) on delete restrict,
+ challenge_id uuid not null unique references private.telegram_confirmation_challenges(challenge_id) on delete cascade,
+ approval_reference uuid not null unique references private.telegram_approval_evidence(approval_reference) on delete cascade,
+ provider_event_id uuid not null unique references private.telegram_provider_reauth_events(event_id) on delete cascade,
  recorded_at timestamptz not null check(pg_catalog.isfinite(recorded_at))
 );
 alter table private.telegram_evidence_bound_proof_provenance enable row level security;
@@ -76,6 +76,8 @@ end;
 $fn$;
 revoke all on function private.telegram_issue_evidence_bound_proof(uuid,uuid,text,text,text,uuid,uuid)
  from public,anon,authenticated,service_role,pkaa_communication_participant,pkaa_communication_moderator;
+-- Cascaded removal of provenance must deny consumption; do not block account
+-- erasure with restrictive foreign keys. Proof history is not a retry permit.
 -- Future consumption must require the provenance row and hold the challenge
 -- lock through mutation. Legacy consumption and issuance remain closed.
 -- Restrictive capability provisioning, retention of provenance and evidence,
