@@ -12,11 +12,11 @@ const decisions=new Set(['eligible_for_further_review','defer','reject']);
 const one=(r)=>{if(r?.rows?.length!==1)throw Error('Evidence unavailable');return r.rows[0];};
 const optional=r=>{if(!Array.isArray(r?.rows)||r.rows.length>1)throw Error('Evidence unconfirmed');return r.rows[0]??null;};
 const inactive={entitlementGranted:false,promotionActivated:false,paymentCollected:false,autoRenewalEnabled:false};
-export function createFounderEntitlementReviewStore({enabled=false,allowExpirationRecords=false,allowRecipientReview=false,founderConfig=null,founderId,connect,verifyCredential,now=Date.now}={}){
+export function createFounderEntitlementReviewStore({enabled=false,allowExpirationRecords=false,allowRecipientReview=false,allowExpirationPreview=false,founderConfig=null,founderId,connect,verifyCredential,now=Date.now}={}){
  if(!id(founderId)||[connect,verifyCredential,now].some(f=>typeof f!=='function'))throw Error('Trusted founder configuration required');
  const transaction=createVerifiedTransaction({verifyCredential,now});
- async function run(credential,actorId,input,write,lifecycle=false,recordExpiration=false,recipientReview=false){
-  if(enabled!==true||actorId!==founderId||recordExpiration&&allowExpirationRecords!==true||recipientReview&&allowRecipientReview!==true)throw Error('Entitlement review unavailable');
+ async function run(credential,actorId,input,write,lifecycle=false,recordExpiration=false,recipientReview=false,preparePreview=false){
+  if(enabled!==true||actorId!==founderId||recordExpiration&&allowExpirationRecords!==true||recipientReview&&allowRecipientReview!==true||preparePreview&&allowExpirationPreview!==true)throw Error('Entitlement review unavailable');
   const keys=['companyId','requestId','targetId','targetKind',...(write?['eventId','expectedPreviousEventId','expectedFingerprint','decision','reason','confirmed']:recipientReview?['noticeKey']:lifecycle?['noticeDays',...(recordExpiration?['confirmed']:[])]:[])];
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==keys.length||!keys.every(k=>Object.hasOwn(input,k))||![input.companyId,input.requestId,input.targetId].every(id)||!['job','advertisement'].includes(input.targetKind))throw Error('Invalid review request');
   if(write&&(!id(input.eventId)||input.expectedPreviousEventId!==null&&!id(input.expectedPreviousEventId)||input.eventId===input.expectedPreviousEventId||!hash(input.expectedFingerprint)||!decisions.has(input.decision)||input.confirmed!==true||typeof input.reason!=='string'||input.reason.trim().length<10||input.reason.trim().length>500||/[\x00-\x1f\x7f]/.test(input.reason)))throw Error('Invalid review decision');
@@ -56,7 +56,7 @@ export function createFounderEntitlementReviewStore({enabled=false,allowExpirati
     let output={quote,target,readiness,previousEventId,evidenceFingerprint:fingerprint,...inactive};
     if(lifecycle){
      const latestReview=head?{eventId:head.event_id,requestId:head.request_id,companyId:head.company_id,planId:head.plan_id,priceRevision:head.price_revision,targetId:head.target_id,targetKind:head.target_kind,decision:head.decision,createdAt:head.created_at}:null;
-     output=recipientReview?await readExpirationRecipientReview({db,evidence,latestReview,noticeKey:input.noticeKey,founderId,founderConfig,now}):reviewServiceLifecycle({evidence,latestReview,noticeDays:input.noticeDays});
+     output=recipientReview?await readExpirationRecipientReview({db,evidence,latestReview,noticeKey:input.noticeKey,founderId,founderConfig,now,preparePreview}):reviewServiceLifecycle({evidence,latestReview,noticeDays:input.noticeDays});
      if(recordExpiration){
       const preparation=prepareServiceExpirationNotifications({enabled:true,evidence,latestReview,noticeDays:input.noticeDays});
       const recorded=[];let duplicates=0;
@@ -93,5 +93,5 @@ export function createFounderEntitlementReviewStore({enabled=false,allowExpirati
    });committed=true;return result;
   }finally{await client.release(!committed||isTransactionConnectionPoisoned(client));}
  }
- return Object.freeze({inspect:(credential,actorId,input)=>run(credential,actorId,input,false),decide:(credential,actorId,input)=>run(credential,actorId,input,true),lifecycle:(credential,actorId,input)=>run(credential,actorId,input,false,true),recordExpirationReviews:(credential,actorId,input)=>run(credential,actorId,input,false,true,true),reviewExpirationRecipient:(credential,actorId,input)=>run(credential,actorId,input,false,true,false,true)});
+ return Object.freeze({inspect:(credential,actorId,input)=>run(credential,actorId,input,false),decide:(credential,actorId,input)=>run(credential,actorId,input,true),lifecycle:(credential,actorId,input)=>run(credential,actorId,input,false,true),recordExpirationReviews:(credential,actorId,input)=>run(credential,actorId,input,false,true,true),reviewExpirationRecipient:(credential,actorId,input)=>run(credential,actorId,input,false,true,false,true),prepareExpirationPreview:(credential,actorId,input)=>run(credential,actorId,input,false,true,false,true,true)});
 }
