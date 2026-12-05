@@ -25,7 +25,7 @@ export function telegramRestrictedNotificationRacePlan({candidate}){
  // actor lock, not public suspension controls. Restore prior fixture state
  // after each scenario; never reset unrelated account access records.
  const mutation=q=>"BEGIN; SET LOCAL statement_timeout='15s'; "+actorLock+" "+q+"; COMMIT;";
- const persistedClaim=expected=>"SELECT count(*)="+(expected==='t'?1:0)+" FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id="+event+" AND outcome='claimed';";
+ const persistedClaim=expected=>"SELECT (SELECT count(*) FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id="+event+" AND outcome='claimed')="+(expected==='t'?1:0)+" AND NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id="+next+");";
  const terminalSeed=userSeed+founderSeed+"INSERT INTO private.telegram_delivery_receipts(receipt_id,bot_role,event_id) VALUES("+receipt+",'user',"+event+"),("+otherReceipt+",'founder',"+event+");";
  return [
  {name:'restricted-user-duplicate-claim',seed:userSeed,blocker:actorLock,queries:[tx(userRole,userClaim(event)),tx(userRole,userClaim(event))],allowed:[['f','t']],verify:"SELECT count(*)=1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id="+event+" AND outcome='claimed';"},
