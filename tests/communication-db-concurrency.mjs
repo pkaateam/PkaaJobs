@@ -713,6 +713,16 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  outcome(owner,wrapperQuery(150),'issued');
  console.log('PASS Telegram inactive confirmation challenge wrappers: separate ownership, caller denial, atomic rollback and synthetic issuance handoff');
 
+ sql(read('database/review/telegram-provider-evidence-caller.sql'));
+ const providerCaller='pkaa_telegram_provider_evidence';
+ for(const signature of [writerSignature,providerWrapper,confirmationWrapper,prepareWrapper,consumeWrapper,issueSignature]){
+  assert.equal(sql("select has_function_privilege('"+providerCaller+"','private."+signature+"','EXECUTE');"),'f');
+ }
+ assert.throws(()=>sql(context(candidate,cs)+"set local role "+providerCaller+";"+writeEvidence(160)+'commit;'));
+ assert.equal(sql("select count(*) from private.telegram_provider_reauth_events where event_id='"+event(160)+"';"),'0');
+ console.log('PASS Telegram reserved provider evidence caller: no runtime execution or direct evidence access');
+
+
 
 
 
