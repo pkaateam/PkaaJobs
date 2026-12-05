@@ -26,4 +26,18 @@ const stale=buildExecutiveIntelligence({financial,market,now:()=>t+86400000});as
 assert.throws(()=>buildExecutiveIntelligence({security,now:()=>t+300001}));
 assert.throws(()=>buildExecutiveIntelligence({financial,now:()=>t-1}));
 assert.throws(()=>buildExecutiveIntelligence({market:{...market,report:{...market.report,trend:{...market.report.trend,total:3}}},now}));
+// A financial snapshot is valid at the inclusive five-minute limit, but
+// one millisecond later it must no longer contribute a KPI or recommendation.
+const edge=buildExecutiveIntelligence({financial,now:()=>t+300000});
+assert.equal(edge.sources.financial.status,'available');
+const elapsed=buildExecutiveIntelligence({financial,now:()=>t+300001});
+assert.equal(elapsed.sources.financial.status,'stale');
+assert.ok(!Object.hasOwn(elapsed.sources.financial,'metrics'));
+assert.deepEqual(elapsed.recommendations.filter(x=>x.source==='financial').map(x=>x.code),['refresh_stale_evidence']);
+const emptyMarket={filter,report:{...market.report,trend:{...market.report.trend,total:0,unknownOccupation:0,unknownLocation:0,series:[{date:filter.from,records:0}]},freshness:{...market.report.freshness,total:0,counts:Object.fromEntries(Object.keys(market.report.freshness.counts).map(k=>[k,0]))}}};
+const emptyIntelligence=buildExecutiveIntelligence({market:emptyMarket,now});
+assert.equal(emptyIntelligence.sources.market.status,'available');
+assert.ok(emptyIntelligence.sources.market.metrics.every(m=>m.numerator===0&&m.denominator===0&&m.basisPoints===null));
+assert.ok(!emptyIntelligence.recommendations.some(x=>x.source==='market'));
+for(const badClock of [NaN,Infinity,-1,1.5,8640000000000001])assert.throws(()=>buildExecutiveIntelligence({now:()=>badClock}));
 console.log('PASS executive intelligence: separate evidence populations, KPI denominators, stale/missing evidence and prioritized manual review');
