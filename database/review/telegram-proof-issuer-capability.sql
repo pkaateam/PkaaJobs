@@ -9,6 +9,14 @@ grant execute on function auth.uid(),auth.jwt(),private.communication_lock_parti
 -- in particular, never treat a hidden administrator membership as absent.
 grant select(user_id,role) on public.user_roles to pkaa_tg_proof_issuer_owner;
 grant select(id,user_id,not_after) on auth.sessions to pkaa_tg_proof_issuer_owner;
+
+-- Mirror the reviewed account owner visibility boundary without granting
+-- membership in authenticated or changing managed Auth RLS configuration.
+create policy tg_issuer_foundation_roles_read on public.user_roles for select to pkaa_tg_proof_issuer_owner
+ using(user_id=auth.uid() and auth.jwt()->>'role'='authenticated' and auth.jwt()->>'is_anonymous'='false');
+create policy tg_issuer_foundation_session_read on auth.sessions for select to pkaa_tg_proof_issuer_owner
+ using(user_id=auth.uid() and id::text=auth.jwt()->>'session_id' and auth.jwt()->>'role'='authenticated' and auth.jwt()->>'is_anonymous'='false');
+
 -- Evidence is read and consumed, never created, revoked, replaced or deleted
 -- by this role. The current issuance routine reads complete evidence rows.
 grant select(event_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,recorded_at,consumed_at,revoked_at),
