@@ -53,6 +53,44 @@ assert.deepEqual(await checkout('participant','pkaa_fixture_comm_participant','p
 sql("revoke pkaa_communication_moderator from pkaa_fixture_comm_participant;");
 console.log('PASS dedicated connection identity checks against real PostgreSQL login and capability roles');
 
+// PostgreSQL 17 role provisioning regression, in the existing dedicated
+// disposable service only. No application or provider roles are altered.
+// A CREATEROLE installer can lose its temporary SET grant while retaining
+// bootstrap ADMIN authority; only the already authorized superuser fixture
+// may remove the bootstrap grant. This does not authorize hosted provisioning.
+{
+ const absent="select to_regrole('pkaa_fixture_role_creator') is null and to_regrole('pkaa_fixture_role_owned') is null;";
+ assert.equal(sql(absent),'t');
+ sql(`begin;
+ do $fixture$ begin
+ if current_database()<>'pkaa_communication_fixture'
+ or not exists(select 1 from pg_catalog.pg_roles where rolname=current_user and rolsuper)
+ or current_setting('server_version_num')::int<160000 then raise exception 'Not authorized disposable role fixture';end if;
+ end $fixture$;
+ create role pkaa_fixture_role_creator nologin noinherit nosuperuser createrole nocreatedb noreplication nobypassrls;
+ set local role pkaa_fixture_role_creator;
+ create role pkaa_fixture_role_owned nologin noinherit nosuperuser nocreaterole nocreatedb noreplication nobypassrls;
+ grant pkaa_fixture_role_owned to current_user with set true,inherit false;
+ revoke pkaa_fixture_role_owned from current_user;
+ do $retained$ begin
+ if not exists(select 1 from pg_catalog.pg_auth_members m join pg_catalog.pg_roles g on g.oid=m.grantor
+ where m.roleid=to_regrole('pkaa_fixture_role_owned') and m.member=to_regrole(current_user)
+ and m.admin_option and not m.set_option and not m.inherit_option and g.rolsuper)
+ or pg_has_role(current_user,'pkaa_fixture_role_owned','SET')
+ then raise exception 'Bootstrap ADMIN regression not reproduced';end if;
+ end $retained$;
+ reset role;
+ revoke pkaa_fixture_role_owned from pkaa_fixture_role_creator;
+ do $clean$ begin
+ if exists(select 1 from pg_catalog.pg_auth_members m where m.roleid=to_regrole('pkaa_fixture_role_owned') or m.member=to_regrole('pkaa_fixture_role_owned'))
+ or pg_has_role('pkaa_fixture_role_creator','pkaa_fixture_role_owned','SET')
+ then raise exception 'Authorized fixture role cleanup failed';end if;
+ end $clean$;
+ rollback;`);
+ assert.equal(sql(absent),'t');
+ console.log('PASS disposable PostgreSQL bootstrap ADMIN retention and authorized removal; no hosted provisioning claim');
+}
+
 // Isolate composed installation from the longer native Auth/browser run.
 // Synthetic PostgreSQL only; exact review DDL and guards, no runtime grants.
 {
