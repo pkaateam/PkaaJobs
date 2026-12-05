@@ -75,6 +75,10 @@ export function telegramFoundationProofSql({candidate,employer,admin}){
  REVOKE EXECUTE ON FUNCTION private.telegram_foundation_participant(uuid,text),private.telegram_foundation_owns_session(uuid,uuid),private.telegram_consume_proof_via_foundation(uuid,uuid,text,text,text) FROM ${owner};
  REVOKE USAGE ON SCHEMA private FROM ${owner};
  REVOKE ${owner} FROM CURRENT_USER;
+ DO $cleanup_catalog$ BEGIN
+ IF has_schema_privilege('${owner}','private','USAGE') OR has_function_privilege('${owner}','private.telegram_foundation_participant(uuid,text)','EXECUTE') OR has_function_privilege('${owner}','private.telegram_foundation_owns_session(uuid,uuid)','EXECUTE') OR has_function_privilege('${owner}','private.telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','EXECUTE') OR has_any_column_privilege('${owner}','private.telegram_reauthentication_proofs','SELECT,UPDATE') THEN RAISE EXCEPTION 'Foundation proof fixture grants retained';END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND pg_has_role(current_user,'${owner}','SET') THEN RAISE EXCEPTION 'Foundation proof fixture SET path retained'; END IF;
+ END $cleanup_catalog$;
  DROP ROLE ${owner};
  `;
 }
