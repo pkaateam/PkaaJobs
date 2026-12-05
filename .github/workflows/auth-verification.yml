@@ -422,6 +422,9 @@ jobs:
       - name: Executive financial consolidation checks
         if: ${{ !cancelled() }}
         run: node tests/executive-financial-summary.mjs
+      - name: Executive financial dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-financial-view.mjs
       - name: Verification summary
         if: ${{ always() }}
         run: |
