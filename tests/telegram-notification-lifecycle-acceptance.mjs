@@ -12,6 +12,20 @@ export function telegramNotificationLifecycleSql({candidate}){
  const owner=b=>'pkaa_tg_'+b+'_notice_owner';
  const setup=roles.map(b=>"CREATE ROLE "+caller(b)+" NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; GRANT "+caller(b)+" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; GRANT USAGE ON SCHEMA private TO "+caller(b)+"; GRANT "+owner(b)+" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE "+owner(b)+"; GRANT EXECUTE ON FUNCTION "+routine(b)+" TO "+caller(b)+"; RESET ROLE; REVOKE "+owner(b)+" FROM CURRENT_USER;").join('\n');
  const cleanup=roles.map(b=>"GRANT "+owner(b)+" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE; SET LOCAL ROLE "+owner(b)+"; REVOKE EXECUTE ON FUNCTION "+routine(b)+" FROM "+caller(b)+"; RESET ROLE; REVOKE "+owner(b)+" FROM CURRENT_USER; REVOKE USAGE ON SCHEMA private FROM "+caller(b)+"; REVOKE "+caller(b)+" FROM CURRENT_USER; DROP ROLE "+caller(b)+";").join('\n');
+ // Validate effective grants before executing any lifecycle action. A
+ // successful GRANT statement alone does not establish access.
+ const catalog=roles.map(b=>{
+  const opposite=b==='user'?'founder':'user';
+  return `DO $lifecycle_grants$ DECLARE f text; BEGIN
+   IF NOT has_schema_privilege('${caller(b)}','private','USAGE') OR pg_has_role('${caller(b)}','${owner(b)}','MEMBER') OR pg_has_role('${caller(b)}','${owner(opposite)}','MEMBER') THEN RAISE EXCEPTION 'Unsafe lifecycle fixture caller';END IF;
+   FOREACH f IN ARRAY ARRAY[${routine(b).split(',private.').map((v,i)=>"'"+(i?'private.':'')+v+"'").join(',')}] LOOP
+    IF NOT has_function_privilege('${caller(b)}',f,'EXECUTE') THEN RAISE EXCEPTION 'Lifecycle wrapper grant ineffective' USING ERRCODE='42501';END IF;
+    IF has_function_privilege('${caller(opposite)}',f,'EXECUTE') OR has_function_privilege('${owner(opposite)}',f,'EXECUTE') THEN RAISE EXCEPTION 'Cross-bot lifecycle wrapper exposed';END IF;
+   END LOOP;
+   IF has_function_privilege('${caller(b)}','private.telegram_complete_delivery(text,uuid,text)','EXECUTE') OR has_function_privilege('${owner(b)}','private.telegram_complete_delivery(text,uuid,text)','EXECUTE') OR has_any_column_privilege('${caller(b)}','private.telegram_delivery_receipts','SELECT,INSERT,UPDATE') OR has_table_privilege('${caller(b)}','private.telegram_delivery_receipts','DELETE,TRUNCATE') THEN RAISE EXCEPTION 'Lifecycle caller bypass exposed';END IF;
+   IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_roles WHERE rolname=current_user AND rolsuper) AND pg_has_role(current_user,'${owner(b)}','SET') THEN RAISE EXCEPTION 'Lifecycle installer SET path retained';END IF;
+  END $lifecycle_grants$;`;
+ }).join('\n');
  const seed=roles.flatMap((b,i)=>[0,1,2].map(j=>{const e=id(1100+i*10+j),r=id(1200+i*10+j);return "INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind) VALUES("+e+",'"+b+"',"+(b==='user'?"'"+candidate.sub+"'":"null")+",'"+(b==='user'?'recruitment_status':'ci_result')+"'); INSERT INTO private.telegram_delivery_receipts(receipt_id,bot_role,event_id) VALUES("+r+",'"+b+"',"+e+");";})).join('\n');
  const checks=roles.map((b,i)=>{
   const e=id(1100+i*10),r=id(1200+i*10),deniedE=id(1101+i*10),deniedR=id(1201+i*10),other=id(1200+(1-i)*10),otherE=id(1100+(1-i)*10);
@@ -36,6 +50,7 @@ export function telegramNotificationLifecycleSql({candidate}){
  }).join('\n');
  return `
  ${setup}
+ ${catalog}
  INSERT INTO private.telegram_account_links(user_id,telegram_user_id) VALUES('${candidate.sub}',951);
  INSERT INTO private.telegram_notification_preferences(user_id,enabled,locale) VALUES('${candidate.sub}',true,'km');
  ${seed}
@@ -47,6 +62,8 @@ export function telegramNotificationLifecycleSql({candidate}){
  END $consent$;
  RESET ROLE;
  DO $state$ BEGIN
+ -- Check the exact persisted identities rather than merely totals.
+ ${roles.map((b,i)=>`IF NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1200+i*10)} AND event_id=${id(1100+i*10)} AND bot_role='${b}' AND outcome='delivered' AND authorized_at IS NOT NULL) OR NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1201+i*10)} AND event_id=${id(1101+i*10)} AND bot_role='${b}' AND outcome='not_sent' AND authorized_at IS NULL) OR NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE receipt_id=${id(1202+i*10)} AND event_id=${id(1102+i*10)} AND bot_role='${b}' AND outcome='claimed' AND authorized_at IS NULL) THEN RAISE EXCEPTION 'Lifecycle exact receipt identity mismatch';END IF;`).join('\n')}
  IF (SELECT count(*) FROM private.telegram_delivery_receipts WHERE outcome='delivered' AND authorized_at IS NOT NULL)<>2 OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE outcome='not_sent' AND authorized_at IS NULL)<>2 OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE outcome='claimed' AND authorized_at IS NULL)<>2 THEN RAISE EXCEPTION 'Lifecycle persisted state mismatch';END IF;
  END $state$;
  ${cleanup}
