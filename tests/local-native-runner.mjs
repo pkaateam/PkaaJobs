@@ -194,6 +194,48 @@ function database(env){
      THEN RAISE EXCEPTION 'Terminal daily slot conflict rollback mismatch'; END IF;
      END $terminal$;`);
     console.log('PASS independent PostgreSQL daily slot primary key race with terminal attempts and atomic loser rollback');
+
+    // Exercise the empty-terminal lock hierarchy on real PostgreSQL, using
+    // a fresh third UTC slot. A competing permission change must not enter
+    // between the guarded authorization and journal update.
+    const emptyBatch=randomUUID(),emptyStamp="("+stamp+"+interval '2 days')";
+    runSync(`UPDATE ${schema}.vacancy_import_sources SET import_allowed=true,permission_through='2026-12-06' WHERE source_id='fixture-race';
+     UPDATE ${schema}.vacancy_import_feed_configs SET retrieval_allowed=true WHERE source_id='fixture-race';
+     UPDATE ${schema}.vacancy_sync_schedules SET enabled=true WHERE source_id='fixture-race';
+     INSERT INTO ${schema}.vacancy_sync_attempts(batch_id,source_id,actor_id,started_at) VALUES ('${emptyBatch}','fixture-race','${actor}',${emptyStamp});
+     INSERT INTO ${schema}.vacancy_sync_daily_slots VALUES ('fixture-race','2026-12-06','${emptyBatch}','${revision}',${emptyStamp});`);
+    const emptyWork=`LOCK TABLE ${schema}.vacancy_import_batches IN SHARE MODE;
+     LOCK TABLE ${schema}.vacancy_import_sources IN SHARE MODE;
+     LOCK TABLE ${schema}.vacancy_import_feed_configs IN SHARE MODE;
+     LOCK TABLE ${schema}.vacancy_sync_schedules IN SHARE MODE;
+     LOCK TABLE ${schema}.vacancy_sync_attempts IN SHARE ROW EXCLUSIVE MODE;
+     LOCK TABLE ${schema}.vacancy_sync_daily_slots IN SHARE MODE;
+     DO $empty$ BEGIN
+      IF NOT EXISTS(SELECT 1 FROM ${schema}.vacancy_sync_daily_slots d JOIN ${schema}.vacancy_sync_attempts a USING(batch_id,source_id) JOIN ${schema}.vacancy_sync_schedules c USING(source_id) JOIN ${schema}.vacancy_import_sources s USING(source_id) JOIN ${schema}.vacancy_import_feed_configs f USING(source_id) WHERE d.batch_id='${emptyBatch}' AND a.actor_id='${actor}' AND a.state='reserved' AND c.revision=d.schedule_revision AND c.enabled AND s.import_allowed AND f.retrieval_allowed AND s.permission_through>=d.slot_date)
+      THEN RAISE EXCEPTION 'Empty terminal fixture not authorized'; END IF;
+      UPDATE ${schema}.vacancy_sync_attempts SET state='empty',finished_at=started_at WHERE batch_id='${emptyBatch}' AND state='reserved';
+      IF NOT FOUND THEN RAISE EXCEPTION 'Empty terminal fixture update missing'; END IF;
+     END $empty$;
+     SELECT pg_sleep(3);`;
+    const holding=competeSql(emptyWork);
+    try{
+     let observed=false;
+     for(let n=0;n<15;n++){
+      if(runSync("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='"+schema+".vacancy_sync_attempts'::regclass AND mode='ShareRowExclusiveLock' AND granted AND pid<>pg_backend_pid());").trim()==='t'){observed=true;break;}
+      await new Promise(resolve=>setTimeout(resolve,80));
+     }
+     assert.ok(observed,'Empty terminal transaction lock not observed');
+     const revokeRace=await competeSql(`LOCK TABLE ${schema}.vacancy_import_sources IN ROW EXCLUSIVE MODE NOWAIT; UPDATE ${schema}.vacancy_import_sources SET import_allowed=false WHERE source_id='fixture-race';`);
+     assert.equal(revokeRace.ok,false);assert.equal(revokeRace.state,'55P03','Permission mutation must be excluded during terminal authorization');
+    }finally{assert.equal((await holding).ok,true,'Empty terminal fixture must commit');}
+    runSync(`UPDATE ${schema}.vacancy_import_sources SET import_allowed=false WHERE source_id='fixture-race';
+     DO $empty_verified$ BEGIN
+      IF NOT EXISTS(SELECT 1 FROM ${schema}.vacancy_sync_attempts a JOIN ${schema}.vacancy_sync_daily_slots d USING(batch_id,source_id) JOIN ${schema}.vacancy_import_sources s USING(source_id) WHERE a.batch_id='${emptyBatch}' AND a.state='empty' AND a.finished_at IS NOT NULL AND NOT s.import_allowed)
+      OR EXISTS(SELECT 1 FROM ${schema}.vacancy_import_batches WHERE batch_id='${emptyBatch}')
+      THEN RAISE EXCEPTION 'Empty journal persistence or later permission change mismatch'; END IF;
+     END $empty_verified$;`);
+    console.log('PASS real PostgreSQL empty terminal lock hierarchy excludes competing permission change and retains daily slot');
+
     // Global admission is independent of per-source reservations and survives
     // process interruption. Race separate connections against the exact index.
     const invocationTable=schema+'.vacancy_scheduler_invocations';
