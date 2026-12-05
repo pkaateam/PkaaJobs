@@ -223,9 +223,10 @@ import {createHmac as fixtureHmac} from 'node:crypto';
   return {raw:fields.toString(),hash,date};
  }
  const good=signed();
- async function exercise(raw,sessionActor=actor){
+ async function exercise(raw,sessionActor=actor,mutateInput=false){
+  const input={credential:token,proofId:other,operation:'link',initData:raw};
   let checkouts=0;const mutations=[],releases=[];
-  const store=createTelegramAccountTransactionStore({enabled:true,expectedLogin,userBotToken:botToken,now:()=>now,verifySession:async()=>sessionActor,connect:async()=>{
+  const store=createTelegramAccountTransactionStore({enabled:true,expectedLogin,userBotToken:botToken,now:()=>now,verifySession:async()=>{if(mutateInput)input.initData=signed({user:{id:987654321}}).raw;return sessionActor;},connect:async()=>{
    checkouts++;
    return {query:async(q,args)=>{
     if(q.includes('current_user'))return {rows:[identity]};
@@ -234,11 +235,14 @@ import {createHmac as fixtureHmac} from 'node:crypto';
     return {rows:[]};
    },release:async discard=>{releases.push(discard);}};
   }});
-  return {result:await store({credential:token,proofId:other,operation:'link',initData:raw}),checkouts,mutations,releases};
+  return {result:await store(input),checkouts,mutations,releases};
  }
  const success=await exercise(good.raw);
  assert.deepEqual(success.result,{status:'linked'});assert.equal(success.checkouts,1);assert.deepEqual(success.releases,[false]);
  assert.deepEqual(success.mutations,[{q:'select private.telegram_execute_account_link($1::uuid,$2::uuid,$3::text,$4::bigint,$5::text,$6::bigint) as accepted',args:[other,sessionId,'candidate','123456789',good.hash,good.date]}]);
+ const mutableLink=await exercise(good.raw,actor,true);
+ assert.deepEqual(mutableLink.result,{status:'linked'});
+ assert.deepEqual(mutableLink.mutations,success.mutations,'Signed link request must remain bound to its original identity during session verification');
  const employerLink=await exercise(good.raw,{...actor,role:'employer'});
  assert.deepEqual(employerLink.result,{status:'linked'});assert.equal(employerLink.checkouts,1);assert.deepEqual(employerLink.releases,[false]);
  assert.deepEqual(employerLink.mutations,[{q:success.mutations[0].q,args:[other,sessionId,'employer','123456789',good.hash,good.date]}]);
