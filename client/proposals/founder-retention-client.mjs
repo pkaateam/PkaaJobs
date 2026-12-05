@@ -10,7 +10,11 @@ export function createFounderRetentionClient({enabled=false,origin,founderId,get
   const token=getSession()?.accessToken;
   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error('Credential unavailable');
   const response=await fetchImpl(origin+'/privacy-founder/retention-report',{method:'POST',headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
-  guard();if(response.status!==200||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Report unavailable');
+  // Discard unread private response bodies when a session changed during
+  // transport or the response is not a permitted report. Never parse them.
+  try{
+   guard();if(response.status!==200||response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Report unavailable');
+  }catch(error){try{await response.body?.cancel();}catch{}throw error;}
   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,raw='';
   try{
    while(true){const {done,value}=await reader.read();guard();if(done)break;size+=value.byteLength;if(size>32768)throw Error('Report too large');raw+=decoder.decode(value,{stream:true});}
