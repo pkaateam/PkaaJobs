@@ -384,6 +384,41 @@ function database(env){
     }
    }
   },
+  async verifyTelegramProofRaces(claims){
+   assert.ok(verified);
+   const {telegramProofRacePlan}=await import('./telegram-proof-race-plan.mjs');
+   const plan=telegramProofRacePlan(claims);
+   const ddl=['telegram-reauthentication-proofs','telegram-reauthentication-lifecycle','telegram-reauthentication-issuance','telegram-operation-digest'].map(n=>readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const args=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'];
+   const guarded=body=>'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+' END $fixture$;\n'+body+'\nCOMMIT;';
+   const sync=input=>execFileSync('docker',args,{input,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:30000,maxBuffer:65536}).trim();
+   const absent="IF to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regclass('private.telegram_provider_reauth_events') IS NOT NULL OR to_regclass('private.telegram_operation_confirmations') IS NOT NULL OR to_regprocedure('private.telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)') IS NOT NULL OR to_regprocedure('private.telegram_issue_reauthentication_proof(uuid,uuid,text,text,text,uuid,uuid)') IS NOT NULL OR to_regprocedure('private.telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)') IS NOT NULL OR to_regprocedure('private.telegram_revoke_reauthentication_proof(uuid,uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_cleanup_reauthentication_proofs(integer)') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected Telegram proof race schema'; END IF;";
+   const teardown='DROP FUNCTION private.telegram_issue_reauthentication_proof(uuid,uuid,text,text,text,uuid,uuid),private.telegram_consume_reauthentication_proof(uuid,uuid,text,text,text),private.telegram_revoke_reauthentication_proof(uuid,uuid,text),private.telegram_cleanup_reauthentication_proofs(integer),private.telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text); DROP TABLE private.telegram_reauthentication_proofs,private.telegram_provider_reauth_events,private.telegram_operation_confirmations;';
+   const execute=query=>new Promise((resolve,reject)=>{
+    const child=execFile('docker',args,{env:dockerEnv,encoding:'utf8',timeout:30000,maxBuffer:65536},(error,stdout,stderr)=>{
+     if(error){const state=String(stderr??'').match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/)?.[1];if(state)console.error('Telegram proof race sqlstate='+state);reject(Error('Telegram proof race connection failed'));}else resolve(stdout.trim());
+    });
+    child.stdin.on('error',()=>{});
+    child.stdin.end(query.replace('BEGIN;','BEGIN; DO $fixture$ BEGIN '+guard+' END $fixture$;'));
+   });
+   for(const scenario of plan){
+    sql(absent+" IF to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Missing proof race session lock'; END IF;");
+    sync(guarded(ddl));
+    try{
+     sync(guarded(scenario.seed));
+     const settled=await Promise.allSettled(scenario.queries.map(execute));
+     if(settled.some(x=>x.status!=='fulfilled'))throw Error('Telegram proof race execution failed: '+scenario.name);
+     assert.deepEqual(settled.map(x=>x.value).sort(),scenario.expected);
+     assert.equal(sync(guarded(scenario.verify)),'t');
+     console.log('PASS Telegram proof race: '+scenario.name);
+    }finally{
+     sync(guarded(teardown));
+     sql(absent);
+    }
+   }
+   // Independent concurrent submissions are not evidence of measured overlap.
+   // Owner-level SQL only; provider provenance and restricted roles remain gates.
+  },
   async verifyTelegramProofBehavior(claims){
    assert.ok(verified);
    const {telegramProofBehaviorSql}=await import('./telegram-proof-behavior-acceptance.mjs');
@@ -975,6 +1010,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle){
   await db.verifyTelegramProofBehavior({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
   stage='telegram-account-race-acceptance';
   await db.verifyTelegramAccountRaces({candidate:await verifyCredential(candidate.token),employer:await verifyCredential(employer.token)});
+  await db.verifyTelegramProofRaces({candidate:await verifyCredential(candidate.token)});
   stage='restricted-communication-router-construction';
   const communication=createIntegratedCommunication({enabled:true,origin:communicationOrigin,...connections,verifyCredential,readRoles,durableAdmission:true,features:{thread:true,submit:true,inbox:true,read:true,safety:true,receipt:true,moderationList:true,moderationEvidence:true,moderationResolve:true,moderationAudit:true}});
   const comm=(actor,path,input)=>communication(new Request(communicationOrigin+path,{method:'POST',headers:{origin:communicationOrigin,authorization:'Bearer '+actor.token,'content-type':'application/json'},body:JSON.stringify(input)}));
