@@ -6,7 +6,12 @@ const stamp=v=>typeof v==='string'&&/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.
 export function projectFounderSecurityIncidentSummary(snapshot,{now=Date.now,maxAgeMs=300000}={}){
  if(snapshot?.complete!==true||typeof now!=='function'||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<1||maxAgeMs>300000)throw Error('Security incident evidence unavailable');
  const r=snapshot.summary,t=now();
- if(!r||!stamp(r.as_of)||!Number.isSafeInteger(t)||t<0||Date.parse(r.as_of)>t||t-Date.parse(r.as_of)>maxAgeMs||!keys.every(k=>Object.hasOwn(r,k)&&count(r[k])))throw Error('Invalid or stale incident summary');
+ if(!r||!stamp(r.as_of)||!Number.isSafeInteger(t)||t<0||t>8640000000000000||!keys.every(k=>Object.hasOwn(r,k)&&count(r[k])))throw Error('Invalid or stale incident summary');
+ const observed=Date.parse(r.as_of);
+ // PostgreSQL may return microsecond timestamps. Date.parse truncates them;
+ // do not admit evidence even one microsecond ahead of the trusted clock.
+ const fraction=(r.as_of.match(/\.(\d{1,6})(?:Z|\+00:00)$/)?.[1]??'').padEnd(6,'0');
+ if(observed>t||observed===t&&Number(fraction.slice(3))>0||t-observed>maxAgeMs)throw Error('Invalid or stale incident summary');
  const active=r.open+r.investigating,severe=r.active_critical+r.active_high;
  if(!count(active)||!count(severe)||!count(active+r.resolved)||active+r.resolved!==r.total||severe>active||r.created_24h>r.total)throw Error('Inconsistent incident summary');
  return Object.freeze({asOf:new Date(r.as_of).toISOString(),total:r.total,open:r.open,investigating:r.investigating,resolved:r.resolved,active,activeCritical:r.active_critical,activeHigh:r.active_high,otherActive:active-severe,recordedLast24h:r.created_24h});
