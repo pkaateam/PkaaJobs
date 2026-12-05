@@ -31,7 +31,15 @@ grant create on schema private to pkaa_tg_user_admission_owner,pkaa_tg_user_quot
 alter function private.telegram_user_admit_update(bigint) owner to pkaa_tg_user_admission_owner;
 alter function private.telegram_user_reserve_ai() owner to pkaa_tg_user_quota_owner;
 revoke create on schema private from pkaa_tg_user_admission_owner,pkaa_tg_user_quota_owner;
-revoke set option for pkaa_tg_user_admission_owner,pkaa_tg_user_quota_owner from current_user;
+revoke pkaa_tg_user_admission_owner,pkaa_tg_user_quota_owner from current_user;
+-- Fail closed if any effective installer SET path survives membership removal.
+do $installer_guard$
+begin
+ if not exists(select 1 from pg_catalog.pg_roles where rolname=current_user and rolsuper) and (pg_has_role(current_user,'pkaa_tg_user_admission_owner','SET') or pg_has_role(current_user,'pkaa_tg_user_quota_owner','SET')) then
+  raise exception 'Unexpected remaining installer SET path for user owners';
+ end if;
+end;
+$installer_guard$;
 
 create role pkaa_tg_founder_admission_owner nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 create role pkaa_tg_founder_quota_owner nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
@@ -61,7 +69,15 @@ grant create on schema private to pkaa_tg_founder_admission_owner,pkaa_tg_founde
 alter function private.telegram_founder_admit_update(bigint) owner to pkaa_tg_founder_admission_owner;
 alter function private.telegram_founder_reserve_ai() owner to pkaa_tg_founder_quota_owner;
 revoke create on schema private from pkaa_tg_founder_admission_owner,pkaa_tg_founder_quota_owner;
-revoke set option for pkaa_tg_founder_admission_owner,pkaa_tg_founder_quota_owner from current_user;
+revoke pkaa_tg_founder_admission_owner,pkaa_tg_founder_quota_owner from current_user;
+-- Fail closed if any effective installer SET path survives membership removal.
+do $installer_guard$
+begin
+ if not exists(select 1 from pg_catalog.pg_roles where rolname=current_user and rolsuper) and (pg_has_role(current_user,'pkaa_tg_founder_admission_owner','SET') or pg_has_role(current_user,'pkaa_tg_founder_quota_owner','SET')) then
+  raise exception 'Unexpected remaining installer SET path for founder owners';
+ end if;
+end;
+$installer_guard$;
 
 -- No caller memberships are installed. Trusted server must authenticate webhook
 -- and founder identity before database admission; quota reservation is not spending authorization.
