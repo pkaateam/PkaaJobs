@@ -1065,6 +1065,19 @@ async function verifyNativeCommunicationReadBridge(){
  const results=await Promise.all([send(exact),send(exact)]);
  assert.deepEqual(results.map(r=>r.status).sort(),[201,403]);
  assert.equal(writes,1);assert.equal((await send({...exact,requestId:sessionId})).status,403);
+ // An ambiguous downstream result must also consume the fixture's sole attempt.
+ for(const failure of ['throw','unavailable']){
+  let attempts=0;
+  const uncertainBridge=createNativeCommunicationReadBridge({localOrigin,owner,applicationId,sendBody:syntheticBody,verifyCredential:async()=>({sub:owner,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:Math.floor(Date.now()/1000)+60}),communication:async()=>{
+   attempts++;if(failure==='throw')throw Error('Synthetic uncertain outcome');
+   return new Response(JSON.stringify({status:'unavailable'}),{status:503,headers:{'content-type':'application/json'}});
+  }});
+  const attempt=body=>uncertainBridge(new Request(localOrigin+'/native-communication/communication/application-messages',{method:'POST',headers:baseHeaders,body:JSON.stringify(body)}));
+  assert.equal((await attempt(exact)).status,503);
+  assert.equal((await attempt(exact)).status,403);
+  assert.equal((await attempt({...exact,requestId:sessionId})).status,403);
+  assert.equal(attempts,1);
+ }
  console.log('PASS opt-in native fixture send boundary: exact body, identity, origin, application and one attempt');
  console.log('PASS native website read bridge boundary: synthetic owner scope, HTTPS router forwarding, foreign row and mutation denial');
 }
