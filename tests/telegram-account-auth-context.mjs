@@ -86,3 +86,32 @@ import {createTelegramProofIssuer} from '../server/proposals/telegram-proof-issu
 
 }
 console.log('PASS Telegram proof issuer: exact confirmation and provider evidence, expiry, identity recheck, synthetic replay denial and ambiguous persistence');
+
+
+import {guardTelegramAccountConnection} from '../server/proposals/telegram-account-connection-guard.mjs';
+{
+ const expectedLogin='pkaa_fixture_telegram_account_login';
+ const identity={capability:'pkaa_telegram_account',login:expectedLogin,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit']){
+  identity['capability_'+flag]=false;identity['login_'+flag]=false;
+ }
+ let checkouts=0,discarded=0,queries=0;
+ const connect=async(rows=[identity])=>{
+  checkouts++;
+  return {query:async q=>{queries++;assert.match(q,/current_user/);assert.match(q,/session_user/);assert.match(q,/request.jwt.claims/);return {rows};},release:async discard=>{assert.equal(discard,true);discarded++;}};
+ };
+ const guard=(rows,patch={})=>guardTelegramAccountConnection({enabled:true,expectedLogin,connect:()=>connect(rows),...patch});
+ await assert.rejects(guard([identity],{enabled:false}),/Telegram account connection unavailable/);
+ await assert.rejects(guard([identity],{expectedLogin:'pkaa_telegram_account'}),/Telegram account connection unavailable/);
+ assert.equal(checkouts,0);
+ const accepted=await guard([identity])();assert.equal(typeof accepted.query,'function');assert.equal(discarded,0);
+ const invalid=[[],[identity,identity],...[{capability:'pkaa_tg_account_owner'},{capability:'pkaa_telegram_founder_bot'},{login:'unexpected_login'},{capability_login:true},{login_enabled:false},{member:false},{extra_login_memberships:true},{extra_capability_memberships:true},{database_owner:true},{clean_context:false},{clean_context:undefined}].map(p=>[{...identity,...p}])];
+ for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])for(const prefix of ['capability_','login_'])invalid.push([{...identity,[prefix+flag]:true}]);
+ for(const rows of invalid)await assert.rejects(guard(rows),/Telegram account connection unavailable/);
+ assert.equal(discarded,invalid.length);assert.equal(queries,invalid.length+1);
+ let released=false;
+ await assert.rejects(guard([], {connect:async()=>({query:async()=>{throw Error('private database error');},release:async discard=>{released=discard;}})}),/Telegram account connection unavailable/);
+ assert.equal(released,true);
+ await assert.rejects(guard([],{connect:async()=>{throw Error('private checkout error');}}),/Telegram account connection unavailable/);
+}
+console.log('PASS Telegram account connection guard: exact login and capability, clean context, elevated-role denial and discard on failure');
