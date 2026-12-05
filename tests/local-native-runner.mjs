@@ -260,6 +260,24 @@ async function verifyRecruitment(env,fixtures,db){
   const auditResponse=await call(admin,reviewAuditPath);assert.equal(auditResponse.status,200);const initialReviews=await auditResponse.json();
   assert.equal(initialReviews.length,2);for(const decision of [rejectionReview,moderation])assert.equal(initialReviews.filter(e=>e.action===decision.p_decision&&e.reviewer_id===admin.id&&e.notes===decision.p_notes).length,1);
   for(const actor of [null,candidate,employer,other])await denied(await call(actor,reviewAuditPath));
+  stage='vacancy-audit-integrity';
+  const auditSnapshot=initialReviews.map(event=>JSON.stringify(event)).sort();
+  const verifyAuditIntegrity=async()=>{
+   const result=await call(admin,reviewAuditPath);assert.equal(result.status,200);
+   const events=await result.json();assert.ok(Array.isArray(events));
+   assert.deepEqual(events.map(event=>JSON.stringify(event)).sort(),auditSnapshot,'Moderation history changed after denied operation');
+   const current=await row(null,jobPath);
+   assert.equal(current.status,'approved');assert.equal(current.published_at,published.published_at);
+   assert.equal(current.description,published.description);
+  };
+  for(const actor of [null,candidate,employer,other]){
+   await denied(await call(actor,reviewAuditPath,'PATCH',{notes:'Unauthorized synthetic audit edit'}));
+   await verifyAuditIntegrity();
+  }
+  const replayReview=await call(admin,reviewVacancyPath,'POST',moderation);
+  assert.equal(replayReview.status,400,'Completed approval replay admitted');
+  await verifyAuditIntegrity();
+  console.log('PASS moderation audit write isolation, completed decision replay denial and publication integrity');
   console.log('PASS real draft privacy, rejection reason, corrected resubmission, stale review denial, publication and restricted moderation history');
   stage='commercial-records';
   // Disposable records only: no gateway, charge, real payment or external advertisement.
