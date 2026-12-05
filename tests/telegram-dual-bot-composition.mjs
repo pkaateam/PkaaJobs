@@ -66,6 +66,26 @@ const financialText=formatFounderFinancialSummary({complete:true,report:finance}
 assert.match(financialText,/Recorded payments: 2/);assert.match(financialText,/USD.*paid: 1 \/ 12.50/);assert.match(financialText,/KHR.*pending: 1 \/ 4000.00/);assert.match(financialText,/Manual discrepancy review required/);assert.doesNotMatch(financialText,/PRIVATE/);
 for(const bad of [{...finance,paymentActionsEnabled:true},{...finance,reviewWorkload:{...finance.reviewWorkload,matchedRecords:2}},{...finance,reviewWorkload:{...finance.reviewWorkload,hasDiscrepancies:false}},{...finance,financial:{...finance.financial,currencies:[finance.financial.currencies[0],finance.financial.currencies[0]]}}])assert.throws(()=>formatFounderFinancialSummary({complete:true,report:bad}));
 assert.throws(()=>formatFounderFinancialSummary({complete:false,report:finance}));
+ // Reject false totals and malformed financial aggregates without exposing raw records.
+ for(const patch of [
+  c=>{c.currency='EUR';},
+  c=>{c.statuses.paid.count=-1;},
+  c=>{c.statuses.paid.recordedAmount='1e3';},
+  c=>{c.statuses.paid.recordedAmount='12.5';},
+  c=>{c.statuses.failed.recordedAmount='0.01';},
+  c=>{delete c.statuses.refunded;},
+  c=>{c.statuses.extra={count:0,recordedAmount:'0.00'};}
+ ]){
+  const invalid=structuredClone(finance);
+  patch(invalid.financial.currencies.find(c=>c.currency==='USD'));
+  assert.throws(()=>formatFounderFinancialSummary({complete:true,report:invalid}));
+ }
+ const emptyFinance={paymentActionsEnabled:false,financial:summarizeSponsorshipRecords([],{complete:true}),reviewWorkload:{matchedRecords:0,recordsWithDiscrepancies:0,unmatchedStatementRows:0,hasDiscrepancies:false}};
+ const emptyText=formatFounderFinancialSummary({complete:true,report:emptyFinance});
+ assert.match(emptyText,/Recorded payments: 0/);
+ assert.match(emptyText,/No discrepancies in supplied review snapshot/);
+ assert.match(emptyText,/not verified settlement/);
+
 let financialReads=0,financialMode='normal';
 const financialConfig={...businessConfig,founder:{...businessConfig.founder,readFinancialSnapshot:async(...args)=>{assert.equal(args.length,0);financialReads++;return {complete:financialMode!=='incomplete',report:financialMode==='unsafe'?{...finance,paymentActionsEnabled:true}:finance};}}};
 assert.equal((await create(financialConfig).founderWebhook(request(founderSecret,120,42,'/financial'))).body.text,'Summary unavailable.');
