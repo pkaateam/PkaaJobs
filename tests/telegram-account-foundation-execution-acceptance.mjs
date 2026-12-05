@@ -29,7 +29,22 @@ export function telegramAccountFoundationExecutionSql({candidate,employer,admin}
  GRANT EXECUTE ON FUNCTION private.telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint),private.telegram_execute_foundation_unlink(uuid,uuid,text),private.telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text) TO pkaa_fixture_tg_foundation_exec;
  RESET ROLE;
  REVOKE pkaa_tg_account_owner FROM CURRENT_USER;
- DO $fixture_account_grants$ DECLARE f text; BEGIN
+ DO $fixture_account_grants$ DECLARE f text; t text; BEGIN
+ -- Verify the complete caller boundary before any synthetic mutation.
+ IF has_schema_privilege('pkaa_fixture_tg_foundation_exec','auth','USAGE')
+ OR has_schema_privilege('pkaa_fixture_tg_foundation_exec','private','CREATE')
+ OR pg_has_role('pkaa_fixture_tg_foundation_exec','authenticated','MEMBER')
+ OR pg_has_role('pkaa_fixture_tg_foundation_exec','service_role','MEMBER')
+ OR pg_has_role('pkaa_fixture_tg_foundation_exec','pkaa_tg_replay_owner','MEMBER')
+ THEN RAISE EXCEPTION 'Fixture bypass exposed'; END IF;
+ FOREACH t IN ARRAY ARRAY['telegram_account_links','telegram_reauthentication_proofs','telegram_identity_replays','telegram_notification_preferences','telegram_notification_queue','telegram_delivery_receipts'] LOOP
+ IF has_any_column_privilege('pkaa_fixture_tg_foundation_exec','private.'||t,'SELECT,INSERT,UPDATE,REFERENCES')
+ OR has_table_privilege('pkaa_fixture_tg_foundation_exec','private.'||t,'DELETE,TRUNCATE,TRIGGER')
+ THEN RAISE EXCEPTION 'Fixture bypass exposed'; END IF;
+ END LOOP;
+ FOREACH f IN ARRAY ARRAY['telegram_foundation_participant(uuid,text)','telegram_foundation_claim_identity()','telegram_foundation_owns_actor(uuid)','telegram_foundation_owns_session(uuid,uuid)','telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)','telegram_consume_proof_via_foundation(uuid,uuid,text,text,text)','telegram_reserve_replay_via_foundation(uuid,text,text,bigint)','telegram_link_via_foundation_proof(uuid,uuid,text,bigint,text,bigint)','telegram_unlink_via_foundation_proof(uuid,uuid,text)','telegram_preferences_via_foundation_proof(uuid,uuid,text,boolean,text)'] LOOP
+ IF has_function_privilege('pkaa_fixture_tg_foundation_exec','private.'||f,'EXECUTE') THEN RAISE EXCEPTION 'Fixture bypass exposed'; END IF;
+ END LOOP;
  IF NOT has_schema_privilege('pkaa_fixture_tg_foundation_exec','private','USAGE') OR pg_has_role('pkaa_fixture_tg_foundation_exec','pkaa_tg_account_owner','MEMBER') THEN RAISE EXCEPTION 'Unsafe disposable account caller'; END IF;
  FOREACH f IN ARRAY ARRAY['telegram_execute_foundation_link(uuid,uuid,text,bigint,text,bigint)','telegram_execute_foundation_unlink(uuid,uuid,text)','telegram_execute_foundation_preferences(uuid,uuid,text,boolean,text)'] LOOP
  IF NOT has_function_privilege('pkaa_fixture_tg_foundation_exec','private.'||f,'EXECUTE') THEN RAISE EXCEPTION 'Disposable account wrapper grant ineffective' USING ERRCODE='42501'; END IF;
