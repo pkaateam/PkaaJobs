@@ -2292,6 +2292,22 @@ assert.equal(rankingCtx.careerRequirementReview({experience:'x'.repeat(501),qual
 assert.equal(rankingCtx.careerRequirementReview({},null).qualification,null);
 assert.equal(rankingCtx.careerRequirementReview(null,null),null);
 rankingCtx.tr=(en)=>en;
+const rankExplanation=rankingCtx.recommendationRankExplanation(exactRanking.items[0].coverage,1);
+assert.match(rankExplanation,/Recommendation rank 1 · 65\/97/);
+assert.match(rankExplanation,/exact skill mention coverage/);
+assert.match(rankExplanation,/not an eligibility decision/);
+assert.equal(rankingCtx.recommendationRankExplanation(null,1),'');
+assert.equal(rankingCtx.recommendationRankExplanation({matched:['excel'],missing:[],total:2},1),'');
+assert.equal(rankingCtx.recommendationRankExplanation(exactRanking.items[0].coverage,11),'');
+assert.match(source,/explanation\.textContent=recommendationRankExplanation\(coverage,rankIndex\+1\)/);
+for(const languageIndex of [1,2]){
+ rankingCtx.tr=(...labels)=>labels[languageIndex];
+ assert.ok(rankingCtx.recommendationRankExplanation(exactRanking.items[0].coverage,1).includes('65/97'));
+ assert.ok(!rankingCtx.recommendationRankExplanation(exactRanking.items[0].coverage,1).includes('Recommendation rank'));
+}
+rankingCtx.tr=(en)=>en;
+console.log('PASS localized ranking explanation, exact evidence counts and invalid input guards');
+
 const requirementText=rankingCtx.careerRequirementSummary(requirementReview);
 assert.match(requirementText,/3 – 5 Years/);
 assert.match(requirementText,/Bachelor degree/);
