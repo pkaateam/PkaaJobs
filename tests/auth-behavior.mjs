@@ -2444,6 +2444,21 @@ finishCareer([careerRecord]);assert.equal(await oldCareer,false);assert.equal(ca
 assert.throws(()=>careerCtx.validateCareerFeed([{id:'bad',title:'Engineer',published_at:'2026-12-02T00:00:00Z'}]),/Invalid recent vacancy response/);
 careerCtx.api=async()=>[];assert.equal(await careerCtx.manageCloudCareer('delete'),true);
 console.log('PASS cloud career preference synchronization, feed validation and stale account response protection');
+careerCtx.account={user:{id:careerOwner}};careerCtx.currentUser={id:careerOwner};
+let finishFeed;careerCtx.api=()=>new Promise(resolve=>finishFeed=resolve);
+const pendingFeed=careerCtx.manageCloudCareer('refresh');careerNodes.smartPreferLocation.value='Siem Reap';
+finishFeed([{id:sharedId(1),title:'Engineer',published_at:'2026-12-02T00:00:00Z'}]);
+assert.equal(await pendingFeed,false);assert.equal(careerNodes.smartCareerResults.children.length,0);assert.match(careerNodes.smartCareerStatus.textContent,/Inputs changed/);
+careerCtx.api=async()=>[{id:sharedId(1),title:'Engineer',published_at:'2026-12-02T00:00:00Z'}];
+assert.equal(await careerCtx.manageCloudCareer('refresh'),true);
+const staleFeedButton=careerNodes.smartCareerResults.children[0].children[1];
+let feedOpenCalls=0;careerCtx.openCareerMatch=()=>{feedOpenCalls++;return true;};
+careerNodes.smartCareerAlerts.checked=!careerNodes.smartCareerAlerts.checked;
+assert.equal(staleFeedButton.onclick(),undefined);assert.equal(feedOpenCalls,0);
+careerNodes.smartCareerAlerts.checked=!careerNodes.smartCareerAlerts.checked;
+assert.equal(staleFeedButton.onclick(),true);assert.equal(feedOpenCalls,1);
+console.log('PASS personalized feed stale input and selection guard');
+
 
 const careerOpenNodes={smartCareerStatus:{textContent:''},smartDraft:{value:''},smartResume:{value:'Excel'},smartJob:{value:'0'},smartCompare:{focus(){this.focused=true;}}};
 const openOwner=sharedId(900),openJob={cloudId:sharedId(1),status:'approved',approved:true,expires_at:null,title:'Engineer'};
@@ -2456,6 +2471,7 @@ const feedButton={isConnected:true,disabled:false},feedJob={id:openJob.cloudId};
 assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),true);assert.equal(careerOpenNodes.smartJob.value,'1');assert.equal(verifies,1);assert.equal(clears,1);
 careerOpenNodes.smartDraft.value='Unsaved draft';assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),false);assert.equal(verifies,1);assert.equal(careerOpenNodes.smartDraft.value,'Unsaved draft');
 careerOpenNodes.smartDraft.value='';openCtx.catalog=[openJob,openJob];assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),false);assert.equal(verifies,1);
+for(const conflict of [{...openJob,approved:false,status:'rejected'},{...openJob,cloudId:' '+openJob.cloudId+' '},{...openJob,cloudId:openJob.cloudId.toUpperCase(),approved:false}]){openCtx.catalog=[openJob,conflict];assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),false);assert.equal(verifies,1);}
 openCtx.catalog=[openJob];let finishOpen;openCtx.verifyApplicationVacancy=()=>new Promise(resolve=>finishOpen=resolve);
 const pendingOpen=openCtx.openCareerMatch(feedJob,feedButton);openCtx.sessionGeneration++;finishOpen();assert.equal(await pendingOpen,false);assert.equal(clears,1);
 console.log('PASS recent vacancy opening, duplicate protection, unsaved draft preservation and stale account guard');
