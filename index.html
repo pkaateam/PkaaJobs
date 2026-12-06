@@ -5239,16 +5239,18 @@ commit;
    const message=error?.message, known=Object.hasOwn(candidateCvMessages,message)?candidateCvMessages[message]:null;
    return known?tr(message,known[0],known[1]):tr('CV operation failed. Sign in again or retry.','ប្រតិបត្តិការប្រវត្តិរូបបរាជ័យ។ សូមចូលគណនីម្តងទៀត ឬសាកល្បងឡើងវិញ។','简历操作失败，请重新登录或重试。');
  }
- let candidateCvBusy=false;
+ let candidateCvBusy=null;
+ function candidateCvLockCurrent(lock){return Boolean(lock&&lock.owner===account?.user?.id&&lock.owner===currentUser?.id&&lock.generation===sessionGeneration);}
+ function resetStaleCandidateCvLock(){if(candidateCvBusy&&!candidateCvLockCurrent(candidateCvBusy)){candidateCvBusy=null;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=false;}}
  async function candidateCvAction(action){
-   if(candidateCvBusy)return;
+   resetStaleCandidateCvLock();if(candidateCvBusy)return;
    const owner=account?.user?.id,generation=sessionGeneration;
    if(!owner||currentUser?.id!==owner)throw Error('Sign in first.');
    const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
    clearCandidateCvPreview();
    const previewRevision=candidateCvPreviewRevision;
    const input=el('candidateCvFile'),statusNode=el('candidateCvStatus');
-   candidateCvBusy=true;
+   const lock={owner,generation};candidateCvBusy=lock;
    el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=true;
    try{
      if(action==='upload'){
@@ -5269,7 +5271,7 @@ commit;
        }else if(same()&&action==='download')downloadFile(blob,'PkaaJobs-CV.pdf');
      }
    }catch(error){if(same())statusNode.textContent=candidateCvError(error);}
-   finally{candidateCvBusy=false;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=false;}
+   finally{if(candidateCvBusy===lock){candidateCvBusy=null;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=false;}}
  }
  el('candidateCvUpload').onclick=()=>candidateCvAction('upload').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
  el('candidateCvDownload').onclick=()=>candidateCvAction('download').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
@@ -7737,14 +7739,14 @@ if(sharedNotificationCenterReleased===true){
  }
  handle('cloudHistory',()=>openApplicationHistory());
  handle('cloudUpload',async()=>{
-   if(candidateCvBusy){status(candidateCvError(Error('Another CV operation is in progress.')));return;}
+   resetStaleCandidateCvLock();if(candidateCvBusy){status(candidateCvError(Error('Another CV operation is in progress.')));return;}
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
    if(!same()){status(candidateCvError(Error('Sign in first.')));return;}
-   candidateCvBusy=true;
+   const lock={owner,generation};candidateCvBusy=lock;
    try{await savePrivateCandidateCv(el('cloudPdf').files?.[0]);if(same()){el('cloudPdf').value='';status(tr('Private PDF saved.','បានរក្សាទុក PDF ឯកជន។','私人 PDF 已保存。'));}}
    catch(error){if(same())status(candidateCvError(error));}
-   finally{candidateCvBusy=false;}
+   finally{if(candidateCvBusy===lock)candidateCvBusy=null;}
  });
  handle('cloudGetPdf',async()=>{
    const owner=account?.user?.id,generation=sessionGeneration;
@@ -8404,6 +8406,8 @@ if(sharedNotificationCenterReleased===true){
    }
  }
  window.addEventListener('pkaa-business-reset',resetCandidateNotificationState);
+ window.addEventListener('pkaa-business-reset',resetStaleCandidateCvLock);
+ window.addEventListener('pkaa-business-auth-change',resetStaleCandidateCvLock);
  window.addEventListener('pkaa-business-auth-change',syncCandidateNotificationIdentity);
 
  document.querySelector('a[href="#pkaiTools"]').onclick=e=>{
