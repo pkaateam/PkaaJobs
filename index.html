@@ -7973,6 +7973,9 @@ if(sharedNotificationCenterReleased===true){
  }
  function explicitSkillCoverage(cv,rawSkills){
    if(typeof cv!=='string'||typeof rawSkills!=='string'||cv.length>100000||rawSkills.length>10000)return null;
+   // Reject hidden direction overrides and control characters rather than scoring spoofed text.
+   const unsafe=/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
+   if(unsafe.test(cv)||unsafe.test(rawSkills))return null;
    const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim();
    const phrases=[...new Set(rawSkills.split(/[,;，；、\n\r]+/u).map(normalize).filter(Boolean))];
    if(!phrases.length||phrases.length>100||phrases.some(p=>p.length>150||!/[\p{L}\p{N}]/u.test(p)))return null;
@@ -8023,7 +8026,7 @@ if(sharedNotificationCenterReleased===true){
    if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
    const location=typeof raw.location==='string'?raw.location.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase():null;
    const type=raw.type??'',mode=raw.mode??'';
-   if(location===null||location.length>80||!['','Full-time','Part-time','Contract','Temporary','Internship','Freelance'].includes(type)||!['','On-site','Remote','Hybrid'].includes(mode))return null;
+   if(location===null||location.length>80||/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(raw.location)||!['','Full-time','Part-time','Contract','Temporary','Internship','Freelance'].includes(type)||!['','On-site','Remote','Hybrid'].includes(mode))return null;
    return {location,type,mode};
  }
  function rankPublishedSkills(cv,rows,now=Date.now(),rawPreferences={location:''}){
@@ -8031,9 +8034,10 @@ if(sharedNotificationCenterReleased===true){
    if(!preferences)return {items:[],scanned:0,truncated:false,invalid:true,invalidPreferences:true};
    if(typeof cv!=='string'||!cv.trim()||cv.length>10000||!Array.isArray(rows)||!Number.isFinite(now))return {items:[],scanned:0,truncated:false,invalid:true};
    // Conflicting copies must not become recommendations even if only one copy appears published.
-   const counts=new Map();for(const j of rows){if(typeof j?.cloudId==='string'&&j.cloudId.trim())counts.set(j.cloudId,(counts.get(j.cloudId)||0)+1);}
-   const eligible=rows.filter(j=>typeof j?.cloudId==='string'&&j.cloudId.trim()&&j.cloudId===j.cloudId.trim()&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at,now));
-   const unique=eligible.filter(j=>counts.get(j.cloudId)===1);
+   const identity=value=>typeof value==='string'&&value.length<=128?value.trim().toLowerCase():'';
+   const counts=new Map();for(const j of rows){const key=identity(j?.cloudId);if(key)counts.set(key,(counts.get(key)||0)+1);}
+   const eligible=rows.filter(j=>identity(j?.cloudId)&&j.cloudId===j.cloudId.trim()&&!/[\u0000-\u0020\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(j.cloudId)&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at,now));
+   const unique=eligible.filter(j=>counts.get(identity(j.cloudId))===1);
    const normalize=value=>typeof value==='string'?value.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase():'';
    const preferred=unique.filter(j=>(!preferences.location||normalize(j.location).includes(preferences.location))&&(!preferences.type||normalize(j.employment_type)===normalize(preferences.type))&&(!preferences.mode||normalize(j.work_mode)===normalize(preferences.mode)));
    const bounded=preferred.slice(0,1000),items=[];
