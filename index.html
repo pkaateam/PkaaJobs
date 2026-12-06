@@ -6760,12 +6760,14 @@ commit;
    const revision=++candidateDashboardRevision;
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===candidateDashboardRevision&&canApplyAsCandidate();
-   if(!same())return;
    const out=el('candidateDashboardMetrics');
+   if(!same()){out?.replaceChildren();return;}
+   if(!out)return;
+   out.replaceChildren();
    out.textContent=tr('Loading statistics…','កំពុងផ្ទុកស្ថិតិ…','正在加载统计…');
    try{
      const result=await api('/rest/v1/rpc/my_candidate_dashboard','POST',{});
-     if(!same())return;
+     if(!same()){if(revision===candidateDashboardRevision)out.replaceChildren();return;}
      if(!result||candidateMetricKeys.some(key=>!Number.isSafeInteger(result[key])||result[key]<0)||candidateMetricKeys.slice(1).reduce((total,key)=>total+result[key],0)!==result.applications)throw Error('Invalid statistics response.');
      out.replaceChildren();
      for(const key of candidateMetricKeys){
@@ -6781,8 +6783,15 @@ commit;
        };
        card.append(count,label,button);out.append(card);
      }
+     const summary=document.createElement('article'),heading=document.createElement('strong'),active=document.createElement('p'),terminal=document.createElement('p'),note=document.createElement('p');
+     heading.textContent=tr('Application progress','វឌ្ឍនភាពពាក្យសុំ','申请进度');
+     const inProgress=result.submitted+result.reviewing+result.shortlisted+result.interview;
+     active.textContent=tr('In progress: ','កំពុងដំណើរការ៖ ','处理中：')+inProgress.toLocaleString(locale);
+     terminal.textContent=tr('Closed: ','បានបិទ៖ ','已结束：')+(result.hired+result.rejected+result.withdrawn).toLocaleString(locale);
+     note.textContent=tr('Current cloud application counts only; browser-only records and historical conversion rates are excluded.','រាប់តែពាក្យសុំអនឡាញបច្ចុប្បន្ន មិនរាប់កំណត់ត្រាក្នុងកម្មវិធីរុករក និងអត្រាបម្លែងប្រវត្តិសាស្ត្រ។','仅统计当前云端申请，不含浏览器本地记录及历史转化率。');
+     summary.append(heading,active,terminal,note);out.append(summary);
    }catch(error){
-     if(!same())return;
+     if(!same()){if(revision===candidateDashboardRevision)out.replaceChildren();return;}
      out.replaceChildren();
      out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');
      const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline';
