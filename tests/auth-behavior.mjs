@@ -661,7 +661,7 @@ const translateStart=source.indexOf(' let revision=0;\n function updateTranslati
 assert.ok(translateStart>=0&&translateEnd>translateStart);
 const translateFields={smartText:{value:'Private fixture',addEventListener(){}},smartFrom:{value:'en',addEventListener(){}},smartTo:{value:'km',addEventListener(){}},smartOnline:{},smartTranslation:{textContent:''},smartLocal:{}};
 let translateRelease,translateDestroyed=0;
-const translateContext={URL,URLSearchParams,el:id=>translateFields[id],sessionGeneration:1,applyFormRevision:1,Translator:{availability:async()=> 'available',create:async()=>({translate:()=>new Promise(resolve=>{translateRelease=resolve;}),destroy:()=>{translateDestroyed++;}})}};
+const translateContext={URL,URLSearchParams,el:id=>translateFields[id],sessionGeneration:1,applyFormRevision:1,account:null,currentUser:null,Translator:{availability:async()=> 'available',create:async()=>({translate:()=>new Promise(resolve=>{translateRelease=resolve;}),destroy:()=>{translateDestroyed++;}})}};
 runInNewContext(source.slice(translateStart,translateEnd),translateContext);
 for(const change of ['account','reset','text','language','none']){
  translateFields.smartText.value='Private fixture';translateFields.smartTo.value='km';translateFields.smartTranslation.textContent='';translateRelease=null;
@@ -702,6 +702,28 @@ for(const invalid of [{text:'',from:'en',to:'km'},{text:'x'.repeat(10001),from:'
  translateContext.updateTranslation();assert.equal(translateFields.smartOnline.hidden,true);externalClick();
 }
 assert.equal(externalTranslations.length,1);assert.equal(externalPrompts,2);
+const mutations=[
+ ()=>translateContext.sessionGeneration++,
+ ()=>translateContext.applyFormRevision++,
+ ()=>{translateContext.account={user:{id:'candidate-b'}};},
+ ()=>{translateContext.currentUser={id:'candidate-b'};},
+ ()=>{translateFields.smartText.value='Different text';},
+ ()=>{translateFields.smartFrom.value='zh-CN';},
+ ()=>{translateFields.smartTo.value='zh-CN';},
+ ()=>{translateFields.smartOnline.hidden=true;},
+ ()=>translateContext.updateTranslation()
+];
+for(const mutate of mutations){
+ translateContext.account={user:{id:'candidate-a'}};translateContext.currentUser={id:'candidate-a'};
+ translateFields.smartText.value='Synthetic consent fixture';translateFields.smartFrom.value='en';translateFields.smartTo.value='km';translateContext.updateTranslation();
+ translateContext.confirm=()=>{mutate();return true;};
+ externalClick();assert.equal(externalTranslations.length,1,'Changed context must invalidate consent');
+}
+translateContext.account={user:{id:'candidate-b'}};translateContext.currentUser={id:'candidate-b'};
+translateFields.smartText.value='Synthetic new candidate text';translateFields.smartFrom.value='en';translateFields.smartTo.value='km';translateContext.updateTranslation();
+translateContext.confirm=()=>true;externalClick();
+assert.equal(externalTranslations.length,2);assert.equal(new URL(externalTranslations[1][0]).searchParams.get('text'),'Synthetic new candidate text');
+console.log('PASS external translation consent revalidation, cross-account rejection and fresh consent positive control');
 translateFields.smartText.value='x'.repeat(10001);translateFields.smartFrom.value='en';translateFields.smartTo.value='km';
 await translateFields.smartLocal.onclick();assert.match(translateFields.smartTranslation.textContent,/10,000 characters/);
 console.log('PASS explicit external translation consent, private text excluded from link, input limits and supported languages');

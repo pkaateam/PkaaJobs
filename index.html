@@ -8395,7 +8395,10 @@ if(sharedNotificationCenterReleased===true){
    event.preventDefault();
    const text=el('smartText').value.trim(),from=el('smartFrom').value,to=el('smartTo').value;
    if(!translationInputValid(text,from,to)||from===to||el('smartOnline').hidden)return;
+   const token=revision,generation=sessionGeneration,formRevision=applyFormRevision,owner=account?.user?.id,identity=currentUser?.id;
    if(!confirm(tr('Send this text to Google Translate? Do not include confidential or personal information.','ផ្ញើអត្ថបទនេះទៅ Google Translate? កុំបញ្ចូលព័ត៌មានសម្ងាត់ ឬព័ត៌មានផ្ទាល់ខ្លួន។','将此文本发送至 Google 翻译？请勿包含机密或个人信息。')))return;
+   // Consent authorizes only the exact text, language pair and active account context.
+   if(token!==revision||generation!==sessionGeneration||formRevision!==applyFormRevision||owner!==account?.user?.id||identity!==currentUser?.id||text!==el('smartText').value.trim()||from!==el('smartFrom').value||to!==el('smartTo').value||el('smartOnline').hidden)return;
    const url=new URL('https://translate.google.com/');url.search=new URLSearchParams({sl:from,tl:to,text,op:'translate'});
    window.open(url.toString(),'_blank','noopener,noreferrer');
  };
