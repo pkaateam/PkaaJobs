@@ -2850,23 +2850,35 @@ function openApplicationsModal() {
   openModal('applicationsModal');
 }
 
+const localWithdrawalOperations=new Set();
 async function withdrawApplication(idx) {
-  if (confirm("Are you sure you want to withdraw this application?")) {
-    const owner=currentUser?.id,application = myApplications[idx];
-    if(!owner||application?.applicantId!==owner)return;
-    if (application && application.reference && application.documents) {
-      try { await documentStore('delete', application.reference); }
-      catch { toast('Could not remove the documents. Please try again.'); return; }
-    }
-    if(currentUser?.id!==owner)return;
-    const next=myApplications.filter(item=>item.reference!==application.reference);
-    localStorage.setItem(applicationStorageKey(owner),JSON.stringify(next));
-    myApplications=next;
-    updateAuthUI();
-    renderJobs();
-    openApplicationsModal();
-    toast("Application withdrawn.");
-  }
+  const owner=currentUser?.id,revision=applyFormRevision,application=myApplications[idx];
+  const same=()=>currentUser?.id===owner&&revision===applyFormRevision&&canApplyAsCandidate();
+  if(!owner||!same()||application?.applicantId!==owner||typeof application.reference!=='string')return;
+  const operation=JSON.stringify([owner,application.reference]);
+  if(localWithdrawalOperations.has(operation)||!confirm("Remove this browser-only application and its local documents? Cloud applications are unchanged."))return;
+  if(!same())return;
+  localWithdrawalOperations.add(operation);
+  let removed=false,cleanupFailed=false;
+  try{
+    const key=applicationStorageKey(owner);
+    const remove=async()=>{
+      if(!same())return;
+      const raw=localStorage.getItem(key),rows=raw===null?[]:JSON.parse(raw);
+      if(!Array.isArray(rows)||rows.some(row=>!row||row.applicantId!==owner||typeof row.reference!=='string'))throw Error('Invalid stored applications.');
+      const matches=rows.filter(row=>row.reference===application.reference);
+      if(matches.length!==1)throw Error('Application removal not confirmed.');
+      const next=rows.filter(row=>row.reference!==application.reference);
+      localStorage.setItem(key,JSON.stringify(next));removed=true;myApplications=next;
+      if(matches[0].documents){try{await documentStore('delete',application.reference);}catch{cleanupFailed=true;}}
+    };
+    if(globalThis.navigator?.locks?.request)await navigator.locks.request('pkaajobs-local-applications:'+owner,remove);
+    else await remove();
+  }catch{if(same())toast('Could not confirm local application removal. Refresh and retry.');}
+  finally{localWithdrawalOperations.delete(operation);}
+  if(!removed||!same())return;
+  updateAuthUI();renderJobs();openApplicationsModal();
+  toast(cleanupFailed?'Application removed, but document cleanup could not be confirmed. Reference '+application.reference:'Browser-only application removed.');
 }
 
 // User Profile Modal
@@ -6202,6 +6214,7 @@ commit;
  }
  function displayApplication(row,userId,generation){
    const same=()=>generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId;
+   const authorized=()=>same()&&(row.applicant_id===userId?canApplyAsCandidate():row.jobs?.companies?.owner_id===userId&&canPostAsEmployer());
    const card=document.createElement('article');
    const heading=document.createElement('strong');
    heading.textContent=[row.jobs?.title||'Vacancy',row.jobs?.companies?.name].filter(Boolean).join(' · ');
@@ -6219,7 +6232,7 @@ commit;
    async function refreshStatusHistory(){
      const revision=++historyRevision;
      historyContent.replaceChildren();
-     const active=()=>same()&&card.isConnected&&historyPanel.open&&revision===historyRevision;
+     const active=()=>authorized()&&card.isConnected&&historyPanel.open&&revision===historyRevision;
      if(!active())return;
      historyContent.textContent=tr('Loading status history…','កំពុងផ្ទុកប្រវត្តិស្ថានភាព…','正在加载状态历史…');
      try{
@@ -6250,14 +6263,14 @@ commit;
      download.type='button';download.className='btn btn-outline';
      download.textContent=tr('Download submitted CV','ទាញយកប្រវត្តិរូបដែលបានដាក់ពាក្យ','下载已提交的简历');
      download.onclick=async()=>{
-       if(!same()||download.disabled||!card.isConnected)return;
+       if(!authorized()||download.disabled||!card.isConnected)return;
        download.disabled=true;
        try{
          const blob=await api('/storage/v1/object/authenticated/application-documents/'+expected.split('/').map(encodeURIComponent).join('/'));
-         if(!same()||!card.isConnected)return;
+         if(!authorized()||!card.isConnected)return;
          if(!(blob instanceof Blob)||blob.size<5||blob.size>10485760||await blob.slice(0,5).text()!=='%PDF-')throw Error('Invalid PDF attachment.');
-         if(same()&&card.isConnected)downloadFile(blob,'PkaaJobs-submitted-CV.pdf');
-       }catch(error){if(same()&&card.isConnected)status(tr('Unable to download this attachment. Refresh history and retry.','មិនអាចទាញយកឯកសារនេះបានទេ។ សូមធ្វើបច្ចុប្បន្នភាពប្រវត្តិ និងសាកល្បងម្ដងទៀត។','无法下载附件，请刷新记录并重试。'));}
+         if(authorized()&&card.isConnected)downloadFile(blob,'PkaaJobs-submitted-CV.pdf');
+       }catch(error){if(authorized()&&card.isConnected)status(tr('Unable to download this attachment. Refresh history and retry.','មិនអាចទាញយកឯកសារនេះបានទេ។ សូមធ្វើបច្ចុប្បន្នភាពប្រវត្តិ និងសាកល្បងម្ដងទៀត។','无法下载附件，请刷新记录并重试。'));}
        finally{download.disabled=false;}
      };
      card.append(download);
