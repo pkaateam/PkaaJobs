@@ -3522,6 +3522,27 @@ async function main(){
       const publicPublished=await fetch(acceptanceURL(origin,'/rest/v1/jobs?id=eq.'+drafts[0].id+'&select=id,title,status'),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
       assert.equal(publicPublished.status,200);assert.deepEqual(await publicPublished.json(),[{id:drafts[0].id,title:drafts[0].title,status:'approved'}]);
       console.log('PASS real administrator vacancy publication, independent audit and anonymous visibility');
+      // CAN-R05-I-C07-A: exercise the published vacancy while its exact review fixture remains live.
+      // Use a separate disposable candidate so the existing participant replay credentials
+      // and one-shot communication browser sessions remain untouched.
+      const candidateEmail='pkaajobs-admin-test-candidate-'+randomUUID()+'@example.invalid';
+      const candidatePassword=randomBytes(32).toString('base64url')+'Aa1!';
+      const candidate=await adapter.createUser({email:candidateEmail,password:candidatePassword,email_confirm:true});
+      assert.match(candidate.id,uuid);assert.equal(candidate.email,candidateEmail);
+      assert.notEqual(candidate.id,identity.id);assert.notEqual(candidate.id,reviewer.id);
+      try{
+       await adapter.assignRole(candidate.id,'candidate',candidateEmail);
+       assert.equal(published[0].skills,'Project Management','Published AI fixture skills missing');
+       await runAuthenticatedBrowser({env:browserEnv,identity:{id:candidate.id,email:candidateEmail,password:candidatePassword,role:'candidate'},viewport,candidateVacancy:{owner:identity.id}});
+       const applications=await call('/rest/v1/applications?applicant_id=eq.'+candidate.id+'&job_id=eq.'+drafts[0].id,'GET');
+       assert.ok(applications.ok);assert.deepEqual(await applications.json(),[],'Declined candidate consent unexpectedly persisted application');
+       console.log('PASS real approved vacancy candidate multilingual browser journey and declined consent');
+      }finally{
+       // Exact fresh candidate only; browser CV deletion and local sample withdrawal
+       // are independently checked by the browser. Account cleanup remains mandatory.
+       await adapter.deleteUser(candidate.id,candidateEmail);
+      }
+
      }finally{
       try{
        try{await dbAdapter.cleanupBrowserPublishedVacancy({company:company.id,owner:identity.id,job:drafts[0].id,reviewer:reviewer.id});}
