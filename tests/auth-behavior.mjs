@@ -261,6 +261,23 @@ assert.equal(profileContext.currentUser.name,'Updated');assert.equal(profileCont
 loading=profileContext.syncAccountProfile();profileContext.sessionGeneration++;profileReply([{id:'a',full_name:'Stale'}]);await loading;
 assert.equal(profileContext.currentUser.name,'Updated');
 console.log('PASS profile ownership and stale response guards');
+let oldProfile=profileContext.syncAccountProfile(),finishOldProfile=profileReply;
+let newProfile=profileContext.syncAccountProfile(),finishNewProfile=profileReply;
+finishNewProfile([{id:'a',full_name:'Newest'}]);await newProfile;
+finishOldProfile([{id:'a',full_name:'Outdated'}]);await oldProfile;
+assert.equal(profileContext.currentUser.name,'Newest');
+oldProfile=profileContext.syncAccountProfile();finishOldProfile=profileReply;
+newProfile=profileContext.syncAccountProfile();finishNewProfile=profileReply;
+finishNewProfile([{id:'a',full_name:'Confirmed'}]);await newProfile;
+finishOldProfile(null);await oldProfile;
+assert.equal(profileContext.currentUser.profileLoaded,true);
+assert.equal(profileContext.currentUser.name,'Confirmed');
+oldProfile=profileContext.syncAccountProfile();finishOldProfile=profileReply;
+profileContext.syncAccountProfile.revision++;
+finishOldProfile([{id:'a',full_name:'Before save'}]);await oldProfile;
+assert.equal(profileContext.currentUser.name,'Confirmed');
+console.log('PASS overlapping profile refresh and invalidated read protection');
+
 const storageContext={currentUser:{id:'a'},myApplications:[],savedJobIds:[],showingOnlySaved:false,readLocal:(key)=>key.includes('saved_jobs')?[1,1,2,'bad',0,-1,1.5,Number.MAX_SAFE_INTEGER+1,null,'cloud:00000000-0000-4000-8000-000000000123','cloud:00000000-0000-4000-8000-000000000123','cloud:bad']:[{applicantId:'a'},{applicantId:'b'},{}]};
 for(const name of ['applicationStorageKey','loadAccountApplications']){
  const line=source.split('\n').find(x=>x.startsWith('function '+name+'('));assert.ok(line);runInNewContext(line,storageContext);
