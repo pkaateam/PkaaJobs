@@ -208,6 +208,20 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   check(record.applicantId===fixture.id&&record.jobId===sample.id&&record.candidateEmail===fixture.email&&stored.length===1&&stored[0].reference===record.reference&&el("toast").textContent.includes("not sent to the employer"),"sample application saved locally");
   const docs=await documentStore("get",record.reference);
   check(docs?.length===1&&await docs[0].text()===syntheticCv(),"sample application attachment retained");
+  check(/^PJ-[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$/.test(record.reference),"sample application saved locally");
+  openApply(sample.id);
+  check(el("candidateMessage").value===""&&el("candidateCV").files.length===0&&el("candidateEmail").value===fixture.email,"sample application opened");
+  el("candidatePhone").value="000000000";
+  // The persisted duplicate check must remain effective even if the local in-memory list is stale.
+  const originalRows=myApplications;
+  try{
+   myApplications=[];
+   el("applyForm").requestSubmit();
+   await until(()=>!el("applyForm").querySelector("[type=submit]").disabled,"sample application saved locally");
+   check(JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]").length===1&&el("applyModal").classList.contains("open"),"sample application saved locally");
+   const retained=await documentStore("get",record.reference);
+   check(retained?.length===1&&await retained[0].text()===syntheticCv(),"sample application attachment retained");
+  }finally{myApplications=originalRows;closeModal("applyModal");}
   sessionStorage.setItem("pkaaSampleAcceptanceReference",record.reference);
  }
  async function verifySampleWithdrawal(){
@@ -226,7 +240,8 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
    await until(()=>myApplications.length===0&&!el("applicationsList").textContent.includes(reference),"sample application withdrawn");
    check(prompts===2&&JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]").length===0,"sample application withdrawn");
   }finally{window.confirm=original;}
-  check(await documentStore("get",reference)===undefined,"sample application attachment removed");
+  await until(async()=>await documentStore("get",reference)===undefined,"sample application attachment removed");
+  check(await documentStore("get",reference)===undefined&&JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]").length===0,"sample application attachment removed");
   closeModal("applicationsModal");sessionStorage.removeItem("pkaaSampleAcceptanceReference");
  }
  async function verifyBrowserCompanyRequest(restored=false){
