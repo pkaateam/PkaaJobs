@@ -7989,14 +7989,18 @@ if(sharedNotificationCenterReleased===true){
      ['etabs','csi etabs'],
      ['revit','autodesk revit'],
      ['javascript','java script'],
-     ['project management','ការគ្រប់គ្រងគម្រោង','项目管理'],
-     ['customer service','សេវាអតិថិជន','客户服务'],
-     ['data entry','បញ្ចូលទិន្នន័យ','数据录入'],
-     ['bookkeeping','记账'],
-     ['quality control','质量控制'],
-     ['inventory management','库存管理']
+     ['project management','ការគ្រប់គ្រងគម្រោង','项目管理','專案管理','項目管理'],
+     ['customer service','សេវាអតិថិជន','客户服务','客戶服務'],
+     ['data entry','បញ្ចូលទិន្នន័យ','数据录入','資料輸入','數據錄入'],
+     ['bookkeeping','记账','記帳','ការកត់ត្រាបញ្ជីគណនេយ្យ'],
+     ['quality control','质量控制','品質管制','質量控制','ការត្រួតពិនិត្យគុណភាព'],
+     ['inventory management','库存管理','庫存管理','ការគ្រប់គ្រងសារពើភ័ណ្ឌ'],
+     ['structural analysis','结构分析','結構分析','ការវិភាគរចនាសម្ព័ន្ធ'],
+     ['site supervision','施工现场监督','施工現場監督','ការត្រួតពិនិត្យការដ្ឋាន'],
+     ['financial reporting','财务报告','財務報告','របាយការណ៍ហិរញ្ញវត្ថុ'],
+     ['human resource management','人力资源管理','人力資源管理','ការគ្រប់គ្រងធនធានមនុស្ស']
    ];
-   const aliases=new Map();for(const group of groups)for(const term of group)aliases.set(term,group);
+   const aliases=new Map();for(const rawGroup of groups){const group=[...new Set(rawGroup.map(normalize))];for(const term of group){if(aliases.has(term))return null;aliases.set(term,group);}}
    const resume=normalize(cv);
    function mentions(phrase){
      const unspaced=/[\p{Script=Khmer}\p{Script=Han}]/u.test(phrase)&&!/[\p{Script=Latin}]/u.test(phrase);
