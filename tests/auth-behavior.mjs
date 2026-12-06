@@ -1022,6 +1022,20 @@ let finishHistory;stageCtx.api=()=>new Promise(resolve=>{finishHistory=resolve;}
 const pendingHistory=historyPanel.ontoggle();historyPanel.open=false;await historyPanel.ontoggle();finishHistory([event]);await pendingHistory;
 assert.equal(historyOutput.children.length,0);assert.equal(historyOutput.textContent,'');
 console.log('PASS application status history scoped query, response validation and close cancellation');
+historyPanel.open=true;withdrawalRole=false;
+const historyCallsBefore=stageRequests.length;
+await historyPanel.ontoggle();
+assert.equal(stageRequests.length,historyCallsBefore);
+assert.equal(historyOutput.children.length,0);
+withdrawalRole=true;
+let resolveRoleHistory;
+stageCtx.api=()=>new Promise(resolve=>{resolveRoleHistory=resolve;});
+const roleHistoryPending=historyPanel.ontoggle();
+withdrawalRole=false;resolveRoleHistory([event]);await roleHistoryPending;
+assert.equal(historyOutput.children.length,0);
+withdrawalRole=true;
+console.log('PASS application status history role revocation before and during retrieval');
+
 
 stageCtx.api=async(url,method)=>{
  if(method==='PATCH')return [{id:'app-1',applicant_id:'candidate',status:'withdrawn'}];
@@ -1356,6 +1370,29 @@ assert.equal(JSON.parse(formStored.get('applications:owner-b')).length,2);
 assert.equal(formOpen,false);
 console.log('PASS collision-resistant references, persisted duplicate checks, owned document rollback and post-commit recovery');
 
+
+const localWithdrawStart=source.indexOf('const localWithdrawalOperations=new Set();'),localWithdrawEnd=source.indexOf('// User Profile Modal',localWithdrawStart);
+assert.ok(localWithdrawStart>=0&&localWithdrawEnd>localWithdrawStart);
+const localWithdrawRow={applicantId:'owner',reference:'PJ-LOCAL',documents:['cv.pdf']};
+let localWithdrawRaw=JSON.stringify([localWithdrawRow]),localWithdrawFail=false,localWithdrawDocs=[],localWithdrawNotices=[],localWithdrawRefresh=0,localWithdrawConsent=true;
+const localWithdrawCtx={currentUser:{id:'owner'},applyFormRevision:1,myApplications:[localWithdrawRow],canApplyAsCandidate:()=>true,confirm:()=>localWithdrawConsent,applicationStorageKey:id=>'applications:'+id,localStorage:{getItem:()=>localWithdrawRaw,setItem:(key,value)=>{if(localWithdrawFail)throw Error('quota');localWithdrawRaw=value;}},documentStore:async(...args)=>{localWithdrawDocs.push(args);},toast:x=>localWithdrawNotices.push(x),updateAuthUI:()=>localWithdrawRefresh++,renderJobs:()=>{},openApplicationsModal:()=>{}};
+runInNewContext(source.slice(localWithdrawStart,localWithdrawEnd),localWithdrawCtx);
+localWithdrawConsent=false;await localWithdrawCtx.withdrawApplication(0);assert.equal(localWithdrawDocs.length,0);
+localWithdrawConsent=true;localWithdrawFail=true;await localWithdrawCtx.withdrawApplication(0);
+assert.equal(JSON.parse(localWithdrawRaw).length,1);assert.equal(localWithdrawDocs.length,0);
+localWithdrawFail=false;localWithdrawCtx.documentStore=async(...args)=>{localWithdrawDocs.push(args);throw Error('cleanup failed');};
+await localWithdrawCtx.withdrawApplication(0);assert.equal(JSON.parse(localWithdrawRaw).length,0);assert.equal(localWithdrawDocs.length,1);
+assert.match(localWithdrawNotices.at(-1),/cleanup could not be confirmed/);assert.equal(localWithdrawRefresh,1);
+localWithdrawRaw=JSON.stringify([localWithdrawRow]);localWithdrawCtx.myApplications=[localWithdrawRow];
+let finishLocalWithdraw,signalLocalWithdraw;
+const localWithdrawStarted=new Promise(resolve=>{signalLocalWithdraw=resolve;});
+localWithdrawCtx.documentStore=async(...args)=>{localWithdrawDocs.push(args);signalLocalWithdraw();await new Promise(resolve=>{finishLocalWithdraw=resolve;});};
+const pendingLocalWithdraw=localWithdrawCtx.withdrawApplication(0);await localWithdrawStarted;
+localWithdrawCtx.myApplications=[localWithdrawRow];await localWithdrawCtx.withdrawApplication(0);
+assert.equal(localWithdrawDocs.length,2);
+localWithdrawCtx.applyFormRevision++;localWithdrawCtx.currentUser={id:'other'};localWithdrawCtx.myApplications=[];
+finishLocalWithdraw();await pendingLocalWithdraw;assert.equal(localWithdrawRefresh,1);assert.equal(localWithdrawCtx.myApplications.length,0);
+console.log('PASS local withdrawal persistence before document cleanup, failure reporting, duplicate guard and stale account isolation');
 
 const inboxStart=source.indexOf('function localInboxKey(){'),inboxEnd=source.indexOf('function documentStore(',inboxStart);
 assert.ok(inboxStart>=0&&inboxEnd>inboxStart);
