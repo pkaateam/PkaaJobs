@@ -2548,6 +2548,34 @@ openCtx.refreshShared=()=>new Promise(resolve=>finishRefresh=()=>{openCtx.catalo
 const refreshOpen=openCtx.openCareerMatch({id:thirdOpenJob.cloudId},{isConnected:true,disabled:false});
 careerOpenNodes.smartJob.value='0';finishRefresh();assert.equal(await refreshOpen,false);assert.equal(careerOpenNodes.smartJob.value,'0');
 console.log('PASS latest career vacancy selection wins and refresh preserves user-selected vacancy');
+ 
+// CAN-R05-I-A: exercise the production recommendation handler and secure opening helper together.
+const aiJourneyNodes={smartRecommend:{},smartResume:{value:'项目管理'},smartRecommendResults:stageNode('div'),smartRecommendStatus:{textContent:''},smartDraft:{value:''},smartJob:{value:'0'},smartCompare:{focus(){this.focused=true;}}};
+const aiJourneyJob=published(sharedId(72),'Project Management',{title:'Project Engineer',company:'Fixture Employer',industry:'Construction',career_level:'Entry Level'});
+let aiJourneyScope={industry:'Construction',level:'Entry Level'},aiJourneyChecks=0,aiJourneyClears=0,aiJourneyFinish;
+const aiJourneyCtx={...rankingCtx,locale:'en',tr:x=>x,document:{createElement:stageNode},el:id=>aiJourneyNodes[id],account:{user:{id:openOwner}},currentUser:{id:openOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,catalog:[{cloudId:sharedId(73)},aiJourneyJob],currentRecommendationPreferences:()=>({location:''}),currentRecommendationScope:()=>aiJourneyScope,verifyApplicationVacancy:async()=>{aiJourneyChecks++;},refreshShared:async()=>{},clearDraft:()=>{aiJourneyClears++;}};
+runInNewContext(source.slice(careerOpenStart,careerOpenEnd),aiJourneyCtx);
+const aiJourneyStart=source.indexOf(" el('smartRecommend').onclick="),aiJourneyEnd=source.indexOf(" el('smartDownload').onclick=",aiJourneyStart);
+assert.ok(aiJourneyStart>=0&&aiJourneyEnd>aiJourneyStart);
+runInNewContext(source.slice(aiJourneyStart,aiJourneyEnd),aiJourneyCtx);
+const aiJourneySearch=()=>{aiJourneyNodes.smartRecommend.onclick();const card=aiJourneyNodes.smartRecommendResults.children.find(x=>x.tag==='article');assert.ok(card);return card.children[0];};
+let aiJourneyButton=aiJourneySearch();
+assert.match(aiJourneyButton.textContent,/1\/1/);
+assert.equal(await aiJourneyButton.onclick(),true);
+assert.equal(aiJourneyNodes.smartJob.value,'1');assert.equal(aiJourneyChecks,1);assert.equal(aiJourneyClears,1);
+aiJourneyNodes.smartJob.value='0';aiJourneyButton=aiJourneySearch();aiJourneyCtx.sessionGeneration++;
+await aiJourneyButton.onclick();assert.equal(aiJourneyChecks,1);assert.equal(aiJourneyNodes.smartJob.value,'0');
+aiJourneyButton=aiJourneySearch();
+aiJourneyCtx.verifyApplicationVacancy=()=>new Promise(resolve=>{aiJourneyChecks++;aiJourneyFinish=resolve;});
+const aiJourneyPending=aiJourneyButton.onclick();aiJourneyScope={industry:'Finance',level:'Entry Level'};aiJourneyFinish();
+assert.equal(await aiJourneyPending,false);assert.equal(aiJourneyNodes.smartJob.value,'0');assert.equal(aiJourneyClears,1);
+aiJourneyScope={industry:'Construction',level:'Entry Level'};aiJourneyButton=aiJourneySearch();
+aiJourneyCtx.verifyApplicationVacancy=async()=>{throw Error('Vacancy rejected by server');};
+assert.equal(await aiJourneyButton.onclick(),false);assert.equal(aiJourneyNodes.smartJob.value,'0');
+aiJourneyButton=aiJourneySearch();aiJourneyNodes.smartDraft.value='Private edited draft';
+await aiJourneyButton.onclick();assert.equal(aiJourneyNodes.smartDraft.value,'Private edited draft');assert.equal(aiJourneyClears,1);
+console.log('PASS integrated multilingual recommendation handoff, server verification, stale session and scope rejection, and draft protection');
+
 
 const transportStart=source.indexOf(" async function api(path,method='GET',data,prefer,upsert=false){"),transportEnd=source.indexOf(' async function readPrivateCandidateCv(){',transportStart);
 assert.ok(transportStart>=0&&transportEnd>transportStart);
