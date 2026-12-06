@@ -8032,7 +8032,7 @@ if(sharedNotificationCenterReleased===true){
  function rankPublishedSkills(cv,rows,now=Date.now(),rawPreferences={location:''}){
    const preferences=recommendationPreferences(rawPreferences);
    if(!preferences)return {items:[],scanned:0,truncated:false,invalid:true,invalidPreferences:true};
-   if(typeof cv!=='string'||!cv.trim()||cv.length>10000||!Array.isArray(rows)||!Number.isFinite(now))return {items:[],scanned:0,truncated:false,invalid:true};
+   if(typeof cv!=='string'||!cv.trim()||cv.length>10000||!Array.isArray(rows)||!Number.isFinite(now)||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(cv))return {items:[],scanned:0,truncated:false,invalid:true};
    // Conflicting copies must not become recommendations even if only one copy appears published.
    const identity=value=>typeof value==='string'&&value.length<=128?value.trim().toLowerCase():'';
    const counts=new Map();for(const j of rows){const key=identity(j?.cloudId);if(key)counts.set(key,(counts.get(key)||0)+1);}
@@ -8040,9 +8040,10 @@ if(sharedNotificationCenterReleased===true){
    const unique=eligible.filter(j=>counts.get(identity(j.cloudId))===1);
    const normalize=value=>typeof value==='string'?value.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase():'';
    const preferred=unique.filter(j=>(!preferences.location||normalize(j.location).includes(preferences.location))&&(!preferences.type||normalize(j.employment_type)===normalize(preferences.type))&&(!preferences.mode||normalize(j.work_mode)===normalize(preferences.mode)));
-   const bounded=preferred.slice(0,1000),items=[];
+   // Stable selection at the scan boundary, independent of catalog arrival order.
+   const bounded=preferred.slice().sort((a,b)=>a.cloudId<b.cloudId?-1:a.cloudId>b.cloudId?1:0).slice(0,1000),items=[];
    for(const job of bounded){const coverage=explicitSkillCoverage(cv,job.skills);if(coverage?.matched.length)items.push({job,coverage});}
-   items.sort((a,b)=>b.coverage.matched.length*a.coverage.total-a.coverage.matched.length*b.coverage.total||b.coverage.matched.length-a.coverage.matched.length||a.job.cloudId.localeCompare(b.job.cloudId));
+   items.sort((a,b)=>b.coverage.matched.length*a.coverage.total-a.coverage.matched.length*b.coverage.total||b.coverage.matched.length-a.coverage.matched.length||(a.job.cloudId<b.job.cloudId?-1:a.job.cloudId>b.job.cloudId?1:0));
    return {items:items.slice(0,10),scanned:bounded.length,truncated:preferred.length>bounded.length,invalid:false};
  }
  // Summarize only explicit closed USD ranges among the displayed recommendations.
@@ -8312,7 +8313,7 @@ if(sharedNotificationCenterReleased===true){
      const snapshot=JSON.stringify(job);
      button.onclick=()=>{
        if(!button.isConnected||el('smartResume').value.trim()!==cv||JSON.stringify(currentRecommendationPreferences())!==JSON.stringify(preferences))return;
-       const copies=catalog.filter(j=>j?.cloudId===job.cloudId);
+       const copies=catalog.filter(j=>typeof j?.cloudId==='string'&&j.cloudId.trim().toLowerCase()===job.cloudId.trim().toLowerCase());
        const matches=copies.length===1?catalog.map((j,i)=>j?.cloudId===job.cloudId&&JSON.stringify(j)===snapshot&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at)?i:-1).filter(i=>i>=0):[];
        if(matches.length!==1){out.replaceChildren();status.textContent=tr('Vacancy changed. Refresh and search again.','ការងារបានផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព ហើយស្វែងរកម្ដងទៀត។','职位已变更，请刷新后重新搜索。');return;}
        if(el('smartDraft').value.trim()){status.textContent=tr('Keep or clear your existing application draft before opening another vacancy.','សូមរក្សាទុក ឬសម្អាតសេចក្ដីព្រាងមុនពេលបើកការងារផ្សេង។','打开其他职位前请保留或清空现有申请草稿。');return;}
