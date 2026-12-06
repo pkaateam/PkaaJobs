@@ -6210,7 +6210,8 @@ commit;
    showStatus();
    const detail=document.createElement('details'),label=document.createElement('summary'),content=document.createElement('p');
    label.textContent=tr('View application','មើលពាក្យសុំ','查看申请');content.textContent=row.cover_letter||'';
-   detail.append(label,content);card.append(heading,summary,detail);
+   const reference=document.createElement('p');reference.textContent=tr('Reference: ','លេខយោង៖ ','编号：')+row.id;
+   detail.append(label,content,reference);card.append(heading,summary,detail);
    const historyPanel=document.createElement('details'),historyLabel=document.createElement('summary'),historyContent=document.createElement('div');
    historyLabel.textContent=tr('Status history','ប្រវត្តិស្ថានភាព','状态历史');
    historyContent.setAttribute('aria-live','polite');historyPanel.append(historyLabel,historyContent);card.append(historyPanel);
@@ -7668,7 +7669,7 @@ if(sharedNotificationCenterReleased===true){
    if(currentUser?.id!==owner||!['all','mine','received'].includes(scope)||(scope==='mine'&&!canApplyAsCandidate())||(scope==='received'&&!canPostAsEmployer()))return;
    output.replaceChildren(root);
    const cursors=[null];
-   let busy=false,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='';
+   let busy=false,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='',referenceSearch='';
    const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
    const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -7700,6 +7701,7 @@ if(sharedNotificationCenterReleased===true){
        const jobsJoin=titleSearch||companySearch||scope==='received'?'jobs!inner':'jobs';
        const companyJoin=companySearch||scope==='received'?'companies!inner':'companies';
        let query='/rest/v1/applications?select=id,applicant_id,cover_letter,applied_at,status,'+jobsJoin+'(title,'+companyJoin+'(name,owner_id)),application_documents(owner_id,storage_path,content_type)&order=applied_at.desc,id.desc&limit=101';
+       if(referenceSearch){if(!uuid.test(referenceSearch))throw Error('Invalid application reference.');query+='&id=eq.'+encodeURIComponent(referenceSearch);}
        if(scope==='mine')query+='&applicant_id=eq.'+encodeURIComponent(owner);
        if(scope==='received')query+='&jobs.companies.owner_id=eq.'+encodeURIComponent(owner)+'&status=neq.draft';
        if(titleSearch)query+='&jobs.title=ilike.'+encodeURIComponent('*'+titleSearch+'*');
@@ -7718,7 +7720,7 @@ if(sharedNotificationCenterReleased===true){
        }
        const rows=await api(query);
        if(!same())return;
-       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||(scope==='mine'&&row.applicant_id!==owner)||(scope==='received'&&(row.jobs?.companies?.owner_id!==owner||row.status==='draft'))||!validStatus(row.status)||(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
+       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||(scope==='mine'&&row.applicant_id!==owner)||(scope==='received'&&(row.jobs?.companies?.owner_id!==owner||row.status==='draft'))||!validStatus(row.status)||(referenceSearch&&row.id.toLowerCase()!==referenceSearch.toLowerCase())||(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
        cursors[page]=cursor;cursors.length=page+1;
        root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation)));
        if(!rows.length){const empty=document.createElement('p');empty.textContent=tr('No applications on this page.','មិនមានពាក្យសុំនៅទំព័រនេះទេ។','本页暂无申请。');root.append(empty);}
@@ -7743,10 +7745,13 @@ if(sharedNotificationCenterReleased===true){
        const titleInput=document.createElement('input'),companyInput=document.createElement('input');
        titleInput.type=companyInput.type='search';titleInput.maxLength=companyInput.maxLength=80;
        titleInput.value=titleSearch;companyInput.value=companySearch;
+       const referenceInput=document.createElement('input'),referenceLabel=document.createElement('label');
+       referenceInput.type='text';referenceInput.maxLength=36;referenceInput.value=referenceSearch;
+       referenceLabel.textContent=tr('Application reference (UUID)','លេខយោងពាក្យសុំ (UUID)','申请编号（UUID）');referenceLabel.append(referenceInput);
        const titleLabel=document.createElement('label'),companyLabel=document.createElement('label');
        titleLabel.textContent=tr('Vacancy title','ចំណងជើងការងារ','职位名称');companyLabel.textContent=tr('Company name','ឈ្មោះក្រុមហ៊ុន','公司名称');
        titleLabel.append(titleInput);companyLabel.append(companyInput);
-       filterNotice.setAttribute('role','status');nav.append(fromLabel,toLabel,titleLabel,companyLabel,filterNotice);
+       filterNotice.setAttribute('role','status');nav.append(fromLabel,toLabel,titleLabel,companyLabel,referenceLabel,filterNotice);
        const searchHelp=document.createElement('p');searchHelp.textContent=tr('Search uses currently visible vacancy and company details. Records with unavailable details may be omitted.','ការស្វែងរកប្រើព័ត៌មានការងារ និងក្រុមហ៊ុនដែលអាចមើលបាន។ កំណត់ត្រាដែលគ្មានព័ត៌មានអាចមិនបង្ហាញ។','搜索使用当前可见的职位和公司信息，信息不可用的记录可能被省略。');nav.append(searchHelp);
        addButton(nav,tr('Apply filter','អនុវត្តតម្រង','应用筛选'),()=>{
          if(busy||!root.contains(filter)||(filter.value!==''&&!validStatus(filter.value))||(scope==='received'&&filter.value==='draft'))return;
@@ -7757,12 +7762,15 @@ if(sharedNotificationCenterReleased===true){
          if(!validSearch(title)||!validSearch(company)){
            filterNotice.textContent=tr('Use up to 80 letters, numbers or ordinary name punctuation per search. Wildcards are not supported.','ប្រើអក្សរ លេខ ឬសញ្ញាធម្មតាក្នុងឈ្មោះមិនលើស ៨០ តួ។ មិនគាំទ្រតួជំនួសទេ។','每项搜索最多输入80个字母、数字或常用名称标点，不支持通配符。');return;
          }
-         selectedStatus=filter.value;dateFrom=from.value;dateTo=to.value;titleSearch=title;companySearch=company;cursors.length=1;return loadPage(0,null);
+         const reference=referenceInput.value.trim();
+         if(reference&&!uuid.test(reference)){filterNotice.textContent=tr('Enter a valid application UUID.','សូមបញ្ចូលលេខ UUID ត្រឹមត្រូវ។','请输入有效的申请 UUID。');return;}
+         selectedStatus=filter.value;dateFrom=from.value;dateTo=to.value;titleSearch=title;companySearch=company;referenceSearch=reference;cursors.length=1;return loadPage(0,null);
        });
        addButton(nav,tr('Clear filters','សម្អាតតម្រង','清除筛选'),()=>{
          if(busy)return;
-         selectedStatus=dateFrom=dateTo=titleSearch=companySearch='';cursors.length=1;return loadPage(0,null);
+         selectedStatus=dateFrom=dateTo=titleSearch=companySearch=referenceSearch='';cursors.length=1;return loadPage(0,null);
        });
+       addButton(nav,tr('Refresh applications','ធ្វើបច្ចុប្បន្នភាពពាក្យសុំ','刷新申请'),()=>loadPage(page,cursor));
        if(page>0)addButton(nav,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
        if(rows.length>100){const last=rows[99];addButton(nav,tr('Next page','ទំព័របន្ទាប់','下一页'),()=>loadPage(page+1,{id:last.id,applied_at:last.applied_at}));}
        root.append(nav);
