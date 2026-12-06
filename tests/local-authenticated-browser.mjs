@@ -634,10 +634,12 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
    if(!dialog.open)dialog.showModal();settings.open=true;dashboard.open=true;
    check(heading.closest("section").getAttribute("aria-labelledby")===heading.id&&["en","km","zh"].every(lang=>heading.hasAttribute("data-profile-"+lang)),"candidate notification accessible heading");
    check(dashboard.clientWidth>0&&dashboard.scrollWidth<=dashboard.clientWidth+2,"candidate dashboard responsive layout");
-   for(const button of dashboard.querySelectorAll("button:not(:disabled)")){
+   const visibleButtons=[...dashboard.querySelectorAll("button:not(:disabled)")].filter(button=>button.getClientRects().length>0&&getComputedStyle(button).visibility==="visible");
+   check(visibleButtons.includes(el("candidateDashboardRefresh")),"candidate dashboard responsive layout");
+   for(const button of visibleButtons){
     check(button.getBoundingClientRect().height>=44&&button.getBoundingClientRect().width<=dashboard.clientWidth+2,"candidate dashboard responsive layout");
    }
-   const refresh=el("candidateNotificationRefresh");refresh.focus();
+   const refresh=el("candidateDashboardRefresh");refresh.focus();
    check(document.activeElement===refresh,"candidate dashboard keyboard focus");
   }finally{dashboard.open=wasOpen[2];settings.open=wasOpen[1];if(!wasOpen[0])dialog.close();}
   const original=field.checked,channels=[el("candidateNotifyEmail").checked,el("candidateNotifyPush").checked];
