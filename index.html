@@ -3322,7 +3322,7 @@ function documentStore(method, reference, files) {
       const db = request.result;
       const tx = db.transaction('applications', method === 'get' ? 'readonly' : 'readwrite');
       const store = tx.objectStore('applications');
-      const action = method === 'put' ? store.put(files, reference) : store[method](reference);
+      const action = method === 'put' || method === 'add' ? store[method](files, reference) : store[method](reference);
       tx.oncomplete = () => { db.close(); resolve(action.result); };
       tx.onabort = () => { db.close(); reject(tx.error); };
     };
@@ -3350,10 +3350,11 @@ $('applyForm').addEventListener('submit', async event => {
     toast('Choose PDF files of 5 MB or less each.'); return;
   }
   const email = currentUser.email.trim().toLowerCase();
-  if (myApplications.some(app => Number(app.jobId) === job.id && app.candidateEmail.toLowerCase() === email)) {
+  if (myApplications.some(app => app.applicantId===applicantId && Number(app.jobId) === job.id)) {
     toast('You already applied to this vacancy with this address.'); return;
   }
-  const reference = 'PJ-' + Date.now().toString(36).toUpperCase();
+  let reference;
+  try{reference='PJ-'+crypto.randomUUID().toUpperCase();}catch{toast('Unable to generate a secure application reference.');return;}
   const record = {
     reference, applicantId, jobId: job.id, jobTitle:job.title, company:job.company, location:job.location,
     candidateName:$('candidateName').value.trim(), candidateEmail:email, candidatePhone:$('candidatePhone').value.trim(),
@@ -3362,6 +3363,7 @@ $('applyForm').addEventListener('submit', async event => {
     date:new Date().toLocaleDateString(), status:'Received'
   };
   const operation={};applicationFormOperation=operation;button.disabled = true;
+  let documentsSaved=false,committed=false;
   try {
     const headers = await Promise.all(files.map(file => file.slice(0, 5).text()));
     if(!same())return;
@@ -3369,17 +3371,29 @@ $('applyForm').addEventListener('submit', async event => {
       toast('Each attachment must be a PDF document.');
       return;
     }
-    if (files.length) await documentStore('put', reference, files);
-    if(!same()||isExpired(job))throw Error('Application changed.');
-    const next = [record, ...myApplications];
-    localStorage.setItem(applicationStorageKey(applicantId), JSON.stringify(next));
-    myApplications = next;
+    const key=applicationStorageKey(applicantId);
+    const persist=async()=>{
+      if(!same()||isExpired(job))throw Error('Application changed.');
+      const raw=localStorage.getItem(key),rows=raw===null?[]:JSON.parse(raw);
+      if(!Array.isArray(rows)||rows.some(row=>!row||row.applicantId!==applicantId||typeof row.reference!=='string'))throw Error('Invalid stored applications.');
+      if(rows.some(row=>Number(row.jobId)===job.id||row.reference===reference))throw Error('Application already exists.');
+      if(files.length){await documentStore('add',reference,files);documentsSaved=true;}
+      if(!same()||isExpired(job)||localStorage.getItem(key)!==raw)throw Error('Application changed.');
+      const next=[record,...rows];
+      localStorage.setItem(key,JSON.stringify(next));committed=true;myApplications=next;
+    };
+    if(globalThis.navigator?.locks?.request)await navigator.locks.request('pkaajobs-local-applications:'+applicantId,persist);
+    else await persist();
     recordSubmission(form);
   } catch {
-    if (files.length) await documentStore('delete', reference).catch(() => {});
-    if(same())toast('Could not save the application in this browser.');
-    return;
+    if(!committed){
+      let cleanupFailed=false;
+      if(documentsSaved)try{await documentStore('delete',reference);}catch{cleanupFailed=true;}
+      if(same())toast(cleanupFailed?'Application not saved; document cleanup could not be confirmed. Reference '+reference:'Could not save the application in this browser.');
+      return;
+    }
   } finally { if(applicationFormOperation===operation){applicationFormOperation=null;button.disabled=false;} }
+  if(!same())return;
   updateAuthUI();
   renderJobs();
   closeModal('applyModal');
