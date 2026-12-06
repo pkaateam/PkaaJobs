@@ -1612,14 +1612,17 @@ let candidateDashboardResponse={...candidateDashboardData};
 const candidateDashboardLinks=[];
 const candidateDashboardContext={openApplicationHistory:(...args)=>candidateDashboardLinks.push(args),account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,canApplyAsCandidate:()=>candidateDashboardAllowed,el:()=>candidateDashboardOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},handle:(id,fn)=>{assert.equal(id,'candidateDashboardRefresh');candidateDashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_candidate_dashboard');assert.equal(method,'POST');candidateDashboardCalls++;return candidateDashboardResponse;}};
 runInNewContext(source.slice(candidateDashboardStart,candidateDashboardEnd),candidateDashboardContext);
-await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,9);
+await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,10);
 assert.equal(candidateDashboardOutput.children[0].children[0].textContent,'3');
+assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'In progress: 2');
+assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'Closed: 0');
+assert.match(candidateDashboardOutput.children[9].children[3].textContent,/browser-only records.*excluded/);
 candidateDashboardOutput.children[0].children[2].onclick();
 candidateDashboardOutput.children[2].children[2].onclick();
 assert.deepEqual(candidateDashboardLinks,[['','mine'],['submitted','mine']]);
 candidateDashboardOutput.children[2].isConnected=false;
 candidateDashboardOutput.children[2].children[2].onclick();assert.equal(candidateDashboardLinks.length,2);
-candidateDashboardAllowed=false;await candidateDashboardHandler();assert.equal(candidateDashboardCalls,1);
+candidateDashboardAllowed=false;await candidateDashboardHandler();assert.equal(candidateDashboardCalls,1);assert.equal(candidateDashboardOutput.children.length,0);
 candidateDashboardAllowed=true;
 for(const bad of [null,{...candidateDashboardData,draft:-1},{...candidateDashboardData,applications:4},{...candidateDashboardData,interview:'1'}]){
  candidateDashboardOutput.replaceChildren();candidateDashboardResponse=bad;await candidateDashboardHandler();
@@ -1628,7 +1631,7 @@ for(const bad of [null,{...candidateDashboardData,draft:-1},{...candidateDashboa
 const candidateRetry=candidateDashboardOutput.children[0];
 candidateDashboardResponse=candidateDashboardData;
 await candidateRetry.onclick();
-assert.equal(candidateDashboardOutput.children.length,9);
+assert.equal(candidateDashboardOutput.children.length,10);
 const callsAfterRetry=candidateDashboardCalls;
 await candidateRetry.onclick();
 assert.equal(candidateDashboardCalls,callsAfterRetry,'Stale retry must not issue another request');
@@ -1649,6 +1652,13 @@ candidateDashboardContext.api=()=>new Promise(resolve=>{completeCandidateDashboa
 const pendingCandidateDashboard=candidateDashboardHandler();candidateDashboardContext.sessionGeneration++;candidateDashboardOutput.replaceChildren();completeCandidateDashboard(candidateDashboardData);await pendingCandidateDashboard;
 assert.equal(candidateDashboardOutput.children.length,0);
 console.log('PASS candidate dashboard role, totals, malformed response and account isolation');
+let finishRevokedDashboard;
+candidateDashboardContext.api=()=>new Promise(resolve=>{finishRevokedDashboard=resolve;});
+const revokedDashboardPending=candidateDashboardHandler();candidateDashboardAllowed=false;finishRevokedDashboard(candidateDashboardData);await revokedDashboardPending;
+assert.equal(candidateDashboardOutput.children.length,0);assert.equal(candidateDashboardOutput.textContent,'');candidateDashboardAllowed=true;
+candidateDashboardContext.api=async()=>({...candidateDashboardData,applications:0,draft:0,submitted:0,interview:0});
+await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'In progress: 0');assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'Closed: 0');
+console.log('PASS candidate dashboard progress summary, empty counts and revoked access cleanup');
 
 const dashboardStart=source.indexOf('let employerDashboardRevision=0;');
 const dashboardEnd=source.indexOf("function recruitmentWeeklyTotals(",dashboardStart);
