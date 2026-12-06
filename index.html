@@ -8331,6 +8331,8 @@ if(sharedNotificationCenterReleased===true){
    out.replaceChildren();
    const preferences=currentRecommendationPreferences();
    const scope=currentRecommendationScope();
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const sessionActive=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate();
    const ranked=rankPublishedSkills(cv,catalog,Date.now(),preferences,scope);
    if(ranked.invalidPreferences){status.textContent=tr('Check your career preferences.','សូមពិនិត្យចំណូលចិត្តការងារ។','请检查职业偏好。');return;}
    if(ranked.invalid){status.textContent=tr('Enter CV text or skills (up to 10,000 characters).','បញ្ចូលអត្ថបទ CV ឬជំនាញ (រហូតដល់ ១០០០០ តួអក្សរ)។','请输入简历文本或技能（最多10000字符）。');return;}
@@ -8349,13 +8351,14 @@ if(sharedNotificationCenterReleased===true){
      const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
      button.textContent=job.title+' — '+job.company+' · '+coverage.matched.length+'/'+coverage.total+' ('+coverage.percent+'%)';
      const snapshot=JSON.stringify(job);
-     button.onclick=()=>{
-       if(!button.isConnected||el('smartResume').value.trim()!==cv||JSON.stringify(currentRecommendationPreferences())!==JSON.stringify(preferences)||JSON.stringify(currentRecommendationScope())!==JSON.stringify(scope))return;
+     button.onclick=async()=>{
+       if(!sessionActive()||!button.isConnected||el('smartResume').value.trim()!==cv||JSON.stringify(currentRecommendationPreferences())!==JSON.stringify(preferences)||JSON.stringify(currentRecommendationScope())!==JSON.stringify(scope))return;
        const copies=catalog.filter(j=>typeof j?.cloudId==='string'&&j.cloudId.trim().toLowerCase()===job.cloudId.trim().toLowerCase());
        const matches=copies.length===1?catalog.map((j,i)=>j?.cloudId===job.cloudId&&JSON.stringify(j)===snapshot&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at)?i:-1).filter(i=>i>=0):[];
        if(matches.length!==1){out.replaceChildren();status.textContent=tr('Vacancy changed. Refresh and search again.','ការងារបានផ្លាស់ប្ដូរ។ សូមធ្វើបច្ចុប្បន្នភាព ហើយស្វែងរកម្ដងទៀត។','职位已变更，请刷新后重新搜索。');return;}
        if(el('smartDraft').value.trim()){status.textContent=tr('Keep or clear your existing application draft before opening another vacancy.','សូមរក្សាទុក ឬសម្អាតសេចក្ដីព្រាងមុនពេលបើកការងារផ្សេង។','打开其他职位前请保留或清空现有申请草稿。');return;}
-       el('smartJob').value=String(matches[0]);clearDraft();el('smartCompare').focus();
+       const active=()=>sessionActive()&&button.isConnected&&el('smartResume').value.trim()===cv&&JSON.stringify(currentRecommendationPreferences())===JSON.stringify(preferences)&&JSON.stringify(currentRecommendationScope())===JSON.stringify(scope)&&catalog.some(j=>j?.cloudId===job.cloudId&&JSON.stringify(j)===snapshot);
+       return openCareerMatch({id:job.cloudId},button,status,active);
      };
      const card=document.createElement('article');card.className='smart-recommendation-card';
      const evidence=careerReviewSteps(coverage);
