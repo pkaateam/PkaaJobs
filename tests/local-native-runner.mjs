@@ -2067,9 +2067,9 @@ function database(env){
    const executionAcceptance=readFileSync(new URL('./telegram-account-execution-acceptance.sql',import.meta.url),'utf8');
    const check="IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regrole('pkaa_fixture_tg_account') IS NOT NULL OR to_regrole('pkaa_tg_account_owner') IS NOT NULL OR to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Unexpected Telegram account capability prerequisites'; END IF;";
    try{
-    provisionFixture(stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('execution-catalog')+executionAcceptance+'\n'+stage('foundation-visibility')+telegramFoundationVisibilitySql(claims)+'\n'+stage('restricted-mutations')+telegramRestrictedAccountBehaviorSql(claims)+'\n'+stage('rollback')+'ROLLBACK;');
+    provisionFixture(stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('execution-catalog')+executionAcceptance+'\n'+stage('foundation-visibility')+telegramFoundationVisibilitySql(claims)+'\n'+stage('restricted-mutations')+telegramRestrictedAccountBehaviorSql(claims).replace(/DO \$(fixture_account_grants|candidate|employer|admin|persisted|unlink|final)\$/g,(statement,label)=>stage('mutation-'+label.replaceAll('_','-'))+statement)+'\n'+stage('rollback')+'ROLLBACK;');
    }catch(error){
-    const allowedStages=new Set(['prerequisites',...stages,'catalog','execution-catalog','foundation-visibility','restricted-mutations','rollback']);
+    const allowedStages=new Set(['prerequisites',...stages,'catalog','execution-catalog','foundation-visibility','restricted-mutations','mutation-fixture-account-grants','mutation-candidate','mutation-employer','mutation-admin','mutation-persisted','mutation-unlink','mutation-final','rollback']);
     const stageMatches=[...String(error?.stdout??'').matchAll(/^TG_CAPABILITY_STAGE=([a-z-]+)\r?$/gm)];
     const failedStage=stageMatches.at(-1)?.[1];
     console.error('Telegram restricted acceptance stage='+(allowedStages.has(failedStage)?failedStage:'unknown'));
