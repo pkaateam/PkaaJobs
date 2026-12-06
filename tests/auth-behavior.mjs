@@ -2232,6 +2232,20 @@ assert.equal(rankingCtx.rankPublishedSkills('Excel',[
  published('one','Excel'),published('one','Excel',{approved:false})
 ],careerExpiryClock).items.length,0);
 console.log('PASS recommendation conflict exclusion across publication states and malformed identities');
+for(const unsafe of ['\u0000','\u202e','\u2066','\u0085']){
+ assert.equal(rankingCtx.explicitSkillCoverage('Excel'+unsafe,'Excel'),null);
+ assert.equal(rankingCtx.explicitSkillCoverage('Excel','Excel'+unsafe),null);
+ assert.equal(rankingCtx.rankPublishedSkills('Excel',[],careerExpiryClock,{location:'Phnom'+unsafe}).invalidPreferences,true);
+}
+assert.equal(rankingCtx.explicitSkillCoverage('Excel\nAutoCAD\tRevit','Excel; AutoCAD; Revit').percent,100);
+const canonicalConflicts=rankingCtx.rankPublishedSkills('Excel',[
+ published('case-copy','Excel'),published('CASE-COPY','Excel',{approved:false,status:'rejected'}),
+ published('space-copy','Excel'),published(' space-copy ','Excel'),
+ published('bad\u202eid','Excel'),published('x'.repeat(129),'Excel'),published('valid-id','Excel')
+],careerExpiryClock);
+assert.deepEqual(Array.from(canonicalConflicts.items,x=>x.job.cloudId),['valid-id']);
+console.log('PASS matching control-character rejection and canonical vacancy conflict exclusion');
+
 const salaryEntry=(salary_min,salary_max,currency='USD')=>({job:{salary_min,salary_max,currency}});
 const summary=rankingCtx.recommendationSalarySummary([salaryEntry(300,500),salaryEntry('400.50','800'),salaryEntry(null,200),salaryEntry(900,100),salaryEntry(100,200,'KHR'),salaryEntry(-1,100),salaryEntry('1e3',2000),salaryEntry(500,null)]);
 assert.equal(summary.count,2);assert.equal(summary.total,8);assert.equal(summary.min,300);assert.equal(summary.max,800);
