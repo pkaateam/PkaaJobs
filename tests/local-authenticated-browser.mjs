@@ -617,7 +617,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   await until(()=>!el("candidateDashboardRefresh").disabled&&el("candidateDashboardMetrics").querySelectorAll("article > strong").length===9,"candidate account metrics loaded");
   check([...el("candidateDashboardMetrics").querySelectorAll("article > strong")].every(node=>node.textContent==="0"),"candidate account metrics loaded");
   el("candidateNotificationRefresh").click();
-  await until(()=>!el("candidateNotificationRefresh").disabled&&(populated?el("candidateNotificationRecords").querySelectorAll("article").length===3&&el("candidateNotificationStatus").textContent==="":el("candidateNotificationStatus").textContent==="No notifications."),"candidate notification inbox loaded");
+  await until(()=>!el("candidateNotificationRefresh").disabled&&(populated?el("candidateNotificationRecords").querySelectorAll("article").length===3&&el("candidateNotificationStatus").textContent==="Unread in displayed notifications: "+[...el("candidateNotificationRecords").querySelectorAll("article")].filter(card=>card.querySelector("button")?.textContent==="Mark as read").length+" / 3":el("candidateNotificationStatus").textContent==="No notifications."),"candidate notification inbox loaded");
   const panel=el("candidateNotificationPreferences"),field=el("candidateNotifyInApp"),status=el("candidateNotificationPreferenceStatus");
   const load=async()=>{
    el("candidateNotificationPrefsLoad").click();
