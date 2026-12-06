@@ -240,7 +240,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
    await until(()=>myApplications.length===0&&!el("applicationsList").textContent.includes(reference),"sample application withdrawn");
    check(prompts===2&&JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]").length===0,"sample application withdrawn");
   }finally{window.confirm=original;}
-  await until(async()=>await documentStore("get",reference)===undefined,"sample application attachment removed");
+  for(let i=0;i<160&&await documentStore("get",reference)!==undefined;i++)await pause(150);
   check(await documentStore("get",reference)===undefined&&JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]").length===0,"sample application attachment removed");
   closeModal("applicationsModal");sessionStorage.removeItem("pkaaSampleAcceptanceReference");
  }
