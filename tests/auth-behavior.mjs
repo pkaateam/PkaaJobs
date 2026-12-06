@@ -2192,6 +2192,14 @@ assert.equal(rankingCtx.rankPublishedSkills('a'.repeat(10001),[]).invalid,true);
 const largeRanking=rankingCtx.rankPublishedSkills('Excel',Array.from({length:1001},(_,i)=>published(String(i).padStart(4,'0'),'Excel')));
 assert.equal(largeRanking.scanned,1000);assert.equal(largeRanking.truncated,true);assert.equal(largeRanking.items.length,10);
 console.log('PASS local vacancy recommendation ranking, eligibility, duplicate exclusion and bounded results');
+const reverseBounded=rankingCtx.rankPublishedSkills('Excel',Array.from({length:1001},(_,i)=>published(String(1000-i).padStart(4,'0'),'Excel')));
+assert.equal(reverseBounded.scanned,1000);assert.equal(reverseBounded.truncated,true);
+assert.deepEqual(Array.from(reverseBounded.items,x=>x.job.cloudId),Array.from(largeRanking.items,x=>x.job.cloudId));
+const deterministicTie=rankingCtx.rankPublishedSkills('Excel',[published('z','Excel'),published('a','Excel'),published('B','Excel')]);
+assert.deepEqual(Array.from(deterministicTie.items,x=>x.job.cloudId),['B','a','z']);
+assert.equal(rankingCtx.rankPublishedSkills('Excel\u202e',[published('valid','Excel')]).invalid,true);
+console.log('PASS deterministic relevance ties, scan boundary and unsafe CV rejection');
+
 const exactSkillMentions=Array.from({length:67},(_,i)=>'Skill '+(i+1));
 const exactMissingSkills=Array.from({length:33},(_,i)=>'Unlisted '+(i+1));
 const exactRanking=rankingCtx.rankPublishedSkills(exactSkillMentions.join(', '),[
