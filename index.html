@@ -8103,8 +8103,10 @@ if(sharedNotificationCenterReleased===true){
  }
  function applicationMessageTemplate(job,language='en'){
    if(!job||typeof job.title!=='string'||!job.title.trim()||job.title.length>250)return '';
+   const unsafe=/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
+   if(unsafe.test(job.title))return '';
    const title=job.title.trim().replace(/\s+/gu,' ');
-   const company=typeof job.company==='string'&&job.company.trim()&&job.company.length<=250?job.company.trim().replace(/\s+/gu,' '):'';
+   const company=typeof job.company==='string'&&job.company.trim()&&job.company.length<=250&&!unsafe.test(job.company)?job.company.trim().replace(/\s+/gu,' '):'';
    if(language==='km')return 'ជូនចំពោះ'+(company?'ក្រុមជ្រើសរើសបុគ្គលិក '+company:'ក្រុមជ្រើសរើសបុគ្គលិក')+',\n\nខ្ញុំមានចំណាប់អារម្មណ៍ដាក់ពាក្យសម្រាប់តួនាទី '+title+'។\n\n[សូមបន្ថែមបទពិសោធន៍ និងជំនាញពិតដែលពាក់ព័ន្ធ]\n\nសូមអរគុណចំពោះការពិចារណាពាក្យសុំរបស់ខ្ញុំ។\n\nដោយក្តីគោរព\n[ឈ្មោះរបស់អ្នក]';
    if(language==='zh-Hans')return '尊敬的'+(company?company+'招聘团队':'招聘团队')+'：\n\n我希望申请 '+title+' 职位。\n\n[请填写真实且相关的工作经历和技能]\n\n感谢您考虑我的申请。\n\n此致\n[您的姓名]';
    return 'Dear '+(company?company+' hiring team':'hiring team')+',\n\nI am interested in applying for the '+title+' position.\n\n[Add truthful, relevant experience and skills]\n\nThank you for considering my application.\n\nKind regards,\n[Your name]';
@@ -8127,9 +8129,13 @@ if(sharedNotificationCenterReleased===true){
    input.value=skills;input.oninput();status.textContent=tr('Saved profile skills loaded locally. Select Find matching published vacancies to continue.','បានផ្ទុកជំនាញពីប្រវត្តិរូបក្នុងឧបករណ៍។ សូមជ្រើសរើសការស្វែងរកការងារដែលត្រូវគ្នា។','已在本地载入个人技能。请选择查找匹配的已发布职位。');
  };
  el('smartCompare').onclick=()=>{
-   const cv=el('smartResume').value.trim(),j=catalog[el('smartJob').value];clearDraft();
+   const cv=el('smartResume').value.trim(),j=catalog[el('smartJob').value];
    const draft=applicationMessageTemplate(j,locale);
-   if(!cv||cv.length>10000||!draft){el('smartMatch').textContent=tr('Choose a valid vacancy and enter 1–10,000 characters of CV text.','ជ្រើសរើសការងារត្រឹមត្រូវ និងបញ្ចូលអត្ថបទ CV ពី ១ ដល់ ១០០០០ តួអក្សរ។','请选择有效职位并输入1至10000个字符的简历文本。');return;}
+   if(el('smartDraft').value.trim()&&el('smartDraft').value!==draft){
+     el('smartMatch').textContent=tr('Keep or clear your existing application draft before comparing again.','សូមរក្សាទុក ឬសម្អាតសេចក្ដីព្រាងពាក្យសុំមុនប្រៀបធៀបម្ដងទៀត។','再次比较前请保留或清空现有申请草稿。');return;
+   }
+   clearDraft();
+   if(!cv||cv.length>10000||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(cv)||!draft){el('smartMatch').textContent=tr('Choose a valid vacancy and enter 1–10,000 characters of CV text.','ជ្រើសរើសការងារត្រឹមត្រូវ និងបញ្ចូលអត្ថបទ CV ពី ១ ដល់ ១០០០០ តួអក្សរ។','请选择有效职位并输入1至10000个字符的简历文本。');return;}
    const coverage=explicitSkillCoverage(cv,j.skills);
    if(coverage){
      el('smartMatch').textContent=tr('Recorded skill mentions','ជំនាញដែលមានក្នុង CV','已记录技能提及')+': '+coverage.matched.length+'/'+coverage.total+' ('+coverage.percent+'%). '+tr('Found','រកឃើញ','已找到')+': '+(coverage.matched.slice(0,12).join(', ')||'—')+'. '+tr('Not found in CV text','មិនឃើញក្នុងអត្ថបទ CV','简历文本中未找到')+': '+(coverage.missing.slice(0,12).join(', ')||'—')+'. '+tr('Text overlap only; not verified ability or hiring probability. Lists show up to 12 each.','ផ្អែកលើអត្ថបទប៉ុណ្ណោះ មិនមែនសមត្ថភាពដែលបានផ្ទៀងផ្ទាត់ ឬប្រូបាបនៃការជ្រើសរើសទេ។ បង្ហាញរហូតដល់ ១២ ក្នុងមួយបញ្ជី។','仅表示文本重合，不代表已验证能力或录用概率。每个列表最多显示12项。');
