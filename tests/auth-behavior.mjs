@@ -2337,7 +2337,9 @@ assert.ok(!compareNodes.smartPreparationText.textContent.includes('PRIVATE CV SE
 assert.match(compareNodes.smartMatch.textContent,/Experience stated by employer/);
 assert.match(compareNodes.smartMatch.textContent,/not verified/);
 assert.ok(!compareNodes.smartMatch.textContent.includes('PRIVATE CV SENTINEL'));
-compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
+compareNodes.smartDraft.value='My edited application';compareNodes.smartCompare.onclick();
+assert.equal(compareNodes.smartDraft.value,'My edited application');assert.match(compareNodes.smartMatch.textContent,/existing application draft/);
+compareNodes.smartDraft.value='';compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
 assert.equal(compareNodes.smartPreparation.hidden,true);assert.equal(compareNodes.smartPreparationText.textContent,'');
 // Exercise the real no-recorded-skills fallback, not just the scored path.
@@ -2354,10 +2356,20 @@ assert.ok(!compareNodes.smartDraft.value.includes('PRIVATE CV SENTINEL'));
 assert.doesNotMatch(compareNodes.smartMatch.textContent,/\d+%/);
 assert.match(compareNodes.smartPreparationText.textContent,/No recorded skill list/);
 assert.ok(!compareNodes.smartPreparationText.textContent.includes('PRIVATE CV SENTINEL'));
-compareNodes.smartJob.value='999';compareNodes.smartCompare.onclick();
+compareNodes.smartDraft.value='';compareNodes.smartJob.value='999';compareNodes.smartCompare.onclick();
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
 console.log('PASS unscored CV comparison, truthful employer requirements, private CV minimization and invalid vacancy reset');
 console.log('PASS multilingual application message templates, CV data minimization, input limit and compare integration');
+compareNodes.smartJob.value='0';
+for(const unsafe of ['\u0000','\u202e','\u2066','\u0085']){
+ compareNodes.smartResume.value='Excel'+unsafe;compareNodes.smartCompare.onclick();
+ assert.equal(compareNodes.smartDraft.value,'');assert.equal(compareNodes.smartPreparation.hidden,true);
+ assert.match(compareNodes.smartMatch.textContent,/Choose a valid vacancy/);
+ assert.equal(rankingCtx.applicationMessageTemplate({title:'Engineer'+unsafe}),'');
+ assert.match(rankingCtx.applicationMessageTemplate({title:'Engineer',company:'Company'+unsafe}),/^Dear hiring team,/);
+}
+console.log('PASS assistant edited draft preservation and unsafe input rejection before fallback');
+
 
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
 assert.ok(profileSkillStart>=0&&profileSkillEnd>profileSkillStart);
