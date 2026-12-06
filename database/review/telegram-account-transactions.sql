@@ -18,7 +18,9 @@ begin
  if p_auth_date<epoch_now-300 or p_auth_date>epoch_now+30 then return false;end if;
  insert into private.telegram_identity_replays(replay_key,expires_at)
  values(p_replay_key,pg_catalog.to_timestamp(p_auth_date+301))
- on conflict(replay_key) do nothing returning true into accepted;
+ -- The replay key is the sole unique constraint. Targetless DO NOTHING
+ -- preserves duplicate rejection without requiring replay-key SELECT access.
+ on conflict do nothing returning true into accepted;
  if not coalesce(accepted,false) then return false;end if;
  -- Consume even on association conflict. No overwrite or transfer.
  accepted:=false;
