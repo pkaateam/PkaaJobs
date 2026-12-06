@@ -2044,12 +2044,30 @@ function database(env){
    const {telegramRestrictedAccountBehaviorSql}=await import('./telegram-restricted-account-behavior.mjs');
    const stages=['telegram-persistence','telegram-atomic-admission','telegram-account-transactions','telegram-notification-reservation','telegram-server-capabilities','telegram-reauthentication-proofs','telegram-reauthentication-issuance','telegram-operation-digest','telegram-proof-bound-account','telegram-account-capability','telegram-account-execution'];
    const stage=n=>'\\echo TG_CAPABILITY_STAGE='+n+'\n';
-   const ddl=stages.map(n=>stage(n)+readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8')).join('\n');
+   const ddl=stages.map(n=>{
+    let source=readFileSync(new URL('../database/review/'+n+'.sql',import.meta.url),'utf8');
+    if(n==='telegram-account-capability'){
+     // Execute only the reviewed managed Auth DDL as the existing disposable
+     // provider grantor. All application DDL and acceptance checks stay postgres.
+     // The outer marker-guarded transaction rolls back every grant and policy.
+     const managed=[
+      /do \$auth_schema_grant\$[\s\S]*?end \$auth_schema_grant\$;/g,
+      /grant execute on function auth\.uid\(\),auth\.jwt\(\) to pkaa_tg_account_owner;/g,
+      /grant select\(id,user_id,not_after\) on auth\.sessions to pkaa_tg_account_owner;/g,
+      /create policy tg_account_foundation_session_read on auth\.sessions for select to pkaa_tg_account_owner[\s\S]*?;/g
+     ];
+     for(const pattern of managed){
+      assert.equal([...source.matchAll(pattern)].length,1,'Expected exactly one reviewed managed Auth statement');
+      source=source.replace(pattern,statement=>asProvisioner(statement));
+     }
+    }
+    return stage(n)+source;
+   }).join('\n');
    const acceptance=readFileSync(new URL('./telegram-account-capability-acceptance.sql',import.meta.url),'utf8');
    const executionAcceptance=readFileSync(new URL('./telegram-account-execution-acceptance.sql',import.meta.url),'utf8');
    const check="IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regrole('pkaa_fixture_tg_account') IS NOT NULL OR to_regrole('pkaa_tg_account_owner') IS NOT NULL OR to_regprocedure('private.communication_lock_participant_session(uuid,text)') IS NULL THEN RAISE EXCEPTION 'Unexpected Telegram account capability prerequisites'; END IF;";
    try{
-    execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{input:stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('execution-catalog')+executionAcceptance+'\n'+stage('foundation-visibility')+telegramFoundationVisibilitySql(claims)+'\n'+stage('restricted-mutations')+telegramRestrictedAccountBehaviorSql(claims)+'\n'+stage('rollback')+'ROLLBACK;',env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:30000});
+    provisionFixture(stage('prerequisites')+'BEGIN; SET LOCAL statement_timeout=20000; DO $fixture$ BEGIN '+guard+check+' END $fixture$;\n'+ddl+'\n'+stage('catalog')+acceptance+'\n'+stage('execution-catalog')+executionAcceptance+'\n'+stage('foundation-visibility')+telegramFoundationVisibilitySql(claims)+'\n'+stage('restricted-mutations')+telegramRestrictedAccountBehaviorSql(claims)+'\n'+stage('rollback')+'ROLLBACK;');
    }catch(error){
     const allowedStages=new Set(['prerequisites',...stages,'catalog','execution-catalog','foundation-visibility','restricted-mutations','rollback']);
     const stageMatches=[...String(error?.stdout??'').matchAll(/^TG_CAPABILITY_STAGE=([a-z-]+)\r?$/gm)];
