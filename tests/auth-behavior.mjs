@@ -2891,6 +2891,7 @@ const notificationCtx={URLSearchParams,account:{user:{id:notificationOwner}},cur
 runInNewContext(source.slice(notificationStart,notificationEnd),notificationCtx);
 assert.equal(await notificationHandler(),true);
 assert.equal(notificationFields.candidateNotificationRecords.children.length,1);
+assert.match(notificationFields.candidateNotificationStatus.textContent,/Unread in displayed notifications: 1 \/ 1/);
 assert.equal(notificationFields.candidateNotificationRecords.children[0].children[1].textContent,noticeRow.message);
 assert.equal(new URLSearchParams(notificationCalls[0].path.split('?')[1]).get('user_id'),'eq.'+notificationOwner);
 const notificationReadButton=notificationFields.candidateNotificationRecords.children[0].children[3];
@@ -2899,12 +2900,14 @@ const patchCall=notificationCalls.find(call=>call.method==='PATCH');
 assert.ok(patchCall);assert.deepEqual(Object.keys(patchCall.body),['read_at']);assert.equal(patchCall.prefer,'return=representation');
 const patchQuery=new URLSearchParams(patchCall.path.split('?')[1]);assert.equal(patchQuery.get('user_id'),'eq.'+notificationOwner);assert.equal(patchQuery.get('id'),'eq.'+notificationId);assert.equal(patchQuery.get('read_at'),'is.null');
 assert.equal(notificationFields.candidateNotificationRecords.children[0].children.length,3);
+assert.match(notificationFields.candidateNotificationStatus.textContent,/Unread in displayed notifications: 0 \/ 1/);
 notificationAllowed=false;const noticeCount=notificationCalls.length;assert.equal(await notificationHandler(),false);assert.equal(notificationCalls.length,noticeCount);notificationAllowed=true;
 for(const bad of [[{...noticeRow,user_id:sharedId(7302)}],[noticeRow,noticeRow],[{...noticeRow,created_at:'2026-02-30T00:00:00Z'}],[{...noticeRow,read_at:'invalid'}],[{...noticeRow,message:null}]]){
  notificationRows=bad;assert.equal(await notificationHandler(),false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
 }
 notificationRows=Array.from({length:51},(_,i)=>({...noticeRow,id:sharedId(7400+i)}));
 assert.equal(await notificationHandler(),true);assert.equal(notificationFields.candidateNotificationRecords.children.length,50);assert.match(notificationFields.candidateNotificationStatus.textContent,/latest 50/);
+assert.match(notificationFields.candidateNotificationStatus.textContent,/50 \/ 50/);
 let finishNotification;notificationCtx.api=()=>new Promise(resolve=>finishNotification=resolve);
 const pendingNotification=notificationHandler();notificationCtx.sessionGeneration++;finishNotification([noticeRow]);assert.equal(await pendingNotification,false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
 console.log('PASS private candidate notifications, owner-scoped read confirmation, malformed response and stale session protection');
