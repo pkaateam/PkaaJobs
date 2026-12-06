@@ -918,7 +918,11 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   try{
    await button.onclick();
    const counts=out.querySelectorAll("article > strong");
-   check(calls===1&&counts.length===(candidate?9:14)&&counts[candidate?0:5].textContent==="7","recruitment dashboard stale response positive control");
+   check(calls===1&&counts.length===(candidate?10:14)&&counts[candidate?0:5].textContent==="7","recruitment dashboard stale response positive control");
+   if(candidate){
+    const summary=out.querySelectorAll("article")[9];
+    check(counts[9].textContent==="Application progress"&&[...summary.querySelectorAll("p")].map(node=>node.textContent).join("|")==="In progress: 7|Closed: 0|Current cloud application counts only; browser-only records and historical conversion rates are excluded.","recruitment dashboard stale response positive control");
+   }
    const pending=button.onclick();
    await until(()=>calls===2,"recruitment dashboard request intercepted");
    delayedDashboard={out,release,pending};
