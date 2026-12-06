@@ -216,8 +216,10 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   const originalRows=myApplications;
   try{
    myApplications=[];
+   // Preserve the actual rate limiter: wait for its normal interval before the duplicate attempt.
+   await until(()=>Date.now()-Math.max(submissionTimes.get(el("applyForm").id)||0,readLocal("pkaajobs_rate_"+el("applyForm").id,0)||0)>=15000,"sample application saved locally");
    el("applyForm").requestSubmit();
-   await until(()=>!el("applyForm").querySelector("[type=submit]").disabled,"sample application saved locally");
+   await until(()=>!el("applyForm").querySelector("[type=submit]").disabled&&el("toast").textContent.includes("Could not save the application in this browser."),"sample application saved locally");
    check(JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]").length===1&&el("applyModal").classList.contains("open"),"sample application saved locally");
    const retained=await documentStore("get",record.reference);
    check(retained?.length===1&&await retained[0].text()===syntheticCv(),"sample application attachment retained");
