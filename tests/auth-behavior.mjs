@@ -2903,8 +2903,15 @@ assert.equal(notificationFields.candidateNotificationRecords.children[0].childre
 assert.match(notificationFields.candidateNotificationStatus.textContent,/Unread in displayed notifications: 0 \/ 1/);
 notificationAllowed=false;const noticeCount=notificationCalls.length;assert.equal(await notificationHandler(),false);assert.equal(notificationCalls.length,noticeCount);notificationAllowed=true;
 for(const bad of [[{...noticeRow,user_id:sharedId(7302)}],[noticeRow,noticeRow],[{...noticeRow,created_at:'2026-02-30T00:00:00Z'}],[{...noticeRow,read_at:'invalid'}],[{...noticeRow,message:null}]]){
- notificationRows=bad;assert.equal(await notificationHandler(),false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
+ notificationRows=bad;assert.equal(await notificationHandler(),false);assert.equal(notificationFields.candidateNotificationRecords.children.length,1);assert.equal(notificationFields.candidateNotificationRecords.children[0].textContent,'Retry');
 }
+const notificationRetry=notificationFields.candidateNotificationRecords.children[0];
+notificationRows=[noticeRow];await notificationRetry.onclick();
+assert.equal(notificationFields.candidateNotificationRecords.children[0].children[0].textContent,noticeRow.title);
+const notificationRetryCalls=notificationCalls.length;await notificationRetry.onclick();assert.equal(notificationCalls.length,notificationRetryCalls);
+notificationRows=null;await notificationHandler();
+const revokedNotificationRetry=notificationFields.candidateNotificationRecords.children[0];
+const revokedNotificationCalls=notificationCalls.length;notificationCtx.sessionGeneration++;await revokedNotificationRetry.onclick();assert.equal(notificationCalls.length,revokedNotificationCalls);
 notificationRows=Array.from({length:51},(_,i)=>({...noticeRow,id:sharedId(7400+i)}));
 assert.equal(await notificationHandler(),true);assert.equal(notificationFields.candidateNotificationRecords.children.length,50);assert.match(notificationFields.candidateNotificationStatus.textContent,/latest 50/);
 assert.match(notificationFields.candidateNotificationStatus.textContent,/50 \/ 50/);
