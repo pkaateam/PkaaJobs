@@ -183,6 +183,24 @@ assert.equal(cloudElements.cloudCredentials.hidden,false);
 assert.deepEqual(cleanupCalls,['clearAccountApplications','lockLocalAdmin','closeUserDropdown','pending','updateAuthUI','renderJobs']);
 console.log('PASS account-isolated token refresh, definitive rejection cleanup and transient failure recovery');
 
+ // CAN-R05-I-C01: authentication must clear private workspace before loading the new owner.
+ const privacyAuthStart=source.indexOf(' function showAuthenticated(){');
+ const privacyAuthEnd=source.indexOf(' let restorePending=',privacyAuthStart);
+ assert.ok(privacyAuthStart>=0&&privacyAuthEnd>privacyAuthStart);
+ const privacyFields={cloudCredentials:{hidden:false},cloudAccount:{hidden:true},cloudAdmin:{hidden:false}};
+ const privacyState={cv:'Previous CV',draft:'Previous draft',recommendations:['Previous match'],translation:'Private translation'};
+ const privacyEvents=[];
+ const privacyAuthCtx={account:{user:{id:'new-owner',email:'new@example.invalid'}},currentUser:{id:'old-owner'},el:id=>privacyFields[id],
+   clearAccountApplications:()=>{privacyEvents.push('clear');privacyState.cv=privacyState.draft=privacyState.translation='';privacyState.recommendations=[];},
+   loadAccountApplications:()=>{privacyEvents.push('load');assert.equal(privacyAuthCtx.currentUser.id,'new-owner');assert.equal(privacyState.cv,'');assert.equal(privacyState.draft,'');assert.equal(privacyState.translation,'');assert.equal(privacyState.recommendations.length,0);},
+   updateAuthUI:()=>privacyEvents.push('auth'),renderJobs:()=>privacyEvents.push('render')};
+ runInNewContext(source.slice(privacyAuthStart,privacyAuthEnd),privacyAuthCtx);
+ privacyAuthCtx.showAuthenticated();
+ assert.deepEqual(privacyEvents,['clear','load','auth','render']);
+ assert.equal(privacyFields.cloudAccount.hidden,false);
+ console.log('PASS new authenticated owner receives a cleared private AI workspace');
+
+
 const roleStart=source.indexOf('let roleSyncRevision=0;');
 const roleEnd=source.indexOf('persistAccountProfile=async function(fields)',roleStart);
 assert.ok(roleStart>=0&&roleEnd>roleStart);

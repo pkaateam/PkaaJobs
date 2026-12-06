@@ -5106,6 +5106,8 @@ commit;
    }catch{if(same()){currentUser={...currentUser,profileLoaded:false};updateAuthUI();}}
  }
  function showAuthenticated(){
+   // Discard anonymous or previous-account private workspace state before exposing a new account.
+   clearAccountApplications();
    el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;el('cloudAdmin').hidden=true;
    currentUser={id:account.user.id,email:account.user.email,name:(account.user.email||'').split('@')[0],role:'candidate',verifiedRoles:[],rolesVerified:false};
    loadAccountApplications();updateAuthUI();renderJobs();
