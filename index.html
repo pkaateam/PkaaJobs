@@ -4999,6 +4999,7 @@ commit;
    const rows=await api('/rest/v1/profiles?on_conflict=id','POST',{id:userId,full_name:fields.full_name,phone:fields.phone,location:fields.location,bio:fields.bio,discipline:fields.discipline,experience:fields.experience,education:fields.education,employment_history:fields.employment_history,skills:fields.skills,qualifications:fields.qualifications,job_preferences:fields.job_preferences},'resolution=merge-duplicates,return=representation');
    if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)throw Error('Account changed.');
    if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==userId)throw Error('Profile save not confirmed.');
+   syncAccountProfile.revision=(syncAccountProfile.revision||0)+1;
    currentUser={...currentUser,name:rows[0].full_name,phone:rows[0].phone,location:rows[0].location,bio:rows[0].bio,discipline:rows[0].discipline,exp:rows[0].experience,education:rows[0].education,employment_history:rows[0].employment_history,skills:rows[0].skills,qualifications:rows[0].qualifications,job_preferences:rows[0].job_preferences,profileLoaded:true};
  };
  async function syncOwnedCompanies(){
@@ -5017,15 +5018,17 @@ commit;
  async function syncAccountProfile(){
    const generation=sessionGeneration,userId=account?.user?.id;
    if(!userId||currentUser?.id!==userId)return;
+   const revision=syncAccountProfile.revision=(syncAccountProfile.revision||0)+1;
+   const same=()=>revision===syncAccountProfile.revision&&generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId;
    try{
      const rows=await api('/rest/v1/profiles?select=id,full_name,phone,location,bio,avatar_url,discipline,experience,education,employment_history,skills,qualifications,job_preferences&id=eq.'+encodeURIComponent(userId));
-     if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId)return;
+     if(!same())return;
      if(!Array.isArray(rows)||rows.length>1||(rows.length&&rows[0].id!==userId))throw Error('Invalid profile response.');
      const profile=rows[0];
      if(profile)currentUser={...currentUser,name:typeof profile.full_name==='string'&&profile.full_name.trim()?profile.full_name:currentUser.name,phone:typeof profile.phone==='string'?profile.phone:'',location:typeof profile.location==='string'?profile.location:'',bio:typeof profile.bio==='string'?profile.bio:'',discipline:typeof profile.discipline==='string'?profile.discipline:'',exp:typeof profile.experience==='string'?profile.experience:'',education:typeof profile.education==='string'?profile.education:'',employment_history:typeof profile.employment_history==='string'?profile.employment_history:'',skills:typeof profile.skills==='string'?profile.skills:'',qualifications:typeof profile.qualifications==='string'?profile.qualifications:'',job_preferences:typeof profile.job_preferences==='string'?profile.job_preferences:'',profileLoaded:true};
      else currentUser={...currentUser,profileLoaded:true};
      updateAuthUI();
-   }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,profileLoaded:false};}
+   }catch{if(same())currentUser={...currentUser,profileLoaded:false};}
  }
  function showAuthenticated(){
    el('cloudCredentials').hidden=true;el('cloudAccount').hidden=false;el('cloudAdmin').hidden=true;
