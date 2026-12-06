@@ -614,8 +614,11 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
  }
  async function verifyCandidateAccountDashboard(restored=false){
   el("candidateDashboardRefresh").click();
-  await until(()=>!el("candidateDashboardRefresh").disabled&&el("candidateDashboardMetrics").querySelectorAll("article > strong").length===9,"candidate account metrics loaded");
-  check([...el("candidateDashboardMetrics").querySelectorAll("article > strong")].every(node=>node.textContent==="0"),"candidate account metrics loaded");
+  await until(()=>!el("candidateDashboardRefresh").disabled&&el("candidateDashboardMetrics").querySelectorAll("article").length===10,"candidate account metrics loaded");
+  const cards=[...el("candidateDashboardMetrics").querySelectorAll("article")];
+  check(cards.slice(0,9).every(card=>card.querySelector("strong")?.textContent==="0"&&card.querySelector("button")?.textContent==="View applications"),"candidate account metrics loaded");
+  const summary=cards[9];
+  check(summary.querySelector("strong")?.textContent==="Application progress"&&[...summary.querySelectorAll("p")].map(node=>node.textContent).join("|")==="In progress: 0|Closed: 0|Current cloud application counts only; browser-only records and historical conversion rates are excluded.","candidate account metrics loaded");
   el("candidateNotificationRefresh").click();
   await until(()=>!el("candidateNotificationRefresh").disabled&&(populated?el("candidateNotificationRecords").querySelectorAll("article").length===3&&el("candidateNotificationStatus").textContent==="Unread in displayed notifications: "+[...el("candidateNotificationRecords").querySelectorAll("article")].filter(card=>card.querySelector("button")?.textContent==="Mark as read").length+" / 3":el("candidateNotificationStatus").textContent==="No notifications."),"candidate notification inbox loaded");
   const panel=el("candidateNotificationPreferences"),field=el("candidateNotifyInApp"),status=el("candidateNotificationPreferenceStatus");
