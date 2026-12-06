@@ -5356,7 +5356,9 @@ commit;
      if(authAction&&handle.authBusy){status('Another account operation is in progress. Please wait.');return;}
      if(authAction)handle.authBusy=true;
      button.disabled=true;
-     try{await fn();}catch(e){status(e instanceof Error?e.message:'Request failed. Please try again.');}finally{if(authAction)handle.authBusy=false;button.disabled=false;}
+     const generation=sessionGeneration,owner=account?.user?.id,identity=currentUser?.id;
+     const same=()=>generation===sessionGeneration&&owner===account?.user?.id&&identity===currentUser?.id;
+     try{await fn();}catch(e){if(authAction||same())status(e instanceof Error?e.message:'Request failed. Please try again.');}finally{if(authAction)handle.authBusy=false;button.disabled=false;}
    };
  }
  function requireUser(){if(!account)throw Error('Sign in to Supabase first.');}

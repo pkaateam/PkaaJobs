@@ -468,7 +468,7 @@ const handlerStart=source.indexOf('function handle(id,fn){');
 const handlerEnd=source.indexOf('function requireUser()',handlerStart);
 assert.ok(handlerStart>=0&&handlerEnd>handlerStart);
 const actionButton={disabled:false};let actionNotice='',actionCount=0,finishAction;
-const actionContext={el:()=>actionButton,status:message=>{actionNotice=message}};
+const actionContext={sessionGeneration:0,account:null,currentUser:null,el:()=>actionButton,status:message=>{actionNotice=message}};
 runInNewContext(source.slice(handlerStart,handlerEnd),actionContext);
 actionContext.handle('test',()=>{actionCount++;return new Promise(resolve=>{finishAction=resolve})});
 const pendingAction=actionButton.onclick();
@@ -486,6 +486,26 @@ await actionButton.onclick();
 assert.equal(actionNotice,'Expected error');
 assert.equal(actionButton.disabled,false);
 console.log('PASS duplicate cloud action guard and failure recovery');
+
+ // CAN-R05-I-C02: delayed failures must not publish private errors into another session.
+ actionContext.account={user:{id:'old-owner'}};
+ actionContext.currentUser={id:'old-owner'};
+ let rejectPrivateAction;
+ actionContext.handle('cloudLoad',()=>new Promise((resolve,reject)=>{rejectPrivateAction=reject;}));
+ const pendingPrivateAction=actionButton.onclick();
+ actionContext.sessionGeneration++;
+ actionContext.account={user:{id:'new-owner'}};
+ actionContext.currentUser={id:'new-owner'};
+ actionNotice='New account ready';
+ rejectPrivateAction('Old account private error');
+ await pendingPrivateAction;
+ assert.equal(actionNotice,'New account ready');
+ assert.equal(actionButton.disabled,false);
+ actionContext.handle('cloudLoad',async()=>{throw 'same-session failure';});
+ await actionButton.onclick();
+ assert.equal(actionNotice,'Request failed. Please try again.');
+ console.log('PASS stale asynchronous cloud failure suppressed across account transitions');
+
 
 
 const concurrentButtons={cloudLogin:{disabled:false},cloudLogout:{disabled:false},cloudRefresh:{disabled:false}};
