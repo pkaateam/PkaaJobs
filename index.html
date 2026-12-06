@@ -8112,13 +8112,17 @@ if(sharedNotificationCenterReleased===true){
  el('smartResume').oninput=()=>{clearDraft();el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';};el('smartJob').onchange=clearDraft;
  function savedRecommendationSkills(user,owner,allowed){
    if(!allowed||!owner||user?.id!==owner||user.profileLoaded!==true||typeof user.skills!=='string'||user.skills.length>1000)return '';
-   return user.skills.trim();
+   if(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(user.skills))return '';
+   const skills=user.skills.trim();
+   return /[\p{L}\p{N}]/u.test(skills)?skills:'';
  }
  el('smartUseProfileSkills').onclick=()=>{
    const skills=savedRecommendationSkills(currentUser,account?.user?.id,canApplyAsCandidate());
    const status=el('smartRecommendStatus'),input=el('smartResume');
    if(!skills){status.textContent=tr('Sign in with a verified candidate account and save your profile skills first.','សូមចូលដោយគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់ និងរក្សាទុកជំនាញជាមុន។','请使用已验证的求职者账户登录并先保存个人技能。');return;}
    if(input.value.trim()&&input.value.trim()!==skills){status.textContent=tr('Your current CV text is preserved. Clear it first to use saved skills.','អត្ថបទ CV បច្ចុប្បន្នត្រូវបានរក្សាទុក។ សូមសម្អាតវាជាមុនដើម្បីប្រើជំនាញដែលបានរក្សាទុក។','当前简历文本已保留。请先清空再使用已保存技能。');return;}
+   if(input.value===skills){status.textContent=tr('Saved profile skills are already loaded.','ជំនាញពីប្រវត្តិរូបបានផ្ទុករួចហើយ។','个人资料技能已加载。');return;}
+   if(el('smartDraft')?.value.trim()){status.textContent=tr('Keep or clear your existing application draft before loading saved skills.','សូមរក្សាទុក ឬសម្អាតសេចក្ដីព្រាងពាក្យសុំមុនផ្ទុកជំនាញ។','加载已保存技能前请保留或清空现有申请草稿。');return;}
    input.value=skills;input.oninput();status.textContent=tr('Saved profile skills loaded locally. Select Find matching published vacancies to continue.','បានផ្ទុកជំនាញពីប្រវត្តិរូបក្នុងឧបករណ៍។ សូមជ្រើសរើសការស្វែងរកការងារដែលត្រូវគ្នា។','已在本地载入个人技能。请选择查找匹配的已发布职位。');
  };
  el('smartCompare').onclick=()=>{
