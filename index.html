@@ -8255,9 +8255,9 @@ if(sharedNotificationCenterReleased===true){
        indices=find();
      }
      if(indices.length!==1)throw Error('Vacancy not loaded or ambiguous');
-     const selected=catalog[indices[0]],snapshot=JSON.stringify(selected),selectionAfterRefresh=el('smartJob').value;
+     const selected=catalog[indices[0]],snapshot=JSON.stringify(selected),selectionAfterRefresh=el('smartJob').value,selectionIdentity=JSON.stringify(catalog[selectionAfterRefresh]??null);
      await verifyApplicationVacancy(selected);
-     if(!unchanged()||el('smartJob').value!==selectionAfterRefresh)return false;
+     if(!unchanged()||el('smartJob').value!==selectionAfterRefresh||JSON.stringify(catalog[selectionAfterRefresh]??null)!==selectionIdentity)return false;
      indices=find();
      if(indices.length!==1||JSON.stringify(catalog[indices[0]])!==snapshot)throw Error('Vacancy changed');
      el('smartJob').value=String(indices[0]);clearDraft();el('smartCompare').focus();

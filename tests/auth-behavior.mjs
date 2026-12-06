@@ -2548,6 +2548,20 @@ openCtx.refreshShared=()=>new Promise(resolve=>finishRefresh=()=>{openCtx.catalo
 const refreshOpen=openCtx.openCareerMatch({id:thirdOpenJob.cloudId},{isConnected:true,disabled:false});
 careerOpenNodes.smartJob.value='0';finishRefresh();assert.equal(await refreshOpen,false);assert.equal(careerOpenNodes.smartJob.value,'0');
 console.log('PASS latest career vacancy selection wins and refresh preserves user-selected vacancy');
+
+ // CAN-R05-I-B: a catalog refresh can change the vacancy behind an unchanged select index.
+ careerOpenNodes.smartJob.value='0';
+ openCtx.catalog=[openJob,secondOpenJob];
+ let finishReorder;
+ openCtx.verifyApplicationVacancy=()=>new Promise(resolve=>finishReorder=resolve);
+ const clearsBeforeReorder=clears;
+ const pendingReorder=openCtx.openCareerMatch({id:secondOpenJob.cloudId},{isConnected:true,disabled:false});
+ openCtx.catalog=[secondOpenJob,openJob];
+ finishReorder();
+ assert.equal(await pendingReorder,false);
+ assert.equal(careerOpenNodes.smartJob.value,'0');
+ assert.equal(clears,clearsBeforeReorder);
+ console.log('PASS career handoff rejects changed vacancy identity at unchanged selection index');
  
 // CAN-R05-I-A: exercise the production recommendation handler and secure opening helper together.
 const aiJourneyNodes={smartRecommend:{},smartResume:{value:'项目管理'},smartRecommendResults:stageNode('div'),smartRecommendStatus:{textContent:''},smartDraft:{value:''},smartJob:{value:'0'},smartCompare:{focus(){this.focused=true;}}};
