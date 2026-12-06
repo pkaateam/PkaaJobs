@@ -5291,6 +5291,8 @@ commit;
    const owner=account?.user?.id,generation=sessionGeneration,revision=applyFormRevision,job=el('applyJob').value;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===applyFormRevision&&el('applyJob').value===job&&canApplyAsCandidate();
    if(!same())return;
+   const lock=acquireCandidateCvLock();
+   if(!lock){notice.textContent=candidateCvError(Error('Another CV operation is in progress.'));return;}
    const original=input.files?.[0];
    button.disabled=true;
    try{
@@ -5302,7 +5304,7 @@ commit;
      input.files=transfer.files;
      notice.textContent=tr('CV selected. Submission stays in this browser; it is not sent to the employer.','បានជ្រើសប្រវត្តិរូប។ ពាក្យសុំរក្សាទុកក្នុងកម្មវិធីរុករកប៉ុណ្ណោះ។','已选择简历。申请仅保存在浏览器中，不会发送给雇主。');
    }catch(error){if(same())notice.textContent=tr('Could not select the saved CV. Choose a PDF manually.','មិនអាចជ្រើសប្រវត្តិរូបបានទេ។ សូមជ្រើស PDF ដោយផ្ទាល់។','无法选择已保存的简历，请手动选择 PDF。');}
-   finally{button.disabled=false;}
+   finally{releaseCandidateCvLock(lock);if(candidateCvLockCurrent(lock))button.disabled=false;}
  };
  function downloadFile(blob,name){
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -5945,6 +5947,10 @@ commit;
    if(Array.from(message).length>10000)throw Error(tr('Application message exceeds 10,000 characters.','សារដាក់ពាក្យលើសពី ១០,០០០ តួអក្សរ។','申请留言超过 10,000 个字符。'));
    const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&canApplyAsCandidate();
    if(!confirm(tr('Submit your saved private PDF CV and application message to '+j.company+'? A separate copy will be shared.','ដាក់ពាក្យដោយប្រើ PDF ឯកជន និងសាររបស់អ្នកទៅ '+j.company+'? ច្បាប់ចម្លងដាច់ដោយឡែកនឹងត្រូវបានចែករំលែក។','向 '+j.company+' 提交您保存的私人 PDF 简历和申请留言？将共享独立副本。')))return;
+   if(!same())return;
+   const lock=acquireCandidateCvLock();
+   if(!lock)throw Error(candidateCvError(Error('Another CV operation is in progress.')));
+   try{
    const existing=await api('/rest/v1/applications?select=id&job_id=eq.'+encodeURIComponent(j.cloudId)+'&applicant_id=eq.'+encodeURIComponent(owner)+'&limit=1');
    if(!same())return;
    if(!Array.isArray(existing)||existing.length)throw Error(tr('Application already exists or could not be checked.','ពាក្យសុំមានរួចហើយ ឬមិនអាចផ្ទៀងផ្ទាត់បាន។','申请已存在或无法核实。'));
@@ -5991,6 +5997,7 @@ commit;
    }
    refreshApplicationDashboards();
    status(tr('Application submitted to '+j.company+'. Reference: ','បានដាក់ពាក្យទៅ '+j.company+'។ លេខយោង៖ ','已向 '+j.company+' 提交申请。参考编号：')+id);
+   }finally{releaseCandidateCvLock(lock);}
  });
  const hiringStages=['submitted','reviewing','shortlisted','interview','hired','rejected'];
  function applicationStageLabel(value){
