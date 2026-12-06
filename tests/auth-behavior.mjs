@@ -1369,22 +1369,22 @@ runInNewContext(source.slice(companyLabelStart,companyLabelEnd),companyLabelCont
 for(const [key,expected] of [['unverified',['Unverified','មិនទាន់ផ្ទៀងផ្ទាត់','未认证']],['pending',['Pending','កំពុងរង់ចាំ','待审核']],['verified',['Verified','បានផ្ទៀងផ្ទាត់','已认证']],['rejected',['Rejected','បានបដិសេធ','已拒绝']],['unexpected',['Unknown','មិនស្គាល់','未知']]]){
  for(companyLanguage=0;companyLanguage<3;companyLanguage++)assert.equal(companyLabelContext.companyVerificationLabel(key),expected[companyLanguage]);
 }
-const completenessStart=source.indexOf('function profileCompletenessPercent(values){');
-const completenessEnd=source.indexOf('function updateProfileCompleteness(){',completenessStart);
-assert.ok(completenessStart>=0&&completenessEnd>completenessStart);
-const completenessOut=stageNode('div');
-let completenessOpened=0;
-const completenessContext={$:()=>completenessOut,canApplyAsCandidate:()=>true,currentUser:{id:'candidate',profileLoaded:true,name:'Fallback',skills:'Engineering'},document:{createElement:stageNode},tr:x=>x,openProfileModal:()=>completenessOpened++};
-runInNewContext(source.slice(completenessStart,completenessEnd),completenessContext);
-assert.equal(completenessContext.profileCompletenessPercent(Array(11).fill(' ')),0);
-assert.equal(completenessContext.profileCompletenessPercent(Array(11).fill('yes')),100);
-completenessContext.renderCandidateProfileCompleteness();
-assert.match(completenessOut.children[0].textContent,/9%$/);
-const completenessButton=completenessOut.children[1];
-completenessButton.onclick();assert.equal(completenessOpened,1);
-completenessContext.currentUser={id:'other',profileLoaded:false};
-completenessButton.onclick();assert.equal(completenessOpened,1);
-completenessContext.renderCandidateProfileCompleteness();assert.equal(completenessOut.children.length,0);
+const savedDashboardCompletenessStart=source.indexOf('function profileCompletenessPercent(values){');
+const savedDashboardCompletenessEnd=source.indexOf('function updateProfileCompleteness(){',savedDashboardCompletenessStart);
+assert.ok(savedDashboardCompletenessStart>=0&&savedDashboardCompletenessEnd>savedDashboardCompletenessStart);
+const savedDashboardCompletenessOut=stageNode('div');
+let savedDashboardCompletenessOpened=0;
+const savedDashboardCompletenessContext={$:()=>savedDashboardCompletenessOut,canApplyAsCandidate:()=>true,currentUser:{id:'candidate',profileLoaded:true,name:'Fallback',skills:'Engineering'},document:{createElement:stageNode},tr:x=>x,openProfileModal:()=>savedDashboardCompletenessOpened++};
+runInNewContext(source.slice(savedDashboardCompletenessStart,savedDashboardCompletenessEnd),savedDashboardCompletenessContext);
+assert.equal(savedDashboardCompletenessContext.profileCompletenessPercent(Array(11).fill(' ')),0);
+assert.equal(savedDashboardCompletenessContext.profileCompletenessPercent(Array(11).fill('yes')),100);
+savedDashboardCompletenessContext.renderCandidateProfileCompleteness();
+assert.match(savedDashboardCompletenessOut.children[0].textContent,/9%$/);
+const savedDashboardCompletenessButton=savedDashboardCompletenessOut.children[1];
+savedDashboardCompletenessButton.onclick();assert.equal(savedDashboardCompletenessOpened,1);
+savedDashboardCompletenessContext.currentUser={id:'other',profileLoaded:false};
+savedDashboardCompletenessButton.onclick();assert.equal(savedDashboardCompletenessOpened,1);
+savedDashboardCompletenessContext.renderCandidateProfileCompleteness();assert.equal(savedDashboardCompletenessOut.children.length,0);
 console.log('PASS saved profile completeness and stale navigation');
 const candidateDashboardStart=source.indexOf('let candidateDashboardRevision=0;');
 const candidateDashboardEnd=source.indexOf('let candidateNotificationRevision=0;',candidateDashboardStart);
