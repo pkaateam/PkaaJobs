@@ -1141,6 +1141,29 @@ assert.ok(!trackerQuery.includes('!inner'));assert.ok(!trackerQuery.includes('il
 assert.equal(trackerSearches()[0].value,'');
 assert.equal(trackerSearches()[1].value,'');
 console.log('PASS application title and company searches, multilingual input, wildcard rejection and reset');
+const trackerReferenceInput=()=>trackerRoot().children.at(-1).children.filter(n=>n.tag==='label').map(n=>n.children[0]).find(n=>n.type==='text');
+const beforeReferenceQuery=trackerQuery;
+trackerReferenceInput().value='invalid,reference';await trackerButton('Apply filter').onclick();
+assert.equal(trackerQuery,beforeReferenceQuery);
+trackerReferenceInput().value=trackerRow.id;
+trackerResponse=[trackerRow];await trackerButton('Apply filter').onclick();
+assert.ok(trackerQuery.includes('&id=eq.'+trackerRow.id));assert.equal(trackerReferenceInput().value,trackerRow.id);
+trackerResponse=[{...trackerRow,id:trackerId(999)}];
+await trackerButton('Refresh applications').onclick();
+assert.match(trackerRoot().children[0].textContent,/Application history unavailable/);
+trackerResponse=[trackerRow];await trackerRoot().children.find(n=>n.textContent==='Retry').onclick();
+assert.equal(trackerReferenceInput().value,trackerRow.id);
+await trackerButton('Clear filters').onclick();
+assert.ok(!trackerQuery.includes('&id=eq.'));assert.equal(trackerReferenceInput().value,'');
+await trackerCtx.openApplicationHistory('submitted','mine');
+trackerReferenceInput().value=trackerRow.id;
+await trackerButton('Apply filter').onclick();
+assert.ok(trackerQuery.includes('&applicant_id=eq.candidate'));assert.ok(trackerQuery.includes('&id=eq.'+trackerRow.id));
+const staleReferenceRefresh=trackerButton('Refresh applications');
+await trackerCtx.openApplicationHistory('','mine');
+const refreshedOwnerQuery=trackerQuery;await staleReferenceRefresh.onclick();assert.equal(trackerQuery,refreshedOwnerQuery);
+console.log('PASS exact application reference filter, refresh, response identity and stale action protection');
+
 
 
 
