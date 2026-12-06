@@ -778,7 +778,10 @@ const liveCheckStart=source.indexOf('async function verifyApplicationVacancy('),
 assert.ok(liveCheckStart>=0&&liveCheckEnd>liveCheckStart);
 const liveExpiryStart=source.indexOf(' function vacancyPublicationKey('),liveExpiryEnd=source.indexOf(' function vacancyAfter(',liveExpiryStart);
 assert.ok(liveExpiryStart>=0&&liveExpiryEnd>liveExpiryStart);
-runInNewContext(source.slice(liveExpiryStart,liveExpiryEnd)+'\n'+source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),cloudCvContext);
+const handoffLockStart=source.indexOf('let candidateCvBusy=null;'),handoffLockEnd=source.indexOf('async function candidateCvAction(',handoffLockStart);
+assert.ok(handoffLockStart>=0&&handoffLockEnd>handoffLockStart);
+cloudCvContext.candidateCvError=error=>error.message;
+runInNewContext(source.slice(handoffLockStart,handoffLockEnd)+'\n'+source.slice(liveExpiryStart,liveExpiryEnd)+'\n'+source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),cloudCvContext);
 cloudCvConsent=false;await cloudCvHandler();assert.equal(cloudCvCalls.length,0);assert.equal(cloudCvReadCount,0);
 
 for(const unfinished of ['[Add truthful, relevant experience and skills]','[Your name]','[សូមបន្ថែមបទពិសោធន៍ និងជំនាញពិតដែលពាក់ព័ន្ធ]','[ឈ្មោះរបស់អ្នក]','[请填写真实且相关的工作经历和技能]','[您的姓名]','［YOUR  NAME］']){
@@ -908,6 +911,34 @@ cloudCvCalls=[];cloudCvMessages=[];
 cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvContext.sessionGeneration++;return goodCv;};
 await cloudCvHandler();assert.equal(cloudCvCalls.length,2);assert.equal(cloudCvMessages.length,0);
 console.log('PASS cloud CV submission consent, duplicates, independent attachment, uncertain response and stale account protection');
+cloudCvRpcFailure=false;cloudCvCommitted=false;cloudCvCalls=[];cloudCvMessages=[];
+const externalCvLock=cloudCvContext.acquireCandidateCvLock();
+assert.ok(externalCvLock);
+await assert.rejects(cloudCvHandler(),/Another CV operation is in progress/);
+assert.equal(cloudCvCalls.length,0);
+cloudCvContext.releaseCandidateCvLock(externalCvLock);
+let finishHandoffRead,signalHandoffRead;
+const handoffReadStarted=new Promise(resolve=>{signalHandoffRead=resolve;});
+cloudCvContext.readPrivateCandidateCv=()=>new Promise(resolve=>{finishHandoffRead=resolve;signalHandoffRead();});
+const pendingHandoff=cloudCvHandler();
+await handoffReadStarted;
+assert.equal(cloudCvContext.acquireCandidateCvLock(),null);
+const pendingCalls=cloudCvCalls.length;
+await assert.rejects(cloudCvHandler(),/Another CV operation is in progress/);
+assert.equal(cloudCvCalls.length,pendingCalls);
+cloudCvContext.sessionGeneration++;
+const newerHandoffLock=cloudCvContext.acquireCandidateCvLock();
+assert.ok(newerHandoffLock);
+finishHandoffRead(goodCv);await pendingHandoff;
+assert.equal(cloudCvContext.acquireCandidateCvLock(),null);
+assert.equal(cloudCvCalls.some(call=>call.path.startsWith('/storage/')||call.path.includes('/rpc/')),false);
+cloudCvContext.releaseCandidateCvLock(newerHandoffLock);
+cloudCvContext.readPrivateCandidateCv=async()=>{throw Error('fixture read failed');};
+await assert.rejects(cloudCvHandler(),/fixture read failed/);
+const recoveredHandoffLock=cloudCvContext.acquireCandidateCvLock();
+assert.ok(recoveredHandoffLock);cloudCvContext.releaseCandidateCvLock(recoveredHandoffLock);
+console.log('PASS application handoff blocks concurrent CV access and duplicate submission, preserves newer session lock and recovers after failure');
+
 
 const stageStart=source.indexOf(' const hiringStages='),stageEnd=source.indexOf(' async function reviewUnlinkedCvAttachments',stageStart);
 assert.ok(stageStart>=0&&stageEnd>stageStart);
