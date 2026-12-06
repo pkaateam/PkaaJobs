@@ -534,7 +534,7 @@ assert.equal(submittedProfile.qualifications,'Certificate');
 assert.equal(submittedProfile.job_preferences,'Full-time');
 console.log('PASS extended candidate profile save payload');
 
-const completenessStart=source.indexOf('function updateProfileCompleteness(){');
+const completenessStart=source.indexOf('function profileCompletenessPercent(values){');
 const completenessEnd=source.indexOf('function openProfileModal()',completenessStart);
 assert.ok(completenessStart>=0&&completenessEnd>completenessStart);
 const completenessIds=['profName','profPhone','profLocation','profBio','profDiscipline','profExp','prof_education','prof_employment_history','prof_skills','prof_qualifications','prof_job_preferences'];
