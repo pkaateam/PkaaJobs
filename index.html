@@ -6805,8 +6805,10 @@ commit;
  async function refreshCandidateNotifications(){
    const revision=++candidateNotificationRevision,owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===candidateNotificationRevision&&canApplyAsCandidate();
-   if(!same())return false;
    const out=el('candidateNotificationRecords'),notice=el('candidateNotificationStatus');
+   const clearRevoked=()=>{if(revision===candidateNotificationRevision){out?.replaceChildren();notice?.replaceChildren();}};
+   if(!same()){clearRevoked();return false;}
+   if(!out||!notice)return false;
    out.replaceChildren();notice.textContent=tr('Loading notifications…','កំពុងផ្ទុកការជូនដំណឹង…','正在加载通知…');
    const fields='id,user_id,title,message,type,read_at,created_at',uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    const valid=row=>{
@@ -6816,7 +6818,7 @@ commit;
    try{
      const params=new URLSearchParams({select:fields,user_id:'eq.'+owner,order:'created_at.desc,id.asc',limit:'51'});
      const rows=await api('/rest/v1/notifications?'+params.toString());
-     if(!same())return false;
+     if(!same()){clearRevoked();return false;}
      if(!Array.isArray(rows)||rows.length>51||rows.some(row=>!valid(row))||new Set(rows.map(row=>row.id)).size!==rows.length||rows.some((row,i)=>i>0&&!vacancyAfter({id:rows[i-1].id,published_at:rows[i-1].created_at},{id:row.id,published_at:row.created_at},true)))throw Error('Invalid notification response');
      for(const row of rows.slice(0,50)){
        const card=document.createElement('article'),heading=document.createElement('strong'),message=document.createElement('p'),meta=document.createElement('p');
@@ -6831,10 +6833,12 @@ commit;
            try{
              const query=new URLSearchParams({id:'eq.'+row.id,user_id:'eq.'+owner,read_at:'is.null',select:fields});
              const changed=await api('/rest/v1/notifications?'+query.toString(),'PATCH',{read_at:new Date().toISOString()},'return=representation');
-             if(!same()||!card.isConnected)return;
+             if(!same()){clearRevoked();return;}
+             if(!card.isConnected)return;
              if(!Array.isArray(changed)||changed.length!==1||!valid(changed[0])||changed[0].id!==row.id||changed[0].read_at===null)throw Error('Read status not confirmed');
              await refreshCandidateNotifications();
-           }catch{if(same()&&card.isConnected)notice.textContent=tr('Read status not confirmed. Refresh to check.','មិនទាន់បញ្ជាក់ស្ថានភាពអាន។ សូមធ្វើបច្ចុប្បន្នភាព។','阅读状态未确认，请刷新查看。');}
+           }catch{if(!same())clearRevoked();else if(card.isConnected)notice.textContent=tr('Read status not confirmed. Refresh to check.','មិនទាន់បញ្ជាក់ស្ថានភាពអាន។ សូមធ្វើបច្ចុប្បន្នភាព។','阅读状态未确认，请刷新查看。');}
+           finally{if(same()&&card.isConnected)button.disabled=false;}
          };
          card.append(button);
        }
@@ -6842,7 +6846,7 @@ commit;
      }
      notice.textContent=rows.length===0?tr('No notifications.','មិនមានការជូនដំណឹងទេ។','没有通知。'):tr('Unread in displayed notifications','មិនទាន់អានក្នុងការជូនដំណឹងដែលបង្ហាញ','已显示通知中的未读数')+': '+rows.slice(0,50).filter(row=>row.read_at===null).length+' / '+Math.min(rows.length,50)+(rows.length>50?' · '+tr('Showing the latest 50 notifications.','បង្ហាញការជូនដំណឹងថ្មីបំផុត ៥០។','显示最近50条通知。'):'');
      return true;
-   }catch{if(same()){out.replaceChildren();notice.textContent=tr('Notifications unavailable. Refresh to retry.','មិនអាចផ្ទុកការជូនដំណឹង។ សូមធ្វើបច្ចុប្បន្នភាព។','通知暂不可用，请刷新重试。');const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline';retry.textContent=tr('Retry','សាកល្បងម្ដងទៀត','重试');retry.onclick=()=>{if(same()&&retry.isConnected)return refreshCandidateNotifications();};out.append(retry);}return false;}
+   }catch{if(same()){out.replaceChildren();notice.textContent=tr('Notifications unavailable. Refresh to retry.','មិនអាចផ្ទុកការជូនដំណឹង។ សូមធ្វើបច្ចុប្បន្នភាព។','通知暂不可用，请刷新重试。');const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline';retry.textContent=tr('Retry','សាកល្បងម្ដងទៀត','重试');retry.onclick=()=>{if(same()&&retry.isConnected)return refreshCandidateNotifications();};out.append(retry);}else clearRevoked();return false;}
  }
  handle('candidateNotificationRefresh',refreshCandidateNotifications);
  let notificationPreferenceRevision=0,notificationPreferenceSnapshot=null;
@@ -7065,7 +7069,7 @@ commit;
    for(const [id,metrics,allowed,refresh,invalidate] of dashboards){
      const panel=el(id);
      if(!panel||panel.hidden||!allowed())continue;
-     if(panel.open)void refresh().catch(()=>{});
+     if(panel.open){void refresh().catch(()=>{});if(id==='candidateDashboard')void refreshCandidateNotifications().catch(()=>{});}
      else{invalidate();el(metrics)?.replaceChildren();}
    }
  }
