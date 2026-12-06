@@ -1390,8 +1390,21 @@ candidateDashboardAllowed=false;await candidateDashboardHandler();assert.equal(c
 candidateDashboardAllowed=true;
 for(const bad of [null,{...candidateDashboardData,draft:-1},{...candidateDashboardData,applications:4},{...candidateDashboardData,interview:'1'}]){
  candidateDashboardOutput.replaceChildren();candidateDashboardResponse=bad;await candidateDashboardHandler();
- assert.equal(candidateDashboardOutput.children.length,0);assert.match(candidateDashboardOutput.textContent,/Statistics unavailable/);
+ assert.equal(candidateDashboardOutput.children.length,1);assert.match(candidateDashboardOutput.textContent,/Statistics unavailable/);assert.equal(candidateDashboardOutput.children[0].textContent,'Retry');
 }
+const candidateRetry=candidateDashboardOutput.children[0];
+candidateDashboardResponse=candidateDashboardData;
+await candidateRetry.onclick();
+assert.equal(candidateDashboardOutput.children.length,9);
+const callsAfterRetry=candidateDashboardCalls;
+await candidateRetry.onclick();
+assert.equal(candidateDashboardCalls,callsAfterRetry,'Stale retry must not issue another request');
+candidateDashboardResponse=null;await candidateDashboardHandler();
+const revokedRetry=candidateDashboardOutput.children[0];
+candidateDashboardContext.sessionGeneration++;
+await revokedRetry.onclick();
+assert.equal(candidateDashboardCalls,callsAfterRetry+1,'Retry must not cross session generations');
+console.log('PASS candidate dashboard retry recovery and stale session rejection');
 let firstCandidateRefresh,secondCandidateRefresh;
 candidateDashboardContext.api=()=>new Promise(resolve=>{if(!firstCandidateRefresh)firstCandidateRefresh=resolve;else secondCandidateRefresh=resolve;});
 const oldCandidateRefresh=candidateDashboardHandler(),newCandidateRefresh=candidateDashboardHandler();
