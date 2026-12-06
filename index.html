@@ -5241,7 +5241,15 @@ commit;
  }
  let candidateCvBusy=null;
  function candidateCvLockCurrent(lock){return Boolean(lock&&lock.owner===account?.user?.id&&lock.owner===currentUser?.id&&lock.generation===sessionGeneration);}
- function resetStaleCandidateCvLock(){if(candidateCvBusy&&!candidateCvLockCurrent(candidateCvBusy)){candidateCvBusy=null;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=false;}}
+ function setCandidateCvLocked(locked){for(const id of ['candidateCvUpload','candidateCvDownload','candidateCvDelete','candidateCvPreview']){const button=el(id);if(button)button.disabled=locked;}}
+ function resetStaleCandidateCvLock(){if(candidateCvBusy&&!candidateCvLockCurrent(candidateCvBusy)){candidateCvBusy=null;setCandidateCvLocked(false);}}
+ function acquireCandidateCvLock(){
+   resetStaleCandidateCvLock();if(candidateCvBusy)return null;
+   const owner=account?.user?.id,generation=sessionGeneration;
+   if(!owner||currentUser?.id!==owner)throw Error('Sign in first.');
+   const lock={owner,generation};candidateCvBusy=lock;setCandidateCvLocked(true);return lock;
+ }
+ function releaseCandidateCvLock(lock){if(candidateCvBusy===lock){candidateCvBusy=null;setCandidateCvLocked(false);}}
  async function candidateCvAction(action){
    resetStaleCandidateCvLock();if(candidateCvBusy)return;
    const owner=account?.user?.id,generation=sessionGeneration;
@@ -5250,8 +5258,7 @@ commit;
    clearCandidateCvPreview();
    const previewRevision=candidateCvPreviewRevision;
    const input=el('candidateCvFile'),statusNode=el('candidateCvStatus');
-   const lock={owner,generation};candidateCvBusy=lock;
-   el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=true;
+   const lock=acquireCandidateCvLock();if(!lock)return;
    try{
      if(action==='upload'){
        await savePrivateCandidateCv(input.files?.[0]);
@@ -5271,7 +5278,7 @@ commit;
        }else if(same()&&action==='download')downloadFile(blob,'PkaaJobs-CV.pdf');
      }
    }catch(error){if(same())statusNode.textContent=candidateCvError(error);}
-   finally{if(candidateCvBusy===lock){candidateCvBusy=null;el('candidateCvUpload').disabled=el('candidateCvDownload').disabled=el('candidateCvDelete').disabled=el('candidateCvPreview').disabled=false;}}
+   finally{releaseCandidateCvLock(lock);}
  }
  el('candidateCvUpload').onclick=()=>candidateCvAction('upload').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
  el('candidateCvDownload').onclick=()=>candidateCvAction('download').catch(()=>{el('candidateCvStatus').textContent=candidateCvError(Error('Sign in first.'));});
@@ -7743,17 +7750,21 @@ if(sharedNotificationCenterReleased===true){
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
    if(!same()){status(candidateCvError(Error('Sign in first.')));return;}
-   const lock={owner,generation};candidateCvBusy=lock;
+   const lock=acquireCandidateCvLock();if(!lock)return;
+   clearCandidateCvPreview();
    try{await savePrivateCandidateCv(el('cloudPdf').files?.[0]);if(same()){el('cloudPdf').value='';status(tr('Private PDF saved.','បានរក្សាទុក PDF ឯកជន។','私人 PDF 已保存。'));}}
    catch(error){if(same())status(candidateCvError(error));}
-   finally{if(candidateCvBusy===lock)candidateCvBusy=null;}
+   finally{releaseCandidateCvLock(lock);}
  });
  handle('cloudGetPdf',async()=>{
+   resetStaleCandidateCvLock();if(candidateCvBusy){status(candidateCvError(Error('Another CV operation is in progress.')));return;}
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner;
    if(!same()){status(candidateCvError(Error('Sign in first.')));return;}
+   const lock=acquireCandidateCvLock();if(!lock)return;
    try{const blob=await readPrivateCandidateCv();if(same()){downloadFile(blob,'PkaaJobs-CV.pdf');status(tr('Private PDF downloaded.','បានទាញយក PDF ឯកជន។','私人 PDF 已下载。'));}}
    catch(error){if(same())status(candidateCvError(error));}
+   finally{releaseCandidateCvLock(lock);}
  });
  el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Supabase-Setup.sql');
  el('cloudUrl').value='https://oqpnpmlhmkrdrncczjgp.supabase.co';el('cloudKey').value='sb_publishable_2Sn2WF5avI9QO7lKWSapzQ_CRDaxjYn';el('cloudUrl').readOnly=true;el('cloudKey').readOnly=true;
