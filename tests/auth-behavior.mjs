@@ -1288,7 +1288,8 @@ const formSubmitButton={disabled:false};let formSubmitHandler,formOpen=false,for
 formFields.applyModal.classList={contains:()=>formOpen};
 formFields.applyForm={reset(){for(const id of ['candidateName','candidateEmail','candidatePhone','candidateMessage','candidateCV','candidateCertificates','applyJob']){formFields[id].value='';formFields[id].files=[];}formFields.candidateExp.value='Fresh graduate';},querySelector:()=>formSubmitButton,addEventListener:(type,fn)=>{assert.equal(type,'submit');formSubmitHandler=fn;}};
 const formUser={id:'owner-a',name:'Candidate A',email:'a@example.invalid',phone:'123'};
-const formCtx={$:id=>formFields[id],jobs:[{id:1,title:'First',company:'A'},{id:2,title:'Second',company:'B'}],currentUser:formUser,canApplyAsCandidate:()=>true,isExpired:()=>false,jobTitle:j=>j.title,openModal:()=>{formOpen=true;},closeModal:()=>{formOpen=false;formCtx.resetApplicationForm();},toast:x=>formNotices.push(x),notify:x=>formNotices.push(x),checkSubmission:()=>true,recordSubmission:()=>{},myApplications:[],localStorage:{setItem:(...args)=>formWrites.push(args)},applicationStorageKey:id=>'applications:'+id,documentStore:async(...args)=>{formDocuments.push(args);},updateAuthUI:()=>{},renderJobs:()=>{}};
+let formReferenceCounter=0,formStored=new Map(),formWriteFails=false;
+const formCtx={crypto:{randomUUID:()=>('00000000-0000-4000-8000-'+String(++formReferenceCounter).padStart(12,'0'))},$:id=>formFields[id],jobs:[{id:1,title:'First',company:'A'},{id:2,title:'Second',company:'B'}],currentUser:formUser,canApplyAsCandidate:()=>true,isExpired:()=>false,jobTitle:j=>j.title,openModal:()=>{formOpen=true;},closeModal:()=>{formOpen=false;formCtx.resetApplicationForm();},toast:x=>formNotices.push(x),notify:x=>formNotices.push(x),checkSubmission:()=>true,recordSubmission:()=>{},myApplications:[],localStorage:{getItem:key=>formStored.get(key)??null,setItem:(key,value)=>{if(formWriteFails)throw Error('quota');formWrites.push([key,value]);formStored.set(key,value);}},applicationStorageKey:id=>'applications:'+id,documentStore:async(...args)=>{formDocuments.push(args);},updateAuthUI:()=>{},renderJobs:()=>{}};
 runInNewContext(source.slice(formLifecycleStart,formLifecycleEnd)+'\n'+source.slice(formSubmitStart,formSubmitEnd),formCtx);
 formCtx.openApply(1);formFields.candidateMessage.value='old message';formFields.candidateExp.value='10+ years';formFields.applySavedCv.disabled=true;
 formCtx.openApply(2);assert.equal(formFields.candidateMessage.value,'');assert.equal(formFields.candidateExp.value,'Fresh graduate');assert.equal(formFields.applySavedCv.disabled,false);assert.equal(formFields.applyJob.value,2);
@@ -1302,7 +1303,7 @@ assert.equal(formWrites.length,0);assert.equal(formDocuments.length,0);assert.eq
 let finishFormStore,signalFormStore;
 const formStoreStarted=new Promise(resolve=>{signalFormStore=resolve;});
 formFields.candidateCV.files=[{name:'cv.pdf',size:10,slice:()=>({text:async()=>'%PDF-'})}];
-formCtx.documentStore=async(...args)=>{formDocuments.push(args);if(args[0]==='put'){signalFormStore();await new Promise(resolve=>{finishFormStore=resolve;});}};
+formCtx.documentStore=async(...args)=>{formDocuments.push(args);if(args[0]==='add'){signalFormStore();await new Promise(resolve=>{finishFormStore=resolve;});}};
 const staleStore=formSubmitHandler(submitEvent);await formStoreStarted;
 formCtx.currentUser={id:'owner-b',name:'Candidate B',email:'b@example.invalid'};formCtx.openApply(2);
 finishFormStore();await staleStore;
@@ -1310,6 +1311,28 @@ assert.equal(formWrites.length,0);assert.equal(formDocuments.at(-1)[0],'delete')
 assert.equal(formSubmitButton.disabled,false);assert.equal(formNotices.length,0);
 await formSubmitHandler(submitEvent);assert.equal(formWrites.length,1);assert.equal(formWrites[0][0],'applications:owner-b');assert.equal(formOpen,false);
 console.log('PASS application form reset, duplicate action prevention, stale header and storage completion isolation');
+const firstLocalReference=JSON.parse(formWrites[0][1])[0].reference;
+assert.match(firstLocalReference,/^PJ-[0-9A-F-]{36}$/);
+formCtx.openApply(2);formCtx.myApplications=[];
+const duplicateWrites=formWrites.length;
+await formSubmitHandler(submitEvent);assert.equal(formWrites.length,duplicateWrites);
+formCtx.openApply(1);
+formFields.candidateCV.files=[{name:'cv.pdf',size:10,slice:()=>({text:async()=>'%PDF-'})}];
+formCtx.documentStore=async(...args)=>{formDocuments.push(args);};
+formWriteFails=true;await formSubmitHandler(submitEvent);
+assert.equal(formWrites.length,duplicateWrites);
+assert.equal(formDocuments.at(-2)[0],'add');assert.equal(formDocuments.at(-1)[0],'delete');
+assert.equal(formDocuments.at(-2)[1],formDocuments.at(-1)[1]);assert.notEqual(formDocuments.at(-1)[1],firstLocalReference);
+formWriteFails=false;
+formCtx.recordSubmission=()=>{throw Error('rate tracking unavailable');};
+const beforeRecovery=formDocuments.length;
+await formSubmitHandler(submitEvent);
+assert.equal(formWrites.length,duplicateWrites+1);
+assert.equal(formDocuments.length,beforeRecovery+1);assert.equal(formDocuments.at(-1)[0],'add');
+assert.equal(JSON.parse(formStored.get('applications:owner-b')).length,2);
+assert.equal(formOpen,false);
+console.log('PASS collision-resistant references, persisted duplicate checks, owned document rollback and post-commit recovery');
+
 
 const inboxStart=source.indexOf('function localInboxKey(){'),inboxEnd=source.indexOf('function documentStore(',inboxStart);
 assert.ok(inboxStart>=0&&inboxEnd>inboxStart);
