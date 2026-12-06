@@ -3533,7 +3533,16 @@ async function main(){
       try{
        await adapter.assignRole(candidate.id,'candidate',candidateEmail);
        assert.equal(published[0].skills,'Project Management','Published AI fixture skills missing');
-       await runAuthenticatedBrowser({env:browserEnv,identity:{id:candidate.id,email:candidateEmail,password:candidatePassword,role:'candidate'},viewport,candidateVacancy:{owner:identity.id}});
+       const secondEmail='pkaajobs-admin-test-candidate-'+randomUUID()+'@example.invalid';
+       const secondPassword=randomBytes(32).toString('base64url')+'Aa1!';
+       const second=await adapter.createUser({email:secondEmail,password:secondPassword,email_confirm:true});
+       assert.match(second.id,uuid);assert.equal(second.email,secondEmail);
+       assert.notEqual(second.id,candidate.id);assert.notEqual(second.id,identity.id);assert.notEqual(second.id,reviewer.id);
+       try{
+        await adapter.assignRole(second.id,'candidate',secondEmail);
+        await runAuthenticatedBrowser({env:browserEnv,identity:{id:candidate.id,email:candidateEmail,password:candidatePassword,role:'candidate'},viewport,candidateVacancy:{owner:identity.id},secondCandidate:{id:second.id,email:secondEmail,password:secondPassword,role:'candidate'}});
+        console.log('PASS same-browser synthetic candidate switch and delayed private response isolation');
+       }finally{await adapter.deleteUser(second.id,secondEmail);}
        const applications=await call('/rest/v1/applications?applicant_id=eq.'+candidate.id+'&job_id=eq.'+drafts[0].id,'GET');
        assert.ok(applications.ok);assert.deepEqual(await applications.json(),[],'Declined candidate consent unexpectedly persisted application');
        console.log('PASS real approved vacancy candidate multilingual browser journey and declined consent');
