@@ -2446,6 +2446,25 @@ assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{l
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'x'.repeat(81)}).invalidPreferences,true);
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'',mode:'Remote'}).items.length,1);
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows).items.length,5);
+const scopedRows=[
+ published('scope-a','Excel',{industry:'Construction',career_level:'Entry Level'}),
+ published('scope-b','Excel',{industry:'Construction',career_level:'Senior'}),
+ published('scope-c','Excel',{industry:'Finance',career_level:'Entry Level'}),
+ published('scope-d','Excel',{industry:'Construction Services',career_level:'Entry Level'}),
+ published('scope-e','Excel',{industry:'Construction'})
+];
+const scopedIds=(scope)=>Array.from(rankingCtx.rankPublishedSkills('Excel',scopedRows,careerExpiryClock,{location:''},scope).items,x=>x.job.cloudId);
+assert.deepEqual(scopedIds({industry:' CONSTRUCTION ',level:'entry   level'}),['scope-a']);
+assert.deepEqual(scopedIds({industry:'Construction'}),['scope-a','scope-b','scope-e']);
+assert.deepEqual(scopedIds({level:'Entry Level'}),['scope-a','scope-c','scope-d']);
+assert.deepEqual(scopedIds({}),['scope-a','scope-b','scope-c','scope-d','scope-e']);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',scopedRows,careerExpiryClock,{location:''},{industry:'x\u202e'}).invalidPreferences,true);
+assert.equal(rankingCtx.recommendationCareerScope({level:'x'.repeat(81)}),null);
+assert.equal(rankingCtx.recommendationCareerScope({industry:42}),null);
+assert.match(source,/JSON\.stringify\(currentRecommendationScope\(\)\)!==JSON\.stringify\(scope\)/);
+assert.match(source,/'smartPreferIndustry','smartPreferLevel','pkaiQuickName'/);
+console.log('PASS session-only industry and career-level filters, exact matching, unsafe input and stale-result guards');
+
 console.log('PASS optional career preferences, multilingual location, strict employment filters and missing work mode');
 
 const prefStoreStart=source.indexOf(' function preferenceStorageKey('),prefStoreEnd=source.indexOf(' let careerCloudLock=null;',prefStoreStart);
