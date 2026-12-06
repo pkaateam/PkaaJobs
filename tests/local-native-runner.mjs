@@ -2078,6 +2078,17 @@ function database(env){
     // Fixed categories only: never emit raw SQL, provider claims, UUIDs or stderr.
     const detail=String(error?.stderr??'');
     const category=[
+     [/Foreign proof admitted/i,'foreign-proof-admitted'],
+     [/Substituted identity admitted/i,'substituted-identity-admitted'],
+     [/Restricted link rollback fixture failed/i,'candidate-link-rollback-denied'],
+     [/Restricted link denied after rollback/i,'candidate-link-retry-denied'],
+     [/Restricted proof replay admitted/i,'candidate-proof-replay-admitted'],
+     [/Restricted preferences denied/i,'candidate-preferences-denied'],
+     [/Fixture bypass exposed/i,'fixture-bypass-exposed'],
+     [/Wrong fixture execution role/i,'wrong-fixture-role'],
+     [/permission denied for (table|relation) telegram_/i,'telegram-table-permission'],
+     [/permission denied for function telegram_/i,'telegram-function-permission'],
+     [/canceling statement due to statement timeout/i,'statement-timeout'],
      [/Account owner missing required schema usage: auth/i,'auth-schema-usage-grant'],
      [/Account owner missing required schema usage: (private|public)/i,'application-schema-usage-grant'],
      [/Account owner missing required Auth function/i,'auth-claim-function-grant'],
@@ -2112,6 +2123,8 @@ function database(env){
      [/Communication (actor|role|session) unavailable/i,'participant-session-denial']
     ].find(([pattern])=>pattern.test(detail))?.[1]??'unclassified';
     console.error('Telegram restricted visibility failure category='+category);
+    if(error?.code==='ETIMEDOUT')console.error('Telegram restricted acceptance transport=timeout');
+    else if(error?.code==='ENOBUFS')console.error('Telegram restricted acceptance transport=output-limit');
     throw Error('Disposable Telegram account capability and Foundation visibility acceptance failed');
    }
    sql("IF to_regclass('private.telegram_reauthentication_proofs') IS NOT NULL OR to_regclass('private.telegram_account_links') IS NOT NULL OR to_regclass('private.telegram_provider_reauth_events') IS NOT NULL OR to_regclass('private.telegram_operation_confirmations') IS NOT NULL OR to_regrole('pkaa_fixture_tg_account') IS NOT NULL OR to_regrole('pkaa_tg_account_owner') IS NOT NULL OR to_regrole('pkaa_telegram_account') IS NOT NULL OR to_regprocedure('private.telegram_account_execution_allowed(uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_execute_account_link(uuid,uuid,text,bigint,text,bigint)') IS NOT NULL OR to_regprocedure('private.telegram_execute_account_unlink(uuid,uuid,text)') IS NOT NULL OR to_regprocedure('private.telegram_execute_account_preferences(uuid,uuid,text,boolean,text)') IS NOT NULL THEN RAISE EXCEPTION 'Telegram account capability rollback unconfirmed'; END IF;");
