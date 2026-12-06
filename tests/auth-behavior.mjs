@@ -2366,6 +2366,24 @@ profileSkillCtx.account={user:{id:'owner'}};profileSkillCtx.canApplyAsCandidate=
 assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:false,skills:'Excel'},'owner',true),'');
 assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:true,skills:'x'.repeat(1001)},'owner',true),'');
 console.log('PASS explicit profile skill reuse, ownership, verified role, loaded profile and existing CV protection');
+profileSkillCtx.canApplyAsCandidate=()=>true;
+profileSkillNodes.smartDraft={value:'Unsaved application message'};
+profileSkillNodes.smartResume.value='';
+profileSkillNodes.smartUseProfileSkills.onclick();
+assert.equal(profileSkillNodes.smartResume.value,'');assert.equal(inputs,1);
+assert.match(profileSkillNodes.smartRecommendStatus.textContent,/existing application draft/);
+profileSkillNodes.smartDraft.value='';
+profileSkillNodes.smartUseProfileSkills.onclick();assert.equal(inputs,2);
+profileSkillNodes.smartDraft.value='Keep this draft';
+profileSkillNodes.smartUseProfileSkills.onclick();assert.equal(inputs,2);
+assert.equal(profileSkillNodes.smartDraft.value,'Keep this draft');
+assert.match(profileSkillNodes.smartRecommendStatus.textContent,/already loaded/);
+for(const skills of ['---','Excel\u202e','Excel\u0000','\u2066Excel']){
+ assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:true,skills},'owner',true),'');
+}
+assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:true,skills:'  គ្រប់គ្រងគម្រោង\n项目管理  '},'owner',true),'គ្រប់គ្រងគម្រោង\n项目管理');
+console.log('PASS safe multilingual saved skills, idempotent import and unsaved draft protection');
+
 
 const preferenceRows=[
  published('a','Excel',{location:'Phnom Penh',employment_type:'Full-time',work_mode:'Hybrid'}),
