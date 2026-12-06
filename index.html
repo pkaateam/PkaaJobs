@@ -2723,6 +2723,7 @@ function clearCandidateCvPreview(){
 }
 function closeModal(id) {
   if(id==='profileModal')clearCandidateCvPreview();
+  if(id==='applyModal')resetApplicationForm();
   const el = $(id);
   if (el) el.classList.remove('open');
 }
@@ -2967,15 +2968,23 @@ async function saveUserProfile(e) {
 // Enhanced Open Apply
 function canApplyAsCandidate(user=currentUser){return Boolean(user?.email&&hasVerifiedRole('candidate',user));}
 let applyFormRevision=0;
+let applicationFormOperation=null;
+function resetApplicationForm(){
+  applyFormRevision++;applicationFormOperation=null;
+  const form=$('applyForm');form?.reset();
+  for(const id of ['applyJob','candidateCV','candidateCertificates']){const field=$(id);if(field)field.value='';}
+  for(const id of ['applySavedCvStatus','applyJobTitleHeader']){const field=$(id);if(field)field.textContent='';}
+  const email=$('candidateEmail');if(email)email.readOnly=false;
+  const notice=$('applyAutofillNotice');if(notice)notice.style.display='none';
+  const saved=$('applySavedCv');if(saved)saved.disabled=false;
+  const submit=form?.querySelector('[type=submit]');if(submit)submit.disabled=false;
+}
 function openApply(id) {
   if(!canApplyAsCandidate()){toast('Sign in with a verified candidate account to apply.');return;}
   let j = jobs.find(x => x.id === id);
   if (!j || isExpired(j)) return;
 
-  applyFormRevision++;
-  $('candidateCV').value='';
-  $('candidateCertificates').value='';
-  $('applySavedCvStatus').textContent='';
+  resetApplicationForm();
   $('applyJob').value = id;
   $('applyJobTitleHeader').textContent = `${j.title} at ${j.company} · ${j.location}`;
 
@@ -3324,7 +3333,9 @@ $('applyForm').addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.currentTarget;
   if(!canApplyAsCandidate()){toast('Sign in with a verified candidate account to apply.');return;}
-  const applicantId=currentUser.id;
+  const applicantId=currentUser.id,revision=applyFormRevision;
+  const same=()=>revision===applyFormRevision&&currentUser?.id===applicantId&&canApplyAsCandidate()&&$('applyModal').classList.contains('open');
+  if(!same()||applicationFormOperation||$('applySavedCv').disabled)return;
   if (!checkSubmission(form)) return;
   const button = form.querySelector('[type=submit]');
   const job = jobs.find(item => item.id === Number($('applyJob').value));
@@ -3350,24 +3361,25 @@ $('applyForm').addEventListener('submit', async event => {
     documents:files.length ? files.map(file => file.name) : null,
     date:new Date().toLocaleDateString(), status:'Received'
   };
-  button.disabled = true;
+  const operation={};applicationFormOperation=operation;button.disabled = true;
   try {
     const headers = await Promise.all(files.map(file => file.slice(0, 5).text()));
+    if(!same())return;
     if (headers.some(header => header !== '%PDF-')) {
       toast('Each attachment must be a PDF document.');
       return;
     }
     if (files.length) await documentStore('put', reference, files);
-    if(!canApplyAsCandidate()||currentUser.id!==applicantId)throw Error('Account changed.');
+    if(!same()||isExpired(job))throw Error('Application changed.');
     const next = [record, ...myApplications];
     localStorage.setItem(applicationStorageKey(applicantId), JSON.stringify(next));
     myApplications = next;
     recordSubmission(form);
   } catch {
     if (files.length) await documentStore('delete', reference).catch(() => {});
-    toast('Could not save the application in this browser.');
+    if(same())toast('Could not save the application in this browser.');
     return;
-  } finally { button.disabled = false; }
+  } finally { if(applicationFormOperation===operation){applicationFormOperation=null;button.disabled=false;} }
   updateAuthUI();
   renderJobs();
   closeModal('applyModal');
@@ -5304,7 +5316,7 @@ commit;
      input.files=transfer.files;
      notice.textContent=tr('CV selected. Submission stays in this browser; it is not sent to the employer.','បានជ្រើសប្រវត្តិរូប។ ពាក្យសុំរក្សាទុកក្នុងកម្មវិធីរុករកប៉ុណ្ណោះ។','已选择简历。申请仅保存在浏览器中，不会发送给雇主。');
    }catch(error){if(same())notice.textContent=tr('Could not select the saved CV. Choose a PDF manually.','មិនអាចជ្រើសប្រវត្តិរូបបានទេ។ សូមជ្រើស PDF ដោយផ្ទាល់។','无法选择已保存的简历，请手动选择 PDF。');}
-   finally{releaseCandidateCvLock(lock);if(candidateCvLockCurrent(lock))button.disabled=false;}
+   finally{releaseCandidateCvLock(lock);if(same())button.disabled=false;}
  };
  function downloadFile(blob,name){
    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
