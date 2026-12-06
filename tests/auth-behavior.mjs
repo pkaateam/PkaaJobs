@@ -2575,6 +2575,47 @@ assert.equal(await aiJourneyButton.onclick(),false);assert.equal(aiJourneyNodes.
 aiJourneyButton=aiJourneySearch();aiJourneyNodes.smartDraft.value='Private edited draft';
 await aiJourneyButton.onclick();assert.equal(aiJourneyNodes.smartDraft.value,'Private edited draft');assert.equal(aiJourneyClears,1);
 console.log('PASS integrated multilingual recommendation handoff, server verification, stale session and scope rejection, and draft protection');
+ 
+// CAN-R05-I-B: connect actual recommendation, comparison and submission handlers.
+aiJourneyNodes.smartDraft.value='';
+aiJourneyNodes.smartResume.value='项目管理';
+aiJourneyNodes.smartJob.value='0';
+aiJourneyCtx.verifyApplicationVacancy=async()=>{};
+Object.assign(aiJourneyJob,{company_id:'company-1',created_by:'employer-1',company:'QA Company',companies:{name:'QA Company'}});
+aiJourneyButton=aiJourneySearch();
+assert.equal(await aiJourneyButton.onclick(),true);
+Object.assign(aiJourneyNodes,{smartMatch:{textContent:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true,open:false},smartPreparationText:{textContent:''}});
+runInNewContext(source.slice(compareStart,compareEnd),aiJourneyCtx);
+aiJourneyNodes.smartCompare.onclick();
+assert.match(aiJourneyNodes.smartDraft.value,/Project Engineer/);
+assert.equal(aiJourneyNodes.smartDraftBox.hidden,false);
+assert.ok(!aiJourneyNodes.smartDraft.value.includes('项目管理'));
+const integratedOwner=aiJourneyCtx.account.user.id,integratedJobId=aiJourneyJob.cloudId;
+let integratedSubmit,integratedConsent=false,integratedReads=0;
+const integratedCalls=[],integratedMessages=[];
+const integratedSubmissionId=sharedId(74);
+const integratedLive={id:integratedJobId,status:'approved',expires_at:null,company_id:'company-1',created_by:'employer-1',companies:{id:'company-1',name:'QA Company',owner_id:'employer-1',verification_status:'verified'}};
+const integratedCtx={refreshApplicationDashboards:()=>{},tr:x=>x,handle:(id,fn)=>{assert.equal(id,'cloudSubmit');integratedSubmit=fn;},selectedCloudJob:()=>aiJourneyCtx.catalog[Number(aiJourneyNodes.smartJob.value)],account:{user:{id:integratedOwner}},currentUser:{id:integratedOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,el:()=>aiJourneyNodes.smartDraft,confirm:()=>integratedConsent,readPrivateCandidateCv:async()=>{integratedReads++;return goodCv;},crypto:{randomUUID:()=>integratedSubmissionId},status:x=>integratedMessages.push(x),candidateCvError:e=>e.message,api:async(path,method,data)=>{integratedCalls.push({path,method,data});if(path.startsWith('/rest/v1/jobs?'))return [integratedLive];if(path.includes('job_id=eq.'))return [];if(path.includes('/rpc/'))return integratedSubmissionId;return {};}};
+runInNewContext(source.slice(handoffLockStart,handoffLockEnd)+'\n'+source.slice(liveExpiryStart,liveExpiryEnd)+'\n'+source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),integratedCtx);
+await assert.rejects(integratedSubmit(),/Replace the application message placeholders/);
+assert.equal(integratedReads,0);assert.equal(integratedCalls.length,0);
+aiJourneyNodes.smartDraft.value='I am applying for Project Engineer. I have project management experience.';
+await integratedSubmit();assert.equal(integratedReads,0);assert.equal(integratedCalls.length,0);
+integratedConsent=true;await integratedSubmit();
+assert.equal(integratedReads,1);
+const integratedRpc=integratedCalls.find(c=>c.path.endsWith('/submit_application_with_cv_verified'));
+assert.equal(integratedRpc.data.p_job_id,integratedJobId);
+assert.equal(integratedRpc.data.p_application_id,integratedSubmissionId);
+assert.ok(integratedCalls.some(c=>c.path==='/storage/v1/object/application-documents/'+integratedOwner+'/'+integratedSubmissionId+'/cv.pdf'&&c.data===goodCv));
+assert.match(integratedMessages.at(-1),/Application submitted/);
+const integratedTrackerOut=trackerNode('div'),integratedTracked=[];
+let integratedHistory;
+const integratedTrackerCtx={...trackerCtx,canPostAsEmployer:()=>false,canApplyAsCandidate:()=>true,account:{user:{id:integratedOwner}},currentUser:{id:integratedOwner},el:()=>integratedTrackerOut,handle:(id,fn)=>{integratedHistory=fn;},api:async()=>[{...trackerRow,id:integratedSubmissionId,applicant_id:integratedOwner}],displayApplication:(row,owner)=>{integratedTracked.push([row.id,owner]);return trackerNode('article');}};
+runInNewContext(source.slice(trackerStart,trackerEnd),integratedTrackerCtx);
+await integratedHistory();
+assert.deepEqual(integratedTracked,[[integratedSubmissionId,integratedOwner]]);
+console.log('PASS integrated AI recommendation, draft, consent, private CV submission and owner history journey');
+
 
 
 const transportStart=source.indexOf(" async function api(path,method='GET',data,prefer,upsert=false){"),transportEnd=source.indexOf(' async function readPrivateCandidateCv(){',transportStart);
