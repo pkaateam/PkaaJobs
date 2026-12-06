@@ -56,6 +56,8 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
    "origin:window.location.origin,document,root:roots[role],getSession:()=>sessionFor(role),ensureSession,getLocale:()=>locale,loadDirectory:loadInboxDirectory"
   ])html=once(html,needle,needle.replace('origin:window.location.origin',transport));
  }
+ // Test-only lexical bridge inside the existing closure; no production export or credential access.
+ if(candidateVacancy!==null)html=once(html,"function selectedCloudJob(){","window.__pkaaBrowserVacancyId=()=>selectedCloudJob().cloudId;window.__pkaaBrowserOwnApplications=jobId=>{if(!fixtureUUIDForBrowser(jobId)||!canApplyAsCandidate())throw Error('Invalid candidate fixture');return api('/rest/v1/applications?select=id&job_id=eq.'+encodeURIComponent(jobId)+'&applicant_id=eq.'+encodeURIComponent(currentUser.id)+'&limit=1');};function fixtureUUIDForBrowser(id){return typeof id==='string'&&id.length===36&&/^[0-9a-f-]+$/i.test(id);} function selectedCloudJob(){");
  const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'self\' \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; frame-src about: blob:; connect-src \'self\' http://127.0.0.1:54321; font-src data:; base-uri \'none\'; form-action \'none\'">';
  html=once(html,'<head>','<head>'+csp+'<script>fetch('+literal(report)+',{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stage:"boot"})}).catch(()=>{});</script>');
  const script=`<script>window.addEventListener("load",async()=>{const fixture=${literal(identity)},report=${literal(report)},populated=${literal(populated)},reviewFixture=${literal(reviewFixture)},candidateVacancy=${literal(candidateVacancy)},nativeCommunication=${literal(nativeCommunication)};
@@ -180,6 +182,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   check(el("candidateCvPreviewPanel").hidden&&!el("candidateCvFrame").hasAttribute("src"),"candidate CV absent after deletion");
  }
  async function verifyCandidatePublishedVacancy(){
+  stage="candidate-discovery";await notify(stage);
   const title="Synthetic browser vacancy "+candidateVacancy.owner,company="Synthetic browser company "+candidateVacancy.owner;
   const refresh=el("homeSharedRefresh"),out=el("homeSharedVacancyCards");
   refresh.click();
@@ -200,7 +203,8 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   // CAN-R05-I-C03: match the real employer-created, administrator-approved vacancy.
   const matchLabel="candidate multilingual published recommendation";
   const staleLabel="candidate stale recommendation browser rejection";
-  const target=selectedCloudJob().cloudId;
+  stage="candidate-matching";await notify(stage);
+  const target=window.__pkaaBrowserVacancyId();
   for(const [language,skills] of [["en","Project Management"],["km","ការគ្រប់គ្រងគម្រោង"],["zh-Hans","项目管理"]]){
    setLocale(language);
    el("smartResume").value=skills;el("smartResume").dispatchEvent(new Event("input"));
@@ -215,12 +219,13 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
    el("smartResume").value=skills;el("smartResume").dispatchEvent(new Event("input"));
    el("smartRecommend").click();
    const choice=match();check(Boolean(choice),matchLabel);
-   check(await choice.onclick()===true&&selectedCloudJob().cloudId===target,matchLabel);
+   check(await choice.onclick()===true&&window.__pkaaBrowserVacancyId()===target,matchLabel);
   }
   setLocale("en");el("smartResume").value="";el("smartResume").dispatchEvent(new Event("input"));
   el("smartUseProfileSkills").click();
   check(el("smartResume").value===profileFields.prof_skills,aiLabel);
 
+  stage="candidate-consent";await notify(stage);
   const priorConfirm=window.confirm;let prompts=0;
   try{
    window.confirm=()=>{prompts++;return false;};
@@ -238,8 +243,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
    el("cloudSubmit").click();
    await until(()=>!el("cloudSubmit").disabled&&prompts===1,aiLabel);
    check(el("smartDraft").value==="Synthetic candidate AI browser consent cancellation",aiLabel);
-   const selected=selectedCloudJob();
-   const existing=await api("/rest/v1/applications?select=id&job_id=eq."+encodeURIComponent(selected.cloudId)+"&applicant_id=eq."+encodeURIComponent(fixture.id)+"&limit=1");
+   const existing=await window.__pkaaBrowserOwnApplications(target);
    check(Array.isArray(existing)&&existing.length===0,aiLabel);
   }finally{window.confirm=priorConfirm;setLocale("en");el("smartResume").value="";el("smartResume").dispatchEvent(new Event("input"));}
   el("pkaiTools").close();
@@ -812,7 +816,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
    openProfileModal();check(el("profileModal").classList.contains("open")&&profileFieldsMatch(),"candidate profile reopened");
    await verifyCvUpload();await verifyCvPreview();
    closeModal("profileModal");check(!el("profileModal").classList.contains("open")&&el("candidateCvPreviewPanel").hidden,"candidate profile closes");
-   if(candidateVacancy)await verifyCandidatePublishedVacancy();
+   if(candidateVacancy){stage="candidate-vacancy";await notify(stage);await verifyCandidatePublishedVacancy();stage="candidate-sample";await notify(stage);}
    await verifySampleApplication();
    openApplicationsModal();check(el("applicationsModal").classList.contains("open"),"candidate applications opens");
    closeModal("applicationsModal");check(!el("applicationsModal").classList.contains("open"),"candidate applications closes");
@@ -1238,7 +1242,7 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
   if(req.method==='POST'&&req.url===route){
    if(req.headers.origin!=='http://'+host){res.statusCode=403;res.end();return;}
    if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(req.headers['content-type']||'')){res.statusCode=400;res.end();return;}
-   let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else {console.error('Browser assertion: '+(browserAssertionLabels.includes(r.assertion)?r.assertion:'unclassified'));rejectResult(Error('Browser acceptance failed at '+lastStage));}}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
+   let body='';req.on('data',b=>{body+=b;if(body.length>1024)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);const allowed=['boot','loaded','initial','login','restore','logout','complete','candidate-vacancy','candidate-discovery','candidate-matching','candidate-consent','candidate-sample'];assert.ok(allowed.includes(r.stage));lastStage=r.stage;console.log('Browser fixture stage '+identity.role+' '+viewport+' '+lastStage);if(r.ok===undefined)return;if(r.ok===true&&r.stage==='complete')resolveResult();else {console.error('Browser assertion: '+(browserAssertionLabels.includes(r.assertion)?r.assertion:'unclassified'));rejectResult(Error('Browser acceptance failed at '+lastStage));}}catch{rejectResult(Error('Invalid browser acceptance report'));}});return;}
   res.statusCode=404;res.end();
  });
  let chrome,timer,chromeClosed;
