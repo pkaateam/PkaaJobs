@@ -1784,15 +1784,15 @@ console.log('PASS combined recruitment refresh and export, partial failure and a
 const refreshDashStart=source.indexOf('function refreshApplicationDashboards()');
 const refreshDashEnd=source.indexOf("el('candidateDashboard').addEventListener('toggle'",refreshDashStart);
 assert.ok(refreshDashStart>=0&&refreshDashEnd>refreshDashStart);
-let candidateRefreshes=0,employerRefreshes=0,employerRoleAllowed=true;
+let candidateRefreshes=0,notificationRefreshes=0,employerRefreshes=0,employerRoleAllowed=true;
 const refreshPanels={candidateDashboard:{hidden:false,open:true},employerDashboard:{hidden:false,open:false},candidateDashboardMetrics:stageNode('div'),employerDashboardMetrics:stageNode('div')};
 refreshPanels.employerDashboardMetrics.append(stageNode('article'));
-const refreshDashCtx={el:id=>refreshPanels[id],canApplyAsCandidate:()=>true,canPostAsEmployer:()=>employerRoleAllowed,refreshCandidateDashboard:async()=>{candidateRefreshes++;},refreshRecruitmentWorkspace:async()=>{employerRefreshes++;},candidateDashboardRevision:0,employerDashboardRevision:0,recruitmentActivityRevision:0,recruitmentConversionRevision:0,recruitmentWorkspaceRevision:0};
+const refreshDashCtx={el:id=>refreshPanels[id],canApplyAsCandidate:()=>true,canPostAsEmployer:()=>employerRoleAllowed,refreshCandidateDashboard:async()=>{candidateRefreshes++;},refreshCandidateNotifications:async()=>{notificationRefreshes++;},refreshRecruitmentWorkspace:async()=>{employerRefreshes++;},candidateDashboardRevision:0,employerDashboardRevision:0,recruitmentActivityRevision:0,recruitmentConversionRevision:0,recruitmentWorkspaceRevision:0};
 runInNewContext(source.slice(refreshDashStart,refreshDashEnd),refreshDashCtx);
 refreshDashCtx.refreshApplicationDashboards();
-assert.equal(candidateRefreshes,1);assert.equal(employerRefreshes,0);assert.equal(refreshPanels.employerDashboardMetrics.children.length,0);assert.equal(refreshDashCtx.employerDashboardRevision,1);
+assert.equal(candidateRefreshes,1);assert.equal(notificationRefreshes,1);assert.equal(employerRefreshes,0);assert.equal(refreshPanels.employerDashboardMetrics.children.length,0);assert.equal(refreshDashCtx.employerDashboardRevision,1);
 refreshPanels.employerDashboard.open=true;refreshPanels.candidateDashboard.hidden=true;
-refreshDashCtx.refreshApplicationDashboards();assert.equal(candidateRefreshes,1);assert.equal(employerRefreshes,1);
+refreshDashCtx.refreshApplicationDashboards();assert.equal(candidateRefreshes,1);assert.equal(notificationRefreshes,1);assert.equal(employerRefreshes,1);
 employerRoleAllowed=false;refreshDashCtx.refreshApplicationDashboards();assert.equal(employerRefreshes,1);
 assert.ok(applicationDashboardRefreshes>0);
 console.log('PASS dashboard refresh, stale response protection and role-gated invalidation');
@@ -3125,6 +3125,20 @@ assert.match(notificationFields.candidateNotificationStatus.textContent,/50 \/ 5
 let finishNotification;notificationCtx.api=()=>new Promise(resolve=>finishNotification=resolve);
 const pendingNotification=notificationHandler();notificationCtx.sessionGeneration++;finishNotification([noticeRow]);assert.equal(await pendingNotification,false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
 console.log('PASS private candidate notifications, owner-scoped read confirmation, malformed response and stale session protection');
+notificationCtx.api=async(path,method)=>method==='PATCH'?[]:[noticeRow];
+assert.equal(await notificationHandler(),true);
+const failedRead=notificationFields.candidateNotificationRecords.children[0].children[3];
+await failedRead.onclick();assert.equal(failedRead.disabled,false);assert.match(notificationFields.candidateNotificationStatus.textContent,/Read status not confirmed/);
+notificationCtx.api=async(path,method)=>method==='PATCH'?notificationPatch:notificationPatch;
+await failedRead.onclick();assert.match(notificationFields.candidateNotificationStatus.textContent,/0 \/ 1/);
+notificationCtx.api=async()=>[noticeRow];await notificationHandler();
+notificationAllowed=false;assert.equal(await notificationHandler(),false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);assert.equal(notificationFields.candidateNotificationStatus.textContent,'');
+notificationAllowed=true;let finishRevokedNotice;
+notificationCtx.api=()=>new Promise(resolve=>{finishRevokedNotice=resolve;});
+const revokedNoticePending=notificationHandler();notificationAllowed=false;finishRevokedNotice([noticeRow]);assert.equal(await revokedNoticePending,false);assert.equal(notificationFields.candidateNotificationStatus.textContent,'');
+notificationAllowed=true;
+console.log('PASS candidate notification read retry and revoked access cleanup');
+
 
 const notificationPrefsStart=source.indexOf(' let notificationPreferenceRevision=0,'),notificationPrefsEnd=source.indexOf(' let employerDashboardRevision=0;',notificationPrefsStart);
 assert.ok(notificationPrefsStart>=0&&notificationPrefsEnd>notificationPrefsStart);
