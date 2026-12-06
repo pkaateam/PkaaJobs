@@ -2179,6 +2179,16 @@ assert.equal(coverageCtx.explicitSkillCoverage('Autodesk Robot','Revit').percent
 assert.equal(coverageCtx.explicitSkillCoverage('客户服务','Customer service').percent,100);
 assert.equal(coverageCtx.explicitSkillCoverage('Unknown skill','Unknown skill').percent,100);
 console.log('PASS curated skill aliases, cross-language mentions, equivalent requirement deduplication and unrelated skill exclusion');
+const multilingualSkills=coverageCtx.explicitSkillCoverage('品質管制、記帳、ការគ្រប់គ្រងសារពើភ័ណ្ឌ、結構分析','Quality control, 质量控制, Bookkeeping, Inventory management, Structural analysis');
+assert.equal(multilingualSkills.total,4);assert.equal(multilingualSkills.percent,100);
+for(const [cv,required] of [['專案管理','ការគ្រប់គ្រងគម្រោង'],['客戶服務','Customer service'],['資料輸入','数据录入'],['ការត្រួតពិនិត្យការដ្ឋាន','施工现场监督'],['財務報告','របាយការណ៍ហិរញ្ញវត្ថុ'],['ការគ្រប់គ្រងធនធានមនុស្ស','人力资源管理'],['ＡＵＴＯＣＡＤ','AutoCAD']]){
+ assert.equal(coverageCtx.explicitSkillCoverage(cv,required).percent,100);
+}
+assert.equal(coverageCtx.explicitSkillCoverage('結構分析','Site supervision').percent,0);
+assert.equal(coverageCtx.explicitSkillCoverage('財務報告','Bookkeeping').percent,0);
+assert.equal(coverageCtx.explicitSkillCoverage('AutoCADx','ＡＵＴＯＣＡＤ').percent,0);
+console.log('PASS Khmer, simplified and traditional Chinese equivalence, fullwidth normalization and unrelated skill exclusion');
+
 
 
 const rankingStart=source.indexOf(' function explicitSkillCoverage('),rankingEnd=source.indexOf(' function clearDraft()',rankingStart);
