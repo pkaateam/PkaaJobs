@@ -556,7 +556,7 @@ assert.match(completenessFields.profileCompletenessText.textContent,/Optional fi
 console.log('PASS profile completeness empty, partial, whitespace and full states');
 
 const cvStart=source.indexOf('async function readPrivateCandidateCv(){');
-const cvEnd=source.indexOf('let candidateCvBusy=false;',cvStart);
+const cvEnd=source.indexOf('let candidateCvBusy=null;',cvStart);
 assert.ok(cvStart>=0&&cvEnd>cvStart);
 const goodCv=new Blob(['%PDF-1.7\nfixture'],{type:'application/pdf'});
 const badCv=new Blob(['not a PDF'],{type:'application/pdf'});
@@ -1146,7 +1146,7 @@ console.log('PASS hiring stage role and exact response validation');
 
 const previewStart=source.indexOf('let candidateCvPreviewUrl=null');
 const previewEnd=source.indexOf('function toast(msg)',previewStart);
-const previewActionStart=source.indexOf('async function candidateCvAction(action)');
+const previewActionStart=source.indexOf('let candidateCvBusy=null;');
 const previewActionEnd=source.indexOf("el('candidateCvUpload').onclick",previewActionStart);
 assert.ok(previewStart>=0&&previewEnd>previewStart&&previewActionStart>=0&&previewActionEnd>previewActionStart);
 let previewOpen=true,previewCreated=0,previewRevoked=[],previewDownloaded=0;
@@ -1197,6 +1197,20 @@ const backdropPending=previewContext.candidateCvAction('preview');
 backdropHandler({target:backdrop});previewOpen=true;finishPreview(goodCv);await backdropPending;
 assert.equal(previewCreated,2);assert.equal(previewFields.candidateCvPreviewPanel.hidden,true);
 console.log('PASS private CV backdrop dismissal revokes preview and rejects pending stale reads');
+let finishOldCvOperation,finishNewCvOperation;
+previewContext.readPrivateCandidateCv=()=>new Promise(resolve=>{finishOldCvOperation=resolve;});
+const oldCvOperation=previewContext.candidateCvAction('download');
+previewContext.account={user:{id:'new-owner'}};previewContext.currentUser={id:'new-owner'};previewContext.sessionGeneration++;
+previewContext.resetStaleCandidateCvLock();
+assert.equal(previewFields.candidateCvDownload.disabled,false);
+previewContext.readPrivateCandidateCv=()=>new Promise(resolve=>{finishNewCvOperation=resolve;});
+const newCvOperation=previewContext.candidateCvAction('download');
+assert.equal(previewFields.candidateCvDownload.disabled,true);
+finishOldCvOperation(goodCv);await oldCvOperation;
+assert.equal(previewDownloaded,1);assert.equal(previewFields.candidateCvDownload.disabled,true);
+finishNewCvOperation(goodCv);await newCvOperation;
+assert.equal(previewDownloaded,2);assert.equal(previewFields.candidateCvDownload.disabled,false);
+console.log('PASS private CV stale operation cannot unlock or download into a new account');
 const inboxStart=source.indexOf('function localInboxKey(){'),inboxEnd=source.indexOf('function documentStore(',inboxStart);
 assert.ok(inboxStart>=0&&inboxEnd>inboxStart);
 const inboxOwnerA='00000000-0000-4000-8000-000000000071',inboxOwnerB='00000000-0000-4000-8000-000000000072';
