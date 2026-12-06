@@ -8051,6 +8051,12 @@ if(sharedNotificationCenterReleased===true){
    return {items:items.slice(0,10),scanned:bounded.length,truncated:preferred.length>bounded.length,invalid:false};
  }
  // Summarize only explicit closed USD ranges among the displayed recommendations.
+ function recommendationRankExplanation(coverage,position){
+   if(!coverage||!Array.isArray(coverage.matched)||!Array.isArray(coverage.missing)||!Number.isSafeInteger(position)||position<1||position>10)return '';
+   const found=coverage.matched.length,total=coverage.total;
+   if(!Number.isSafeInteger(total)||total<1||total>100||found<1||found+coverage.missing.length!==total)return '';
+   return tr('Recommendation rank','លំដាប់ការណែនាំ','推荐排名')+' '+position+' · '+found+'/'+total+'. '+tr('Ordered by exact skill mention coverage, then number of matched skills, then vacancy identifier. Preferences filter the list before ranking. This rank is not an eligibility decision.','តម្រៀបតាមសមាមាត្រជំនាញដែលរកឃើញ បន្ទាប់មកចំនួនជំនាញដែលត្រូវគ្នា និងលេខសម្គាល់ការងារ។ ចំណូលចិត្តត្រូវបានប្រើដើម្បីចម្រាញ់បញ្ជីមុនតម្រៀប។ លំដាប់នេះមិនមែនជាការសម្រេចសិទ្ធិដាក់ពាក្យទេ។','先按精确技能提及覆盖比例排序，再按匹配技能数量及职位标识排序。偏好在排序前筛选列表。此排名不是资格判定。');
+ }
  function recommendationSalarySummary(items){
    if(!Array.isArray(items)||items.length>10)return null;
    const amount=v=>typeof v==='number'?v:typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)?Number(v):NaN;
@@ -8325,7 +8331,7 @@ if(sharedNotificationCenterReleased===true){
    }else{
      const info=document.createElement('p');info.textContent=tr('No complete USD salary ranges in these recommendations.','ការណែនាំទាំងនេះមិនមានចន្លោះប្រាក់ខែ USD ពេញលេញទេ។','这些推荐职位未披露完整美元薪资范围。');out.append(info);
    }
-   for(const {job,coverage} of ranked.items){
+   for(const [rankIndex,{job,coverage}] of ranked.items.entries()){
      const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
      button.textContent=job.title+' — '+job.company+' · '+coverage.matched.length+'/'+coverage.total+' ('+coverage.percent+'%)';
      const snapshot=JSON.stringify(job);
@@ -8347,7 +8353,8 @@ if(sharedNotificationCenterReleased===true){
      caution.textContent=tr('Text evidence only. Review the full vacancy requirements.','ភស្តុតាងតាមអត្ថបទប៉ុណ្ណោះ។ សូមពិនិត្យលក្ខខណ្ឌការងារទាំងមូល។','仅为文本证据，请查看完整职位要求。');
      const requirements=document.createElement('p');
      requirements.textContent=careerRequirementSummary(careerRequirementReview(job,coverage));
-     card.append(button,found,missing,requirements,caution);out.append(card);
+     const explanation=document.createElement('p');explanation.textContent=recommendationRankExplanation(coverage,rankIndex+1);
+     card.append(button,explanation,found,missing,requirements,caution);out.append(card);
    }
  };
  el('smartDownload').onclick=()=>{
