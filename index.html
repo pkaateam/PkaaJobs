@@ -6770,7 +6770,7 @@ commit;
      }
      notice.textContent=rows.length===0?tr('No notifications.','មិនមានការជូនដំណឹងទេ។','没有通知。'):tr('Unread in displayed notifications','មិនទាន់អានក្នុងការជូនដំណឹងដែលបង្ហាញ','已显示通知中的未读数')+': '+rows.slice(0,50).filter(row=>row.read_at===null).length+' / '+Math.min(rows.length,50)+(rows.length>50?' · '+tr('Showing the latest 50 notifications.','បង្ហាញការជូនដំណឹងថ្មីបំផុត ៥០។','显示最近50条通知。'):'');
      return true;
-   }catch{if(same()){out.replaceChildren();notice.textContent=tr('Notifications unavailable. Refresh to retry.','មិនអាចផ្ទុកការជូនដំណឹង។ សូមធ្វើបច្ចុប្បន្នភាព។','通知暂不可用，请刷新重试。');}return false;}
+   }catch{if(same()){out.replaceChildren();notice.textContent=tr('Notifications unavailable. Refresh to retry.','មិនអាចផ្ទុកការជូនដំណឹង។ សូមធ្វើបច្ចុប្បន្នភាព។','通知暂不可用，请刷新重试。');const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline';retry.textContent=tr('Retry','សាកល្បងម្ដងទៀត','重试');retry.onclick=()=>{if(same()&&retry.isConnected)return refreshCandidateNotifications();};out.append(retry);}return false;}
  }
  handle('candidateNotificationRefresh',refreshCandidateNotifications);
  let notificationPreferenceRevision=0,notificationPreferenceSnapshot=null;
