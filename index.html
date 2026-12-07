@@ -7771,9 +7771,12 @@ if(sharedNotificationCenterReleased===true){
  async function openApplicationHistory(initialStatus='',scope='all'){
    requireUser();const owner=account.user.id,generation=sessionGeneration;
    const output=el('cloudRecords'),root=document.createElement('div');
-   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&output.contains(root)&&(scope!=='mine'||canApplyAsCandidate())&&(scope!=='received'||canPostAsEmployer());
+   const candidateView=scope==='mine'||(scope==='all'&&canApplyAsCandidate());
+   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&output.contains(root)&&(!candidateView||canApplyAsCandidate())&&(scope!=='received'||canPostAsEmployer());
    if(currentUser?.id!==owner||!['all','mine','received'].includes(scope)||(scope==='mine'&&!canApplyAsCandidate())||(scope==='received'&&!canPostAsEmployer()))return;
    output.replaceChildren(root);
+   // Only the mounted candidate-containing snapshot may be removed by its lifecycle.
+   openApplicationHistory.candidateView=candidateView?{output,root,same}:null;
    const cursors=[null];
    let busy=false,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='',referenceSearch='';
    const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
@@ -7891,6 +7894,13 @@ if(sharedNotificationCenterReleased===true){
      }finally{busy=false;}
    }
    await loadPage(0,null);
+ }
+ function clearCandidateHistoryIfRevoked(force=false){
+   const view=openApplicationHistory.candidateView;
+   if(!view||(!force&&view.same()))return;
+   openApplicationHistory.candidateView=null;
+   // A newer non-candidate workspace must not be cleared by the old snapshot.
+   if(view.output.contains(view.root))view.output.replaceChildren();
  }
  handle('cloudHistory',()=>openApplicationHistory());
  handle('cloudUpload',async()=>{
@@ -8622,6 +8632,8 @@ if(sharedNotificationCenterReleased===true){
  window.addEventListener('pkaa-business-reset',resetStaleCandidateCvLock);
  window.addEventListener('pkaa-business-auth-change',resetStaleCandidateCvLock);
  window.addEventListener('pkaa-business-auth-change',syncCandidateNotificationIdentity);
+ window.addEventListener('pkaa-business-reset',()=>clearCandidateHistoryIfRevoked(true));
+ window.addEventListener('pkaa-business-auth-change',()=>clearCandidateHistoryIfRevoked());
 
  document.querySelector('a[href="#pkaiTools"]').onclick=e=>{
    e.preventDefault();choose('smartFeed');el('pkaiTools').showModal();
