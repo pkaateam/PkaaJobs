@@ -3479,9 +3479,9 @@ const notificationCleanupNodes=Object.fromEntries(['candidateNotificationRecords
 const notificationCleanupEvents={},notificationCleanupHandlers={};
 let notificationCleanupAllowed=true,notificationCleanupApi=async path=>path.includes('/notification_preferences?')?[notificationPrefsRow]:[{...noticeRow,user_id:notificationPrefsOwner}];
 const notificationCleanupCtx={URLSearchParams,account:{user:{id:notificationPrefsOwner}},currentUser:{id:notificationPrefsOwner},sessionGeneration:1,canApplyAsCandidate:()=>notificationCleanupAllowed,el:id=>notificationCleanupNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},tr:x=>x,locale:'en',vacancyPublicationKey:sharedLoadCtx.vacancyPublicationKey,vacancyAfter:sharedLoadCtx.vacancyAfter,handle:(id,fn)=>notificationCleanupHandlers[id]=fn,window:{addEventListener:(id,fn)=>{(notificationCleanupEvents[id]??=[]).push(fn);}},api:(...args)=>notificationCleanupApi(...args)};
-runInNewContext(source.slice(notificationStart,notificationPrefsEnd)+'\n'+source.slice(previewActionStart,previewActionEnd)+'\n'+source.slice(notificationCleanupStart,notificationCleanupEnd),notificationCleanupCtx);
-assert.equal(notificationCleanupEvents['pkaa-business-reset'].length,2);
-assert.equal(notificationCleanupEvents['pkaa-business-auth-change'].length,2);
+runInNewContext(source.slice(notificationStart,notificationPrefsEnd)+'\n'+source.slice(previewActionStart,previewActionEnd)+'\n'+trackerOrderSource+'\n'+source.slice(trackerStart,trackerEnd)+'\n'+source.slice(notificationCleanupStart,notificationCleanupEnd),notificationCleanupCtx);
+assert.equal(notificationCleanupEvents['pkaa-business-reset'].length,3);
+assert.equal(notificationCleanupEvents['pkaa-business-auth-change'].length,3);
 notificationCleanupEvents['pkaa-business-auth-change'].forEach(fn=>fn());
 assert.equal(await notificationCleanupHandlers.candidateNotificationRefresh(),true);
 assert.equal(await notificationCleanupHandlers.candidateNotificationPrefsLoad(),true);
