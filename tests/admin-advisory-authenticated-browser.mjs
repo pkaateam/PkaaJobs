@@ -1,0 +1,104 @@
+// Exact advisory UI and Auth transport in Chromium, connected to disposable Auth/PostgREST.
+import assert from 'node:assert/strict';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createServer} from 'node:http';
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+export async function verifyAuthenticatedAdvisoryBrowser({anonKey,admin,candidate}){
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.PK_ADVISORY_LOCAL_OPT_IN,'disposable-advisory-auth-only');
+ assert.equal(JSON.parse(Buffer.from(anonKey.split('.')[1],'base64url')).role,'anon');
+ for(const a of [admin,candidate])assert.match(a.email,/^pkaa-advisory-(admin|candidate)-[a-f0-9-]+@example\.invalid$/);
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ const slice=(start,end)=>{const a=html.indexOf(start),b=html.indexOf(end,a+start.length);assert.ok(a>=0&&b>a);return html.slice(a,b);};
+ const components=slice('function validateAdminAdvisorySummary(data)','function administratorReportAdvice(d)');
+ assert.equal(components.split('const adminAdvisoryAuditReleased=false;').length,2);
+ const transport=slice('async function ensureSession(){','const cloudAuthTranslations=')+slice("async function api(path,method='GET'","async function readPrivateCandidateCv(){");
+ const role=slice('function hasVerifiedRole(role,user=currentUser)','function canPostAsEmployer');
+ const input=JSON.stringify({anonKey,admin:{email:admin.email,password:admin.password},candidate:{email:candidate.email,password:candidate.password}});
+ const script=transport+'\n'+role+'\n'+components.replace('const adminAdvisoryAuditReleased=false;',()=> 'const adminAdvisoryAuditReleased=true;')+'\n'+
+ 'const fixture='+input+';\n'+String.raw`
+ let project='http://127.0.0.1:54321',clientKey=fixture.anonKey,account=null,currentUser=null,sessionGeneration=0,refreshPending=null;
+ const root=document.querySelector('main');
+ let localeIndex=0,stage='initial';
+ const tr=(...labels)=>labels[localeIndex];
+ const check=(v,name)=>{stage=name;if(!v)throw Error('Assertion failed');};
+ function persistSession(){} // Fixture intentionally keeps credentials in memory only.
+ function discardRejectedSession(generation,userId){if(generation!==sessionGeneration||account?.user?.id!==userId)return false;clear();return true;}
+ function clear(){sessionGeneration++;account=null;currentUser=null;root.replaceChildren();}
+ async function login(identity,roles){
+  clear();const session=await api('/auth/v1/token?grant_type=password','POST',identity);
+  account={...session,expires_at:session.expires_at??Date.now()/1000+session.expires_in};
+  const verified=await api('/auth/v1/user');
+  check(verified.id===account.user.id,'identity');
+  // Roles are test fixture state; real database RPC independently enforces authorization.
+  currentUser={id:verified.id,rolesVerified:true,verifiedRoles:roles};
+ }
+ function mount(){
+  const owner=account?.user?.id,generation=sessionGeneration;
+  const same=()=>Boolean(owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&hasVerifiedRole('admin'));
+  root.replaceChildren();
+  if(!same())return false;
+  return appendAdministratorAdvisoryDisclosure(root,same,'security')&&appendAdminAdvisoryAcknowledgment(root,same,'security')&&appendAdminAdvisoryAuditReport(root,same);
+ }
+ async function activate(index){
+  const b=root.querySelectorAll('button')[index];check(b&&!b.disabled,'enabled control');b.focus();check(document.activeElement===b,'focus');
+  // Native click, then wait for the actual handler to finish.
+  b.click();
+  for(let i=0;i<200&&b.disabled&&b.isConnected;i++)await new Promise(r=>setTimeout(r,50));
+  check(!b.isConnected||!b.disabled,'request completion');
+ }
+ async function run(){
+  await login(fixture.candidate,['candidate']);check(!mount()&&!root.childElementCount,'candidate UI denied');
+  // Even if client-side role state were forged, actual RPC must deny it.
+  currentUser.verifiedRoles=['admin'];check(mount(),'forged role fixture');await activate(0);
+  check(!root.textContent.includes('Acknowledgment recorded;')&&!root.textContent.includes('already exists today'),'server denies forged role');
+  await login(fixture.admin,['admin']);check(mount(),'admin mount');
+  const oldRefresh=account.refresh_token;account.expires_at=1;
+  await activate(0);check(account.refresh_token!==oldRefresh,'real token refresh');
+  check(root.textContent.includes('Acknowledgment recorded; human review is not confirmed.'),'real acknowledgment');
+  await activate(0);check(root.textContent.includes('already exists today'),'real deduplication');
+  await activate(1);check(root.textContent.includes('Security: 1')&&root.textContent.includes('not proof of human review'),'real report');
+  for(const index of [1,2]){
+   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'locale mount');await activate(1);
+   check(root.querySelectorAll('[role="status"]').length===2&&root.textContent.includes('(UTC)'),'localized live report');
+  }
+  localeIndex=0;check(mount(),'return English');const stale=root.querySelectorAll('button')[1],token=account.access_token,refresh=account.refresh_token;
+  await api('/auth/v1/logout?scope=global','POST');clear();await stale.onclick();check(root.childElementCount===0,'logout stale DOM cleared');
+  let denied=false;try{await api('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:refresh});}catch{denied=true;}check(denied,'revoked refresh');
+  const res=await fetch(project+'/rest/v1/rpc/admin_advisory_acknowledgment_summary',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'});
+  check([401,403].includes(res.status),'revoked access denied');await res.body?.cancel();
+  await login(fixture.candidate,['candidate']);check(!mount()&&!root.childElementCount,'account switch isolation');
+  await api('/auth/v1/logout?scope=global','POST');clear();
+ }
+ run().then(()=>fetch('/result',{method:'POST',body:JSON.stringify({ok:true})})).catch(()=>fetch('/result',{method:'POST',body:JSON.stringify({ok:false,stage})}));
+`;
+ const dir=mkdtempSync(join(tmpdir(),'pkaa-advisory-real-browser-')),route='/'+randomUUID();
+ let resolveResult,rejectResult;const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});result.catch(()=>{});
+ const server=createServer((req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(req.method==='GET'&&req.url===route){
+   res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' http://127.0.0.1:54321; base-uri 'none'; form-action 'none'");
+   res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;margin:8px}main{overflow-wrap:anywhere}button{max-width:100%;min-height:44px}</style><main></main><script src="'+route+'.js"></script></html>');return;
+  }
+  if(req.method==='GET'&&req.url===route+'.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(script.replaceAll("fetch('/result'",()=> "fetch('"+route+"/result'"));return;}
+  if(req.method==='POST'&&req.url===route+'/result'){
+   let body='';req.on('data',d=>{body+=d;if(body.length>256)req.destroy();});req.on('end',()=>{res.end('ok');try{const x=JSON.parse(body);if(x.ok===true)resolveResult();else rejectResult(Error('Browser assertion: '+String(x.stage||'unknown').replace(/[^a-zA-Z0-9 _-]/g,'').slice(0,80)));}catch{rejectResult(Error('Invalid browser report'));}});return;
+  }
+  res.statusCode=404;res.end();
+ });
+ let chrome,timer;
+ try{
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1440,900','http://127.0.0.1:'+server.address().port+route],{stdio:'ignore',detached:true});
+  chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited')));
+  timer=setTimeout(()=>rejectResult(Error('Authenticated advisory browser timeout')),90000);
+  await result;console.log('PASS real local Auth + exact advisory components and transport in Chromium; no production activation');
+ }finally{
+  clearTimeout(timer);
+  if(chrome?.pid){const exited=chrome.exitCode!==null||chrome.signalCode!==null?Promise.resolve():new Promise(r=>chrome.once('exit',r));try{process.kill(-chrome.pid,'SIGTERM');}catch(e){if(e.code!=='ESRCH')throw e;}await Promise.race([exited,new Promise(r=>setTimeout(r,2000))]);try{process.kill(-chrome.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}await exited;}
+  server.closeAllConnections();await new Promise(r=>server.close(r));rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:100});
+ }
+}
