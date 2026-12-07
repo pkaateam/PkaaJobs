@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareFounderSummary} from '../server/founder-summary-preview.mjs';
+const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const base={env:{PKAA_FOUNDER_PREVIEW:'true',PKAA_FOUNDER_USER_ID:id},sessionToken:'synthetic',verifySession:async()=>({id,rolesVerified:true,roles:['admin']}),loadOverview:async()=>({pending_verifications:2,vacancy_health:{pending:3},private_notes:'secret'}),loadIncidentCount:async()=>1};
+test('disabled preview does not verify or load',async()=>assert.deepEqual(await prepareFounderSummary({env:{}}),{status:'disabled'}));
+test('founder preview returns aggregate fields only',async()=>assert.deepEqual(await prepareFounderSummary(base),{status:'preview',metrics:{pending_companies:2,pending_vacancies:3,security_incidents:1}}));
+for(const [name,identity] of [['other admin',{id:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',rolesVerified:true,roles:['admin']}],['unverified founder',{id,rolesVerified:false,roles:['admin']}],['non-admin founder',{id,rolesVerified:true,roles:['candidate']}]])test(name,async()=>assert.rejects(prepareFounderSummary({...base,verifySession:async()=>identity,loadOverview:()=>assert.fail(),loadIncidentCount:()=>assert.fail()}),/Founder authorization required/));
+test('invalid aggregate rejected',async()=>assert.rejects(prepareFounderSummary({...base,loadIncidentCount:async()=>-1}),/Founder summary unavailable/));
+test('verification errors redacted',async()=>assert.rejects(prepareFounderSummary({...base,verifySession:async()=>{throw Error('secret');}}),{message:'Founder authorization required'}));
+test('data errors redacted',async()=>assert.rejects(prepareFounderSummary({...base,loadOverview:async()=>{throw Error('secret');}}),{message:'Founder summary unavailable'}));
