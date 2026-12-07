@@ -1316,7 +1316,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
 const nativeReadPaths=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety']);
 const fixtureUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 export function createNativeCommunicationReadBridge({localOrigin,owner,applicationId,verifyCredential,communication,incomingMessageIds=[],sendBody=null}){
- assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF),'Unapproved disposable browser branch');
  assert.match(localOrigin,/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/);
  assert.ok(fixtureUUID(owner)&&fixtureUUID(applicationId));assert.equal(typeof verifyCredential,'function');assert.equal(typeof communication,'function');
  assert.ok(Array.isArray(incomingMessageIds)&&incomingMessageIds.length<=25&&Array.from(incomingMessageIds).every(fixtureUUID)&&new Set(incomingMessageIds).size===incomingMessageIds.length);
@@ -1476,7 +1476,7 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
  }
  assert.equal(acceptanceOrigin(env).origin,'http://127.0.0.1:54321');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF),'Unapproved disposable browser branch');
  assert.ok(['1440,900','390,844'].includes(viewport));
  await verifyNativeCommunicationReadBridge();
  console.log('Browser fixture preparing '+identity.role+' '+viewport);
