@@ -1,0 +1,37 @@
+# ADM-R06-H02-FINAL — Integrated advisory privacy, security and human oversight
+
+Workspace: PK-AI-07 / PK-AI-10, proposed framework references. Review date: 2026-12-08.
+Scope: administrator advisory only; branch develop/adm-r06-ai-advisor. No release authorization.
+
+## Evidence baseline
+Verified commit 6a3a17e3b4a8d71cdafeddc91ab0b52867dda9a1.
+Workflow https://github.com/pkaateam/PkaaJobs/actions/runs/47894590758 completed successfully.
+Advisor job 146893592060 (11 test files); PostgreSQL job 146893591078 (disposable PostgreSQL 16).
+Comparison with pre-H commit 84efd0818b5bddda45d5447d54a703efd40c8671 showed nine changed paths: index.html, scoped advisor workflow, two database review files and five scoped tests. No Founder Bot file changed in that comparison. This is source isolation evidence, not a Founder Bot runtime acceptance result.
+
+## Master requirements reconciliation
+References: PK-JOBS-MASTER-001 V1.3 Founder Review Draft, 30 November 2026; PK-FWK-001 V1.0 proposed framework, 1 December 2026. Their approval status is not inferred. The separate authoritative MDM register was not recovered; full MDM certification remains open.
+
+| Requirement | Evidence | Classification |
+|---|---|---|
+| Master 1.2–1.5, 20–21: Founder authority, traceable change and accurate scope | this record, revision-linked CI, literal disabled release gate | implemented and tested for scoped development; production decision pending |
+| Master 3.2–3.4, 12.5–12.7: secure admin and audit | private SQL helpers require auth.uid, admin and access gate; restricted RPC, RLS, direct access denial | implemented and tested with synthetic authorization helpers; actual hosted roles and sessions unverified |
+| Master 2.3, 21: private candidate data | minimal fixed metadata, aggregate-only report, no CVs or advice content, invalid response rejection | implemented and tested in isolation |
+| Framework 1, 4: human control | rule-based recommendations, explicit optional acknowledgment, no decision authority, independent review caveat | implemented and tested in scope; no claim of completed human review |
+| Master 13–14: localization and accessibility | three-language strings, native button, status role, VM fixtures | partially implemented and tested; real browser, Khmer and Chinese script review, keyboard/mobile checks open |
+| Master 16.4–16.5: backup and recovery | rollback fixture and proposed privacy governance | partially implemented; backup retention, isolated restore and account erasure policy open |
+| Master 17, 20: evidence-based QA and release | Node regression and PostgreSQL runtime both passed at baseline | scoped development verified; hosted authentication, security and release acceptance open |
+| Master 3.5, 15.5; framework 4: free-first and independent operation | existing CI only; no new provider, secret, bot or paid service | no added infrastructure purchased; future CI quota and operational costs to monitor |
+
+## Change and impact
+Advisory metadata is scoped to administrator acknowledgment, not decisions. Affects four advisory areas and the aggregate overview. SQL is review-only and rolls back; existing decision audit is untouched. Proposed 30-day retention and 500-row owner-only purge require a separate Founder decision; no cleanup schedule. No activation or changes to main, hosting or Founder Bot. Rollback reference is the pre-H commit above; any future reversal must be scoped and reviewed, not a branch reset.
+
+## Release blockers (mandatory)
+1. Recover and reconcile authoritative MDM register and recorded approvals.
+2. Approve retention, erasure, exceptions, backup and purge operator policy.
+3. Review actual hosted role grants, schema, session and access-gate contract in a non-production environment; run real authenticated allow/deny and stale-session cases.
+4. Run browser runtime acceptance and multilingual/mobile/accessibility checks.
+5. Verify isolated backup restoration and deletion limitations; review migration and rollback plan.
+6. Record explicit Founder release authorization and final exact-revision acceptance. Until then recording, reporting and purge remain inactive in production.
+
+Disposition: prior scoped acceptance verified. This final reconciliation is a development record, not a certification of production, complete MDM compliance or legal compliance. New final regression CI must pass on its exact revision before scoped closure.
