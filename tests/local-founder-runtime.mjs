@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
 import {previewFromBackend} from '../server/founder-backend-preview.mjs';
-export async function verifyFounderRuntime(env,fixtures){
+export async function verifyFounderRuntime(env,fixtures,lifecycle,revocationOnly=false){
  const origin=acceptanceOrigin(env);
  assert.equal(origin.origin,'http://127.0.0.1:54321');
  assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
@@ -13,6 +13,14 @@ export async function verifyFounderRuntime(env,fixtures){
   return fetch(acceptanceURL(origin,target.pathname+target.search),{...opts,headers:{...opts.headers,apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error'});
  };
  const preview=(sessionToken,patch={})=>previewFromBackend({env:{...config,...patch},sessionToken,fetchImpl});
+ if(revocationOnly){
+  const token=fixtures.admin.token;
+  assert.equal((await preview(token)).status,'preview');
+  await lifecycle.revokeFounderSession();
+  await assert.rejects(preview(token),/authorization required/);
+  console.log('PASS real founder logout and revoked access token rejection');
+  return;
+ }
  const result=await preview(fixtures.admin.token);
  assert.equal(result.status,'preview');
  assert.deepEqual(Object.keys(result.metrics).sort(),['pending_companies','pending_vacancies','security_incidents']);
