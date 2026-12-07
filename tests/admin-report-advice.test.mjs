@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const s=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const start=s.indexOf('function administratorReportAdvice(d)'),end=s.indexOf('function recruitmentSnapshotAdvice(d)',start);
+assert.ok(start>=0&&end>start);
+const advice=vm.runInNewContext(s.slice(start,end)+';administratorReportAdvice');
+const d={as_of:'2026-12-07T00:00:00Z',pending_verifications:2,vacancy_health:{pending:3,due_expiration:4,invalid_company:1}};
+const plain=x=>JSON.parse(JSON.stringify(x));
+test('fixed priority and counts with human review',()=>assert.deepEqual(plain(advice(d)),{asOf:'2026-12-07T00:00:00.000Z',items:[{code:'INVALID_COMPANY',count:1},{code:'DUE_EXPIRATION',count:4},{code:'COMPANY_QUEUE',count:2},{code:'VACANCY_QUEUE',count:3}],humanReviewRequired:true}));
+test('zero queues omitted without removing human review',()=>{const r=advice({...d,pending_verifications:0,vacancy_health:{pending:0,due_expiration:0,invalid_company:0}});assert.equal(r.items.length,0);assert.equal(r.humanReviewRequired,true);});
+test('invalid counts rejected',()=>{for(const v of [-1,1.5,'2',NaN])assert.throws(()=>advice({...d,pending_verifications:v}),/Invalid report/);});
+test('invalid timestamps rejected',()=>{for(const v of [null,'invalid',123])assert.throws(()=>advice({...d,as_of:v}),/Invalid report/);});
+test('private fields excluded',()=>assert.doesNotMatch(JSON.stringify(advice({...d,email:'private',vacancy_health:{...d.vacancy_health,notes:'private'}})),/private/));
+test('missing input rejected',()=>assert.throws(()=>advice(null),/Invalid report/));
