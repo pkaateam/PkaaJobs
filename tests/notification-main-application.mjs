@@ -89,7 +89,7 @@ console.log('PASS main application notification integration: closed release gate
  // CAN-R06-O: exercise the exact candidate tracking helpers and card behavior.
  const pageStart=html.indexOf('function candidateApplicationPageOrdered(');
  const cardStart=html.indexOf('function displayApplication(',pageStart);
- const cardEnd=html.indexOf('async function openApplicationHistory(',cardStart);
+ const cardEnd=html.indexOf('async function reviewUnlinkedCvAttachments(',cardStart);
  const clockStart=html.indexOf('function vacancyPublicationKey('),clockEnd=html.indexOf('function currentVacancyExpiry(',clockStart);
  assert.ok(pageStart>=0&&cardStart>pageStart&&cardEnd>cardStart&&clockStart>=0&&clockEnd>clockStart);
  const trackingSource=html.slice(clockStart,clockEnd)+html.slice(pageStart,cardStart);
