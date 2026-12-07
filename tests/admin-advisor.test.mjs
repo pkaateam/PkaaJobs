@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {administratorAdvice} from '../server/admin-advisor.mjs';
+const fixture=()=>({identity:{rolesVerified:true,roles:['admin']},overview:{pending_verifications:2,vacancy_health:{pending:3}},incidents:{open:4,active_critical:1}});
+test('prioritizes incidents and requires human review',()=>{const r=administratorAdvice(fixture());assert.equal(r.humanReviewRequired,true);assert.deepEqual(r.recommendations.map(x=>x.code),['REVIEW_CRITICAL_INCIDENTS','REVIEW_OPEN_INCIDENTS','REVIEW_COMPANY_QUEUE','REVIEW_VACANCY_QUEUE']);});
+test('rejects unverified roles',()=>{const f=fixture();f.identity.rolesVerified=false;assert.throws(()=>administratorAdvice(f),/authorization/);});
+test('rejects nonadmin',()=>{const f=fixture();f.identity.roles=['candidate'];assert.throws(()=>administratorAdvice(f),/authorization/);});
+test('rejects malformed counts',()=>{for(const v of [-1,NaN,1.5,'2',undefined]){const f=fixture();f.incidents.open=v;assert.throws(()=>administratorAdvice(f),/Invalid advisory/);}});
+test('zero queues produce no recommendations',()=>{const f=fixture();f.overview={pending_verifications:0,vacancy_health:{pending:0}};f.incidents={open:0,active_critical:0};assert.deepEqual(administratorAdvice(f).recommendations,[]);});
+test('personal fields never appear in output',()=>{const f=fixture();f.identity.email='private@example.invalid';f.overview.notes='private note';assert.doesNotMatch(JSON.stringify(administratorAdvice(f)),/private/);});
