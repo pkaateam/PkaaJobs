@@ -6225,7 +6225,32 @@ commit;
    ]){const item=document.createElement('li');item.textContent=text;list.append(item);}
    panel.append(title,note,list);return panel;
  }
- function displayApplication(row,userId,generation){
+ // Candidate tracking is an owner-scoped snapshot, not a live status subscription.
+ function candidateApplicationPageOrdered(rows,cursor){
+   try{
+     let previous=cursor;const seen=new Set();
+     for(const row of rows){
+       const id=row.id.toLowerCase(),time=vacancyPublicationKey(row.applied_at);
+       if(time===null||seen.has(id))return false;
+       if(previous){
+         const prior=vacancyPublicationKey(previous.applied_at);
+         if(prior===null||time>prior||(time===prior&&id>=previous.id.toLowerCase()))return false;
+       }
+       seen.add(id);previous=row;
+     }
+     return true;
+   }catch{return false;}
+ }
+ function candidateApplicationHistorySnapshot(events,status){
+   let previous=null;
+   for(const event of events){
+     const time=vacancyPublicationKey(event.created_at);
+     if(time===null||(previous!==null&&time>previous))throw Error('Invalid candidate status history order.');
+     previous=time;
+   }
+   return events.length===0?'unrecorded':events[0].new_status===status?'consistent':'changed';
+ }
+ function displayApplication(row,userId,generation,refreshCandidateHistory=null){
    const same=()=>generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId;
    const authorized=()=>same()&&(row.applicant_id===userId?canApplyAsCandidate():row.jobs?.companies?.owner_id===userId&&canPostAsEmployer());
    const card=document.createElement('article');
@@ -6241,7 +6266,7 @@ commit;
    const historyPanel=document.createElement('details'),historyLabel=document.createElement('summary'),historyContent=document.createElement('div');
    historyLabel.textContent=tr('Status history','ប្រវត្តិស្ថានភាព','状态历史');
    historyContent.setAttribute('aria-live','polite');historyPanel.append(historyLabel,historyContent);card.append(historyPanel);
-   let historyRevision=0;
+   let historyRevision=0,candidateStatusStale=false,candidateWithdrawControl=null;
    async function refreshStatusHistory(){
      const revision=++historyRevision;
      historyContent.replaceChildren();
@@ -6254,8 +6279,20 @@ commit;
        if(!active())return;
        const known=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
        if(!Array.isArray(events)||events.length>101||events.some(event=>event?.application_id!==row.id||!known(event.new_status)||(event.old_status!==null&&!known(event.old_status))||!Number.isFinite(Date.parse(event.created_at))))throw Error('Invalid status history.');
+       const candidateView=row.applicant_id===userId&&typeof refreshCandidateHistory==='function';
+       const snapshot=candidateView?candidateApplicationHistorySnapshot(events,row.status):null;
        historyContent.replaceChildren();
-       if(!events.length){historyContent.textContent=tr('No recorded status changes yet.','មិនទាន់មានកំណត់ត្រាប្ដូរស្ថានភាពទេ។','暂无状态变更记录。');return;}
+       if(snapshot==='changed')candidateStatusStale=true;
+       if(candidateView&&candidateStatusStale){
+         if(candidateWithdrawControl)candidateWithdrawControl.disabled=true;
+         const warning=document.createElement('p');warning.setAttribute('role','status');
+         warning.textContent=tr('The recorded status differs from this application view. Refresh applications before taking action.','ស្ថានភាពដែលបានកត់ត្រាខុសពីទិដ្ឋភាពពាក្យសុំនេះ។ សូមធ្វើបច្ចុប្បន្នភាពពាក្យសុំមុនពេលធ្វើសកម្មភាព។','记录的状态与当前申请视图不同。请先刷新申请再操作。');
+         const reload=document.createElement('button');reload.type='button';reload.className='btn btn-outline';
+         reload.textContent=tr('Refresh applications','ធ្វើបច្ចុប្បន្នភាពពាក្យសុំ','刷新申请');
+         reload.onclick=()=>{if(active()&&reload.isConnected&&!reload.disabled)return refreshCandidateHistory();};
+         historyContent.append(warning,reload);
+       }
+       if(!events.length){const empty=document.createElement('p');empty.textContent=tr('No recorded status changes yet.','មិនទាន់មានកំណត់ត្រាប្ដូរស្ថានភាពទេ។','暂无状态变更记录。');historyContent.append(empty);return;}
        const list=document.createElement('ol');
        for(const event of events.slice(0,100)){
          const item=document.createElement('li');
@@ -6294,10 +6331,10 @@ commit;
      if(!canApplyAsCandidate()||!withdrawable.includes(row.status))return card;
      const withdraw=document.createElement('button');
      withdraw.type='button';withdraw.className='btn btn-outline';
-     withdraw.textContent=tr('Withdraw application','ដកពាក្យសុំការងារ','撤回申请');
+     withdraw.textContent=tr('Withdraw application','ដកពាក្យសុំការងារ','撤回申请');candidateWithdrawControl=withdraw;
      withdraw.onclick=async()=>{
        const allowed=()=>same()&&canApplyAsCandidate()&&card.isConnected;
-       if(!allowed()||withdraw.disabled||!withdrawable.includes(row.status))return;
+       if(!allowed()||withdraw.disabled||candidateStatusStale||!withdrawable.includes(row.status))return;
        if(!confirm(tr('Withdraw this application? This changes its status but does not delete the submitted CV or application record.','ដកពាក្យសុំនេះ? វានឹងប្ដូរស្ថានភាព ប៉ុន្តែមិនលុប CV ឬកំណត់ត្រាពាក្យសុំទេ។','撤回此申请？这将更改状态，但不会删除已提交的简历或申请记录。')))return;
        if(!allowed())return;
        withdraw.disabled=true;
@@ -6311,7 +6348,7 @@ commit;
          refreshApplicationDashboards();
          status(tr('Application withdrawn.','បានដកពាក្យសុំការងារ។','申请已撤回。'));
        }catch(error){if(allowed())status(tr('Withdrawal not confirmed. Refresh application history before retrying.','មិនទាន់បញ្ជាក់ការដកពាក្យសុំទេ។ សូមធ្វើបច្ចុប្បន្នភាពប្រវត្តិមុនសាកល្បងម្ដងទៀត។','撤回尚未确认，请刷新申请记录后重试。'));}
-       finally{withdraw.disabled=false;}
+       finally{withdraw.disabled=candidateStatusStale;}
      };
      card.append(withdraw);return card;
    }
@@ -7790,8 +7827,9 @@ if(sharedNotificationCenterReleased===true){
        const rows=await api(query);
        if(!same())return;
        if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||(scope==='mine'&&row.applicant_id!==owner)||(scope==='received'&&(row.jobs?.companies?.owner_id!==owner||row.status==='draft'))||!validStatus(row.status)||(referenceSearch&&row.id.toLowerCase()!==referenceSearch.toLowerCase())||(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
+       if(scope==='mine'&&!candidateApplicationPageOrdered(rows,cursor))throw Error('Invalid candidate application page order.');
        cursors[page]=cursor;cursors.length=page+1;
-       root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation)));
+       root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation,scope==='mine'?()=>loadPage(page,cursor):null)));
        if(!rows.length){const empty=document.createElement('p');empty.textContent=tr('No applications on this page.','មិនមានពាក្យសុំនៅទំព័រនេះទេ។','本页暂无申请。');root.append(empty);}
        const nav=document.createElement('div'),label=document.createElement('p');
        label.textContent=tr('Page ','ទំព័រ ','第 ')+(page+1)+tr(' · Up to 100 applications',' · រហូតដល់ ១០០ ពាក្យសុំ',' 页 · 最多 100 份申请');
