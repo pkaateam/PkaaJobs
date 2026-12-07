@@ -13,4 +13,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/admin-center-navigation.test.mjs tests/admin-overview.test.mjs tests/admin-role-directory.test.mjs tests/admin-incident-permission.test.mjs tests/admin-company-review.test.mjs tests/admin-vacancy-review.test.mjs tests/admin-integrated-audit.test.mjs tests/founder-telegram.test.mjs
+      - run: node --test tests/admin-center-navigation.test.mjs tests/admin-overview.test.mjs tests/admin-role-directory.test.mjs tests/admin-incident-permission.test.mjs tests/admin-company-review.test.mjs tests/admin-vacancy-review.test.mjs tests/admin-integrated-audit.test.mjs tests/founder-telegram.test.mjs tests/founder-summary-preview.test.mjs
