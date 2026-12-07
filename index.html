@@ -2893,7 +2893,11 @@ function renderCandidateSavedJobsSummary(){
   label.textContent=tr('Saved bookmark records (device and account)','កំណត់ត្រាការងារដែលបានរក្សាទុក (ឧបករណ៍ និងគណនី)','收藏记录（设备和账户）')+' — '+count;
   const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
   button.textContent=tr('View saved jobs','មើលការងារដែលបានរក្សាទុក','查看收藏职位');
-  button.onclick=()=>{if(button.isConnected&&currentUser===user&&canApplyAsCandidate())showSavedJobsOnly();};
+  button.onclick=()=>{
+    if(!button.isConnected||currentUser!==user||!canApplyAsCandidate())return;
+    const dialog=$('pkaiTools');if(dialog?.open)dialog.close();
+    showSavedJobsOnly();$('jobsSectionHeading')?.focus?.();
+  };
   out.append(label,button);
 }
 function profileCompletenessPercent(values){
@@ -2910,7 +2914,12 @@ function renderCandidateProfileCompleteness(){
   label.textContent=tr('Saved profile completeness','ភាពពេញលេញនៃប្រវត្តិរូបដែលបានរក្សាទុក','已保存资料完整度')+' — '+percent+'%';
   const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
   button.textContent=tr('Edit profile','កែសម្រួលប្រវត្តិរូប','编辑资料');
-  button.onclick=()=>{if(button.isConnected&&currentUser===user&&canApplyAsCandidate()&&user.profileLoaded===true)openProfileModal();};
+  button.onclick=()=>{
+    if(!button.isConnected||currentUser!==user||!canApplyAsCandidate()||user.profileLoaded!==true)return;
+    // A modal dialog makes sibling custom modals inert until it is closed.
+    const dialog=$('pkaiTools');if(dialog?.open)dialog.close();
+    openProfileModal();$('profName')?.focus?.();
+  };
   out.append(label,button);
 }
 function updateProfileCompleteness(){

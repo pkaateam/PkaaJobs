@@ -1,0 +1,18 @@
+# CAN-R06 — Integrated candidate experience acceptance
+Date: 2026-12-07. Development branch only.
+
+Accepted CAN-R05 predecessor: [b9833592f2514f86123983a20d294491014e7680](https://github.com/pkaateam/PkaaJobs/commit/b9833592f2514f86123983a20d294491014e7680), seven successful exact-revision workflows; [runtime evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/47732458875/job/146344750936).
+
+| Candidate workstream | Evidence and disposition |
+| --- | --- |
+| Account / roles / session | Existing synthetic desktop/mobile login, reload, logout and role checks; hosted auth remains separate. |
+| Profile and private CV | Existing profile save/read, preview/deletion and application attachment tests; new dashboard edit route, completeness and unsaved edit boundary. |
+| Dashboard and navigation | Correct sibling modal navigation: close the Smart Tools native modal before opening profile or saved vacancies; transfer focus to destination. New populated dashboard counts and status-filtered own history regression. |
+| Saved vacancies | New real approved-vacancy bookmark create, reload/sync, dashboard navigation and removal assertions. Legacy device records are distinct. |
+| Applications and tracking | Existing real consent/PDF/duplicate/history, sample-only workflow and withdrawal; new dashboard drill-down checks. |
+| Candidate AI | CAN-R05 accepted predecessor; rerun exact-revision checks. |
+| Notifications | Existing real candidate preferences, inbox and shared notification review fixture checks; delivery and hosted gate not certified. |
+| Privacy and security | Existing role/account isolation and local RLS; privacy center preview and protected account controls remain inactive. |
+| Locale and accessibility | Existing English/Khmer/Simplified Chinese and desktop/mobile smoke; new focus handoff checks. Full WCAG and real-device review remain open. |
+
+New assertions and production navigation corrections are pending exact-revision CI. This is not final CAN-R06 acceptance or a production launch decision. Reconcile remaining hosted and master requirements separately. No production deployment, merge to main, protected activation, weakened acceptance or additional infrastructure cost.
