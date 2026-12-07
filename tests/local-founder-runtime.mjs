@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
 import {previewFromBackend} from '../server/founder-backend-preview.mjs';
+const stages=Object.freeze({'/auth/v1/user':'identity','/rest/v1/user_roles':'roles','/rest/v1/rpc/founder_active_session':'session','/rest/v1/rpc/admin_control_overview':'overview','/rest/v1/rpc/admin_security_incident_summary':'incidents'});
+export function founderDiagnostic(path,status){
+ if(!Object.hasOwn(stages,path))return 'Founder runtime unknown-stage';
+ return 'Founder runtime '+stages[path]+' '+(Number.isInteger(status)&&status>=100&&status<=599?'HTTP '+status:'transport-failure');
+}
 export async function verifyFounderRuntime(env,fixtures,lifecycle,revocationOnly=false){
  const origin=acceptanceOrigin(env);
  assert.equal(origin.origin,'http://127.0.0.1:54321');
@@ -10,7 +15,15 @@ export async function verifyFounderRuntime(env,fixtures,lifecycle,revocationOnly
   const target=new URL(url);
   assert.equal(target.origin,config.PKAA_SUPABASE_URL);
   assert.ok(['/auth/v1/user','/rest/v1/user_roles','/rest/v1/rpc/founder_active_session','/rest/v1/rpc/admin_control_overview','/rest/v1/rpc/admin_security_incident_summary'].includes(target.pathname));
-  return fetch(acceptanceURL(origin,target.pathname+target.search),{...opts,headers:{...opts.headers,apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error'});
+  let response;
+  try{response=await fetch(acceptanceURL(origin,target.pathname+target.search),{...opts,headers:{...opts.headers,apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error'});}
+  catch{console.log(founderDiagnostic(target.pathname,null));throw Error('Founder runtime transport failure');}
+  console.log(founderDiagnostic(target.pathname,response.status));
+  if(response.ok&&target.pathname==='/rest/v1/rpc/founder_active_session'){
+   const value=await response.clone().json().catch(()=>null);
+   console.log('Founder runtime session result '+(value===true?'active':value===false?'inactive':'invalid-shape'));
+  }
+  return response;
  };
  const preview=(sessionToken,patch={})=>previewFromBackend({env:{...config,...patch},sessionToken,fetchImpl});
  if(revocationOnly){
@@ -27,6 +40,7 @@ export async function verifyFounderRuntime(env,fixtures,lifecycle,revocationOnly
  assert.ok(Object.values(result.metrics).every(v=>Number.isSafeInteger(v)&&v>=0));
  for(const kind of ['candidate','employer','storage-other'])await assert.rejects(preview(fixtures[kind].token),/authorization required/);
  await assert.rejects(preview(fixtures.candidate.token,{PKAA_FOUNDER_USER_ID:fixtures.candidate.id}),/authorization required/);
+ await assert.rejects(preview(fixtures.admin.token,{PKAA_FOUNDER_USER_ID:fixtures.candidate.id}),/authorization required/);
  await assert.rejects(preview('invalid.synthetic.token'),/authorization required/);
  assert.deepEqual(await preview(fixtures.admin.token,{PKAA_FOUNDER_PREVIEW:'false'}),{status:'disabled'});
  console.log('PASS real local founder aggregate preview, identity and role rejection, invalid token and disabled preview');
