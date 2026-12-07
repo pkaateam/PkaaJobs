@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {sendFounderSummary} from '../server/founder-telegram.mjs';
+const base={enabled:true,chatId:'123',token:'123:fake_test_token',metrics:{pending_companies:2,pending_vacancies:3,security_incidents:1,private_notes:'never send'}};
+test('disabled by default makes no network request',async()=>assert.deepEqual(await sendFounderSummary({...base,enabled:false,fetchImpl:()=>assert.fail()}),{status:'disabled'}));
+test('only aggregate allowlisted metrics sent',async()=>{const result=await sendFounderSummary({...base,fetchImpl:async(url,opts)=>{assert.equal(url,'https://api.telegram.org/bot123:fake_test_token/sendMessage');const b=JSON.parse(opts.body);assert.equal(b.chat_id,'123');assert.equal(b.protect_content,true);assert.doesNotMatch(b.text,/never send/);assert.match(b.text,/Pending vacancy reviews: 3/);return {ok:true,json:async()=>({ok:true,result:{chat:{id:123,type:'private'}}})};}});assert.equal(result.status,'sent');});
+test('group destination rejected before network',async()=>assert.rejects(sendFounderSummary({...base,chatId:'-123',fetchImpl:()=>assert.fail()}),/Invalid founder bot configuration/));
+test('invalid metrics rejected before network',async()=>assert.rejects(sendFounderSummary({...base,metrics:{...base.metrics,pending_vacancies:-1},fetchImpl:()=>assert.fail()}),/Invalid founder summary/));
+test('unexpected recipient response fails closed',async()=>assert.rejects(sendFounderSummary({...base,fetchImpl:async()=>({ok:true,json:async()=>({ok:true,result:{chat:{id:456,type:'private'}}})})}),/not confirmed/));
+test('transport error does not expose token',async()=>assert.rejects(sendFounderSummary({...base,fetchImpl:async()=>{throw Error(base.token);}}),{message:'Founder notification not confirmed'}));
