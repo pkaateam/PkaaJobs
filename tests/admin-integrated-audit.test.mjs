@@ -1,0 +1,15 @@
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const a=html.indexOf('const validate=(rows,body,cursor,maxRows=26)=>'),b=html.indexOf('\n   validate(rows,body,cursor);',a);
+assert.ok(a>=0&&b>a);
+const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const row={source:'vacancy',action:'approved',event_id:id,subject_id:id,actor_id:null,event_at:'2026-12-07T00:00:00Z',detail:null,notes:null};
+const validate=runInNewContext(html.slice(a,b)+'\nvalidate',{sources:{vacancy:1,account_access:1},actions:{approved:1,suspended:1},has:(o,v)=>Object.hasOwn(o,v),uuid:v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v),stamp:v=>Number.isFinite(Date.parse(v)),validText:v=>v===null||typeof v==='string',source:'',action:'',actor:'',subject:''});
+test('valid audit event accepted',()=>assert.equal(validate([row],{},null).length,1));
+test('case variant duplicate rejected in page',()=>assert.throws(()=>validate([row,{...row,event_id:id.toUpperCase()}],{},null),/Invalid integrated audit response/));
+test('case variant duplicate rejected in export',()=>assert.throws(()=>validate([row,{...row,event_id:id.toUpperCase()}],{},null,500),/Invalid integrated audit response/));
+test('case variant cursor replay rejected',()=>assert.throws(()=>validate([row],{},{source:'vacancy',event_id:id.toUpperCase()}),/Invalid integrated audit response/));
+test('protected account access notes rejected',()=>assert.throws(()=>validate([{...row,source:'account_access',action:'suspended',notes:'private'}],{},null),/Invalid integrated audit response/));
