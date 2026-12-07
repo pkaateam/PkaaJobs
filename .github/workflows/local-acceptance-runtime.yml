@@ -4,11 +4,12 @@ on:
   push:
     branches:
       - develop/build-006-authentication
+      - develop/adm-r01-control-center
 permissions:
   contents: read
 jobs:
   runtime:
-    if: github.ref == 'refs/heads/develop/build-006-authentication'
+    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/adm-r01-control-center'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -23,6 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           node --check tests/local-native-auth.mjs
+          node --check tests/local-founder-runtime.mjs
           node --check tests/local-native-runner.mjs
           node --check tests/local-authenticated-browser.mjs
           node --check tests/local-fixture-provisioning.mjs
