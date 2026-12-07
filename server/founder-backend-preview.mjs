@@ -13,6 +13,7 @@ export async function previewFromBackend({env,sessionToken,fetchImpl=globalThis.
  if(!uuid(user?.id)||!uuid(env.PKAA_FOUNDER_USER_ID)||user.id.toLowerCase()!==env.PKAA_FOUNDER_USER_ID.toLowerCase())throw Error('Unauthorized');
  const rows=await request('/rest/v1/user_roles?select=role&user_id=eq.'+user.id,token);
  if(!Array.isArray(rows)||rows.length>4||rows.some(r=>!['candidate','employer','admin','moderator'].includes(r?.role))||new Set(rows.map(r=>r.role)).size!==rows.length)throw Error('Invalid roles');
+ if(!rows.some(r=>r.role==='admin')||await request('/rest/v1/rpc/founder_active_session',token,'POST')!==true)throw Error('Unauthorized');
  return {id:user.id,rolesVerified:true,roles:rows.map(r=>r.role)};
  };
  const result=await prepareFounderSummary({env,sessionToken,verifySession,loadOverview:token=>request('/rest/v1/rpc/admin_control_overview',token,'POST'),loadIncidentCount:async token=>{
