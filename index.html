@@ -6678,6 +6678,8 @@ commit;
      busy=true;button.disabled=true;
      status.textContent=tr('Loading acknowledgment summary…','កំពុងផ្ទុកសេចក្តីសង្ខេប…','正在加载确认摘要…');
      try{
+       await ensureSession();
+       if(!same()||!button.isConnected||adminAdvisoryAuditReleased!==true)return;
        const raw=await api('/rest/v1/rpc/admin_advisory_acknowledgment_summary','POST',{});
        if(!same()||!button.isConnected)return;
        const report=validateAdminAdvisorySummary(raw);
@@ -6706,6 +6708,8 @@ commit;
      if(adminAdvisoryAuditReleased!==true||busy||button.disabled||!same()||!button.isConnected)return;
      busy=true;button.disabled=true;
      try{
+       await ensureSession();
+       if(!same()||!button.isConnected||adminAdvisoryAuditReleased!==true)return;
        const result=await api('/rest/v1/rpc/record_admin_advisory_acknowledgment','POST',{p_scope:scope});
        if(!same()||!button.isConnected)return;
        if(typeof result!=='boolean')throw Error('Invalid acknowledgment response');
