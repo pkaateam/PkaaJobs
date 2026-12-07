@@ -1273,6 +1273,55 @@ rejectTracker(Error('old request'));await pendingTracker;
 assert.equal(trackerRoot().textContent,'New account');
 console.log('PASS application tracker validation, cursor pagination and stale error suppression');
 
+ // CAN-R06-P: role loss clears rendered private records and invalidates pending requests.
+ trackerCtx.api=async()=>[trackerRow];
+ trackerCtx.canApplyAsCandidate=()=>true;
+ await trackerCtx.openApplicationHistory('','mine');
+ assert.ok(trackerOutput.children.length===1);
+ const oldCandidateRefresh=trackerButton('Refresh applications');
+ trackerCtx.canApplyAsCandidate=()=>false;
+ trackerCtx.clearCandidateHistoryIfRevoked();
+ assert.equal(trackerOutput.children.length,0);
+ trackerCtx.canApplyAsCandidate=()=>true;
+ let staleRequests=0;
+ trackerCtx.api=async()=>{staleRequests++;return [trackerRow];};
+ await oldCandidateRefresh.onclick();
+ assert.equal(staleRequests,0);
+ let resolvePrivatePage;
+ trackerCtx.api=()=>new Promise(resolve=>{resolvePrivatePage=resolve;});
+ const privatePagePending=trackerCtx.openApplicationHistory('','mine');
+ trackerCtx.canApplyAsCandidate=()=>false;
+ trackerCtx.clearCandidateHistoryIfRevoked();
+ trackerCtx.canApplyAsCandidate=()=>true;
+ resolvePrivatePage([trackerRow]);await privatePagePending;
+ assert.equal(trackerOutput.children.length,0);
+ trackerCtx.api=async()=>[trackerRow];
+ await trackerCtx.openApplicationHistory('','all');
+ trackerCtx.canApplyAsCandidate=()=>false;
+ trackerCtx.clearCandidateHistoryIfRevoked();
+ assert.equal(trackerOutput.children.length,0);
+ trackerCtx.canApplyAsCandidate=()=>true;
+ await trackerCtx.openApplicationHistory('','mine');
+ const otherWorkspace=trackerNode('div');otherWorkspace.textContent='Replacement workspace';
+ trackerOutput.replaceChildren(otherWorkspace);
+ trackerCtx.clearCandidateHistoryIfRevoked(true);
+ assert.equal(trackerOutput.children[0],otherWorkspace);
+ trackerCtx.api=async()=>[receivedRow];
+ await trackerCtx.openApplicationHistory('','received');
+ const employerWorkspace=trackerRoot();
+ trackerCtx.canApplyAsCandidate=()=>false;
+ trackerCtx.clearCandidateHistoryIfRevoked();
+ assert.equal(trackerRoot(),employerWorkspace);
+ trackerCtx.canApplyAsCandidate=()=>true;
+ trackerCtx.api=async()=>[trackerRow];
+ await trackerCtx.openApplicationHistory('','mine');
+ trackerCtx.clearCandidateHistoryIfRevoked(true);
+ assert.equal(trackerOutput.children.length,0);
+ assert.ok(source.includes("window.addEventListener('pkaa-business-reset',()=>clearCandidateHistoryIfRevoked(true));"));
+ assert.ok(source.includes("window.addEventListener('pkaa-business-auth-change',()=>clearCandidateHistoryIfRevoked());"));
+ console.log('PASS candidate private history cleanup on role loss, reset, delayed response, stale action and workspace replacement');
+
+
 
 console.log('PASS hiring stage role and exact response validation');
 
