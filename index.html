@@ -8653,7 +8653,7 @@ if(sharedNotificationCenterReleased===true){
       <div class="pj-alert-grid">
         <div class="pj-alert-field full">
           <label for="pjAlertKeyword">Job title or keywords</label>
-          <input id="pjAlertKeyword" placeholder="e.g. Site Engineer, Accountant, HR Officer">
+          <input id="pjAlertKeyword" maxlength="120" placeholder="e.g. Site Engineer, Accountant, HR Officer">
         </div>
         <div class="pj-alert-field">
           <label for="pjAlertIndustry">Industry</label>
@@ -8689,12 +8689,15 @@ if(sharedNotificationCenterReleased===true){
         </div>
       </div>
       <div class="pj-alert-actions">
-        <button class="btn btn-primary" type="submit">＋ Save job alert</button>
+        <button class="btn btn-primary" type="submit" id="pjAlertSave">＋ Save job alert</button>
+        <button class="btn btn-outline" type="button" id="pjAlertCancel" hidden>Cancel edit</button>
         <button class="btn btn-outline" type="button" id="pjRefresh">Refresh matches</button>
       </div>
     </form>
+    <p id="pjAlertStatus" role="status" aria-live="polite"></p>
     <div class="pj-alert-list" id="pjAlertList" aria-live="polite"></div>
-    <p class="pj-alert-disclaimer">Prototype mode: alerts and preferences are saved in this browser only. Automatic email, push and Telegram delivery require the production database and secure server-side integration.</p>
+    <p class="pj-alert-disclaimer">Device-only alerts for verified candidates. Current matches are sample vacancies, not live published results. Frequency is a preference only; no automatic email, push or Telegram delivery. Older unowned alerts are not loaded or migrated. Browser storage is not encrypted or synchronized.</p>
+    <button class="btn btn-outline" type="button" id="pjAlertClearLegacy">Clear old unowned alerts on this browser</button>
 </dialog><dialog class="candidate-panel" id="pkaiEngagement" aria-labelledby="pjEngagementTitle"><div class="pj-alert-head">
       <div>
         <h2 id="pjEngagementTitle">🛠️ PkaaJobs Engagement</h2>
@@ -8733,53 +8736,148 @@ dialog.candidate-panel{position:fixed;inset:0;margin:auto;width:min(760px,calc(1
 </style><style>
 #pkaiEngagement{background:#f7f7fc}#pkaiEngagement .pkai-card input,#pkaiEngagement .pkai-card select,#pkaiEngagement .pkai-card textarea{box-sizing:border-box;width:100%;font:inherit;padding:11px;border:1px solid #dad9ed;border-radius:10px;margin-bottom:7px;background:white;color:#25234d}#pkaiEngagement .pkai-card button{margin:7px 5px 4px 0}#pkaiEngagement .pkai-result a{color:#342F80;font-weight:700}#pkaiEngagement .pkai-result .pkai-action{display:inline-block;padding:8px 12px;border-radius:9px;background:#342F80;color:#fff;text-decoration:none;margin:5px 5px 0 0}@media(max-width:600px){#pkaiEngagement .pkai-card{padding:14px}#pkaiEngagement button{width:100%;min-height:44px}#pkaiEngagement input,#pkaiEngagement select,#pkaiEngagement textarea{font-size:16px}}
 </style><script>
-(()=>{const $=id=>document.getElementById(id), esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), store='pkaaJobsSavedAlertsV1', quickStore='pkaaJobsQuickApplicationsV1';
+(()=>{const $=id=>document.getElementById(id), esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), legacyAlertStore='pkaaJobsSavedAlertsV1', quickStore='pkaaJobsQuickApplicationsV1';
 const active=()=>jobs.filter(j=>!isExpired(j));const place=j=>{try{return jobInfo(j).place||j.location||''}catch(e){return j.location||''}}, title=j=>jobTitle(j)||j.title||'', type=j=>j.type||j.jobType||j.employmentType||'';
 function fill(){let options=active().map(j=>`<option value="${Number(j.id)}">${esc(title(j))} — ${esc(j.company||'')}</option>`).join('')||'<option value="">No active vacancies</option>';['pkaiContactJob','pkaiQuickJob'].forEach(id=>{if($(id))$(id).innerHTML=options})}
-function alerts(){
-  const saved = JSON.parse(localStorage.getItem(store) || '[]');
-  return Array.isArray(saved) ? saved : [];
+// CAN-R07-A: device-only owner-scoped alerts. Never read the unowned legacy store.
+const alertFields=['Keyword','Industry','Location','Experience','Frequency'];
+const alertLimit=30,alertPrefix='pkaajobs_job_alerts:v2:';
+let alertWorkspace=null,alertEditing=null;
+function alertOwnerKey(){
+  const owner=currentUser?.id;
+  return canApplyAsCandidate()&&typeof owner==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(owner)?alertPrefix+owner.toLowerCase():null;
 }
-function writeAlerts(items){localStorage.setItem(store,JSON.stringify(items))}
+function validateAlert(row){
+  if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).sort().join(',')!=='experience,frequency,id,industry,keyword,location,paused')return null;
+  if(typeof row.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(row.id)||typeof row.paused!=='boolean'||!['instant','daily','weekly'].includes(row.frequency))return null;
+  for(const key of ['keyword','industry','location','experience']){
+    const value=row[key],limit=key==='keyword'?120:100;
+    if(typeof value!=='string'||value.length>limit||value!==value.trim()||/[\u0000-\u001f\u007f]/.test(value))return null;
+  }
+  return {id:row.id,keyword:row.keyword,industry:row.industry,location:row.location,experience:row.experience,frequency:row.frequency,paused:row.paused};
+}
+function readAlertRows(storage,key){
+  if(!key||!key.startsWith(alertPrefix))throw Error('Alert account unavailable');
+  const raw=storage.getItem(key);
+  if(raw===null)return [];
+  if(raw.length>48000)throw Error('Alert data exceeds limits');
+  const rows=JSON.parse(raw);
+  if(!Array.isArray(rows)||rows.length>alertLimit)throw Error('Invalid alert data');
+  const result=rows.map(validateAlert);
+  if(result.some(row=>!row)||new Set(result.map(row=>row.id)).size!==result.length)throw Error('Invalid alert data');
+  return result;
+}
+function alertActive(workspace){
+  return Boolean(workspace&&alertWorkspace===workspace&&workspace.key===alertOwnerKey()&&$('pkaiJobAlerts').open);
+}
+function alertNotice(message){$('pjAlertStatus').textContent=message;}
+function resetAlertEditor(){
+  alertEditing=null;$('pjAlertForm').reset();
+  $('pjAlertSave').textContent='＋ Save job alert';$('pjAlertCancel').hidden=true;
+}
+function resetAlertWorkspace(){
+  alertWorkspace=null;resetAlertEditor();$('pjAlertList').replaceChildren();alertNotice('');
+  for(const id of [...alertFields.map(x=>'pjAlert'+x),'pjAlertSave','pjAlertCancel','pjRefresh'])$(id).disabled=true;
+}
+function syncAlertWorkspace(){
+  if(alertWorkspace&&alertWorkspace.key!==alertOwnerKey()){
+    resetAlertWorkspace();if($('pkaiJobAlerts').open)$('pkaiJobAlerts').close();
+  }
+}
+function openAlertWorkspace(){
+  resetAlertWorkspace();
+  const key=alertOwnerKey();
+  if(!key){alertNotice('Sign in with a verified candidate account to manage device alerts.');return;}
+  alertWorkspace={key};
+  for(const id of [...alertFields.map(x=>'pjAlert'+x),'pjAlertSave','pjAlertCancel','pjRefresh'])$(id).disabled=false;
+  renderAlerts();
+}
 function matches(a){
-  const norm = value => String(value || '').trim().toLowerCase();
-  const words = norm(a.keyword).split(/\s+/).filter(Boolean);
-  return active().filter(j => {
-    const text = norm([title(j),j.title,j.titleKm,j.company,j.description,j.skills].join(' '));
-    const location = norm([j.location,j.district,place(j)].join(' '));
-    return words.every(word => text.includes(word)) &&
-      (!a.industry || j.industry === a.industry) &&
-      (!a.location || location.includes(norm(a.location))) &&
-      (!a.experience || j.experience === a.experience) &&
-      (!a.type || norm(type(j)) === norm(a.type));
+  const norm=value=>String(value||'').normalize('NFKC').trim().toLowerCase();
+  const words=norm(a.keyword).split(/\s+/).filter(Boolean);
+  return active().filter(j=>{
+    const text=norm([title(j),j.title,j.titleKm,j.company,j.description,j.skills].join(' '));
+    const location=norm([j.location,j.district,place(j)].join(' '));
+    return words.every(word=>text.includes(word))&&(!a.industry||j.industry===a.industry)&&(!a.location||location.includes(norm(a.location)))&&(!a.experience||j.experience===a.experience);
   });
 }
 function renderAlerts(){
-  const host = $('pjAlertList');
-  host.innerHTML = alerts().map(a => {
-    const found = a.paused ? [] : matches(a);
-    const summary = [a.industry && industryLabel(a.industry), a.location,a.experience,a.type,(a.frequency || 'instant') + ' digest'].filter(Boolean);
-    const results = found.map(j => `<li><strong>${esc(title(j))}</strong> — ${esc(j.company)} · ${esc(place(j))}</li>`).join('');
-    return `<article class="pj-alert-card"><div class="pj-alert-card-top"><div><h3>${esc(a.keyword || a.industry || a.location || 'All jobs')}</h3><div class="pj-alert-meta">${esc(summary.join(' · '))}</div></div><span class="pj-alert-pill ${a.paused?'paused':''}">${a.paused?'Paused':'Active'}</span></div>
-    ${a.paused?'':`<div class="pj-alert-match"><b>${found.length} current matches</b><ul>${results}</ul></div>`}
-    <div class="pj-alert-actions"><button type="button" class="btn btn-outline" data-toggle="${esc(String(a.id))}">${a.paused?'Resume':'Pause'}</button><button type="button" class="btn btn-outline" data-delete="${esc(String(a.id))}">Delete</button></div></article>`;
-  }).join('') || '<div class="pj-alert-empty">Save your first alert to see matching vacancies here.</div>';
+  const host=$('pjAlertList'),workspace=alertWorkspace;
+  host.replaceChildren();if(!alertActive(workspace))return false;
+  try{
+    const rows=readAlertRows(localStorage,workspace.key);
+    for(const row of rows){
+      const card=document.createElement('article');card.className='pj-alert-card';
+      const heading=document.createElement('h3');heading.textContent=row.keyword||row.industry||row.location||'All jobs';
+      const meta=document.createElement('p');meta.className='pj-alert-meta';meta.textContent=[row.industry&&industryLabel(row.industry),row.location,row.experience,row.frequency+' preference',row.paused?'Paused':'Active'].filter(Boolean).join(' · ');
+      card.append(heading,meta);
+      if(!row.paused){
+        const found=matches(row),count=document.createElement('p'),list=document.createElement('ul');count.textContent=found.length+' current sample matches'+(found.length>20?' (first 20 shown)':'');card.append(count,list);
+        for(const job of found.slice(0,20)){const li=document.createElement('li');li.textContent=[title(job),job.company,place(job)].filter(Boolean).join(' · ');list.append(li);}
+      }
+      const actions=document.createElement('div');actions.className='pj-alert-actions';
+      for(const [action,label] of [['edit','Edit'],['toggle',row.paused?'Resume':'Pause'],['delete','Delete']]){
+        const button=document.createElement('button');button.type='button';button.className='btn btn-outline';button.textContent=label;
+        button.onclick=()=>{if(alertActive(workspace)&&host.contains(button))changeAlert(workspace,row,action);};actions.append(button);
+      }
+      card.append(actions);host.append(card);
+    }
+    if(!rows.length){const empty=document.createElement('p');empty.className='pj-alert-empty';empty.textContent='Save your first device alert to see sample matches.';host.append(empty);}
+    return true;
+  }catch{alertNotice('Unable to read saved alerts. No data was changed.');return false;}
 }
-$('pjAlertForm').addEventListener('submit',event=>{
-  event.preventDefault();
-  const alert = {id:Date.now(),paused:false};
-  for(const field of ['Keyword','Industry','Location','Experience','Frequency']) alert[field.toLowerCase()] = $('pjAlert'+field).value.trim();
-  writeAlerts([alert,...alerts()]);renderAlerts();
-});
-$('pjRefresh').onclick=renderAlerts;
-$('pjAlertList').addEventListener('click',event=>{
-  const button=event.target.closest('button');
-  if(!button)return;
-  const items=alerts();
-  if(button.hasAttribute('data-delete')) writeAlerts(items.filter(a=>String(a.id)!==button.dataset.delete));
-  else writeAlerts(items.map(a=>String(a.id)===button.dataset.toggle?{...a,paused:!a.paused}:a));
-  renderAlerts();
-});
+function writeAlertRows(workspace,rows){
+  if(!alertActive(workspace)||rows.length>alertLimit||rows.some(row=>!validateAlert(row))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid alert operation');
+  localStorage.setItem(workspace.key,JSON.stringify(rows));
+  if(!alertActive(workspace)||localStorage.getItem(workspace.key)!==JSON.stringify(rows))throw Error('Save not confirmed');
+}
+function changeAlert(workspace,snapshot,action){
+  if(!alertActive(workspace)||!['edit','toggle','delete'].includes(action))return false;
+  try{
+    const rows=readAlertRows(localStorage,workspace.key),row=rows.find(x=>x.id===snapshot.id);
+    if(!row||JSON.stringify(row)!==JSON.stringify(snapshot)){resetAlertEditor();renderAlerts();alertNotice('Alert changed. Refresh and try again.');return false;}
+    if(action==='edit'){
+      resetAlertEditor();alertEditing={workspace,row};
+      for(const field of alertFields){const input=$('pjAlert'+field),value=row[field.toLowerCase()];
+        if(field!=='Keyword'&&value&&!Array.from(input.options).some(o=>o.value===value))input.add(new Option(value,value));
+        input.value=value;
+      }
+      $('pjAlertSave').textContent='Save changes';$('pjAlertCancel').hidden=false;$('pjAlertKeyword').focus();return true;
+    }
+    if(action==='delete'&&!confirm('Delete this saved alert from this browser only?'))return false;
+    if(!alertActive(workspace))return false;
+    // Re-read after confirmation; do not overwrite a changed snapshot.
+    const current=readAlertRows(localStorage,workspace.key);
+    if(JSON.stringify(current)!==JSON.stringify(rows)){renderAlerts();alertNotice('Alerts changed. Refresh and try again.');return false;}
+    writeAlertRows(workspace,action==='delete'?rows.filter(x=>x.id!==row.id):rows.map(x=>x.id===row.id?{...x,paused:!x.paused}:x));
+    resetAlertEditor();renderAlerts();alertNotice(action==='delete'?'Device alert deleted.':'Device alert updated.');return true;
+  }catch{if(alertActive(workspace))alertNotice('Unable to confirm alert change. Refresh and retry.');return false;}
+}
+function saveAlertForm(event){
+  event.preventDefault();const workspace=alertWorkspace;if(!alertActive(workspace))return false;
+  try{
+    const rows=readAlertRows(localStorage,workspace.key),editing=alertEditing;
+    if(editing&&(editing.workspace!==workspace||!rows.some(x=>JSON.stringify(x)===JSON.stringify(editing.row)))){resetAlertEditor();renderAlerts();alertNotice('Alert changed. Refresh and try again.');return false;}
+    if(!editing&&rows.length>=alertLimit){alertNotice('Device alert limit reached (30). Delete an alert first.');return false;}
+    const candidate={id:editing?editing.row.id:crypto.randomUUID(),paused:editing?editing.row.paused:false};
+    for(const field of alertFields)candidate[field.toLowerCase()]=$('pjAlert'+field).value.trim();
+    const row=validateAlert(candidate);if(!row){alertNotice('Check alert preferences and try again.');return false;}
+    const samePreferences=x=>alertFields.every(f=>x[f.toLowerCase()]===row[f.toLowerCase()]);
+    if(rows.some(x=>x.id!==row.id&&samePreferences(x))){alertNotice('An alert with these preferences already exists.');return false;}
+    writeAlertRows(workspace,editing?rows.map(x=>x.id===row.id?row:x):[row,...rows]);
+    resetAlertEditor();renderAlerts();alertNotice('Device alert saved. No delivery scheduled.');return true;
+  }catch{if(alertActive(workspace))alertNotice('Unable to confirm saved alert. Refresh and retry.');return false;}
+}
+$('pjAlertForm').addEventListener('submit',saveAlertForm);
+$('pjAlertCancel').onclick=()=>{if(alertActive(alertWorkspace)){resetAlertEditor();alertNotice('Edit cancelled.');}};
+$('pjRefresh').onclick=()=>{if(alertActive(alertWorkspace)){resetAlertEditor();if(renderAlerts())alertNotice('Sample matches refreshed.');}};
+$('pkaiJobAlerts').addEventListener('close',()=>{if(!$('pkaiJobAlerts').open)resetAlertWorkspace();});
+window.addEventListener('pkaa-business-reset',()=>{resetAlertWorkspace();if($('pkaiJobAlerts').open)$('pkaiJobAlerts').close();});
+window.addEventListener('pkaa-business-auth-change',syncAlertWorkspace);
+$('pjAlertClearLegacy').onclick=()=>{
+  if(!$('pkaiJobAlerts').open||!confirm('Delete old unowned alert records from this browser? They cannot be assigned safely to an account.'))return;
+  try{localStorage.removeItem(legacyAlertStore);if(localStorage.getItem(legacyAlertStore)!==null)throw Error('Removal unconfirmed');alertNotice('Old unowned alerts removed from this browser.');}catch{alertNotice('Unable to confirm removal of old unowned alerts.');}
+};
 document.querySelectorAll('.candidate-shortcuts [aria-haspopup="dialog"]').forEach(link=>{
   link.addEventListener('click',event=>{
     event.preventDefault();
@@ -8794,7 +8892,7 @@ document.querySelectorAll('.candidate-shortcuts [aria-haspopup="dialog"]').forEa
       for(const location of new Set(active().map(j=>j.location).filter(Boolean))){
         if(!Array.from(locations.options).some(o=>o.value===location))locations.add(new Option(location,location));
       }
-      renderAlerts();
+      panel.showModal();openAlertWorkspace();return;
     }else {fill();fillPublishedQuick();}
     panel.showModal();
   });
