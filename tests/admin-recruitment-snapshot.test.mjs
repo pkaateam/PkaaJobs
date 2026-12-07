@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const s=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const start=s.indexOf('function recruitmentSnapshotAdvice(d)'),end=s.indexOf("handle('adminOverviewRefresh'",start);
+assert.ok(start>=0&&end>start);
+const advice=vm.runInNewContext(s.slice(start,end)+';recruitmentSnapshotAdvice');
+const d={companies:3,verified_companies:2,applications:15,vacancy_health:{total:10,current_public:4,pending:2}};
+test('valid ratios rounded to one decimal',()=>assert.deepEqual({...advice(d)},{verifiedCompanyShare:66.7,publicVacancyShare:40,pendingVacancyShare:20,applications:15}));
+test('zero denominators unavailable',()=>assert.deepEqual({...advice({companies:0,verified_companies:0,applications:0,vacancy_health:{total:0,current_public:0,pending:0}})},{verifiedCompanyShare:null,publicVacancyShare:null,pendingVacancyShare:null,applications:0}));
+test('zero numerator valid',()=>assert.equal(advice({...d,verified_companies:0}).verifiedCompanyShare,0));
+test('invalid counts rejected',()=>{for(const applications of [-1,1.5,'2',NaN])assert.throws(()=>advice({...d,applications}),/Invalid recruitment/);});
+test('invalid subsets rejected',()=>{assert.throws(()=>advice({...d,verified_companies:4}),/Invalid recruitment/);assert.throws(()=>advice({...d,vacancy_health:{...d.vacancy_health,pending:11}}),/Invalid recruitment/);});
+test('only aggregate allowlisted output',()=>assert.doesNotMatch(JSON.stringify(advice({...d,email:'private',candidate:'private'})),/private/));
+test('missing data rejected',()=>assert.throws(()=>advice(null),/Invalid recruitment/));
