@@ -14,6 +14,10 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/admin-advisor.test.mjs tests/admin-vacancy-advice.test.mjs tests/admin-company-advice.test.mjs tests/admin-vacancy-risk.test.mjs tests/admin-security-advice.test.mjs tests/admin-recruitment-snapshot.test.mjs tests/admin-report-advice.test.mjs tests/admin-advisory-oversight.test.mjs tests/admin-privacy-oversight.test.mjs tests/admin-advisory-audit.test.mjs tests/admin-advisory-ack-interface.test.mjs tests/admin-advisory-final-acceptance.test.mjs
+      - name: Isolated administrator advisory Chromium acceptance
+        run: |
+          node --check tests/admin-advisory-browser-acceptance.mjs
+          node tests/admin-advisory-browser-acceptance.mjs
   advisory-audit-postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 5
