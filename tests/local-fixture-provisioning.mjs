@@ -52,6 +52,14 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
   // Only the designated disposable storage-owner identity can be logged out
   // early by integrated communication acceptance. Confirmed logout consumes
   // its cleanup token; account deletion remains mandatory.
+  const revokeFounderSession=async()=>{
+   assert.equal(process.env.GITHUB_REF,'refs/heads/develop/adm-r01-control-center');
+   const fixture=fixtures.admin;
+   const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
+   assert.ok(entry&&entry.email.startsWith('pkaajobs-admin-test-admin-'));
+   await adapter.signOut(entry.token);
+   delete entry.token;delete fixture.token;
+  };
   const revokeStorageOwnerSession=async()=>{
    const fixture=fixtures['storage-owner'];
    const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
@@ -83,7 +91,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
     assert.deepEqual(roles,[role]);fixture.token=entry.token;
    }
   };
-  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser});
+  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser,revokeFounderSession});
  }catch{failed=true;diagnostic('failed');}
  finally{
   for(const entry of created.reverse()){
