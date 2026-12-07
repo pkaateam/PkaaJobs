@@ -8773,6 +8773,7 @@ function alertActive(workspace){
 function alertNotice(message){$('pjAlertStatus').textContent=message;}
 function resetAlertEditor(){
   alertEditing=null;$('pjAlertForm').reset();
+  for(const field of alertFields.filter(x=>x!=='Keyword'))for(const option of Array.from($('pjAlert'+field).options))if(option.dataset.alertTemporary==='true')option.remove();
   $('pjAlertSave').textContent='＋ Save job alert';$('pjAlertCancel').hidden=true;
 }
 function resetAlertWorkspace(){
@@ -8839,7 +8840,7 @@ function changeAlert(workspace,snapshot,action){
     if(action==='edit'){
       resetAlertEditor();alertEditing={workspace,row};
       for(const field of alertFields){const input=$('pjAlert'+field),value=row[field.toLowerCase()];
-        if(field!=='Keyword'&&value&&!Array.from(input.options).some(o=>o.value===value))input.add(new Option(value,value));
+        if(field!=='Keyword'&&value&&!Array.from(input.options).some(o=>o.value===value)){const option=new Option(value,value);option.dataset.alertTemporary='true';input.add(option);}
         input.value=value;
       }
       $('pjAlertSave').textContent='Save changes';$('pjAlertCancel').hidden=false;$('pjAlertKeyword').focus();return true;
