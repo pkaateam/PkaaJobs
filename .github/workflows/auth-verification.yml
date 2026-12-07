@@ -542,3 +542,4 @@ jobs:
           set -euo pipefail
           docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/smart-job-alerts.sql
           docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/smart-job-alerts-db.sql
+          node tests/smart-job-alerts-concurrency.mjs

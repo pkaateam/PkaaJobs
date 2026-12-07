@@ -8,6 +8,8 @@ end $$;
 create table public.candidate_job_alerts (
  user_id uuid not null references auth.users(id) on delete cascade,
  id uuid not null default gen_random_uuid(),
+ quota_slot smallint not null check (quota_slot between 1 and 30),
+ constraint candidate_job_alerts_quota_slot_unique unique(user_id,quota_slot),
  keyword text not null default '',
  industry text not null default '',
  location text not null default '',
@@ -25,11 +27,37 @@ create unique index candidate_job_alerts_unique_filter on public.candidate_job_a
 alter table public.candidate_job_alerts enable row level security;
 alter table public.candidate_job_alerts force row level security;
 revoke all on public.candidate_job_alerts from public,anon,authenticated,service_role;
-grant select,insert,delete on public.candidate_job_alerts to authenticated;
+grant select,delete on public.candidate_job_alerts to authenticated;
+grant insert(user_id,id,keyword,industry,location,experience,frequency,paused) on public.candidate_job_alerts to authenticated;
 grant update(keyword,industry,location,experience,frequency,paused) on public.candidate_job_alerts to authenticated;
 create policy candidate_alert_select on public.candidate_job_alerts for select to authenticated using (user_id = (select auth.uid()) and exists (select 1 from public.user_roles r where r.user_id = (select auth.uid()) and r.role = 'candidate'));
 create policy candidate_alert_insert on public.candidate_job_alerts for insert to authenticated with check (user_id = (select auth.uid()) and exists (select 1 from public.user_roles r where r.user_id = (select auth.uid()) and r.role = 'candidate'));
 create policy candidate_alert_update on public.candidate_job_alerts for update to authenticated using (user_id = (select auth.uid()) and exists (select 1 from public.user_roles r where r.user_id = (select auth.uid()) and r.role = 'candidate')) with check (user_id = (select auth.uid()) and exists (select 1 from public.user_roles r where r.user_id = (select auth.uid()) and r.role = 'candidate'));
 create policy candidate_alert_delete on public.candidate_job_alerts for delete to authenticated using (user_id = (select auth.uid()) and exists (select 1 from public.user_roles r where r.user_id = (select auth.uid()) and r.role = 'candidate'));
--- Preferences only; no dispatch, import, scheduler, triggers or external calls.
+-- Invoker-only slot allocator: the bounded unique key, not a count snapshot,
+-- is the quota invariant, including under concurrent or repeatable-read writes.
+-- Competing inserts may safely fail with 23505; retry in a fresh transaction.
+create function public.assign_candidate_job_alert_slot() returns trigger
+language plpgsql security invoker set search_path = '' as $
+begin
+ if new.user_id is distinct from auth.uid() then
+  raise exception 'Alert owner required' using errcode='42501';
+ end if;
+ select n::smallint into new.quota_slot
+ from pg_catalog.generate_series(1,30) n
+ where not exists (select 1 from public.candidate_job_alerts a
+  where a.user_id=new.user_id and a.quota_slot=n)
+ order by n limit 1;
+ if new.quota_slot is null then
+  raise exception 'Candidate alert quota exceeded' using errcode='23514';
+ end if;
+ return new;
+end $;
+revoke all on function public.assign_candidate_job_alert_slot() from public,anon,authenticated,service_role;
+grant execute on function public.assign_candidate_job_alert_slot() to authenticated;
+create trigger candidate_alert_assign_quota_slot before insert on public.candidate_job_alerts
+for each row execute function public.assign_candidate_job_alert_slot();
+-- Preferences only; no dispatch, import, scheduler or external calls.
+-- Existing role checks and FK cascade remain in force. Suspension integration
+-- is a separate protected review boundary and is not activated here.
 commit;

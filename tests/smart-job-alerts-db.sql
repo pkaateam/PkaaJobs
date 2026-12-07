@@ -50,5 +50,43 @@ delete from public.candidate_job_alerts;
 do $$ begin if exists(select 1 from public.candidate_job_alerts) then raise exception 'Owner deletion failed'; end if; end $$;
 select set_config('fixture.actor','97000000-0000-4000-8000-000000000002',true);
 do $$ begin if (select count(*) from public.candidate_job_alerts)<>1 then raise exception 'Other owner row lost'; end if; end $$;
+-- Quota, slot immutability, reuse and account lifecycle regression.
+select set_config('fixture.actor','97000000-0000-4000-8000-000000000001',true);
+insert into public.candidate_job_alerts(user_id,keyword)
+select '97000000-0000-4000-8000-000000000001', 'Quota '||n from generate_series(1,30) n;
+do $ begin
+ if (select count(*) from public.candidate_job_alerts)<>30 then raise exception 'Quota boundary incorrect'; end if;
+ begin
+ insert into public.candidate_job_alerts(user_id,keyword) values ('97000000-0000-4000-8000-000000000001','Overflow');
+ raise exception '31st alert accepted'; exception when check_violation then null; end;
+ begin
+ update public.candidate_job_alerts set quota_slot=31;
+ raise exception 'Slot mutation allowed'; exception when insufficient_privilege then null; end;
+ begin
+ insert into public.candidate_job_alerts(user_id,keyword,quota_slot) values ('97000000-0000-4000-8000-000000000001','Injected',1);
+ raise exception 'Slot injection allowed'; exception when insufficient_privilege then null; end;
+ delete from public.candidate_job_alerts where keyword='Quota 1';
+ insert into public.candidate_job_alerts(user_id,keyword) values ('97000000-0000-4000-8000-000000000001','Replacement');
+ if (select count(*) from public.candidate_job_alerts)<>30 then raise exception 'Slot reuse failed'; end if;
+end $;
 reset role;
+delete from public.user_roles where user_id='97000000-0000-4000-8000-000000000001' and role='candidate';
+set local role authenticated;
+select set_config('fixture.actor','97000000-0000-4000-8000-000000000001',true);
+do $ begin
+ if exists(select 1 from public.candidate_job_alerts) then raise exception 'Revoked role can read'; end if;
+ update public.candidate_job_alerts set paused=true;
+ if found then raise exception 'Revoked role can update'; end if;
+ delete from public.candidate_job_alerts;
+ if found then raise exception 'Revoked role can delete'; end if;
+ begin
+ insert into public.candidate_job_alerts(user_id,keyword) values ('97000000-0000-4000-8000-000000000001','Revoked');
+ raise exception 'Revoked role can insert'; exception when insufficient_privilege then null; end;
+end $;
+reset role;
+delete from auth.users where id='97000000-0000-4000-8000-000000000001';
+do $ begin
+ if exists(select 1 from public.candidate_job_alerts where user_id='97000000-0000-4000-8000-000000000001') then raise exception 'Account erasure cascade failed'; end if;
+ if (select count(*) from public.candidate_job_alerts where user_id='97000000-0000-4000-8000-000000000002')<>1 then raise exception 'Unrelated account affected'; end if;
+end $;
 rollback;
