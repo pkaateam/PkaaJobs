@@ -157,13 +157,71 @@ begin
  end if;
 end $$;
 reset role;
+-- Retention boundary and batch fixture: 501 expired rows, one retained boundary.
+insert into private.admin_advisory_acknowledgments(actor_id,scope,event_day,recorded_at)
+select gen_random_uuid(),'company',d,(d::timestamp at time zone 'UTC')
+from (select (statement_timestamp() at time zone 'UTC')::date-30 as d from generate_series(1,501)) dates;
+insert into private.admin_advisory_acknowledgments(actor_id,scope,event_day,recorded_at)
+select gen_random_uuid(),'company',d,(d::timestamp at time zone 'UTC')
+from (select (statement_timestamp() at time zone 'UTC')::date-29 as d) dates;
+set role anon;
+do $retention$ begin
+ begin
+  perform private.purge_expired_admin_advisory_acknowledgments();
+  raise exception 'anon purge accepted';
+ exception when insufficient_privilege then null; end;
+end $retention$;
+reset role;
+set role service_role;
+do $retention$ begin
+ begin
+  perform private.purge_expired_admin_advisory_acknowledgments();
+  raise exception 'service role purge accepted';
+ exception when insufficient_privilege then null; end;
+end $retention$;
+reset role;
+set role authenticated;
+select set_config('test.actor','00000000-0000-0000-0000-000000000001',true);
+do $retention$ begin
+ begin
+  perform private.purge_expired_admin_advisory_acknowledgments();
+  raise exception 'administrator purge accepted';
+ exception when insufficient_privilege then null; end;
+end $retention$;
+reset role;
+do $retention$
+declare cutoff date := (statement_timestamp() at time zone 'UTC')::date-29;
+declare before_summary jsonb;
+begin
+ before_summary:=private.admin_advisory_acknowledgment_summary();
+ if private.purge_expired_admin_advisory_acknowledgments() is distinct from 500 then
+  raise exception 'first purge exceeded or missed batch';
+ end if;
+ if (select count(*) from private.admin_advisory_acknowledgments where event_day<cutoff)<>1 then
+  raise exception 'unexpected expired remainder';
+ end if;
+ if private.purge_expired_admin_advisory_acknowledgments() is distinct from 1 then
+  raise exception 'second purge did not remove remainder';
+ end if;
+ if private.purge_expired_admin_advisory_acknowledgments() is distinct from 0 then
+  raise exception 'empty purge not idempotent';
+ end if;
+ if (select count(*) from private.admin_advisory_acknowledgments where event_day=cutoff)<>1
+ or (select count(*) from private.admin_advisory_acknowledgments)<>8 then
+  raise exception 'retained rows changed';
+ end if;
+ if private.admin_advisory_acknowledgment_summary() is distinct from before_summary then
+  raise exception 'purge altered seven-day report';
+ end if;
+end $retention$;
 rollback;
 do $$ begin
  if to_regclass('private.admin_advisory_acknowledgments') is not null
  or to_regprocedure('public.record_admin_advisory_acknowledgment(text)') is not null
  or to_regprocedure('private.record_admin_advisory_acknowledgment(text)') is not null
  or to_regprocedure('public.admin_advisory_acknowledgment_summary()') is not null
- or to_regprocedure('private.admin_advisory_acknowledgment_summary()') is not null then
+ or to_regprocedure('private.admin_advisory_acknowledgment_summary()') is not null
+ or to_regprocedure('private.purge_expired_admin_advisory_acknowledgments()') is not null then
   raise exception 'review rollback failed';
  end if;
 end $$;
