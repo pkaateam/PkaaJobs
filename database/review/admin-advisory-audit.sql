@@ -81,5 +81,31 @@ grant execute on function public.admin_advisory_acknowledgment_summary() to auth
 
 -- One request per actor/scope/UTC day; no decision, target, advice text or CV data.
 -- No automatic capture, actor-level read/export API, or integration with decision audit.
+-- ADM-R06-H02-B05: proposed retention, pending Founder approval.
+-- Thirty UTC calendar days including today. Owner-only manual bounded purge.
+-- No schedule, browser endpoint, service-role grant or cross-module deletion.
+create function private.purge_expired_admin_advisory_acknowledgments()
+returns integer language plpgsql volatile security invoker set search_path='' as $purge$
+declare
+ cutoff date := (statement_timestamp() at time zone 'UTC')::date-29;
+ removed integer;
+begin
+ with expired as (
+  select a.actor_id,a.scope,a.event_day
+  from private.admin_advisory_acknowledgments a
+  where a.event_day<cutoff
+  order by a.event_day,a.scope,a.actor_id
+  limit 500
+  for update skip locked
+ )
+ delete from private.admin_advisory_acknowledgments a
+ using expired e
+ where (a.actor_id,a.scope,a.event_day)=(e.actor_id,e.scope,e.event_day);
+ get diagnostics removed = row_count;
+ return removed;
+end;
+$purge$;
+revoke all on function private.purge_expired_admin_advisory_acknowledgments() from public,anon,authenticated,service_role;
+
 -- Retention and deletion policy must be approved before any production migration.
 rollback;
