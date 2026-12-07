@@ -48,3 +48,40 @@ assert.match(block,/if\(!current\|\|current\.owner!==scope\.owner\|\|current\.ge
 assert.match(block,/pkaa-business-reset',\(\)=>\{resetPending=true;reset\(\);\}/,"reset blocks session before cleanup");
 assert.match(block,/headerBadge\.hidden=true;headerBadge\.textContent='';headerBadge\.removeAttribute\('aria-label'\);headerBadge\.removeAttribute\('title'\)/,"badge clears accessible metadata");
 console.log('PASS main application notification integration: closed release gate, verified candidate/employer role routing, authenticated API adapter, auth/locale/reset lifecycle, legacy fallback and responsive styles');
+
+ // Exercise exact host navigation code with a deferred application history load.
+ // No network, credentials, real account data or activation of the shared gate.
+ const {runInNewContext}=await import('node:vm');
+ const start=html.indexOf('let noticeHistoryPending=null;'),end=html.indexOf('async function refreshCandidateNotifications()',start);
+ assert.ok(start>=0&&end>start,'notice navigation source anchors');
+ function fixture(){
+  const state={owner:'synthetic-candidate',generation:1,allowed:true,calls:0,focus:0,scroll:0};
+  const dialog={open:false,showModal(){this.open=true;}},settings={open:false};
+  const output={firstElementChild:null,setAttribute(k,v){assert.equal(k,'tabindex');assert.equal(v,'-1');},focus(){state.focus++;},scrollIntoView(){state.scroll++;}};
+  const queue=[];
+  const ctx={account:{user:{id:state.owner}},currentUser:{id:state.owner},sessionGeneration:1,canApplyAsCandidate:()=>state.allowed,el:id=>({pkaiTools:dialog,cloudRecords:output,cloudSettings:settings})[id],openApplicationHistory:(status,scope)=>{
+   assert.equal(status,'');assert.equal(scope,'mine');state.calls++;
+   output.firstElementChild={};
+   return new Promise((resolve,reject)=>queue.push({resolve,reject}));
+  }};
+  const open=runInNewContext(html.slice(start,end)+';openOwnApplicationsFromNotice',ctx);
+  return {state,dialog,settings,output,queue,ctx,open};
+ }
+ {
+  const f=fixture(),pending=f.open();assert.equal(await f.open(),false);assert.equal(f.state.calls,1);
+  f.queue[0].resolve();assert.equal(await pending,true);assert.equal(f.state.focus,1);assert.equal(f.state.scroll,1);
+  const retry=f.open();f.queue[1].resolve();assert.equal(await retry,true);
+ }
+ for(const invalidate of [f=>{f.dialog.open=false;},f=>{f.settings.open=false;},f=>{f.output.firstElementChild={};},f=>{f.state.allowed=false;},f=>{f.ctx.sessionGeneration++;},f=>{f.ctx.currentUser={id:'other'};}]){
+  const f=fixture(),pending=f.open();invalidate(f);f.queue[0].resolve();assert.equal(await pending,false);assert.equal(f.state.focus,0);assert.equal(f.state.scroll,0);
+ }
+ {
+  const f=fixture(),first=f.open();f.ctx.sessionGeneration++;f.ctx.account={user:{id:'other'}};f.ctx.currentUser={id:'other'};
+  const second=f.open();f.queue[0].resolve();assert.equal(await first,false);assert.equal(await f.open(),false);
+  f.queue[1].resolve();assert.equal(await second,true);assert.equal(f.state.focus,1);
+ }
+ {
+  const f=fixture(),failed=f.open();f.queue[0].reject(Error('SYNTHETIC PRIVATE ERROR'));assert.equal(await failed,false);
+  const retry=f.open();f.queue[1].resolve();assert.equal(await retry,true);
+ }
+ console.log('PASS notice history navigation: duplicate suppression, closed and superseded workspace denial, stale account isolation and recovery');
