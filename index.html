@@ -7360,7 +7360,15 @@ if(sharedNotificationCenterReleased===true){
    const term=String(el('adminVacancySearch')?.value||'').trim();
    return loadAdminVacancyPage(term,[null]);
  });
- function vacancyQualityAdvice(row){
+ function vacancyRiskAdvice(row,visible){
+ const normalize=v=>typeof v==='string'&&v.length<=20000?v.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase():'';
+ const title=normalize(row?.title),description=normalize(row?.description);
+ const flags=[];
+ if(title&&description&&Array.isArray(visible)&&visible.length<=25&&visible.some(other=>other!==row&&other?.id!==row?.id&&other?.company_id===row?.company_id&&row?.company_id&&normalize(other.title)===title&&normalize(other.description)===description))flags.push('DUPLICATE');
+ if(/\b(?:pay (?:an? )?(?:application|registration|processing) fee|upfront payment|send (?:your )?(?:password|otp))\b/u.test(description))flags.push('SENSITIVE_REQUEST');
+ return flags;
+}
+function vacancyQualityAdvice(row){
  const flags=[];
  for(const [key,code] of [['title','TITLE'],['description','DESCRIPTION'],['location','LOCATION'],['employment_type','EMPLOYMENT']])if(typeof row?.[key]!=='string'||!row[key].trim())flags.push(code);
  const min=row?.salary_min,max=row?.salary_max;
@@ -7396,6 +7404,13 @@ async function loadAdminVacancyPage(term,cursors){
      const qualityLabels={TITLE:tr('Missing title','ខ្វះចំណងជើង','缺少职位名称'),DESCRIPTION:tr('Missing description','ខ្វះការពិពណ៌នា','缺少描述'),LOCATION:tr('Missing location','ខ្វះទីតាំង','缺少地点'),EMPLOYMENT:tr('Missing employment type','ខ្វះប្រភេទការងារ','缺少雇佣类型'),SALARY:tr('Check salary range','ពិនិត្យជួរប្រាក់ខែ','检查薪资范围')};
      qualityNote.textContent=tr('Advisory only: ','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ៖ ','仅供参考：')+(quality.length?quality.map(code=>qualityLabels[code]).join(' · '):tr('Basic completeness checks passed','បានឆ្លងកាត់ការត្រួតពិនិត្យមូលដ្ឋាន','基本完整性检查通过'));
      card.append(qualityNote);
+     const riskFlags=vacancyRiskAdvice(row,visible);
+     if(riskFlags.length){
+       const riskNote=document.createElement('p');
+       const riskLabels={DUPLICATE:tr('Possible duplicate on this page','អាចមានការងារស្ទួននៅទំព័រនេះ','本页可能存在重复职位'),SENSITIVE_REQUEST:tr('Review payment or credential request wording','ពិនិត្យពាក្យស្នើសុំការទូទាត់ ឬព័ត៌មានសម្ងាត់','检查付款或凭据请求措辞')};
+       riskNote.textContent=tr('Manual investigation suggested; not proof of fraud: ','សូមពិនិត្យដោយផ្ទាល់ មិនមែនជាភស្តុតាងនៃការឆបោកទេ៖ ','建议人工调查，并非欺诈证据：')+riskFlags.map(code=>riskLabels[code]).join(' · ');
+       card.append(riskNote);
+     }
      const notes=document.createElement('textarea');notes.maxLength=2000;notes.setAttribute('aria-label',tr('Review notes','កំណត់សម្គាល់ការពិនិត្យ','审核备注'));notes.placeholder=tr('Review notes (required for rejection)','កំណត់សម្គាល់ការពិនិត្យ (តម្រូវឱ្យមានពេលបដិសេធ)','审核备注（拒绝时必填）');
      const approve=document.createElement('button'),reject=document.createElement('button'),notice=document.createElement('p');
      const canReview=()=>row.created_by!==owner&&row.companies?.owner_id!==owner;
