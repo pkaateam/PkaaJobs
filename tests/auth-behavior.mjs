@@ -3342,6 +3342,64 @@ healthAllowed=true;let finishHealth;healthCtx.api=()=>new Promise(resolve=>finis
 const pendingHealth=healthHandler();healthCtx.sessionGeneration++;finishHealth({...healthResponse,due_expiration:1});await pendingHealth;assert.equal(healthNodes.adminVacancyHealthMetrics.children.length,0);
 console.log('PASS administrator vacancy health metrics, invalid response handling and stale account guards');
 
+// CAN-R07-A exact source regression: private device alert CRUD and lifecycle.
+{
+ const begin=source.indexOf('const alertFields='),end=source.indexOf("document.querySelectorAll('.candidate-shortcuts",begin);
+ assert.ok(begin>=0&&end>begin);
+ const ownerA='11111111-1111-4111-8111-111111111111',ownerB='22222222-2222-4222-8222-222222222222';
+ const keyA='pkaajobs_job_alerts:v2:'+ownerA,keyB='pkaajobs_job_alerts:v2:'+ownerB,legacy='pkaaJobsSavedAlertsV1';
+ const storage=new Map([[legacy,'[{"keyword":"old unowned secret"}]']]),reads=[],writes=[],events={},nodes={};
+ function node(tag='div'){
+   return {tag,children:[],options:[],value:'',dataset:{},hidden:false,disabled:false,open:false,textContent:'',
+     append(...args){this.children.push(...args);},replaceChildren(...args){this.children=args;this.textContent='';},
+     contains(target){return this===target||this.children.some(x=>x.contains?.(target));},
+     add(option){option.remove=()=>{this.options=this.options.filter(x=>x!==option);};this.options.push(option);},
+     focus(){},addEventListener(name,fn){this[name]=fn;},close(){this.open=false;this.closeEvent?.();}
+   };
+ }
+ const get=id=>nodes[id]??=node();const fields=['Keyword','Industry','Location','Experience','Frequency'];
+ for(const f of fields)get('pjAlert'+f);
+ get('pjAlertForm').reset=()=>{for(const f of fields)get('pjAlert'+f).value=f==='Frequency'?'instant':'';};
+ get('pkaiJobAlerts').addEventListener=(name,fn)=>{if(name==='close')get('pkaiJobAlerts').closeEvent=fn;};
+ let candidate=true,consent=true,sequence=0;
+ const ctx={$:get,currentUser:{id:ownerA},canApplyAsCandidate:()=>candidate,
+   active:()=>[{title:'Site Engineer',company:'Example',location:'Phnom Penh',industry:'Engineering',experience:'Entry level'},{title:'Accountant',company:'Example',location:'Kandal'}],
+   title:j=>j.title,place:j=>j.location,industryLabel:x=>x,legacyAlertStore:legacy,
+   localStorage:{getItem(k){reads.push(k);return storage.get(k)??null;},setItem(k,v){writes.push(k);storage.set(k,v);},removeItem(k){storage.delete(k);}},
+   crypto:{randomUUID:()=>('00000000-0000-4000-8000-'+String(++sequence).padStart(12,'0'))},
+   document:{createElement:node},Option:function(text,value){this.text=text;this.value=value;this.dataset={};},
+   confirm:()=>consent,window:{addEventListener:(name,fn)=>{events[name]=fn;}}};
+ runInNewContext(source.slice(begin,end),ctx);
+ const open=()=>{get('pkaiJobAlerts').open=true;ctx.openAlertWorkspace();};
+ const save=()=>ctx.saveAlertForm({preventDefault(){}});
+ const rows=key=>JSON.parse(storage.get(key)||'[]');
+ const allButtons=n=>[...(n.tag==='button'?[n]:[]),...n.children.flatMap(allButtons)];
+ const click=(label)=>allButtons(get('pjAlertList')).find(b=>b.textContent===label).onclick();
+ open();get('pjAlertKeyword').value='Site Engineer';get('pjAlertIndustry').value='Engineering';assert.equal(save(),true);
+ assert.equal(rows(keyA).length,1);assert.equal(rows(keyA)[0].keyword,'Site Engineer');assert.equal(rows(keyA)[0].frequency,'instant');
+ assert.equal(ctx.matches(rows(keyA)[0]).length,1);assert.ok(!reads.includes(legacy));assert.deepEqual(writes,[keyA]);
+ get('pjAlertKeyword').value='Site Engineer';get('pjAlertIndustry').value='Engineering';assert.equal(save(),false);assert.equal(rows(keyA).length,1);
+ click('Edit');assert.equal(get('pjAlertKeyword').value,'Site Engineer');assert.equal(get('pjAlertIndustry').options.length,1);
+ get('pjAlertKeyword').value='Senior Engineer';get('pjAlertFrequency').value='weekly';assert.equal(save(),true);
+ assert.equal(rows(keyA).length,1);assert.equal(rows(keyA)[0].keyword,'Senior Engineer');assert.equal(get('pjAlertIndustry').options.length,0);
+ click('Pause');assert.equal(rows(keyA)[0].paused,true);click('Resume');assert.equal(rows(keyA)[0].paused,false);
+ consent=false;click('Delete');assert.equal(rows(keyA).length,1);consent=true;
+ const stale=allButtons(get('pjAlertList')).find(b=>b.textContent==='Delete');
+ click('Edit');ctx.currentUser={id:ownerB};events['pkaa-business-auth-change']();
+ assert.equal(get('pjAlertList').children.length,0);assert.equal(get('pjAlertKeyword').value,'');assert.equal(get('pjAlertIndustry').options.length,0);
+ open();assert.equal(rows(keyB).length,0);stale.onclick();assert.equal(rows(keyA).length,1);assert.equal(rows(keyB).length,0);
+ get('pjAlertKeyword').value='Accountant';assert.equal(save(),true);assert.equal(rows(keyB).length,1);
+ candidate=false;events['pkaa-business-auth-change']();assert.equal(get('pkaiJobAlerts').open,false);assert.equal(save(),false);
+ open();assert.equal(get('pjAlertSave').disabled,true);assert.equal(save(),false);candidate=true;
+ ctx.currentUser={id:ownerA};open();click('Delete');assert.equal(rows(keyA).length,0);assert.equal(rows(keyB).length,1);
+ storage.set(keyA,'{malformed');open();get('pjAlertKeyword').value='Valid';assert.equal(save(),false);assert.equal(storage.get(keyA),'{malformed');
+ storage.set(keyA,JSON.stringify([{...rows(keyB)[0],extra:'unapproved'}]));assert.throws(()=>ctx.readAlertRows(ctx.localStorage,keyA));
+ storage.set(keyA,JSON.stringify(Array.from({length:31},()=>rows(keyB)[0])));assert.throws(()=>ctx.readAlertRows(ctx.localStorage,keyA));
+ events['pkaa-business-reset']();assert.equal(get('pjAlertList').children.length,0);
+ assert.ok(storage.has(legacy));assert.ok(!reads.includes(legacy));assert.ok(writes.every(k=>[keyA,keyB].includes(k)));
+ console.log('PASS candidate device alerts owner isolation, bounded validation, edit, duplicate rejection, pause/resume, delete, stale action and reset');
+}
+
 const engagementStart=source.indexOf('function safeEngagementPhone('),engagementEnd=source.indexOf("fill();document.addEventListener('DOMContentLoaded',fill);",engagementStart);
 assert.ok(engagementStart>=0&&engagementEnd>engagementStart);
 const engagementNodes={},engagementListeners={},engagementCopied=[],engagementRemoved=[];
