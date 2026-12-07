@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const start=source.indexOf('function companyVerificationAdvice(row,owner)');
+const end=source.indexOf('async function loadAdminVerificationPage',start);
+assert.ok(start>=0&&end>start);
+const advice=vm.runInNewContext(source.slice(start,end)+';companyVerificationAdvice');
+const employer='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',company='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const row={employer_id:employer,company_id:company,id,companies:{name:'ក្រុមហ៊ុន'},document_path:employer+'/'+company+'/'+id+'.pdf'};
+const flags=(r=row,owner=company)=>Array.from(advice(r,owner));
+test('valid metadata has no flags',()=>assert.deepEqual(flags(),[]));
+test('missing company name flagged',()=>assert.deepEqual(flags({...row,companies:{name:' '}}),['NAME']));
+test('invalid path and malformed identifiers flagged',()=>{for(const r of [{...row,document_path:'other.pdf'},{...row,id:'bad'}])assert.deepEqual(flags(r),['DOCUMENT_PATH']);});
+test('case insensitive self review flagged',()=>assert.deepEqual(flags(row,employer.toUpperCase()),['SELF_REVIEW']));
+test('only fixed codes returned without private data',()=>assert.deepEqual(flags({...row,document_path:'private-secret',companies:{name:'private'}}),['DOCUMENT_PATH']));
+test('missing metadata fails safely',()=>assert.deepEqual(flags(null),['NAME','DOCUMENT_PATH']));
