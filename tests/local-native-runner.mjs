@@ -62,6 +62,17 @@ function database(env){
  let verified=false;
  return {
   async assertIsolated(url){assert.equal(url,origin.origin);sql('');verified=true;return true;},
+  async installFounderSessionReview(){
+   assert.ok(verified);
+   assert.equal(process.env.GITHUB_REF,'refs/heads/develop/adm-r01-control-center');
+   const review=readFileSync(new URL('../review/founder-active-session.sql',import.meta.url),'utf8');
+   assert.ok(review.includes('BEGIN;')&&review.trim().endsWith('COMMIT;'));
+   const input=review.replace('BEGIN;','BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+' END $fixture$;').replace('COMMIT;',`DO $permissions$ BEGIN
+    IF has_function_privilege('anon','public.founder_active_session()','EXECUTE') OR NOT has_function_privilege('authenticated','public.founder_active_session()','EXECUTE') OR has_function_privilege('anon','private.founder_active_session()','EXECUTE') OR NOT has_schema_privilege('authenticated','private','USAGE') THEN RAISE EXCEPTION 'Founder session permission mismatch'; END IF;
+   END $permissions$; COMMIT;`);
+   try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input,env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:15000});}catch{throw Error('Disposable founder session installation failed');}
+   console.log('PASS disposable founder session SQL and permission checks');
+  },
   async observeRecruitmentCapacity(){
    assert.ok(verified);
    // Fixed allowlist, aggregate physical sizes only; never inspect row contents.
@@ -3429,7 +3440,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF));
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
@@ -3650,7 +3661,7 @@ async function main(){
   }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');await verifyFounderRuntime(env,fixtures);await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center'){await dbAdapter.installFounderSessionReview();await verifyFounderRuntime(env,fixtures);}await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
