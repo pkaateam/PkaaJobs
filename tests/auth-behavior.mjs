@@ -1273,6 +1273,7 @@ rejectTracker(Error('old request'));await pendingTracker;
 assert.equal(trackerRoot().textContent,'New account');
 console.log('PASS application tracker validation, cursor pagination and stale error suppression');
 
+{
  // CAN-R06-P: role loss clears rendered private records and invalidates pending requests.
  trackerCtx.api=async()=>[trackerRow];
  trackerCtx.canApplyAsCandidate=()=>true;
@@ -1320,6 +1321,7 @@ console.log('PASS application tracker validation, cursor pagination and stale er
  assert.ok(source.includes("window.addEventListener('pkaa-business-reset',()=>clearCandidateHistoryIfRevoked(true));"));
  assert.ok(source.includes("window.addEventListener('pkaa-business-auth-change',()=>clearCandidateHistoryIfRevoked());"));
  console.log('PASS candidate private history cleanup on role loss, reset, delayed response, stale action and workspace replacement');
+}
 
 
 
