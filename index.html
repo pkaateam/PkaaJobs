@@ -6816,16 +6816,25 @@ commit;
  handle('candidateDashboardRefresh',refreshCandidateDashboard);
  let candidateNotificationRevision=0;
  // Notification text is informational, never a trusted application identifier.
+ let noticeHistoryPending=null;
  async function openOwnApplicationsFromNotice(){
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canApplyAsCandidate();
-   if(!same())return false;
-   const dialog=el('pkaiTools'),output=el('cloudRecords');el('cloudSettings').open=true;
-   if(!dialog.open)dialog.showModal();
-   await openApplicationHistory('','mine');
-   if(!same())return false;
-   output.setAttribute('tabindex','-1');output.focus();output.scrollIntoView({block:'start'});
-   return true;
+   if(!same()||(noticeHistoryPending?.owner===owner&&noticeHistoryPending?.generation===generation))return false;
+   const operation={owner,generation};noticeHistoryPending=operation;
+   const dialog=el('pkaiTools'),output=el('cloudRecords'),settings=el('cloudSettings');
+   try{
+     settings.open=true;
+     if(!dialog.open)dialog.showModal();
+     const pending=openApplicationHistory('','mine'),root=output.firstElementChild;
+     await pending;
+     if(!same()||noticeHistoryPending!==operation||!dialog.open||!settings.open||!root||output.firstElementChild!==root)return false;
+     output.setAttribute('tabindex','-1');output.focus();output.scrollIntoView({block:'start'});
+     return true;
+   }catch{
+     // Navigation is read-only. Never expose provider error text or mark a notice read.
+     return false;
+   }finally{if(noticeHistoryPending===operation)noticeHistoryPending=null;}
  }
  async function refreshCandidateNotifications(){
    const revision=++candidateNotificationRevision,owner=account?.user?.id,generation=sessionGeneration;
