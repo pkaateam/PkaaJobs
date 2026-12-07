@@ -6685,12 +6685,12 @@ commit;
      const fragment=document.createDocumentFragment();
      for(const [key,en,km,zh] of fields){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+data[key];fragment.append(p);}
      for(const [key,en,km,zh] of health){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+data.vacancy_health[key];fragment.append(p);}
-     const analytics=recruitmentSnapshotAdvice(data);
+     const analytics=recruitmentSnapshotAdvice({companies:data.companies,verified_companies:data.verified_companies,applications:data.applications,vacancy_health:{total:data.vacancy_health.total,current_public:data.vacancy_health.current_public,pending:data.vacancy_health.pending}});
      const heading=document.createElement('h4');heading.textContent=tr('Platform recruitment snapshot','ទិដ្ឋភាពជ្រើសរើសបុគ្គលិកលើវេទិកា','平台招聘快照');fragment.append(heading);
      const shares=[['verifiedCompanyShare','Verified company share','ភាគរយក្រុមហ៊ុនបានផ្ទៀងផ្ទាត់','已认证公司占比'],['publicVacancyShare','Public vacancy share','ភាគរយការងារសាធារណៈ','公开职位占比'],['pendingVacancyShare','Pending vacancy share','ភាគរយការងាររង់ចាំ','待审核职位占比']];
      for(const [key,en,km,zh] of shares){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+(analytics[key]===null?tr('Not available','មិនមានទិន្នន័យ','暂无数据'):new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1}).format(analytics[key]/100));fragment.append(p);}
      const context=document.createElement('p');context.textContent=tr('Platform snapshot only; not national market trends or conversion rates.','ទិន្នន័យវេទិកាប៉ុណ្ណោះ មិនមែននិន្នាការទីផ្សារជាតិ ឬអត្រាបម្លែងទេ។','仅为平台快照，不代表全国市场趋势或转化率。');fragment.append(context);
-     const report=administratorReportAdvice(data);
+     const report=administratorReportAdvice({as_of:data.as_of,pending_verifications:data.pending_verifications,vacancy_health:{pending:data.vacancy_health.pending,due_expiration:data.vacancy_health.due_expiration,invalid_company:data.vacancy_health.invalid_company}});
      const reportHeading=document.createElement('h4');reportHeading.textContent=tr('Administrator operational report','របាយការណ៍ប្រតិបត្តិការអ្នកគ្រប់គ្រង','管理员运营报告');fragment.append(reportHeading);
      const reportLabels={INVALID_COMPANY:tr('Review invalid company publications','ពិនិត្យការផ្សព្វផ្សាយក្រុមហ៊ុនមិនត្រឹមត្រូវ','审查公司状态异常的发布'),DUE_EXPIRATION:tr('Review vacancies due for expiration','ពិនិត្យការងារដល់កំណត់ផុតកំណត់','审查待过期职位'),COMPANY_QUEUE:tr('Review company verification queue','ពិនិត្យសំណើផ្ទៀងផ្ទាត់ក្រុមហ៊ុន','审查公司认证队列'),VACANCY_QUEUE:tr('Review pending vacancy queue','ពិនិត្យការងាររង់ចាំ','审查待审核职位')};
      for(const item of report.items){const p=document.createElement('p');p.textContent=reportLabels[item.code]+': '+item.count;fragment.append(p);}
