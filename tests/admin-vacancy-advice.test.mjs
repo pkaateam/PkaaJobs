@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const source=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const start=source.indexOf('function vacancyQualityAdvice(row)');
+const end=source.indexOf('async function loadAdminVacancyPage',start);
+assert.ok(start>=0&&end>start);
+const advice=vm.runInNewContext(source.slice(start,end)+';vacancyQualityAdvice');
+const valid={title:'វិស្វករ',description:'职位描述',location:'Phnom Penh',employment_type:'full-time'};
+const flags=row=>Array.from(advice(row));
+test('multilingual complete vacancy passes without disclosed salary',()=>assert.deepEqual(flags(valid),[]));
+test('missing fields produce only fixed advisory codes',()=>assert.deepEqual(flags({title:' '}),['TITLE','DESCRIPTION','LOCATION','EMPLOYMENT']));
+test('invalid salary bounds flagged',()=>{for(const salary of [{salary_min:9,salary_max:2},{salary_min:-1},{salary_max:'100'}])assert.deepEqual(flags({...valid,...salary}),['SALARY']);});
+test('valid salary bounds accepted',()=>assert.deepEqual(flags({...valid,salary_min:100,salary_max:200}),[]));
+test('advisory output never repeats vacancy text',()=>assert.deepEqual(flags({...valid,title:'<script>private</script>'}),[]));
