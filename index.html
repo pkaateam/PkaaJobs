@@ -6507,6 +6507,14 @@ commit;
    el('adminVerificationRecords').replaceChildren();
  });
  handle('adminVerificationRefresh',async()=>loadAdminVerificationPage(String(el('adminVerificationCompany')?.value||'').trim(),[null]));
+ function companyVerificationAdvice(row,owner){
+ const flags=[];
+ if(typeof row?.companies?.name!=='string'||!row.companies.name.trim())flags.push('NAME');
+ const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+ if(![row?.employer_id,row?.company_id,row?.id].every(uuid)||row.document_path!==row.employer_id+'/'+row.company_id+'/'+row.id+'.pdf')flags.push('DOCUMENT_PATH');
+ if(uuid(owner)&&uuid(row?.employer_id)&&owner.toLowerCase()===row.employer_id.toLowerCase())flags.push('SELF_REVIEW');
+ return flags;
+}
  async function loadAdminVerificationPage(company,cursors){
    const owner=account?.user?.id,generation=sessionGeneration,revision=++adminVerificationRevision;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===adminVerificationRevision&&String(el('adminVerificationCompany')?.value||'').trim()===company&&hasVerifiedRole('admin');
@@ -6528,6 +6536,11 @@ commit;
      const card=document.createElement('article'),heading=document.createElement('strong'),detail=document.createElement('p');
      heading.textContent=row.companies?.name||'Company';detail.textContent=row.id+' · '+new Date(row.created_at).toLocaleDateString(locale);
      card.append(heading,detail);
+     const advisory=document.createElement('p');
+     const flags=companyVerificationAdvice(row,owner);
+     const labels={NAME:tr('Missing company name','ខ្វះឈ្មោះក្រុមហ៊ុន','缺少公司名称'),DOCUMENT_PATH:tr('Check document reference','ពិនិត្យឯកសារយោង','检查文档引用'),SELF_REVIEW:tr('Self-review conflict','ទំនាស់ការពិនិត្យខ្លួនឯង','自我审核冲突')};
+     advisory.textContent=tr('Advisory only: ','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ៖ ','仅供参考：')+(flags.length?flags.map(code=>labels[code]).join(' · '):tr('Basic metadata checks passed; document inspection still required','ទិន្នន័យមូលដ្ឋានត្រឹមត្រូវ ប៉ុន្តែត្រូវពិនិត្យឯកសារ','基本元数据检查通过，仍须检查文件'));
+     card.append(advisory);
      const expected=row.employer_id+'/'+row.company_id+'/'+row.id+'.pdf';
      let documentReviewed=false,reviewLocked=false;
      const canReview=()=>row.employer_id!==owner;
