@@ -12,12 +12,15 @@ const literal=v=>{
  if(typeof v==='string'&&!/[\u0000\r\n]/.test(v))return "'"+v.replaceAll("'","''")+"'";
  throw Error('Invalid synthetic fixture parameter');
 };
+export function assertDisposableCommunicationBranch(ref){
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(ref),'Unapproved disposable communication branch');
+}
 export async function connectFixturePsql(container,kind,{localMarker=null,localPassword=null}={}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  const local=localMarker!==null;
  assert.match(container,local?/^[a-f0-9]{12}$/:/^[a-f0-9]{64}$/);
  if(local){
-  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+  assertDisposableCommunicationBranch(process.env.GITHUB_REF);
   assert.match(localMarker,/^[0-9a-f-]{36}$/);
   assert.equal(localMarker,process.env.PK_LOCAL_DB_MARKER);
  }
