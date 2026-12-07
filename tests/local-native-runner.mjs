@@ -3549,7 +3549,19 @@ async function main(){
        assert.notEqual(second.id,candidate.id);assert.notEqual(second.id,identity.id);assert.notEqual(second.id,reviewer.id);
        try{
         await adapter.assignRole(second.id,'candidate',secondEmail);
-        await runAuthenticatedBrowser({env:browserEnv,identity:{id:candidate.id,email:candidateEmail,password:candidatePassword,role:'candidate'},viewport,candidateVacancy:{owner:identity.id},secondCandidate:{id:second.id,email:secondEmail,password:secondPassword,role:'candidate'}});
+        const noticeId=randomUUID();
+        // The browser journey precedes installation of review-only notification
+        // triggers. Seed exactly one private notice only after the real application
+        // exists; the independent recruitment test verifies actual trigger delivery.
+        await runAuthenticatedBrowser({env:browserEnv,identity:{id:candidate.id,email:candidateEmail,password:candidatePassword,role:'candidate'},viewport,candidateVacancy:{owner:identity.id},secondCandidate:{id:second.id,email:secondEmail,password:secondPassword,role:'candidate'},seedApplicationNotice:async()=>{
+         const response=await call('/rest/v1/applications?select=id,applicant_id,job_id,status&applicant_id=eq.'+candidate.id+'&job_id=eq.'+drafts[0].id,'GET');
+         assert.ok(response.ok);const rows=await response.json();assert.ok(rows.length===1&&rows[0].applicant_id===candidate.id&&rows[0].job_id===drafts[0].id&&rows[0].status==='submitted'&&uuid.test(rows[0].id));
+         const created=await call('/rest/v1/notifications','POST',{id:noticeId,user_id:candidate.id,title:'Application submitted',message:drafts[0].title+': your application was submitted.',type:'recruitment_submission'});
+         assert.ok(created.ok,'Scoped candidate notification fixture creation failed');
+        }});
+        const notices=await call('/rest/v1/notifications?select=id,user_id,type,read_at&user_id=in.('+candidate.id+','+second.id+')','GET');
+        assert.ok(notices.ok);const noticeRows=await notices.json();assert.equal(noticeRows.length,1);assert.equal(noticeRows[0].id,noticeId);assert.equal(noticeRows[0].user_id,candidate.id);assert.equal(noticeRows[0].type,'recruitment_submission');assert.ok(Number.isFinite(Date.parse(noticeRows[0].read_at)));
+        console.log('PASS candidate notice navigation to own real application, explicit read persistence and same-browser notification isolation');
         const bookmarkRows=await call('/rest/v1/saved_jobs?select=user_id,job_id&job_id=eq.'+drafts[0].id+'&user_id=in.('+candidate.id+','+second.id+')','GET');
         assert.ok(bookmarkRows.ok);assert.deepEqual(await bookmarkRows.json(),[{user_id:candidate.id,job_id:drafts[0].id}],'Cross-account bookmark isolation not confirmed');
         console.log('PASS same-browser synthetic candidate switch, owner-scoped bookmarks and applications, foreign PDF denial and delayed private response isolation');

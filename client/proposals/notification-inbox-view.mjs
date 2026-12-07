@@ -18,7 +18,7 @@ const preferenceLabels={
 };
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const identity=s=>uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
-export function createNotificationInboxView({enabled=false,document,root,getSession,inbox,onUnreadCount=()=>{}}={}){
+export function createNotificationInboxView({enabled=false,document,root,getSession,inbox,onUnreadCount=()=>{},onOpenApplications=null}={}){
  if(!document?.createElement||!root?.replaceChildren||typeof getSession!=='function'||['list','markRead','clear'].some(k=>typeof inbox?.[k]!=='function'))throw Error('Trusted notification view required');
  let revision=0,refreshCurrent=null;
  function reset(){revision++;refreshCurrent=null;inbox.clear();root.replaceChildren();}
@@ -64,6 +64,11 @@ export function createNotificationInboxView({enabled=false,document,root,getSess
      const display=localizeNotification(row,lang);
      const item=el('li'),heading=el('strong',display.title),message=el('p',display.message),time=el('time',new Date(row.created_at).toLocaleString(lang==='zh'?'zh-Hans':lang));
      time.setAttribute('datetime',row.created_at);item.append(heading,message,time,el('p',row.read_at===null?t.new:t.seen));
+     if(typeof onOpenApplications==='function'&&getSession()?.role==='candidate'&&['recruitment_status','recruitment_submission'].includes(row.type)){
+      const open=el('button',({en:'View my applications',km:'មើលពាក្យសុំរបស់ខ្ញុំ',zh:'查看我的申请'})[lang]);open.type='button';
+      open.addEventListener('click',()=>{if(!current()||busy||!open.isConnected||open.disabled)return;const session=getSession();if(session?.role==='candidate')void onOpenApplications({owner:session.owner,generation:session.generation,role:session.role});});
+      item.append(open);
+     }
      if(row.read_at===null){
       const read=el('button',t.read);read.type='button';
       read.addEventListener('click',async()=>{

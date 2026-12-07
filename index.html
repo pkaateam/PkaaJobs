@@ -6815,6 +6815,18 @@ commit;
  }
  handle('candidateDashboardRefresh',refreshCandidateDashboard);
  let candidateNotificationRevision=0;
+ // Notification text is informational, never a trusted application identifier.
+ async function openOwnApplicationsFromNotice(){
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canApplyAsCandidate();
+   if(!same())return false;
+   const dialog=el('pkaiTools'),output=el('cloudRecords');el('cloudSettings').open=true;
+   if(!dialog.open)dialog.showModal();
+   await openApplicationHistory('','mine');
+   if(!same())return false;
+   output.setAttribute('tabindex','-1');output.focus();output.scrollIntoView({block:'start'});
+   return true;
+ }
  async function refreshCandidateNotifications(){
    const revision=++candidateNotificationRevision,owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===candidateNotificationRevision&&canApplyAsCandidate();
@@ -6838,6 +6850,11 @@ commit;
        heading.textContent=row.title;message.textContent=row.message;message.style.whiteSpace='pre-wrap';
        meta.textContent=new Date(row.created_at).toLocaleString(locale)+' · '+(row.read_at===null?tr('Unread','មិនទាន់អាន','未读'):tr('Read','បានអាន','已读'));
        card.append(heading,message,meta);
+       if(['recruitment_status','recruitment_submission'].includes(row.type)){
+         const history=document.createElement('button');history.type='button';history.className='btn btn-outline';history.textContent=tr('View my applications','មើលពាក្យសុំរបស់ខ្ញុំ','查看我的申请');
+         history.onclick=()=>{if(same()&&history.isConnected)return openOwnApplicationsFromNotice();};
+         card.append(history);
+       }
        if(row.read_at===null){
          const button=document.createElement('button');button.type='button';button.className='btn btn-outline';button.textContent=tr('Mark as read','សម្គាល់ថាបានអាន','标为已读');
          button.onclick=async()=>{
@@ -7205,7 +7222,11 @@ if(sharedNotificationCenterReleased===true){
     if(wasOpen)void sync(true);
   };
   void import('./client/proposals/notification-dashboard.mjs').then(({createNotificationDashboard})=>{
-    dashboard=createNotificationDashboard({enabled:sharedNotificationCenterReleased,document,candidateRoot,employerRoot,getSession,request:api,onUnreadCount:(total,scope)=>{
+    dashboard=createNotificationDashboard({enabled:sharedNotificationCenterReleased,document,candidateRoot,employerRoot,getSession,request:api,onOpenApplications:scope=>{
+      const current=getSession();
+      if(!current||current.role!=='candidate'||current.owner!==scope.owner||current.generation!==scope.generation||scope.role!=='candidate')return false;
+      return openOwnApplicationsFromNotice();
+    },onUnreadCount:(total,scope)=>{
       const current=getSession();
       if(!current||current.owner!==scope.owner||current.generation!==scope.generation||current.role!==scope.role)return;
       updateHeaderBadge(total);
