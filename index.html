@@ -6647,6 +6647,13 @@ commit;
    else if(rows.length===100){const note=document.createElement('p');note.textContent=tr('Showing latest 100 events.','បង្ហាញ ១០០ កំណត់ត្រាចុងក្រោយ។','显示最近100条记录。');out.append(note);}
  });
  let adminOverviewRevision=0;
+ function recruitmentSnapshotAdvice(d){
+ const h=d?.vacancy_health;
+ const counts=[d?.companies,d?.verified_companies,d?.applications,h?.total,h?.current_public,h?.pending];
+ if(counts.some(v=>!Number.isSafeInteger(v)||v<0)||d.verified_companies>d.companies||h.current_public>h.total||h.pending>h.total)throw Error('Invalid recruitment snapshot');
+ const percent=(n,m)=>m===0?null:Math.round(n/m*1000)/10;
+ return {verifiedCompanyShare:percent(d.verified_companies,d.companies),publicVacancyShare:percent(h.current_public,h.total),pendingVacancyShare:percent(h.pending,h.total),applications:d.applications};
+}
  handle('adminOverviewRefresh',async()=>{
    const owner=account?.user?.id,generation=sessionGeneration,revision=++adminOverviewRevision;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===adminOverviewRevision&&hasVerifiedRole('admin');
@@ -6663,6 +6670,11 @@ commit;
      const fragment=document.createDocumentFragment();
      for(const [key,en,km,zh] of fields){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+data[key];fragment.append(p);}
      for(const [key,en,km,zh] of health){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+data.vacancy_health[key];fragment.append(p);}
+     const analytics=recruitmentSnapshotAdvice(data);
+     const heading=document.createElement('h4');heading.textContent=tr('Platform recruitment snapshot','ទិដ្ឋភាពជ្រើសរើសបុគ្គលិកលើវេទិកា','平台招聘快照');fragment.append(heading);
+     const shares=[['verifiedCompanyShare','Verified company share','ភាគរយក្រុមហ៊ុនបានផ្ទៀងផ្ទាត់','已认证公司占比'],['publicVacancyShare','Public vacancy share','ភាគរយការងារសាធារណៈ','公开职位占比'],['pendingVacancyShare','Pending vacancy share','ភាគរយការងាររង់ចាំ','待审核职位占比']];
+     for(const [key,en,km,zh] of shares){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+(analytics[key]===null?tr('Not available','មិនមានទិន្នន័យ','暂无数据'):new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1}).format(analytics[key]/100));fragment.append(p);}
+     const context=document.createElement('p');context.textContent=tr('Platform snapshot only; not national market trends or conversion rates.','ទិន្នន័យវេទិកាប៉ុណ្ណោះ មិនមែននិន្នាការទីផ្សារជាតិ ឬអត្រាបម្លែងទេ។','仅为平台快照，不代表全国市场趋势或转化率。');fragment.append(context);
      out.replaceChildren(fragment);
      notice.textContent=tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+snapshot+' · '+tr('One account may have multiple roles.','គណនីមួយអាចមានតួនាទីច្រើន។','一个账户可拥有多个角色。');
    }catch(e){if(same()){out.replaceChildren();notice.textContent=tr('Platform overview unavailable. Refresh to retry.','មិនអាចផ្ទុកទិដ្ឋភាពទូទៅ។ សូមផ្ទុកឡើងវិញ។','平台概览不可用，请刷新重试。');}}
