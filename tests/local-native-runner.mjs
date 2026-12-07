@@ -114,6 +114,15 @@ function database(env){
    const q=x=>"'"+x+"'::uuid";
    sql("IF (SELECT count(*) FROM public.job_review_events v JOIN public.audit_evidence_register e ON e.source='vacancy' AND e.event_id=v.id AND e.action=v.action AND e.event_at=v.created_at JOIN public.jobs j ON j.id=v.job_id JOIN public.companies c ON c.id=j.company_id WHERE j.id="+q(job)+" AND j.company_id="+q(company)+" AND j.created_by="+q(owner)+" AND j.title='Synthetic browser vacancy "+owner+"' AND j.status='approved' AND c.owner_id="+q(owner)+" AND c.name='Synthetic browser company "+owner+"' AND c.verification_status='verified' AND v.reviewer_id="+q(reviewer)+" AND v.action='approved' AND v.notes='Synthetic browser vacancy approval')<>1 OR (SELECT count(*) FROM public.job_review_events WHERE job_id="+q(job)+")<>1 THEN RAISE EXCEPTION 'Browser vacancy publication audit missing or duplicated'; END IF;");
   },
+  async cleanupBrowserCandidateApplication({company,owner,job,candidate,email}){
+   assert.ok(verified);for(const id of [company,owner,job,candidate])assert.match(id,uuid);
+   assert.match(email,/^pkaajobs-admin-test-candidate-[0-9a-f-]{36}@example[.]invalid$/);
+   assert.notEqual(candidate,owner);
+   const q=x=>"'"+x+"'::uuid";
+   sql("IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id="+q(candidate)+" AND email='"+email+"') OR NOT EXISTS (SELECT 1 FROM public.jobs WHERE id="+q(job)+" AND company_id="+q(company)+" AND created_by="+q(owner)+" AND title='Synthetic browser vacancy "+owner+"' AND status='approved') THEN RAISE EXCEPTION 'Unexpected browser application cleanup scope'; END IF; "+
+   "IF (SELECT count(*) FROM public.applications WHERE applicant_id="+q(candidate)+")>1 OR EXISTS (SELECT 1 FROM public.applications WHERE applicant_id="+q(candidate)+" AND (job_id IS DISTINCT FROM "+q(job)+" OR company_id IS DISTINCT FROM "+q(company)+" OR status<>'submitted' OR cover_letter IS DISTINCT FROM 'Synthetic candidate AI browser positive submission')) THEN RAISE EXCEPTION 'Unexpected browser application fixture'; END IF; "+
+   "DELETE FROM public.applications WHERE applicant_id="+q(candidate)+" AND job_id="+q(job)+" AND company_id="+q(company)+" AND status='submitted' AND cover_letter='Synthetic candidate AI browser positive submission'; IF EXISTS (SELECT 1 FROM public.applications WHERE applicant_id="+q(candidate)+") THEN RAISE EXCEPTION 'Browser application cleanup incomplete'; END IF;");
+  },
   async cleanupBrowserPublishedVacancy({company,owner,job,reviewer}){
    assert.ok(verified);for(const id of [company,owner,job,reviewer])assert.match(id,uuid);
    const q=x=>"'"+x+"'::uuid";
@@ -3543,13 +3552,38 @@ async function main(){
         await runAuthenticatedBrowser({env:browserEnv,identity:{id:candidate.id,email:candidateEmail,password:candidatePassword,role:'candidate'},viewport,candidateVacancy:{owner:identity.id},secondCandidate:{id:second.id,email:secondEmail,password:secondPassword,role:'candidate'}});
         console.log('PASS same-browser synthetic candidate switch and delayed private response isolation');
        }finally{await adapter.deleteUser(second.id,secondEmail);}
-       const applications=await call('/rest/v1/applications?applicant_id=eq.'+candidate.id+'&job_id=eq.'+drafts[0].id,'GET');
-       assert.ok(applications.ok);assert.deepEqual(await applications.json(),[],'Declined candidate consent unexpectedly persisted application');
-       console.log('PASS real approved vacancy candidate multilingual browser journey and declined consent');
+       const applications=await call('/rest/v1/applications?applicant_id=eq.'+candidate.id+'&select=id,applicant_id,job_id,company_id,status,cover_letter,application_documents(owner_id,storage_path,content_type)','GET');
+       assert.ok(applications.ok);const applied=await applications.json();assert.equal(applied.length,1,'Expected exactly one browser application');
+       const app=applied[0];assert.match(app.id,uuid);assert.equal(app.applicant_id,candidate.id);assert.equal(app.job_id,drafts[0].id);assert.equal(app.company_id,company.id);assert.equal(app.status,'submitted');assert.equal(app.cover_letter,'Synthetic candidate AI browser positive submission');
+       const documentPath=candidate.id+'/'+app.id+'/cv.pdf';
+       assert.deepEqual(app.application_documents,[{owner_id:candidate.id,storage_path:documentPath,content_type:'application/pdf'}]);
+       const document=await call('/storage/v1/object/authenticated/application-documents/'+documentPath,'GET');
+       assert.equal(document.status,200);const bytes=Buffer.from(await document.arrayBuffer());assert.ok(bytes.length<=10485760&&bytes.toString('utf8').startsWith('%PDF-1.4')&&bytes.toString('utf8').includes('Synthetic acceptance only'));
+       const anonymous=await fetch(acceptanceURL(origin,'/storage/v1/object/authenticated/application-documents/'+documentPath),{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error',signal:AbortSignal.timeout(20000)});
+       assert.ok([400,401,403,404].includes(anonymous.status),'Browser application PDF exposed anonymously');
+       console.log('PASS real approved vacancy multilingual browser journey, declined and positive consent, duplicate rejection, application history and independently verified private PDF');
       }finally{
-       // Exact fresh candidate only; browser CV deletion and local sample withdrawal
-       // are independently checked by the browser. Account cleanup remains mandatory.
-       await adapter.deleteUser(candidate.id,candidateEmail);
+       // Remove only exact files under this fresh synthetic candidate, including
+       // an unlinked upload if the browser failed after uploading the PDF.
+       try{
+        const list=async(bucket,prefix)=>{const response=await call('/storage/v1/object/list/'+bucket,'POST',{prefix,limit:10,offset:0});assert.ok(response.ok,'Browser candidate storage listing failed');const objects=await response.json();assert.ok(Array.isArray(objects)&&objects.length<10);return objects;};
+        const folders=await list('application-documents',candidate.id);
+        assert.ok(folders.length<=1&&folders.every(o=>typeof o.name==='string'&&uuid.test(o.name)&&o.id===null),'Unexpected browser candidate application folder');
+        for(const folder of folders){
+         const prefix=candidate.id+'/'+folder.name,files=await list('application-documents',prefix);
+         assert.ok(files.length<=1&&files.every(o=>o.name==='cv.pdf'),'Unexpected browser candidate PDF');
+         if(files.length){const removed=await call('/storage/v1/object/application-documents','DELETE',{prefixes:[prefix+'/cv.pdf']});assert.ok(removed.ok);}
+         assert.deepEqual(await list('application-documents',prefix),[],'Browser application PDF cleanup unconfirmed');
+        }
+        assert.deepEqual(await list('application-documents',candidate.id),[],'Browser application attachment cleanup unconfirmed');
+        const privateFiles=await list('candidate-cvs',candidate.id);
+        assert.ok(privateFiles.length<=1&&privateFiles.every(o=>o.name==='cv.pdf'),'Unexpected browser private CV');
+        if(privateFiles.length){const removed=await call('/storage/v1/object/candidate-cvs','DELETE',{prefixes:[candidate.id+'/cv.pdf']});assert.ok(removed.ok);}
+        assert.deepEqual(await list('candidate-cvs',candidate.id),[],'Browser private CV cleanup unconfirmed');
+       }finally{
+        try{await dbAdapter.cleanupBrowserCandidateApplication({company:company.id,owner:identity.id,job:drafts[0].id,candidate:candidate.id,email:candidateEmail});}
+        finally{await adapter.deleteUser(candidate.id,candidateEmail);}
+       }
       }
 
      }finally{
