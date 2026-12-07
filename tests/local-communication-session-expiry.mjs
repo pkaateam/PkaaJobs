@@ -1,10 +1,11 @@
 // Actual provider-issued fixture token and marker-verified local DB only.
 // No suspension mutation, hosted traffic, or token material in diagnostics.
 import assert from 'node:assert/strict';
+import {assertDisposableCommunicationBranch} from './communication-fixture-psql.mjs';
 import {randomUUID} from 'node:crypto';
 export async function verifyCommunicationSessionExpiry({db,employer,applicationId,requestId,messageId,comm,verifyCredential}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assertDisposableCommunicationBranch(process.env.GITHUB_REF);
  const claims=await verifyCredential(employer.token);
  assert.equal(claims.sub,employer.id);
  assert.match(claims.session_id,/^[0-9a-f-]{36}$/i);
