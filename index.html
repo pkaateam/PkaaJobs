@@ -2747,8 +2747,8 @@ function openAdministratorCenter(){
   closeUserDropdown();
   $('cloudSettings').open=true;
   const dialog=$('pkaiTools');if(!dialog.open)dialog.showModal();
-  $('adminCenterHeading').focus();
-  $('adminCenterHeading').scrollIntoView({block:'start'});
+  $('adminCenterHeading').focus({preventScroll:true});
+  $('adminCenterHeading').scrollIntoView({block:'start',behavior:'instant'});
   return true;
 }
 window.addEventListener('click', e => {
