@@ -6644,9 +6644,12 @@ commit;
      const data=await api('/rest/v1/rpc/admin_control_overview','POST',{});
      if(!same())return;
      if(!data||typeof data.as_of!=='string'||!Number.isFinite(Date.parse(data.as_of))||fields.some(([k])=>!count(data[k]))||!data.vacancy_health||health.some(([k])=>!count(data.vacancy_health[k]))||data.verified_companies>data.companies||['candidates','employers','administrators','moderators'].some(k=>data[k]>data.accounts_with_roles)||['current_public','pending','expired','closed','due_expiration','invalid_company'].some(k=>data.vacancy_health[k]>data.vacancy_health.total))throw Error('Invalid platform overview response.');
-     for(const [key,en,km,zh] of fields){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+data[key];out.append(p);}
-     for(const [key,en,km,zh] of health){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+data.vacancy_health[key];out.append(p);}
-     notice.textContent=tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+new Date(data.as_of).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'})+' · '+tr('One account may have multiple roles.','គណនីមួយអាចមានតួនាទីច្រើន។','一个账户可拥有多个角色。');
+     const snapshot=new Date(data.as_of).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'});
+     const fragment=document.createDocumentFragment();
+     for(const [key,en,km,zh] of fields){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+data[key];fragment.append(p);}
+     for(const [key,en,km,zh] of health){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+data.vacancy_health[key];fragment.append(p);}
+     out.replaceChildren(fragment);
+     notice.textContent=tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+snapshot+' · '+tr('One account may have multiple roles.','គណនីមួយអាចមានតួនាទីច្រើន។','一个账户可拥有多个角色。');
    }catch(e){if(same()){out.replaceChildren();notice.textContent=tr('Platform overview unavailable. Refresh to retry.','មិនអាចផ្ទុកទិដ្ឋភាពទូទៅ។ សូមផ្ទុកឡើងវិញ។','平台概览不可用，请刷新重试。');}}
  });
  let adminRoleDirectoryRevision=0;
