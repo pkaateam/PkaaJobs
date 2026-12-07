@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
+import {previewFromBackend} from '../server/founder-backend-preview.mjs';
+export async function verifyFounderRuntime(env,fixtures){
+ const origin=acceptanceOrigin(env);
+ assert.equal(origin.origin,'http://127.0.0.1:54321');
+ assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
+ const config={PKAA_FOUNDER_PREVIEW:'true',PKAA_FOUNDER_USER_ID:fixtures.admin.id,PKAA_SUPABASE_URL:'https://synthetic.supabase.co',PKAA_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_local_test'};
+ const fetchImpl=async(url,opts)=>{
+  const target=new URL(url);
+  assert.equal(target.origin,config.PKAA_SUPABASE_URL);
+  assert.ok(['/auth/v1/user','/rest/v1/user_roles','/rest/v1/rpc/admin_control_overview','/rest/v1/rpc/admin_security_incident_summary'].includes(target.pathname));
+  return fetch(acceptanceURL(origin,target.pathname+target.search),{...opts,headers:{...opts.headers,apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error'});
+ };
+ const preview=(sessionToken,patch={})=>previewFromBackend({env:{...config,...patch},sessionToken,fetchImpl});
+ const result=await preview(fixtures.admin.token);
+ assert.equal(result.status,'preview');
+ assert.deepEqual(Object.keys(result.metrics).sort(),['pending_companies','pending_vacancies','security_incidents']);
+ assert.ok(Object.values(result.metrics).every(v=>Number.isSafeInteger(v)&&v>=0));
+ for(const kind of ['candidate','employer','storage-other'])await assert.rejects(preview(fixtures[kind].token),/authorization required/);
+ await assert.rejects(preview(fixtures.candidate.token,{PKAA_FOUNDER_USER_ID:fixtures.candidate.id}),/authorization required/);
+ await assert.rejects(preview('invalid.synthetic.token'),/authorization required/);
+ assert.deepEqual(await preview(fixtures.admin.token,{PKAA_FOUNDER_PREVIEW:'false'}),{status:'disabled'});
+ console.log('PASS real local founder aggregate preview, identity and role rejection, invalid token and disabled preview');
+}
