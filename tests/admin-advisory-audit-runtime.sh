@@ -39,6 +39,10 @@ do $$ begin
   perform private.record_admin_advisory_acknowledgment('overview');
   raise exception 'anon private RPC unexpectedly accepted';
  exception when insufficient_privilege then null; end;
+ begin
+  perform public.admin_advisory_acknowledgment_summary();
+  raise exception 'anon report accepted';
+ exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 set role service_role;
@@ -46,6 +50,10 @@ do $$ begin
  begin
   perform public.record_admin_advisory_acknowledgment('overview');
   raise exception 'service_role RPC unexpectedly accepted';
+ exception when insufficient_privilege then null; end;
+ begin
+  perform public.admin_advisory_acknowledgment_summary();
+  raise exception 'service_role report accepted';
  exception when insufficient_privilege then null; end;
  begin
   perform count(*) from private.admin_advisory_acknowledgments;
@@ -67,6 +75,14 @@ begin
    perform private.record_admin_advisory_acknowledgment('overview');
    raise exception 'unauthorized private helper accepted';
   exception when insufficient_privilege then null; end;
+  begin
+   perform public.admin_advisory_acknowledgment_summary();
+   raise exception 'unauthorized report accepted';
+  exception when insufficient_privilege then null; end;
+  begin
+   perform private.admin_advisory_acknowledgment_summary();
+   raise exception 'unauthorized private report accepted';
+  exception when insufficient_privilege then null; end;
  end loop;
 end $$;
 select set_config('test.actor','00000000-0000-0000-0000-000000000001',true);
@@ -74,6 +90,9 @@ do $$
 declare scope_value text;
 declare statement text;
 begin
+ if public.admin_advisory_acknowledgment_summary()->'counts' is distinct from '{"overview":0,"company":0,"vacancy":0,"security":0}'::jsonb then
+  raise exception 'empty report invalid';
+ end if;
  foreach scope_value in array array[null::text,'','private@example.invalid','approved'] loop
   begin
    perform public.record_admin_advisory_acknowledgment(scope_value);
@@ -122,11 +141,29 @@ begin
   raise exception 'RLS disabled';
  end if;
 end $$;
+-- Owner-only synthetic history verifies boundary and aggregate-only output.
+insert into private.admin_advisory_acknowledgments(actor_id,scope,event_day,recorded_at)
+select '00000000-0000-0000-0000-000000000004'::uuid,'overview',d,(d::timestamp at time zone 'UTC')
+from (select (statement_timestamp() at time zone 'UTC')::date + n as d from unnest(array[-7,-6,1]) as offsets(n)) dates;
+set role authenticated;
+select set_config('test.actor','00000000-0000-0000-0000-000000000001',true);
+do $
+declare result jsonb;
+declare today date := (statement_timestamp() at time zone 'UTC')::date;
+begin
+ result:=public.admin_advisory_acknowledgment_summary();
+ if result is distinct from jsonb_build_object('window_start',today-6,'window_end',today,'counts','{"overview":2,"company":1,"vacancy":1,"security":1}'::jsonb) then
+  raise exception 'unexpected aggregate report or window';
+ end if;
+end $;
+reset role;
 rollback;
-do $$ begin
+do $ begin
  if to_regclass('private.admin_advisory_acknowledgments') is not null
  or to_regprocedure('public.record_admin_advisory_acknowledgment(text)') is not null
- or to_regprocedure('private.record_admin_advisory_acknowledgment(text)') is not null then
+ or to_regprocedure('private.record_admin_advisory_acknowledgment(text)') is not null
+ or to_regprocedure('public.admin_advisory_acknowledgment_summary()') is not null
+ or to_regprocedure('private.admin_advisory_acknowledgment_summary()') is not null then
   raise exception 'review rollback failed';
  end if;
 end $$;
