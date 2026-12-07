@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const s=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const start=s.indexOf('function vacancyRiskAdvice(row,visible)'),end=s.indexOf('function vacancyQualityAdvice(row)',start);
+assert.ok(start>=0&&end>start);
+const advice=vm.runInNewContext(s.slice(start,end)+';vacancyRiskAdvice');
+const row={id:'a',company_id:'c',title:'Engineer',description:'Build sites'};
+const flags=(r=row,rows=[r])=>Array.from(advice(r,rows));
+test('ordinary vacancy has no flags',()=>assert.deepEqual(flags(),[]));
+test('normalized same company duplicate flagged',()=>assert.deepEqual(flags(row,[row,{...row,id:'b',title:' ENGINEER ',description:'Build   sites'}]),['DUPLICATE']));
+test('different company and same record excluded',()=>assert.deepEqual(flags(row,[row,{...row},{...row,id:'b',company_id:'d'}]),[]));
+test('payment and credential wording flagged',()=>{for(const description of ['Pay an application fee','Send your password','upfront payment','send OTP'])assert.deepEqual(flags({...row,description}),['SENSITIVE_REQUEST']);});
+test('oversized page and text bounded',()=>{assert.deepEqual(flags(row,Array.from({length:26},(_,i)=>({...row,id:String(i)}))),[]);assert.deepEqual(flags({...row,description:'x'.repeat(20001)+' send password'}),[]);});
+test('fixed codes only and no private text',()=>assert.deepEqual(flags({...row,description:'send password private value'}),['SENSITIVE_REQUEST']));
+test('missing metadata safe',()=>assert.deepEqual(flags(null,[]),[]));
