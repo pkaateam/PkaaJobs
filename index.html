@@ -6553,9 +6553,11 @@ commit;
          if(notes.value.trim().length>2000){status(tr('Review notes are too long.','កំណត់សម្គាល់វែងពេក។','审核备注过长。'));return;}
          if(decision==='rejected'&&!notes.value.trim()){status(tr('Enter a rejection reason.','បញ្ចូលមូលហេតុបដិសេធ។','请输入拒绝原因。'));return;}
          if(!confirm(decision==='approved'?tr('Approve this verification request?','អនុម័តសំណើផ្ទៀងផ្ទាត់នេះ?','批准此认证申请？'):tr('Reject this verification request?','បដិសេធសំណើផ្ទៀងផ្ទាត់នេះ?','拒绝此认证申请？')))return;
-         if(!same()||!card.isConnected)return;
+         if(!same()||!card.isConnected||button.disabled||reviewLocked||!canReview()||(decision==='approved'&&!documentReviewed))return;
+         const reviewNotes=notes.value.trim();
+         if(reviewNotes.length>2000||(decision==='rejected'&&!reviewNotes))return;
          reviewLocked=true;approve.disabled=reject.disabled=notes.disabled=true;
-         try{const result=await api('/rest/v1/rpc/review_employer_verification','POST',{p_request_id:row.id,p_decision:decision,p_notes:notes.value.trim()||null});
+         try{const result=await api('/rest/v1/rpc/review_employer_verification','POST',{p_request_id:row.id,p_decision:decision,p_notes:reviewNotes||null});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Review not confirmed');
            card.replaceChildren();card.textContent=tr('Review saved.','បានរក្សាទុកការពិនិត្យ។','审核已保存。');
