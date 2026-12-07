@@ -51,7 +51,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check tests/admin-advisory-local-auth.mjs
+      - name: Validate local Auth and browser harness syntax
+        run: |
+          node --check tests/admin-advisory-local-auth.mjs
+          node --check tests/admin-advisory-authenticated-browser.mjs
       - uses: supabase/setup-cli@v3
         with:
           version: v2.stable
@@ -74,7 +77,7 @@ jobs:
             exit 1
           fi
           curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
-      - name: Real local administrator Auth and session lifecycle acceptance
+      - name: Real local administrator Auth, session lifecycle and Chromium acceptance
         env:
           PK_ADVISORY_LOCAL_OPT_IN: disposable-advisory-auth-only
         shell: bash
