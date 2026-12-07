@@ -7382,10 +7382,12 @@ if(sharedNotificationCenterReleased===true){
          if(notes.value.trim().length>2000){notice.textContent=tr('Review notes are too long.','កំណត់សម្គាល់វែងពេក។','审核备注过长。');return;}
          if(decision==='rejected'&&!notes.value.trim()){notice.textContent=tr('Enter a rejection reason.','បញ្ចូលមូលហេតុបដិសេធ។','请输入拒绝原因。');return;}
          if(!confirm(decision==='approved'?tr('Approve and publish this vacancy?','អនុម័ត និងផ្សព្វផ្សាយការងារនេះ?','批准并发布此职位？'):tr('Reject this vacancy?','បដិសេធការងារនេះ?','拒绝此职位？')))return;
-         if(!same()||!card.isConnected)return;
+         if(!same()||!card.isConnected||button.disabled||!canReview()||(decision==='approved'&&!eligible()))return;
+         const vacancyReviewNotes=notes.value.trim();
+         if(vacancyReviewNotes.length>2000||(decision==='rejected'&&!vacancyReviewNotes))return;
          approve.disabled=reject.disabled=notes.disabled=true;
          try{
-           const result=await api('/rest/v1/rpc/review_pending_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at,p_decision:decision,p_notes:notes.value.trim()||null});
+           const result=await api('/rest/v1/rpc/review_pending_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at,p_decision:decision,p_notes:vacancyReviewNotes||null});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Review not confirmed.');
            card.replaceChildren();card.textContent=tr('Vacancy review saved.','បានរក្សាទុកការពិនិត្យការងារ។','职位审核已保存。');
