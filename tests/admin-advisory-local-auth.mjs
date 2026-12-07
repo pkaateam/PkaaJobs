@@ -1,0 +1,97 @@
+// Disposable CI only. Real local Auth and PostgREST, no hosted credentials.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {createHash,randomUUID,randomBytes} from 'node:crypto';
+assert.equal(process.env.GITHUB_ACTIONS,'true');
+assert.equal(process.env.PK_ADVISORY_LOCAL_OPT_IN,'disposable-advisory-auth-only');
+const [statusPath,container]=process.argv.slice(2);
+assert.match(container,/^[a-f0-9]{12}$/);
+const status=JSON.parse(readFileSync(statusPath,'utf8'));
+const origin=new URL(status.API_URL),db=new URL(status.DB_URL);
+assert.ok(['localhost','127.0.0.1'].includes(origin.hostname)&&origin.protocol==='http:'&&origin.port==='54321'&&origin.pathname==='/'&&!origin.username&&!origin.password&&!origin.search&&!origin.hash);
+assert.ok(['localhost','127.0.0.1'].includes(db.hostname)&&db.protocol==='postgresql:'&&db.port==='54322'&&db.pathname==='/postgres'&&db.username==='postgres'&&!db.search&&!db.hash);
+const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
+assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const helper=JSON.parse(read('database/reference/foundation-current-functions-private.json')).functions.find(f=>f.function_name==='is_admin'&&f.arguments==='');
+assert.equal(helper.fingerprint,'c8318d440878a2e56250d570fed0313e');
+assert.equal(createHash('md5').update(helper.definition).digest('hex'),helper.fingerprint);
+const proposal=read('database/proposals/account-access-gate.sql');
+const start=proposal.indexOf('create table private.account_access_state (');
+const end=proposal.indexOf('-- Restrictive policies intersect',start);
+assert.ok(start>=0&&end>start);
+const gate=proposal.slice(start,end);
+assert.ok(gate.includes('create function private.account_access_allowed()'));
+assert.doesNotMatch(gate,/create policy|change_account_access_state|cron\.schedule/i);
+const review=read('database/review/admin-advisory-audit.sql');
+assert.match(review,/\nrollback;\s*$/);
+const marker=randomUUID();
+function sql(input){
+ const run=spawnSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input,encoding:'utf8',timeout:30000});
+ if(run.status!==0)throw Error('Disposable database assertion failed');
+}
+sql("DO $guard$ BEGIN IF current_database()<>'postgres' OR current_user<>'postgres' OR to_regclass('auth.users') IS NULL OR to_regclass('auth.sessions') IS NULL OR to_regclass('public.user_roles') IS NOT NULL OR to_regclass('private.account_access_state') IS NOT NULL OR to_regclass('private.admin_advisory_acknowledgments') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected database'; END IF; END $guard$;\n"+
+ "CREATE SCHEMA IF NOT EXISTS private; REVOKE ALL ON SCHEMA private FROM public,anon,authenticated,service_role; GRANT USAGE ON SCHEMA private TO authenticated;\n"+
+ "CREATE TABLE private.advisory_local_fixture_marker(id uuid primary key); INSERT INTO private.advisory_local_fixture_marker VALUES ('"+marker+"');\n"+
+ "CREATE TABLE public.user_roles(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users(id) on delete cascade,role text not null check(role in ('candidate','employer','admin','moderator')),created_at timestamptz not null default now(),unique(user_id,role)); ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY; REVOKE ALL ON public.user_roles FROM public,anon,authenticated,service_role;\n"+
+ helper.definition.trim()+";\nREVOKE ALL ON FUNCTION private.is_admin() FROM public,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION private.is_admin() TO authenticated;\n"+gate+
+ review.replace(/\nrollback;\s*$/,()=>'\ncommit;\n')+"\nNOTIFY pgrst, 'reload schema';");
+function fixtureSql(body){sql("DO $guard$ BEGIN IF NOT EXISTS(SELECT 1 FROM private.advisory_local_fixture_marker WHERE id='"+marker+"') THEN RAISE EXCEPTION 'Missing fixture marker'; END IF; END $guard$;\n"+body);}
+async function request(path,{method='GET',body,key=status.ANON_KEY,token=key}={}){
+ assert.match(path,/^\/(?:auth|rest)\/v1\//);
+ const target=new URL(path,'http://127.0.0.1:54321');
+ assert.equal(target.origin,'http://127.0.0.1:54321');
+ const res=await fetch(target,{method,headers:{apikey:key,Authorization:'Bearer '+token,...(body!==undefined?{'Content-Type':'application/json'}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(20000)});
+ const raw=await res.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch{}
+ return {status:res.status,data};
+}
+const uuid=x=>{assert.match(x,/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i);return x;};
+const suffix=randomUUID();
+async function account(label){
+ const email='pkaa-advisory-'+label+'-'+suffix+'@example.invalid',password=randomBytes(32).toString('hex')+'aA1!';
+ const r=await request('/auth/v1/admin/users',{method:'POST',key:status.SERVICE_ROLE_KEY,body:{email,password,email_confirm:true,user_metadata:{role:'admin'}}});
+ assert.ok([200,201].includes(r.status),'Synthetic account creation failed');
+ return {id:uuid(r.data.id??r.data.user?.id),email,password};
+}
+async function login(a){
+ const r=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email:a.email,password:a.password}});
+ assert.equal(r.status,200,'Synthetic sign-in failed');assert.equal(r.data.user.id,a.id);
+ assert.ok(r.data.access_token&&r.data.refresh_token);return r.data;
+}
+const rpc=(name,token,body={},key=status.ANON_KEY)=>request('/rest/v1/rpc/'+name,{method:'POST',body,token,key});
+const ack=(token,scope='overview',key)=>rpc('record_admin_advisory_acknowledgment',token,{p_scope:scope},key);
+const summary=token=>rpc('admin_advisory_acknowledgment_summary',token);
+const deny=r=>assert.ok([401,403].includes(r.status),'Expected authorization denial, got '+r.status);
+const admin=await account('admin'),candidate=await account('candidate');
+fixtureSql("INSERT INTO public.user_roles(user_id,role) VALUES ('"+admin.id+"','admin'),('"+candidate.id+"','candidate');");
+const a=await login(admin),c=await login(candidate);
+let ready=false;
+for(let i=0;i<20;i++){const r=await summary(a.access_token);if(r.status===200){ready=true;break;}if(r.data?.code!=='PGRST202')throw Error('Unexpected initial report response: '+r.status);await new Promise(r=>setTimeout(r,500));}
+assert.ok(ready,'PostgREST schema reload not confirmed');
+deny(await ack(status.ANON_KEY));deny(await ack(c.access_token));deny(await summary(c.access_token));
+deny(await ack(status.SERVICE_ROLE_KEY,'overview',status.SERVICE_ROLE_KEY));
+const parts=a.access_token.split('.');parts[2]=(parts[2][0]==='a'?'b':'a')+parts[2].slice(1);
+deny(await ack(parts.join('.')));
+const first=await ack(a.access_token);assert.equal(first.status,200);assert.equal(first.data,true);
+const repeat=await ack(a.access_token);assert.equal(repeat.status,200);assert.equal(repeat.data,false);
+const report=await summary(a.access_token);assert.equal(report.status,200);assert.deepEqual(Object.keys(report.data).sort(),['counts','window_end','window_start']);assert.deepEqual(report.data.counts,{overview:1,company:0,vacancy:0,security:0});
+console.log('PASS real local JWT verification, metadata privilege denial, role-based RPC access and aggregate privacy');
+fixtureSql("DELETE FROM public.user_roles WHERE user_id='"+admin.id+"' AND role='admin';");
+deny(await ack(a.access_token));deny(await summary(a.access_token));
+fixtureSql("INSERT INTO public.user_roles(user_id,role) VALUES ('"+admin.id+"','admin'); INSERT INTO private.account_access_state(user_id,suspended) VALUES ('"+admin.id+"',true);");
+deny(await ack(a.access_token));deny(await summary(a.access_token));
+fixtureSql("UPDATE private.account_access_state SET suspended=false,sessions_valid_after=clock_timestamp() WHERE user_id='"+admin.id+"';");
+deny(await ack(a.access_token));deny(await summary(a.access_token));
+const fresh=await login(admin);
+assert.equal((await summary(fresh.access_token)).status,200);
+const refresh=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:fresh.refresh_token}});
+assert.equal(refresh.status,200);assert.ok(refresh.data.access_token&&refresh.data.refresh_token);
+assert.equal((await summary(refresh.data.access_token)).status,200);
+const logout=await request('/auth/v1/logout?scope=global',{method:'POST',token:refresh.data.access_token});
+assert.ok([200,204].includes(logout.status));
+const revoked=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:refresh.data.refresh_token}});
+assert.ok([400,401,403].includes(revoked.status),'Revoked refresh token accepted');
+deny(await summary(refresh.data.access_token));deny(await ack(refresh.data.access_token));
+console.log('PASS real local role revocation, suspension, restoration cutoff, refresh and logout lifecycle');
+// All accounts and data exist only in the disposable runner stack, destroyed by workflow cleanup.
