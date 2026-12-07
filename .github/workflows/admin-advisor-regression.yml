@@ -13,4 +13,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/admin-advisor.test.mjs
+      - run: node --test tests/admin-advisor.test.mjs tests/admin-vacancy-advice.test.mjs
