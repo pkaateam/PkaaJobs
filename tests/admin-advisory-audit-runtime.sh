@@ -147,7 +147,7 @@ select '00000000-0000-0000-0000-000000000004'::uuid,'overview',d,(d::timestamp a
 from (select (statement_timestamp() at time zone 'UTC')::date + n as d from unnest(array[-7,-6,1]) as offsets(n)) dates;
 set role authenticated;
 select set_config('test.actor','00000000-0000-0000-0000-000000000001',true);
-do $
+do $$
 declare result jsonb;
 declare today date := (statement_timestamp() at time zone 'UTC')::date;
 begin
@@ -155,10 +155,10 @@ begin
  if result is distinct from jsonb_build_object('window_start',today-6,'window_end',today,'counts','{"overview":2,"company":1,"vacancy":1,"security":1}'::jsonb) then
   raise exception 'unexpected aggregate report or window';
  end if;
-end $;
+end $$;
 reset role;
 rollback;
-do $ begin
+do $$ begin
  if to_regclass('private.admin_advisory_acknowledgments') is not null
  or to_regprocedure('public.record_admin_advisory_acknowledgment(text)') is not null
  or to_regprocedure('private.record_admin_advisory_acknowledgment(text)') is not null
