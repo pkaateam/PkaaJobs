@@ -62,3 +62,45 @@ test('stale or detached interface cannot issue requests; in-flight result discar
  f.stale();resolve(true);await pending;assert.equal(status.textContent,initial);
  await button.onclick();assert.equal(f.calls.length,1);
 });
+
+const reportStart=s.indexOf('function validateAdminAdvisorySummary(data)');
+const reportEnd=s.indexOf('// Release requires approved retention',reportStart);
+assert.ok(reportStart>=0&&reportEnd>reportStart);
+const reportSource=s.slice(reportStart,reportEnd);
+const summary={window_start:'2026-12-02',window_end:'2026-12-08',counts:{overview:2,company:0,vacancy:1,security:0}};
+function reportFixture({released=false,lang=0,request=async()=>summary}={}){
+ const nodes=[],calls=[];
+ let current=true;
+ const document={createElement(tag){return {tag,isConnected:true,disabled:false,textContent:'',attrs:{},setAttribute(k,v){this.attrs[k]=v;}};}};
+ const api=async(...args)=>{calls.push(args);return request(...args);};
+ const context=vm.runInNewContext(reportSource+';({append:appendAdminAdvisoryAuditReport,validate:validateAdminAdvisorySummary})',{document,tr:(...args)=>args[lang],api,adminAdvisoryAuditReleased:released});
+ return {...context,nodes,calls,parent:{append(...n){nodes.push(...n);}},same:()=>current,stale(){current=false;}};
+}
+test('report integration remains gated and read-only; no request on render',async()=>{
+ assert.ok(s.includes('if(!appendAdminAdvisoryAuditReport(fragment,same))return;'));
+ for(const lang of [0,1,2]){
+  const f=reportFixture({lang});assert.equal(f.append(f.parent,f.same),true);
+  const [,button,status]=f.nodes;assert.equal(button.disabled,true);assert.equal(status.attrs.role,'status');assert.ok(status.textContent.length>10);
+  button.disabled=false;await button.onclick();assert.equal(f.calls.length,0);
+ }
+});
+test('report validates exact shape, dates and safe counts without exposing identity',()=>{
+ const f=reportFixture();
+ assert.deepEqual(JSON.parse(JSON.stringify(f.validate(summary))),{start:'2026-12-02',end:'2026-12-08',counts:[2,0,1,0]});
+ for(const bad of [null,{...summary,actor_id:'private@example.invalid'},{...summary,counts:{...summary.counts,extra:1}},{...summary,counts:{...summary.counts,company:-1}},{...summary,counts:{...summary.counts,security:1.5}},{...summary,counts:{...summary.counts,security:Number.MAX_SAFE_INTEGER+1}},{...summary,window_start:'2026-12-01'},{...summary,window_start:'2026-02-30',window_end:'2026-03-08'}])assert.throws(()=>f.validate(bad));
+});
+test('authorized explicit refresh sends empty arguments and renders counts with caveat',async()=>{
+ const f=reportFixture({released:true});f.append(f.parent,f.same);
+ assert.equal(f.calls.length,0);await f.nodes[1].onclick();
+ assert.deepEqual(JSON.parse(JSON.stringify(f.calls)),[['/rest/v1/rpc/admin_advisory_acknowledgment_summary','POST',{}]]);
+ assert.match(f.nodes[2].textContent,/Overview: 2/);assert.match(f.nodes[2].textContent,/not proof of human review/);
+});
+test('report rejects stale sessions, duplicate clicks and malformed responses',async()=>{
+ let resolve;const f=reportFixture({released:true,request:()=>new Promise(r=>{resolve=r;})});
+ assert.equal(f.append(f.parent,()=>false),false);
+ f.append(f.parent,f.same);const [,button,status]=f.nodes;
+ button.isConnected=false;await button.onclick();assert.equal(f.calls.length,0);
+ button.isConnected=true;const pending=button.onclick();await button.onclick();assert.equal(f.calls.length,1);
+ const loading=status.textContent;f.stale();resolve(summary);await pending;assert.equal(status.textContent,loading);
+ const bad=reportFixture({released:true,request:async()=>({...summary,actor_id:'private@example.invalid'})});bad.append(bad.parent,bad.same);await bad.nodes[1].onclick();assert.match(bad.nodes[2].textContent,/summary unavailable/);assert.doesNotMatch(bad.nodes[2].textContent,/private@example.invalid/);
+});
