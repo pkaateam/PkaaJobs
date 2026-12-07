@@ -214,6 +214,34 @@ begin
   raise exception 'purge altered seven-day report';
  end if;
 end $retention$;
+-- Effective privileges and function execution context, not only source patterns.
+do $catalog$
+declare role_name text;
+declare fn text;
+begin
+ foreach role_name in array array['anon','authenticated','service_role'] loop
+  if has_table_privilege(role_name,'private.admin_advisory_acknowledgments','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+   or has_any_column_privilege(role_name,'private.admin_advisory_acknowledgments','SELECT,INSERT,UPDATE,REFERENCES') then
+   raise exception 'effective table privilege exposed';
+  end if;
+  foreach fn in array array['private.record_admin_advisory_acknowledgment(text)','public.record_admin_advisory_acknowledgment(text)','private.admin_advisory_acknowledgment_summary()','public.admin_advisory_acknowledgment_summary()'] loop
+   if has_function_privilege(role_name,fn,'EXECUTE') is distinct from (role_name='authenticated') then
+    raise exception 'unexpected effective RPC grant';
+   end if;
+   if not exists(select 1 from pg_catalog.pg_proc p where p.oid=to_regprocedure(fn)
+    and p.prosecdef=(fn like 'private.%') and p.proconfig @> array['search_path=""']) then
+    raise exception 'unexpected routine execution context';
+   end if;
+  end loop;
+  if has_function_privilege(role_name,'private.purge_expired_admin_advisory_acknowledgments()','EXECUTE') then
+   raise exception 'effective purge grant exposed';
+  end if;
+ end loop;
+ if not exists(select 1 from pg_catalog.pg_proc p where p.oid=to_regprocedure('private.purge_expired_admin_advisory_acknowledgments()')
+  and not p.prosecdef and p.proconfig @> array['search_path=""']) then
+  raise exception 'purge execution context changed';
+ end if;
+end $catalog$;
 rollback;
 do $$ begin
  if to_regclass('private.admin_advisory_acknowledgments') is not null
