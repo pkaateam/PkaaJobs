@@ -69,7 +69,7 @@ function database(env){
    assert.ok(review.includes('BEGIN;')&&review.trim().endsWith('COMMIT;'));
    const input=review.replace('BEGIN;','BEGIN; SET LOCAL statement_timeout=10000; DO $fixture$ BEGIN '+guard+' END $fixture$;').replace('COMMIT;',`DO $permissions$ BEGIN
     IF has_function_privilege('anon','public.founder_active_session()','EXECUTE') OR NOT has_function_privilege('authenticated','public.founder_active_session()','EXECUTE') OR has_function_privilege('anon','private.founder_active_session()','EXECUTE') OR NOT has_schema_privilege('authenticated','private','USAGE') THEN RAISE EXCEPTION 'Founder session permission mismatch'; END IF;
-   END $permissions$; COMMIT;`);
+   END $permissions$; NOTIFY pgrst, 'reload schema'; COMMIT;`);
    try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input,env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:15000});}catch{throw Error('Disposable founder session installation failed');}
    console.log('PASS disposable founder session SQL and permission checks');
   },
