@@ -34,6 +34,17 @@ export async function verifyFounderRuntime(env,fixtures,lifecycle,revocationOnly
   console.log('PASS real founder logout and revoked access token rejection');
   return;
  }
+ // Wait only for disposable REST schema discovery; never retry authorization denial.
+ const endpoint=config.PKAA_SUPABASE_URL+'/rest/v1/rpc/founder_active_session';
+ let ready=false;
+ for(let attempt=0;attempt<20;attempt++){
+  const response=await fetchImpl(endpoint,{method:'POST',headers:{Authorization:'Bearer '+fixtures.admin.token,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(3000)});
+  if(response.ok){assert.equal(await response.json(),true,'Founder session must be active');ready=true;break;}
+  assert.equal(response.status,404,'Founder session discovery rejected');
+  await new Promise(resolve=>setTimeout(resolve,500));
+ }
+ assert.ok(ready,'Founder session RPC schema discovery timed out');
+ console.log('PASS disposable founder RPC discovery and active session');
  const result=await preview(fixtures.admin.token);
  assert.equal(result.status,'preview');
  assert.deepEqual(Object.keys(result.metrics).sort(),['pending_companies','pending_vacancies','security_incidents']);
