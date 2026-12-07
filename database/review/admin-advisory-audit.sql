@@ -42,7 +42,44 @@ returns boolean language sql security invoker set search_path='' as $fn$
 $fn$;
 revoke all on function public.record_admin_advisory_acknowledgment(text) from public,anon,authenticated,service_role;
 grant execute on function public.record_admin_advisory_acknowledgment(text) to authenticated;
+-- Fixed seven UTC calendar days, including today. No actor-level drilldown.
+create index admin_advisory_acknowledgments_day_idx on private.admin_advisory_acknowledgments(event_day,scope);
+create function private.admin_advisory_acknowledgment_summary()
+returns jsonb language plpgsql stable security definer set search_path='' as $fn$
+declare
+ snapshot timestamptz := statement_timestamp();
+ today date := (snapshot at time zone 'UTC')::date;
+ result jsonb;
+begin
+ if auth.uid() is null or not coalesce(private.is_admin(),false)
+ or not coalesce(private.account_access_allowed(),false) then
+   raise exception 'Active administrator required' using errcode='42501';
+ end if;
+ select jsonb_build_object(
+  'window_start',(today-6),'window_end',today,
+  'counts',jsonb_build_object(
+   'overview',count(*) filter(where scope='overview'),
+   'company',count(*) filter(where scope='company'),
+   'vacancy',count(*) filter(where scope='vacancy'),
+   'security',count(*) filter(where scope='security')
+  )
+ ) into result
+ from private.admin_advisory_acknowledgments
+ where event_day between today-6 and today and recorded_at<=snapshot;
+ return result;
+end;
+$fn$;
+revoke all on function private.admin_advisory_acknowledgment_summary() from public,anon,authenticated,service_role;
+grant execute on function private.admin_advisory_acknowledgment_summary() to authenticated;
+
+create function public.admin_advisory_acknowledgment_summary()
+returns jsonb language sql stable security invoker set search_path='' as $fn$
+ select private.admin_advisory_acknowledgment_summary();
+$fn$;
+revoke all on function public.admin_advisory_acknowledgment_summary() from public,anon,authenticated,service_role;
+grant execute on function public.admin_advisory_acknowledgment_summary() to authenticated;
+
 -- One request per actor/scope/UTC day; no decision, target, advice text or CV data.
--- No automatic capture, read/export API, or integration with decision audit.
+-- No automatic capture, actor-level read/export API, or integration with decision audit.
 -- Retention and deletion policy must be approved before any production migration.
 rollback;
