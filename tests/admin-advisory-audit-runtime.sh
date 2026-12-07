@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Isolated PostgreSQL fixture only. No Supabase connection or production credentials.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+package=database/review/admin-advisory-audit.sql
+[[ "$(tail -n 1 "$package")" == "rollback;" ]]
+# Fixed disposable CI endpoint. Never consume DATABASE_URL or PGHOST.
+export PGSSLMODE=disable
+psql_test=(psql -X -h 127.0.0.1 -p 55432 -U postgres -d advisory_audit_test -v ON_ERROR_STOP=1)
+{
+cat <<'SQL'
+create role anon nologin;
+create role authenticated nologin;
+create role service_role nologin bypassrls;
+create schema auth;
+create schema private;
+grant usage on schema auth,private to authenticated,anon,service_role;
+-- Synthetic helper contracts, not a simulation of JWT verification.
+create function auth.uid() returns uuid language sql stable as $$
+ select nullif(current_setting('test.actor',true),'')::uuid
+$$;
+create function private.is_admin() returns boolean language sql stable as $$
+ select auth.uid() in ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002')
+$$;
+create function private.account_access_allowed() returns boolean language sql stable as $$
+ select auth.uid() <> '00000000-0000-0000-0000-000000000002'
+$$;
+SQL
+# Execute the exact committed review package, deferring only its final rollback.
+sed '$d' "$package"
+cat <<'SQL'
+set role anon;
+do $$ begin
+ begin
+  perform public.record_admin_advisory_acknowledgment('overview');
+  raise exception 'anon public RPC unexpectedly accepted';
+ exception when insufficient_privilege then null; end;
+ begin
+  perform private.record_admin_advisory_acknowledgment('overview');
+  raise exception 'anon private RPC unexpectedly accepted';
+ exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role service_role;
+do $$ begin
+ begin
+  perform public.record_admin_advisory_acknowledgment('overview');
+  raise exception 'service_role RPC unexpectedly accepted';
+ exception when insufficient_privilege then null; end;
+ begin
+  perform count(*) from private.admin_advisory_acknowledgments;
+  raise exception 'service_role table read unexpectedly accepted';
+ exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role authenticated;
+do $$
+declare identity text;
+begin
+ foreach identity in array array['','00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000002'] loop
+  perform set_config('test.actor',identity,true);
+  begin
+   perform public.record_admin_advisory_acknowledgment('overview');
+   raise exception 'unauthorized RPC accepted';
+  exception when insufficient_privilege then null; end;
+  begin
+   perform private.record_admin_advisory_acknowledgment('overview');
+   raise exception 'unauthorized private helper accepted';
+  exception when insufficient_privilege then null; end;
+ end loop;
+end $$;
+select set_config('test.actor','00000000-0000-0000-0000-000000000001',true);
+do $$
+declare scope_value text;
+declare statement text;
+begin
+ foreach scope_value in array array[null::text,'','private@example.invalid','approved'] loop
+  begin
+   perform public.record_admin_advisory_acknowledgment(scope_value);
+   raise exception 'invalid scope accepted';
+  exception when invalid_parameter_value then null; end;
+ end loop;
+ foreach scope_value in array array['overview','company','vacancy','security'] loop
+  if public.record_admin_advisory_acknowledgment(scope_value) is distinct from true then
+   raise exception 'first acknowledgment not recorded';
+  end if;
+  if public.record_admin_advisory_acknowledgment(scope_value) is distinct from false then
+   raise exception 'duplicate acknowledgment accepted';
+  end if;
+ end loop;
+ foreach statement in array array[
+ 'select * from private.admin_advisory_acknowledgments',
+ 'insert into private.admin_advisory_acknowledgments values (gen_random_uuid(),''overview'',current_date,now())',
+ 'update private.admin_advisory_acknowledgments set scope=''security''',
+ 'delete from private.admin_advisory_acknowledgments'
+ ] loop
+  begin
+   execute statement;
+   raise exception 'direct table operation accepted';
+  exception when insufficient_privilege then null; end;
+ end loop;
+end $$;
+reset role;
+do $$
+begin
+ if (select count(*) from private.admin_advisory_acknowledgments) <> 4 then
+  raise exception 'unexpected event count';
+ end if;
+ if exists(select 1 from private.admin_advisory_acknowledgments
+  where actor_id <> '00000000-0000-0000-0000-000000000001'::uuid
+  or event_day <> (recorded_at at time zone 'UTC')::date
+  or recorded_at > statement_timestamp()
+  or recorded_at < transaction_timestamp()) then
+  raise exception 'actor or timestamp provenance invalid';
+ end if;
+ if (select array_agg(column_name::text order by ordinal_position)
+ from information_schema.columns where table_schema='private' and table_name='admin_advisory_acknowledgments')
+ is distinct from array['actor_id','scope','event_day','recorded_at'] then
+  raise exception 'unexpected persisted fields';
+ end if;
+ if not (select relrowsecurity from pg_class where oid='private.admin_advisory_acknowledgments'::regclass) then
+  raise exception 'RLS disabled';
+ end if;
+end $$;
+rollback;
+do $$ begin
+ if to_regclass('private.admin_advisory_acknowledgments') is not null
+ or to_regprocedure('public.record_admin_advisory_acknowledgment(text)') is not null
+ or to_regprocedure('private.record_admin_advisory_acknowledgment(text)') is not null then
+  raise exception 'review rollback failed';
+ end if;
+end $$;
+SQL
+} | "${psql_test[@]}"
+echo "Advisory audit PostgreSQL runtime assertions passed"
