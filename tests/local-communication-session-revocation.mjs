@@ -1,9 +1,10 @@
 // Disposable, real provider logout acceptance. No hosted calls or suspension.
 import assert from 'node:assert/strict';
+import {assertDisposableCommunicationBranch} from './communication-fixture-psql.mjs';
 import {randomUUID} from 'node:crypto';
 export async function verifyCommunicationSessionRevocation({actor,employer,applicationId,comm,verifyCredential,revokeStorageOwnerSession,db}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assertDisposableCommunicationBranch(process.env.GITHUB_REF);
  const claims=await verifyCredential(actor.token);
  assert.equal(claims.sub,actor.id);assert.match(claims.session_id,/^[0-9a-f-]{36}$/i);
  const thread={applicationId,before:null,limit:25};
