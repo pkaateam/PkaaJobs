@@ -9,7 +9,7 @@ export async function verifyFounderRuntime(env,fixtures){
  const fetchImpl=async(url,opts)=>{
   const target=new URL(url);
   assert.equal(target.origin,config.PKAA_SUPABASE_URL);
-  assert.ok(['/auth/v1/user','/rest/v1/user_roles','/rest/v1/rpc/admin_control_overview','/rest/v1/rpc/admin_security_incident_summary'].includes(target.pathname));
+  assert.ok(['/auth/v1/user','/rest/v1/user_roles','/rest/v1/rpc/founder_active_session','/rest/v1/rpc/admin_control_overview','/rest/v1/rpc/admin_security_incident_summary'].includes(target.pathname));
   return fetch(acceptanceURL(origin,target.pathname+target.search),{...opts,headers:{...opts.headers,apikey:env.PK_TEST_PUBLISHABLE_KEY},redirect:'error'});
  };
  const preview=(sessionToken,patch={})=>previewFromBackend({env:{...config,...patch},sessionToken,fetchImpl});
