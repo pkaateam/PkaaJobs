@@ -94,4 +94,7 @@ const revoked=await request('/auth/v1/token?grant_type=refresh_token',{method:'P
 assert.ok([400,401,403].includes(revoked.status),'Revoked refresh token accepted');
 deny(await summary(refresh.data.access_token));deny(await ack(refresh.data.access_token));
 console.log('PASS real local role revocation, suspension, restoration cutoff, refresh and logout lifecycle');
+// Use the same disposable stack and synthetic accounts for browser acceptance.
+const {verifyAuthenticatedAdvisoryBrowser}=await import('./admin-advisory-authenticated-browser.mjs');
+await verifyAuthenticatedAdvisoryBrowser({anonKey:status.ANON_KEY,admin,candidate});
 // All accounts and data exist only in the disposable runner stack, destroyed by workflow cleanup.
