@@ -6669,7 +6669,7 @@ commit;
    if(role)path+='&role=eq.'+role;if(user)path+='&user_id=eq.'+user;if(cursor)path+='&id=gt.'+cursor;
    let rows;try{rows=await api(path);}catch(e){if(!same())return;throw e;}
    if(!same())return;
-   if(!Array.isArray(rows)||rows.length>26||new Set(rows.map(r=>r?.id)).size!==rows.length||rows.some(r=>!r||!uuid(r.id)||!uuid(r.user_id)||!validRole(r.role)||!stamp(r.created_at)||(role&&r.role!==role)||(user&&r.user_id.toLowerCase()!==user.toLowerCase())||(cursor&&r.id.toLowerCase()<=cursor.toLowerCase())))throw Error('Invalid role directory response.');
+   if(!Array.isArray(rows)||rows.length>26||new Set(rows.map(r=>r?.id?.toLowerCase?.())).size!==rows.length||rows.some((r,i)=>!r||!uuid(r.id)||(i>0&&uuid(rows[i-1]?.id)&&r.id.toLowerCase()<=rows[i-1].id.toLowerCase())||!uuid(r.user_id)||!validRole(r.role)||!stamp(r.created_at)||(role&&r.role!==role)||(user&&r.user_id.toLowerCase()!==user.toLowerCase())||(cursor&&r.id.toLowerCase()<=cursor.toLowerCase())))throw Error('Invalid role directory response.');
    const visible=rows.slice(0,25);
    for(const r of visible){const card=document.createElement('article'),heading=document.createElement('strong'),detail=document.createElement('p');heading.textContent=tr(...roles[r.role]);detail.textContent=r.user_id+' · '+new Date(r.created_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'});card.append(heading,detail);out.append(card);}
    if(!visible.length)out.textContent=tr('No role assignments on this page.','មិនមានតួនាទីនៅទំព័រនេះ។','此页暂无角色分配。');
