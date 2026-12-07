@@ -85,3 +85,63 @@ console.log('PASS main application notification integration: closed release gate
   const retry=f.open();f.queue[1].resolve();assert.equal(await retry,true);
  }
  console.log('PASS notice history navigation: duplicate suppression, closed and superseded workspace denial, stale account isolation and recovery');
+
+ // CAN-R06-O: exercise the exact candidate tracking helpers and card behavior.
+ const pageStart=html.indexOf('function candidateApplicationPageOrdered(');
+ const cardStart=html.indexOf('function displayApplication(',pageStart);
+ const cardEnd=html.indexOf('async function openApplicationHistory(',cardStart);
+ const clockStart=html.indexOf('function vacancyPublicationKey('),clockEnd=html.indexOf('function currentVacancyExpiry(',clockStart);
+ assert.ok(pageStart>=0&&cardStart>pageStart&&cardEnd>cardStart&&clockStart>=0&&clockEnd>clockStart);
+ const trackingSource=html.slice(clockStart,clockEnd)+html.slice(pageStart,cardStart);
+ const tracking=runInNewContext(trackingSource+';({candidateApplicationPageOrdered,candidateApplicationHistorySnapshot})',{});
+ const firstId='10000000-0000-4000-8000-000000000002',secondId='10000000-0000-4000-8000-000000000001';
+ const first={id:firstId,applied_at:'2026-12-07T19:31:41.123456Z'};
+ const second={id:secondId,applied_at:'2026-12-08T02:31:41.123456+07:00'};
+ const older={id:firstId,applied_at:'2026-12-07T19:31:41.123455Z'};
+ assert.equal(tracking.candidateApplicationPageOrdered([first,second],null),true);
+ assert.equal(tracking.candidateApplicationPageOrdered([second,first],null),false);
+ assert.equal(tracking.candidateApplicationPageOrdered([older],second),true);
+ assert.equal(tracking.candidateApplicationPageOrdered([first],second),false);
+ assert.equal(tracking.candidateApplicationPageOrdered([first,older],null),false);
+ assert.equal(tracking.candidateApplicationPageOrdered([{...first,applied_at:'2026-02-30T00:00:00Z'}],null),false);
+ assert.equal(tracking.candidateApplicationPageOrdered([],second),true);
+ const event=(status,created_at=first.applied_at)=>({application_id:firstId,new_status:status,old_status:'submitted',created_at});
+ assert.equal(tracking.candidateApplicationHistorySnapshot([], 'submitted'),'unrecorded');
+ assert.equal(tracking.candidateApplicationHistorySnapshot([event('reviewing')],'reviewing'),'consistent');
+ assert.equal(tracking.candidateApplicationHistorySnapshot([event('reviewing')],'submitted'),'changed');
+ assert.throws(()=>tracking.candidateApplicationHistorySnapshot([event('reviewing',older.applied_at),event('submitted')],'reviewing'),/Invalid candidate status history order/);
+ assert.throws(()=>tracking.candidateApplicationHistorySnapshot([event('reviewing','2026-02-30T00:00:00Z')],'reviewing'));
+ assert.match(html,/scope==='mine'&&!candidateApplicationPageOrdered\(rows,cursor\)/);
+ assert.match(html,/displayApplication\(row,owner,generation,scope==='mine'\?\(\)=>loadPage\(page,cursor\):null\)/);
+ class TrackingElement{
+  constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.textContent='';this.open=false;this.disabled=false;this.isConnected=true;}
+  append(...children){this.children.push(...children);}
+  replaceChildren(...children){this.children=children;this.textContent='';}
+  setAttribute(k,v){this.attributes[k]=v;}
+ }
+ const candidate='30000000-0000-4000-8000-000000000001';
+ const trackingFixture=()=>{
+  const state={reads:0,refreshes:0,writes:0,events:[event('reviewing')],allowed:true};
+  const ctx={document:{createElement:tag=>new TrackingElement(tag)},account:{user:{id:candidate}},currentUser:{id:candidate},sessionGeneration:1,locale:'en',tr:(en)=>en,applicationStageLabel:v=>v,hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],canApplyAsCandidate:()=>state.allowed,canPostAsEmployer:()=>false,integratedCommunicationReleased:false,applicationConversation:()=>null,candidateInterviewPreparation:()=>null,confirm:()=>{state.writes++;return false;},api:async(path,method)=>{assert.match(path,/^\/rest\/v1\/application_status_history\?/);assert.equal(method,undefined);assert.equal(new URLSearchParams(path.split('?')[1]).get('application_id'),'eq.'+firstId);state.reads++;return state.events;}};
+  const display=runInNewContext(trackingSource+html.slice(cardStart,cardEnd)+';displayApplication',ctx);
+  const card=display({id:firstId,applicant_id:candidate,status:'submitted',applied_at:first.applied_at,application_documents:[]},candidate,1,()=>{state.refreshes++;});
+  const panel=card.children.find(n=>n.tag==='details'&&n.children[0].textContent==='Status history');
+  const withdraw=card.children.find(n=>n.tag==='button'&&n.textContent==='Withdraw application');
+  return {state,ctx,card,panel,withdraw,content:panel.children[1]};
+ };
+ {
+  const f=trackingFixture();f.panel.open=true;await f.panel.ontoggle();
+  assert.equal(f.state.reads,1);assert.equal(f.withdraw.disabled,true);
+  assert.ok(f.content.children.some(n=>n.attributes.role==='status'&&n.textContent.includes('differs')));
+  const refresh=f.content.children.find(n=>n.tag==='button');assert.ok(refresh);
+  await f.withdraw.onclick();assert.equal(f.state.writes,0);
+  refresh.onclick();assert.equal(f.state.refreshes,1);
+  f.ctx.sessionGeneration++;refresh.onclick();assert.equal(f.state.refreshes,1);
+ }
+ {
+  const f=trackingFixture();f.state.events=[event('submitted')];f.panel.open=true;await f.panel.ontoggle();
+  assert.equal(f.withdraw.disabled,false);assert.equal(f.content.children.some(n=>n.tag==='button'),false);
+  f.state.events=[event('reviewing',older.applied_at),event('submitted')];await f.panel.ontoggle();
+  assert.match(f.content.textContent,/Status history unavailable/);
+ }
+ console.log('PASS CAN-R06-O candidate tracking: strict microsecond cursor ordering, duplicate rejection, malformed timestamps, status discrepancy warning, withdrawal lock and stale-session refresh denial');
