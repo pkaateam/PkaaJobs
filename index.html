@@ -6542,6 +6542,7 @@ commit;
      advisory.textContent=tr('Advisory only: ','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ៖ ','仅供参考：')+(flags.length?flags.map(code=>labels[code]).join(' · '):tr('Basic metadata checks passed; document inspection still required','ទិន្នន័យមូលដ្ឋានត្រឹមត្រូវ ប៉ុន្តែត្រូវពិនិត្យឯកសារ','基本元数据检查通过，仍须检查文件'));
      card.append(advisory);
      if(!appendAdministratorAdvisoryDisclosure(card,same,'company'))return;
+     if(!appendAdminAdvisoryAcknowledgment(card,same,'company'))return;
      const expected=row.employer_id+'/'+row.company_id+'/'+row.id+'.pdf';
      let documentReviewed=false,reviewLocked=false;
      const canReview=()=>row.employer_id!==owner;
@@ -6648,6 +6649,38 @@ commit;
    else if(rows.length===100){const note=document.createElement('p');note.textContent=tr('Showing latest 100 events.','បង្ហាញ ១០០ កំណត់ត្រាចុងក្រោយ។','显示最近100条记录。');out.append(note);}
  });
  let adminOverviewRevision=0;
+ // Release requires approved retention, hosted authorization acceptance and reviewed migration.
+ const adminAdvisoryAuditReleased=false;
+ function appendAdminAdvisoryAcknowledgment(parent,same,scope){
+   if(typeof same!=='function'||!same()||!['overview','company','vacancy','security'].includes(scope))return false;
+   const button=document.createElement('button'),status=document.createElement('p');
+   button.type='button';button.disabled=adminAdvisoryAuditReleased!==true;
+   button.textContent=tr('Record advisory acknowledgment','កត់ត្រាការទទួលស្គាល់យោបល់','记录建议确认');
+   status.setAttribute('role','status');
+   status.setAttribute('data-admin-advisory-ack-status','true');
+   status.textContent=adminAdvisoryAuditReleased===true
+     ?tr('Optional acknowledgment only; independent human review is still required.','ការទទួលស្គាល់ជាជម្រើសប៉ុណ្ណោះ។ នៅតែត្រូវពិនិត្យដោយឯករាជ្យ។','仅为可选确认，仍须独立人工审查。')
+     :tr('Audit recording is not enabled. No acknowledgment has been stored.','មិនទាន់បើកការកត់ត្រាសវនកម្ម។ មិនមានការទទួលស្គាល់ត្រូវបានរក្សាទុកទេ។','审计记录尚未启用。未保存任何确认。');
+   let busy=false;
+   button.onclick=async()=>{
+     if(adminAdvisoryAuditReleased!==true||busy||button.disabled||!same()||!button.isConnected)return;
+     busy=true;button.disabled=true;
+     try{
+       const result=await api('/rest/v1/rpc/record_admin_advisory_acknowledgment','POST',{p_scope:scope});
+       if(!same()||!button.isConnected)return;
+       if(typeof result!=='boolean')throw Error('Invalid acknowledgment response');
+       status.textContent=result
+         ?tr('Acknowledgment recorded; human review is not confirmed.','បានកត់ត្រាការទទួលស្គាល់។ មិនទាន់បញ្ជាក់ការពិនិត្យដោយមនុស្សទេ។','确认已记录；并未证明人工审查完成。')
+         :tr('An acknowledgment for this scope already exists today (UTC); human review is not confirmed.','មានការទទួលស្គាល់សម្រាប់វិសាលភាពនេះរួចហើយថ្ងៃនេះ (UTC)។ មិនទាន់បញ្ជាក់ការពិនិត្យដោយមនុស្សទេ។','此范围今日（UTC）已有确认；并未证明人工审查完成。');
+     }catch(e){
+       if(same()&&button.isConnected)status.textContent=tr('Recording not confirmed. Retry if needed; human review remains required.','មិនទាន់បញ្ជាក់ការកត់ត្រា។ សាកល្បងម្តងទៀតបើចាំបាច់។ នៅតែត្រូវពិនិត្យដោយមនុស្ស។','记录未确认。如有需要请重试；仍须人工审查。');
+     }finally{
+       busy=false;if(same()&&button.isConnected)button.disabled=adminAdvisoryAuditReleased!==true;
+     }
+   };
+   if(!same())return false;
+   parent.append(button,status);return true;
+ }
  function appendAdministratorAdvisoryDisclosure(parent,same,scope='overview'){
  if(typeof same!=='function'||!same()||!['overview','company','vacancy','security'].includes(scope))return false;
  const note=document.createElement('p');
@@ -6699,6 +6732,7 @@ commit;
      for(const item of report.items){const p=document.createElement('p');p.textContent=reportLabels[item.code]+': '+item.count;fragment.append(p);}
      const reportNote=document.createElement('p');reportNote.textContent=report.items.length?tr('Advisory only; manual review required.','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ ត្រូវពិនិត្យដោយផ្ទាល់។','仅供参考，须人工审查。'):tr('No flagged queues in this snapshot; manual oversight remains required.','មិនមានជួររង់ចាំដែលបានសម្គាល់ក្នុងទិន្នន័យនេះ ត្រូវបន្តត្រួតពិនិត្យដោយផ្ទាល់។','此快照无标记队列，仍须人工监督。');fragment.append(reportNote);
      if(!appendAdministratorAdvisoryDisclosure(fragment,same))return;
+     if(!appendAdminAdvisoryAcknowledgment(fragment,same,'overview'))return;
      out.replaceChildren(fragment);
      notice.textContent=tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+snapshot+' · '+tr('One account may have multiple roles.','គណនីមួយអាចមានតួនាទីច្រើន។','一个账户可拥有多个角色。');
    }catch(e){if(same()){out.replaceChildren();notice.textContent=tr('Platform overview unavailable. Refresh to retry.','មិនអាចផ្ទុកទិដ្ឋភាពទូទៅ។ សូមផ្ទុកឡើងវិញ។','平台概览不可用，请刷新重试。');}}
@@ -7441,6 +7475,7 @@ async function loadAdminVacancyPage(term,cursors){
      qualityNote.textContent=tr('Advisory only: ','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ៖ ','仅供参考：')+(quality.length?quality.map(code=>qualityLabels[code]).join(' · '):tr('Basic completeness checks passed','បានឆ្លងកាត់ការត្រួតពិនិត្យមូលដ្ឋាន','基本完整性检查通过'));
      card.append(qualityNote);
      if(!appendAdministratorAdvisoryDisclosure(card,same,'vacancy'))return;
+     if(!appendAdminAdvisoryAcknowledgment(card,same,'vacancy'))return;
      const riskFlags=vacancyRiskAdvice(row,visible);
      if(riskFlags.length){
        const riskNote=document.createElement('p');
@@ -7819,6 +7854,7 @@ async function loadAdminVacancyPage(term,cursors){
      advice.textContent=tr('Advisory only: ','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ៖ ','仅供参考：')+(risk.length?risk.map(code=>labels[code]).join(' · '):tr('No active incidents in this snapshot; not a security guarantee','មិនមានហេតុការណ៍សកម្មក្នុងទិន្នន័យនេះ មិនមែនជាការធានាសុវត្ថិភាពទេ','此快照无活动事件，并非安全保证'));
      out.append(advice);
      if(!appendAdministratorAdvisoryDisclosure(out,same,'security'))return;
+     if(!appendAdminAdvisoryAcknowledgment(out,same,'security'))return;
      notice.textContent=(d.active_critical?tr('Critical incidents require review.','ត្រូវពិនិត្យហេតុការណ៍ធ្ងន់ធ្ងរ។','严重事件需要审查。')+' ':'')+tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+new Date(d.as_of).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'});
    }catch(e){if(same()){out.replaceChildren();notice.textContent=tr('Incident overview unavailable.','មិនអាចផ្ទុកទិដ្ឋភាព។','事件概览不可用。');}}
  });
