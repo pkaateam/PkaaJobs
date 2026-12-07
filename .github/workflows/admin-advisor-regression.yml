@@ -41,3 +41,60 @@ jobs:
         env:
           PGPASSWORD: advisory-fixture-only
         run: bash tests/admin-advisory-audit-runtime.sh
+  advisory-local-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check tests/admin-advisory-local-auth.mjs
+      - uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+      - name: Start disposable loopback-only Auth stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          mkdir -p "$RUNNER_TEMP/advisory-auth"
+          cd "$RUNNER_TEMP/advisory-auth"
+          supabase --version
+          supabase init --help >/dev/null
+          supabase start --help >/dev/null
+          supabase stop --help >/dev/null
+          supabase init >/dev/null
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 pkaa-advisory-auth >/dev/null
+          if ! supabase start --network-id pkaa-advisory-auth > "$RUNNER_TEMP/advisory-start.log" 2>&1; then
+            echo 'Disposable stack startup failed; raw logs withheld.'
+            if grep -Eqi 'toomanyrequests|rate limit|429 Too Many Requests' "$RUNNER_TEMP/advisory-start.log"; then echo 'Category: image-rate-limit'; fi
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
+      - name: Real local administrator Auth and session lifecycle acceptance
+        env:
+          PK_ADVISORY_LOCAL_OPT_IN: disposable-advisory-auth-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          (cd "$RUNNER_TEMP/advisory-auth" && supabase status -o json > "$status_file" 2>/dev/null)
+          container="$(docker ps --filter network=pkaa-advisory-auth --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node tests/admin-advisory-local-auth.mjs "$status_file" "$container"
+      - name: Destroy disposable stack
+        if: always()
+        shell: bash
+        run: |
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          if [ -d "$RUNNER_TEMP/advisory-auth" ]; then
+            cd "$RUNNER_TEMP/advisory-auth"
+            supabase stop --no-backup >/dev/null 2>&1 || true
+          fi
+          docker network rm pkaa-advisory-auth >/dev/null 2>&1 || true
