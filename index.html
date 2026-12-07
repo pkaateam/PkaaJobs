@@ -7347,7 +7347,14 @@ if(sharedNotificationCenterReleased===true){
    const term=String(el('adminVacancySearch')?.value||'').trim();
    return loadAdminVacancyPage(term,[null]);
  });
- async function loadAdminVacancyPage(term,cursors){
+ function vacancyQualityAdvice(row){
+ const flags=[];
+ for(const [key,code] of [['title','TITLE'],['description','DESCRIPTION'],['location','LOCATION'],['employment_type','EMPLOYMENT']])if(typeof row?.[key]!=='string'||!row[key].trim())flags.push(code);
+ const min=row?.salary_min,max=row?.salary_max;
+ if((min!=null&&(!Number.isFinite(min)||min<0))||(max!=null&&(!Number.isFinite(max)||max<0))||(min!=null&&max!=null&&min>max))flags.push('SALARY');
+ return flags;
+}
+async function loadAdminVacancyPage(term,cursors){
    const owner=account?.user?.id,generation=sessionGeneration,revision=++adminVacancyRevision;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===adminVacancyRevision&&hasVerifiedRole('admin');
    if(!same())throw Error('Administrator required.');
@@ -7370,6 +7377,12 @@ if(sharedNotificationCenterReleased===true){
      title.textContent=row.title;meta.textContent=[row.companies?.name||'Company unavailable',row.location,row.employment_type,row.companies?.verification_status].filter(Boolean).join(' · ');
      description.textContent=row.description;description.style.whiteSpace='pre-wrap';card.append(title,meta,description);
      const closing=document.createElement('p');closing.textContent=row.expires_at?tr('Closing date: ','ថ្ងៃបិទ៖ ','截止日期：')+new Date(row.expires_at).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'}):tr('No closing date','មិនមានថ្ងៃបិទ','无截止日期');card.append(closing);
+     // Advisory completeness checks only; never affect eligibility or review actions.
+     const quality=vacancyQualityAdvice(row);
+     const qualityNote=document.createElement('p');
+     const qualityLabels={TITLE:tr('Missing title','ខ្វះចំណងជើង','缺少职位名称'),DESCRIPTION:tr('Missing description','ខ្វះការពិពណ៌នា','缺少描述'),LOCATION:tr('Missing location','ខ្វះទីតាំង','缺少地点'),EMPLOYMENT:tr('Missing employment type','ខ្វះប្រភេទការងារ','缺少雇佣类型'),SALARY:tr('Check salary range','ពិនិត្យជួរប្រាក់ខែ','检查薪资范围')};
+     qualityNote.textContent=tr('Advisory only: ','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ៖ ','仅供参考：')+(quality.length?quality.map(code=>qualityLabels[code]).join(' · '):tr('Basic completeness checks passed','បានឆ្លងកាត់ការត្រួតពិនិត្យមូលដ្ឋាន','基本完整性检查通过'));
+     card.append(qualityNote);
      const notes=document.createElement('textarea');notes.maxLength=2000;notes.setAttribute('aria-label',tr('Review notes','កំណត់សម្គាល់ការពិនិត្យ','审核备注'));notes.placeholder=tr('Review notes (required for rejection)','កំណត់សម្គាល់ការពិនិត្យ (តម្រូវឱ្យមានពេលបដិសេធ)','审核备注（拒绝时必填）');
      const approve=document.createElement('button'),reject=document.createElement('button'),notice=document.createElement('p');
      const canReview=()=>row.created_by!==owner&&row.companies?.owner_id!==owner;
