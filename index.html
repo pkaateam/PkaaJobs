@@ -6649,6 +6649,46 @@ commit;
    else if(rows.length===100){const note=document.createElement('p');note.textContent=tr('Showing latest 100 events.','បង្ហាញ ១០០ កំណត់ត្រាចុងក្រោយ។','显示最近100条记录。');out.append(note);}
  });
  let adminOverviewRevision=0;
+ function validateAdminAdvisorySummary(data){
+   const keys=(value,expected)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===expected;
+   if(!keys(data,'counts,window_end,window_start')||!keys(data.counts,'company,overview,security,vacancy'))throw Error('Invalid advisory summary');
+   const date=value=>{
+     if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('Invalid report date');
+     const ms=Date.parse(value+'T00:00:00Z');
+     if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,10)!==value)throw Error('Invalid report date');
+     return ms;
+   };
+   if(date(data.window_end)-date(data.window_start)!==6*86400000)throw Error('Invalid report window');
+   const counts=['overview','company','vacancy','security'].map(scope=>data.counts[scope]);
+   if(counts.some(n=>!Number.isSafeInteger(n)||n<0))throw Error('Invalid report counts');
+   return {start:data.window_start,end:data.window_end,counts};
+ }
+ function appendAdminAdvisoryAuditReport(parent,same){
+   if(typeof same!=='function'||!same())return false;
+   const heading=document.createElement('h4'),button=document.createElement('button'),status=document.createElement('p');
+   heading.textContent=tr('Advisory acknowledgment activity','សកម្មភាពទទួលស្គាល់យោបល់','建议确认活动');
+   button.type='button';button.disabled=adminAdvisoryAuditReleased!==true;
+   button.textContent=tr('Refresh acknowledgment summary','ផ្ទុកសេចក្តីសង្ខេបការទទួលស្គាល់ឡើងវិញ','刷新确认摘要');
+   status.setAttribute('role','status');
+   const caveat=()=>tr('Counts are acknowledgment requests, not proof of human review.','ចំនួននេះជាសំណើទទួលស្គាល់ មិនមែនជាភស្តុតាងនៃការពិនិត្យដោយមនុស្សទេ។','计数仅为确认请求，并非人工审查的证明。');
+   status.textContent=(adminAdvisoryAuditReleased===true?tr('Select refresh to load seven UTC calendar days.','ចុចផ្ទុកឡើងវិញសម្រាប់ប្រាំពីរថ្ងៃ UTC។','点击刷新查看七个UTC日历日。'):tr('Reporting is not enabled.','មិនទាន់បើករបាយការណ៍ទេ។','报告尚未启用。'))+' '+caveat();
+   let busy=false;
+   button.onclick=async()=>{
+     if(adminAdvisoryAuditReleased!==true||busy||button.disabled||!same()||!button.isConnected)return;
+     busy=true;button.disabled=true;
+     status.textContent=tr('Loading acknowledgment summary…','កំពុងផ្ទុកសេចក្តីសង្ខេប…','正在加载确认摘要…');
+     try{
+       const raw=await api('/rest/v1/rpc/admin_advisory_acknowledgment_summary','POST',{});
+       if(!same()||!button.isConnected)return;
+       const report=validateAdminAdvisorySummary(raw);
+       const labels=[tr('Overview','ទិដ្ឋភាពទូទៅ','概览'),tr('Company','ក្រុមហ៊ុន','公司'),tr('Vacancy','ការងារ','职位'),tr('Security','សុវត្ថិភាព','安全')];
+       status.textContent=report.start+' – '+report.end+' (UTC) · '+labels.map((label,i)=>label+': '+report.counts[i]).join(' · ')+'. '+caveat();
+     }catch(e){if(same()&&button.isConnected)status.textContent=tr('Acknowledgment summary unavailable.','មិនអាចផ្ទុកសេចក្តីសង្ខេបការទទួលស្គាល់។','确认摘要不可用。')+' '+caveat();}
+     finally{busy=false;if(same()&&button.isConnected)button.disabled=adminAdvisoryAuditReleased!==true;}
+   };
+   if(!same())return false;
+   parent.append(heading,button,status);return true;
+ }
  // Release requires approved retention, hosted authorization acceptance and reviewed migration.
  const adminAdvisoryAuditReleased=false;
  function appendAdminAdvisoryAcknowledgment(parent,same,scope){
@@ -6733,6 +6773,7 @@ commit;
      const reportNote=document.createElement('p');reportNote.textContent=report.items.length?tr('Advisory only; manual review required.','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ ត្រូវពិនិត្យដោយផ្ទាល់។','仅供参考，须人工审查。'):tr('No flagged queues in this snapshot; manual oversight remains required.','មិនមានជួររង់ចាំដែលបានសម្គាល់ក្នុងទិន្នន័យនេះ ត្រូវបន្តត្រួតពិនិត្យដោយផ្ទាល់។','此快照无标记队列，仍须人工监督。');fragment.append(reportNote);
      if(!appendAdministratorAdvisoryDisclosure(fragment,same))return;
      if(!appendAdminAdvisoryAcknowledgment(fragment,same,'overview'))return;
+     if(!appendAdminAdvisoryAuditReport(fragment,same))return;
      out.replaceChildren(fragment);
      notice.textContent=tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+snapshot+' · '+tr('One account may have multiple roles.','គណនីមួយអាចមានតួនាទីច្រើន។','一个账户可拥有多个角色。');
    }catch(e){if(same()){out.replaceChildren();notice.textContent=tr('Platform overview unavailable. Refresh to retry.','មិនអាចផ្ទុកទិដ្ឋភាពទូទៅ។ សូមផ្ទុកឡើងវិញ។','平台概览不可用，请刷新重试。');}}
