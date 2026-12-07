@@ -6292,7 +6292,7 @@ commit;
          reload.onclick=()=>{if(active()&&reload.isConnected&&!reload.disabled)return refreshCandidateHistory();};
          historyContent.append(warning,reload);
        }
-       if(!events.length){const empty=document.createElement('p');empty.textContent=tr('No recorded status changes yet.','មិនទាន់មានកំណត់ត្រាប្ដូរស្ថានភាពទេ។','暂无状态变更记录。');historyContent.append(empty);return;}
+       if(!events.length){const message=tr('No recorded status changes yet.','មិនទាន់មានកំណត់ត្រាប្ដូរស្ថានភាពទេ។','暂无状态变更记录。');if(candidateView&&candidateStatusStale){const empty=document.createElement('p');empty.textContent=message;historyContent.append(empty);}else historyContent.textContent=message;return;}
        const list=document.createElement('ol');
        for(const event of events.slice(0,100)){
          const item=document.createElement('li');
