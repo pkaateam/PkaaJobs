@@ -7,13 +7,13 @@ const start=s.indexOf('const adminAdvisoryAuditReleased=false;');
 const end=s.indexOf('function appendAdministratorAdvisoryDisclosure',start);
 assert.ok(start>=0&&end>start);
 const source=s.slice(start,end);
-function fixture({released=false,lang=0,response=true,request}={}){
+function fixture({released=false,lang=0,response=true,request,refresh=async()=>{}}={}){
  const nodes=[],calls=[];
  let current=true;
  const document={createElement(tag){return {tag,isConnected:true,disabled:false,textContent:'',attrs:{},setAttribute(k,v){this.attrs[k]=v;}};}};
  const api=async(...args)=>{calls.push(args);return request?request(...args):response;};
  // Enable only in the isolated VM to exercise the dormant handler.
- const append=vm.runInNewContext(source.replace('adminAdvisoryAuditReleased=false','adminAdvisoryAuditReleased='+released)+';appendAdminAdvisoryAcknowledgment',{document,tr:(...args)=>args[lang],api});
+ const append=vm.runInNewContext(source.replace('adminAdvisoryAuditReleased=false','adminAdvisoryAuditReleased='+released)+';appendAdminAdvisoryAcknowledgment',{document,tr:(...args)=>args[lang],api,ensureSession:refresh});
  return {append,nodes,calls,parent:{append(...n){nodes.push(...n);}},same:()=>current,stale(){current=false;}};
 }
 test('production release gate is literal false; four guarded integration points',()=>{
@@ -68,12 +68,12 @@ const reportEnd=s.indexOf('// Release requires approved retention',reportStart);
 assert.ok(reportStart>=0&&reportEnd>reportStart);
 const reportSource=s.slice(reportStart,reportEnd);
 const summary={window_start:'2026-12-02',window_end:'2026-12-08',counts:{overview:2,company:0,vacancy:1,security:0}};
-function reportFixture({released=false,lang=0,request=async()=>summary}={}){
+function reportFixture({released=false,lang=0,request=async()=>summary,refresh=async()=>{}}={}){
  const nodes=[],calls=[];
  let current=true;
  const document={createElement(tag){return {tag,isConnected:true,disabled:false,textContent:'',attrs:{},setAttribute(k,v){this.attrs[k]=v;}};}};
  const api=async(...args)=>{calls.push(args);return request(...args);};
- const context=vm.runInNewContext(reportSource+';({append:appendAdminAdvisoryAuditReport,validate:validateAdminAdvisorySummary})',{document,tr:(...args)=>args[lang],api,adminAdvisoryAuditReleased:released});
+ const context=vm.runInNewContext(reportSource+';({append:appendAdminAdvisoryAuditReport,validate:validateAdminAdvisorySummary})',{document,tr:(...args)=>args[lang],api,ensureSession:refresh,adminAdvisoryAuditReleased:released});
  return {...context,nodes,calls,parent:{append(...n){nodes.push(...n);}},same:()=>current,stale(){current=false;}};
 }
 test('report integration remains gated and read-only; no request on render',async()=>{
@@ -103,4 +103,16 @@ test('report rejects stale sessions, duplicate clicks and malformed responses',a
  button.isConnected=true;const pending=button.onclick();await button.onclick();assert.equal(f.calls.length,1);
  const loading=status.textContent;f.stale();resolve(summary);await pending;assert.equal(status.textContent,loading);
  const bad=reportFixture({released:true,request:async()=>({...summary,actor_id:'private@example.invalid'})});bad.append(bad.parent,bad.same);await bad.nodes[1].onclick();assert.match(bad.nodes[2].textContent,/summary unavailable/);assert.doesNotMatch(bad.nodes[2].textContent,/private@example.invalid/);
+});
+
+test('session refresh failure or changed authorization stops both advisory RPCs',async()=>{
+ for(const report of [false,true]){
+  const make=opts=>report?reportFixture(opts):fixture(opts);
+  const render=f=>report?f.append(f.parent,f.same):f.append(f.parent,f.same,'overview');
+  const button=f=>f.nodes[report?1:0];
+  const rejected=make({released:true,refresh:async()=>{throw Error('session expired');}});
+  render(rejected);await button(rejected).onclick();assert.equal(rejected.calls.length,0);
+  let resume;const stale=make({released:true,refresh:()=>new Promise(r=>{resume=r;})});
+  render(stale);const pending=button(stale).onclick();stale.stale();resume();await pending;assert.equal(stale.calls.length,0);
+ }
 });
