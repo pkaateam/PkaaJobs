@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const s=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const start=s.indexOf('function securityRiskAdvice(d)'),end=s.indexOf('let adminIncidentSummaryRevision',start);
+assert.ok(start>=0&&end>start);
+const advice=vm.runInNewContext(s.slice(start,end)+';securityRiskAdvice');
+const d={total:6,open:2,investigating:2,resolved:2,active_critical:1,active_high:2,created_24h:3};
+test('severity and follow-up ordered',()=>assert.deepEqual(Array.from(advice(d)),['CRITICAL','HIGH','OPEN','INVESTIGATING']));
+test('resolved only produces no active flags',()=>assert.deepEqual(Array.from(advice({...d,open:0,investigating:0,resolved:6,active_critical:0,active_high:0})),[]));
+test('invalid counts rejected',()=>{for(const open of [-1,1.5,'2',NaN])assert.throws(()=>advice({...d,open}),/Invalid incident/);});
+test('inconsistent totals and subsets rejected',()=>{for(const patch of [{total:7},{active_high:4},{created_24h:7}])assert.throws(()=>advice({...d,...patch}),/Invalid incident/);});
+test('private details never returned',()=>assert.deepEqual(Array.from(advice({...d,notes:'private incident',actor:'private identity'})),['CRITICAL','HIGH','OPEN','INVESTIGATING']));
+test('missing input rejected',()=>assert.throws(()=>advice(null),/Invalid incident/));
