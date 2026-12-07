@@ -54,7 +54,7 @@ do $$ begin if (select count(*) from public.candidate_job_alerts)<>1 then raise 
 select set_config('fixture.actor','97000000-0000-4000-8000-000000000001',true);
 insert into public.candidate_job_alerts(user_id,keyword)
 select '97000000-0000-4000-8000-000000000001', 'Quota '||n from generate_series(1,30) n;
-do $ begin
+do $alert_test$ begin
  if (select count(*) from public.candidate_job_alerts)<>30 then raise exception 'Quota boundary incorrect'; end if;
  begin
  insert into public.candidate_job_alerts(user_id,keyword) values ('97000000-0000-4000-8000-000000000001','Overflow');
@@ -68,12 +68,12 @@ do $ begin
  delete from public.candidate_job_alerts where keyword='Quota 1';
  insert into public.candidate_job_alerts(user_id,keyword) values ('97000000-0000-4000-8000-000000000001','Replacement');
  if (select count(*) from public.candidate_job_alerts)<>30 then raise exception 'Slot reuse failed'; end if;
-end $;
+end $alert_test$;
 reset role;
 delete from public.user_roles where user_id='97000000-0000-4000-8000-000000000001' and role='candidate';
 set local role authenticated;
 select set_config('fixture.actor','97000000-0000-4000-8000-000000000001',true);
-do $ begin
+do $alert_test$ begin
  if exists(select 1 from public.candidate_job_alerts) then raise exception 'Revoked role can read'; end if;
  update public.candidate_job_alerts set paused=true;
  if found then raise exception 'Revoked role can update'; end if;
@@ -82,11 +82,11 @@ do $ begin
  begin
  insert into public.candidate_job_alerts(user_id,keyword) values ('97000000-0000-4000-8000-000000000001','Revoked');
  raise exception 'Revoked role can insert'; exception when insufficient_privilege then null; end;
-end $;
+end $alert_test$;
 reset role;
 delete from auth.users where id='97000000-0000-4000-8000-000000000001';
-do $ begin
+do $alert_test$ begin
  if exists(select 1 from public.candidate_job_alerts where user_id='97000000-0000-4000-8000-000000000001') then raise exception 'Account erasure cascade failed'; end if;
  if (select count(*) from public.candidate_job_alerts where user_id='97000000-0000-4000-8000-000000000002')<>1 then raise exception 'Unrelated account affected'; end if;
-end $;
+end $alert_test$;
 rollback;

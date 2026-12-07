@@ -38,7 +38,7 @@ create policy candidate_alert_delete on public.candidate_job_alerts for delete t
 -- is the quota invariant, including under concurrent or repeatable-read writes.
 -- Competing inserts may safely fail with 23505; retry in a fresh transaction.
 create function public.assign_candidate_job_alert_slot() returns trigger
-language plpgsql security invoker set search_path = '' as $
+language plpgsql security invoker set search_path = '' as $alert_slot$
 begin
  if new.user_id is distinct from auth.uid() then
   raise exception 'Alert owner required' using errcode='42501';
@@ -52,7 +52,7 @@ begin
   raise exception 'Candidate alert quota exceeded' using errcode='23514';
  end if;
  return new;
-end $;
+end $alert_slot$;
 revoke all on function public.assign_candidate_job_alert_slot() from public,anon,authenticated,service_role;
 grant execute on function public.assign_candidate_job_alert_slot() to authenticated;
 create trigger candidate_alert_assign_quota_slot before insert on public.candidate_job_alerts
