@@ -3550,7 +3550,9 @@ async function main(){
        try{
         await adapter.assignRole(second.id,'candidate',secondEmail);
         await runAuthenticatedBrowser({env:browserEnv,identity:{id:candidate.id,email:candidateEmail,password:candidatePassword,role:'candidate'},viewport,candidateVacancy:{owner:identity.id},secondCandidate:{id:second.id,email:secondEmail,password:secondPassword,role:'candidate'}});
-        console.log('PASS same-browser synthetic candidate switch and delayed private response isolation');
+        const bookmarkRows=await call('/rest/v1/saved_jobs?select=user_id,job_id&job_id=eq.'+drafts[0].id+'&user_id=in.('+candidate.id+','+second.id+')','GET');
+        assert.ok(bookmarkRows.ok);assert.deepEqual(await bookmarkRows.json(),[{user_id:candidate.id,job_id:drafts[0].id}],'Cross-account bookmark isolation not confirmed');
+        console.log('PASS same-browser synthetic candidate switch, owner-scoped bookmarks and applications, foreign PDF denial and delayed private response isolation');
        }finally{await adapter.deleteUser(second.id,secondEmail);}
        const applications=await call('/rest/v1/applications?applicant_id=eq.'+candidate.id+'&select=id,applicant_id,job_id,company_id,status,cover_letter,application_documents(owner_id,storage_path,content_type)','GET');
        assert.ok(applications.ok);const applied=await applications.json();assert.equal(applied.length,1,'Expected exactly one browser application');
@@ -3582,7 +3584,11 @@ async function main(){
         assert.deepEqual(await list('candidate-cvs',candidate.id),[],'Browser private CV cleanup unconfirmed');
        }finally{
         try{await dbAdapter.cleanupBrowserCandidateApplication({company:company.id,owner:identity.id,job:drafts[0].id,candidate:candidate.id,email:candidateEmail});}
-        finally{await adapter.deleteUser(candidate.id,candidateEmail);}
+        finally{
+         await adapter.deleteUser(candidate.id,candidateEmail);
+         const remaining=await call('/rest/v1/saved_jobs?select=user_id,job_id&user_id=eq.'+candidate.id+'&job_id=eq.'+drafts[0].id,'GET');
+         assert.ok(remaining.ok);assert.deepEqual(await remaining.json(),[],'Synthetic candidate bookmark cascade cleanup unconfirmed');
+        }
        }
       }
 
