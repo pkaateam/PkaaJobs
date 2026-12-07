@@ -14,3 +14,26 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/admin-advisor.test.mjs tests/admin-vacancy-advice.test.mjs tests/admin-company-advice.test.mjs tests/admin-vacancy-risk.test.mjs tests/admin-security-advice.test.mjs tests/admin-recruitment-snapshot.test.mjs tests/admin-report-advice.test.mjs tests/admin-advisory-oversight.test.mjs tests/admin-privacy-oversight.test.mjs tests/admin-advisory-audit.test.mjs
+  advisory-audit-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: advisory-fixture-only
+          POSTGRES_DB: advisory_audit_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d advisory_audit_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Isolated PostgreSQL authorization and privacy acceptance
+        env:
+          PGPASSWORD: advisory-fixture-only
+        run: bash tests/admin-advisory-audit-runtime.sh
