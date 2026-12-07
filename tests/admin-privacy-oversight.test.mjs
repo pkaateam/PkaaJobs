@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const s=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-const start=s.indexOf('function appendAdministratorAdvisoryDisclosure(parent,same)');
+const start=s.indexOf('function appendAdministratorAdvisoryDisclosure(parent,same,scope='overview')');
 const end=s.indexOf('function administratorReportAdvice(d)',start);
 assert.ok(start>=0&&end>start);
 test('disclosure fails closed on stale session and never appends',()=>{
