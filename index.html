@@ -7759,6 +7759,16 @@ async function loadAdminVacancyPage(term,cursors){
      out.append(nav);
    }
  }
+ function securityRiskAdvice(d){
+   const keys=['total','open','investigating','resolved','active_critical','active_high','created_24h'];
+   if(!d||keys.some(k=>!Number.isSafeInteger(d[k])||d[k]<0)||d.open+d.investigating+d.resolved!==d.total||d.active_critical+d.active_high>d.open+d.investigating||d.created_24h>d.total)throw Error('Invalid incident overview.');
+   const flags=[];
+   if(d.active_critical)flags.push('CRITICAL');
+   if(d.active_high)flags.push('HIGH');
+   if(d.open)flags.push('OPEN');
+   if(d.investigating)flags.push('INVESTIGATING');
+   return flags;
+ }
  let adminIncidentSummaryRevision=0;
  handle('adminIncidentSummaryRefresh',async()=>{
    const session=incidentSession(),revision=++adminIncidentSummaryRevision,same=()=>session()&&revision===adminIncidentSummaryRevision;if(!same())throw Error('Administrator required.');
@@ -7767,6 +7777,10 @@ async function loadAdminVacancyPage(term,cursors){
    try{const d=await api('/rest/v1/rpc/admin_security_incident_summary','POST',{});if(!same())return;
      if(!d||typeof d.as_of!=='string'||!Number.isFinite(Date.parse(d.as_of))||fields.some(([k])=>!Number.isSafeInteger(d[k])||d[k]<0)||d.open+d.investigating+d.resolved!==d.total||d.active_critical+d.active_high>d.open+d.investigating||d.created_24h>d.total)throw Error('Invalid incident overview.');
      for(const [k,en,km,zh] of fields){const p=document.createElement('p');p.textContent=tr(en,km,zh)+': '+d[k];out.append(p);}
+     const risk=securityRiskAdvice(d),advice=document.createElement('p');
+     const labels={CRITICAL:tr('Prioritize critical incidents','ផ្តល់អាទិភាពដល់ហេតុការណ៍ធ្ងន់ធ្ងរ','优先审查严重事件'),HIGH:tr('Review high severity incidents','ពិនិត្យហេតុការណ៍កម្រិតខ្ពស់','审查高危事件'),OPEN:tr('Review open incident queue','ពិនិត្យហេតុការណ៍បើក','审查待处理事件'),INVESTIGATING:tr('Follow up ongoing investigations','តាមដានការស៊ើបអង្កេត','跟进调查中事件')};
+     advice.textContent=tr('Advisory only: ','សម្រាប់ជាយោបល់ប៉ុណ្ណោះ៖ ','仅供参考：')+(risk.length?risk.map(code=>labels[code]).join(' · '):tr('No active incidents in this snapshot; not a security guarantee','មិនមានហេតុការណ៍សកម្មក្នុងទិន្នន័យនេះ មិនមែនជាការធានាសុវត្ថិភាពទេ','此快照无活动事件，并非安全保证'));
+     out.append(advice);
      notice.textContent=(d.active_critical?tr('Critical incidents require review.','ត្រូវពិនិត្យហេតុការណ៍ធ្ងន់ធ្ងរ។','严重事件需要审查。')+' ':'')+tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+new Date(d.as_of).toLocaleString(locale,{timeZone:'Asia/Phnom_Penh'});
    }catch(e){if(same()){out.replaceChildren();notice.textContent=tr('Incident overview unavailable.','មិនអាចផ្ទុកទិដ្ឋភាព។','事件概览不可用。');}}
  });
