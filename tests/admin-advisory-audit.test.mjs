@@ -21,7 +21,17 @@ test('RPC checks real identity and both authorization helpers before insert',()=
  assert.match(sql,/p_scope is null or p_scope not in \('overview','company','vacancy','security'\)/);
  assert.match(sql,/security definer set search_path=''/);
  assert.match(sql,/language sql security invoker set search_path=''/);
- assert.equal((sql.match(/revoke all on function .* from public,anon,authenticated,service_role;/g)||[]).length,2);
+ assert.equal((sql.match(/revoke all on function .* from public,anon,authenticated,service_role;/g)||[]).length,4);
  assert.match(sql,/on conflict \(actor_id,scope,event_day\) do nothing/);
  assert.match(sql,/statement_timestamp\(\)/);
+});
+
+test('aggregate report has a fixed window, no caller filters or identity output',()=>{
+ const report=sql.slice(sql.indexOf('create function private.admin_advisory_acknowledgment_summary()'));
+ assert.match(report,/auth\.uid\(\) is null or not coalesce\(private\.is_admin\(\),false\)\s+or not coalesce\(private\.account_access_allowed\(\),false\)/);
+ assert.match(report,/event_day between today-6 and today and recorded_at<=snapshot/);
+ assert.match(report,/'window_start',\(today-6\),'window_end',today/);
+ for(const scope of ['overview','company','vacancy','security'])assert.ok(report.includes("'"+scope+"',count(*) filter(where scope='"+scope+"')"));
+ assert.doesNotMatch(report,/actor_id|jsonb_agg|row_to_json|execute format/i);
+ assert.match(report,/revoke all on function public\.admin_advisory_acknowledgment_summary\(\) from public,anon,authenticated,service_role/);
 });
