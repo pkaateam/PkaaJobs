@@ -150,17 +150,29 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',false) IS DISTINCT FROM false",'Unconfirmed consent accepted');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM true",'Explicit consent rejected');
   sql+=assertSQL(eligible,'Eligible owner rejected');
-  sql+=claimSQL(b)+assertSQL(deny,'Foreign alert eligible')+claimSQL(employer)+assertSQL(deny,'Employer eligible')+claimSQL(a);
+  // Keep the positive consent sequence under one verified candidate identity.
+  // Cross-identity negative cases run in rollback-isolated savepoints below.
   sql+="UPDATE public.notification_preferences SET in_app_enabled=false WHERE user_id="+owner+";\n"+assertSQL(deny,'Opt-out ignored');
+  sql+=assertSQL("EXISTS(SELECT 1 FROM private.candidate_alert_notification_consent WHERE user_id="+owner+")",'Opt-out consent row retained');
   sql+="UPDATE public.notification_preferences SET in_app_enabled=true WHERE user_id="+owner+";\n"+assertSQL(deny,'Opt-in silently restored consent');
+  sql+=assertSQL("NOT EXISTS(SELECT 1 FROM "+pref+" AND in_app_enabled)",'Reenabled preference missing');
+  sql+=assertSQL("auth.uid() IS DISTINCT FROM "+owner,'Reconfirmation owner mismatch');
+  sql+=assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM true",'Reconfirmation session rejected');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM true",'Reconfirmation rejected');
-  sql+="UPDATE public.jobs SET status='closed' WHERE id="+job+";\n"+assertSQL(deny,'Closed vacancy eligible');
-  sql+="UPDATE public.jobs SET status='approved',expires_at=clock_timestamp()-interval '1 day' WHERE id="+job+";\n"+assertSQL(deny,'Expired vacancy eligible');
-  sql+="UPDATE public.jobs SET expires_at=clock_timestamp()+interval '1 day' WHERE id="+job+";\n";
-  sql+="UPDATE public.companies SET verification_status='unverified' WHERE id="+company+";\n"+assertSQL(deny,'Unverified company eligible');
-  sql+="UPDATE public.companies SET verification_status='verified' WHERE id="+company+";\n";
+  sql+=assertSQL(eligible,'Reconfirmed owner not eligible');
+  sql+="SAVEPOINT foreign_notice;\n"+claimSQL(b)+assertSQL("auth.uid() IS DISTINCT FROM '"+b.id+"'::uuid",'Foreign context mismatch')+assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM true",'Foreign active session rejected')+assertSQL(deny,'Foreign alert eligible')+"ROLLBACK TO SAVEPOINT foreign_notice; RELEASE SAVEPOINT foreign_notice;\n";
+  sql+="SAVEPOINT employer_notice;\n"+claimSQL(employer)+assertSQL("auth.uid() IS DISTINCT FROM '"+employer.id+"'::uuid",'Employer context mismatch')+assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM false",'Employer gate unexpectedly allowed')+assertSQL(deny,'Employer eligible')+"ROLLBACK TO SAVEPOINT employer_notice; RELEASE SAVEPOINT employer_notice;\n";
+  sql+=assertSQL("auth.uid() IS DISTINCT FROM "+owner,'Restored owner context mismatch')+assertSQL(eligible,'Owner eligibility lost after negative cases');
+  // Expire an already approved vacancy, then restore its expiry. Never
+  // reapprove an expired or closed job as a candidate.
+  sql+="UPDATE public.jobs SET expires_at=clock_timestamp()-interval '1 day' WHERE id="+job+";\n"+assertSQL(deny,'Expired vacancy eligible');
+  sql+="UPDATE public.jobs SET expires_at=clock_timestamp()+interval '1 day' WHERE id="+job+";\n"+assertSQL(eligible,'Valid expiry restoration rejected');
+  sql+="SAVEPOINT closed_notice;\nUPDATE public.jobs SET status='closed' WHERE id="+job+";\n"+assertSQL(deny,'Closed vacancy eligible')+"ROLLBACK TO SAVEPOINT closed_notice; RELEASE SAVEPOINT closed_notice;\n";
+  sql+=assertSQL(eligible,'Approved vacancy rollback not eligible');
+  sql+="SAVEPOINT unverified_notice;\nUPDATE public.companies SET verification_status='unverified' WHERE id="+company+";\n"+assertSQL(deny,'Unverified company eligible')+"ROLLBACK TO SAVEPOINT unverified_notice; RELEASE SAVEPOINT unverified_notice;\n";
+  sql+=assertSQL(eligible,'Verified company rollback not eligible');
   sql+="UPDATE public.candidate_job_alerts SET paused=true WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(deny,'Paused alert eligible');
-  sql+="UPDATE public.candidate_job_alerts SET paused=false WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n";
+  sql+="UPDATE public.candidate_job_alerts SET paused=false WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(eligible,'Resumed alert not eligible');
   sql+="INSERT INTO private.account_access_state(user_id,suspended) VALUES("+owner+",true);\n"+assertSQL(deny,'Suspended candidate eligible');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM false",'Suspended consent accepted');
   sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id="+job+") OR EXISTS(SELECT 1 FROM public.companies WHERE id="+company+") THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
