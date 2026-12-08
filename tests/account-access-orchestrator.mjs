@@ -477,3 +477,11 @@ assert.deepEqual(await reconciliationHttpResponse.json(),{status:'not_found'});
 reconciliationHttpSnapshot={...baselineSnapshot,requestId:target};
 assert.equal((await reconciliationHttp(makeReconciliationRequest())).status,503);
 console.log('PASS read-only reconciliation HTTP boundary, admission, input limits, privacy and snapshot validation (mock only)');
+
+const {createAccountAccessRecoveryHandlers}=await import('../server/proposals/account-access-recovery-handlers.mjs');
+assert.throws(()=>createAccountAccessRecoveryHandlers({}),/dependencies/);
+assert.throws(()=>createAccountAccessRecoveryHandlers({enabled:'true'}),/Invalid recovery configuration/);
+const disabledRecovery=createAccountAccessRecoveryHandlers({origin:apiOrigin,connect:async()=>assert.fail('Disabled composition connected'),verifyCredential:async()=>assert.fail('Disabled composition verified credential'),admin:{getUserById:async()=>assert.fail('Disabled composition provider read'),updateUserById:async()=>assert.fail('Disabled composition provider write')},authorizeBanOwnership:async()=>assert.fail('Disabled composition ownership')});
+assert.equal((await disabledRecovery.reconciliation(makeReconciliationRequest())).status,503);
+assert.equal((await disabledRecovery.mutation(makeApiRequest())).status,503);
+console.log('PASS inactive account access recovery composition default denial (mock only)');
