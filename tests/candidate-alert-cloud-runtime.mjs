@@ -302,6 +302,99 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    phase='credential-bound-real-consent';
    await verifyRealCandidateConsent({env,container,a,b,employer,enablePreference,disablePreference:()=>raceQuery(optOut),
     snapshot:()=>raceQuery("SELECT json_build_array((SELECT coalesce(json_agg(row_to_json(c) ORDER BY c.user_id),'[]'::json) FROM private.candidate_alert_notification_consent c),(SELECT coalesce(json_agg(row_to_json(r) ORDER BY r.user_id),'[]'::json) FROM private.candidate_alert_consent_revision r))::text;")});
+   phase='durable-reservation-physical-races';
+   // Use the already verified storage-other candidate and new, exact synthetic
+   // vacancies. Keep existing alert rows and preference restoration unchanged.
+   const reservationCompany=randomUUID(),reservationAlert=randomUUID(),alternateAlert=randomUUID();
+   const reservationJobs=Array.from({length:4},()=>randomUUID());
+   const qid=id=>{assert.match(id,uuid);return "'"+id+"'::uuid";};
+   const jobSet=reservationJobs.map(qid).join(',');
+   const alertSet=[reservationAlert,alternateAlert].map(qid).join(',');
+   const reservationTable='private.candidate_alert_review_reservations';
+   const reservationFixtureGuard=check(syntheticB+"PERFORM 1 FROM auth.users WHERE id="+qid(employer.id)+" AND email ~ '^pkaajobs-admin-test-employer-[0-9a-f-]{36}@example[.]invalid$' AND is_anonymous=false; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic reservation employer unavailable'; END IF;");
+   const noticeBaseline=raceQuery("SELECT count(*) FROM public.notifications WHERE "+raceScope+";");
+   const reservationCount=id=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+raceScope+" AND job_id="+qid(id)+";");
+   const reservationSnapshot=id=>raceQuery("SELECT coalesce((SELECT row_to_json(r)::text FROM "+reservationTable+" r WHERE "+raceScope+" AND job_id="+qid(id)+"),'null');");
+   const reserve=(id,revision,alertId=reservationAlert)=>"SELECT 'RESERVED='||(private.review_reserve_candidate_alert("+qid(alertId)+","+qid(id)+","+qid(revision)+")->>'status');";
+   const reconfirm=()=>{
+    enablePreference();
+    assert.ok(raceQuery(raceBegin('pkaa-reservation-confirm')+raceContext+consentCall(currentRevision())+'COMMIT;').includes('CONSENT=true'));
+    return currentRevision();
+   };
+   const invokeReservation=(id,revision,alertId)=>raceQuery(raceBegin('pkaa-reservation-replay')+raceContext+reserve(id,revision,alertId)+'COMMIT;');
+   let reservationInstalled=false;
+   try{
+    const companyRef=qid(reservationCompany);
+    const installReservation=reservationSQL.replace(reservationGuard,guard).replace(/commit;\s*$/i,'');
+    let seed=reservationFixtureGuard+"INSERT INTO public.companies(id,owner_id,name,verification_status) VALUES("+companyRef+","+qid(employer.id)+",'Synthetic reservation race company','verified');\n";
+    for(const id of reservationJobs)seed+=seedVacancy(qid(id),companyRef,'approved',"clock_timestamp()+interval '1 day'");
+    seed+=raceContext;
+    for(const [id,frequency] of [[reservationAlert,'weekly'],[alternateAlert,'instant']]){
+     seed+="INSERT INTO public.candidate_job_alerts(user_id,id,keyword,industry,location,frequency,paused) VALUES("+raceActor+","+qid(id)+",'Engineer','Construction','Phnom Penh','"+frequency+"',false);\n";
+    }
+    runSql(installReservation+seed+'COMMIT;');
+    reservationInstalled=true;
+    for(const [index,order] of ['duplicate-commit','duplicate-rollback','optout-first','reservation-first'].entries()){
+     const id=reservationJobs[index],revision=reconfirm();
+     const tag='pkaa-reserve-'+randomUUID(),first=raceConnection(),second=raceConnection();
+     const firstOptOut=order==='optout-first',secondOptOut=order==='reservation-first';
+     try{
+      assert.equal(reservationCount(id),'0');
+      first.send(raceBegin(tag+'-a')+raceContext+(firstOptOut?optOut:reserve(id,revision))+"SELECT 'FIRST_HELD';");
+      await raceUntil(()=>first.out().includes('FIRST_HELD'),'Reservation first connection barrier unavailable');
+      assert.ok(first.out().includes(firstOptOut?'OPTOUT=1':'RESERVED=reserved_for_review'),'First reservation operation rejected');
+      // Outside transactions must not see an uncommitted admission.
+      assert.equal(reservationCount(id),'0');
+      second.end(raceBegin(tag+'-b')+raceContext+(secondOptOut?optOut:reserve(id,revision,alternateAlert))+'COMMIT;');
+      await raceUntil(()=>raceQuery("SELECT count(*) FROM pg_stat_activity w WHERE w.application_name='"+tag+"-b' AND w.wait_event_type='Lock' AND EXISTS(SELECT 1 FROM pg_stat_activity h WHERE h.application_name='"+tag+"-a' AND h.pid=ANY(pg_blocking_pids(w.pid)));")==='1','Reservation physical lock contention unavailable');
+      first.end(order==='duplicate-rollback'?'ROLLBACK;':'COMMIT;');
+      const resultA=await first.done,resultB=await second.done;
+      if(resultA.code!==0||resultB.code!==0){console.error('Reservation race SQLSTATE='+resultA.state+','+resultB.state);throw Error('Reservation physical transaction failed');}
+      const expected=secondOptOut?'OPTOUT=1':order==='duplicate-rollback'?'RESERVED=reserved_for_review':'RESERVED=not_reserved';
+      assert.ok(resultB.out.includes(expected),'Unexpected competing reservation result');
+      if(firstOptOut){
+       assert.equal(reservationCount(id),'0');
+       assert.equal(preferenceState(),'f');
+       assert.equal(consentCount(),'0');
+       const fresh=reconfirm();
+       assert.ok(invokeReservation(id,revision).includes('RESERVED=not_reserved'));
+       assert.ok(invokeReservation(id,fresh).includes('RESERVED=reserved_for_review'));
+      }else{
+       assert.equal(reservationCount(id),'1');
+       if(secondOptOut){assert.equal(preferenceState(),'f');assert.equal(consentCount(),'0');}
+      }
+      const durable=reservationSnapshot(id);
+      const row=JSON.parse(durable);
+      assert.deepEqual(Object.keys(row).sort(),['job_id','reserved_at','user_id']);
+      assert.equal(row.user_id,b.id);assert.equal(row.job_id,id);assert.ok(Number.isFinite(Date.parse(row.reserved_at)));
+      // A fresh consent revision and separate session must never erase the
+      // committed duplicate boundary, including after an opt-out.
+      const fresh=reconfirm();
+      assert.ok(invokeReservation(id,fresh,alternateAlert).includes('RESERVED=not_reserved'));
+      assert.ok(reservationSnapshot(id)===durable,'Duplicate changed committed reservation');
+      console.log('PASS durable reservation physical contention and persistence: '+order);
+     }finally{
+      first.child.kill();second.child.kill();await Promise.allSettled([first.done,second.done]);
+     }
+    }
+    assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+raceScope+" AND job_id IN ("+jobSet+");"),'4');
+    assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+";"),'4');
+    assert.equal(raceQuery("SELECT count(*) FROM public.notifications WHERE "+raceScope+";"),noticeBaseline,'Reservation emitted a notification');
+    console.log('PASS durable reservation committed cross-session persistence, minimal row state and no notification delivery');
+   }finally{
+    if(reservationInstalled){
+     // Drop only the new review schema and remove exact synthetic fixture rows.
+     runSql('BEGIN;\n'+reservationFixtureGuard+
+      "DO $reservation_cleanup$ BEGIN IF EXISTS(SELECT 1 FROM "+reservationTable+" WHERE user_id<>"+raceActor+" OR job_id NOT IN ("+jobSet+")) OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN ("+jobSet+") AND (company_id IS DISTINCT FROM "+qid(reservationCompany)+" OR created_by IS DISTINCT FROM "+qid(employer.id)+" OR description IS DISTINCT FROM 'Synthetic notification job')) OR EXISTS(SELECT 1 FROM public.companies WHERE id="+qid(reservationCompany)+" AND (owner_id IS DISTINCT FROM "+qid(employer.id)+" OR name IS DISTINCT FROM 'Synthetic reservation race company')) THEN RAISE EXCEPTION 'Unexpected reservation cleanup scope'; END IF; END $reservation_cleanup$;\n"+
+      "DROP FUNCTION private.review_reserve_candidate_alert(uuid,uuid,uuid); DROP TABLE "+reservationTable+"; "+
+      "DELETE FROM public.jobs WHERE id IN ("+jobSet+") AND company_id="+qid(reservationCompany)+" AND created_by="+qid(employer.id)+"; "+
+      "DELETE FROM public.companies WHERE id="+qid(reservationCompany)+" AND owner_id="+qid(employer.id)+" AND name='Synthetic reservation race company'; "+
+      "DELETE FROM public.candidate_job_alerts WHERE "+raceScope+" AND id IN ("+alertSet+"); "+
+      "COMMIT;");
+     assert.equal(raceQuery("SELECT (to_regclass('"+reservationTable+"') IS NULL AND to_regprocedure('private.review_reserve_candidate_alert(uuid,uuid,uuid)') IS NULL AND NOT EXISTS(SELECT 1 FROM public.jobs WHERE id IN ("+jobSet+")) AND NOT EXISTS(SELECT 1 FROM public.companies WHERE id="+qid(reservationCompany)+") AND NOT EXISTS(SELECT 1 FROM public.candidate_job_alerts WHERE "+raceScope+" AND id IN ("+alertSet+")))::text;"),'true');
+     console.log('PASS durable reservation physical fixture exact schema and row cleanup');
+    }
+   }
   }finally{
    if(raceInstalled){
     // Restore only the designated synthetic preference and remove only
