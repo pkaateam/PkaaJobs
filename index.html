@@ -1047,9 +1047,10 @@ footer>.container{position:relative;z-index:1}
 #candidateDashboard :is(button,summary,input):focus-visible{outline:2px solid #7655d7;outline-offset:2px}
 #candidateCloudAlertRoot{min-width:0;max-width:100%;overflow-wrap:anywhere}
 #candidateCloudAlertRoot label{display:block;min-width:0;margin:8px 0}
-#candidateCloudAlertRoot :is(input,select,button){box-sizing:border-box;max-width:100%;min-height:44px;font:inherit}
+#candidateCloudAlertRoot :is(input,select,button){box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;font:inherit}
 #candidateCloudAlertRoot :is(input,select){display:block;width:100%}
-#candidateCloudAlertRoot button{white-space:normal;margin:4px 4px 4px 0}
+#candidateCloudAlertRoot button{white-space:normal;overflow-wrap:anywhere;margin:4px 0}
+@media(max-width:600px){#candidateCloudAlertRoot button{display:flex;width:100%;margin-inline:0}}
 #candidateCloudAlertRoot :is(input,select,button):focus-visible{outline:2px solid #7655d7;outline-offset:2px}
 #candidateDashboard #candidateNotificationRecords{display:grid;gap:8px;min-width:0}
 #candidateDashboard #candidateNotificationRecords article{padding:10px;border:1px solid var(--line);border-radius:10px}
