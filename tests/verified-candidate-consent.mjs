@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import {createVerifiedCandidateConsent} from '../server/proposals/verified-candidate-consent.mjs';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
+const start=Date.parse('2026-12-08T00:00:00Z');
+let mode,now,calls,releases,verified,connections,gates;
+function reset(m='normal'){mode=m;now=start;calls=[];releases=[];verified=0;connections=0;gates=0;}
+reset();
+const auth={
+ async getClaims(value){assert.equal(value,token);verified++;if(mode==='forged')return {error:Error('private provider detail')};return {data:{claims:{iss:issuer,aud:'authenticated',role:'authenticated',is_anonymous:mode==='anonymous',sub:mode==='identityChanged'&&verified===2?id(9):actor,session_id:mode==='sessionChanged'&&verified===2?id(8):session,exp:start/1000+(mode==='expired'?-1:60),iat:start/1000-60}}};},
+ async getUser(value){assert.equal(value,token);return {data:{user:{id:mode==='wrongUser'?id(9):mode==='identityChanged'&&verified===2?id(9):actor,role:'authenticated',is_anonymous:false,banned_until:mode==='banned'?'2099-01-01T00:00:00Z':null}}};}
+};
+const config={auth,issuer,now:()=>now,connect:async()=>{connections++;return {async query(sql,params){calls.push({sql,params});
+ if(sql.startsWith('begin'))return {command:'BEGIN'};
+ if(sql==='rollback'){if(mode==='rollbackFailure')throw Error('private rollback detail');return {command:'ROLLBACK'};}
+ if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
+ if(sql.startsWith('select set_config')){assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.deepEqual(params.slice(1),[actor,'authenticated']);return {rows:[{}]};}
+ if(sql.startsWith('select auth.uid()')){gates++;return {rows:[{actor:mode==='wrongDbActor'?id(9):actor,active:!(mode==='revoked'||mode==='lateRevocation'&&gates===2)}]};}
+ if(sql.startsWith('select role')){assert.deepEqual(params,[actor]);return {rows:mode==='employer'?[{role:'employer'}]:mode==='ambiguous'?[{role:'candidate'},{role:'admin'}]:[{role:'candidate'}]};}
+ if(sql.includes('review_candidate_alert_consent_revision()'))return {rows:[{revision:mode==='disabledPreference'?null:revision}]};
+ if(sql.includes('review_set_candidate_alert_consent(')){assert.deepEqual(params,[true,'en',true,revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{accepted:mode!=='stale'}]};}
+ throw Error('Unexpected query');
+ },async release(destroy){releases.push(destroy);}};}};
+const confirmation={action:'confirm',granted:true,locale:'en',confirmed:true,revision};
+const api=createVerifiedCandidateConsent({...config,enabled:true});
+const reject=async fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
+await reject(()=>createVerifiedCandidateConsent(config).execute(token,{action:'revision'}));assert.equal(connections,0);
+assert.deepEqual(await api.execute(token,{action:'revision'}),{status:'confirmation_required',revision,deliveryAuthorized:false});assert.equal(verified,2);assert.equal(gates,2);assert.deepEqual(releases,[false]);
+reset();assert.deepEqual(await api.execute(token,confirmation),{status:'confirmed',deliveryAuthorized:false});assert.equal(calls.at(-1).sql,'commit');
+reset('stale');assert.deepEqual(await api.execute(token,confirmation),{status:'not_confirmed',deliveryAuthorized:false});
+reset('disabledPreference');assert.deepEqual(await api.execute(token,{action:'revision'}),{status:'unavailable',deliveryAuthorized:false});
+for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>api.execute(token,confirmation));assert.equal(connections,0);}
+for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','lateExpiry','workFailure','rollbackFailure','commitFailure']){
+ reset(m);await reject(()=>api.execute(token,confirmation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');
+ if(['revoked','wrongDbActor','employer','ambiguous'].includes(m))assert.ok(!calls.some(c=>c.sql.includes('review_set_candidate_alert_consent')));
+}
+reset();for(const request of [{...confirmation,ownerId:id(9)},{...confirmation,sessionId:id(8)},{...confirmation,confirmed:false},{...confirmation,revision:'invalid'},{action:'sql'}])await reject(()=>api.execute(token,request));assert.equal(connections,0);
+console.log('PASS verified candidate consent: provider identity, strict live gate, role isolation, revision binding, stale denial, expiry, rollback, connection disposal and minimal response');

@@ -1,0 +1,68 @@
+// B01-D01-C review only. No HTTP route, grants, scheduler or delivery.
+// Reuse the project-pinned provider verifier; never decode unverified JWTs.
+// connect must return a dedicated PostgreSQL client with release(destroy).
+import {createSupabaseCredentialVerifier} from './supabase-credential-verifier.mjs';
+const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
+const denied=()=>Error('Candidate consent authorization unavailable');
+const single=r=>{if(!Array.isArray(r?.rows)||r.rows.length!==1)throw denied();return r.rows[0];};
+export function createVerifiedCandidateConsent({enabled=false,connect,auth,issuer,now=Date.now}={}){
+ if(typeof connect!=='function')throw denied();
+ const verify=createSupabaseCredentialVerifier({auth,issuer,now});
+ async function execute(credential,request){
+  if(enabled!==true)throw denied();
+  // No caller-controlled identity, session, SQL or generic callback.
+  let operation;
+  if(exact(request,['action'])&&request.action==='revision')operation=Object.freeze({action:'revision'});
+  else if(exact(request,['action','granted','locale','confirmed','revision'])&&request.action==='confirm'&&typeof request.granted==='boolean'&&['en','km','zh'].includes(request.locale)&&request.confirmed===true&&uuid(request.revision))operation=Object.freeze({...request});
+  else throw denied();
+  let client,started=false,committed=false;
+  try{
+   const claims=await verify(credential);
+   const actor=claims.sub,session=claims.session_id,expiry=claims.exp;
+   const active=()=>uuid(actor)&&uuid(session)&&Number.isSafeInteger(expiry)&&expiry>now()/1000;
+   if(!active())throw denied();
+   client=await connect();
+   if(typeof client?.query!=='function'||typeof client?.release!=='function')throw denied();
+   const begin=await client.query('begin isolation level read committed read write');
+   if(begin?.command!=='BEGIN')throw denied();
+   started=true;
+   await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:actor,session_id:session,role:'authenticated',is_anonymous:false}),actor,'authenticated']);
+   const gate=async()=>{
+    // Existing strict gate locks user, candidate role, session and account state
+    // in reviewed order; then reject ambiguous/privileged multi-role identities.
+    const row=single(await client.query('select auth.uid() as actor, private.candidate_alert_lock_active_session() as active'));
+    if(!active()||row.actor!==actor||row.active!==true)throw denied();
+    const roles=await client.query('select role from public.user_roles where user_id=$1::uuid for share',[actor]);
+    if(roles?.rows?.length!==1||roles.rows[0].role!=='candidate')throw denied();
+   };
+   await gate();
+   let result;
+   if(operation.action==='revision'){
+    const row=single(await client.query('select private.review_candidate_alert_consent_revision() as revision'));
+    if(row.revision!==null&&!uuid(row.revision))throw denied();
+    result=row.revision===null?{status:'unavailable',deliveryAuthorized:false}:{status:'confirmation_required',revision:row.revision,deliveryAuthorized:false};
+   }else{
+    const row=single(await client.query('select private.review_set_candidate_alert_consent($1::boolean,$2::text,$3::boolean,$4::uuid) as accepted',[operation.granted,operation.locale,true,operation.revision]));
+    if(typeof row.accepted!=='boolean')throw denied();
+    result={status:row.accepted?'confirmed':'not_confirmed',deliveryAuthorized:false};
+   }
+   const fresh=await verify(credential);
+   if(fresh.sub!==actor||fresh.session_id!==session||fresh.exp!==expiry||!active())throw denied();
+   await gate();
+   if(!active())throw denied();
+   const commit=await client.query('commit');
+   if(commit?.command!=='COMMIT')throw denied();
+   started=false;committed=true;
+   return Object.freeze(result);
+  }catch{
+   if(started){try{await client.query('rollback');}catch{}}
+   throw denied();
+  }finally{
+   // Even a confirmed rollback is discarded; no failed or uncertain
+   // transaction can return its connection to a reusable pool.
+   if(client){try{await client.release(!committed);}catch{throw denied();}}
+  }
+ }
+ return Object.freeze({execute});
+}
