@@ -142,7 +142,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   const pref="public.notification_preferences WHERE user_id="+owner;
   const alert="public.candidate_job_alerts WHERE user_id="+owner+" AND id='"+created.id+"'::uuid";
   let sql=checkpoint('INSTALL_REVIEW_SQL')+notificationSQL.replace(notificationGuard,guard).replace(/commit;\s*$/i,'');
-  sql+=assertSQL("has_function_privilege('authenticated','private.review_candidate_alert_eligibility(uuid,uuid)','EXECUTE') OR has_function_privilege('anon','private.review_set_candidate_alert_consent(boolean,text,boolean)','EXECUTE') OR has_table_privilege('service_role','private.candidate_alert_notification_consent','SELECT')",'Unexpected notification review ACL');
+  sql+=assertSQL("has_function_privilege('authenticated','private.review_candidate_alert_eligibility(uuid,uuid)','EXECUTE') OR has_function_privilege('anon','private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)','EXECUTE') OR has_table_privilege('service_role','private.candidate_alert_notification_consent','SELECT') OR has_table_privilege('authenticated','private.candidate_alert_consent_revision','SELECT') OR has_function_privilege('authenticated','private.review_candidate_alert_consent_revision()','EXECUTE') OR has_function_privilege('service_role','private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)','EXECUTE')",'Unexpected notification review ACL');
   sql+=checkpoint('COMPANY_FIXTURE')+"INSERT INTO public.companies(id,owner_id,name,verification_status) VALUES("+company+",'"+employer.id+"'::uuid,'Synthetic notification company','verified');\n";
   sql+=checkpoint('VACANCY_FIXTURE')+"INSERT INTO public.jobs(id,company_id,created_by,title,description,status,location,industry,expires_at) VALUES("+job+","+company+",'"+employer.id+"'::uuid,'វិស្វករ Engineer','Synthetic notification job','approved','Phnom Penh','Construction',clock_timestamp()+interval '1 day');\n";
   // Seed distinct immutable negative vacancy states before applying any JWT
@@ -153,18 +153,31 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+=checkpoint('NEGATIVE_VACANCY_FIXTURES')+seedVacancy(closedJob,company,'closed',"clock_timestamp()+interval '1 day'")+seedVacancy(expiredJob,company,'approved',"clock_timestamp()-interval '1 day'")+seedVacancy(unverifiedJob,unverifiedCompany,'approved',"clock_timestamp()+interval '1 day'");
   sql+=checkpoint('PREFERENCE_FIXTURE')+"INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+owner+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true;\n";
   sql+=claimSQL(a)+assertSQL('auth.uid() IS DISTINCT FROM '+owner,'Trusted owner context mismatch')+assertSQL('private.candidate_alert_lock_active_session() IS DISTINCT FROM true','Active candidate gate rejected')+assertSQL(deny,'Default preference is not explicit consent');
-  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',false) IS DISTINCT FROM false",'Unconfirmed consent accepted');
-  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM true",'Explicit consent rejected');
+  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',false,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM false",'Unconfirmed consent accepted');
+  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Explicit consent rejected');
   sql+=assertSQL(eligible,'Eligible owner rejected');
+  const savedRevision="nullif(current_setting('pkaa.review_revision',true),'')::uuid";
+  const saveRevision="SELECT set_config('pkaa.review_revision',private.review_candidate_alert_consent_revision()::text,true);\n";
+  sql+=saveRevision+assertSQL(savedRevision+" IS NULL",'Missing active confirmation revision');
+  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,"+savedRevision+") IS DISTINCT FROM true",'Current revision rejected');
+  sql+=assertSQL("private.review_set_candidate_alert_consent(false,'en',true,"+savedRevision+") IS DISTINCT FROM false",'Consumed revision replay accepted');
+  sql+=assertSQL(eligible,'Replay changed valid consent');
+  sql+=saveRevision;
+
   // Keep the positive consent sequence under one verified candidate identity.
   // Cross-identity negative cases run in rollback-isolated savepoints below.
   sql+="UPDATE public.notification_preferences SET in_app_enabled=false WHERE user_id="+owner+";\n"+assertSQL(deny,'Opt-out ignored');
   sql+=assertSQL("EXISTS(SELECT 1 FROM private.candidate_alert_notification_consent WHERE user_id="+owner+")",'Opt-out consent row retained');
+  sql+=assertSQL("private.review_candidate_alert_consent_revision() IS NOT NULL",'Disabled preference issued revision');
+  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,"+savedRevision+") IS DISTINCT FROM false",'Disabled preference accepted stale consent');
   sql+="UPDATE public.notification_preferences SET in_app_enabled=true WHERE user_id="+owner+";\n"+assertSQL(deny,'Opt-in silently restored consent');
   sql+=assertSQL("NOT EXISTS(SELECT 1 FROM "+pref+" AND in_app_enabled)",'Reenabled preference missing');
+  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,"+savedRevision+") IS DISTINCT FROM false",'Opt-out revision survived reenable');
+  sql+=assertSQL("private.review_candidate_alert_consent_revision() IS NOT DISTINCT FROM "+savedRevision,'Recreated revision reused stale token');
+  sql+=assertSQL(deny,'Stale consent changed eligibility');
   sql+=assertSQL("auth.uid() IS DISTINCT FROM "+owner,'Reconfirmation owner mismatch');
   sql+=assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM true",'Reconfirmation session rejected');
-  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM true",'Reconfirmation rejected');
+  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Reconfirmation rejected');
   sql+=assertSQL(eligible,'Reconfirmed owner not eligible');
   sql+="SAVEPOINT foreign_notice;\n"+claimSQL(b)+assertSQL("auth.uid() IS DISTINCT FROM '"+b.id+"'::uuid",'Foreign context mismatch')+assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM true",'Foreign active session rejected')+assertSQL(deny,'Foreign alert eligible')+"ROLLBACK TO SAVEPOINT foreign_notice; RELEASE SAVEPOINT foreign_notice;\n";
   sql+="SAVEPOINT employer_notice;\n"+claimSQL(employer)+assertSQL("auth.uid() IS DISTINCT FROM '"+employer.id+"'::uuid",'Employer context mismatch')+assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM false",'Employer gate unexpectedly allowed')+assertSQL(deny,'Employer eligible')+"ROLLBACK TO SAVEPOINT employer_notice; RELEASE SAVEPOINT employer_notice;\n";
@@ -184,8 +197,8 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+="UPDATE public.candidate_job_alerts SET paused=true WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(deny,'Paused alert eligible');
   sql+="UPDATE public.candidate_job_alerts SET paused=false WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(eligible,'Resumed alert not eligible');
   sql+="INSERT INTO private.account_access_state(user_id,suspended) VALUES("+owner+",true);\n"+assertSQL(deny,'Suspended candidate eligible');
-  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM false",'Suspended consent accepted');
-  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN("+[job,closedJob,expiredJob,unverifiedJob].join(",")+")) OR EXISTS(SELECT 1 FROM public.companies WHERE id IN("+[company,unverifiedCompany].join(",")+")) THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
+  sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM false",'Suspended consent accepted');
+  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regclass('private.candidate_alert_consent_revision') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_consent_revision()') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN("+[job,closedJob,expiredJob,unverifiedJob].join(",")+")) OR EXISTS(SELECT 1 FROM public.companies WHERE id IN("+[company,unverifiedCompany].join(",")+")) THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
   runSql(sql);
   console.log('PASS private notification review: explicit consent, opt-out, reconfirmation, owner and role isolation, vacancy restrictions, paused and suspended denial, rollback cleanup');
   phase='denial';
