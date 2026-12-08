@@ -78,7 +78,8 @@ async function connectOwner(container,marker){
   }
  };
 }
-export async function verifyProtectedProviderLifecycle({env,container,guard,runSql,check,adapter,administrator,verifyPeer,createAlert,verifyDenied,verifyFresh}){
+export async function verifyProtectedProviderLifecycle({env,container,guard,runSql,check,adapter,administrator,verifyPeer,createAlert,verifyDenied,verifyFresh,mode='active-session'}){
+ assert.ok(['active-session','provider-revoked-first'].includes(mode));
  const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
  assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
@@ -167,8 +168,20 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
   phase='authorization';
   await assert.rejects(()=>execute(oldToken,suspension));
   assert.deepEqual(await journal(),[]);assert.equal(writes,0);
+  if(mode==='provider-revoked-first'){
+   phase='supported-provider-global-logout';
+   // Independent supported user logout before any ban. This is not an
+   // administrator-by-UUID revocation mechanism. No target token is stored
+   // in the service or supplied by the administrator.
+   await adapter.signOut(oldToken);logoutAccepted=true;
+   const sessions=await inspect('select count(*)::int as remaining from auth.sessions where user_id=$1::uuid',[target]);
+   assert.deepEqual(sessions,[{remaining:0}]);
+   await verifyDenied(old,alert);await verifyPeer();
+   console.log('PASS supported real provider global logout before protected lifecycle, exact session absence and stale CRUD denial');
+  }
   phase='actual-provider-suspension';
   const result=await execute(administrator.token,suspension);
+  if(mode==='provider-revoked-first'){assert.equal(result.status,'complete','Already revoked provider lifecycle must complete');assert.equal(revokeAttempts,0,'No revocation call for confirmed empty session inventory');}
   const closed=await inventory();
   assert.ok(closed?.suspended&&closed.revision===1&&closed.banned===true);
   assert.equal(writes,1);
@@ -193,9 +206,16 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
    await delay(1100);
    const fresh={id:target,token:(await adapter.signIn({email,password})).access_token};
    assert.notEqual(fresh.token,oldToken);
+   const oldClaims=JSON.parse(Buffer.from(oldToken.split('.')[1],'base64url'));
+   const freshClaims=JSON.parse(Buffer.from(fresh.token.split('.')[1],'base64url'));
+   assert.equal(oldClaims.sub,target);assert.equal(freshClaims.sub,target);
+   assert.match(oldClaims.session_id,uuid);assert.match(freshClaims.session_id,uuid);
+   assert.notEqual(oldClaims.session_id,freshClaims.session_id);
+   const freshInventory=await inspect('select count(*)::int as active from auth.sessions s join private.account_access_state a on a.user_id=s.user_id where s.user_id=$1::uuid and s.id=$2::uuid and s.created_at>a.sessions_valid_after and not a.suspended',[target,freshClaims.session_id]);
+   assert.deepEqual(freshInventory,[{active:1}]);
    await verifyFresh(fresh,alert);await verifyDenied(old,alert);await verifyPeer();
    await adapter.signOut(fresh.token);
-   console.log('PASS actual protected administrator provider session revocation, audited restoration, exact replay and fresh-session alert access');
+   console.log(mode==='provider-revoked-first'?'PASS mandatory already-revoked provider lifecycle: actual audited suspension and restoration, exact replay, stale denial and fresh-session access':'PASS actual protected administrator provider session revocation, audited restoration, exact replay and fresh-session alert access');
   }else{
    // The pinned provider may refuse logout of a banned user. Do not label
    // that outcome a completed lifecycle, bypass the provider, or reopen gate.
@@ -203,6 +223,12 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
    assert.deepEqual(await journal(),[{request_id:suspendId,action:'suspend',phase:'auth_banned'}]);
    await assert.rejects(()=>execute(administrator.token,restoration));
    assert.equal(writes,1);assert.equal((await inventory()).suspended,true);
+   // Retry the original request without changing authority or adopting a new
+   // ban. Provider failure must not duplicate audit or reopen the gate.
+   assert.equal((await execute(administrator.token,suspension)).status,'unconfirmed');
+   assert.deepEqual(await journal(),[{request_id:suspendId,action:'suspend',phase:'auth_banned'}]);
+   assert.equal(writes,1);assert.equal((await audit()).length,1);
+   assert.equal((await inventory()).suspended,true);
    await verifyDenied(old,alert);await verifyPeer();
    console.log('PASS fail-closed protected administrator provider revocation boundary; complete supported revocation/restoration remains unaccepted');
   }

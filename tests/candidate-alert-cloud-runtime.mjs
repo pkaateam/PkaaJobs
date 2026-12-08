@@ -204,7 +204,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    console.log('PASS disposable protected administrator role writer baseline restored');
   }
   phase='protected-administrator-provider-lifecycle';
-  await verifyProtectedProviderLifecycle({env,container,guard,runSql,check,adapter,administrator,
+  for(const mode of ['active-session','provider-revoked-first'])await verifyProtectedProviderLifecycle({env,container,guard,runSql,check,adapter,administrator,mode,
    verifyPeer:async()=>assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel),
    createAlert:async identity=>{
     const rows=await request(identity,path(),'POST',{id:randomUUID(),user_id:identity.id,...values,keyword:'Synthetic protected provider lifecycle'},'return=representation');
