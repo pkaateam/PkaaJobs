@@ -1045,6 +1045,12 @@ footer>.container{position:relative;z-index:1}
 #candidateDashboardMetrics{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}
 #candidateDashboard,#candidateDashboard :is(section,article,fieldset){min-width:0;max-width:100%;overflow-wrap:anywhere}
 #candidateDashboard :is(button,summary,input):focus-visible{outline:2px solid #7655d7;outline-offset:2px}
+#candidateCloudAlertRoot{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#candidateCloudAlertRoot label{display:block;min-width:0;margin:8px 0}
+#candidateCloudAlertRoot :is(input,select,button){box-sizing:border-box;max-width:100%;min-height:44px;font:inherit}
+#candidateCloudAlertRoot :is(input,select){display:block;width:100%}
+#candidateCloudAlertRoot button{white-space:normal;margin:4px 4px 4px 0}
+#candidateCloudAlertRoot :is(input,select,button):focus-visible{outline:2px solid #7655d7;outline-offset:2px}
 #candidateDashboard #candidateNotificationRecords{display:grid;gap:8px;min-width:0}
 #candidateDashboard #candidateNotificationRecords article{padding:10px;border:1px solid var(--line);border-radius:10px}
 #candidateDashboard #candidateNotificationPreferences label{flex-wrap:wrap;overflow-wrap:anywhere}
@@ -7207,12 +7213,12 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
 // CAN-R07-C03: isolated candidate cloud preferences; never activate on hosted builds.
 const candidateCloudAlertsReleased=false;
 if(candidateCloudAlertsReleased===true){
-  const panel=el('candidateDashboard'),root=document.createElement('div');
+  const panel=el('candidateDashboard'),dialog=el('pkaiTools'),settings=el('cloudSettings'),root=document.createElement('div');
   root.id='candidateCloudAlertRoot';root.hidden=true;panel.append(root);
   let workspace=null,resetPending=false;
   const getSession=()=>{
     const owner=account?.user?.id;
-    return !resetPending&&panel.open&&!panel.hidden&&owner&&currentUser?.id===owner&&canApplyAsCandidate()?{owner,generation:sessionGeneration,role:'candidate',verified:true}:null;
+    return !resetPending&&dialog.open&&settings.open&&panel.open&&!panel.hidden&&owner&&currentUser?.id===owner&&canApplyAsCandidate()?{owner,generation:sessionGeneration,role:'candidate',verified:true}:null;
   };
   const reset=()=>{workspace?.reset();root.replaceChildren();root.hidden=true;};
   const sync=()=>{if(!workspace||!getSession()){reset();return;}workspace.sync(locale);};
@@ -7220,8 +7226,9 @@ if(candidateCloudAlertsReleased===true){
   window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;sync();});
   window.addEventListener('pkaa-auth-locale',sync);
   panel.addEventListener('toggle',sync);
-  el('cloudSettings')?.addEventListener('toggle',()=>{if(!el('cloudSettings').open)reset();else sync();});
-  el('pkaiTools')?.addEventListener('close',reset);
+  settings.addEventListener('toggle',sync);
+  dialog.addEventListener('toggle',sync);
+  dialog.addEventListener('close',reset);
   void import('./client/proposals/candidate-alert-workspace.mjs').then(({createCandidateAlertWorkspace})=>{
     workspace=createCandidateAlertWorkspace({enabled:candidateCloudAlertsReleased,document,root,getSession,request:api,newId:()=>crypto.randomUUID()});
     sync();

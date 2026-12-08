@@ -47,7 +47,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    stage='read-roles';const actual=await adapter.readRoles(user.id,entry.token);
    assert.ok(Array.isArray(actual)&&actual.length===1&&actual[0]===role);
    fixtures[kind]={id:user.id,token:entry.token};
-   if(browserWork&&['candidate','employer','storage-owner'].includes(kind))browserCredentials.set(kind,{email,password});
+   if(browserWork&&['candidate','employer','storage-owner','storage-other'].includes(kind))browserCredentials.set(kind,{email,password});
   }
   // Only the designated disposable storage-owner identity can be logged out
   // early by integrated communication acceptance. Confirmed logout consumes
@@ -63,13 +63,13 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
   // Rotate that exact fixture's API session before/after the browser; never
   // hand out passwords in the fixture map or touch unrelated accounts.
   const runParticipantBrowser=async(kind,runBrowser)=>{
-   assert.ok(browserWork&&['candidate','employer','storage-owner'].includes(kind)&&typeof runBrowser==='function');
+   assert.ok(browserWork&&['candidate','employer','storage-owner','storage-other'].includes(kind)&&typeof runBrowser==='function');
    const fixture=fixtures[kind],credentials=browserCredentials.get(kind);
    const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
    assert.ok(entry&&credentials&&entry.email===credentials.email);
    browserCredentials.delete(kind); // one replay per participant
    await adapter.signOut(entry.token);delete entry.token;delete fixture.token;
-   const role=kind==='storage-owner'?'candidate':kind;
+   const role=kind.startsWith('storage-')?'candidate':kind;
    const identity={id:entry.id,email:entry.email,password:credentials.password,role};
    try{await runBrowser(identity);}
    finally{

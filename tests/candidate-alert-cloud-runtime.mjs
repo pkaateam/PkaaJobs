@@ -6,10 +6,11 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
 import {createCandidateCloudAlerts} from '../client/proposals/candidate-alert-cloud-client.mjs';
+import {runAuthenticatedBrowser} from './local-authenticated-browser.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const table='/rest/v1/candidate_job_alerts';
 const fields='id,user_id,keyword,industry,location,experience,frequency,paused';
-export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter}){
+export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lifecycle}){
  const origin=acceptanceOrigin(env);
  assert.equal(origin.origin,'http://127.0.0.1:54321');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
@@ -107,6 +108,22 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter}){
   assert.deepEqual(await second.client.list(),[]);
   assert.deepEqual(await other.client.list(),[]);
   console.log('PASS candidate cloud alerts: real provider owner CRUD, independent client synchronization, stale writes, cross-account/role/anonymous denial, quota and local logout');
+  phase='real-browser-workspace';
+  assert.equal(env.PK_LOCAL_BROWSER_OPT_IN,'real-disposable-browser-only');
+  assert.equal(typeof lifecycle?.runParticipantBrowser,'function');
+  const sentinel=await request(a,path(),'POST',{id:randomUUID(),user_id:a.id,...values,keyword:'Synthetic foreign owner alert'},'return=representation');
+  assert.equal(sentinel.length,1);
+  const browserEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
+  await lifecycle.runParticipantBrowser('storage-other',async identity=>{
+   assert.equal(identity.id,b.id);
+   await runAuthenticatedBrowser({env:browserEnv,identity,viewport:'1440,900',cloudAlerts:'create'});
+   await runAuthenticatedBrowser({env:browserEnv,identity,viewport:'390,844',cloudAlerts:'verify'});
+  });
+  assert.deepEqual(await request(b,path({user_id:'eq.'+b.id})),[]);
+  assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  await request(a,path({user_id:'eq.'+a.id}),'DELETE',undefined,'return=representation');
+  assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),[]);
+  console.log('PASS real candidate cloud workspace: independent desktop and mobile browser profiles, explicit confirmation, persistence, locale, owner isolation, deletion, close and logout cleanup');
  }catch{
   console.error('Candidate cloud alert runtime failed phase='+phase);
   throw Error('Disposable candidate cloud alert acceptance failed');
