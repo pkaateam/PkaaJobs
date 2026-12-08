@@ -28,7 +28,18 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
  const container=execFileSync('docker',['ps','--filter','network=pkaa-runtime','--filter','name=supabase_db_','--format','{{.ID}}'],{env:dockerEnv,encoding:'utf8',timeout:5000}).trim();
  assert.match(container,/^[a-f0-9]{12}$/);
  const guard="IF current_database()<>'postgres' OR current_user<>'postgres' OR NOT EXISTS (SELECT 1 FROM private.pkaajobs_local_acceptance_marker WHERE singleton AND marker='"+env.PK_LOCAL_DB_MARKER+"'::uuid) THEN RAISE EXCEPTION 'Local marker mismatch'; END IF;";
- const runSql=sql=>{try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1'],{input:sql,env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}catch{throw Error('Disposable alert SQL failed');}};
+ const runSql=sql=>{
+  try{execFileSync('docker',['exec','-i',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate'],{input:sql,env:dockerEnv,stdio:['pipe','pipe','pipe'],timeout:20000});}
+  catch(error){
+   // psql output is untrusted: emit only a fixed checkpoint and a SQLSTATE.
+   const stdout=String(error.stdout??'').slice(-65536);
+   const stderr=String(error.stderr??'').slice(-65536);
+   const checkpoint=[...stdout.matchAll(/^NOTICE_CHECKPOINT ([A-Z0-9_]{1,48})\s*$/gm)].at(-1)?.[1]??'UNKNOWN';
+   const state=stderr.match(/(?:^|\n)(?:psql:[^\n]*?: )?(?:ERROR|FATAL|PANIC):\s+([0-9A-Z]{5})(?:\s|$)/)?.[1]??'UNKNOWN';
+   console.error('Disposable alert SQL failure checkpoint='+checkpoint+' sqlstate='+state);
+   throw Error('Disposable alert SQL failed');
+  }
+ };
  const check=(body='')=>'DO $local_alert$ BEGIN '+guard+body+' END $local_alert$;\n';
  // Only the fixture database-name guard changes; policies, grants and quota
  // invariants are identical to the already tested review SQL.
@@ -110,25 +121,32 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   // All consent DDL, fixture changes and assertions are rolled back together.
   // Verified fixture JWTs are used only by the trusted postgres harness.
   const companyId=randomUUID(),jobId=randomUUID();
+  // Verify provider identity before deriving the minimal trusted fixture context.
+  for(const identity of [a,b,employer]){
+   const verified=await adapter.getUser(identity.token);
+   assert.equal(verified.id,identity.id);assert.equal(verified.is_anonymous,false);
+  }
+  const checkpoint=label=>'\\echo NOTICE_CHECKPOINT '+label+'\n';
   const claimSQL=identity=>{
    const claims=JSON.parse(Buffer.from(identity.token.split('.')[1],'base64url'));
    assert.equal(claims.sub,identity.id);assert.match(claims.session_id,uuid);
    assert.equal(claims.role,'authenticated');assert.equal(claims.is_anonymous,false);
-   return "SELECT set_config('request.jwt.claims','"+JSON.stringify({sub:identity.id,session_id:claims.session_id,role:'authenticated',is_anonymous:false,iat:claims.iat,exp:claims.exp})+"',true);\nSELECT set_config('request.jwt.claim.sub','"+identity.id+"',true);\n";
+   assert.ok(Number.isSafeInteger(claims.iat)&&Number.isSafeInteger(claims.exp));
+   return checkpoint('JWT_CONTEXT')+"SELECT set_config('request.jwt.claims','"+JSON.stringify({sub:identity.id,session_id:claims.session_id,role:'authenticated',is_anonymous:false,iat:claims.iat,exp:claims.exp})+"',true);\nSELECT set_config('request.jwt.claim.sub','"+identity.id+"',true);\n";
   };
   const decision="private.review_candidate_alert_eligibility('"+created.id+"'::uuid,'"+jobId+"'::uuid)";
   const deny=decision+" IS DISTINCT FROM '{\"status\":\"ineligible\",\"deliveryAuthorized\":false}'::jsonb";
   const eligible=decision+" IS DISTINCT FROM '{\"status\":\"eligible_for_review\",\"kind\":\"candidate_job_alert\",\"locale\":\"en\",\"frequency\":\"daily\",\"deliveryAuthorized\":false}'::jsonb";
-  const assertSQL=(condition,label)=>"DO $notice_test$ BEGIN IF "+condition+" THEN RAISE EXCEPTION '"+label+"'; END IF; END $notice_test$;\n";
+  const assertSQL=(condition,label)=>checkpoint(label.toUpperCase().replace(/[^A-Z0-9]+/g,'_').slice(0,48))+"DO $notice_test$ BEGIN IF "+condition+" THEN RAISE EXCEPTION '"+label+"'; END IF; END $notice_test$;\n";
   const owner="'"+a.id+"'::uuid",job="'"+jobId+"'::uuid",company="'"+companyId+"'::uuid";
   const pref="public.notification_preferences WHERE user_id="+owner;
   const alert="public.candidate_job_alerts WHERE user_id="+owner+" AND id='"+created.id+"'::uuid";
-  let sql=notificationSQL.replace(notificationGuard,guard).replace(/commit;\s*$/i,'');
+  let sql=checkpoint('INSTALL_REVIEW_SQL')+notificationSQL.replace(notificationGuard,guard).replace(/commit;\s*$/i,'');
   sql+=assertSQL("has_function_privilege('authenticated','private.review_candidate_alert_eligibility(uuid,uuid)','EXECUTE') OR has_function_privilege('anon','private.review_set_candidate_alert_consent(boolean,text,boolean)','EXECUTE') OR has_table_privilege('service_role','private.candidate_alert_notification_consent','SELECT')",'Unexpected notification review ACL');
-  sql+="INSERT INTO public.companies(id,owner_id,name,verification_status) VALUES("+company+",'"+employer.id+"'::uuid,'Synthetic notification company','verified');\n";
-  sql+="INSERT INTO public.jobs(id,company_id,created_by,title,description,status,location,industry,expires_at) VALUES("+job+","+company+",'"+employer.id+"'::uuid,'វិស្វករ Engineer','Synthetic notification job','approved','Phnom Penh','Construction',clock_timestamp()+interval '1 day');\n";
-  sql+="INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+owner+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true;\n";
-  sql+=claimSQL(a)+assertSQL(deny,'Default preference is not explicit consent').replace(deny,decision+" IS DISTINCT FROM '{\"status\":\"ineligible\",\"deliveryAuthorized\":false}'::jsonb");
+  sql+=checkpoint('COMPANY_FIXTURE')+"INSERT INTO public.companies(id,owner_id,name,verification_status) VALUES("+company+",'"+employer.id+"'::uuid,'Synthetic notification company','verified');\n";
+  sql+=checkpoint('VACANCY_FIXTURE')+"INSERT INTO public.jobs(id,company_id,created_by,title,description,status,location,industry,expires_at) VALUES("+job+","+company+",'"+employer.id+"'::uuid,'វិស្វករ Engineer','Synthetic notification job','approved','Phnom Penh','Construction',clock_timestamp()+interval '1 day');\n";
+  sql+=checkpoint('PREFERENCE_FIXTURE')+"INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+owner+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true;\n";
+  sql+=claimSQL(a)+assertSQL('auth.uid() IS DISTINCT FROM '+owner,'Trusted owner context mismatch')+assertSQL('private.candidate_alert_lock_active_session() IS DISTINCT FROM true','Active candidate gate rejected')+assertSQL(deny,'Default preference is not explicit consent');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',false) IS DISTINCT FROM false",'Unconfirmed consent accepted');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM true",'Explicit consent rejected');
   sql+=assertSQL(eligible,'Eligible owner rejected');
@@ -145,7 +163,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+="UPDATE public.candidate_job_alerts SET paused=false WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n";
   sql+="INSERT INTO private.account_access_state(user_id,suspended) VALUES("+owner+",true);\n"+assertSQL(deny,'Suspended candidate eligible');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM false",'Suspended consent accepted');
-  sql+="ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id="+job+") OR EXISTS(SELECT 1 FROM public.companies WHERE id="+company+") THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
+  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id="+job+") OR EXISTS(SELECT 1 FROM public.companies WHERE id="+company+") THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
   runSql(sql);
   console.log('PASS private notification review: explicit consent, opt-out, reconfirmation, owner and role isolation, vacancy restrictions, paused and suspended denial, rollback cleanup');
   phase='denial';
