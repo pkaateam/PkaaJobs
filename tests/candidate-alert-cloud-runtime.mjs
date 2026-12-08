@@ -1,6 +1,6 @@
 // CAN-R07-C02: real loopback PostgREST; existing disposable identities only.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {verifyCandidateAlertLifecycleRaces} from './candidate-alert-lifecycle-races.mjs';
 import {verifyProtectedProviderLifecycle} from './protected-provider-lifecycle-runtime.mjs';
 import {readFileSync} from 'node:fs';
@@ -201,6 +201,93 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regclass('private.candidate_alert_consent_revision') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_consent_revision()') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN("+[job,closedJob,expiredJob,unverifiedJob].join(",")+")) OR EXISTS(SELECT 1 FROM public.companies WHERE id IN("+[company,unverifiedCompany].join(",")+")) THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
   runSql(sql);
   console.log('PASS private notification review: explicit consent, opt-out, reconfirmation, owner and role isolation, vacancy restrictions, paused and suspended denial, rollback cleanup');
+  phase='notification-consent-physical-races';
+  // Real independent PostgreSQL sessions. Install the exact review-only SQL
+  // temporarily in the marker-guarded disposable stack, never a hosted DB.
+  const raceActor="'"+b.id+"'::uuid";
+  const raceScope="user_id="+raceActor;
+  const raceGuard=check(syntheticB);
+  const raceArgs=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate'];
+  const raceQuery=source=>{
+   try{return execFileSync('docker',raceArgs,{input:raceGuard+source,env:dockerEnv,encoding:'utf8',stdio:['pipe','pipe','pipe'],timeout:8000}).trim();}
+   catch{throw Error('Consent race database check failed');}
+  };
+  // Preserve every column of the designated synthetic preference row.
+  const preferenceBackup=raceQuery("SELECT coalesce((SELECT row_to_json(n)::text FROM public.notification_preferences n WHERE "+raceScope+"),'null');");
+  assert.ok(preferenceBackup==='null'||JSON.parse(preferenceBackup).user_id===b.id);
+  const raceBegin=tag=>"BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL lock_timeout='12s'; SET LOCAL statement_timeout='16s'; SET LOCAL application_name='"+tag+"'; "+raceGuard;
+  const raceContext=claimSQL(b);
+  const revisionQuery="SELECT 'REVISION='||private.review_candidate_alert_consent_revision();";
+  const currentRevision=()=>{
+   const output=raceQuery(raceBegin('pkaa-consent-revision')+raceContext+revisionQuery+'COMMIT;');
+   const revision=output.match(/^REVISION=([0-9a-f-]{36})$/m)?.[1];assert.match(revision??'',uuid);return revision;
+  };
+  const consentCall=(revision,granted=true)=>"SELECT 'CONSENT='||private.review_set_candidate_alert_consent("+granted+",'en',true,'"+revision+"'::uuid)::text;";
+  const optOut="WITH changed AS (UPDATE public.notification_preferences SET in_app_enabled=false WHERE "+raceScope+" RETURNING user_id) SELECT 'OPTOUT='||count(*) FROM changed;";
+  const enablePreference=()=>raceQuery("INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+raceActor+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true;");
+  const consentCount=()=>raceQuery("SELECT count(*) FROM private.candidate_alert_notification_consent WHERE "+raceScope+" AND granted;");
+  const revisionCount=()=>raceQuery("SELECT count(*) FROM private.candidate_alert_consent_revision WHERE "+raceScope+";");
+  const preferenceState=()=>raceQuery("SELECT in_app_enabled FROM public.notification_preferences WHERE "+raceScope+";");
+  function raceConnection(){
+   const child=spawn('docker',raceArgs,{env:dockerEnv,stdio:['pipe','pipe','pipe']});
+   let out='',err='';child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
+   child.stdout.on('data',v=>out+=v);child.stderr.on('data',v=>err+=v);child.stdin.on('error',()=>{});
+   const done=new Promise(resolve=>{child.once('error',()=>resolve({code:-1,out:'',state:'UNKNOWN'}));child.once('close',code=>resolve({code,out,state:err.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5})(?:\s|$)/)?.[1]??'UNKNOWN'}));});
+   return {child,done,out:()=>out,send:v=>child.stdin.write(v+'\n'),end:v=>child.stdin.end(v+'\n')};
+  }
+  const raceUntil=async(fn,label)=>{for(let n=0;n<90;n++){if(fn())return;await delay(80);}throw Error(label);};
+  let raceInstalled=false;
+  try{
+   runSql(notificationSQL.replace(notificationGuard,guard));
+   raceInstalled=true;
+   for(const order of ['optout-first','consent-first','competing-confirmations']){
+    enablePreference();
+    const revision=currentRevision();
+    const tag='pkaa-consent-'+randomUUID(),first=raceConnection(),second=raceConnection();
+    const firstOptOut=order==='optout-first',secondOptOut=order==='consent-first';
+    try{
+     first.send(raceBegin(tag+'-a')+raceContext+(firstOptOut?optOut:consentCall(revision))+"SELECT 'FIRST_HELD';");
+     await raceUntil(()=>first.out().includes('FIRST_HELD'),'Consent first connection barrier unavailable');
+     assert.ok(first.out().includes(firstOptOut?'OPTOUT=1':'CONSENT=true'));
+     second.end(raceBegin(tag+'-b')+raceContext+(secondOptOut?optOut:consentCall(revision,order!=='competing-confirmations'))+'COMMIT;');
+     await raceUntil(()=>raceQuery("SELECT count(*) FROM pg_stat_activity w WHERE w.application_name='"+tag+"-b' AND w.wait_event_type='Lock' AND EXISTS(SELECT 1 FROM pg_stat_activity h WHERE h.application_name='"+tag+"-a' AND h.pid=ANY(pg_blocking_pids(w.pid)));")==='1','Consent physical lock contention unavailable');
+     first.end('COMMIT;');
+     const resultA=await first.done,resultB=await second.done;
+     if(resultA.code!==0||resultB.code!==0){console.error('Consent race SQLSTATE='+resultA.state+','+resultB.state);throw Error('Consent race transaction failed');}
+     assert.ok(resultB.out.includes(secondOptOut?'OPTOUT=1':'CONSENT=false'));
+     if(order==='competing-confirmations'){
+      assert.equal(preferenceState(),'t');assert.equal(consentCount(),'1');assert.equal(revisionCount(),'1');
+     }else{
+      assert.equal(preferenceState(),'f');assert.equal(consentCount(),'0');assert.equal(revisionCount(),'0');
+      enablePreference();
+      assert.ok(raceQuery(raceBegin(tag+'-stale')+raceContext+consentCall(revision)+'COMMIT;').includes('CONSENT=false'));
+      assert.equal(consentCount(),'0');
+     }
+     console.log('PASS private consent physical contention: '+order);
+    }finally{
+     first.child.kill();second.child.kill();await Promise.allSettled([first.done,second.done]);
+    }
+   }
+  }finally{
+   if(raceInstalled){
+    // Restore only the designated synthetic preference and remove only
+    // the review objects created by this phase. No CASCADE or global cleanup.
+    const backupLiteral="'"+preferenceBackup.replaceAll("'","''")+"'";
+    runSql('BEGIN;\n'+raceGuard+
+     "DROP TRIGGER review_clear_candidate_alert_consent ON public.notification_preferences; "+
+     "DROP FUNCTION private.review_clear_candidate_alert_consent(); "+
+     "DROP FUNCTION private.review_candidate_alert_eligibility(uuid,uuid); "+
+     "DROP FUNCTION private.review_set_candidate_alert_consent(boolean,text,boolean,uuid); "+
+     "DROP FUNCTION private.review_candidate_alert_consent_revision(); "+
+     "DROP TABLE private.candidate_alert_notification_consent; DROP TABLE private.candidate_alert_consent_revision; "+
+     "DELETE FROM public.notification_preferences WHERE "+raceScope+"; "+
+     (preferenceBackup==='null'?'':"INSERT INTO public.notification_preferences SELECT (json_populate_record(NULL::public.notification_preferences,"+backupLiteral+"::json)).*; ")+
+     "COMMIT;");
+    assert.equal(raceQuery("SELECT coalesce((SELECT row_to_json(n)::text FROM public.notification_preferences n WHERE "+raceScope+"),'null');"),preferenceBackup);
+    assert.equal(raceQuery("SELECT (to_regclass('private.candidate_alert_notification_consent') IS NULL AND to_regclass('private.candidate_alert_consent_revision') IS NULL AND to_regprocedure('private.review_candidate_alert_consent_revision()') IS NULL AND to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)') IS NULL AND to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NULL AND to_regprocedure('private.review_clear_candidate_alert_consent()') IS NULL)::text;"),'true');
+    console.log('PASS private consent race exact synthetic restoration and schema cleanup');
+   }
+  }
   phase='denial';
   const foreign=path({user_id:'eq.'+a.id,id:'eq.'+created.id});
   assert.deepEqual(await request(b,foreign),[]);
