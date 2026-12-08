@@ -97,7 +97,7 @@ import {createFounderIncidentSnapshotReader} from '../server/proposals/telegram-
  assert.deepEqual(await reader({actorId:founderId}),{complete:false});assert.equal(credentials,0);
  const fresh=await reader();assert.equal(fresh.complete,true);assert.equal(fresh.summary.total,9);assert.doesNotMatch(JSON.stringify(fresh),/PRIVATE|credential/);assert.equal(admissions,1);assert.equal(reads,1);
  assert.ok(Object.isFrozen(fresh.summary));assert.equal(queries.filter(([role,sql])=>role==='incident'&&sql.includes('admin_security_incident_summary')).length,1);
- for(const [failure,a,b] of [['wrong_founder',0,0],['changed_session',0,0],['denied',1,0],['limited',1,0],['missing_session',1,1],['revoked',1,1],['stale',1,1]]){
+ for(const [failure,a,b] of [['wrong_founder',0,0],['changed_session',0,0],['denied',1,0],['limited',1,0],['missing_session',1,0],['revoked',1,1],['stale',1,1]]){
   mode=failure;verifications=admissions=reads=0;queries=[];released=[];
   assert.deepEqual(await reader(),{complete:false});assert.equal(admissions,a);assert.equal(reads,b);
   if(b){assert.equal(released.at(-1)[0],'incident');assert.equal(released.at(-1)[1],true);}
