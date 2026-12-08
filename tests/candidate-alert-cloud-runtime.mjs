@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {verifyCandidateAlertLifecycleRaces} from './candidate-alert-lifecycle-races.mjs';
+import {verifyProtectedProviderLifecycle} from './protected-provider-lifecycle-runtime.mjs';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -202,6 +203,25 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    runSql('BEGIN;\n'+check(aclCheck)+roleReference.definition+';\n'+check(originalWriterCheck+aclCheck)+'COMMIT;');
    console.log('PASS disposable protected administrator role writer baseline restored');
   }
+  phase='protected-administrator-provider-lifecycle';
+  await verifyProtectedProviderLifecycle({env,container,guard,runSql,check,adapter,administrator,
+   verifyPeer:async()=>assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel),
+   createAlert:async identity=>{
+    const rows=await request(identity,path(),'POST',{id:randomUUID(),user_id:identity.id,...values,keyword:'Synthetic protected provider lifecycle'},'return=representation');
+    assert.equal(rows.length,1);return rows[0];
+   },
+   verifyDenied:async(identity,alert)=>{
+    const ownPath=path({id:'eq.'+alert.id,user_id:'eq.'+identity.id});
+    for(const [method,body] of [['GET',undefined],['PATCH',{paused:false}],['DELETE',undefined]]){
+     const r=await response(identity,ownPath,method,body,'return=representation');
+     if(r.ok)assert.deepEqual(await r.json(),[]);
+     else assert.ok([401,403].includes(r.status));
+    }
+    const inserted=await response(identity,path(),'POST',{id:randomUUID(),user_id:identity.id,...values},'return=representation');
+    assert.ok([401,403].includes(inserted.status));
+   },
+   verifyFresh:async(identity,alert)=>assert.deepEqual(await request(identity,path({id:'eq.'+alert.id,user_id:'eq.'+identity.id})),[alert])
+  });
   phase='strict-account-lifecycle';
   mutateB("INSERT INTO private.account_access_state(user_id,suspended) VALUES('"+b.id+"'::uuid,true);");
   accessStateCreated=true;
