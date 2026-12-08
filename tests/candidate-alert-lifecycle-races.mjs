@@ -7,7 +7,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export async function verifyCandidateAlertLifecycleRaces({env,container,guard,identity,rowId,mutateB}){
+export async function verifyCandidateAlertLifecycleRaces({env,container,guard,identity,rowId,mutateB,mode='lifecycle',revokeProviderSession}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
@@ -43,8 +43,62 @@ export async function verifyCandidateAlertLifecycleRaces({env,container,guard,id
  const expire="UPDATE auth.sessions SET not_after='2000-01-01T00:00:00Z' WHERE "+sessionMatch+" AND not_after IS NULL; ";
  const unexpire=()=>mutateB("UPDATE auth.sessions SET not_after=NULL WHERE "+sessionMatch+" AND not_after='2000-01-01T00:00:00Z'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic expiry reset missing'; END IF;");
  assert.equal(sql(check+"SELECT count(*) FROM private.account_access_state WHERE user_id="+actor+" AND NOT suspended;"),'1');
+ assert.ok(['lifecycle','deletion-first','provider-alert-first'].includes(mode));
+ if(mode!=='lifecycle'){
+  assert.equal(sql(check+"SELECT count(*) FROM auth.sessions WHERE "+sessionMatch+" AND not_after IS NULL;"),'1');
+  committed();
+  const tag='pkaa-alert-delete-'+randomUUID(),first=connect();
+  let second=null,provider=null;
+  try{
+   if(mode==='deletion-first'){
+    // Actual committed deletion of the exact provider-issued disposable
+    // session; never reinsert deleted provider rows or refresh credentials.
+    first.send(begin(tag+'-a')+"WITH gone AS (DELETE FROM auth.sessions WHERE "+sessionMatch+" RETURNING id) SELECT 'DELETED='||count(*) FROM gone; SELECT 'FIRST_HELD';");
+    await until(()=>first.out().includes('FIRST_HELD'),'Session deletion first barrier unavailable');
+    assert.ok(first.out().includes('DELETED=1'));
+    second=connect();second.end(begin(tag+'-b')+ctx+update+'COMMIT;');
+    await until(()=>sql(check+"SELECT count(*) FROM pg_stat_activity WHERE application_name='"+tag+"-b' AND wait_event_type='Lock';")==='1','Session deletion physical contention unavailable');
+    first.end('COMMIT;');
+    const a=await first.done,b=await second.done;
+    if(a.code!==0||b.code!==0){console.error('Alert session deletion connection failed sqlstate='+a.state+','+b.state);throw Error('Session deletion race failed');}
+    assert.ok(b.out.includes('CHANGED=0'));committed();
+   }else{
+    assert.equal(typeof revokeProviderSession,'function');
+    first.send(begin(tag+'-a')+ctx+update+"SELECT 'FIRST_HELD';");
+    await until(()=>first.out().includes('FIRST_HELD'),'Provider logout first barrier unavailable');
+    assert.ok(first.out().includes('CHANGED=1'));
+    // Real provider global logout must wait on the alert transaction. No
+    // synthetic SQL substitutes for the provider request in this order.
+    provider=Promise.resolve().then(revokeProviderSession).then(()=>true,()=>false);
+    await until(()=>sql(check+"SELECT count(*) FROM pg_stat_activity w WHERE w.wait_event_type='Lock' AND EXISTS (SELECT 1 FROM pg_stat_activity h WHERE h.application_name='"+tag+"-a' AND h.pid=ANY(pg_blocking_pids(w.pid)));")!=='0','Provider logout physical contention unavailable');
+    first.end('COMMIT;');
+    const a=await first.done;assert.equal(a.code,0);assert.equal(await provider,true);
+    assert.equal(sql(check+"SELECT paused FROM public.candidate_job_alerts WHERE "+target+";"),'f');
+   }
+   assert.equal(sql(check+"SELECT count(*) FROM auth.sessions WHERE "+sessionMatch+";"),'0');
+   assert.ok(sql(begin(tag+'-check')+ctx+read+update+'ROLLBACK;').includes('VISIBLE=0'));
+   const denied=sql(begin(tag+'-write-check')+ctx+update+'ROLLBACK;');assert.ok(denied.includes('CHANGED=0'));
+   console.log('PASS candidate alert session deletion physical contention: '+mode);
+  }finally{
+   first.child.kill();if(second)second.child.kill();
+   await Promise.allSettled([first.done,...(second?[second.done]:[]),...(provider?[provider]:[])]);
+   reset();
+  }
+  committed();
+  return;
+ }
  assert.equal(sql(check+"SELECT count(*) FROM auth.sessions WHERE "+sessionMatch+" AND not_after IS NULL;"),'1');
- for(const [label,transition,restore] of [['suspension',suspend,unsuspend],['expiry',expire,unexpire]]){
+ // Match the reviewed role-writer actor lock order. Temporarily add a
+ // second ordinary role so revocation never removes the last ordinary role.
+ const roleMatch="user_id="+actor+" and role='candidate'";
+ const employerMatch="user_id="+actor+" and role='employer'";
+ const revokeRole="SELECT 1 FROM auth.users WHERE id="+actor+" FOR UPDATE; DELETE FROM public.user_roles WHERE "+roleMatch+"; ";
+ const restoreRole=()=>mutateB("INSERT INTO public.user_roles(user_id,role) VALUES("+actor+",'candidate');");
+ assert.equal(sql(check+"SELECT count(*) FROM public.user_roles WHERE user_id="+actor+";"),'1');
+ assert.equal(sql(check+"SELECT count(*) FROM public.user_roles WHERE "+roleMatch+";"),'1');
+ mutateB("INSERT INTO public.user_roles(user_id,role) VALUES("+actor+",'employer');");
+ try{
+ for(const [label,transition,restore] of [['suspension',suspend,unsuspend],['expiry',expire,unexpire],['role-revocation',revokeRole,restoreRole]]){
   for(const order of ['transition-first','alert-first']){
    console.log('Candidate alert lifecycle race='+label+' order='+order);
    const tag='pkaa-alert-'+randomUUID(),first=connect(),second=connect();
@@ -75,13 +129,20 @@ export async function verifyCandidateAlertLifecycleRaces({env,container,guard,id
     // Check actual synthetic state before resetting, including failure paths.
     const changed=label==='suspension'?
      sql(check+"SELECT suspended FROM private.account_access_state WHERE user_id="+actor+";")==='t':
-     sql(check+"SELECT count(*) FROM auth.sessions WHERE "+sessionMatch+" AND not_after='2000-01-01T00:00:00Z';")==='1';
+     label==='expiry'?
+     sql(check+"SELECT count(*) FROM auth.sessions WHERE "+sessionMatch+" AND not_after='2000-01-01T00:00:00Z';")==='1':
+     sql(check+"SELECT count(*) FROM public.user_roles WHERE "+roleMatch+";")==='0';
     if(changed)restore();
     if(transitionCommitted||changed)reset();
    }
    committed();
   }
  }
+ }finally{
+  if(sql(check+"SELECT count(*) FROM public.user_roles WHERE "+roleMatch+";")==='0')restoreRole();
+  mutateB("DELETE FROM public.user_roles WHERE "+employerMatch+"; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic secondary role missing'; END IF;");
+ }
+ assert.equal(sql(check+"SELECT count(*) FROM public.user_roles WHERE user_id="+actor+";"),'1');
  // Explicit read-only transaction must read the existing eligible row.
  const readOnlyBegin=tag=>begin(tag).replace('BEGIN ISOLATION LEVEL READ COMMITTED;','BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY;');
  const readOnly=sql(readOnlyBegin('pkaa-alert-read-only')+ctx+read+'ROLLBACK;');

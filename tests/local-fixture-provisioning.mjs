@@ -13,6 +13,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
  if(browserWork!==undefined){assert.equal(typeof browserWork,'function');assert.equal(env.PK_LOCAL_BROWSER_OPT_IN,'real-disposable-browser-only');}
  await adapter.assertIsolated(origin.origin);
  const created=[],seen=new Set(),fixtures={},browserCredentials=new Map();
+ let cloudDeletionCredentials=null;
  let failed=false,cleanupFailed=false,uncertainCreate=false;
  let stage='initial',fixtureKind='none';
  // Only constant stage names and fixture kinds are logged; never errors, tokens, IDs or emails.
@@ -68,6 +69,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
    assert.ok(entry&&credentials&&entry.email===credentials.email);
    browserCredentials.delete(kind); // one replay per participant
+   if(kind==='storage-other')cloudDeletionCredentials=credentials;
    await adapter.signOut(entry.token);delete entry.token;delete fixture.token;
    const role=kind.startsWith('storage-')?'candidate':kind;
    const identity={id:entry.id,email:entry.email,password:credentials.password,role};
@@ -98,7 +100,25 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    await adapter.signOut(entry.token);
    delete entry.token;delete fixture.token;
   };
-  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser,runCloudAlertBrowser,revokeCloudAlertSession});
+  // One fresh session after the dedicated synthetic database deletion race.
+  // The callback is fixture-only, must confirm committed deletion and stale-token
+  // denial; never resurrect a provider session or expose its password.
+  const rotateCloudAlertAfterDeletion=async verifyDeletion=>{
+   const fixture=fixtures['storage-other'],credentials=cloudDeletionCredentials;
+   const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
+   assert.ok(entry&&credentials&&entry.email===credentials.email&&typeof entry.token==='string'&&typeof verifyDeletion==='function');
+   cloudDeletionCredentials=null;
+   await verifyDeletion();
+   delete entry.token;delete fixture.token;
+   const session=await adapter.signIn(credentials);
+   assert.ok(typeof session?.access_token==='string'&&session.access_token.length>0);
+   entry.token=session.access_token;
+   const verified=await adapter.getUser(entry.token);
+   assert.ok(verified?.id===entry.id&&verified.email===entry.email&&verified.is_anonymous===false);
+   assert.deepEqual(await adapter.readRoles(entry.id,entry.token),['candidate']);
+   fixture.token=entry.token;
+  };
+  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser,runCloudAlertBrowser,revokeCloudAlertSession,rotateCloudAlertAfterDeletion});
  }catch{failed=true;diagnostic('failed');}
  finally{
   for(const entry of created.reverse()){
@@ -107,7 +127,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    stage='delete';try{await adapter.deleteUser(entry.id,entry.email);}catch{cleanupFailed=true;diagnostic('failed');}
    delete entry.token;
   }
-  browserCredentials.clear();
+  browserCredentials.clear();cloudDeletionCredentials=null;
   for(const kind of kinds)delete fixtures[kind];
  }
  if(cleanupFailed||uncertainCreate)throw Error('Local fixture cleanup unconfirmed; inspect isolated stack only');
@@ -188,6 +208,13 @@ async function selfTest(){
   assert.notEqual(f['storage-other'].token,otherBefore);
   assert.equal(tokens.get(f['storage-other'].token),f['storage-other'].id);
   await assert.rejects(lifecycle.runCloudAlertBrowser(async()=>{assert.fail('Replay must be denied');}));
+  for(const [kind,token] of Object.entries(unaffected))assert.equal(f[kind].token,token);
+  const deletedCloudToken=f['storage-other'].token;
+  await lifecycle.rotateCloudAlertAfterDeletion(async()=>{assert.equal(f['storage-other'].token,deletedCloudToken);await adapter.signOut(deletedCloudToken);});
+  assert.notEqual(f['storage-other'].token,deletedCloudToken);
+  assert.equal(tokens.has(deletedCloudToken),false);
+  assert.equal(tokens.get(f['storage-other'].token),f['storage-other'].id);
+  await assert.rejects(lifecycle.rotateCloudAlertAfterDeletion(async()=>{assert.fail('Deletion rotation must be one-shot');}));
   for(const [kind,token] of Object.entries(unaffected))assert.equal(f[kind].token,token);
   const cloudToken=f['storage-other'].token;
   await lifecycle.revokeCloudAlertSession();
