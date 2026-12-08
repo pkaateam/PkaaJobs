@@ -90,7 +90,15 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
    return runBrowserForKind(kind,runBrowser);
   };
   const runCloudAlertBrowser=async runBrowser=>runBrowserForKind('storage-other',runBrowser);
-  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser,runCloudAlertBrowser});
+  // Fixed synthetic cloud-alert identity, never a generic account revoker.
+  const revokeCloudAlertSession=async()=>{
+   const fixture=fixtures['storage-other'];
+   const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
+   assert.ok(entry&&typeof entry.token==='string'&&entry.email.startsWith('pkaajobs-storage-test-storage-other-'),'Unexpected cloud alert revocation fixture');
+   await adapter.signOut(entry.token);
+   delete entry.token;delete fixture.token;
+  };
+  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser,runCloudAlertBrowser,revokeCloudAlertSession});
  }catch{failed=true;diagnostic('failed');}
  finally{
   for(const entry of created.reverse()){
@@ -180,6 +188,11 @@ async function selfTest(){
   assert.notEqual(f['storage-other'].token,otherBefore);
   assert.equal(tokens.get(f['storage-other'].token),f['storage-other'].id);
   await assert.rejects(lifecycle.runCloudAlertBrowser(async()=>{assert.fail('Replay must be denied');}));
+  for(const [kind,token] of Object.entries(unaffected))assert.equal(f[kind].token,token);
+  const cloudToken=f['storage-other'].token;
+  await lifecycle.revokeCloudAlertSession();
+  assert.equal(tokens.has(cloudToken),false);assert.equal(f['storage-other'].token,undefined);
+  await assert.rejects(lifecycle.revokeCloudAlertSession());
   for(const [kind,token] of Object.entries(unaffected))assert.equal(f[kind].token,token);
   const ownerBefore=f['storage-owner'].token;
   await lifecycle.runParticipantBrowser('storage-owner',async i=>{assert.equal(i.role,'candidate');assert.equal(i.id,f['storage-owner'].id);assert.equal(tokens.has(ownerBefore),false);});

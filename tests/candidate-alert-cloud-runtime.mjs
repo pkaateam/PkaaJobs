@@ -34,6 +34,12 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
  const old="if current_database() <> 'pkaa_foundation_fixture' or current_user <> 'postgres' then\n  raise exception 'Smart Job Alerts review requires disposable fixture';\n end if;";
  assert.equal(original.split(old).length,2);
  const install=original.replace(old,guard+" IF to_regclass('public.candidate_job_alerts') IS NOT NULL OR to_regprocedure('public.assign_candidate_job_alert_slot()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected existing alert schema'; END IF;");
+ const strict=readFileSync(new URL('../database/review/smart-job-alerts-lifecycle.sql',import.meta.url),'utf8');
+ const strictGuard="if current_database() <> 'pkaa_foundation_fixture' or current_user <> 'postgres' then\n  raise exception 'Smart Job Alerts lifecycle requires disposable fixture';\n end if;";
+ assert.equal(strict.split(strictGuard).length,2);
+ const installStrict=strict.replace(strictGuard,guard);
+ const syntheticB="PERFORM 1 FROM auth.users WHERE id='"+b.id+"'::uuid AND email ~ '^pkaajobs-storage-test-storage-other-[0-9a-f-]{36}@example[.]invalid$' AND is_anonymous=false; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic alert identity unavailable'; END IF;";
+ const mutateB=body=>runSql('BEGIN;\n'+check(syntheticB+body)+'COMMIT;');
  const response=async(f,path,method='GET',body,prefer)=>{
   assert.equal(path.split('?')[0],table);
   return fetch(acceptanceURL(origin,path),{method,headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,...(f?{Authorization:'Bearer '+f.token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...(prefer?{Prefer:prefer}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(15000)});
@@ -50,9 +56,11 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   return {client,logout(){session=null;client.clear();}};
  }
  const values={keyword:'វិស្វករ Engineer',industry:'Construction',location:'Phnom Penh',experience:'',frequency:'daily',paused:true};
- let installed=false,phase='install';
+ let installed=false,accessStateCreated=false,phase='install';
  try{
   runSql(install);installed=true;
+  runSql(installStrict);
+  mutateB("IF EXISTS (SELECT 1 FROM private.account_access_state WHERE user_id='"+b.id+"'::uuid) THEN RAISE EXCEPTION 'Unexpected prior synthetic account state'; END IF;");
   runSql('BEGIN;\n'+check()+"NOTIFY pgrst, 'reload schema';\nCOMMIT;");
   phase='schema-cache';
   let ready=false;
@@ -113,13 +121,68 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   assert.equal(typeof lifecycle?.runCloudAlertBrowser,'function');
   const sentinel=await request(a,path(),'POST',{id:randomUUID(),user_id:a.id,...values,keyword:'Synthetic foreign owner alert'},'return=representation');
   assert.equal(sentinel.length,1);
+  phase='strict-account-lifecycle';
+  const lifecycleRow=await request(b,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Synthetic lifecycle alert'},'return=representation');
+  assert.equal(lifecycleRow.length,1);
+  const own=path({user_id:'eq.'+b.id,id:'eq.'+lifecycleRow[0].id});
+  const blocked=async identity=>{
+   assert.deepEqual(await request(identity,path()),[]);
+   assert.deepEqual(await request(identity,own,'PATCH',{paused:false},'return=representation'),[]);
+   assert.deepEqual(await request(identity,own,'DELETE',undefined,'return=representation'),[]);
+   assert.equal((await response(identity,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Denied lifecycle insert'},'return=representation')).status,403);
+   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  };
+  assert.deepEqual(await request(b,own),lifecycleRow);
+  mutateB("INSERT INTO private.account_access_state(user_id,suspended) VALUES('"+b.id+"'::uuid,true);");
+  accessStateCreated=true;
+  await blocked(b);
+  mutateB("UPDATE private.account_access_state SET suspended=false,sessions_valid_after=clock_timestamp() WHERE user_id='"+b.id+"'::uuid AND suspended; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic restore cutoff unavailable'; END IF;");
+  await blocked(b);
+  const oldB={id:b.id,token:b.token};
+  // Remove only the exact synthetic test row before the existing empty-workspace journey.
+  assert.match(lifecycleRow[0].id,uuid);
+  mutateB("DELETE FROM public.candidate_job_alerts WHERE user_id='"+b.id+"'::uuid AND id='"+lifecycleRow[0].id+"'::uuid; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic lifecycle row missing'; END IF;");
+  phase='real-browser-workspace';
   const browserEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
   await lifecycle.runCloudAlertBrowser(async identity=>{
    assert.equal(identity.id,b.id);
    await runAuthenticatedBrowser({env:browserEnv,identity,viewport:'1440,900',cloudAlerts:'create'});
    await runAuthenticatedBrowser({env:browserEnv,identity,viewport:'390,844',cloudAlerts:'verify'});
   });
+  assert.notEqual(b.token,oldB.token);
   assert.deepEqual(await request(b,path({user_id:'eq.'+b.id})),[]);
+  await blocked(oldB);
+  phase='strict-session-expiry';
+  const postRestore=await request(b,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Synthetic restored session alert'},'return=representation');
+  assert.equal(postRestore.length,1);
+  const restoredPath=path({user_id:'eq.'+b.id,id:'eq.'+postRestore[0].id});
+  assert.deepEqual(await request(b,restoredPath),postRestore);
+  const claims=JSON.parse(Buffer.from(b.token.split('.')[1],'base64url'));
+  assert.equal(claims.sub,b.id);assert.match(claims.session_id,uuid);
+  const match="id='"+claims.session_id+"'::uuid AND user_id='"+b.id+"'::uuid";
+  const expired="'2000-01-01 00:00:00+00'::timestamptz";
+  // Only the exact fresh disposable session is temporarily expired.
+  mutateB("UPDATE auth.sessions SET not_after="+expired+" WHERE "+match+" AND not_after IS NULL; IF NOT FOUND THEN RAISE EXCEPTION 'Fresh synthetic alert session unavailable'; END IF;");
+  try{
+   assert.deepEqual(await request(b,restoredPath),[]);
+   assert.deepEqual(await request(b,restoredPath,'PATCH',{paused:false},'return=representation'),[]);
+   assert.deepEqual(await request(b,restoredPath,'DELETE',undefined,'return=representation'),[]);
+   assert.equal((await response(b,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Expired session insert'},'return=representation')).status,403);
+  }finally{
+   mutateB("UPDATE auth.sessions SET not_after=NULL WHERE "+match+" AND not_after="+expired+"; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic expiry restoration unconfirmed'; END IF;");
+  }
+  assert.deepEqual(await request(b,restoredPath),postRestore);
+  phase='strict-provider-logout';
+  const revoked={id:b.id,token:b.token};
+  assert.equal(typeof lifecycle.revokeCloudAlertSession,'function');
+  await lifecycle.revokeCloudAlertSession();
+  mutateB("IF EXISTS (SELECT 1 FROM auth.sessions WHERE "+match+") THEN RAISE EXCEPTION 'Provider logout did not revoke alert session'; END IF;");
+  assert.deepEqual(await request(revoked,restoredPath),[]);
+  assert.deepEqual(await request(revoked,restoredPath,'PATCH',{paused:false},'return=representation'),[]);
+  assert.deepEqual(await request(revoked,restoredPath,'DELETE',undefined,'return=representation'),[]);
+  assert.equal((await response(revoked,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Revoked session insert'},'return=representation')).status,403);
+  mutateB("IF NOT EXISTS (SELECT 1 FROM public.candidate_job_alerts WHERE user_id='"+b.id+"'::uuid AND id='"+postRestore[0].id+"'::uuid AND paused) THEN RAISE EXCEPTION 'Denied operation changed alert'; END IF;");
+  console.log('PASS strict candidate cloud alert lifecycle: suspension, restoration cutoff, fresh browser session, explicit expiry and real provider logout deny owner CRUD; peer isolated');
   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
   await request(a,path({user_id:'eq.'+a.id}),'DELETE',undefined,'return=representation');
   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),[]);
@@ -128,6 +191,9 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   console.error('Candidate cloud alert runtime failed phase='+phase);
   throw Error('Disposable candidate cloud alert acceptance failed');
  }finally{
+  if(accessStateCreated){
+   mutateB("DELETE FROM private.account_access_state WHERE user_id='"+b.id+"'::uuid; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic alert access state cleanup unconfirmed'; END IF;");
+  }
   if(installed){
    runSql('BEGIN;\n'+check("IF EXISTS (SELECT 1 FROM public.candidate_job_alerts WHERE user_id NOT IN ('"+a.id+"'::uuid,'"+b.id+"'::uuid)) THEN RAISE EXCEPTION 'Unexpected alert owner'; END IF;")+"DROP TABLE public.candidate_job_alerts;\nDROP FUNCTION public.assign_candidate_job_alert_slot();\nNOTIFY pgrst, 'reload schema';\n"+check("IF to_regclass('public.candidate_job_alerts') IS NOT NULL OR to_regprocedure('public.assign_candidate_job_alert_slot()') IS NOT NULL THEN RAISE EXCEPTION 'Alert cleanup unconfirmed'; END IF;")+"COMMIT;");
    console.log('PASS disposable candidate cloud alert schema cleanup');
