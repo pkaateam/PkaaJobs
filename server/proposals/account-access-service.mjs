@@ -8,7 +8,10 @@ import {createBanProvenanceAdapter} from './ban-provenance-adapter.mjs';
 import {createSessionVerificationAdapter} from './session-verification-adapter.mjs';
 
 export function createAccountAccessService({connect,verifyCredential,admin,authorizeBanOwnership,revokeSessions,now=Date.now}){
- if(typeof admin?.getUserById!=='function'||typeof admin?.updateUserById!=='function'||typeof connect!=='function'||typeof verifyCredential!=='function'||typeof authorizeBanOwnership!=='function'||typeof revokeSessions!=='function')throw Error('Account access backend dependencies incomplete');
+ if(typeof admin?.getUserById!=='function'||typeof admin?.updateUserById!=='function'||typeof connect!=='function'||typeof verifyCredential!=='function'||typeof authorizeBanOwnership!=='function'||(revokeSessions!==undefined&&typeof revokeSessions!=='function'))throw Error('Account access backend dependencies incomplete');
+ // No supported administrator-only revoker is presumed. When omitted, the
+ // session adapter requires independently observed zero sessions and otherwise
+ // leaves the durable operation unconfirmed behind the closed gate.
  const runVerifiedTransaction=createVerifiedTransaction({verifyCredential,now});
  return async function execute(credential,input){
   // All request-specific state stays inside this invocation, not a shared

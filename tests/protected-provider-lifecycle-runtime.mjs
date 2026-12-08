@@ -8,6 +8,7 @@ import {readFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
 import {createAccountAccessService} from '../server/proposals/account-access-service.mjs';
+import {createReconciliationService} from '../server/proposals/account-access-reconciliation-service.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const literal=v=>{
  if(v===null)return 'NULL';
@@ -79,7 +80,7 @@ async function connectOwner(container,marker){
  };
 }
 export async function verifyProtectedProviderLifecycle({env,container,guard,runSql,check,adapter,administrator,verifyPeer,createAlert,verifyDenied,verifyFresh,mode='active-session'}){
- assert.ok(['active-session','provider-revoked-first'].includes(mode));
+ assert.ok(['active-session','provider-revoked-first','administrator-only'].includes(mode));
  const origin=acceptanceOrigin(env);assert.equal(origin.origin,'http://127.0.0.1:54321');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
  assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
@@ -102,8 +103,11 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
  const provenance=readFileSync(new URL('../database/proposals/account-access-ban-provenance.sql',import.meta.url),'utf8');
  const ps=provenance.indexOf('create table private.account_access_ban_provenance('),pe=provenance.lastIndexOf('*/');
  assert.ok(ps>=0&&pe>ps);
- const fragment=gate.slice(start,end)+'\n'+provenance.slice(ps,pe);
- const signatures=['private.change_account_access_state(uuid,uuid,bigint,boolean,text)','private.assert_account_operation_target(uuid)','private.begin_account_access_operation(uuid,uuid,text,bigint,text)','private.advance_account_access_operation(uuid,text,text)','private.account_access_owns_ban(uuid,uuid)','private.advance_account_ban_provenance(uuid,uuid,text,timestamptz)'];
+ const reconciliation=readFileSync(new URL('../database/proposals/account-access-reconciliation.sql',import.meta.url),'utf8');
+ const rs=reconciliation.indexOf('create function private.account_access_reconciliation_status('),re=reconciliation.lastIndexOf('*/');
+ assert.ok(rs>=0&&re>rs);
+ const fragment=gate.slice(start,end)+'\n'+provenance.slice(ps,pe)+'\n'+reconciliation.slice(rs,re);
+ const signatures=['private.change_account_access_state(uuid,uuid,bigint,boolean,text)','private.assert_account_operation_target(uuid)','private.begin_account_access_operation(uuid,uuid,text,bigint,text)','private.advance_account_access_operation(uuid,text,text)','private.account_access_owns_ban(uuid,uuid)','private.advance_account_ban_provenance(uuid,uuid,text,timestamptz)','private.account_access_reconciliation_status(uuid)'];
  const tables=['private.account_access_events','private.account_access_operations','private.account_access_ban_provenance'];
  const absent=tables.map(t=>"to_regclass('"+t+"') IS NOT NULL").concat(signatures.map(f=>"to_regprocedure('"+f+"') IS NOT NULL")).join(' OR ');
  const noAcl=signatures.flatMap(f=>['anon','authenticated','service_role'].map(r=>"has_function_privilege('"+r+"','"+f+"','EXECUTE')")).join(' OR ');
@@ -143,6 +147,7 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
    assert.ok(verified.id===claims.sub&&verified.is_anonymous===false&&claims.role==='authenticated');
    return claims;
   };
+  const reconcile=createReconciliationService({connect,verifyCredential});
   const execute=createAccountAccessService({connect,verifyCredential,
    admin:{
     getUserById:id=>provider(id,'GET'),
@@ -154,19 +159,21 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
    },
    // Exclusive synthetic authority only: no production ownership inference.
    authorizeBanOwnership:async op=>op.targetId===target&&op.actorId===administrator.id&&[suspendId,restoreId].includes(op.requestId),
-   revokeSessions:async id=>{
+   ...(mode==='active-session'?{revokeSessions:async id=>{
     assert.equal(id,target);revokeAttempts++;
     const state=await inventory();assert.ok(state.suspended&&state.revision===1);
     // Supported user-scoped global logout, using only this newly issued
     // synthetic target session. No service role impersonation/SQL deletion.
     if(logoutAccepted)throw Error('Provider revocation remains unconfirmed');
     await adapter.signOut(oldToken);logoutAccepted=true;
-   }
+   }}:{})
   });
   const suspension={requestId:suspendId,targetId:target,action:'suspend',expectedRevision:0,reason:'Synthetic C08C provider suspension'};
   const restoration={requestId:restoreId,targetId:target,action:'restore',expectedRevision:1,reason:'Synthetic C08C provider restoration'};
   phase='authorization';
   await assert.rejects(()=>execute(oldToken,suspension));
+  await assert.rejects(()=>reconcile(oldToken,suspendId));
+  assert.deepEqual(await reconcile(administrator.token,suspendId),{status:'not_found'});
   assert.deepEqual(await journal(),[]);assert.equal(writes,0);
   if(mode==='provider-revoked-first'){
    phase='supported-provider-global-logout';
@@ -182,6 +189,7 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
   phase='actual-provider-suspension';
   const result=await execute(administrator.token,suspension);
   if(mode==='provider-revoked-first'){assert.equal(result.status,'complete','Already revoked provider lifecycle must complete');assert.equal(revokeAttempts,0,'No revocation call for confirmed empty session inventory');}
+  if(mode==='administrator-only'){assert.equal(result.status,'unconfirmed');assert.equal(revokeAttempts,0);}
   const closed=await inventory();
   assert.ok(closed?.suspended&&closed.revision===1&&closed.banned===true);
   assert.equal(writes,1);
@@ -219,7 +227,8 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
   }else{
    // The pinned provider may refuse logout of a banned user. Do not label
    // that outcome a completed lifecycle, bypass the provider, or reopen gate.
-   assert.equal(result.status,'unconfirmed');assert.ok(revokeAttempts>0&&closed.sessions>0);
+   assert.equal(result.status,'unconfirmed');assert.ok(closed.sessions>0);
+   assert.ok(mode==='administrator-only'?revokeAttempts===0:revokeAttempts>0);
    assert.deepEqual(await journal(),[{request_id:suspendId,action:'suspend',phase:'auth_banned'}]);
    await assert.rejects(()=>execute(administrator.token,restoration));
    assert.equal(writes,1);assert.equal((await inventory()).suspended,true);
@@ -230,7 +239,19 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
    assert.equal(writes,1);assert.equal((await audit()).length,1);
    assert.equal((await inventory()).suspended,true);
    await verifyDenied(old,alert);await verifyPeer();
-   console.log('PASS fail-closed protected administrator provider revocation boundary; complete supported revocation/restoration remains unaccepted');
+   const snapshot=await reconcile(administrator.token,suspendId);
+   assert.deepEqual(Object.keys(snapshot).sort(),['requestId','action','phase','status','gateClosed','revision','provenanceState','providerBanActive','remainingSessions','observedAt'].sort());
+   assert.equal(snapshot.requestId,suspendId);assert.equal(snapshot.action,'suspend');
+   assert.equal(snapshot.status,'sessions_remaining');assert.equal(snapshot.phase,'auth_banned');
+   assert.equal(snapshot.gateClosed,true);assert.equal(snapshot.revision,1);
+   assert.equal(snapshot.provenanceState,'confirmed');assert.equal(snapshot.providerBanActive,true);
+   assert.equal(snapshot.remainingSessions,(await inventory()).sessions);assert.ok(snapshot.remainingSessions>0);
+   assert.ok(Number.isFinite(Date.parse(snapshot.observedAt)));
+   assert.deepEqual(await reconcile(administrator.token,restoreId),{status:'not_found'});
+   assert.equal((await audit()).length,1);assert.equal(writes,1);
+   assert.deepEqual(await journal(),[{request_id:suspendId,action:'suspend',phase:'auth_banned'}]);
+   await verifyDenied(old,alert);await verifyPeer();
+   console.log(mode==='administrator-only'?'PASS administrator-only no target credential revocation boundary: real ban, closed gate, sanitized sessions_remaining reconciliation, no mutation or restoration':'PASS fail-closed protected administrator provider revocation boundary; complete supported revocation/restoration remains unaccepted');
   }
  }catch{
   console.error('Protected provider lifecycle fixture failed phase='+phase);
