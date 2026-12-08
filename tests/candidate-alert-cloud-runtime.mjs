@@ -120,7 +120,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   assert.equal(notificationSQL.split(notificationGuard).length,2);
   // All consent DDL, fixture changes and assertions are rolled back together.
   // Verified fixture JWTs are used only by the trusted postgres harness.
-  const companyId=randomUUID(),jobId=randomUUID();
+  const companyId=randomUUID(),jobId=randomUUID(),closedJobId=randomUUID(),expiredJobId=randomUUID(),unverifiedCompanyId=randomUUID(),unverifiedJobId=randomUUID();
   // Verify provider identity before deriving the minimal trusted fixture context.
   for(const identity of [a,b,employer]){
    const verified=await adapter.getUser(identity.token);
@@ -145,6 +145,12 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+=assertSQL("has_function_privilege('authenticated','private.review_candidate_alert_eligibility(uuid,uuid)','EXECUTE') OR has_function_privilege('anon','private.review_set_candidate_alert_consent(boolean,text,boolean)','EXECUTE') OR has_table_privilege('service_role','private.candidate_alert_notification_consent','SELECT')",'Unexpected notification review ACL');
   sql+=checkpoint('COMPANY_FIXTURE')+"INSERT INTO public.companies(id,owner_id,name,verification_status) VALUES("+company+",'"+employer.id+"'::uuid,'Synthetic notification company','verified');\n";
   sql+=checkpoint('VACANCY_FIXTURE')+"INSERT INTO public.jobs(id,company_id,created_by,title,description,status,location,industry,expires_at) VALUES("+job+","+company+",'"+employer.id+"'::uuid,'វិស្វករ Engineer','Synthetic notification job','approved','Phnom Penh','Construction',clock_timestamp()+interval '1 day');\n";
+  // Seed distinct immutable negative vacancy states before applying any JWT
+  // context. This is disposable fixture setup, not a moderation operation.
+  const closedJob="'"+closedJobId+"'::uuid",expiredJob="'"+expiredJobId+"'::uuid",unverifiedCompany="'"+unverifiedCompanyId+"'::uuid",unverifiedJob="'"+unverifiedJobId+"'::uuid";
+  sql+=checkpoint('NEGATIVE_COMPANY_FIXTURE')+"INSERT INTO public.companies(id,owner_id,name,verification_status) VALUES("+unverifiedCompany+",'"+employer.id+"'::uuid,'Synthetic unverified notification company','unverified');\n";
+  const seedVacancy=(id,companyRef,status,expiry)=>"INSERT INTO public.jobs(id,company_id,created_by,title,description,status,location,industry,expires_at) VALUES("+id+","+companyRef+",'"+employer.id+"'::uuid,'វិស្វករ Engineer','Synthetic notification job','"+status+"','Phnom Penh','Construction',"+expiry+");\n";
+  sql+=checkpoint('NEGATIVE_VACANCY_FIXTURES')+seedVacancy(closedJob,company,'closed',"clock_timestamp()+interval '1 day'")+seedVacancy(expiredJob,company,'approved',"clock_timestamp()-interval '1 day'")+seedVacancy(unverifiedJob,unverifiedCompany,'approved',"clock_timestamp()+interval '1 day'");
   sql+=checkpoint('PREFERENCE_FIXTURE')+"INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+owner+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true;\n";
   sql+=claimSQL(a)+assertSQL('auth.uid() IS DISTINCT FROM '+owner,'Trusted owner context mismatch')+assertSQL('private.candidate_alert_lock_active_session() IS DISTINCT FROM true','Active candidate gate rejected')+assertSQL(deny,'Default preference is not explicit consent');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',false) IS DISTINCT FROM false",'Unconfirmed consent accepted');
@@ -163,19 +169,23 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+="SAVEPOINT foreign_notice;\n"+claimSQL(b)+assertSQL("auth.uid() IS DISTINCT FROM '"+b.id+"'::uuid",'Foreign context mismatch')+assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM true",'Foreign active session rejected')+assertSQL(deny,'Foreign alert eligible')+"ROLLBACK TO SAVEPOINT foreign_notice; RELEASE SAVEPOINT foreign_notice;\n";
   sql+="SAVEPOINT employer_notice;\n"+claimSQL(employer)+assertSQL("auth.uid() IS DISTINCT FROM '"+employer.id+"'::uuid",'Employer context mismatch')+assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM false",'Employer gate unexpectedly allowed')+assertSQL(deny,'Employer eligible')+"ROLLBACK TO SAVEPOINT employer_notice; RELEASE SAVEPOINT employer_notice;\n";
   sql+=assertSQL("auth.uid() IS DISTINCT FROM "+owner,'Restored owner context mismatch')+assertSQL(eligible,'Owner eligibility lost after negative cases');
-  // Expire an already approved vacancy, then restore its expiry. Never
-  // reapprove an expired or closed job as a candidate.
-  sql+="UPDATE public.jobs SET expires_at=clock_timestamp()-interval '1 day' WHERE id="+job+";\n"+assertSQL(deny,'Expired vacancy eligible');
-  sql+="UPDATE public.jobs SET expires_at=clock_timestamp()+interval '1 day' WHERE id="+job+";\n"+assertSQL(eligible,'Valid expiry restoration rejected');
-  sql+="SAVEPOINT closed_notice;\nUPDATE public.jobs SET status='closed' WHERE id="+job+";\n"+assertSQL(deny,'Closed vacancy eligible')+"ROLLBACK TO SAVEPOINT closed_notice; RELEASE SAVEPOINT closed_notice;\n";
-  sql+=assertSQL(eligible,'Approved vacancy rollback not eligible');
-  sql+="SAVEPOINT unverified_notice;\nUPDATE public.companies SET verification_status='unverified' WHERE id="+company+";\n"+assertSQL(deny,'Unverified company eligible')+"ROLLBACK TO SAVEPOINT unverified_notice; RELEASE SAVEPOINT unverified_notice;\n";
-  sql+=assertSQL(eligible,'Verified company rollback not eligible');
+  // Check the row state independently from the advisory result. No candidate
+  // is given authority to close/reapprove a vacancy or verify a company.
+  const deniedFor=id=>deny.replace(job,id);
+  sql+=assertSQL("NOT EXISTS(SELECT 1 FROM public.jobs WHERE id="+expiredJob+" AND status='approved' AND expires_at<=clock_timestamp())",'Expired fixture state mismatch');
+  sql+=assertSQL(deniedFor(expiredJob),'Expired vacancy eligible');
+  sql+=assertSQL(eligible,'Valid expiry restoration rejected');
+  sql+=assertSQL("NOT EXISTS(SELECT 1 FROM public.jobs WHERE id="+closedJob+" AND status='closed')",'Closed fixture state mismatch');
+  sql+=assertSQL(deniedFor(closedJob),'Closed vacancy eligible');
+  sql+=assertSQL(eligible,'Approved vacancy positive control rejected');
+  sql+=assertSQL("NOT EXISTS(SELECT 1 FROM public.jobs j JOIN public.companies c ON c.id=j.company_id WHERE j.id="+unverifiedJob+" AND j.status='approved' AND c.verification_status='unverified')",'Unverified fixture state mismatch');
+  sql+=assertSQL(deniedFor(unverifiedJob),'Unverified company eligible');
+  sql+=assertSQL(eligible,'Verified company positive control rejected');
   sql+="UPDATE public.candidate_job_alerts SET paused=true WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(deny,'Paused alert eligible');
   sql+="UPDATE public.candidate_job_alerts SET paused=false WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(eligible,'Resumed alert not eligible');
   sql+="INSERT INTO private.account_access_state(user_id,suspended) VALUES("+owner+",true);\n"+assertSQL(deny,'Suspended candidate eligible');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true) IS DISTINCT FROM false",'Suspended consent accepted');
-  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id="+job+") OR EXISTS(SELECT 1 FROM public.companies WHERE id="+company+") THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
+  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN("+[job,closedJob,expiredJob,unverifiedJob].join(",")+")) OR EXISTS(SELECT 1 FROM public.companies WHERE id IN("+[company,unverifiedCompany].join(",")+")) THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
   runSql(sql);
   console.log('PASS private notification review: explicit consent, opt-out, reconfirmation, owner and role isolation, vacancy restrictions, paused and suspended denial, rollback cleanup');
   phase='denial';
