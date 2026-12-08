@@ -317,6 +317,9 @@ jobs:
       - name: Candidate cloud alert preference client acceptance
         if: ${{ !cancelled() }}
         run: node tests/candidate-alert-cloud-client.mjs
+      - name: Candidate cloud alert workspace acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/candidate-alert-workspace.mjs
       - name: Exact release candidate evidence self-test
         if: ${{ !cancelled() }}
         run: node scripts/verify-release-candidate.mjs --self-test

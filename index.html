@@ -7204,6 +7204,30 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
     syncInbox();
   }).catch(()=>{for(const role of Object.keys(panels)){views[role]?.destroy();roots[role].replaceChildren();roots[role].hidden=true;}});
 }
+// CAN-R07-C03: isolated candidate cloud preferences; never activate on hosted builds.
+const candidateCloudAlertsReleased=false;
+if(candidateCloudAlertsReleased===true){
+  const panel=el('candidateDashboard'),root=document.createElement('div');
+  root.id='candidateCloudAlertRoot';root.hidden=true;panel.append(root);
+  let workspace=null,resetPending=false;
+  const getSession=()=>{
+    const owner=account?.user?.id;
+    return !resetPending&&panel.open&&!panel.hidden&&owner&&currentUser?.id===owner&&canApplyAsCandidate()?{owner,generation:sessionGeneration,role:'candidate',verified:true}:null;
+  };
+  const reset=()=>{workspace?.reset();root.replaceChildren();root.hidden=true;};
+  const sync=()=>{if(!workspace||!getSession()){reset();return;}workspace.sync(locale);};
+  window.addEventListener('pkaa-business-reset',()=>{resetPending=true;reset();});
+  window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;sync();});
+  window.addEventListener('pkaa-auth-locale',sync);
+  panel.addEventListener('toggle',sync);
+  el('cloudSettings')?.addEventListener('toggle',()=>{if(!el('cloudSettings').open)reset();else sync();});
+  el('pkaiTools')?.addEventListener('close',reset);
+  void import('./client/proposals/candidate-alert-workspace.mjs').then(({createCandidateAlertWorkspace})=>{
+    workspace=createCandidateAlertWorkspace({enabled:candidateCloudAlertsReleased,document,root,getSession,request:api,newId:()=>crypto.randomUUID()});
+    sync();
+  }).catch(reset);
+}
+
 // Shared notification dashboard remains an independent review gate.
 // Existing candidate inbox remains the fallback while the gate is closed.
 const sharedNotificationCenterReleased=false;
