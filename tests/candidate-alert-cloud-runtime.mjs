@@ -180,6 +180,35 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+=assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM true",'Reconfirmation session rejected');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Reconfirmation rejected');
   sql+=assertSQL(eligible,'Reconfirmed owner not eligible');
+  // Install review-only admission inside the existing rollback fixture.
+  const reservationSQL=readFileSync(new URL('../database/review/candidate-alert-notification-reservation.sql',import.meta.url),'utf8');
+  const reservationGuard="if current_database() <> 'pkaa_foundation_fixture' or current_user <> 'postgres' then\n  raise exception 'Candidate reservation requires disposable fixture';\n end if;";
+  assert.equal(reservationSQL.split(reservationGuard).length,2);
+  sql+=checkpoint('INSTALL_RESERVATION_REVIEW')+reservationSQL.replace(reservationGuard,guard).replace(/^begin;$/mi,'').replace(/commit;\s*$/i,'');
+  const reservation="private.review_reserve_candidate_alert('"+created.id+"'::uuid,"+job+","+savedRevision+")";
+  const rejected="'{\"status\":\"not_reserved\",\"deliveryAuthorized\":false}'::jsonb";
+  const admitted="'{\"status\":\"reserved_for_review\",\"deliveryAuthorized\":false}'::jsonb";
+  const reservationRows="(SELECT count(*) FROM private.candidate_alert_review_reservations)";
+  sql+=assertSQL("NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private' AND c.relname='candidate_alert_review_reservations' AND c.relrowsecurity AND c.relforcerowsecurity)",'Reservation RLS required');
+  for(const role of ['anon','authenticated','service_role']){
+   sql+=assertSQL("has_function_privilege('"+role+"','private.review_reserve_candidate_alert(uuid,uuid,uuid)','EXECUTE') OR has_table_privilege('"+role+"','private.candidate_alert_review_reservations','SELECT,INSERT,UPDATE,DELETE')",'Reservation ACL denied '+role);
+  }
+  sql+=assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Stale revision reserved');
+  sql+=saveRevision;
+  sql+=assertSQL(reservationRows+"<>0",'Unexpected initial reservation');
+  sql+="SAVEPOINT reservation_rollback;\n"+assertSQL(reservation+" IS DISTINCT FROM "+admitted,'Valid reservation rejected')+assertSQL(reservationRows+"<>1",'Reservation missing')+"ROLLBACK TO SAVEPOINT reservation_rollback; RELEASE SAVEPOINT reservation_rollback;\n"+assertSQL(reservationRows+"<>0",'Reservation rollback leaked');
+  sql+=assertSQL(reservation+" IS DISTINCT FROM "+admitted,'Reservation retry after rollback rejected');
+  sql+=assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Duplicate reservation admitted');
+  const secondAlert=randomUUID();
+  sql+="INSERT INTO public.candidate_job_alerts(user_id,id,keyword,industry,location,frequency,paused) VALUES("+owner+",'"+secondAlert+"'::uuid,'Engineer','Construction','Phnom Penh','weekly',false);\n";
+  sql+=assertSQL("private.review_candidate_alert_eligibility('"+secondAlert+"'::uuid,"+job+")->>'status' IS DISTINCT FROM 'eligible_for_review'",'Second alert positive control rejected');
+  sql+=assertSQL("private.review_reserve_candidate_alert('"+secondAlert+"'::uuid,"+job+","+savedRevision+") IS DISTINCT FROM "+rejected,'Duplicate vacancy admitted across alerts');
+  sql+=assertSQL(reservationRows+"<>1 OR NOT EXISTS(SELECT 1 FROM private.candidate_alert_review_reservations WHERE user_id="+owner+" AND job_id="+job+")",'Reservation identity or uniqueness mismatch');
+  for(const negative of [expiredJob,closedJob,unverifiedJob])sql+=assertSQL(reservation.replace(job,negative)+" IS DISTINCT FROM "+rejected,'Ineligible vacancy reserved');
+  sql+="SAVEPOINT reservation_optout;\nUPDATE public.notification_preferences SET in_app_enabled=false WHERE user_id="+owner+";\n"+assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Opted out reservation admitted')+assertSQL(reservationRows+"<>1",'Optout erased duplicate boundary')+"ROLLBACK TO SAVEPOINT reservation_optout; RELEASE SAVEPOINT reservation_optout;\n";
+  sql+="SAVEPOINT reservation_foreign;\n"+claimSQL(b)+assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Foreign reservation admitted')+"ROLLBACK TO SAVEPOINT reservation_foreign; RELEASE SAVEPOINT reservation_foreign;\n";
+  sql+="SAVEPOINT reservation_employer;\n"+claimSQL(employer)+assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Employer reservation admitted')+"ROLLBACK TO SAVEPOINT reservation_employer; RELEASE SAVEPOINT reservation_employer;\n";
+  sql+=assertSQL(reservationRows+"<>1",'Unauthorized reservation changed state');
   sql+="SAVEPOINT foreign_notice;\n"+claimSQL(b)+assertSQL("auth.uid() IS DISTINCT FROM '"+b.id+"'::uuid",'Foreign context mismatch')+assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM true",'Foreign active session rejected')+assertSQL(deny,'Foreign alert eligible')+"ROLLBACK TO SAVEPOINT foreign_notice; RELEASE SAVEPOINT foreign_notice;\n";
   sql+="SAVEPOINT employer_notice;\n"+claimSQL(employer)+assertSQL("auth.uid() IS DISTINCT FROM '"+employer.id+"'::uuid",'Employer context mismatch')+assertSQL("private.candidate_alert_lock_active_session() IS DISTINCT FROM false",'Employer gate unexpectedly allowed')+assertSQL(deny,'Employer eligible')+"ROLLBACK TO SAVEPOINT employer_notice; RELEASE SAVEPOINT employer_notice;\n";
   sql+=assertSQL("auth.uid() IS DISTINCT FROM "+owner,'Restored owner context mismatch')+assertSQL(eligible,'Owner eligibility lost after negative cases');
@@ -195,13 +224,14 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+=assertSQL("NOT EXISTS(SELECT 1 FROM public.jobs j JOIN public.companies c ON c.id=j.company_id WHERE j.id="+unverifiedJob+" AND j.status='approved' AND c.verification_status='unverified')",'Unverified fixture state mismatch');
   sql+=assertSQL(deniedFor(unverifiedJob),'Unverified company eligible');
   sql+=assertSQL(eligible,'Verified company positive control rejected');
-  sql+="UPDATE public.candidate_job_alerts SET paused=true WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(deny,'Paused alert eligible');
+  sql+="UPDATE public.candidate_job_alerts SET paused=true WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(deny,'Paused alert eligible')+assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Paused candidate reserved');
   sql+="UPDATE public.candidate_job_alerts SET paused=false WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(eligible,'Resumed alert not eligible');
-  sql+="INSERT INTO private.account_access_state(user_id,suspended) VALUES("+owner+",true);\n"+assertSQL(deny,'Suspended candidate eligible');
+  sql+="INSERT INTO private.account_access_state(user_id,suspended) VALUES("+owner+",true);\n"+assertSQL(deny,'Suspended candidate eligible')+assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Suspended candidate reserved');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM false",'Suspended consent accepted');
-  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regclass('private.candidate_alert_consent_revision') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_consent_revision()') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN("+[job,closedJob,expiredJob,unverifiedJob].join(",")+")) OR EXISTS(SELECT 1 FROM public.companies WHERE id IN("+[company,unverifiedCompany].join(",")+")) THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
+  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_review_reservations') IS NOT NULL OR to_regprocedure('private.review_reserve_candidate_alert(uuid,uuid,uuid)') IS NOT NULL OR to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regclass('private.candidate_alert_consent_revision') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_consent_revision()') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN("+[job,closedJob,expiredJob,unverifiedJob].join(",")+")) OR EXISTS(SELECT 1 FROM public.companies WHERE id IN("+[company,unverifiedCompany].join(",")+")) THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
   runSql(sql);
   console.log('PASS private notification review: explicit consent, opt-out, reconfirmation, owner and role isolation, vacancy restrictions, paused and suspended denial, rollback cleanup');
+  console.log('PASS durable candidate reservation review: ACL, RLS, revision binding, unique vacancy admission across alerts, invalid vacancy denial, role and owner denial, optout, suspension, rollback and schema cleanup');
   phase='notification-consent-physical-races';
   // Real independent PostgreSQL sessions. Install the exact review-only SQL
   // temporarily in the marker-guarded disposable stack, never a hosted DB.
