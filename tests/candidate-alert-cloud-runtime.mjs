@@ -86,8 +86,12 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   const created=await first.client.create(values);
   phase='populated-read-only-rest';
   assert.deepEqual(await second.client.list(),[created]);
+  console.log('PASS normalized cross-device populated alert list');
+  phase='populated-read-only-rest-raw-owner';
   const populated=await request(a,path({id:'eq.'+created.id}));
-  assert.deepEqual(populated,[created]);
+  // The public client intentionally strips user_id after verifying ownership.
+  // Direct REST must still return the exact owner and all expected fields.
+  assert.deepEqual(populated,[{...created,user_id:a.id}]);
   console.log('PASS populated owner REST GET under read-only transaction');
   phase='owner-and-cross-device';
   assert.deepEqual(await other.client.list(),[]);
