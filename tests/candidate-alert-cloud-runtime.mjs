@@ -176,6 +176,32 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    runSql('BEGIN;\n'+check("IF EXISTS(SELECT 1 FROM private.account_access_events) OR EXISTS(SELECT 1 FROM private.account_access_state WHERE user_id='"+b.id+"'::uuid) THEN RAISE EXCEPTION 'Protected lifecycle cleanup not confirmed'; END IF;")+"DROP FUNCTION "+protectedSignature+"; DROP TABLE private.account_access_events;\n"+check("IF to_regclass('private.account_access_events') IS NOT NULL OR to_regprocedure('"+protectedSignature+"') IS NOT NULL THEN RAISE EXCEPTION 'Protected lifecycle schema remains'; END IF;")+"COMMIT;");
    console.log('PASS disposable protected administrator lifecycle schema cleanup');
   }
+  phase='protected-administrator-role-writer';
+  // Apply only the fingerprint-guarded reviewed role writer in the local
+  // fixture; keep existing invoker RPC, ownership and ACL unchanged.
+  const roleSignature='private.change_ordinary_account_role(uuid,text,boolean,boolean,text)';
+  const rpcSignature='public.admin_change_ordinary_account_role(uuid,text,boolean,boolean,text)';
+  const roleReference=JSON.parse(readFileSync(new URL('../database/reference/foundation-current-functions-private.json',import.meta.url),'utf8')).functions.find(f=>f.function_name==='change_ordinary_account_role');
+  assert.equal(roleReference.fingerprint,'08b5ea10bd4bc93c051307d5936aa218');
+  const writerStart=gateProposal.indexOf('CREATE OR REPLACE FUNCTION private.change_ordinary_account_role(');
+  const writerEnd=gateProposal.indexOf('end $function$;',writerStart)+'end $function$;'.length;
+  assert.ok(writerStart>=0&&writerEnd>writerStart);
+  const writer=gateProposal.slice(writerStart,writerEnd);
+  assert.ok(writer.includes('if not private.account_access_allowed()')&&!writer.includes('GRANT '));
+  const originalWriterCheck="IF md5(pg_get_functiondef('"+roleSignature+"'::regprocedure))<>'"+roleReference.fingerprint+"' OR md5(pg_get_functiondef('"+rpcSignature+"'::regprocedure))<>'3e63bb032e7b4c482ccf4eb8bc867270' THEN RAISE EXCEPTION 'Role writer definition drift'; END IF;";
+  const aclCheck="IF NOT has_function_privilege('authenticated','"+roleSignature+"','EXECUTE') OR NOT has_function_privilege('authenticated','"+rpcSignature+"','EXECUTE') OR has_function_privilege('anon','"+roleSignature+"','EXECUTE') OR has_function_privilege('anon','"+rpcSignature+"','EXECUTE') OR has_function_privilege('service_role','"+roleSignature+"','EXECUTE') THEN RAISE EXCEPTION 'Role writer ACL drift'; END IF;";
+  runSql('BEGIN;\n'+check(originalWriterCheck+aclCheck)+writer+'\n'+check(aclCheck)+'COMMIT;');
+  try{
+   await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:lifecycleRow[0].id,mutateB,mode:'protected-admin-role-writer',administrator,verifyRevokedRest:()=>blocked(b)});
+   assert.deepEqual(await adapter.readRoles(b.id,b.token),['candidate']);
+   assert.deepEqual(await request(b,own),lifecycleRow);
+   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  }finally{
+   // Restore the exact original reviewed baseline and verify the fingerprint
+   // and ACL. Never leave even the disposable fixture on a changed writer.
+   runSql('BEGIN;\n'+check(aclCheck)+roleReference.definition+';\n'+check(originalWriterCheck+aclCheck)+'COMMIT;');
+   console.log('PASS disposable protected administrator role writer baseline restored');
+  }
   phase='strict-account-lifecycle';
   mutateB("INSERT INTO private.account_access_state(user_id,suspended) VALUES('"+b.id+"'::uuid,true);");
   accessStateCreated=true;

@@ -7,7 +7,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export async function verifyCandidateAlertLifecycleRaces({env,container,guard,identity,rowId,mutateB,mode='lifecycle',revokeProviderSession,administrator}){
+export async function verifyCandidateAlertLifecycleRaces({env,container,guard,identity,rowId,mutateB,mode='lifecycle',revokeProviderSession,administrator,verifyRevokedRest}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
@@ -42,6 +42,98 @@ export async function verifyCandidateAlertLifecycleRaces({env,container,guard,id
  const unsuspend=()=>mutateB("UPDATE private.account_access_state SET suspended=false WHERE user_id="+actor+" AND suspended; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic suspension reset missing'; END IF;");
  const expire="UPDATE auth.sessions SET not_after='2000-01-01T00:00:00Z' WHERE "+sessionMatch+" AND not_after IS NULL; ";
  const unexpire=()=>mutateB("UPDATE auth.sessions SET not_after=NULL WHERE "+sessionMatch+" AND not_after='2000-01-01T00:00:00Z'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic expiry reset missing'; END IF;");
+ if(mode==='protected-admin-role-writer'){
+  assert.match(administrator.id,uuid);assert.notEqual(administrator.id,identity.id);
+  assert.equal(typeof verifyRevokedRest,'function');
+  const ac=JSON.parse(Buffer.from(administrator.token.split('.')[1],'base64url'));
+  assert.equal(ac.sub,administrator.id);assert.match(ac.session_id,uuid);
+  assert.equal(ac.role,'authenticated');assert.equal(ac.is_anonymous,false);
+  const admin="'"+administrator.id+"'::uuid";
+  const adminCheck="DO $admin$ BEGIN IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id="+admin+" AND email ~ '^pkaajobs-admin-test-admin-[0-9a-f-]{36}@example[.]invalid$' AND NOT is_anonymous) THEN RAISE EXCEPTION 'Synthetic administrator unavailable'; END IF; END $admin$; ";
+  const adminCtx=sessionId=>"SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claims','"+JSON.stringify({sub:ac.sub,session_id:sessionId,role:'authenticated',is_anonymous:false})+"',true); ";
+  const prefix='Synthetic C08B '+randomUUID();
+  const reason="'"+prefix+"'";
+  const eventScope="target_user_id="+actor+" AND actor_id="+admin+" AND reason="+reason;
+  const roleMatch=role=>"user_id="+actor+" AND role='"+role+"'";
+  const roleCount=role=>sql(check+"SELECT count(*) FROM public.user_roles WHERE "+roleMatch(role)+";");
+  const invoke=(role,present,grant)=>"SELECT 'EVENT='||public.admin_change_ordinary_account_role("+actor+",'"+role+"',"+present+","+grant+","+reason+"); ";
+  const adminCall=(role,present,grant)=>sql(begin('pkaa-alert-role-admin')+adminCheck+adminCtx(ac.session_id)+invoke(role,present,grant)+'COMMIT;');
+  const auditCount=()=>sql(check+"SELECT count(*) FROM public.account_role_events WHERE "+eventScope+";");
+  const verifyAudit=(count)=>{
+   assert.equal(auditCount(),String(count));
+   assert.equal(sql(check+"SELECT count(*) FROM public.account_role_events e JOIN public.audit_evidence_register r ON r.source='account_role' AND r.event_id=e.id AND r.action=e.action AND r.event_at=e.created_at WHERE e.target_user_id="+actor+" AND e.actor_id="+admin+" AND e.reason="+reason+";"),String(count));
+  };
+  const deny=async(context,statement,state)=>{
+   const c=connect();c.end(begin('pkaa-alert-role-denial')+adminCheck+context+statement+'COMMIT;');
+   const result=await c.done;assert.notEqual(result.code,0);assert.equal(result.state,state);
+  };
+  assert.equal(roleCount('candidate'),'1');assert.equal(roleCount('employer'),'0');
+  assert.equal(sql(check+"SELECT count(*) FROM public.user_roles WHERE user_id="+actor+";"),'1');
+  assert.equal(sql(check+"SELECT count(*) FROM public.applications WHERE applicant_id="+actor+";"),'0');
+  assert.equal(sql(check+"SELECT count(*) FROM public.companies WHERE owner_id="+actor+";"),'0');
+  committed();verifyAudit(0);
+  try{
+   // Exercise the existing invoker RPC, not a new privileged grant or
+   // direct SQL imitation of the writer. Real candidate and invalid admin
+   // session claims cannot mutate; the last ordinary role cannot be removed.
+   await deny(ctx,invoke('employer',false,true),'42501');
+   await deny(adminCtx(randomUUID()),invoke('employer',false,true),'42501');
+   await deny(adminCtx(ac.session_id),invoke('candidate',true,false),'22023');
+   assert.equal(roleCount('candidate'),'1');assert.equal(roleCount('employer'),'0');verifyAudit(0);
+   assert.match(adminCall('employer',false,true),/EVENT=[0-9a-f-]{36}/);
+   assert.equal(roleCount('employer'),'1');verifyAudit(1);
+   await deny(adminCtx(ac.session_id),invoke('employer',false,true),'40001');
+   verifyAudit(1);
+   console.log('PASS protected administrator role writer authorization, invalid session, last-role and stale request denial');
+   let expected=1;
+   for(const order of ['transition-first','alert-first']){
+    const tag='pkaa-alert-role-'+randomUUID(),first=connect(),second=connect();
+    const transition=adminCheck+adminCtx(ac.session_id)+invoke('candidate',true,false);
+    try{
+     const transitionFirst=order==='transition-first';
+     first.send(begin(tag+'-a')+(transitionFirst?transition:ctx+update)+"SELECT 'FIRST_HELD';");
+     await until(()=>first.out().includes('FIRST_HELD'),'Protected role writer first barrier unavailable');
+     assert.ok(first.out().includes(transitionFirst?'EVENT=':'CHANGED=1'));
+     second.end(begin(tag+'-b')+(transitionFirst?ctx+update:transition)+'COMMIT;');
+     await until(()=>sql(check+"SELECT count(*) FROM pg_stat_activity w WHERE w.application_name='"+tag+"-b' AND w.wait_event_type='Lock' AND EXISTS(SELECT 1 FROM pg_stat_activity h WHERE h.application_name='"+tag+"-a' AND h.pid=ANY(pg_blocking_pids(w.pid)));")==='1','Protected role writer physical contention unavailable');
+     first.end('COMMIT;');
+     const a=await first.done,b=await second.done;
+     if(a.code!==0||b.code!==0){console.error('Protected role writer race failed sqlstate='+a.state+','+b.state);throw Error('Protected role writer transaction failed');}
+     assert.ok(b.out.includes(transitionFirst?'CHANGED=0':'EVENT='));
+     assert.equal(roleCount('candidate'),'0');assert.equal(roleCount('employer'),'1');
+     assert.equal(sql(check+"SELECT paused FROM public.candidate_job_alerts WHERE "+target+";"),transitionFirst?'t':'f');
+     verifyAudit(++expected);
+     const denied=sql(begin(tag+'-check')+ctx+read+update+'ROLLBACK;');
+     assert.ok(denied.includes('VISIBLE=0')&&denied.includes('CHANGED=0'));
+     await verifyRevokedRest();
+     await deny(adminCtx(ac.session_id),invoke('candidate',true,false),'40001');
+     verifyAudit(expected);
+     console.log('PASS protected administrator role writer physical contention: '+order);
+    }finally{
+     first.child.kill();second.child.kill();await Promise.allSettled([first.done,second.done]);
+     if(roleCount('candidate')==='0'){assert.match(adminCall('candidate',false,true),/EVENT=[0-9a-f-]{36}/);expected++;}
+     reset();
+    }
+    assert.equal(roleCount('candidate'),'1');committed();verifyAudit(expected);
+   }
+   assert.match(adminCall('employer',true,false),/EVENT=[0-9a-f-]{36}/);verifyAudit(++expected);
+   assert.equal(roleCount('employer'),'0');
+   assert.equal(sql(check+"SELECT count(*) FROM public.account_role_events WHERE "+eventScope+" AND role='candidate' AND action='revoked';"),'2');
+   assert.equal(sql(check+"SELECT count(*) FROM public.account_role_events WHERE "+eventScope+" AND role='candidate' AND action='granted';"),'2');
+   console.log('PASS protected administrator role writer audited restoration and evidence integrity');
+  }finally{
+   // Failure-path role restoration only via the actual reviewed writer.
+   if(roleCount('candidate')==='0')adminCall('candidate',false,true);
+   if(roleCount('employer')==='1')adminCall('employer',true,false);
+   // Delete only audit/evidence generated by this exact synthetic test.
+   // No global audit removal, no disabling triggers or RLS.
+   mutateB("DELETE FROM public.audit_evidence_register WHERE source='account_role' AND event_id IN (SELECT id FROM public.account_role_events WHERE "+eventScope+"); DELETE FROM public.account_role_events WHERE "+eventScope+";");
+   reset();
+  }
+  assert.equal(roleCount('candidate'),'1');assert.equal(roleCount('employer'),'0');verifyAudit(0);committed();
+  console.log('PASS protected administrator role writer exact synthetic cleanup');
+  return;
+ }
  if(mode==='protected-admin-missing-state'){
   // The real reviewed private transition routine is installed separately,
   // without grants. Use only an independently verified synthetic admin JWT
