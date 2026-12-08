@@ -7,7 +7,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export async function verifyCandidateAlertLifecycleRaces({env,container,guard,identity,rowId,mutateB,mode='lifecycle',revokeProviderSession}){
+export async function verifyCandidateAlertLifecycleRaces({env,container,guard,identity,rowId,mutateB,mode='lifecycle',revokeProviderSession,administrator}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
@@ -42,6 +42,69 @@ export async function verifyCandidateAlertLifecycleRaces({env,container,guard,id
  const unsuspend=()=>mutateB("UPDATE private.account_access_state SET suspended=false WHERE user_id="+actor+" AND suspended; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic suspension reset missing'; END IF;");
  const expire="UPDATE auth.sessions SET not_after='2000-01-01T00:00:00Z' WHERE "+sessionMatch+" AND not_after IS NULL; ";
  const unexpire=()=>mutateB("UPDATE auth.sessions SET not_after=NULL WHERE "+sessionMatch+" AND not_after='2000-01-01T00:00:00Z'; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic expiry reset missing'; END IF;");
+ if(mode==='protected-admin-missing-state'){
+  // The real reviewed private transition routine is installed separately,
+  // without grants. Use only an independently verified synthetic admin JWT
+  // context in the marker-guarded trusted database harness.
+  assert.match(administrator.id,uuid);assert.notEqual(administrator.id,identity.id);
+  const ac=JSON.parse(Buffer.from(administrator.token.split('.')[1],'base64url'));
+  assert.equal(ac.sub,administrator.id);assert.match(ac.session_id,uuid);
+  assert.equal(ac.role,'authenticated');assert.equal(ac.is_anonymous,false);
+  const admin="'"+administrator.id+"'::uuid";
+  const adminCheck="DO $admin$ BEGIN IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id="+admin+" AND email ~ '^pkaajobs-admin-test-admin-[0-9a-f-]{36}@example[.]invalid$' AND NOT is_anonymous) THEN RAISE EXCEPTION 'Synthetic administrator unavailable'; END IF; END $admin$; ";
+  const adminCtx="SELECT set_config('request.jwt.claims','"+JSON.stringify({sub:ac.sub,session_id:ac.session_id,role:'authenticated',is_anonymous:false})+"',true); ";
+  const candidateCtx=ctx.replace('SET LOCAL ROLE authenticated; ','');
+  const stateMatch="user_id="+actor;
+  const stateAbsent=()=>assert.equal(sql(check+"SELECT count(*) FROM private.account_access_state WHERE "+stateMatch+";"),'0');
+  const reason="'Synthetic C08 protected lifecycle'";
+  const invoke=id=>"SELECT 'REVISION='||private.change_account_access_state('"+id+"'::uuid,"+actor+",0,true,"+reason+"); ";
+  stateAbsent();committed();
+  // Neither a trusted call with a non-admin JWT nor an authenticated DB
+  // role (even with an admin JWT) may call this protected mutation.
+  for(const deniedCtx of [candidateCtx,adminCtx+"SET LOCAL ROLE authenticated; "]){
+   const denied=connect();
+   denied.end(begin('pkaa-alert-admin-denial')+adminCheck+deniedCtx+invoke(randomUUID())+'COMMIT;');
+   const result=await denied.done;
+   assert.notEqual(result.code,0);assert.equal(result.state,'42501');stateAbsent();committed();
+  }
+  console.log('PASS protected administrator lifecycle non-admin and direct authenticated execution denial');
+  for(const order of ['transition-first','alert-first']){
+   const requestId=randomUUID(),tag='pkaa-alert-admin-'+randomUUID(),first=connect(),second=connect();
+   const eventMatch="request_id='"+requestId+"'::uuid AND target_user_id="+actor+" AND actor_id="+admin;
+   const transition=adminCheck+adminCtx+invoke(requestId);
+   try{
+    const transitionFirst=order==='transition-first';
+    first.send(begin(tag+'-a')+(transitionFirst?transition:ctx+update)+"SELECT 'FIRST_HELD';");
+    await until(()=>first.out().includes('FIRST_HELD'),'Protected administrator race barrier unavailable');
+    assert.ok(first.out().includes(transitionFirst?'REVISION=1':'CHANGED=1'));
+    second.end(begin(tag+'-b')+(transitionFirst?ctx+update:transition)+'COMMIT;');
+    await until(()=>sql(check+"SELECT count(*) FROM pg_stat_activity w WHERE w.application_name='"+tag+"-b' AND w.wait_event_type='Lock' AND EXISTS(SELECT 1 FROM pg_stat_activity h WHERE h.application_name='"+tag+"-a' AND h.pid=ANY(pg_blocking_pids(w.pid)));")==='1','Protected administrator physical contention unavailable');
+    first.end('COMMIT;');
+    const a=await first.done,b=await second.done;
+    if(a.code!==0||b.code!==0){console.error('Protected administrator race failed sqlstate='+a.state+','+b.state);throw Error('Protected administrator transaction failed');}
+    assert.ok(b.out.includes(transitionFirst?'CHANGED=0':'REVISION=1'));
+    assert.equal(sql(check+"SELECT paused FROM public.candidate_job_alerts WHERE "+target+";"),transitionFirst?'t':'f');
+    assert.equal(sql(check+"SELECT count(*) FROM private.account_access_state WHERE "+stateMatch+" AND suspended AND revision=1 AND sessions_valid_after>'-infinity'::timestamptz;"),'1');
+    assert.equal(sql(check+"SELECT count(*) FROM private.account_access_events WHERE "+eventMatch+" AND action='suspended' AND old_revision=0 AND new_revision=1 AND reason="+reason+";"),'1');
+    const denied=sql(begin(tag+'-check')+ctx+read+update+'ROLLBACK;');
+    assert.ok(denied.includes('VISIBLE=0')&&denied.includes('CHANGED=0'));
+    // Exact request replay must be idempotent, without another audit row.
+    assert.ok(sql(begin(tag+'-replay')+transition+'COMMIT;').includes('REVISION=1'));
+    assert.equal(sql(check+"SELECT count(*) FROM private.account_access_events WHERE target_user_id="+actor+";"),'1');
+    console.log('PASS protected administrator missing-state physical contention: '+order);
+   }finally{
+    first.child.kill();second.child.kill();await Promise.allSettled([first.done,second.done]);
+    // Disposable fixture rollback only. Never simulate production restoration
+    // by bypassing provider orchestration; remove only this exact test event.
+    mutateB("IF EXISTS(SELECT 1 FROM private.account_access_events WHERE "+eventMatch+") THEN DELETE FROM private.account_access_events WHERE "+eventMatch+"; DELETE FROM private.account_access_state WHERE "+stateMatch+" AND suspended AND revision=1; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic protected transition state missing'; END IF; END IF;");
+    reset();
+   }
+   stateAbsent();committed();
+   assert.equal(sql(check+"SELECT count(*) FROM private.account_access_events WHERE target_user_id="+actor+";"),'0');
+  }
+  console.log('PASS protected administrator missing-state exact audit and synthetic restoration');
+  return;
+ }
  assert.equal(sql(check+"SELECT count(*) FROM private.account_access_state WHERE user_id="+actor+" AND NOT suspended;"),'1');
  assert.ok(['lifecycle','deletion-first','provider-alert-first'].includes(mode));
  if(mode!=='lifecycle'){

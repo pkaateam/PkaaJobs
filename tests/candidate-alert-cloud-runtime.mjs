@@ -150,6 +150,33 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
   };
   assert.deepEqual(await request(b,own),lifecycleRow);
+  phase='protected-administrator-missing-state';
+  const administrator=fixtures.admin;
+  assert.match(administrator.id,uuid);
+  assert.ok(![a.id,b.id,employer.id].includes(administrator.id));
+  assert.deepEqual(await adapter.readRoles(administrator.id,administrator.token),['admin']);
+  const verifiedAdmin=await adapter.getUser(administrator.token);
+  assert.equal(verifiedAdmin.id,administrator.id);assert.equal(verifiedAdmin.is_anonymous,false);
+  // Execute the exact reviewed private database transition in the disposable
+  // stack. Extract only its event table and function, not hosted policies,
+  // operation orchestration, grants, or other protected entrypoints.
+  const gateProposal=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
+  const gateStart=gateProposal.indexOf('create table private.account_access_events (');
+  const gateEnd=gateProposal.indexOf('-- Durable journal proposal.',gateStart);
+  assert.ok(gateStart>=0&&gateEnd>gateStart);
+  const protectedFragment=gateProposal.slice(gateStart,gateEnd);
+  assert.ok(protectedFragment.includes('create function private.change_account_access_state(')&&protectedFragment.includes('from public, anon, authenticated, service_role;'));
+  const protectedSignature='private.change_account_access_state(uuid,uuid,bigint,boolean,text)';
+  runSql('BEGIN;\n'+check("IF to_regclass('private.account_access_events') IS NOT NULL OR to_regprocedure('"+protectedSignature+"') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected existing protected lifecycle schema'; END IF;")+protectedFragment+"\n"+check("IF has_function_privilege('authenticated','"+protectedSignature+"','EXECUTE') OR has_function_privilege('anon','"+protectedSignature+"','EXECUTE') OR has_function_privilege('service_role','"+protectedSignature+"','EXECUTE') THEN RAISE EXCEPTION 'Unexpected protected lifecycle execution grant'; END IF;")+"COMMIT;");
+  try{
+   await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:lifecycleRow[0].id,mutateB,mode:'protected-admin-missing-state',administrator});
+   assert.deepEqual(await request(b,own),lifecycleRow);
+   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  }finally{
+   runSql('BEGIN;\n'+check("IF EXISTS(SELECT 1 FROM private.account_access_events) OR EXISTS(SELECT 1 FROM private.account_access_state WHERE user_id='"+b.id+"'::uuid) THEN RAISE EXCEPTION 'Protected lifecycle cleanup not confirmed'; END IF;")+"DROP FUNCTION "+protectedSignature+"; DROP TABLE private.account_access_events;\n"+check("IF to_regclass('private.account_access_events') IS NOT NULL OR to_regprocedure('"+protectedSignature+"') IS NOT NULL THEN RAISE EXCEPTION 'Protected lifecycle schema remains'; END IF;")+"COMMIT;");
+   console.log('PASS disposable protected administrator lifecycle schema cleanup');
+  }
+  phase='strict-account-lifecycle';
   mutateB("INSERT INTO private.account_access_state(user_id,suspended) VALUES('"+b.id+"'::uuid,true);");
   accessStateCreated=true;
   await blocked(b);
