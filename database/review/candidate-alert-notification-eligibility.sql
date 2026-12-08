@@ -18,32 +18,69 @@ create table private.candidate_alert_notification_consent (
 alter table private.candidate_alert_notification_consent enable row level security;
 alter table private.candidate_alert_notification_consent force row level security;
 revoke all on private.candidate_alert_notification_consent from public,anon,authenticated,service_role;
--- Inactive trusted server entrypoint: caller must independently verify provider
--- credential and explicit human confirmation before setting trusted JWT context.
--- No grant to application roles; no client-supplied owner.
-create function private.review_set_candidate_alert_consent(p_granted boolean,p_locale text,p_confirmed boolean) returns boolean
+-- B01-B: opaque, single-use revision. Private storage, no public grant.
+-- Missing preference or revision is denial. A fresh UUID prevents ABA after
+-- opt-out, re-enable, deletion/recreation or a competing confirmation.
+create table private.candidate_alert_consent_revision (
+ user_id uuid primary key references auth.users(id) on delete cascade,
+ revision uuid not null
+);
+alter table private.candidate_alert_consent_revision enable row level security;
+alter table private.candidate_alert_consent_revision force row level security;
+revoke all on private.candidate_alert_consent_revision from public,anon,authenticated,service_role;
+
+-- Trusted server only: get current confirmation revision before explicit
+-- human confirmation. Lock order: active session, preference, revision, consent.
+create function private.review_candidate_alert_consent_revision() returns uuid
+language plpgsql volatile security invoker set search_path='' as $revision$
+declare actor uuid:=auth.uid(); current_revision uuid;
+begin
+ if pg_catalog.current_setting('transaction_read_only')='on'
+ or not coalesce(private.candidate_alert_lock_active_session(),false) then return null; end if;
+ perform 1 from public.notification_preferences n where n.user_id=actor and n.in_app_enabled for update;
+ if not found then return null; end if;
+ if not coalesce(private.candidate_alert_lock_active_session(),false) then return null; end if;
+ insert into private.candidate_alert_consent_revision(user_id,revision)
+ values(actor,pg_catalog.gen_random_uuid()) on conflict(user_id) do nothing;
+ select r.revision into current_revision from private.candidate_alert_consent_revision r where r.user_id=actor for update;
+ return current_revision;
+end $revision$;
+revoke all on function private.review_candidate_alert_consent_revision() from public,anon,authenticated,service_role;
+
+-- No client-supplied owner and no public RPC. Caller must independently
+-- verify provider credential and bind the revision to explicit confirmation.
+create function private.review_set_candidate_alert_consent(p_granted boolean,p_locale text,p_confirmed boolean,p_expected_revision uuid) returns boolean
 language plpgsql volatile security invoker set search_path='' as $consent$
-declare actor uuid:=auth.uid();
+declare actor uuid:=auth.uid(); current_revision uuid;
 begin
  if p_confirmed is distinct from true or p_granted is null or p_locale is null
- or p_locale not in ('en','km','zh')
+ or p_locale not in ('en','km','zh') or p_expected_revision is null
  or pg_catalog.current_setting('transaction_read_only')='on'
+ or not coalesce(private.candidate_alert_lock_active_session(),false) then return false; end if;
+ perform 1 from public.notification_preferences n where n.user_id=actor and n.in_app_enabled for update;
+ if not found then return false; end if;
+ select r.revision into current_revision from private.candidate_alert_consent_revision r where r.user_id=actor for update;
+ if not found or current_revision is distinct from p_expected_revision
  or not coalesce(private.candidate_alert_lock_active_session(),false) then return false; end if;
  insert into private.candidate_alert_notification_consent(user_id,granted,locale)
  values(actor,p_granted,p_locale)
  on conflict(user_id) do update set granted=excluded.granted,locale=excluded.locale;
+ update private.candidate_alert_consent_revision set revision=pg_catalog.gen_random_uuid() where user_id=actor;
  return true;
 end $consent$;
-revoke all on function private.review_set_candidate_alert_consent(boolean,text,boolean) from public,anon,authenticated,service_role;
--- A legacy inbox opt-out also clears specific consent. Re-enabling the inbox
--- cannot silently restore it. This is a private trigger, not a callable API.
+revoke all on function private.review_set_candidate_alert_consent(boolean,text,boolean,uuid) from public,anon,authenticated,service_role;
+
+-- The preference mutation already holds its row lock. Invalidate revision
+-- before clearing consent; never acquire account locks from this trigger.
 create function private.review_clear_candidate_alert_consent() returns trigger
 language plpgsql security definer set search_path='' as $clear$
 begin
  if tg_op='DELETE' then
+  delete from private.candidate_alert_consent_revision where user_id=old.user_id;
   delete from private.candidate_alert_notification_consent where user_id=old.user_id;
   return old;
  end if;
+ delete from private.candidate_alert_consent_revision where user_id=new.user_id;
  if not new.in_app_enabled then
   delete from private.candidate_alert_notification_consent where user_id=new.user_id;
  end if;
@@ -63,6 +100,9 @@ declare actor uuid:=auth.uid(); result jsonb;
 begin
  if p_alert is null or p_job is null or pg_catalog.current_setting('transaction_read_only')='on'
  or not coalesce(private.candidate_alert_lock_active_session(),false) then return denied; end if;
+ -- Explicit preference lock precedes consent row locks, including opt-out.
+ perform 1 from public.notification_preferences n where n.user_id=actor and n.in_app_enabled for share;
+ if not found then return denied; end if;
  select jsonb_build_object('status','eligible_for_review','kind','candidate_job_alert','locale',c.locale,'frequency',a.frequency,'deliveryAuthorized',false)
  into result
  from public.candidate_job_alerts a
