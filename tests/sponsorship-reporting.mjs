@@ -134,13 +134,15 @@ console.log('PASS UTC period reporting, exact decimals, year boundaries, currenc
 import {createIntegratedSponsorshipPeriods} from '../server/proposals/integrated-sponsorship-report.mjs';
 import {createBusinessAdministrationRouter} from '../server/proposals/business-administration-router.mjs';
 let periodConnections=0,periodQueries=[],periodMode='ok';
-const periodConfig={...integrationConfig,connect:async()=>{periodConnections++;return {query:async(sql)=>{
+const periodConfig={...integrationConfig,connect:async()=>{periodConnections++;return {query:async(sql,params=[])=>{
  periodQueries.push(sql);
  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[actor]);return {rows:[{id:actor}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[rows[0].id,actor]);return {rows:[{id:rows[0].id}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
  if(sql.startsWith('select id, amount::text')){
   assert.match(sql,/created_at at time zone 'UTC'/);
