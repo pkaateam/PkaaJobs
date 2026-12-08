@@ -1,6 +1,7 @@
 // CAN-R07-C02: real loopback PostgREST; existing disposable identities only.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {verifyCandidateAlertLifecycleRaces} from './candidate-alert-lifecycle-races.mjs';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -37,7 +38,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
  const strict=readFileSync(new URL('../database/review/smart-job-alerts-lifecycle.sql',import.meta.url),'utf8');
  const strictGuard="if current_database() <> 'pkaa_foundation_fixture' or current_user <> 'postgres' then\n  raise exception 'Smart Job Alerts lifecycle requires disposable fixture';\n end if;";
  assert.equal(strict.split(strictGuard).length,2);
- const installStrict=strict.replace(strictGuard,guard);
+ const installStrict=strict.replace(strictGuard,guard+" IF to_regprocedure('private.candidate_alert_lock_active_session()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected existing alert lifecycle lock'; END IF;");
  const syntheticB="PERFORM 1 FROM auth.users WHERE id='"+b.id+"'::uuid AND email ~ '^pkaajobs-storage-test-storage-other-[0-9a-f-]{36}@example[.]invalid$' AND is_anonymous=false; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic alert identity unavailable'; END IF;";
  const mutateB=body=>runSql('BEGIN;\n'+check(syntheticB+body)+'COMMIT;');
  const response=async(f,path,method='GET',body,prefer)=>{
@@ -172,6 +173,10 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    mutateB("UPDATE auth.sessions SET not_after=NULL WHERE "+match+" AND not_after="+expired+"; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic expiry restoration unconfirmed'; END IF;");
   }
   assert.deepEqual(await request(b,restoredPath),postRestore);
+  phase='concurrent-lifecycle';
+  await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:postRestore[0].id,mutateB});
+  assert.deepEqual(await request(b,restoredPath),postRestore);
+  assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
   phase='strict-provider-logout';
   const revoked={id:b.id,token:b.token};
   assert.equal(typeof lifecycle.revokeCloudAlertSession,'function');
@@ -195,7 +200,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    mutateB("DELETE FROM private.account_access_state WHERE user_id='"+b.id+"'::uuid; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic alert access state cleanup unconfirmed'; END IF;");
   }
   if(installed){
-   runSql('BEGIN;\n'+check("IF EXISTS (SELECT 1 FROM public.candidate_job_alerts WHERE user_id NOT IN ('"+a.id+"'::uuid,'"+b.id+"'::uuid)) THEN RAISE EXCEPTION 'Unexpected alert owner'; END IF;")+"DROP TABLE public.candidate_job_alerts;\nDROP FUNCTION public.assign_candidate_job_alert_slot();\nNOTIFY pgrst, 'reload schema';\n"+check("IF to_regclass('public.candidate_job_alerts') IS NOT NULL OR to_regprocedure('public.assign_candidate_job_alert_slot()') IS NOT NULL THEN RAISE EXCEPTION 'Alert cleanup unconfirmed'; END IF;")+"COMMIT;");
+   runSql('BEGIN;\n'+check("IF EXISTS (SELECT 1 FROM public.candidate_job_alerts WHERE user_id NOT IN ('"+a.id+"'::uuid,'"+b.id+"'::uuid)) THEN RAISE EXCEPTION 'Unexpected alert owner'; END IF;")+"DROP TABLE public.candidate_job_alerts;\nDROP FUNCTION public.assign_candidate_job_alert_slot();\nDROP FUNCTION IF EXISTS private.candidate_alert_lock_active_session();\nNOTIFY pgrst, 'reload schema';\n"+check("IF to_regclass('public.candidate_job_alerts') IS NOT NULL OR to_regprocedure('public.assign_candidate_job_alert_slot()') IS NOT NULL OR to_regprocedure('private.candidate_alert_lock_active_session()') IS NOT NULL THEN RAISE EXCEPTION 'Alert cleanup unconfirmed'; END IF;")+"COMMIT;");
    console.log('PASS disposable candidate cloud alert schema cleanup');
   }
  }
