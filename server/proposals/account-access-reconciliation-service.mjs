@@ -14,7 +14,7 @@ export function sanitizeReconciliationSnapshot(requestId,r){
 }
 export function createReconciliationService({connect,verifyCredential,now=Date.now}={}){
  if(typeof connect!=='function'||typeof verifyCredential!=='function')throw Error('Trusted reconciliation dependencies required');
- const transaction=createVerifiedTransaction({verifyCredential,now});
+ const transaction=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  return async(credential,requestId)=>{
   if(!validId(requestId))throw Error('Invalid request identifier');
   requestId=requestId.toLowerCase();

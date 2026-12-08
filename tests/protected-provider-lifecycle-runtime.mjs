@@ -307,6 +307,45 @@ export async function verifyProtectedProviderLifecycle({env,container,guard,runS
   assert.equal((await audit()).length,result.status==='complete'?2:1);
   await verifyPeer();
   console.log('PASS real shared administrator HTTP admission, cross-handler quota, no extra provider writes or audit');
+  if(mode==='administrator-only'){
+   phase='administrator-recovery-session-loss';
+   // A separate synthetic administrator is used solely to prove authorization
+   // loss between the actual admission and reconciliation stages. Never alter
+   // the shared runtime administrator or its session.
+   const reviewerEmail='pkaajobs-admin-test-admin-'+randomUUID()+'@example.invalid';
+   const reviewerPassword=randomBytes(32).toString('base64url')+'Aa1!';
+   let reviewer=null;
+   try{
+    const created=await adapter.createUser({email:reviewerEmail,password:reviewerPassword,email_confirm:true});
+    assert.match(created.id,uuid);reviewer=created.id;
+    assert.notEqual(reviewer,administrator.id);assert.notEqual(reviewer,target);
+    await adapter.assignRole(reviewer,'admin',reviewerEmail);
+    const reviewerToken=(await adapter.signIn({email:reviewerEmail,password:reviewerPassword})).access_token;
+    assert.deepEqual(await adapter.readRoles(reviewer,reviewerToken),['admin']);
+    let connections=0;
+    const interrupted=createAccountAccessRecoveryHandlers({...dependencies,origin:httpOrigin,enabled:true,connect:async()=>{
+     connections++;
+     if(connections===2)await adapter.signOut(reviewerToken);
+     return connect();
+    }});
+    assert.deepEqual(await invoke(interrupted.reconciliation,{requestId:suspendId},503,reviewerToken),{status:'unavailable'});
+    assert.equal(connections,2);
+    assert.deepEqual(await inspect('select count(*)::int as n from auth.sessions where user_id=$1::uuid',[reviewer]),[{n:0}]);
+    assert.deepEqual(await inspect('select request_count from private.account_access_rate_limits where actor_id=$1::uuid',[reviewer]),[{request_count:1}]);
+    assert.deepEqual(await invoke(recovery.reconciliation,{requestId:suspendId},403,reviewerToken),{status:'denied'});
+    assert.deepEqual(await invoke(recovery.mutation,restoration,403,reviewerToken),{status:'denied'});
+    assert.deepEqual(await inspect('select request_count from private.account_access_rate_limits where actor_id=$1::uuid',[reviewer]),[{request_count:1}]);
+    assert.equal(writes,1);assert.equal((await audit()).length,1);
+    assert.deepEqual(await journal(),[{request_id:suspendId,action:'suspend',phase:'auth_banned'}]);
+    await verifyDenied(old,alert);await verifyPeer();
+    console.log('PASS real recovery administrator session loss between admission and reconciliation: no snapshot, replay or mutation');
+   }finally{
+    if(reviewer){
+     await adapter.deleteUser(reviewer,reviewerEmail);
+     assert.deepEqual(await inspect('select (select count(*)::int from auth.users where id=$1::uuid) as users,(select count(*)::int from auth.sessions where user_id=$1::uuid) as sessions,(select count(*)::int from private.account_access_rate_limits where actor_id=$1::uuid) as debits',[reviewer]),[{users:0,sessions:0,debits:0}]);
+    }
+   }
+  }
  }catch{
   console.error('Protected provider lifecycle fixture failed phase='+phase);
   throw Error('Protected provider lifecycle fixture unconfirmed');

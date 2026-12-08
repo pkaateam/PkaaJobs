@@ -12,7 +12,7 @@ export function createAccountAccessService({connect,verifyCredential,admin,autho
  // No supported administrator-only revoker is presumed. When omitted, the
  // session adapter requires independently observed zero sessions and otherwise
  // leaves the durable operation unconfirmed behind the closed gate.
- const runVerifiedTransaction=createVerifiedTransaction({verifyCredential,now});
+ const runVerifiedTransaction=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  return async function execute(credential,input){
   // All request-specific state stays inside this invocation, not a shared
   // singleton. No browser-provided actor, SQL, lock or provider configuration.
