@@ -21,6 +21,8 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
  if(sql.startsWith('select set_config')||sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(p,[founder]);return {rows:[{id:founder}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(p,[session,founder]);return {rows:mode==='admissionSessionMissing'?[]:[{id:session}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:founder,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&checks===2)}]};}
  if(sql.startsWith('select id from public.companies'))return {rows:[{id:companyId}]};
@@ -148,6 +150,7 @@ const browser=createFounderEntitlementReviewClient({enabled:true,origin,founderI
 }});
 const beforeClosed=connections;await assert.rejects(()=>browser.inspect(scope));assert.equal(connections,beforeClosed);
 router=createBusinessAdministrationRouter({...config,origin,enabled:true,features});
+mode='admissionSessionMissing';calls=[];const deniedAdmission=await router(req(inspectPath));assert.equal(deniedAdmission.status,403);assert.ok(calls.some(c=>c.sql==='rollback'));assert.ok(!calls.some(c=>c.sql.startsWith('select private.consume_account_access_rate_limit')||c.sql.startsWith('insert into')||c.sql.includes('from private.business_entitlement_review_events')));mode='normal';checks=0;calls=[];
 const evidence=await browser.inspect(scope);assert.equal(evidence.readiness.eligibleForFurtherReview,true);
 const choice={...scope,expectedFingerprint:evidence.evidenceFingerprint,expectedPreviousEventId:evidence.previousEventId,decision:'defer',reason:'Integrated promotion review',confirmed:true};
 loseResponse=true;await assert.rejects(()=>browser.decide(choice));assert.equal(browser.status(scope).state,'unconfirmed');
