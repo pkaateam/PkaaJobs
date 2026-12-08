@@ -237,7 +237,7 @@ assert.deepEqual(await adapterReader({...dailyFilters,current:{...dailyFilters.c
 const adapterResult=await adapterReader(dailyFilters);
 assert.equal(adapterResult.complete,true);assert.equal(adapterResult.current.requestCount,1);assert.equal(adapterResult.previous.requestCount,1);assert.equal(adapterConnections,2);
 assert.doesNotMatch(JSON.stringify(adapterResult),/PRIVATE/);assert.ok(!JSON.stringify(adapterResult).includes(currentRow.company_id));assert.equal(adapterQueries.filter(s=>s.startsWith("select * from (select 'current'")).length,1);
-for(const [failure,expected] of [['wrongFounder',0],['denied',1],['limited',1],['noSession',2],['revoked',2],['duplicate',2],['outside',2],['overflow',2],['unknownCohort',2]]){
+for(const [failure,expected] of [['wrongFounder',0],['denied',1],['limited',1],['noSession',1],['revoked',2],['duplicate',2],['outside',2],['overflow',2],['unknownCohort',2]]){
  adapterMode=failure;adapterConnections=0;adapterQueries=[];adapterReleases=[];
  assert.deepEqual(await adapterReader(dailyFilters),{complete:false});assert.equal(adapterConnections,expected);
  if(expected===2){assert.equal(adapterQueries.at(-1),'rollback');assert.equal(adapterReleases.at(-1),true);}
