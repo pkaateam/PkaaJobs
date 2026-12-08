@@ -7,8 +7,12 @@ const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.k
 const denied=()=>Error('Candidate consent authorization unavailable');
 const single=r=>{if(!Array.isArray(r?.rows)||r.rows.length!==1)throw denied();return r.rows[0];};
 export function createVerifiedCandidateConsent({enabled=false,connect,auth,issuer,now=Date.now}={}){
- if(typeof connect!=='function')throw denied();
- const verify=createSupabaseCredentialVerifier({auth,issuer,now});
+ return createCandidateConsentTransaction({enabled,connect,verifyCredential:createSupabaseCredentialVerifier({auth,issuer,now}),now});
+}
+// Trusted server dependency only. The hosted factory retains the pinned issuer
+// policy. The disposable runtime composes this same transaction with local Auth.
+export function createCandidateConsentTransaction({enabled=false,connect,verifyCredential:verify,now=Date.now}={}){
+ if([connect,verify,now].some(f=>typeof f!=='function'))throw denied();
  async function execute(credential,request){
   if(enabled!==true)throw denied();
   // No caller-controlled identity, session, SQL or generic callback.
@@ -20,7 +24,7 @@ export function createVerifiedCandidateConsent({enabled=false,connect,auth,issue
   try{
    const claims=await verify(credential);
    const actor=claims.sub,session=claims.session_id,expiry=claims.exp;
-   const active=()=>uuid(actor)&&uuid(session)&&Number.isSafeInteger(expiry)&&expiry>now()/1000;
+   const active=()=>uuid(actor)&&uuid(session)&&claims.role==='authenticated'&&claims.is_anonymous===false&&Number.isSafeInteger(expiry)&&expiry>now()/1000;
    if(!active())throw denied();
    client=await connect();
    if(typeof client?.query!=='function'||typeof client?.release!=='function')throw denied();
@@ -48,7 +52,7 @@ export function createVerifiedCandidateConsent({enabled=false,connect,auth,issue
     result={status:row.accepted?'confirmed':'not_confirmed',deliveryAuthorized:false};
    }
    const fresh=await verify(credential);
-   if(fresh.sub!==actor||fresh.session_id!==session||fresh.exp!==expiry||!active())throw denied();
+   if(fresh.sub!==actor||fresh.session_id!==session||fresh.exp!==expiry||fresh.role!=='authenticated'||fresh.is_anonymous!==false||!active())throw denied();
    await gate();
    if(!active())throw denied();
    const commit=await client.query('commit');

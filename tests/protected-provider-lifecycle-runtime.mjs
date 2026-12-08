@@ -21,7 +21,7 @@ const literal=v=>{
 // The existing service requires a trusted dedicated session-mode connection.
 // This test-only owner connection uses a local marker and a physical psql
 // process; it is never a production connection adapter or a public executor.
-async function connectOwner(container,marker){
+export async function connectOwner(container,marker){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
  assert.equal(process.env.PK_LOCAL_DB_MARKER,marker);
@@ -65,7 +65,7 @@ async function connectOwner(container,marker){
  return {
   async query(source,params=[]){
    assert.ok(typeof source==='string'&&!/[;\r\n]/.test(source));
-   assert.ok(/^select |^(begin|commit|rollback)$/i.test(source));
+   assert.ok(/^select |^(begin|begin isolation level read committed read write|commit|rollback)$/i.test(source));
    const sql=source.replace(/\$(\d+)/g,(_,n)=>{assert.ok(Number(n)<=params.length);return literal(params[Number(n)-1]);});
    if(/^select /i.test(sql)){
     const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+sql+") q");

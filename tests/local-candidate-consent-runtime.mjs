@@ -1,0 +1,95 @@
+// Disposable CI only: authenticate the exact bearer with real Auth before decoding.
+// No hosted fallback, service-role key, public endpoint or credential logging.
+import assert from 'node:assert/strict';
+import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
+import {connectOwner} from './protected-provider-lifecycle-runtime.mjs';
+import {createCandidateConsentTransaction,createVerifiedCandidateConsent} from '../server/proposals/verified-candidate-consent.mjs';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const fixtureEmail=/^pkaajobs-(?:admin-test-(?:candidate|employer|admin)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
+function localVerifier(env){
+ const origin=acceptanceOrigin(env);
+ assert.equal(origin.origin,'http://127.0.0.1:54321');
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
+ assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
+ assert.match(env.PK_LOCAL_DB_MARKER,uuid);
+ assert.equal(env.PK_LOCAL_DB_MARKER,process.env.PK_LOCAL_DB_MARKER);
+ assertPublishableKey(env.PK_TEST_PUBLISHABLE_KEY);
+ return async token=>{
+  try{
+   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error();
+   const target=acceptanceURL(origin,'/auth/v1/user');
+   const response=await fetch(target,{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,Authorization:'Bearer '+token},redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(15000)});
+   if(response.status!==200||response.redirected||response.url!==target){await response.body?.cancel();throw Error();}
+   const user=await response.json(),c=JSON.parse(Buffer.from(token.split('.')[1],'base64url')),time=Date.now()/1000;
+   if(!['http://127.0.0.1:54321/auth/v1','http://localhost:54321/auth/v1'].includes(c.iss)||!(c.aud==='authenticated'||Array.isArray(c.aud)&&c.aud.length===1&&c.aud[0]==='authenticated')||!uuid.test(c.sub)||!uuid.test(c.session_id)||c.role!=='authenticated'||c.is_anonymous!==false||!Number.isSafeInteger(c.iat)||!Number.isSafeInteger(c.exp)||c.iat>time+30||c.iat>=c.exp||c.exp<=time||user.id!==c.sub||user.role!=='authenticated'||user.is_anonymous!==false||!fixtureEmail.test(user.email||'')||(user.banned_until!=null&&(!Number.isFinite(Date.parse(user.banned_until))||Date.parse(user.banned_until)>Date.now())))throw Error();
+   return Object.freeze({sub:c.sub,session_id:c.session_id,role:c.role,is_anonymous:false,exp:c.exp});
+  }catch{throw Error('Disposable provider verification denied');}
+ };
+}
+function localCandidateConsent({env,container,failPrecommit=false,observe=()=>{}}){
+ const verify=localVerifier(env);let verifications=0;
+ const connect=async()=>{
+  const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+  observe('connection');
+  return {async query(sql,params){
+   const result=await client.query(sql,params);
+   if(sql.includes('review_set_candidate_alert_consent('))observe('consent',result.rows[0]?.accepted);
+   if(sql.includes('candidate_alert_lock_active_session()'))observe('gate',result.rows[0]?.active);
+   if(sql==='rollback')observe('rollback',result.command==='ROLLBACK');
+   if(sql==='commit')observe('commit',result.command==='COMMIT');
+   return result;
+  },async release(discard){await client.release(discard);observe('release',discard);}};
+ };
+ return createCandidateConsentTransaction({enabled:true,connect,verifyCredential:async token=>{
+  const claims=await verify(token);
+  if(failPrecommit&&++verifications===2)throw Error('Synthetic precommit failure');
+  return claims;
+ }});
+}
+export async function verifyRealCandidateConsent({env,container,a,b,employer,enablePreference,disablePreference,snapshot}){
+ const events=[],api=localCandidateConsent({env,container,observe:(...x)=>events.push(x)});
+ assert.throws(()=>createVerifiedCandidateConsent({enabled:true,connect:async()=>{},auth:{getClaims:async()=>{},getUser:async()=>{}},issuer:'http://127.0.0.1:54321/auth/v1'}));
+ const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
+ const revisionRequest={action:'revision'};
+ const confirmation=(revision,granted=true)=>({action:'confirm',revision,granted,locale:'en',confirmed:true});
+ disablePreference();enablePreference();
+ const ready=await api.execute(b.token,revisionRequest);
+ assert.equal(ready.status,'confirmation_required');assert.equal(ready.deliveryAuthorized,false);assert.match(ready.revision,uuid);
+ const baseline=snapshot();
+ assert.deepEqual(await api.execute(a.token,confirmation(ready.revision)),{status:'not_confirmed',deliveryAuthorized:false});
+ assert.ok(snapshot()===baseline,'Foreign revision changed state');
+ const before=events.length,parts=b.token.split('.');
+ const forged=[parts[0],parts[1],(parts[2][0]==='A'?'B':'A')+parts[2].slice(1)].join('.');
+ await denied(()=>api.execute(forged,revisionRequest));
+ await denied(()=>api.execute(b.token,{...confirmation(ready.revision),ownerId:a.id}));
+ assert.equal(events.length,before,'Unverified request opened database connection');
+ await denied(()=>api.execute(employer.token,revisionRequest));
+ assert.ok(snapshot()===baseline,'Denied requests changed state');
+ assert.deepEqual(await api.execute(b.token,confirmation(ready.revision)),{status:'confirmed',deliveryAuthorized:false});
+ const next=await api.execute(b.token,revisionRequest);
+ assert.equal(next.status,'confirmation_required');assert.notEqual(next.revision,ready.revision);
+ const confirmed=snapshot();
+ assert.deepEqual(await api.execute(b.token,confirmation(ready.revision)),{status:'not_confirmed',deliveryAuthorized:false});
+ assert.ok(snapshot()===confirmed,'Stale confirmation changed state');
+ const rollbackEvents=[],failing=localCandidateConsent({env,container,failPrecommit:true,observe:(...x)=>rollbackEvents.push(x)});
+ await denied(()=>failing.execute(b.token,confirmation(next.revision,false)));
+ assert.ok(rollbackEvents.some(([k,v])=>k==='consent'&&v===true),'Real mutation did not execute');
+ assert.ok(rollbackEvents.some(([k,v])=>k==='rollback'&&v===true),'Real rollback not confirmed');
+ assert.ok(rollbackEvents.some(([k,v])=>k==='release'&&v===true),'Failed connection not discarded');
+ assert.ok(snapshot()===confirmed,'Rollback failed to restore exact state');
+ assert.deepEqual(await api.execute(b.token,confirmation(next.revision,false)),{status:'confirmed',deliveryAuthorized:false});
+ disablePreference();
+ assert.deepEqual(await api.execute(b.token,revisionRequest),{status:'unavailable',deliveryAuthorized:false});
+ console.log('PASS actual candidate consent adapter: real provider signature verification, hosted issuer boundary, foreign revision, owner injection, employer denial, real PostgreSQL mutation, stale denial, precommit rollback and disposal');
+}
+export async function verifyRevokedCandidateConsent({env,container,revoked}){
+ const events=[],api=localCandidateConsent({env,container,observe:(...x)=>events.push(x)});
+ await assert.rejects(()=>api.execute(revoked.token,{action:'revision'}),{message:'Candidate consent authorization unavailable'});
+ // The review schema has already been cleaned; denial must precede any
+ // attempted private consent operation, not rely on a missing SQL routine.
+ assert.ok(events.length===0||events.some(([k,v])=>k==='gate'&&v===false),'Revoked credential did not fail at authorization boundary');
+ assert.ok(!events.some(([k])=>k==='commit'),'Revoked credential committed');
+ console.log('PASS actual candidate consent adapter authorization after real provider logout');
+}

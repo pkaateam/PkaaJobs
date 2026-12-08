@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {verifyCandidateAlertLifecycleRaces} from './candidate-alert-lifecycle-races.mjs';
 import {verifyProtectedProviderLifecycle} from './protected-provider-lifecycle-runtime.mjs';
+import {verifyRealCandidateConsent,verifyRevokedCandidateConsent} from './local-candidate-consent-runtime.mjs';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -268,6 +269,9 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
      first.child.kill();second.child.kill();await Promise.allSettled([first.done,second.done]);
     }
    }
+   phase='credential-bound-real-consent';
+   await verifyRealCandidateConsent({env,container,a,b,employer,enablePreference,disablePreference:()=>raceQuery(optOut),
+    snapshot:()=>raceQuery("SELECT json_build_array((SELECT coalesce(json_agg(row_to_json(c) ORDER BY c.user_id),'[]'::json) FROM private.candidate_alert_notification_consent c),(SELECT coalesce(json_agg(row_to_json(r) ORDER BY r.user_id),'[]'::json) FROM private.candidate_alert_consent_revision r))::text;")});
   }finally{
    if(raceInstalled){
     // Restore only the designated synthetic preference and remove only
@@ -474,6 +478,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   assert.equal(typeof lifecycle.revokeCloudAlertSession,'function');
   await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:postRestore[0].id,mutateB,mode:'provider-alert-first',revokeProviderSession:()=>lifecycle.revokeCloudAlertSession()});
   mutateB("IF EXISTS (SELECT 1 FROM auth.sessions WHERE "+freshMatch+") THEN RAISE EXCEPTION 'Provider logout did not revoke alert session'; END IF;");
+  await verifyRevokedCandidateConsent({env,container,revoked});
   assert.deepEqual(await request(revoked,restoredPath),[]);
   assert.deepEqual(await request(revoked,restoredPath,'PATCH',{paused:false},'return=representation'),[]);
   assert.deepEqual(await request(revoked,restoredPath,'DELETE',undefined,'return=representation'),[]);
