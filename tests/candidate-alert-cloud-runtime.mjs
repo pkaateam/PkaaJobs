@@ -110,11 +110,11 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   console.log('PASS candidate cloud alerts: real provider owner CRUD, independent client synchronization, stale writes, cross-account/role/anonymous denial, quota and local logout');
   phase='real-browser-workspace';
   assert.equal(env.PK_LOCAL_BROWSER_OPT_IN,'real-disposable-browser-only');
-  assert.equal(typeof lifecycle?.runParticipantBrowser,'function');
+  assert.equal(typeof lifecycle?.runCloudAlertBrowser,'function');
   const sentinel=await request(a,path(),'POST',{id:randomUUID(),user_id:a.id,...values,keyword:'Synthetic foreign owner alert'},'return=representation');
   assert.equal(sentinel.length,1);
   const browserEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
-  await lifecycle.runParticipantBrowser('storage-other',async identity=>{
+  await lifecycle.runCloudAlertBrowser(async identity=>{
    assert.equal(identity.id,b.id);
    await runAuthenticatedBrowser({env:browserEnv,identity,viewport:'1440,900',cloudAlerts:'create'});
    await runAuthenticatedBrowser({env:browserEnv,identity,viewport:'390,844',cloudAlerts:'verify'});

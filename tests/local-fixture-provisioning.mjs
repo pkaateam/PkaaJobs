@@ -62,7 +62,7 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
   // A second real browser login may globally revoke the existing API session.
   // Rotate that exact fixture's API session before/after the browser; never
   // hand out passwords in the fixture map or touch unrelated accounts.
-  const runParticipantBrowser=async(kind,runBrowser)=>{
+  const runBrowserForKind=async(kind,runBrowser)=>{
    assert.ok(browserWork&&['candidate','employer','storage-owner','storage-other'].includes(kind)&&typeof runBrowser==='function');
    const fixture=fixtures[kind],credentials=browserCredentials.get(kind);
    const entry=created.find(x=>x.id===fixture?.id&&x.token===fixture?.token);
@@ -83,7 +83,14 @@ export async function withLocalFixtures({env,adapter,work,browserWork}){
     assert.deepEqual(roles,[role]);fixture.token=entry.token;
    }
   };
-  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser});
+  // Preserve the native communication participant allowlist. The additional
+  // candidate can only be replayed through the dedicated alert fixture entry.
+  const runParticipantBrowser=async(kind,runBrowser)=>{
+   assert.ok(['candidate','employer','storage-owner'].includes(kind));
+   return runBrowserForKind(kind,runBrowser);
+  };
+  const runCloudAlertBrowser=async runBrowser=>runBrowserForKind('storage-other',runBrowser);
+  fixtureKind='all';stage='integrated-work';await work(fixtures,{revokeStorageOwnerSession,runParticipantBrowser,runCloudAlertBrowser});
  }catch{failed=true;diagnostic('failed');}
  finally{
   for(const entry of created.reverse()){
@@ -153,7 +160,27 @@ async function selfTest(){
   assert.equal(f.employer.token,employerToken);assert.equal(tokens.get(employerToken),f.employer.id);
   await assert.rejects(lifecycle.runParticipantBrowser('candidate',async()=>{}));
   await assert.rejects(lifecycle.runParticipantBrowser('admin',async()=>{}));
+  const otherBefore=f['storage-other'].token;
   await assert.rejects(lifecycle.runParticipantBrowser('storage-other',async()=>{}));
+  assert.equal(f['storage-other'].token,otherBefore);
+  assert.equal(tokens.get(otherBefore),f['storage-other'].id);
+  const unaffected=Object.fromEntries(Object.entries(f).filter(([kind])=>kind!=='storage-other').map(([kind,x])=>[kind,x.token]));
+  let alertIdentity;
+  await lifecycle.runCloudAlertBrowser(async i=>{
+   alertIdentity=i;
+   assert.equal(i.id,f['storage-other'].id);
+   assert.equal(i.role,'candidate');
+   assert.match(i.email,/^pkaajobs-storage-test-storage-other-/);
+   assert.ok(i.password.length>=32);
+   assert.equal(tokens.has(otherBefore),false);
+   assert.equal(f['storage-other'].token,undefined);
+   for(const [kind,token] of Object.entries(unaffected))assert.equal(tokens.get(token),f[kind].id);
+  });
+  assert.equal(alertIdentity.password,undefined);
+  assert.notEqual(f['storage-other'].token,otherBefore);
+  assert.equal(tokens.get(f['storage-other'].token),f['storage-other'].id);
+  await assert.rejects(lifecycle.runCloudAlertBrowser(async()=>{assert.fail('Replay must be denied');}));
+  for(const [kind,token] of Object.entries(unaffected))assert.equal(f[kind].token,token);
   const ownerBefore=f['storage-owner'].token;
   await lifecycle.runParticipantBrowser('storage-owner',async i=>{assert.equal(i.role,'candidate');assert.equal(i.id,f['storage-owner'].id);assert.equal(tokens.has(ownerBefore),false);});
   assert.notEqual(f['storage-owner'].token,ownerBefore);assert.equal(tokens.get(f['storage-owner'].token),f['storage-owner'].id);
@@ -163,6 +190,19 @@ async function selfTest(){
  }});
  assert.equal(users.size,0);assert.equal(tokens.size,0);
  console.log('PASS participant-only native browser replay, exact API session rotation, one-shot credential handling and failure cleanup');
+ // A failed cloud alert browser callback still restores the selected fixture
+ // session for cleanup, consumes its one-shot credential, and preserves peers.
+ await withLocalFixtures({env:{...env,PK_LOCAL_BROWSER_OPT_IN:'real-disposable-browser-only'},adapter,browserWork:async()=>{},work:async(f,lifecycle)=>{
+  const prior=f['storage-other'].token,candidateToken=f.candidate.token;let identity;
+  await assert.rejects(lifecycle.runCloudAlertBrowser(async i=>{identity=i;assert.equal(tokens.has(prior),false);throw Error('Synthetic browser failure');}),/Synthetic browser failure/);
+  assert.equal(identity.password,undefined);
+  assert.notEqual(f['storage-other'].token,prior);
+  assert.equal(tokens.get(f['storage-other'].token),f['storage-other'].id);
+  assert.equal(f.candidate.token,candidateToken);
+  await assert.rejects(lifecycle.runCloudAlertBrowser(async()=>{assert.fail('Replay must be denied');}));
+ }});
+ assert.equal(users.size,0);assert.equal(tokens.size,0);
+ console.log('PASS dedicated cloud alert replay isolation, failure restoration and cleanup');
  badDelete=true;await assert.rejects(withLocalFixtures({env,adapter,work}),/cleanup unconfirmed/);assert.equal(tokens.size,0);
  console.log('PASS local fixture lifecycle, hosted refusal, role checks, failure cleanup and uncertain creation handling (mock only)');
 }
