@@ -43,3 +43,24 @@ session={...session,role:'employer'};await assert.rejects(()=>client.list(),/una
 session={owner,role:'candidate',generation:3,verified:true};await client.list();
 override=()=>new Promise(r=>{resolve=r;});const stale=client.create(values);client.clear();resolve([{id,user_id:owner,...values}]);await assert.rejects(()=>stale,/changed/);
 console.log('PASS gated candidate alert client: owner scope, CRUD, pause state, stale snapshot filters, session isolation, explicit reload and ambiguous-write denial');
+
+import {reviewCandidateAlertNotification as review} from '../server/proposals/candidate-alert-notification-review.mjs';
+{
+ const now=1000, options={enabled:true,now};
+ const snapshot={account:{owner,role:'candidate',state:'active',expiresAt:2000},alert:{owner,id,paused:false,frequency:'daily'},consent:{owner,channel:'in_app',granted:true,locale:'en'},vacancy:{id:other,published:true,closesAt:2000,matched:true},priorReservation:false};
+ const deny={status:'ineligible',deliveryAuthorized:false};
+ assert.deepEqual(review(snapshot),deny);
+ assert.deepEqual(review(snapshot,{enabled:true}),deny);
+ assert.deepEqual(review(snapshot,options),{status:'eligible_for_review',kind:'candidate_job_alert',locale:'en',frequency:'daily',deliveryAuthorized:false});
+ for(const [key,patch] of [
+ ['account',{role:'employer'}],['account',{state:'suspended'}],['account',{state:'deleted'}],['account',{expiresAt:now}],['account',{owner:other}],
+ ['alert',{paused:true}],['alert',{owner:other}],['alert',{frequency:'invalid'}],['alert',{keyword:'private'}],
+ ['consent',{granted:false}],['consent',{owner:other}],['consent',{channel:'telegram'}],['consent',{locale:'invalid'}],['consent',{email:'private'}],
+ ['vacancy',{published:false}],['vacancy',{matched:false}],['vacancy',{closesAt:now}],['vacancy',{id:null}]
+ ])assert.deepEqual(review({...snapshot,[key]:{...snapshot[key],...patch}},options),deny,key+':'+JSON.stringify(patch));
+ for(const priorReservation of [true,null,undefined,'false'])assert.deepEqual(review({...snapshot,priorReservation},options),deny);
+ for(const locale of ['en','km','zh'])assert.deepEqual(review({...snapshot,consent:{...snapshot.consent,locale}},options),{status:'eligible_for_review',kind:'candidate_job_alert',locale,frequency:'daily',deliveryAuthorized:false});
+ assert.deepEqual(review({...snapshot,contact:'private'},options),deny);
+ assert.deepEqual(review(null,options),deny);
+ console.log('PASS candidate notification review: explicit consent, active owner scope, expiry, pause, publication, prior reservation, minimized output and no delivery authority');
+}
