@@ -60,7 +60,7 @@ async function verify(sha,get){
  if(!/^[0-9a-f]{40}$/.test(sha))throw Error('Full lowercase SHA required');
  const head=async()=>{const r=await get('/git/ref/heads/'+branch);if(r?.ref!=='refs/heads/'+branch||r.object?.sha!==sha)throw Error('Candidate is not current development head');};
  await head();
- const evidence=[];
+ const evidence=[],jobIds=new Set();
  for(const [file,name,required] of specs){
   const query=new URLSearchParams({head_sha:sha,branch,event:'push',per_page:'100'});
   const runs=complete(await get('/actions/workflows/'+file+'/runs?'+query),'workflow_runs');
@@ -77,10 +77,18 @@ async function verify(sha,get){
   const names=new Set();
   for(const job of jobs){
    if(!Object.hasOwn(required,job.name)||names.has(job.name)||job.run_id!==run.id||job.run_attempt!==run.run_attempt||job.head_sha!==sha||!passed(job)||!Array.isArray(job.steps))throw Error('Unverified job: '+file);
+   if(!positive(job.id)||jobIds.has(job.id))throw Error('Invalid or duplicate job ID: '+file);
+   jobIds.add(job.id);
    names.add(job.name);
    // Every reported step must have a valid name, including platform-generated steps.
    const requiredNames=new Set(required[job.name]);
    if(job.steps.some(s=>typeof s?.name!=='string'||!s.name.trim()))throw Error('Invalid step identity: '+file);
+   const numbers=new Set();
+   for(const step of job.steps){
+    if(!positive(step.number)||numbers.has(step.number))throw Error('Invalid or duplicate step number: '+file);
+    numbers.add(step.number);
+    if(!requiredNames.has(step.name)&&(!passed(step)&&!(step.status==='completed'&&step.conclusion==='skipped')))throw Error('Unsuccessful auxiliary step: '+step.name);
+   }
    for(const step of requiredNames){
     const matches=job.steps.filter(s=>s.name===step);
     if(matches.length!==1||!passed(matches[0]))throw Error('Required step not successful: '+step);
@@ -148,7 +156,7 @@ async function selfTest(){
    return {...ok,id,run_number:mode==='refresh-renumbered'?3:2,name:mode==='refresh-wrong-name'?'Other workflow':name,path:mode==='refresh-wrong-path'?'.github/workflows/other.yml':'.github/workflows/'+file,run_attempt:mode==='rerun'?2:1,head_sha:sha,head_branch:branch,event:'push'};
   }
   const i=Number(path.match(/runs\/(\d+)\//)[1])-1;
-  const jobs=Object.entries(specs[i][2]).map(([name,steps])=>({...ok,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,conclusion:name===skipStep||(mode==='skipped'&&j===0)||(mode==='mini-app-skipped'&&name==='Offline Telegram Mini App Chromium acceptance')||(mode==='telegram-skipped'&&name==='Telegram bot proposal fixture checks')||(mode==='privacy-skipped'&&name==='Composed privacy workflow checks')||(mode==='quota-skipped'&&name==='Private privacy review proposal checks')||(mode==='founder-skipped'&&name==='Founder publication dashboard checks')||(mode==='entitlement-audit-skipped'&&name==='Founder entitlement audit directory checks')||(mode==='credentials-skipped'&&name==='Resolve local runtime credentials without exposing them')?'skipped':'success'}))}));
+  const jobs=Object.entries(specs[i][2]).map(([name,steps],jobIndex)=>({...ok,id:(i+1)*100+jobIndex+1,name,run_id:i+1,run_attempt:mode==='wrong-attempt'?2:1,head_sha:sha,steps:steps.map((name,j)=>({...ok,name,number:j+1,conclusion:name===skipStep||(mode==='skipped'&&j===0)||(mode==='mini-app-skipped'&&name==='Offline Telegram Mini App Chromium acceptance')||(mode==='telegram-skipped'&&name==='Telegram bot proposal fixture checks')||(mode==='privacy-skipped'&&name==='Composed privacy workflow checks')||(mode==='quota-skipped'&&name==='Private privacy review proposal checks')||(mode==='founder-skipped'&&name==='Founder publication dashboard checks')||(mode==='entitlement-audit-skipped'&&name==='Founder entitlement audit directory checks')||(mode==='credentials-skipped'&&name==='Resolve local runtime credentials without exposing them')?'skipped':'success'}))}));
   return {total_count:jobs.length,jobs};
  };
  // Malformed step entries must fail closed even when all required checks pass.
@@ -158,6 +166,16 @@ async function selfTest(){
   return payload;
  };
  await assert.rejects(()=>verify(sha,malformed),/Invalid step identity/);
+ for(const [label,mutate,pattern] of [
+  ['missing job ID',jobs=>{delete jobs[0].id;},/Invalid or duplicate job ID/],
+  ['duplicate job ID',jobs=>{if(jobs.length>1)jobs[1].id=jobs[0].id;},/Invalid or duplicate job ID/],
+  ['missing step number',jobs=>{delete jobs[0].steps[0].number;},/Invalid or duplicate step number/],
+  ['duplicate step number',jobs=>{jobs[0].steps[1].number=jobs[0].steps[0].number;},/Invalid or duplicate step number/],
+  ['failed auxiliary cleanup',jobs=>{jobs[0].steps.push({name:'Post cleanup',number:999,status:'completed',conclusion:'failure'});},/Unsuccessful auxiliary step/]
+ ]){
+  selections.clear();
+  await assert.rejects(()=>verify(sha,async path=>{const payload=await get(path);if(Array.isArray(payload.jobs))mutate(payload.jobs);return payload;}),pattern,label);
+ }
  selections.clear();
  const result=await verify(sha,get);assert.equal(result.workflows.length,3);assert.equal(result.productionApproved,false);
  for(const failure of ['wrong-sha','cancelled','truncated','wrong-attempt','skipped','moved','rerun','mini-app-skipped','telegram-skipped','privacy-skipped','quota-skipped','founder-skipped','entitlement-audit-skipped','credentials-skipped','refresh-renumbered','refresh-wrong-name','refresh-wrong-path','late-renumbered','late-rerun','late-new-run']){mode=failure;heads=0;selections.clear();await assert.rejects(()=>verify(sha,get));}
