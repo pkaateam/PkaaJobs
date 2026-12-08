@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           node --check tests/local-native-auth.mjs
           node --check tests/local-native-runner.mjs
+          node --check tests/candidate-alert-cloud-runtime.mjs
           node --check tests/local-authenticated-browser.mjs
           node --check tests/local-fixture-provisioning.mjs
           node --check tests/local-acceptance-runner.mjs
@@ -361,6 +362,7 @@ jobs:
           (cd "$RUNNER_TEMP/pkaa-runtime" && supabase status -o json) > "$status_file" 2>/dev/null
           node --check tests/local-native-auth.mjs
           node --check tests/local-native-runner.mjs
+          node --check tests/candidate-alert-cloud-runtime.mjs
           node --check tests/local-authenticated-browser.mjs
           command -v google-chrome >/dev/null
           node tests/local-fixture-provisioning.mjs --self-test
