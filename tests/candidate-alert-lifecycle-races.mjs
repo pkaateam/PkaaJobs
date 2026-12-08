@@ -82,6 +82,22 @@ export async function verifyCandidateAlertLifecycleRaces({env,container,guard,id
    committed();
   }
  }
+ // Explicit read-only transaction must read the existing eligible row.
+ const readOnlyBegin=tag=>begin(tag).replace('BEGIN ISOLATION LEVEL READ COMMITTED;','BEGIN ISOLATION LEVEL READ COMMITTED READ ONLY;');
+ const readOnly=sql(readOnlyBegin('pkaa-alert-read-only')+ctx+read+'ROLLBACK;');
+ assert.ok(readOnly.includes('VISIBLE=1'));
+ // PostgreSQL itself must reject a mutation in the read-only branch.
+ const forbidden=connect();
+ forbidden.end(readOnlyBegin('pkaa-alert-read-only-write')+ctx+update+'COMMIT;');
+ const deniedWrite=await forbidden.done;
+ assert.notEqual(deniedWrite.code,0);assert.equal(deniedWrite.state,'25006');
+ committed();
+ mutateB("UPDATE private.account_access_state SET suspended=true WHERE user_id="+actor+"; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic read-only suspension missing'; END IF;");
+ try{
+  const deniedRead=sql(readOnlyBegin('pkaa-alert-read-only-denial')+ctx+read+'ROLLBACK;');
+  assert.ok(deniedRead.includes('VISIBLE=0'));
+ }finally{unsuspend();}
+ console.log('PASS explicit read-only owner visibility, mutation rejection and suspended account denial');
  const staleSnapshot=sql(begin('pkaa-alert-repeatable','REPEATABLE READ')+ctx+read+update+'ROLLBACK;');
  assert.ok(staleSnapshot.includes('VISIBLE=0')&&staleSnapshot.includes('CHANGED=0'));
  committed();

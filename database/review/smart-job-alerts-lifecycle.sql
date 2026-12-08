@@ -31,6 +31,14 @@ begin
  then return false; end if;
  -- Do not acquire locks for a session already known to be unauthorized.
  if not coalesce(private.account_access_allowed(),false) then return false; end if;
+ -- PostgREST GET/HEAD run in database-enforced read-only transactions.
+ -- PostgreSQL prohibits row locks there. Preserve the strict C05 snapshot
+ -- gate plus candidate role; no mutation is possible in this access mode.
+ -- All read-write requests retain the locks and post-wait revalidation.
+ if pg_catalog.current_setting('transaction_read_only') = 'on' then
+  return exists(select 1 from public.user_roles r where r.user_id=actor and r.role='candidate')
+    and coalesce(private.account_access_allowed(),false);
+ end if;
  perform 1 from auth.users u where u.id=actor and not u.is_anonymous for share;
  if not found then return false; end if;
  perform 1 from public.user_roles r where r.user_id=actor and r.role='candidate' for share;

@@ -47,7 +47,13 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
  };
  const request=async(f,path,method='GET',body,prefer)=>{
   const r=await response(f,path,method,body,prefer);
-  if(!r.ok)throw Error('Alert HTTP rejected status='+r.status);
+  if(!r.ok){
+   // Only bounded status and fixed-format SQLSTATE/PGRST code. No raw body.
+   const problem=await r.json().catch(()=>null);
+   const code=typeof problem?.code==='string'&&/^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(problem.code)?problem.code:'unknown';
+   console.error('Candidate alert HTTP failure method='+method+' status='+r.status+' code='+code);
+   throw Error('Alert HTTP rejected status='+r.status);
+  }
   return r.json();
  };
  const path=(extra={})=>table+'?'+new URLSearchParams({select:fields,...extra});
@@ -76,8 +82,14 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   phase='owner-and-cross-device';
   const first=device(a),second=device(a),other=device(b);
   assert.deepEqual(await first.client.list(),[]);
+  phase='owner-create';
   const created=await first.client.create(values);
+  phase='populated-read-only-rest';
   assert.deepEqual(await second.client.list(),[created]);
+  const populated=await request(a,path({id:'eq.'+created.id}));
+  assert.deepEqual(populated,[created]);
+  console.log('PASS populated owner REST GET under read-only transaction');
+  phase='owner-and-cross-device';
   assert.deepEqual(await other.client.list(),[]);
   const unrelated=await other.client.create(values);
   await first.client.list();
