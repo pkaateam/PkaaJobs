@@ -10,3 +10,6 @@ The C01 exact revision a5700c91568aa95167999c19b955b2bb66ec6c8b passed authentic
 
 ## CAN-R07-C03 — gated candidate workspace
 C02 revision 596c9489f9936b27fe894c8e556b44e1b8b158a4 passed all five mandatory CI jobs (47988903368, 47988903305, 47988903380). C03 adds a disabled-by-default candidate dashboard mount, explicit load/refresh and review/confirmation, create-paused/edit/pause/resume/delete, owner/session generation isolation, generic errors, and Khmer/English/Simplified Chinese workspace labels. No local-device import, delivery, notification scheduler or hosted activation. Synthetic DOM tests are mandatory in authentication CI and the evidence inventory. Real browser workspace acceptance, strict provider revocation, localized review, protected lifecycle and hosted release remain open.
+
+### C03-F01 — restricted preview inventory correction
+Authentication job 147220348142 rejected the C03 revision because the new candidateCloudAlertsReleased declaration was unclassified. The existing protectedFlags inventory now includes it, with the same mandatory false, missing, duplicate and active-declaration rejection rules as every other protected flag. The hosted release gate remains false; no preview asset allowlist or authorization check is relaxed. Exact-revision CI must pass before C04.
