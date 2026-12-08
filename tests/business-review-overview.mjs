@@ -87,13 +87,15 @@ let flow=[],disposed=[],connections=0,loads=0,mode='success';
 const integratedConfig={origin,now:()=>clock,verifyCredential:async supplied=>{
  assert.equal(supplied,token);if(mode==='invalidToken')throw Error('Private token error');
  return {sub:actor.id,session_id:id(99),role:'authenticated',is_anonymous:false,exp:clock/1000+60};
-},connect:async()=>{const connection=++connections;let checks=0;return {query:async(sql)=>{
+},connect:async()=>{const connection=++connections;let checks=0;return {query:async(sql,params=[])=>{
  flow.push({connection,sql});
  if(sql==='begin'||sql==='commit'||sql==='rollback')return {command:sql.toUpperCase()};
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:actor.id,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[actor.id]);return {rows:[{id:actor.id}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[id(99),actor.id]);return {rows:[{id:id(99)}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  throw Error('Unexpected query');
  },release:async destroy=>disposed.push({connection,destroy})};},
