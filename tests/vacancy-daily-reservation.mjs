@@ -950,8 +950,8 @@ console.log('PASS reconciliation API and historical receipt boundaries: independ
     if(q==='commit'){commits.push(tx);if(tx===1&&scenario==='limit-commit-loss')throw Error('Unconfirmed rate debit');return {command:'COMMIT'};}
     if(q==='rollback'){rollbacks.push(tx);return {command:'ROLLBACK'};}
     if(q.startsWith('select set_config'))return {rows:[]};
-    if(q.includes('from auth.users')){assert.equal(tx,2);return {rows:[{id:actor}]};}
-    if(q.includes('from auth.sessions')){assert.equal(tx,2);return {rows:scenario==='session-revoked'?[]:[{id:session}]};}
+    if(q.includes('from auth.users')){assert.ok(tx===1||tx===2);assert.deepEqual(p,[actor]);return {rows:[{id:actor}]};}
+    if(q.includes('from auth.sessions')){assert.ok(tx===1||tx===2);assert.deepEqual(p,[session,actor]);return {rows:scenario==='session-revoked'&&tx===2?[]:[{id:session}]};}
     if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
     if(q==='select private.consume_account_access_rate_limit() as allowed'){assert.equal(tx,1);debits++;return {rows:[{allowed:scenario==='malformed-limit'?'true':scenario!=='rate-limited'}]};}
     assert.equal(tx,2);assert.ok(q.startsWith('select invocation_id'));assert.deepEqual(p,[session,dispatchAt,batchId,actor]);lookups++;return {rows:scenario==='absent'?[]:[record]};
