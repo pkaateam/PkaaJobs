@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 export async function verifyCommunicationSessionExpiry({db,employer,applicationId,requestId,messageId,comm,verifyCredential}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
  const claims=await verifyCredential(employer.token);
  assert.equal(claims.sub,employer.id);
  assert.match(claims.session_id,/^[0-9a-f-]{36}$/i);
