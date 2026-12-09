@@ -196,6 +196,26 @@ try{
  const admissionOptions={enabled:true,loginName:'pkaa_dispute_fixture',verifySession:admissionVerify,checkout:()=>openDisputePhysicalClient(container)};
  const admitPhysical=createDisputeAdmission(admissionOptions);
  const countAdmission=()=>Number(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+c+"'"));
+ const settingsQuery="select current_setting('statement_timeout') as s,current_setting('lock_timeout') as l,current_setting('idle_in_transaction_session_timeout') as i";
+ const timed=async(mode)=>{
+ const physical=await openDisputePhysicalClient(container);
+ await physical.query("select set_config('statement_timeout','17s',false),set_config('lock_timeout','7s',false),set_config('idle_in_transaction_session_timeout','23s',false)");
+ const original=(await physical.query(settingsQuery)).rows[0];
+ let observed=false,released=false;
+ let checks=0;
+ const adapter=createDisputeAdmission({...admissionOptions,verifySession:async token=>mode==='rollback'&&++checks===3?null:admissionVerify(token),checkout:async()=>({
+ query:async(s,p)=>{if(s.includes('private.admit_recruitment_dispute')){assert.deepEqual((await physical.query(settingsQuery)).rows[0],{s:'5s',l:'2s',i:'10s'});observed=true;}const q=await physical.query(s,p);if(s==='commit'&&mode==='dirty')await physical.query("select set_config('lock_timeout','9s',false)");return q;},
+ release:async discard=>{try{assert.equal(discard,mode==='dirty');if(mode!=='dirty')assert.deepEqual((await physical.query(settingsQuery)).rows[0],original);released=true;}finally{await physical.release(discard);}}
+ })});
+ assert.equal(await adapter(admissionInput),mode!=='rollback');assert.ok(observed&&released);
+ };
+ await timed('commit');await timed('rollback');await timed('dirty');
+ // Daily cap makes this race independent of minute-boundary timing.
+ sql("update private.recruitment_dispute_admission set minute_count=1,day_count=49 where actor_id='"+c+"';");
+ const race=await Promise.all(Array.from({length:3},()=>admitPhysical(admissionInput)));
+ assert.equal(race.filter(Boolean).length,1);assert.equal(countAdmission(),50);
+ sql("update private.recruitment_dispute_admission set minute_count=1,day_count=1 where actor_id='"+c+"';");
+ console.log('PASS physical timeout restoration, mismatch disposal and adapter concurrency');
  const beforeAdmission=countAdmission();
  assert.equal(await createDisputeAdmission()(admissionInput),false);
  assert.equal(await admitPhysical({...admissionInput,ownerId:o}),false);
