@@ -97,10 +97,27 @@ await httpResult(http,httpRequest({body:'x'.repeat(1025)}),413,'invalid_request'
 await httpResult(http,httpRequest({headers:{'content-length':'1025'}}),413,'invalid_request');
 await httpResult(http,httpRequest({headers:{'content-length':'1'}}),400,'invalid_request');
 await httpResult(http,httpRequest({headers:{'content-encoding':'gzip'}}),400,'invalid_request');
+// B03-O: incomplete bodies must never reach admission, even when an
+// upstream cancellation callback does not settle.
+const encoder=new TextEncoder();
+const streamed=(body,signal)=>new Request(reviewOrigin+reviewPath,{method:'POST',headers:{origin:reviewOrigin,'content-type':'application/json',authorization:'Bearer '+token},body,duplex:'half',signal});
+const preAborted=new AbortController();preAborted.abort();
+await httpResult(http,streamed(new ReadableStream({start(c){c.enqueue(encoder.encode(reviewBody));c.close();}}),preAborted.signal),400,'invalid_request');
+let cancelled=0;
+const stalled=()=>new ReadableStream({start(c){c.enqueue(encoder.encode('{'));},cancel(){cancelled++;return new Promise(()=>{});}});
+const aborter=new AbortController();
+const abortTimer=setTimeout(()=>aborter.abort(),10);
+try{await httpResult(http,streamed(stalled(),aborter.signal),400,'invalid_request');}finally{clearTimeout(abortTimer);}
+assert.equal(cancelled,1);
+await httpResult(http,streamed(stalled()),400,'invalid_request');
+assert.equal(cancelled,2);
+await httpResult(http,streamed(new ReadableStream({start(c){c.enqueue(new Uint8Array(0));c.enqueue(encoder.encode(reviewBody));c.close();}})),400,'invalid_request');
+console.log('PASS bounded reservation body: pre-abort, in-flight abort, stalled deadline, nonsettling cancellation, empty-chunk rejection and no admission');
 assert.equal(admitted,0);assert.equal(executed,0);assert.equal(connections,0);
 admission=false;await httpResult(http,httpRequest(),429,'rate_limited');assert.equal(executed,0);
 admission=undefined;await httpResult(http,httpRequest(),503,'unavailable');assert.equal(executed,0);
 admission=true;await httpResult(http,httpRequest(),200,'reserved_for_review');assert.equal(executed,1);
+await httpResult(http,streamed(new ReadableStream({start(c){c.enqueue(encoder.encode(reviewBody.slice(0,20)));c.enqueue(encoder.encode(reviewBody.slice(20)));c.close();}})),200,'reserved_for_review');assert.equal(executed,2);
 reset('stale');await httpResult(http,httpRequest(),200,'not_reserved');
 reset('lateRevocation');await httpResult(http,httpRequest(),503,'outcome_unconfirmed');assert.deepEqual(releases,[true]);
 const unsafe=createCandidateReservationReviewHandler({...httpConfig,enabled:true,execute:async()=>({status:'reserved_for_review',deliveryAuthorized:true,ownerId:actor})});
