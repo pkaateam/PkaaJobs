@@ -306,6 +306,24 @@ try{
  assert.equal(Number(sql("select count(*) from private.recruitment_dispute_audit")),auditBefore+2);
  assert.equal(sql("select count(*) from private.recruitment_disputes where application_id='"+id(16)+"'"),'2');
  console.log('PASS integrated HTTP concurrency, duplicate prevention, durable admission and account isolation');
+ sql(read('database/review/recruitment-dispute-identity.sql'));
+ const lookup=async(owner,session)=>{
+ const p=await openDisputePhysicalClient(container);
+ try{
+ await p.query('begin');
+ await p.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true)",[JSON.stringify({sub:owner,session_id:session,role:'authenticated',is_anonymous:false}),owner]);
+ const q=await p.query('select private.recruitment_dispute_identity($1::uuid) as identity',[session]);
+ await p.query('rollback');return q.rows[0].identity;
+ }finally{await p.release(true);}
+ };
+ assert.deepEqual(await lookup(o,os),{ownerId:o,sessionId:os,active:true,roles:['candidate']});
+ assert.deepEqual(await lookup(e,es),{ownerId:e,sessionId:es,active:true,roles:['employer']});
+ await assert.rejects(()=>lookup(o,es));
+ await assert.rejects(()=>lookup(c,cs));
+ sql("delete from auth.sessions where id='"+os+"';");
+ await assert.rejects(()=>lookup(o,os));
+ console.log('PASS restricted physical identity lookup, subject session binding and revocation');
+
 
 
 
