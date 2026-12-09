@@ -81,6 +81,24 @@ try{
  await assert.rejects(make(true)(input));assert.equal(disposed,true);
  await assert.rejects(make()({...input,credential:'x.y.z'}));
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'2');
+ // Force a verified provider-context change after the SQL write, before commit.
+ let checks=0;
+ const rollbackStore=createDisputeStore({enabled:true,loginName:'pkaa_dispute_fixture',checkout:()=>openDisputePhysicalClient(container),verifySession:async credential=>++checks===3?null:verifySession(credential)});
+ await assert.rejects(rollbackStore({...input,category:'recruitment_outcome'}));
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'2');
+ assert.equal(sql("select count(*) from private.recruitment_disputes where actor_id='"+e+"' and category='recruitment_outcome'"),'0');
+ assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'7');
+ // Confirm the contaminated physical backend actually exits.
+ const dirtyClient=await openDisputePhysicalClient(container);
+ const pid=(await dirtyClient.query('select pg_backend_pid() as pid')).rows[0].pid;
+ assert.ok(Number.isSafeInteger(pid));
+ await dirtyClient.query("select set_config('request.jwt.claim.sub',$1,false)",[e]);
+ const dirtyStore=createDisputeStore({enabled:true,loginName:'pkaa_dispute_fixture',checkout:async()=>dirtyClient,verifySession});
+ await assert.rejects(dirtyStore(input));
+ let remainingBackend;
+ for(let i=0;i<40;i++){remainingBackend=sql("select count(*) from pg_stat_activity where pid="+pid);if(remainingBackend==='0')break;await new Promise(resolve=>setTimeout(resolve,100));}
+ assert.equal(remainingBackend,'0');
+ console.log('PASS physical precommit rollback and contaminated backend exit');
  sql("delete from auth.sessions where id='"+es+"';");
  await assert.rejects(make()({...input,category:'recruitment_outcome'}));
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'2');
@@ -91,4 +109,5 @@ try{
  execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake;'],{timeout:15000});
  const remaining=execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_database where datname='"+db+"'"],{encoding:'utf8'}).trim();
  assert.equal(remaining,'0');
+ assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake')"],{encoding:'utf8'}).trim(),'0');
 }
