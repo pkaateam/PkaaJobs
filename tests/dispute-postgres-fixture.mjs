@@ -370,6 +370,26 @@ try{
  sql("delete from public.user_roles where user_id='"+e+"' and role='candidate';");
  assert.deepEqual(await identityAdapter(employerIdentity),{ownerId:e,sessionId:es,active:true,roles:['employer']});
  console.log('PASS shared role mutation locking, concurrent insert delete update denial and ambiguous role rejection');
+ // Reverse ordering: a privileged synthetic role writer holds the account lock first.
+ const {spawn}=await import('node:child_process');
+ const writer=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']});
+ let writerOutput='',writerError='';
+ writer.stdout.on('data',b=>{writerOutput+=b.toString();});
+ writer.stderr.on('data',b=>{writerError+=b.toString();});
+ const writerClosed=new Promise(resolve=>writer.once('close',resolve));
+ try{
+ writer.stdin.write("begin; insert into public.user_roles(user_id,role) values('"+e+"','candidate'); select 'ROLE_WRITER_READY';\n");
+ for(let i=0;i<100&&!writerOutput.includes('ROLE_WRITER_READY');i++)await new Promise(r=>setTimeout(r,50));
+ assert.ok(writerOutput.includes('ROLE_WRITER_READY'),writerError);
+ assert.equal(await identityAdapter(employerIdentity),null);
+ writer.stdin.end('commit;\n');
+ assert.equal(await writerClosed,0);
+ assert.equal(await identityAdapter(employerIdentity),null);
+ }finally{if(writer.exitCode===null){writer.kill();await writerClosed;}}
+ sql("delete from public.user_roles where user_id='"+e+"' and role='candidate';");
+ assert.deepEqual(await identityAdapter(employerIdentity),{ownerId:e,sessionId:es,active:true,roles:['employer']});
+ console.log('PASS reverse-order role writer contention and committed ambiguous role denial');
+
 
 
 
