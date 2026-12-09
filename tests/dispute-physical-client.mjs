@@ -17,7 +17,9 @@ export async function openDisputePhysicalClient(container){
  return {
  async induceFailedTransaction(){
   await run("\\set ON_ERROR_STOP off\nselect 1");
-  try{await run("select 1/0");}finally{await run("\\set ON_ERROR_STOP on\nselect 1");}
+  await run("select 1/0");
+  // Keep psql alive in the aborted state until the adapter rejects it.
+  // ON_ERROR_STOP remains off only on this disposable contaminated client.
  },
  async query(s,params=[]){
   assert.ok(!s.includes(';'));
