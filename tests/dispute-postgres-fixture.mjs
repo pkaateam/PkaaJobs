@@ -493,6 +493,28 @@ try{
  assert.equal(sql("select has_function_privilege('"+role+"','"+signature+"','EXECUTE')"),'f');
  }}
  console.log('PASS integrated SDK duplicate concurrency, cross-account isolation, revocation and restricted capability ACL');
+ // Both mutation adapters must reject a preexisting or aborted transaction
+ // before BEGIN, even when its credential context is empty.
+ for(const mode of ['open','failed']){
+ for(const kind of ['admission','store']){
+ const physical=await openDisputePhysicalClient(container);
+ const pid=(await physical.query('select pg_backend_pid() as pid')).rows[0].pid;
+ await physical.query('begin');
+ await new Promise(r=>setTimeout(r,25));
+ if(mode==='failed')await physical.induceFailedTransaction();
+ let nested=0,disposed=false;
+ const checkout=async()=>({query:(s,p)=>{if(s==='begin')nested++;return physical.query(s,p);},release:async d=>{disposed=d;await physical.release(d);}});
+ const verifySession=async()=>({verified:true,anonymous:false,ownerId:e,sessionId:es,role:'employer'});
+ const options={enabled:true,checkout,verifySession,loginName:'pkaa_dispute_fixture'};
+ if(kind==='admission')assert.equal(await createDisputeAdmission(options)({credential:'e.a.t',ownerId:e,sessionId:es,role:'employer',operation:'dispute-intake'}),false);
+ else await assert.rejects(createDisputeStore(options)({credential:'e.a.t',ownerId:e,sessionId:es,role:'employer',applicationId:app,category:'vacancy_terms',reason:'Synthetic'}));
+ assert.equal(nested,0);assert.equal(disposed,true);
+ let remaining;
+ for(let i=0;i<40;i++){remaining=sql("select count(*) from pg_stat_activity where pid="+pid);if(remaining==='0')break;await new Promise(r=>setTimeout(r,100));}
+ assert.equal(remaining,'0');
+ }}
+ console.log('PASS admission and persistence reject open and failed physical transactions without nested BEGIN');
+
 
 
 
