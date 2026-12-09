@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true');
-assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
 const route='/result/'+randomUUID();
 const actor=randomUUID(),invocation=randomUUID(),reviewA=randomUUID(),reviewB=randomUUID();
 const config=JSON.stringify({route,actor,invocation,reviewA,reviewB});
