@@ -468,6 +468,32 @@ try{
  assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+freshActor+"'"),'1');
  assert.deepEqual(Object.keys(await created.json()).sort(),['disputeId','status']);
  console.log('PASS trusted SDK composition, authoritative ambiguous role rejection and restoration');
+ // Integrated SDK boundary: concurrent duplicate requests must debit admission
+ // independently but persist exactly one dispute and audit entry.
+ const sdkRaceBody=JSON.stringify({...httpPayload,applicationId:freshApplication,category:'vacancy_terms'});
+ const sdkAuditBefore=Number(sql('select count(*) from private.recruitment_dispute_audit'));
+ const sdkResults=await Promise.all([sdkHttp(req(freshToken,sdkRaceBody)),sdkHttp(req(freshToken,sdkRaceBody))]);
+ assert.deepEqual(sdkResults.map(r=>r.status).sort(),[201,409]);
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+freshActor+"'"),'2');
+ assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+freshActor+"'"),'3');
+ assert.equal(Number(sql('select count(*) from private.recruitment_dispute_audit')),sdkAuditBefore+1);
+ const foreign=await sdkHttp(req(freshToken,JSON.stringify({...httpPayload,applicationId:app,category:'recruitment_outcome'})));
+ assert.ok([403,503].includes(foreign.status));
+ assert.equal(sql("select count(*) from private.recruitment_disputes where actor_id='"+freshActor+"' and application_id='"+app+"'"),'0');
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+freshActor+"'"),'2');
+ const admissionBeforeRevocation=sql("select day_count from private.recruitment_dispute_admission where actor_id='"+freshActor+"'");
+ sql("delete from auth.sessions where id='"+freshSession+"'");
+ const revoked=await sdkHttp(req(freshToken,sdkRaceBody));
+ assert.equal(revoked.status,403);
+ assert.deepEqual(await revoked.json(),{status:'denied'});
+ assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+freshActor+"'"),admissionBeforeRevocation);
+ assert.equal(Number(sql('select count(*) from private.recruitment_dispute_audit')),sdkAuditBefore+1);
+ for(const role of ['anon','authenticated','service_role','pkaa_communication_participant','pkaa_communication_moderator']){
+ for(const signature of ['private.recruitment_dispute_identity_snapshot(uuid)','private.lock_dispute_participant(uuid,text)','private.admit_recruitment_dispute(uuid,text)','private.record_recruitment_dispute(uuid,text,uuid,text,text)']){
+ assert.equal(sql("select has_function_privilege('"+role+"','"+signature+"','EXECUTE')"),'f');
+ }}
+ console.log('PASS integrated SDK duplicate concurrency, cross-account isolation, revocation and restricted capability ACL');
+
 
 
 
