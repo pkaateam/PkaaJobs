@@ -248,6 +248,27 @@ try{
  assert.equal(await admitPhysical(admissionInput),false);
  assert.equal(countAdmission(),50);
  console.log('PASS physical admission adapter credential binding, rollback, contamination and ambiguous commit');
+ const {createTrustedDisputeHttpHandler}=await import('../server/proposals/trusted-dispute-http.mjs');
+ const trustedHttp=createTrustedDisputeHttpHandler({enabled:true,origin,loginName:'pkaa_dispute_fixture',
+ verifyCredential:async token=>{const x=identities.get(token);return x?{sub:x[0],session_id:x[1],role:'authenticated',is_anonymous:false,exp}:null;},
+ readRoles:async ({credential,ownerId,sessionId})=>{const x=identities.get(credential);return x&&x[0]===ownerId&&x[1]===sessionId?{ownerId,roles:[x[2]]}:null;},
+ checkout:()=>openDisputePhysicalClient(container),admit:async()=>true});
+ const trustedCount=()=>Number(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+o+"'"));
+ const initialTrusted=trustedCount();
+ assert.equal((await trustedHttp(req('x.y.z'))).status,403);
+ assert.equal(trustedCount(),initialTrusted);
+ const duplicateTrusted=await trustedHttp(req());
+ assert.equal(duplicateTrusted.status,409);assert.deepEqual(await duplicateTrusted.json(),{status:'conflict'});
+ assert.equal(trustedCount(),initialTrusted+1);
+ const newTrusted=await trustedHttp(req('o.a.t',JSON.stringify({...httpPayload,category:'vacancy_terms'})));
+ assert.equal(newTrusted.status,201);assert.deepEqual(Object.keys(await newTrusted.json()).sort(),['disputeId','status']);
+ assert.equal(trustedCount(),initialTrusted+2);
+ sql("update private.recruitment_dispute_admission set day_count=50 where actor_id='"+o+"';");
+ const deniedTrusted=await trustedHttp(req());assert.equal(deniedTrusted.status,429);assert.deepEqual(await deniedTrusted.json(),{status:'rate_limited'});
+ assert.equal(trustedCount(),50);
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+o+"'"),'3');
+ console.log('PASS trusted HTTP durable admission, independent quota and override rejection');
+
 
 
 
