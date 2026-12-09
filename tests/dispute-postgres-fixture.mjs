@@ -136,6 +136,42 @@ try{
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+c+"'"),'5');
  assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'9');
  console.log('PASS integrated candidate and employer intake, admission, quota, privacy and revocation');
+ const {createDisputeHttpHandler}=await import('../server/proposals/recruitment-dispute-http.mjs');
+ sql("insert into auth.sessions(id,user_id,created_at) values('"+es+"','"+e+"',now());");
+ const origin='https://fixture.invalid',endpoint=origin+'/recruitment/disputes/intake';
+ let httpAdmission=true,httpCheckouts=0;
+ const handler=createDisputeHttpHandler({enabled:true,origin,loginName:'pkaa_dispute_fixture',
+ verifyCredential:async token=>{const x=identities.get(token);return x?{sub:x[0],session_id:x[1],role:'authenticated',is_anonymous:false,exp}:null;},
+ readRoles:async ({credential,ownerId,sessionId})=>{const x=identities.get(credential);return x&&x[0]===ownerId&&x[1]===sessionId?{ownerId,roles:[x[2]]}:null;},
+ admit:async ({credential,ownerId,sessionId,role,operation})=>{const x=identities.get(credential);return httpAdmission&&x?.[0]===ownerId&&x?.[1]===sessionId&&x?.[2]===role&&operation==='dispute-intake';},
+ checkout:async()=>{httpCheckouts++;return openDisputePhysicalClient(container);}
+ });
+ const httpPayload={applicationId:id(15),category:'application_process',reason:'Synthetic HTTP'};
+ const req=(token='o.a.t',body=JSON.stringify(httpPayload),headers={},url=endpoint)=>new Request(url,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},body});
+ assert.equal((await createDisputeHttpHandler()(req())).status,503);
+ assert.equal((await handler(new Request(endpoint))).status,405);
+ assert.equal((await handler(req('o.a.t',undefined,{origin:'https://other.invalid'}))).status,403);
+ assert.equal((await handler(req('bad'))).status,401);
+ assert.equal((await handler(req('o.a.t','x'.repeat(16385)))).status,400);
+ assert.equal((await handler(req('o.a.t',new Uint8Array([255])))).status,400);
+ assert.equal((await handler(req('o.a.t',JSON.stringify({...httpPayload,ownerId:e})))).status,400);
+ assert.equal((await handler(req('o.a.t',undefined,{},endpoint+'?x=1'))).status,400);
+ httpAdmission=false;assert.equal((await handler(req())).status,429);assert.equal(httpCheckouts,0);httpAdmission=true;
+ const candidateHttp=await handler(req());assert.equal(candidateHttp.status,201);
+ assert.equal(candidateHttp.headers.get('cache-control'),'no-store, private');
+ assert.deepEqual(Object.keys(await candidateHttp.json()).sort(),['disputeId','status']);
+ assert.equal((await handler(req())).status,409);
+ const employerHttp=await handler(req('e.a.t'));assert.equal(employerHttp.status,201);
+ assert.deepEqual(Object.keys(await employerHttp.json()).sort(),['disputeId','status']);
+ assert.equal((await handler(req('c.a.t',JSON.stringify({...httpPayload,applicationId:app})))).status,429);
+ assert.equal((await handler(req('o.a.t',JSON.stringify({...httpPayload,applicationId:app})))).status,503);
+ sql("delete from auth.sessions where id='"+es+"';");
+ assert.equal((await handler(req('e.a.t',JSON.stringify({...httpPayload,category:'vacancy_terms'})))).status,503);
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'4');
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+o+"'"),'2');
+ assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'11');
+ console.log('PASS secure HTTP boundary and physical candidate employer intake');
+
 
 
 }finally{
