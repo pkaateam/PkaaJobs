@@ -5,7 +5,7 @@ import {verifyCandidateAlertLifecycleRaces} from './candidate-alert-lifecycle-ra
 import {verifyProtectedProviderLifecycle} from './protected-provider-lifecycle-runtime.mjs';
 import {verifyRealCandidateConsent,verifyRevokedCandidateConsent} from './local-candidate-consent-runtime.mjs';
 import {readFileSync} from 'node:fs';
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
 import {createCandidateCloudAlerts} from '../client/proposals/candidate-alert-cloud-client.mjs';
@@ -423,13 +423,18 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
     }
     // Use a dedicated provider-created identity, not either shared fixture.
     const deletionEmail='pkaajobs-storage-test-storage-other-'+randomUUID()+'@example.invalid';
-    const deletionPassword=randomUUID()+randomUUID()+'Aa1!';
+    // Match the established local Auth fixture password format (47 ASCII bytes).
+    const deletionPassword=randomBytes(32).toString('base64url')+'Aa1!';
+    assert.ok(Buffer.byteLength(deletionPassword,'utf8')>=32&&Buffer.byteLength(deletionPassword,'utf8')<=72,'Deletion fixture password length invalid');
     let deletionTarget=null;
     try{
+     phase='reservation-account-create';
      const user=await adapter.createUser({email:deletionEmail,password:deletionPassword,email_confirm:true});
      assert.match(user.id,uuid);assert.equal(user.email,deletionEmail);
      assert.ok(![a.id,b.id,employer.id].includes(user.id));deletionTarget=user.id;
+     phase='reservation-account-role';
      await adapter.assignRole(deletionTarget,'candidate',deletionEmail);
+     phase='reservation-account-session';
      const token=(await adapter.signIn({email:deletionEmail,password:deletionPassword})).access_token;
      const identity=await adapter.getUser(token);
      assert.equal(identity.id,deletionTarget);assert.equal(identity.email,deletionEmail);assert.equal(identity.is_anonymous,false);
@@ -438,25 +443,31 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
      const targetScope="user_id="+target;
      const targetGuard=check("IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id="+target+" AND email='"+deletionEmail+"' AND NOT is_anonymous) THEN RAISE EXCEPTION 'Unexpected reservation deletion fixture'; END IF;");
      const targetContext=claimSQL({id:deletionTarget,token});
+     phase='reservation-account-seed';
      runSql(raceBegin('pkaa-reservation-account-seed')+targetGuard+targetContext+
       "INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+target+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true; "+
       "INSERT INTO public.candidate_job_alerts(user_id,id,keyword,industry,location,frequency,paused) VALUES("+target+","+qid(targetAlert)+",'Engineer','Construction','Phnom Penh','weekly',false); "+
       assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Deletion fixture consent rejected')+
       assertSQL("private.review_reserve_candidate_alert("+qid(targetAlert)+","+qid(retainedId)+",private.review_candidate_alert_consent_revision()) IS DISTINCT FROM "+admitted,'Deletion fixture reservation rejected')+'COMMIT;');
      assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
+     phase='reservation-account-signout';
      await adapter.signOut(token);
+     phase='reservation-account-delete';
      await adapter.deleteUser(deletionTarget,deletionEmail);
      deletionTarget=null;
+     phase='reservation-account-cascade';
      assert.equal(raceQuery("SELECT count(*) FROM auth.users WHERE id="+target+";"),'0');
      for(const table of [reservationTable,'public.candidate_job_alerts','private.candidate_alert_notification_consent','private.candidate_alert_consent_revision']){
       assert.equal(raceQuery("SELECT count(*) FROM "+table+" WHERE "+targetScope+";"),'0');
      }
+     phase='reservation-account-stale-replay';
      assert.ok(raceQuery(raceBegin('pkaa-reservation-deleted-replay')+targetContext+reserve(retainedId,retainRevision,targetAlert)+'COMMIT;').includes('RESERVED=not_reserved'));
      assert.equal(reservationSnapshot(retainedId),retainedBefore);
      console.log('PASS real disposable provider account deletion cascades reservation, consent and alert; stale context denied and peer retained');
     }finally{
      if(deletionTarget)await adapter.deleteUser(deletionTarget,deletionEmail);
     }
+    phase='reservation-retention-final';
     assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+";"),'4');
     assert.equal(raceQuery("SELECT count(*) FROM public.notifications WHERE "+raceScope+";"),noticeBaseline);
     console.log('PASS reservation lifecycle retention boundary and exact peer isolation; no purge or delivery');
