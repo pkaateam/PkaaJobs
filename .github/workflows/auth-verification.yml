@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - develop/build-006-authentication
+      - develop/can-r07-c08-c03-b03-o-body-boundary
   pull_request:
     branches:
       - main
