@@ -17,15 +17,39 @@ async function parse(request){
  const reader=request.body?.getReader();
  if(!reader)throw Error('body');
  const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
- let size=0,raw='';
+ let size=0,raw='',timer,onAbort;
+ // Bound elapsed parsing time as well as bytes. A stalled or cancelled
+ // request cannot reach credential verification or durable admission.
+ const deadline=performance.now()+5000;
+ const check=()=>{if(request.signal.aborted||performance.now()>=deadline)throw Error('body');};
  try{
+  check();
+  const stop=new Promise((_,reject)=>{
+   onAbort=()=>reject(Error('body'));
+   request.signal.addEventListener('abort',onAbort,{once:true});
+   timer=setTimeout(onAbort,5000);
+  });
   while(true){
-   const {done,value}=await reader.read();if(done)break;
+   check();
+   const {done,value}=await Promise.race([reader.read(),stop]);
+   check();if(done)break;
+   // Empty chunks cannot consume the byte budget; reject them to bound
+   // the number of reads and avoid a synchronous-producer starvation loop.
+   if(value.byteLength===0)throw Error('body');
    size+=value.byteLength;if(size>limit)throw Error('size');
    raw+=decoder.decode(value,{stream:true});
   }
   raw+=decoder.decode();
- }catch(error){try{await reader.cancel();}catch{}throw error;}finally{reader.releaseLock();}
+ }catch(error){
+  // A hostile or broken upstream cancel callback may never settle.
+  // Do not await it, and do not leak its rejection.
+  try{void reader.cancel().catch(()=>{});}catch{}
+  throw error;
+ }finally{
+  if(timer!==undefined)clearTimeout(timer);
+  if(onAbort)request.signal.removeEventListener('abort',onAbort);
+  reader.releaseLock();
+ }
  if(declared!==null&&size!==Number(declared))throw Error('body');
  // Restrict to the three canonical UUID string members, in any order.
  // Exactly three members plus exact unique keys rejects duplicate JSON keys,
@@ -50,6 +74,7 @@ export function createCandidateReservationReviewHandler({enabled=false,origin,ad
   if(!token||token.length>16384)return reply(401,'unauthorized');
   let operation;
   try{operation=await parse(request);}catch(e){return reply(e.message==='size'?413:400,'invalid_request');}
+  if(request.signal.aborted)return reply(400,'invalid_request');
   let attempted=false;
   try{
    const allowed=await admit(token);
