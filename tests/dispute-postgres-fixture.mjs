@@ -190,6 +190,45 @@ try{
  assert.equal(status(admitSql(c,cs,'candidate')),'t');
  assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+c+"'"),'1');
  console.log('PASS durable dispute admission limits, concurrency and live session checks');
+ const {createDisputeAdmission}=await import('../server/proposals/recruitment-dispute-admission.mjs');
+ const admissionInput={credential:'c.a.t',ownerId:c,sessionId:cs,role:'candidate',operation:'dispute-intake'};
+ const admissionVerify=async token=>token==='c.a.t'?{verified:true,anonymous:false,ownerId:c,sessionId:cs,role:'candidate'}:null;
+ const admissionOptions={enabled:true,loginName:'pkaa_dispute_fixture',verifySession:admissionVerify,checkout:()=>openDisputePhysicalClient(container)};
+ const admitPhysical=createDisputeAdmission(admissionOptions);
+ const countAdmission=()=>Number(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+c+"'"));
+ const beforeAdmission=countAdmission();
+ assert.equal(await createDisputeAdmission()(admissionInput),false);
+ assert.equal(await admitPhysical({...admissionInput,ownerId:o}),false);
+ assert.equal(await admitPhysical({...admissionInput,operation:'other'}),false);
+ assert.equal(await admitPhysical(admissionInput),true);
+ assert.equal(countAdmission(),beforeAdmission+1);
+ let admissionChecks=0;
+ assert.equal(await createDisputeAdmission({...admissionOptions,verifySession:async token=>++admissionChecks===3?null:admissionVerify(token)})(admissionInput),false);
+ assert.equal(countAdmission(),beforeAdmission+1);
+ const contaminated=await openDisputePhysicalClient(container);
+ const contaminatedPid=(await contaminated.query('select pg_backend_pid() as pid')).rows[0].pid;
+ await contaminated.query("select set_config('request.jwt.claim.sub',$1,false)",[c]);
+ assert.equal(await createDisputeAdmission({...admissionOptions,checkout:async()=>contaminated})(admissionInput),false);
+ let admissionBackend;
+ for(let i=0;i<40;i++){admissionBackend=sql("select count(*) from pg_stat_activity where pid="+contaminatedPid);if(admissionBackend==='0')break;await new Promise(resolve=>setTimeout(resolve,100));}
+ assert.equal(admissionBackend,'0');
+ assert.equal(countAdmission(),beforeAdmission+1);
+ let commits=0,rollbacks=0,discarded=false;
+ const ambiguous=createDisputeAdmission({...admissionOptions,checkout:async()=>{
+ const physical=await openDisputePhysicalClient(container);
+ return {query:async(s,p)=>{if(s==='rollback')rollbacks++;const result=await physical.query(s,p);if(s==='commit'){commits++;throw Error('Synthetic lost commit response');}return result;},release:async discard=>{discarded=discard;await physical.release(discard);}};
+ }});
+ assert.equal(await ambiguous(admissionInput),false);
+ assert.equal(commits,1);assert.equal(rollbacks,0);assert.equal(discarded,true);
+ assert.equal(countAdmission(),beforeAdmission+2);
+ sql("update private.recruitment_dispute_admission set minute_count=10,day_count=50 where actor_id='"+c+"';");
+ assert.equal(await admitPhysical(admissionInput),false);
+ assert.equal(countAdmission(),50);
+ sql("delete from auth.sessions where id='"+cs+"';");
+ assert.equal(await admitPhysical(admissionInput),false);
+ assert.equal(countAdmission(),50);
+ console.log('PASS physical admission adapter credential binding, rollback, contamination and ambiguous commit');
+
 
 
 
