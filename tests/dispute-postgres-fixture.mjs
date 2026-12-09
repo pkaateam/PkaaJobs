@@ -103,6 +103,34 @@ try{
  await assert.rejects(make()({...input,category:'recruitment_outcome'}));
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'2');
  console.log('PASS physical trusted adapter commit, duplicate, residual claims and revoked session checks');
+ const {createIntegratedDisputeIntake}=await import('../server/proposals/integrated-dispute-intake.mjs');
+ sql("insert into auth.sessions(id,user_id,created_at) values('"+es+"','"+e+"',now()),('"+os+"','"+o+"',now());");
+ const identities=new Map([['c.a.t',[c,cs,'candidate']],['e.a.t',[e,es,'employer']],['o.a.t',[o,os,'candidate']]]);
+ const exp=Math.floor(Date.now()/1000)+600;
+ let admitted=true,checkouts=0;
+ const intake=createIntegratedDisputeIntake({enabled:true,loginName:'pkaa_dispute_fixture',
+ verifyCredential:async token=>{const x=identities.get(token);return x?{sub:x[0],session_id:x[1],role:'authenticated',is_anonymous:false,exp}:null;},
+ readRoles:async ({credential,ownerId,sessionId})=>{const x=identities.get(credential);return x&&x[0]===ownerId&&x[1]===sessionId?{ownerId,roles:[x[2]]}:null;},
+ admit:async ({credential,ownerId,sessionId,role,operation})=>{const x=identities.get(credential);return admitted&&x?.[0]===ownerId&&x?.[1]===sessionId&&x?.[2]===role&&operation==='dispute-intake';},
+ checkout:async()=>{checkouts++;return openDisputePhysicalClient(container);}
+ });
+ const payload={applicationId:app,category:'recruitment_outcome',reason:'Synthetic integrated'};
+ assert.equal((await intake('x.y.z',payload)).status,403);
+ assert.equal((await intake('c.a.t',{...payload,ownerId:e})).status,400);
+ admitted=false;assert.equal((await intake('e.a.t',payload)).status,429);assert.equal(checkouts,0);admitted=true;
+ assert.equal((await intake('c.a.t',payload)).status,429);
+ assert.equal((await intake('c.a.t',{...payload,category:'vacancy_terms'})).status,409);
+ const recorded=await intake('e.a.t',payload);
+ assert.equal(recorded.status,201);assert.deepEqual(Object.keys(recorded.body).sort(),['disputeId','status']);
+ assert.equal((await intake('e.a.t',payload)).status,409);
+ const unrelated=await intake('o.a.t',payload);assert.equal(unrelated.status,503);assert.deepEqual(unrelated.body,{status:'outcome_unconfirmed'});
+ sql("delete from auth.sessions where id='"+es+"';");
+ assert.equal((await intake('e.a.t',{...payload,applicationId:id(10)})).status,503);
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'3');
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+c+"'"),'5');
+ assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'8');
+ console.log('PASS integrated candidate and employer intake, admission, quota, privacy and revocation');
+
 
 }finally{
  execFileSync('docker',['exec',container,'dropdb','-U','postgres',db],{timeout:15000});
