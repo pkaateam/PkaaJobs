@@ -282,6 +282,27 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.equal(seen.length,completed);assert.equal(invocations,stallAt);assert.equal(snapshot(),'0');
  }
  console.log('PASS actual candidate credential verification timeout: real provider initial denial before checkout, precommit stall rolls back physical quota, late results ignored and exact unchanged quota');
+ // Hold the actual disposable client at the connector return boundary,
+ // then hand it over only after the caller has timed out.
+ {
+  const seen=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  let attempts=0,finish,lateQueries=0,releaseResult;
+  const released=new Promise(resolve=>{releaseResult=resolve;});
+  const stalled=createCandidateAdmissionTransaction({...options,connect:async()=>{
+   attempts++;
+   const actual=await options.connect();
+   return new Promise(resolve=>{finish=()=>resolve({
+    async query(...args){lateQueries++;return actual.query(...args);},
+    async release(discard){try{await actual.release(discard);releaseResult({discard});}catch{releaseResult({failed:true});throw Error('Synthetic disposal failure');}}
+   });});
+  }});
+  try{
+   await denied(()=>stalled.admit(token));
+   assert.equal(attempts,1);assert.equal(typeof finish,'function');assert.deepEqual(seen,[['connection']]);assert.equal(snapshot(),'0');
+  }finally{if(finish){finish();assert.deepEqual(await released,{discard:true});}}
+  assert.equal(lateQueries,0);assert.deepEqual(seen,[['connection'],['release',true]]);assert.equal(snapshot(),'0');
+ }
+ console.log('PASS actual candidate checkout deadline: late physical connection discarded without SQL, unchanged quota, no retry');
  await denied(()=>api.admit(employerToken));assert.equal(snapshot(),'0');
  const failed=[],failing=localCandidateConsent({env,container,admission:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
  await denied(()=>failing.admit(token));assert.ok(failed.some(([k,v])=>k==='admission'&&v===true));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),'0');

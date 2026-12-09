@@ -60,6 +60,25 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    return claims;
   }finally{clearTimeout(timer);}
  }
+ // B03-R: bound acquisition before SQL. A late connection belongs only
+ // to the discard path; never resume a timed-out transaction or retry.
+ async function checkoutBounded(){
+  const deadline=performance.now()+5000;
+  let expired=false,timer;
+  const acquisition=Promise.resolve().then(()=>connect()).then(candidate=>{
+   if(expired||performance.now()>=deadline){
+    // Observe rejection, even if the trusted connector's disposal fails.
+    // A late acquisition is never returned to execute or queried.
+    void Promise.resolve().then(()=>candidate?.release(true)).catch(()=>{});
+    throw denied();
+   }
+   return candidate;
+  });
+  try{
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(denied());},5000);});
+   return await Promise.race([acquisition,timeout]);
+  }finally{clearTimeout(timer);}
+ }
  async function execute(credential,request){
   if(enabled!==true)throw denied();
   // No caller-controlled identity, session, SQL or generic callback.
@@ -80,7 +99,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    const actor=claims.sub,session=claims.session_id,expiry=claims.exp;
    const active=()=>uuid(actor)&&uuid(session)&&claims.role==='authenticated'&&claims.is_anonymous===false&&Number.isSafeInteger(expiry)&&expiry>now()/1000;
    if(!active())throw denied();
-   client=await connect();
+   client=await checkoutBounded();
    if(typeof client?.query!=='function'||typeof client?.release!=='function')throw denied();
    // B03-N: the dedicated connection must start without any residual claims.
    // Preserve its original timeout settings and verify restoration after COMMIT.

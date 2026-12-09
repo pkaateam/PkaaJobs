@@ -226,3 +226,32 @@ for(const stallAt of [1,2]){
  assert.equal(calls.length,completed);assert.equal(connections,stallAt-1);assert.equal(invocations,stallAt);
 }
 console.log('PASS bounded candidate credential verification: initial and precommit stalls denied, late fulfillment/rejection ignored, no retry or reservation and failed transaction discarded');
+
+// B03-R: initial and second checkout stalls must not resume SQL, even if
+// the connector supplies a client later. A prior debit stays committed.
+for(const stallAt of [1,2]){
+ reset();
+ let attempts=0,finish,lateQueries=0,lateDiscards=[];
+ const bounded=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true,
+  connect:async()=>{
+   if(++attempts!==stallAt)return config.connect();
+   return new Promise(resolve=>{finish=()=>resolve({async query(){lateQueries++;throw Error('Unexpected late query');},async release(discard){lateDiscards.push(discard);if(stallAt===2)throw Error('private disposal detail');}});});
+  }
+ });
+ await httpResult(bounded,httpRequest(),503,stallAt===1?'unavailable':'outcome_unconfirmed');
+ assert.equal(attempts,stallAt);assert.equal(connections,stallAt-1);assert.equal(typeof finish,'function');
+ assert.equal(calls.filter(c=>c.sql==='commit').length,stallAt-1);
+ assert.ok(!calls.some(c=>c.sql==='rollback'||c.sql.includes('review_reserve_candidate_alert(')));
+ assert.deepEqual(releases,stallAt===1?[]:[false]);
+ const before=calls.length;finish();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(lateQueries,0);assert.deepEqual(lateDiscards,[true]);assert.equal(calls.length,before);assert.equal(attempts,stallAt);
+}
+reset();
+let rejectLate,attempts=0;
+const rejectedCheckout=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true,
+ connect:async()=>{attempts++;return new Promise((_,reject)=>{rejectLate=reject;});}
+});
+await httpResult(rejectedCheckout,httpRequest(),503,'unavailable');
+rejectLate(Error('private late checkout detail'));await new Promise(resolve=>setImmediate(resolve));
+assert.equal(attempts,1);assert.equal(connections,0);assert.deepEqual(calls,[]);assert.deepEqual(releases,[]);
+console.log('PASS bounded candidate checkout: initial and second stall, late client discard without SQL, committed debit retained, late rejection and discard failure sanitized, no retry');
