@@ -1,12 +1,12 @@
 // Review-only. verifyClaims must cryptographically verify the raw credential independently.
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
-const context="select current_user::text as role,session_user::text as login,nullif(current_setting('request.jwt.claims',true),'') as claims,nullif(current_setting('request.jwt.claim.sub',true),'') as sub,nullif(current_setting('request.jwt.claim.role',true),'') as claim_role,current_setting('statement_timeout') as s,current_setting('lock_timeout') as l,current_setting('idle_in_transaction_session_timeout') as i";
+const context="select (transaction_timestamp() = statement_timestamp()) as fresh_statement,current_user::text as role,session_user::text as login,nullif(current_setting('request.jwt.claims',true),'') as claims,nullif(current_setting('request.jwt.claim.sub',true),'') as sub,nullif(current_setting('request.jwt.claim.role',true),'') as claim_role,current_setting('statement_timeout') as s,current_setting('lock_timeout') as l,current_setting('idle_in_transaction_session_timeout') as i";
 export function createDisputeIdentityLookup({enabled=false,checkout,verifyClaims,loginName,now=Date.now}={}){
  return async ({credential,ownerId,sessionId}={})=>{
   if(enabled!==true||typeof checkout!=='function'||typeof verifyClaims!=='function'||typeof loginName!=='string'||!/^pkaa_dispute_[a-z0-9_]+$/.test(loginName)||!uuid(ownerId)||!uuid(sessionId)||typeof credential!=='string'||credential.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(credential))return null;
   let p,begun=false,discard=true,baseline;
   const valid=async()=>{const c=await verifyClaims(credential);return c?.sub===ownerId&&c.session_id===sessionId&&c.role==='authenticated'&&c.is_anonymous===false&&Number.isSafeInteger(c.exp)&&c.exp>now()/1000;};
-  const clean=async()=>{const q=await p.query(context),x=q?.rows?.[0];if(q?.rows?.length!==1||x.role!=='pkaa_dispute_intake'||x.login!==loginName||x.claims!==null||x.sub!==null||x.claim_role!==null)return false;const a=[x.s,x.l,x.i];if(a.some(v=>typeof v!=='string'))return false;if(!baseline){baseline=a;return true;}return a.every((v,i)=>v===baseline[i]);};
+  const clean=async()=>{const q=await p.query(context),x=q?.rows?.[0];if(q?.rows?.length!==1||x.fresh_statement!==true||x.role!=='pkaa_dispute_intake'||x.login!==loginName||x.claims!==null||x.sub!==null||x.claim_role!==null)return false;const a=[x.s,x.l,x.i];if(a.some(v=>typeof v!=='string'))return false;if(!baseline){baseline=a;return true;}return a.every((v,i)=>v===baseline[i]);};
   const command=async(s,tag)=>{if((await p.query(s))?.command!==tag)throw Error('Unconfirmed transaction');};
   try{
    if(!await valid())return null;
