@@ -206,9 +206,23 @@ console.log('PASS structured metadata takes precedence over legacy description')
  const admin=source.indexOf('<section id="adminControlCenter"'),next=source.indexOf('<section id="adminVacancyWorkspace"');
  assert.ok(admin>=0&&start>admin&&end>start&&next>end);
  const panel=source.slice(start,end);
- for(const id of ['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls','adminBusinessCancellationControls'])assert.ok(panel.includes('<fieldset id="'+id+'" disabled>'));
+ for(const id of ['adminBusinessServiceControls','adminBusinessAuditControls','adminBusinessExportControls','adminBusinessCancellationControls','adminBusinessPeriodControls'])assert.ok(panel.includes('<fieldset id="'+id+'" disabled>'));
  const controls=[...panel.matchAll(/<(?:input|select|button)\b[^>]*>/g)];
- assert.equal(controls.length,14);
+ const periodIds=['adminBusinessPeriodGranularity','adminBusinessPeriodLoad','adminBusinessPeriodPrevious','adminBusinessPeriodNext','adminBusinessPeriodExport'];
+ const controlIds=controls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]);
+ for(const id of periodIds)assert.ok(controlIds.includes(id),id);
+ const periodStart=panel.indexOf('<fieldset id="adminBusinessPeriodControls" disabled>'),periodEnd=panel.indexOf('</fieldset>',periodStart);
+ assert.ok(periodStart>=0&&periodEnd>periodStart);
+ const periodPanel=panel.slice(periodStart,periodEnd);
+ const periodControls=[...periodPanel.matchAll(/<(?:select|button|input|textarea)\b[^>]*>/g)];
+ assert.deepEqual(periodControls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]),periodIds);
+ assert.deepEqual([...periodPanel.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]),['day','month','year']);
+ assert.ok(periodPanel.includes('<label for="adminBusinessPeriodGranularity"'));
+ assert.ok(panel.includes('id="adminBusinessPeriodStatus" aria-live="polite"'));
+ assert.ok(panel.includes('id="adminBusinessPeriodRecords"'));
+
+ assert.equal(controlIds.filter(id=>!periodIds.includes(id)).length,14);
+ assert.equal(new Set(controlIds).size,controls.length);
  for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
  assert.ok(panel.includes('Not connected. No live records'));
  for(const value of ['quote_review','cancelled','acknowledged','investigate','request_evidence'])assert.ok(panel.includes('value="'+value+'"'));
@@ -231,6 +245,58 @@ console.log('PASS structured metadata takes precedence over legacy description')
  console.log('PASS closed business UI bootstrap release gate and auth lifecycle wiring');
 }
 
+// Executive business analytics is a separate, read-only release gate.
+{
+ const start=source.indexOf('<section id="adminBusinessPerformancePreview"'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),next=source.indexOf('<section id="adminVacancyWorkspace"');
+ assert.ok(admin>=0&&start>admin&&end>start&&next>end);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('<fieldset id="adminBusinessPerformanceControls" disabled>'));
+ const controls=[...panel.matchAll(/<(?:button|input|select|textarea)\b[^>]*>/g)];
+ assert.equal(controls.length,1);
+ assert.match(controls[0][0],/id="adminBusinessPerformanceLoad"/);
+ assert.match(controls[0][0],/\bdisabled\b/);
+ assert.ok(!/<form\b/.test(panel));
+ for(const id of ['adminBusinessPerformanceStatus','adminBusinessPerformanceSummary','adminBusinessPerformanceServices','adminBusinessPerformanceRecurring'])assert.ok(panel.includes('id="'+id+'"'));
+ assert.ok(panel.includes('id="adminBusinessPerformanceStatus" aria-live="polite"'));
+ const labels=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(labels.length,3);
+ for(const [,en,km,zh] of labels)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ assert.ok(source.includes('const businessPerformanceReleased=false;'));
+ const gateStart=source.indexOf('if(businessAdministrationReleased===true&&businessPerformanceReleased===true){'),gateEnd=source.indexOf('// Native recruitment host:',gateStart);
+ assert.ok(gateStart>=0&&gateEnd>gateStart);
+ const gate=source.slice(gateStart,gateEnd);
+ for(const token of ["import('./client/proposals/business-performance-view.mjs')","getSession:businessPerformanceSession","ensureSession","pkaa-business-auth-change","pkaa-auth-locale","pkaa-business-reset","businessPerformanceReset=true","businessPerformanceView?.destroy()"])assert.ok(gate.includes(token));
+ assert.ok(source.includes('return businessPerformanceReset?{...session,verifiedAdmin:false,accessToken:undefined}:session;'));
+ console.log('PASS executive business performance preview, trilingual read-only controls and closed session lifecycle gate');
+}
+
+// Historical quotation reporting is read-only and follows Cambodia's calendar.
+{
+ const start=source.indexOf('<section id="adminQuotationTrendsPreview"'),end=source.indexOf('</section>',start);
+ assert.ok(start>=0&&end>start);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('<fieldset id="adminQuotationTrendsControls" disabled>'));
+ const controls=[...panel.matchAll(/<(?:input|select|button|textarea)\b[^>]*>/g)];
+ assert.deepEqual(controls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]),['adminQuotationTrendsStart','adminQuotationTrendsEnd','adminQuotationTrendsPeriod','adminQuotationTrendsLoad','adminQuotationTrendsExport','adminQuotationTrendsComparisonExport','adminQuotationTrendsCompare']);
+ for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
+ for(const [tag] of controls.slice(0,2))assert.match(tag,/type="date" min="2000-01-01" max="2099-12-31"/);
+ assert.deepEqual([...panel.matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]),['day','week','month','year']);
+ assert.ok(panel.includes('<option value="month" selected'));
+ assert.ok(panel.includes('Start date (inclusive)')&&panel.includes('End date (exclusive)')&&panel.includes('UTC+7'));
+ assert.ok(panel.includes('id="adminQuotationTrendsStatus" aria-live="polite"'));
+ for(const id of ['adminQuotationTrendsSummary','adminQuotationTrendsChart','adminQuotationTrendsTable','adminQuotationTrendsComparison','adminQuotationTrendsIntelligence'])assert.ok(panel.includes('id="'+id+'"'));
+ assert.match(panel,/<div id="adminQuotationTrendsTable"[^>]*tabindex="0" role="region" aria-labelledby="adminQuotationTrendsHeading"/);
+ const labels=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(labels.length,13);
+ for(const [,en,km,zh] of labels)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ const gateStart=source.indexOf('let quotationTrendsView=null;'),gateEnd=source.indexOf('// Native recruitment host:',gateStart);
+ assert.ok(gateStart>=0&&gateEnd>gateStart);
+ const gate=source.slice(gateStart,gateEnd);
+ for(const token of ['if(businessAdministrationReleased===true&&businessPerformanceReleased===true)',"import('./client/proposals/business-quotation-trends-view.mjs')",'getSession:businessPerformanceSession','pkaa-business-auth-change','pkaa-auth-locale','pkaa-business-reset','quotationTrendsView?.destroy()'])assert.ok(gate.includes(token));
+ console.log('PASS historical quotation trends preview, Cambodia calendar, trilingual accessibility and closed release gate');
+}
+
 
 // Employer commercial preview is scoped to the verified employer dashboard.
 {
@@ -248,6 +314,29 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(panel.includes('Not connected. Quotation requests, payments and service activation are unavailable.'));
  assert.ok(!/<form\b/.test(panel));
  console.log('PASS employer commercial preview, locale labels and closed quotation release controls');
+}
+
+// Historical entitlement status is separate from commercial activation.
+{
+ const start=source.indexOf('<fieldset id="employerEntitlementControls" disabled>'),end=source.indexOf('</fieldset>',start);
+ const owner=source.indexOf('<details id="employerDashboard" hidden>'),ownerEnd=source.indexOf('</details>',owner);
+ assert.ok(owner>=0&&start>owner&&end>start&&end<ownerEnd);
+ const history=source.indexOf('<section id="employerHistoryPreview"'),historyEnd=source.indexOf('</section>',history);
+ assert.ok(history>owner&&start>history&&end<historyEnd&&historyEnd<ownerEnd);
+ const panel=source.slice(start,end);
+ const controls=[...panel.matchAll(/<(?:select|input|button|textarea)\b[^>]*>/g)];
+ assert.deepEqual(controls.map(([tag])=>tag.match(/\bid="([^"]+)"/)?.[1]),['employerEntitlementRequest','employerEntitlementTarget','employerEntitlementLoad','employerEntitlementNoticeDays','employerEntitlementLifecycle']);
+ for(const [tag] of controls)assert.match(tag,/\bdisabled\b/);
+ for(const id of ['employerEntitlementRequest','employerEntitlementTarget','employerEntitlementNoticeDays'])assert.ok(panel.includes('<label for="'+id+'"'));
+ assert.ok(panel.includes('maxlength="36" autocomplete="off" disabled'));
+ assert.match(controls[3][0],/type="number" min="1" max="30" step="1" value="7" disabled/);
+ assert.ok(source.slice(end,historyEnd).includes('id="employerEntitlementLifecycleResult" aria-live="polite"'));
+ assert.ok(panel.includes('This is historical review only, not activation.'));
+ assert.ok(source.slice(end,historyEnd).includes('id="employerEntitlementStatus" aria-live="polite"'));
+ const labels=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(labels.length,7);
+ for(const [,en,km,zh] of labels)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ console.log('PASS employer historical entitlement preview, accessible trilingual labels and closed release controls');
 }
 
 
@@ -372,4 +461,35 @@ console.log('PASS structured metadata takes precedence over legacy description')
  assert.ok(roleIds.size>=89&&handlerIds.size>=52,'Unexpected static workspace coverage reduction');
  for(const id of new Set([...roleIds,...handlerIds]))assert.equal(counts.get(id),1,'Missing or duplicate workspace DOM target: '+id);
  console.log('PASS unique role workspace and registered handler DOM targets ('+roleIds.size+' role controls, '+handlerIds.size+' handlers)');
+}
+
+// Founder retention is an inactive, hidden, read-only mount.
+{
+ const start=source.indexOf('<section id="founderRetentionPreview" hidden'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),pricing=source.indexOf('<section id="founderPricingPreview"');
+ assert.ok(admin>=0&&start>admin&&end>start&&pricing>end);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('id="founderRetentionRoot"'));
+ assert.ok(panel.includes('No deletion is enabled.'));
+ assert.ok(!/<(?:form|button|input|select|textarea)\b/.test(panel));
+ const translations=[...panel.matchAll(/data-profile-en="([^"]+)" data-profile-km="([^"]+)" data-profile-zh="([^"]+)"/g)];
+ assert.equal(translations.length,2);
+ for(const [,en,km,zh] of translations)assert.ok(en.trim()&&/\p{Script=Khmer}/u.test(km)&&/\p{Script=Han}/u.test(zh));
+ const gate=source.slice(source.indexOf('const founderRetentionReleased='),source.indexOf('const founderPublicationReleased='));
+ for(const token of ['const founderRetentionReleased=false;','const configuredFounderPricingId=null;','!founderRetentionReset&&session.verifiedAdmin&&session.owner===configuredFounderPricingId','verifiedAdmin?session.accessToken:undefined','founderRetentionReleased===true','import(\'./client/proposals/founder-retention-view.mjs\')','import(\'./client/proposals/founder-retention-client.mjs\')','getSession:founderRetentionSession','pkaa-business-auth-change','pkaa-auth-locale','pkaa-business-reset','founderRetentionReset=true','founderRetentionView?.reset()'])assert.ok(gate.includes(token),token);
+ console.log('PASS founder retention main website mount');
+}
+
+// Founder financial review must remain hidden and inaccessible until independently released.
+{
+ const start=source.indexOf('<section id="executiveFinancialPreview" hidden'),end=source.indexOf('</section>',start);
+ const admin=source.indexOf('<section id="adminControlCenter"'),overview=source.indexOf('<section id="founderGovernancePreview"');
+ assert.ok(admin>=0&&start>admin&&end>start&&overview>end);
+ const panel=source.slice(start,end);
+ assert.ok(panel.includes('id="executiveFinancialRoot"'));assert.ok(!/<(?:form|button|input|select|textarea)\b/.test(panel));
+ assert.match(panel,/data-profile-en="[^"]+" data-profile-km="[^"]+" data-profile-zh="[^"]+"/);
+ const gate=source.slice(source.indexOf('const executiveFinancialReleased='),source.indexOf('const founderGovernanceReleased='));
+ for(const token of ['const executiveFinancialReleased=false;','!executiveFinancialReset&&session.verifiedAdmin&&session.owner===configuredFounderPricingId','verifiedAdmin?session.accessToken:undefined','executiveFinancialReleased===true','import(\'./client/proposals/executive-financial-client.mjs\')','import(\'./client/proposals/executive-financial-view.mjs\')','getSession:executiveFinancialSession','pkaa-business-auth-change','pkaa-auth-locale','pkaa-business-reset','executiveFinancialReset=true','executiveFinancialView?.reset()','text/csv;charset=utf-8'])assert.ok(gate.includes(token),token);
+ assert.ok(source.includes('executiveFinancial:executiveFinancialReleased'));
+ console.log('PASS executive financial website mount');
 }

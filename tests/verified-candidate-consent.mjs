@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import {createCandidateReservationReviewHandler,createDurableCandidateReservationReview} from '../server/proposals/candidate-reservation-review-http.mjs';
+import {createVerifiedCandidateConsent,createVerifiedCandidateReservation,createVerifiedCandidateAdmission} from '../server/proposals/verified-candidate-consent.mjs';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
+const start=Date.parse('2026-12-08T00:00:00Z');
+let mode,now,calls,releases,verified,connections,gates,bindings,boundReads,poolReads;
+function reset(m='normal'){mode=m;now=start;calls=[];releases=[];verified=0;connections=0;gates=0;bindings=0;boundReads=0;poolReads=0;}
+reset();
+const auth={
+ async getClaims(value){assert.equal(value,token);verified++;if(mode==='forged')return {error:Error('private provider detail')};return {data:{claims:{iss:issuer,aud:'authenticated',role:'authenticated',is_anonymous:mode==='anonymous',sub:mode==='identityChanged'&&verified===2?id(9):actor,session_id:mode==='sessionChanged'&&verified===2?id(8):session,exp:start/1000+(mode==='expired'?-1:60),iat:start/1000-60}}};},
+ async getUser(value){assert.equal(value,token);return {data:{user:{id:mode==='wrongUser'?id(9):mode==='identityChanged'&&verified===2?id(9):actor,role:'authenticated',is_anonymous:false,banned_until:mode==='banned'?'2099-01-01T00:00:00Z':null}}};}
+};
+const config={auth,issuer,now:()=>now,connect:async()=>{connections++;if(mode==='expiredCheckout')now+=61000;return {async query(sql,params){calls.push({sql,params});
+ if(sql.includes(' as pool_clean,')){
+  poolReads++;
+  const clean=!(mode==='dirtyCheckout'&&poolReads===1||mode==='dirtyAfterCommit'&&poolReads===2||mode==='dirtyReservationRelease'&&poolReads===4);
+  return {rows:[{pool_clean:mode==='unknownPoolState'?null:clean,pool_statement:mode==='changedPoolBounds'&&poolReads===2?'6s':'0',pool_lock:'0',pool_idle:'0'}]};
+ }
+ if(sql.startsWith('begin'))return {command:'BEGIN'};
+ if(sql==='rollback'){if(mode==='rollbackFailure')throw Error('private rollback detail');return {command:'ROLLBACK'};}
+ if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
+ if(sql.startsWith("select set_config('statement_timeout'")){assert.equal(sql,"select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");assert.equal(params,undefined);if(mode==='timeoutSetupFailure')throw Error('private setting detail');return {rows:[{}]};}
+ if(sql.startsWith("select current_setting('statement_timeout'")){
+  boundReads++;
+  const late=boundReads===2,lateReservation=boundReads===4;
+  return {rows:[{statement_limit:mode==='unsafeTimeout'||mode==='lateStatementTimeout'&&late?'0':'5s',lock_limit:mode==='lateLockTimeout'&&late?'4s':'3s',idle_limit:mode==='lateIdleTimeout'&&late||mode==='lateReservationBounds'&&lateReservation?'21s':'20s'}]};
+ }
+ if(sql.startsWith('select set_config')){assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.deepEqual(params.slice(1),[actor,'authenticated']);return {rows:[{}]};}
+ if(sql.startsWith('select (auth.jwt()::jsonb=')){assert.ok(sql.includes("nullif(current_setting('request.jwt.claim',true),'') is null"));bindings++;assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.equal(params[1],actor);return {rows:[{context_ok:mode==='contextMismatch'||mode==='legacyContext'||(mode==='lateContextMismatch'||mode==='lateLegacyContext')&&bindings===2?false:mode==='contextUnknown'?null:mode==='contextMalformed'?'true':true}]};}
+ if(sql.startsWith('select auth.uid()')){gates++;return {rows:[{actor:mode==='wrongDbActor'?id(9):actor,active:!(mode==='revoked'||mode==='lateRevocation'&&gates===2)}]};}
+ if(sql.startsWith('select role')){assert.deepEqual(params,[actor]);return {rows:mode==='employer'?[{role:'employer'}]:mode==='ambiguous'?[{role:'candidate'},{role:'admin'}]:[{role:'candidate'}]};}
+ if(sql.includes('review_candidate_alert_consent_revision()'))return {rows:[{revision:mode==='disabledPreference'?null:revision}]};
+ if(sql.includes('review_admit_candidate_alert()')){assert.equal(params,undefined);if(mode==='workFailure'||mode==='quotaTimeout')throw Error('private quota detail');return {rows:[{allowed:mode==='unsafeResult'?'true':mode!=='stale'}]};}
+ if(sql.includes('review_reserve_candidate_alert(')){assert.deepEqual(params,[id(4),id(5),revision]);if(mode==='workFailure'||mode==='rollbackFailure'||mode==='reservationTimeout')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{result:{status:mode==='stale'?'not_reserved':'reserved_for_review',deliveryAuthorized:mode==='unsafeResult'}}]};}
+ if(sql.includes('review_set_candidate_alert_consent(')){assert.deepEqual(params,[true,'en',true,revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{accepted:mode!=='stale'}]};}
+ throw Error('Unexpected query');
+ },async release(destroy){releases.push(destroy);}};}};
+const confirmation={action:'confirm',granted:true,locale:'en',confirmed:true,revision};
+const api=createVerifiedCandidateConsent({...config,enabled:true});
+const reject=async fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
+await reject(()=>createVerifiedCandidateConsent(config).execute(token,{action:'revision'}));assert.equal(connections,0);
+assert.deepEqual(await api.execute(token,{action:'revision'}),{status:'confirmation_required',revision,deliveryAuthorized:false});assert.equal(verified,2);assert.equal(gates,2);assert.deepEqual(releases,[false]);
+reset();assert.deepEqual(await api.execute(token,confirmation),{status:'confirmed',deliveryAuthorized:false});assert.ok(calls.at(-1).sql.includes(' as pool_clean,'));assert.equal(calls.at(-2).sql,'commit');
+reset('stale');assert.deepEqual(await api.execute(token,confirmation),{status:'not_confirmed',deliveryAuthorized:false});
+reset('disabledPreference');assert.deepEqual(await api.execute(token,{action:'revision'}),{status:'unavailable',deliveryAuthorized:false});
+for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>api.execute(token,confirmation));assert.equal(connections,0);}
+for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','lateExpiry','workFailure','rollbackFailure','commitFailure']){
+ reset(m);await reject(()=>api.execute(token,confirmation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');
+ if(['revoked','wrongDbActor','employer','ambiguous'].includes(m))assert.ok(!calls.some(c=>c.sql.includes('review_set_candidate_alert_consent')));
+}
+reset();for(const request of [{...confirmation,ownerId:id(9)},{...confirmation,sessionId:id(8)},{...confirmation,confirmed:false},{...confirmation,revision:'invalid'},{action:'sql'}])await reject(()=>api.execute(token,request));assert.equal(connections,0);
+console.log('PASS verified candidate consent: provider identity, strict live gate, role isolation, revision binding, stale denial, expiry, rollback, connection disposal and minimal response');
+
+const reservation={action:'reserve',alertId:id(4),jobId:id(5),revision};
+const reserve=createVerifiedCandidateReservation({...config,enabled:true});
+reset();await reject(()=>createVerifiedCandidateReservation(config).execute(token,reservation));await reject(()=>api.execute(token,reservation));await reject(()=>reserve.execute(token,confirmation));
+for(const request of [{...reservation,ownerId:id(9)},{...reservation,sessionId:id(8)},{...reservation,jobId:'invalid'},{...reservation,deliveryAuthorized:true}])await reject(()=>reserve.execute(token,request));assert.equal(connections,0);
+assert.deepEqual(await reserve.execute(token,reservation),{status:'reserved_for_review',deliveryAuthorized:false});assert.equal(verified,2);assert.equal(gates,2);assert.deepEqual(releases,[false]);
+reset('stale');assert.deepEqual(await reserve.execute(token,reservation),{status:'not_reserved',deliveryAuthorized:false});
+for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.equal(connections,0);}
+for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','lateExpiry','workFailure','rollbackFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');if(['revoked','wrongDbActor','employer','ambiguous'].includes(m))assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));}
+console.log('PASS verified reservation adapter: separate disabled API, credential binding, parameter validation, minimal non-delivery result, precommit recheck, rollback and disposal');
+
+// B03-E request-boundary regression: no getter execution, hidden fields,
+// inherited identity, symbol fields or unsanitized proxy exceptions.
+reset();let getterReads=0;
+const getterRequest={...reservation};Object.defineProperty(getterRequest,'jobId',{enumerable:true,get(){getterReads++;return id(5);}});
+const hidden={...reservation};Object.defineProperty(hidden,'ownerId',{value:id(9)});
+const inherited=Object.assign(Object.create({ownerId:id(9)}),reservation);
+const symbolic={...reservation,[Symbol('hidden')]:true};
+const proxy=new Proxy({...reservation},{ownKeys(){throw Error('private request detail');}});
+for(const request of [getterRequest,hidden,inherited,symbolic,proxy])await reject(()=>reserve.execute(token,request));
+assert.equal(getterReads,0);assert.equal(connections,0);
+const mutable={...reservation};const pending=reserve.execute(token,mutable);mutable.jobId=id(9);mutable.revision=id(8);mutable.ownerId=id(9);
+assert.deepEqual(await pending,{status:'reserved_for_review',deliveryAuthorized:false});
+assert.ok(calls.some(x=>x.sql.includes('review_reserve_candidate_alert')&&x.params[1]===id(5)&&x.params[2]===revision));
+console.log('PASS reservation request snapshot: accessor, inherited, hidden and symbol denial; immutable admitted parameters and sanitized errors');
+
+const reviewOrigin='https://review.example.invalid',reviewPath='/review/candidate-alert-reservation';
+const reviewBody=JSON.stringify({alertId:reservation.alertId,jobId:reservation.jobId,revision});
+const httpRequest=({body=reviewBody,method='POST',url=reviewOrigin+reviewPath,headers={}}={})=>new Request(url,{method,headers:{origin:reviewOrigin,'content-type':'application/json',authorization:'Bearer '+token,...headers},...(method==='GET'?{}:{body})});
+let admitted=0,executed=0,admission=true;
+const httpConfig={origin:reviewOrigin,admit:async credential=>{assert.equal(credential,token);admitted++;return admission;},execute:async(credential,operation)=>{executed++;return reserve.execute(credential,operation);}};
+const http=createCandidateReservationReviewHandler({...httpConfig,enabled:true});
+async function httpResult(handler,request,code,status){const response=await handler(request);assert.equal(response.status,code);assert.equal(response.headers.get('cache-control'),'no-store, private');assert.deepEqual(await response.json(),{status,deliveryAuthorized:false});}
+reset();
+await httpResult(createCandidateReservationReviewHandler(httpConfig),httpRequest(),503,'unavailable');
+await httpResult(http,httpRequest({method:'GET'}),405,'method_not_allowed');
+await httpResult(http,httpRequest({headers:{origin:'https://foreign.invalid'}}),403,'denied');
+await httpResult(http,httpRequest({url:'https://foreign.invalid'+reviewPath}),403,'denied');
+await httpResult(http,httpRequest({url:reviewOrigin+'/wrong'}),404,'not_found');
+await httpResult(http,httpRequest({url:reviewOrigin+reviewPath+'?owner=1'}),400,'invalid_request');
+await httpResult(http,httpRequest({headers:{authorization:'Bearer invalid'}}),401,'unauthorized');
+for(const body of ['{}','[1]',reviewBody.slice(0,-1)+',"ownerId":"x"}',reviewBody.replace('"jobId"','"alertId"'),reviewBody.replace('"jobId"','"\\u006aobId"'),reviewBody.slice(0,-1)+',"deliveryAuthorized":true}','{'])await httpResult(http,httpRequest({body}),400,'invalid_request');
+await httpResult(http,httpRequest({body:'x'.repeat(1025)}),413,'invalid_request');
+await httpResult(http,httpRequest({headers:{'content-length':'1025'}}),413,'invalid_request');
+await httpResult(http,httpRequest({headers:{'content-length':'1'}}),400,'invalid_request');
+await httpResult(http,httpRequest({headers:{'content-encoding':'gzip'}}),400,'invalid_request');
+assert.equal(admitted,0);assert.equal(executed,0);assert.equal(connections,0);
+admission=false;await httpResult(http,httpRequest(),429,'rate_limited');assert.equal(executed,0);
+admission=undefined;await httpResult(http,httpRequest(),503,'unavailable');assert.equal(executed,0);
+admission=true;await httpResult(http,httpRequest(),200,'reserved_for_review');assert.equal(executed,1);
+reset('stale');await httpResult(http,httpRequest(),200,'not_reserved');
+reset('lateRevocation');await httpResult(http,httpRequest(),503,'outcome_unconfirmed');assert.deepEqual(releases,[true]);
+const unsafe=createCandidateReservationReviewHandler({...httpConfig,enabled:true,execute:async()=>({status:'reserved_for_review',deliveryAuthorized:true,ownerId:actor})});
+await httpResult(unsafe,httpRequest(),503,'outcome_unconfirmed');
+console.log('PASS inactive reservation HTTP review: default disabled, exact origin and route, bounded canonical JSON, duplicate keys, admission contract, sanitized non-delivery outcomes and rollback');
+
+// B03-G admission is separate, credential only, strict commit before result.
+const admissionApi=createVerifiedCandidateAdmission({...config,enabled:true});
+reset();await reject(()=>createVerifiedCandidateAdmission(config).admit(token));assert.equal(connections,0);assert.equal(admissionApi.execute,undefined);
+assert.equal(await admissionApi.admit(token),true);assert.equal(gates,2);assert.equal(verified,2);assert.deepEqual(releases,[false]);
+reset('stale');assert.equal(await admissionApi.admit(token),false);assert.ok(calls.at(-1).sql.includes(' as pool_clean,'));assert.equal(calls.at(-2).sql,'commit');
+for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>admissionApi.admit(token));assert.equal(connections,0);}
+for(const m of ['revoked','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','workFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>admissionApi.admit(token));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');}
+console.log('PASS candidate-specific admission adapter: default disabled, credential only, strict role/session, committed quota boolean, rollback and disposal');
+
+const durable=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true});
+reset();await httpResult(createDurableCandidateReservationReview(),httpRequest(),503,'unavailable');assert.equal(connections,0);
+await httpResult(durable,httpRequest({body:'{}'}),400,'invalid_request');assert.equal(connections,0);
+reset('stale');await httpResult(durable,httpRequest(),429,'rate_limited');assert.equal(connections,1);assert.ok(calls.at(-1).sql.includes(' as pool_clean,'));assert.equal(calls.at(-2).sql,'commit');assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));
+reset('commitFailure');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));
+reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(connections,2);assert.equal(verified,4);assert.equal(gates,4);assert.deepEqual(releases,[false,false]);
+const debit=calls.findIndex(c=>c.sql.includes('review_admit_candidate_alert()')),reservationCall=calls.findIndex(c=>c.sql.includes('review_reserve_candidate_alert(')),firstCommit=calls.findIndex(c=>c.sql==='commit');
+assert.ok(debit>=0&&firstCommit>debit&&reservationCall>firstCommit);
+reset('unsafeResult');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);
+console.log('PASS durable reservation HTTP factory: mandatory committed admission before independent reservation, confirmed exhaustion, no fallback, no reservation on admission failure');
+
+for(const m of ['timeoutSetupFailure','unsafeTimeout']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.startsWith("select set_config('request.jwt.claims'")||c.sql.includes('review_admit_candidate_alert()')));
+}
+reset('quotaTimeout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert(')));
+reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');
+assert.equal(calls.filter(c=>c.sql.startsWith("select set_config('statement_timeout'")).length,2);
+assert.equal(calls.filter(c=>c.sql.startsWith("select current_setting('statement_timeout'")).length,4);
+console.log('PASS bounded candidate transactions: confirmed local limits before claims, setup failure and timeout fail closed, no admission fallback or reservation on timeout');
+
+reset('expiredCheckout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.startsWith("select set_config('request.jwt.claims'")||c.sql.includes('review_admit_candidate_alert()')));
+reset('reservationTimeout');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(connections,2);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.equal(calls.at(-1).sql,'rollback');assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,1);
+console.log('PASS reservation timeout boundary: expired checkout rejected before claims, committed admission retained, failed reservation discarded without retry');
+
+for(const m of ['contextMismatch','contextUnknown','contextMalformed']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.equal(bindings,1);assert.equal(gates,0);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes('review_admit_candidate_alert()')||c.sql.includes('review_reserve_candidate_alert(')));
+}
+reset('lateContextMismatch');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.equal(bindings,2);assert.equal(gates,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql==='commit'||c.sql.includes('review_reserve_candidate_alert(')));
+reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(bindings,4);assert.equal(gates,4);
+console.log('PASS verified candidate context binding: strict boolean readback before lifecycle locks and precommit, context mismatch rollback, no reservation fallback');
+
+for(const m of ['lateStatementTimeout','lateLockTimeout','lateIdleTimeout']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(boundReads,2);assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(calls.some(c=>c.sql.includes('review_admit_candidate_alert()')));assert.ok(!calls.some(c=>c.sql==='commit'||c.sql.includes('review_reserve_candidate_alert(')));
+}
+reset('lateReservationBounds');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(boundReads,4);assert.equal(connections,2);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.equal(calls.at(-1).sql,'rollback');assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,1);
+console.log('PASS precommit timeout integrity: all three limits revalidated, admission rollback, committed debit retained on reservation drift, failed connections discarded');
+
+for(const m of ['dirtyCheckout','unknownPoolState']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(poolReads,1);assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql.startsWith('begin')||c.sql.includes('review_admit_candidate_alert()')));
+}
+for(const m of ['dirtyAfterCommit','changedPoolBounds']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(poolReads,2);assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.ok(!calls.some(c=>c.sql==='rollback'||c.sql.includes('review_reserve_candidate_alert(')));
+}
+reset('dirtyReservationRelease');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(poolReads,4);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,2);assert.ok(!calls.some(c=>c.sql==='rollback'));
+reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(poolReads,4);assert.deepEqual(releases,[false,false]);
+console.log('PASS candidate connection hygiene: clean checkout, exact postcommit settings restoration, contaminated connections discarded, committed outcomes never retried or rolled back');
+
+for(const m of ['legacyContext','lateLegacyContext']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');
+ assert.equal(bindings,m==='legacyContext'?1:2);assert.equal(gates,m==='legacyContext'?0:1);
+ assert.equal(calls.some(c=>c.sql.includes('review_admit_candidate_alert()')),m==='lateLegacyContext');
+ assert.ok(!calls.some(c=>c.sql==='commit'||c.sql.includes('review_reserve_candidate_alert(')));
+}
+console.log('PASS candidate legacy JWT context exclusion: explicit absence check, initial and precommit denial, no reservation fallback');

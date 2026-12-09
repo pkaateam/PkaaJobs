@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -24,11 +26,17 @@ jobs:
           set -euo pipefail
           node --check tests/local-native-auth.mjs
           node --check tests/local-native-runner.mjs
+          node --check tests/candidate-alert-cloud-runtime.mjs
           node --check tests/local-authenticated-browser.mjs
           node --check tests/local-fixture-provisioning.mjs
           node --check tests/local-acceptance-runner.mjs
           node --check tests/foundation-schema-reference.mjs
           node --check tests/local-schema-preflight.mjs
+          # Dynamically imported Telegram acceptance plans are not parsed by
+          # node --check on the main runner. Check them before stack startup.
+          for test_file in tests/telegram-*.mjs; do
+            node --check "$test_file"
+          done
           bash -n tests/local-backup-restore.sh
       - uses: supabase/setup-cli@v3
         with:
@@ -48,6 +56,23 @@ jobs:
           docker network create -o 'com.docker.network.bridge.host_binding_ipv4=127.0.0.1' pkaa-runtime
           if ! supabase start --network-id pkaa-runtime > "$RUNNER_TEMP/pkaa-start.log" 2>&1; then
             echo 'Local stack startup failed; raw logs withheld to avoid credential disclosure.'
+            # Only fixed classifications, never raw provider output or credentials.
+            log="$RUNNER_TEMP/pkaa-start.log"
+            if grep -Eqi 'toomanyrequests|rate limit|429 Too Many Requests' "$log"; then
+              echo 'Local startup failure category=image-rate-limit'
+            elif grep -Eqi 'no space left on device|disk quota exceeded' "$log"; then
+              echo 'Local startup failure category=runner-storage'
+            elif grep -Eqi 'port is already allocated|address already in use' "$log"; then
+              echo 'Local startup failure category=port-conflict'
+            elif grep -Eqi 'unhealthy|health check|healthcheck|not healthy' "$log"; then
+              echo 'Local startup failure category=container-health'
+            elif grep -Eqi 'manifest unknown|failed to pull|pull access denied|failed to resolve reference' "$log"; then
+              echo 'Local startup failure category=image-unavailable'
+            elif grep -Eqi 'context deadline exceeded|i/o timeout|connection timed out' "$log"; then
+              echo 'Local startup failure category=network-timeout'
+            else
+              echo 'Local startup failure category=unclassified'
+            fi
             exit 1
           fi
           curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
@@ -65,6 +90,170 @@ jobs:
           docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$candidate" > /dev/null
           docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('public.profiles') IS NULL OR NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='candidate-cvs' AND public=false) OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Local schema postcondition failed'; END IF; END \$guard\$;"
           echo 'Foundation review candidate compiled in disposable provider database.'
+      - name: Verify Telegram database proposal in rolled-back local transaction
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          {
+            printf 'BEGIN; SET LOCAL statement_timeout = %s;\n' "'30s'"
+            printf '%s\n' "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NULL OR to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected disposable Telegram schema'; END IF; END \$guard\$;"
+            # Only fixtures for routines not requiring real account sessions.
+            # These capability names are rollback-only prerequisites for explicit revokes.
+            printf '%s\n' 'CREATE ROLE pkaa_telegram_user_bot NOLOGIN; CREATE ROLE pkaa_telegram_founder_bot NOLOGIN; CREATE ROLE pkaa_telegram_account NOLOGIN; CREATE ROLE pkaa_telegram_user_notice NOLOGIN; CREATE ROLE pkaa_telegram_founder_notice NOLOGIN; CREATE ROLE pkaa_telegram_user_ai NOLOGIN; CREATE ROLE pkaa_telegram_founder_ai NOLOGIN;'
+            cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-retention.sql tests/telegram-database-acceptance.sql
+            cat database/review/telegram-operation-digest.sql
+            node tests/telegram-operation-digest.mjs --emit-sql
+            cat <<'SQL'
+          DO $digest_test$
+          DECLARE
+            u uuid := '00000000-0000-4000-8000-000000000001';
+            s uuid := '00000000-0000-4000-8000-000000000002';
+            r text;
+          BEGIN
+            IF private.telegram_operation_digest(u,s,'candidate','unlink') IS DISTINCT FROM '051ef97048a9b14d3a3635cf4383e7dd25f6d8143d95002dfeb39c280a8aeafa'
+              OR private.telegram_operation_digest(u,s,'candidate','link',9007199254740991,repeat('a',64),1796256000) IS DISTINCT FROM 'be8d470a05d4af3d1c033996e0f004e68f9da5692dc2710bac3cac7a97c6da9a'
+              OR private.telegram_operation_digest(u,s,'candidate','preferences',NULL,NULL,NULL,false,'km') IS DISTINCT FROM '1af67c9f36cc4ec79fc755440ab36bd9f108c159697b0263773d6d50567dbae0' THEN
+              RAISE EXCEPTION 'Telegram digest parity mismatch';
+            END IF;
+            FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+              IF has_function_privilege(r,'private.telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)','EXECUTE') THEN
+                RAISE EXCEPTION 'Unexpected Telegram digest execution privilege';
+              END IF;
+            END LOOP;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'candidate','link',9007199254740992,repeat('a',64),1796256000);
+              RAISE EXCEPTION 'Unsafe Telegram identifier accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'candidate','unlink',NULL,NULL,NULL,false,NULL);
+              RAISE EXCEPTION 'Unexpected unlink argument accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'admin','unlink');
+              RAISE EXCEPTION 'Invalid Telegram role accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+          END;
+          $digest_test$;
+          SQL
+            # Review-only proof schema: test catalog and anonymous fail-closed
+            # paths without claiming authenticated session or issuer acceptance.
+            cat database/review/telegram-reauthentication-proofs.sql database/review/telegram-reauthentication-lifecycle.sql
+            cat <<'SQL'
+          DO $proof_boundary$
+          DECLARE
+            r text;
+            f text;
+            n integer;
+            fixture uuid := '00000000-0000-4000-8000-000000000001';
+          BEGIN
+            IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid=to_regclass('private.telegram_reauthentication_proofs') AND relrowsecurity AND relforcerowsecurity) THEN
+              RAISE EXCEPTION 'Telegram proof forced RLS missing';
+            END IF;
+            IF EXISTS(SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid=to_regclass('private.telegram_reauthentication_proofs')) THEN
+              RAISE EXCEPTION 'Unexpected proof runtime policy in review-only schema';
+            END IF;
+            FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','pkaa_telegram_user_ai','pkaa_telegram_founder_ai'] LOOP
+              IF has_table_privilege(r,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE,REFERENCES') THEN
+                RAISE EXCEPTION 'Telegram proof table access exposed';
+              END IF;
+              FOREACH f IN ARRAY ARRAY['telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_revoke_reauthentication_proof(uuid,uuid,text)','telegram_cleanup_reauthentication_proofs(integer)'] LOOP
+                IF has_function_privilege(r,'private.'||f,'EXECUTE') THEN
+                  RAISE EXCEPTION 'Telegram proof lifecycle privilege mismatch';
+                END IF;
+                IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid=to_regprocedure('private.'||f) AND NOT p.prosecdef AND p.proconfig @> ARRAY['search_path=""']) THEN
+                  RAISE EXCEPTION 'Telegram proof routine configuration mismatch';
+                END IF;
+              END LOOP;
+            END LOOP;
+            IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Unexpected authenticated fixture'; END IF;
+            IF private.telegram_consume_reauthentication_proof(fixture,fixture,'candidate','unlink',repeat('a',64)) IS DISTINCT FROM false OR private.telegram_revoke_reauthentication_proof(fixture,fixture,'candidate') IS DISTINCT FROM false THEN
+              RAISE EXCEPTION 'Anonymous proof operation accepted';
+            END IF;
+            FOREACH n IN ARRAY ARRAY[NULL::integer,0,501] LOOP
+              BEGIN
+                PERFORM private.telegram_cleanup_reauthentication_proofs(n);
+                RAISE EXCEPTION 'Invalid cleanup limit accepted';
+              EXCEPTION WHEN invalid_parameter_value THEN NULL;
+              END;
+            END LOOP;
+            IF private.telegram_cleanup_reauthentication_proofs(1) IS DISTINCT FROM 0 THEN
+              RAISE EXCEPTION 'Unexpected proof fixture';
+            END IF;
+          END;
+          $proof_boundary$;
+          -- Copy the exact CHECK constraints into an isolated temporary table
+          -- to exercise terminal state integrity without issuing real proofs.
+          CREATE TEMP TABLE telegram_proof_constraint_fixture
+            (LIKE private.telegram_reauthentication_proofs INCLUDING CONSTRAINTS);
+          DO $proof_state$
+          DECLARE
+            fixture uuid := '00000000-0000-4000-8000-000000000001';
+            stamp timestamptz := clock_timestamp();
+            violated text;
+          BEGIN
+            INSERT INTO telegram_proof_constraint_fixture
+              (proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at)
+            VALUES (fixture,fixture,fixture,'candidate','unlink',repeat('a',64),stamp,stamp,stamp+interval '5 minutes');
+            UPDATE telegram_proof_constraint_fixture SET consumed_at=stamp WHERE proof_id=fixture;
+            BEGIN
+              UPDATE telegram_proof_constraint_fixture SET revoked_at=stamp WHERE proof_id=fixture;
+              RAISE EXCEPTION 'Consumed and revoked proof accepted';
+            EXCEPTION WHEN check_violation THEN
+              GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;
+              IF violated<>'telegram_proof_single_terminal_state' THEN RAISE; END IF;
+            END;
+            UPDATE telegram_proof_constraint_fixture SET consumed_at=NULL,revoked_at=stamp WHERE proof_id=fixture;
+            BEGIN
+              UPDATE telegram_proof_constraint_fixture SET consumed_at=stamp WHERE proof_id=fixture;
+              RAISE EXCEPTION 'Revoked and consumed proof accepted';
+            EXCEPTION WHEN check_violation THEN
+              GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;
+              IF violated<>'telegram_proof_single_terminal_state' THEN RAISE; END IF;
+            END;
+            IF NOT EXISTS(SELECT 1 FROM telegram_proof_constraint_fixture WHERE proof_id=fixture AND revoked_at=stamp AND consumed_at IS NULL) THEN
+              RAISE EXCEPTION 'Proof terminal state rollback failed';
+            END IF;
+          END;
+          $proof_state$;
+          DROP TABLE telegram_proof_constraint_fixture;
+          SQL
+            printf '\nROLLBACK;\n'
+          } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
+          echo 'Telegram schema, sequential admission, quotas, terminal receipts and retention accepted; transaction rolled back.'
+      - name: Verify competing Telegram database transactions
+        env:
+          PK_TELEGRAM_CONCURRENCY: disposable-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tests/telegram-database-concurrency.sh
+          bash tests/telegram-database-concurrency.sh
+      - name: Verify restricted Telegram capability execution and forced RLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          {
+            printf '%s\n' 'BEGIN; SET LOCAL statement_timeout = 30000;'
+            printf '%s\n' "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NULL OR to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected disposable Telegram schema'; END IF; END \$guard\$;"
+            printf '%s\n' 'CREATE ROLE pkaa_communication_participant NOLOGIN; CREATE ROLE pkaa_communication_moderator NOLOGIN;'
+            cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-account-transactions.sql database/review/telegram-notification-reservation.sql
+            # Execute the reviewed SQL unchanged. The ownership guard must
+            # observe revoked installer SET privileges before the acceptance
+            # script grants its own temporary, non-inheriting test permissions.
+            cat database/review/telegram-server-capabilities.sql database/review/telegram-role-bound-admission.sql tests/telegram-role-bound-acceptance.sql
+            printf '\nROLLBACK;\n'
+          } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regrole('pkaa_telegram_user_bot') IS NOT NULL OR to_regrole('pkaa_tg_founder_quota_owner') IS NOT NULL THEN RAISE EXCEPTION 'Telegram capability rollback incomplete'; END IF; END \$guard\$;"
+          echo 'Restricted Telegram wrappers, cross-role denial and forced RLS accepted; transaction rolled back.'
       - name: Verify real local schema fingerprints
         shell: bash
         run: |
@@ -81,6 +270,27 @@ jobs:
           docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-fingerprints.sql"
           rm -f "$RUNNER_TEMP/pkaa-fingerprints.sql"
           echo 'All 16 required local function fingerprints verified.'
+          # Read-only index inventory on the same disposable provider. No DDL,
+          # user data, query-plan claims or production optimization approval.
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ ONLY;
+          SET LOCAL statement_timeout = '10s';
+          SELECT t.relname AS relation, idx.relname AS index_name,
+                 am.amname AS access_method, i.indisvalid AS valid,
+                 i.indisready AS ready, i.indisunique AS unique_index,
+                 i.indnkeyatts AS key_columns, pg_relation_size(idx.oid) AS index_bytes,
+                 pg_get_indexdef(idx.oid) AS index_definition
+          FROM pg_index i
+          JOIN pg_class t ON t.oid = i.indrelid
+          JOIN pg_class idx ON idx.oid = i.indexrelid
+          JOIN pg_namespace ns ON ns.oid = t.relnamespace
+          JOIN pg_am am ON am.oid = idx.relam
+          WHERE ns.nspname = 'public'
+            AND t.relname IN ('jobs','companies','applications','saved_jobs','user_roles','application_documents')
+          ORDER BY t.relname, idx.relname;
+          ROLLBACK;
+          SQL
+          echo 'Local index inventory recorded; sizes reflect disposable schema before populated workload, not production usage.'
       - name: Verify RLS inventory and create disposable acceptance marker
         shell: bash
         run: |
@@ -134,6 +344,13 @@ jobs:
           assert.ok(db.password,'Local database password missing');
           console.log('PASS local connection origins and credential role types (values withheld)');
           JS
+      - name: Verify real browser reconciliation multi-tab locking
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check tests/local-reconciliation-tabs.mjs
+          command -v google-chrome >/dev/null
+          node tests/local-reconciliation-tabs.mjs
       - name: Run real synthetic account and browser acceptance
         env:
           PK_LOCAL_BROWSER_OPT_IN: real-disposable-browser-only
@@ -147,6 +364,7 @@ jobs:
           (cd "$RUNNER_TEMP/pkaa-runtime" && supabase status -o json) > "$status_file" 2>/dev/null
           node --check tests/local-native-auth.mjs
           node --check tests/local-native-runner.mjs
+          node --check tests/candidate-alert-cloud-runtime.mjs
           node --check tests/local-authenticated-browser.mjs
           command -v google-chrome >/dev/null
           node tests/local-fixture-provisioning.mjs --self-test

@@ -1,6 +1,9 @@
 import {readFileSync} from 'node:fs';
 const recruitmentNotificationReview=readFileSync(new URL('../database/review/recruitment-status-notifications.sql',import.meta.url),'utf8');
 const applicationMessagingReview=readFileSync(new URL('../database/review/application-messaging.sql',import.meta.url),'utf8');
+const communicationBarrierReview=readFileSync(new URL('../database/review/communication-direct-access-barrier.sql',import.meta.url),'utf8');
+const communicationCapabilitiesReview=readFileSync(new URL('../database/review/communication-server-capabilities.sql',import.meta.url),'utf8');
+const communicationLocksReview=readFileSync(new URL('../database/review/communication-scoped-locks.sql',import.meta.url),'utf8');
 // Assertions run after the actual recovered schema candidate has compiled.
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
@@ -13,7 +16,21 @@ do $counts$ begin
  if (select count(*) from pg_policies where schemaname='public' or (schemaname='storage' and tablename='objects'))<>77 then raise exception 'Policy mismatch';end if;
  if (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private') and p.prokind='f')<>51 then raise exception 'Function mismatch';end if;
  if (select count(*) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where not t.tgisinternal and n.nspname in ('auth','public'))<>22 then raise exception 'Trigger mismatch';end if;
- if (select count(*) from storage.buckets)<>4 or (select public from storage.buckets where id='candidate-cvs') then raise exception 'Bucket mismatch';end if;
+ if (select count(*) from storage.buckets)<>4 then raise exception 'Bucket count mismatch';end if;
+ -- Compare every storage boundary, not only candidate CV visibility.
+ if exists (
+  select 1 from (values
+   ('application-documents',false,10485760::bigint,array['application/pdf']),
+   ('candidate-cvs',false,10485760::bigint,array['application/pdf']),
+   ('company-logos',true,5242880::bigint,array['image/png','image/jpeg','image/webp']),
+   ('employer-verification',false,10485760::bigint,array['application/pdf','image/jpeg','image/png'])
+  ) as expected(id,is_public,max_bytes,mimes)
+  left join storage.buckets b on b.id=expected.id
+  where b.id is null or b.name is distinct from expected.id
+   or b.public is distinct from expected.is_public
+   or b.file_size_limit is distinct from expected.max_bytes
+   or b.allowed_mime_types is distinct from expected.mimes
+ ) then raise exception 'Storage visibility, size or MIME configuration mismatch';end if;
 end $counts$;
 insert into auth.users(id,raw_user_meta_data) values
  ('10000000-0000-4000-8000-000000000001','{"full_name":"Synthetic Admin"}'),
@@ -719,8 +736,24 @@ begin
     or has_function_privilege('anon','private.application_message_inbox(timestamptz,uuid,integer)','EXECUTE')
     or has_table_privilege('authenticated','private.application_message_reads','SELECT') then raise exception 'Private inbox exposed';end if;
    if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Own message counted unread';end if;
+   if has_function_privilege('authenticated','private.application_message_inbox_for_role(text,timestamptz,uuid,integer)','EXECUTE')
+    or has_function_privilege('anon','private.application_message_inbox_for_role(text,timestamptz,uuid,integer)','EXECUTE')
+    or has_function_privilege('service_role','private.application_message_inbox_for_role(text,timestamptz,uuid,integer)','EXECUTE') then raise exception 'Role inbox exposed';end if;
+   if not exists(select 1 from private.application_message_inbox_for_role('candidate',null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Candidate role inbox missing thread';end if;
+   begin perform private.application_message_inbox_for_role('admin',null,null,25);raise exception 'Invalid inbox role accepted';exception when insufficient_privilege then null;end;
+   -- Add a second role within this rollback-only fixture; the opposite
+   -- role must not see a conversation in which this actor is the applicant.
+   insert into public.user_roles(user_id,role) values(candidate,'employer') on conflict do nothing;
+   if exists(select 1 from private.application_message_inbox_for_role('employer',null,null,25) where application_id=app) then raise exception 'Dual-role candidate thread leaked into employer inbox';end if;
+   delete from public.user_roles where user_id=candidate and role='employer';
+
    perform set_config('fixture.actor',employer::text,true);
    if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=1) then raise exception 'Incoming message not counted';end if;
+   if not exists(select 1 from private.application_message_inbox_for_role('employer',null,null,25) i where i.application_id=app and i.unread_count=1) then raise exception 'Employer role inbox missing thread';end if;
+   insert into public.user_roles(user_id,role) values(employer,'candidate') on conflict do nothing;
+   if exists(select 1 from private.application_message_inbox_for_role('candidate',null,null,25) where application_id=app) then raise exception 'Dual-role employer thread leaked into candidate inbox';end if;
+   delete from public.user_roles where user_id=employer and role='candidate';
+
    if private.mark_application_messages_read(app,array[(first_result->'message'->>'id')::uuid])<>1 then raise exception 'Read marker not recorded';end if;
    if private.mark_application_messages_read(app,array[(first_result->'message'->>'id')::uuid])<>0 then raise exception 'Duplicate read marker';end if;
    if not exists(select 1 from private.application_message_inbox(null,null,25) i where i.application_id=app and i.unread_count=0) then raise exception 'Read marker did not clear unread';end if;
@@ -890,6 +923,114 @@ begin
  if (select count(*) from private.application_message_quota)<>2 then raise exception 'Unauthorized quota records';end if;
  if has_table_privilege('authenticated','private.application_message_quota','SELECT') or has_table_privilege('authenticated','private.application_message_quota','UPDATE') or has_function_privilege('authenticated','private.enforce_application_message_quota()','EXECUTE') then raise exception 'Quota implementation exposed';end if;
 end $messaging_quota$;
+${communicationBarrierReview}
+set local role authenticated;
+do $communication_direct_denial$
+declare actor uuid;
+begin
+ foreach actor in array array['10000000-0000-4000-8000-000000000002'::uuid,
+ '10000000-0000-4000-8000-000000000003'::uuid,
+ '10000000-0000-4000-8000-000000000001'::uuid] loop
+  perform set_config('fixture.actor',actor::text,true);
+  begin perform id from public.application_messages limit 1;raise exception 'Direct message read accepted';exception when insufficient_privilege then null;end;
+  begin insert into public.application_messages(application_id,body) values('86000000-0000-4000-8000-000000000001','Direct bypass');raise exception 'Direct send accepted';exception when insufficient_privilege then null;end;
+  begin insert into public.application_message_blocks(application_id) values('86000000-0000-4000-8000-000000000001');raise exception 'Direct block accepted';exception when insufficient_privilege then null;end;
+  begin delete from public.application_message_blocks where blocker_id=actor;raise exception 'Direct unblock accepted';exception when insufficient_privilege then null;end;
+  begin insert into public.application_message_reports(message_id,category,reason) values('ffffffff-ffff-4fff-8fff-ffffffffffff','spam','Direct bypass');raise exception 'Direct report accepted';exception when insufficient_privilege then null;end;
+  begin perform count(*) from public.application_message_report_events;raise exception 'Direct audit read accepted';exception when insufficient_privilege then null;end;
+  begin perform public.application_message_report_evidence('ffffffff-ffff-4fff-8fff-ffffffffffff');raise exception 'Direct evidence accepted';exception when insufficient_privilege then null;end;
+  begin perform public.resolve_application_message_report('ffffffff-ffff-4fff-8fff-ffffffffffff','resolved','Direct bypass');raise exception 'Direct moderation accepted';exception when insufficient_privilege then null;end;
+ end loop;
+end $communication_direct_denial$;
+reset role;
+${communicationCapabilitiesReview}
+set local role pkaa_communication_participant;
+do $participant_capability$
+declare app constant uuid:='86000000-0000-4000-8000-000000000001';
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+ incoming uuid;
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ if (select count(*) from public.application_messages where application_id=app)<>12 then raise exception 'Participant role cannot see own conversation';end if;
+ select id into incoming from public.application_messages where application_id=app and sender_id=employer order by id limit 1;
+ if private.mark_application_messages_read(app,array[incoming])<>1 then raise exception 'Participant read marker unavailable';end if;
+ if private.mark_application_messages_read(app,array[incoming])<>0 then raise exception 'Participant marker not idempotent';end if;
+ insert into public.application_message_blocks(application_id,blocker_id) values(app,candidate);
+ if not exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Participant block unavailable';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ if exists(select 1 from public.application_message_blocks where application_id=app) then raise exception 'Other block exposed';end if;
+ if exists(select 1 from private.application_message_reads) then raise exception 'Other read marker exposed';end if;
+ if exists(select 1 from public.application_message_reports) then raise exception 'Other report exposed';end if;
+ delete from public.application_message_blocks where application_id=app and blocker_id=candidate;
+ if found then raise exception 'Cross-actor block deletion';end if;
+ begin
+  insert into public.application_message_blocks(application_id,blocker_id) values(app,candidate);
+  raise exception 'Cross-actor block insertion';
+ exception when insufficient_privilege then null;end;
+ begin perform reason from public.application_message_reports;raise exception 'Participant raw reason privilege';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor',candidate::text,true);
+ if not exists(select 1 from public.application_message_blocks where application_id=app and blocker_id=candidate) then raise exception 'Candidate block was altered by another actor';end if;
+ delete from public.application_message_blocks where application_id=app;
+ begin perform private.application_message_report_evidence('ffffffff-ffff-4fff-8fff-ffffffffffff');raise exception 'Participant evidence privilege';exception when insufficient_privilege then null;end;
+ begin perform count(*) from public.application_message_report_events;raise exception 'Participant audit privilege';exception when insufficient_privilege then null;end;
+ begin update public.application_messages set body='Changed' where application_id=app;raise exception 'Participant message update privilege';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ if exists(select 1 from public.application_messages where application_id=app) then raise exception 'Unrelated participant capability read';end if;
+end $participant_capability$;
+reset role;
+set local role pkaa_communication_moderator;
+do $moderator_capability$
+declare report uuid; evidence jsonb;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ select id into report from public.application_message_reports where status='resolved';
+ if report is null then raise exception 'Moderation queue unavailable';end if;
+ evidence:=private.application_message_report_evidence(report);
+ if evidence->>'body'<>'Synthetic employer reply' then raise exception 'Restricted evidence mismatch';end if;
+ if not exists(select 1 from public.application_message_report_events where report_id=report and decision='resolved') then raise exception 'Audit metadata unavailable';end if;
+ begin perform body from public.application_messages;raise exception 'Moderator unrestricted message privilege';exception when insufficient_privilege then null;end;
+ begin perform reason from public.application_message_reports;raise exception 'Moderator raw reason privilege';exception when insufficient_privilege then null;end;
+ begin perform reporter_id from public.application_message_reports;raise exception 'Moderator reporter identity privilege';exception when insufficient_privilege then null;end;
+ begin perform count(*) from private.application_message_reads;raise exception 'Moderator private read marker privilege';exception when insufficient_privilege then null;end;
+ begin perform count(*) from private.application_message_requests;raise exception 'Moderator private request privilege';exception when insufficient_privilege then null;end;
+ begin perform private.record_application_message('86000000-0000-4000-8000-000000000001','ffffffff-ffff-4fff-8fff-ffffffffffff','Forbidden');raise exception 'Moderator send privilege';exception when insufficient_privilege then null;end;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ if exists(select id from public.application_message_reports) then raise exception 'Non-admin sees moderation queue';end if;
+ if exists(select id from public.application_message_report_events) then raise exception 'Non-admin sees moderation audit';end if;
+ begin perform private.application_message_report_evidence(report);raise exception 'Non-admin reads evidence';exception when insufficient_privilege then null;end;
+end $moderator_capability$;
+reset role;
+${communicationLocksReview}
+set local role pkaa_communication_participant;
+do $scoped_participant_lock$
+declare app constant uuid:='86000000-0000-4000-8000-000000000001';
+ candidate constant uuid:='10000000-0000-4000-8000-000000000002';
+ employer constant uuid:='10000000-0000-4000-8000-000000000003';
+begin
+ perform set_config('fixture.actor',candidate::text,true);
+ if not exists(select 1 from private.communication_lock_application(app,'candidate') a where a.id=app and a.applicant_id=candidate and a.owner_id=employer) then raise exception 'Scoped candidate lock missing';end if;
+ if not exists(select 1 from private.application_message_inbox_for_role('candidate',null,null,25) i where i.application_id=app) then raise exception 'Scoped participant inbox unavailable';end if;
+ begin perform private.communication_lock_application(app,'employer');raise exception 'Wrong role lock allowed';exception when insufficient_privilege then null;end;
+ begin insert into public.application_messages(application_id,body) values(app,'Direct server bypass');raise exception 'Direct server send accepted';exception when insufficient_privilege then null;end;
+ if private.record_application_message(app,'ffffffff-ffff-4fff-8fff-ffffffffffff','Terminal send')->>'status' is distinct from 'denied' then raise exception 'Terminal message bypass';end if;
+ perform set_config('fixture.actor',employer::text,true);
+ if not exists(select 1 from private.communication_lock_application(app,'employer') a where a.owner_id=employer) then raise exception 'Scoped employer lock missing';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000004',true);
+ begin perform private.communication_lock_application(app,'candidate');raise exception 'Unrelated application lock accepted';exception when insufficient_privilege then null;end;
+end $scoped_participant_lock$;
+reset role;
+set local role pkaa_communication_moderator;
+do $scoped_moderator_lock$
+declare report uuid;
+begin
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
+ select id into report from public.application_message_reports where status='resolved';
+ if report is null or not exists(select 1 from private.communication_lock_report(report) r where r.id=report and r.status='resolved') then raise exception 'Scoped moderator lock missing';end if;
+ perform set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true);
+ begin perform private.communication_lock_report(report);raise exception 'Non-admin report lock allowed';exception when insufficient_privilege then null;end;
+end $scoped_moderator_lock$;
+reset role;
 rollback;
 select 'PASS recovered schema compiled; signup, authorization, role lifecycle, integrated audit, 500/501 export, audit and evidence pagination, integrity classification, activity windows, incident lifecycle, dashboard metrics and protected administrator relations and private storage metadata RLS and application lifecycle, recruitment outcomes, candidate accounts, moderation, public visibility, expiration/renewal and recruitment notification and participant messaging review checks' as result;
 `);

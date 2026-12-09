@@ -34,8 +34,13 @@ REVOKE ALL ON pkaa_recovery_fixture.records FROM PUBLIC, anon, authenticated, se
 INSERT INTO pkaa_recovery_fixture.records(body) VALUES ('Synthetic vacancy'),('Synthetic application');
 INSERT INTO pkaa_recovery_fixture.applications VALUES (1,1,'submitted'),(2,2,'withdrawn');
 SQL
+backup_started=$SECONDS
 docker exec "$container" pg_dump -U postgres -d postgres --format=custom --schema=pkaa_recovery_fixture > "$work/fixture.dump"
+backup_elapsed=$((SECONDS-backup_started))
 test -s "$work/fixture.dump"
+backup_bytes="$(wc -c < "$work/fixture.dump")"
+backup_bytes="${backup_bytes//[[:space:]]/}"
+[[ "$backup_bytes" =~ ^[1-9][0-9]*$ ]]
 sha256sum "$work/fixture.dump" > "$work/checksum"
 docker exec -i "$container" pg_restore --list < "$work/fixture.dump" > "$work/toc"
 grep -q 'TABLE DATA pkaa_recovery_fixture records' "$work/toc"
@@ -61,7 +66,10 @@ END $guard$;
 DROP SCHEMA pkaa_recovery_fixture CASCADE;
 SQL
 sha256sum -c "$work/checksum" >/dev/null
+restore_started=$SECONDS
 docker exec -i "$container" pg_restore -U postgres -d postgres --exit-on-error --single-transaction < "$work/fixture.dump"
+restore_elapsed=$((SECONDS-restore_started))
+verification_started=$SECONDS
 sql <<'SQL'
 DO $verify$ BEGIN
  IF (SELECT count(*) FROM pkaa_recovery_fixture.records)<>2
@@ -104,10 +112,11 @@ ROLLBACK;
 -- Temporary grants and a permissive positive control are rolled back together.
 BEGIN;
 GRANT USAGE ON SCHEMA pkaa_recovery_fixture TO authenticated;
-GRANT SELECT, INSERT ON pkaa_recovery_fixture.applications TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON pkaa_recovery_fixture.applications TO authenticated;
 CREATE POLICY recovery_positive_control ON pkaa_recovery_fixture.applications AS PERMISSIVE FOR ALL TO authenticated USING (true) WITH CHECK (true);
 SET LOCAL ROLE authenticated;
 DO $rls$
+DECLARE affected integer;
 BEGIN
  IF (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>0 THEN
   RAISE EXCEPTION 'Restored restrictive policy exposed rows';
@@ -118,19 +127,50 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN
   IF SQLERRM NOT LIKE '%row-level security%' THEN RAISE; END IF;
  END;
+ UPDATE pkaa_recovery_fixture.applications SET status='withdrawn' WHERE id=1;
+ GET DIAGNOSTICS affected = ROW_COUNT;
+ IF affected<>0 THEN RAISE EXCEPTION 'Restored restrictive policy permitted update'; END IF;
+ DELETE FROM pkaa_recovery_fixture.applications WHERE id=2;
+ GET DIAGNOSTICS affected = ROW_COUNT;
+ IF affected<>0 THEN RAISE EXCEPTION 'Restored restrictive policy permitted delete'; END IF;
 END $rls$;
+RESET ROLE;
+-- Prove that the temporary grants and permissive control really allow access
+-- when the restored restrictive policy is absent. Roll back all changes.
+DROP POLICY recovery_deny_authenticated ON pkaa_recovery_fixture.applications;
+SET LOCAL ROLE authenticated;
+DO $positive$
+DECLARE affected integer;
+BEGIN
+ IF (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>2 THEN
+  RAISE EXCEPTION 'Recovery RLS positive control failed'; END IF;
+ UPDATE pkaa_recovery_fixture.applications SET status='withdrawn' WHERE id=1;
+ GET DIAGNOSTICS affected = ROW_COUNT;
+ IF affected<>1 THEN RAISE EXCEPTION 'Recovery update positive control failed'; END IF;
+ DELETE FROM pkaa_recovery_fixture.applications WHERE id=2;
+ GET DIAGNOSTICS affected = ROW_COUNT;
+ IF affected<>1 THEN RAISE EXCEPTION 'Recovery delete positive control failed'; END IF;
+END $positive$;
 RESET ROLE;
 ROLLBACK;
 DO $cleanup_guard$
 BEGIN
  IF has_schema_privilege('authenticated','pkaa_recovery_fixture','USAGE')
- OR has_table_privilege('authenticated','pkaa_recovery_fixture.applications','SELECT,INSERT')
+ OR has_table_privilege('authenticated','pkaa_recovery_fixture.applications','SELECT,INSERT,UPDATE,DELETE')
  OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='pkaa_recovery_fixture' AND policyname='recovery_positive_control')
- OR (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>2 THEN
+ OR NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='pkaa_recovery_fixture' AND tablename='applications' AND policyname='recovery_deny_authenticated' AND permissive='RESTRICTIVE' AND roles=ARRAY['authenticated']::name[] AND qual='false' AND with_check='false')
+ OR (SELECT count(*) FROM pkaa_recovery_fixture.applications)<>2
+ OR NOT EXISTS (SELECT 1 FROM pkaa_recovery_fixture.applications WHERE id=1 AND vacancy_id=1 AND status='submitted')
+ OR NOT EXISTS (SELECT 1 FROM pkaa_recovery_fixture.applications WHERE id=2 AND vacancy_id=2 AND status='withdrawn') THEN
   RAISE EXCEPTION 'Recovery behavior test rollback incomplete';
  END IF;
 END $cleanup_guard$;
 DROP SCHEMA pkaa_recovery_fixture CASCADE;
 DO $verify$ BEGIN IF to_regnamespace('pkaa_recovery_fixture') IS NOT NULL THEN RAISE EXCEPTION 'Recovery cleanup incomplete'; END IF; END $verify$;
 SQL
-echo 'PASS synthetic database dump, corruption detection, restore, related data, RLS policy, identity sequence, constraints, effective RLS denial, access isolation and cleanup'
+verification_elapsed=$((SECONDS-verification_started))
+# Coarse wall-duration observations for the synthetic fixture only. Do not
+# interpret as production RTO/RPO, throughput, or backup retention evidence.
+[[ "$backup_elapsed" -ge 0 && "$restore_elapsed" -ge 0 && "$verification_elapsed" -ge 0 ]]
+printf 'Local synthetic recovery observation archive_bytes=%s dump_seconds=%s restore_seconds=%s verification_and_cleanup_seconds=%s scope=disposable-fixture-only\n' "$backup_bytes" "$backup_elapsed" "$restore_elapsed" "$verification_elapsed"
+echo 'PASS synthetic database dump, corruption detection, restore, related data, RLS policy, identity sequence, constraints, effective RLS read/write denial with positive controls, access isolation and cleanup'

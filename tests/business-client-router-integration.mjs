@@ -8,12 +8,14 @@ const service={id:id(4),company_id:company,plan_id:'featured-weekly',price_revis
 const audit={request_id:id(5),payment_id:payment,decision:'acknowledged',disposition:'recorded_paid_match',created_at:timestamp};
 const records=[{id:payment,provider:'fixture',reference:'PRIVATE-REF',currency:'USD',amount:'12.50',status:'paid'}],statements=[{provider:'fixture',reference:'PRIVATE-REF',currency:'USD',amount:'12.50',status:'settled'}];
 let mode='normal',connections=0,reads=0,session={owner:actor,generation:1,verifiedAdmin:true,accessToken:token};
-const config={origin,now:()=>clock,features:{services:true,history:true,overview:true},verifyCredential:async supplied=>{assert.equal(supplied,token);return {sub:actor,session_id:id(9),role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{connections++;return {query:async(sql,params)=>{
+const config={origin,now:()=>clock,features:{services:true,history:true,overview:true},verifyCredential:async supplied=>{assert.equal(supplied,token);return {sub:actor,session_id:id(9),role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{connections++;return {query:async(sql,params=[])=>{
  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:mode!=='denied'}]};
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[actor]);return {rows:[{id:actor}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[id(9),actor]);return {rows:[{id:id(9)}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  if(sql.startsWith('select r.id')){reads++;assert.equal(params[1],company);return {rows:[service]};}
  if(sql.startsWith('select request_id')){reads++;assert.equal(params[0],payment);return {rows:[audit]};}

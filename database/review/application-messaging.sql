@@ -328,3 +328,46 @@ $function$;
 revoke all on function private.mark_application_messages_read(uuid,uuid[]),private.application_message_inbox(timestamptz,uuid,integer) from public,anon,authenticated,service_role;
 -- No browser or service-role grants. Trusted session adapter, query cost,
 -- concurrent authorization and retention acceptance remain required.
+
+-- Role-specific inbox. The selected verified role is an explicit argument,
+-- not a user-editable JWT claim. Apply the role filter before pagination.
+-- No grants or public wrapper; the legacy account-wide review routine stays
+-- inaccessible to browser roles for existing fixture compatibility.
+create function private.application_message_inbox_for_role(p_role text,p_before_at timestamptz,p_before_id uuid,p_limit integer)
+returns table(application_id uuid,last_message_id uuid,last_message_at timestamptz,unread_count bigint)
+language plpgsql stable security invoker set search_path = ''
+as $function$
+declare actor uuid:=auth.uid();
+begin
+ if actor is null or p_role is null or p_role not in ('candidate','employer')
+ or not exists(select 1 from public.user_roles r where r.user_id=actor and r.role::text=p_role)
+ then raise exception 'Verified participant role required' using errcode='42501';end if;
+ if p_limit is null or p_limit not between 1 and 50
+ or (p_before_at is null)<>(p_before_id is null)
+ or (p_before_at is not null and not isfinite(p_before_at))
+ then raise exception 'Invalid inbox page' using errcode='22023';end if;
+ return query
+ with visible as (
+  select m.id,m.application_id,m.sender_id,m.created_at
+  from public.application_messages m
+  join public.applications a on a.id=m.application_id
+  join public.jobs j on j.id=a.job_id and j.company_id=a.company_id
+  join public.companies c on c.id=j.company_id and c.owner_id=j.created_by
+  where private.can_access_application_message(a.id,false)
+  and ((p_role='candidate' and a.applicant_id=actor and c.owner_id<>actor)
+    or (p_role='employer' and c.owner_id=actor and a.applicant_id<>actor))
+ ), threads as (
+  select distinct on (v.application_id) v.application_id,v.id,v.created_at
+  from visible v order by v.application_id,v.created_at desc,v.id desc
+ ), unread as (
+  select v.application_id,count(*) as total from visible v
+  where v.sender_id<>actor and not exists(select 1 from private.application_message_reads r
+  where r.reader_id=actor and r.message_id=v.id) group by v.application_id
+ )
+ select t.application_id,t.id,t.created_at,coalesce(u.total,0::bigint)
+ from threads t left join unread u on u.application_id=t.application_id
+ where p_before_at is null or (t.created_at,t.id)<(p_before_at,p_before_id)
+ order by t.created_at desc,t.id desc limit p_limit;
+end;
+$function$;
+revoke all on function private.application_message_inbox_for_role(text,timestamptz,uuid,integer) from public,anon,authenticated,service_role;
