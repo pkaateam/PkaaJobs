@@ -121,7 +121,7 @@ export async function verifyRevokedCandidateConsent({env,container,revoked}){
  console.log('PASS actual candidate consent adapter authorization after real provider logout');
 }
 
-export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota,verifyQuotaIsolation}){
+export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota,verifyQuotaIsolation,freshJobId,freshSnapshot}){
  const events=[],api=localCandidateConsent({env,container,reservation:true,observe:(...x)=>events.push(x)});
  const request={action:'reserve',alertId,jobId,revision};
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
@@ -256,6 +256,36 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  assert.equal(quotaSnapshot(),'10');assert.equal(snapshot(),'1');assert.equal(durableEvents.slice(beforeQuotaRace).filter(([k])=>k==='reservation').length,1);
  const limited=await durable(httpInput(token,request));assert.equal(limited.status,429);assert.deepEqual(await limited.json(),{status:'rate_limited',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'10');
  seedQuota(10,true);const renewed=await durable(httpInput(token,request));assert.equal(renewed.status,200);assert.deepEqual(await renewed.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'1');
+ // B03-U: lose the acknowledgement of a genuinely new reservation,
+ // independently of the existing duplicate and concurrency regressions.
+ {
+  assert.match(freshJobId,uuid);assert.notEqual(freshJobId,jobId);
+  assert.equal(freshSnapshot(),'0');
+  const fresh={...request,jobId:freshJobId},seen=[],queries=[];
+  const options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  let checkouts=0;
+  const uncertain=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
+   const actual=await options.connect(),n=++checkouts;
+   return {...actual,async query(sql,params){
+    queries.push([n,sql]);const result=await actual.query(sql,params);
+    if(n===2&&sql==='commit'){assert.equal(result.command,'COMMIT');throw Error('Synthetic lost new reservation acknowledgement');}
+    return result;
+   }};
+  }});
+  const response=await uncertain(httpInput(token,fresh));
+  assert.equal(response.status,503);assert.equal(response.headers.get('cache-control'),'no-store, private');
+  assert.deepEqual(await response.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});
+  assert.equal(checkouts,2);assert.deepEqual(queries.at(-1),[2,'commit']);
+  assert.deepEqual(seen.filter(([k])=>k==='commit'),[['commit',true],['commit',true]]);
+  assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
+  assert.deepEqual(seen.filter(([k])=>k==='reservation'),[['reservation','reserved_for_review']]);
+  assert.ok(!seen.some(([k])=>k==='rollback'));
+  assert.equal(freshSnapshot(),'1');assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'2');
+  const replay=await durable(httpInput(token,{...fresh,alertId:alternateAlertId}));
+  assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});
+  assert.equal(freshSnapshot(),'1');assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'3');
+ }
+ console.log('PASS actual newly inserted reservation lost COMMIT acknowledgement: exact physical reservation and debit retained, no late SQL, destructive disposal and duplicate replay');
  console.log('PASS durable reservation HTTP integration: committed quota before reservation, retained debit after rollback, concurrent final slot, confirmed 429, renewal and one durable reservation');
  console.log('PASS inactive reservation HTTP composition: actual provider admission fixture, foreign and employer denial, concurrent direct and HTTP transactions, minimal response and duplicate replay');
  console.log('PASS concurrent credential-bound reservation adapters across distinct alerts: independent commits, one durable admission, duplicate replay denial');
