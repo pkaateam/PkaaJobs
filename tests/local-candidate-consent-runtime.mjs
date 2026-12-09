@@ -29,11 +29,13 @@ function localVerifier(env){
   }catch{throw Error('Disposable provider verification denied');}
  };
 }
-function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',boundsFault='',observe=()=>{}}){
+function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',boundsFault='',poolFault='',observe=()=>{}}){
  const verify=localVerifier(env);let verifications=0;
  const connect=async()=>{
   const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
   observe('connection');
+  // Actual synthetic session contamination, not a provider or global mutation.
+  if(poolFault==='checkout')await client.query("select set_config('request.jwt.claim.role','anon',false)");
   return {async query(sql,params){
    const result=await client.query(sql,params);
    if(sql.includes('review_admit_candidate_alert()'))observe('admission',result.rows[0]?.allowed);
@@ -55,7 +57,12 @@ function localCandidateOptions({env,container,failPrecommit=false,failVerificati
    if(sql.includes('review_set_candidate_alert_consent('))observe('consent',result.rows[0]?.accepted);
    if(sql.includes('candidate_alert_lock_active_session()'))observe('gate',result.rows[0]?.active);
    if(sql==='rollback')observe('rollback',result.command==='ROLLBACK');
-   if(sql==='commit')observe('commit',result.command==='COMMIT');
+   if(sql==='commit'){
+    observe('commit',result.command==='COMMIT');
+    if(poolFault==='claims')await client.query("select set_config('request.jwt.claim.role','anon',false)");
+    if(poolFault==='timeout')await client.query("select set_config('statement_timeout',case when current_setting('statement_timeout')='7s' then '8s' else '7s' end,false)");
+   }
+   if(sql.includes(' as pool_clean,'))observe('pool-clean',result.rows[0]?.pool_clean);
    return result;
   },async release(discard){await client.release(discard);observe('release',discard);}};
  };
@@ -249,6 +256,16 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
  const failed=[],failing=localCandidateConsent({env,container,admission:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
  await denied(()=>failing.admit(token));assert.ok(failed.some(([k,v])=>k==='admission'&&v===true));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),'0');
  assert.equal(await api.admit(token),true);assert.equal(snapshot(),'1');
+ const dirty=[],dirtyCheckout=localCandidateConsent({env,container,admission:true,poolFault:'checkout',observe:(...x)=>dirty.push(x)});
+ await denied(()=>dirtyCheckout.admit(token));assert.deepEqual(dirty.filter(([k])=>k==='pool-clean').map(([,v])=>v),[false]);assert.ok(dirty.some(([k,v])=>k==='release'&&v===true));assert.ok(!dirty.some(([k])=>k==='admission'||k==='commit'));assert.equal(snapshot(),'1');
+ let persisted=1;
+ for(const fault of ['claims','timeout']){
+  const seen=[],faulted=localCandidateConsent({env,container,admission:true,poolFault:fault,observe:(...x)=>seen.push(x)});
+  await denied(()=>faulted.admit(token));assert.equal(snapshot(),String(++persisted));
+  assert.ok(seen.some(([k,v])=>k==='commit'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));assert.ok(!seen.some(([k])=>k==='rollback'||k==='reservation'));
+  assert.deepEqual(seen.filter(([k])=>k==='pool-clean').map(([,v])=>v),fault==='claims'?[true,false]:[true,true]);
+ }
+ console.log('PASS actual candidate connection hygiene: dirty checkout denied, postcommit claim and timeout contamination discarded, exact committed debit preserved');
  seed(9,false);const before=events.length;
  const results=await Promise.all([api.admit(token),api.admit(token)]);assert.deepEqual(results.sort(),[false,true]);assert.equal(snapshot(),'10');
  assert.equal(events.slice(before).filter(([k])=>k==='connection').length,2);assert.equal(events.slice(before).filter(([k,v])=>k==='commit'&&v===true).length,2);

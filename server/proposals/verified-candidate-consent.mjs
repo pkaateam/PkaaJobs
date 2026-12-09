@@ -69,6 +69,14 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    if(!active())throw denied();
    client=await connect();
    if(typeof client?.query!=='function'||typeof client?.release!=='function')throw denied();
+   // B03-N: the dedicated connection must start without any residual claims.
+   // Preserve its original timeout settings and verify restoration after COMMIT.
+   const readPoolState=async()=>{
+    const state=single(await client.query("select (nullif(current_setting('request.jwt.claims',true),'') is null and nullif(current_setting('request.jwt.claim',true),'') is null and nullif(current_setting('request.jwt.claim.sub',true),'') is null and nullif(current_setting('request.jwt.claim.role',true),'') is null and auth.uid() is null and auth.jwt() is null) as pool_clean,current_setting('statement_timeout') as pool_statement,current_setting('lock_timeout') as pool_lock,current_setting('idle_in_transaction_session_timeout') as pool_idle"));
+    if(state.pool_clean!==true||![state.pool_statement,state.pool_lock,state.pool_idle].every(v=>typeof v==='string'&&v.length>0))throw denied();
+    return [state.pool_statement,state.pool_lock,state.pool_idle];
+   };
+   const poolBaseline=await readPoolState();
    const begin=await client.query('begin isolation level read committed read write');
    if(begin?.command!=='BEGIN')throw denied();
    started=true;
@@ -125,7 +133,12 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    if(!active())throw denied();
    const commit=await client.query('commit');
    if(commit?.command!=='COMMIT')throw denied();
-   started=false;committed=true;
+   // The database has committed. A failed postcommit readback is not a
+   // rollback, and must never trigger a retry or refund of committed quota.
+   started=false;
+   const restored=await readPoolState();
+   if(restored.some((v,i)=>v!==poolBaseline[i]))throw denied();
+   committed=true;
    return typeof result==='boolean'?result:Object.freeze(result);
   }catch{
    if(started){try{await client.query('rollback');}catch{}}

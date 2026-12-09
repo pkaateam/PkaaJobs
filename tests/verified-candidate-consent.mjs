@@ -4,14 +4,19 @@ import {createVerifiedCandidateConsent,createVerifiedCandidateReservation,create
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
 const start=Date.parse('2026-12-08T00:00:00Z');
-let mode,now,calls,releases,verified,connections,gates,bindings,boundReads;
-function reset(m='normal'){mode=m;now=start;calls=[];releases=[];verified=0;connections=0;gates=0;bindings=0;boundReads=0;}
+let mode,now,calls,releases,verified,connections,gates,bindings,boundReads,poolReads;
+function reset(m='normal'){mode=m;now=start;calls=[];releases=[];verified=0;connections=0;gates=0;bindings=0;boundReads=0;poolReads=0;}
 reset();
 const auth={
  async getClaims(value){assert.equal(value,token);verified++;if(mode==='forged')return {error:Error('private provider detail')};return {data:{claims:{iss:issuer,aud:'authenticated',role:'authenticated',is_anonymous:mode==='anonymous',sub:mode==='identityChanged'&&verified===2?id(9):actor,session_id:mode==='sessionChanged'&&verified===2?id(8):session,exp:start/1000+(mode==='expired'?-1:60),iat:start/1000-60}}};},
  async getUser(value){assert.equal(value,token);return {data:{user:{id:mode==='wrongUser'?id(9):mode==='identityChanged'&&verified===2?id(9):actor,role:'authenticated',is_anonymous:false,banned_until:mode==='banned'?'2099-01-01T00:00:00Z':null}}};}
 };
 const config={auth,issuer,now:()=>now,connect:async()=>{connections++;if(mode==='expiredCheckout')now+=61000;return {async query(sql,params){calls.push({sql,params});
+ if(sql.includes(' as pool_clean,')){
+  poolReads++;
+  const clean=!(mode==='dirtyCheckout'&&poolReads===1||mode==='dirtyAfterCommit'&&poolReads===2||mode==='dirtyReservationRelease'&&poolReads===4);
+  return {rows:[{pool_clean:mode==='unknownPoolState'?null:clean,pool_statement:mode==='changedPoolBounds'&&poolReads===2?'6s':'0',pool_lock:'0',pool_idle:'0'}]};
+ }
  if(sql.startsWith('begin'))return {command:'BEGIN'};
  if(sql==='rollback'){if(mode==='rollbackFailure')throw Error('private rollback detail');return {command:'ROLLBACK'};}
  if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
@@ -36,7 +41,7 @@ const api=createVerifiedCandidateConsent({...config,enabled:true});
 const reject=async fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
 await reject(()=>createVerifiedCandidateConsent(config).execute(token,{action:'revision'}));assert.equal(connections,0);
 assert.deepEqual(await api.execute(token,{action:'revision'}),{status:'confirmation_required',revision,deliveryAuthorized:false});assert.equal(verified,2);assert.equal(gates,2);assert.deepEqual(releases,[false]);
-reset();assert.deepEqual(await api.execute(token,confirmation),{status:'confirmed',deliveryAuthorized:false});assert.equal(calls.at(-1).sql,'commit');
+reset();assert.deepEqual(await api.execute(token,confirmation),{status:'confirmed',deliveryAuthorized:false});assert.ok(calls.at(-1).sql.includes(' as pool_clean,'));assert.equal(calls.at(-2).sql,'commit');
 reset('stale');assert.deepEqual(await api.execute(token,confirmation),{status:'not_confirmed',deliveryAuthorized:false});
 reset('disabledPreference');assert.deepEqual(await api.execute(token,{action:'revision'}),{status:'unavailable',deliveryAuthorized:false});
 for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>api.execute(token,confirmation));assert.equal(connections,0);}
@@ -106,7 +111,7 @@ console.log('PASS inactive reservation HTTP review: default disabled, exact orig
 const admissionApi=createVerifiedCandidateAdmission({...config,enabled:true});
 reset();await reject(()=>createVerifiedCandidateAdmission(config).admit(token));assert.equal(connections,0);assert.equal(admissionApi.execute,undefined);
 assert.equal(await admissionApi.admit(token),true);assert.equal(gates,2);assert.equal(verified,2);assert.deepEqual(releases,[false]);
-reset('stale');assert.equal(await admissionApi.admit(token),false);assert.equal(calls.at(-1).sql,'commit');
+reset('stale');assert.equal(await admissionApi.admit(token),false);assert.ok(calls.at(-1).sql.includes(' as pool_clean,'));assert.equal(calls.at(-2).sql,'commit');
 for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>admissionApi.admit(token));assert.equal(connections,0);}
 for(const m of ['revoked','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','workFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>admissionApi.admit(token));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');}
 console.log('PASS candidate-specific admission adapter: default disabled, credential only, strict role/session, committed quota boolean, rollback and disposal');
@@ -114,7 +119,7 @@ console.log('PASS candidate-specific admission adapter: default disabled, creden
 const durable=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true});
 reset();await httpResult(createDurableCandidateReservationReview(),httpRequest(),503,'unavailable');assert.equal(connections,0);
 await httpResult(durable,httpRequest({body:'{}'}),400,'invalid_request');assert.equal(connections,0);
-reset('stale');await httpResult(durable,httpRequest(),429,'rate_limited');assert.equal(connections,1);assert.equal(calls.at(-1).sql,'commit');assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));
+reset('stale');await httpResult(durable,httpRequest(),429,'rate_limited');assert.equal(connections,1);assert.ok(calls.at(-1).sql.includes(' as pool_clean,'));assert.equal(calls.at(-2).sql,'commit');assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));
 reset('commitFailure');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));
 reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(connections,2);assert.equal(verified,4);assert.equal(gates,4);assert.deepEqual(releases,[false,false]);
 const debit=calls.findIndex(c=>c.sql.includes('review_admit_candidate_alert()')),reservationCall=calls.findIndex(c=>c.sql.includes('review_reserve_candidate_alert(')),firstCommit=calls.findIndex(c=>c.sql==='commit');
@@ -147,3 +152,13 @@ for(const m of ['lateStatementTimeout','lateLockTimeout','lateIdleTimeout']){
 }
 reset('lateReservationBounds');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(boundReads,4);assert.equal(connections,2);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.equal(calls.at(-1).sql,'rollback');assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,1);
 console.log('PASS precommit timeout integrity: all three limits revalidated, admission rollback, committed debit retained on reservation drift, failed connections discarded');
+
+for(const m of ['dirtyCheckout','unknownPoolState']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(poolReads,1);assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql.startsWith('begin')||c.sql.includes('review_admit_candidate_alert()')));
+}
+for(const m of ['dirtyAfterCommit','changedPoolBounds']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(poolReads,2);assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.ok(!calls.some(c=>c.sql==='rollback'||c.sql.includes('review_reserve_candidate_alert(')));
+}
+reset('dirtyReservationRelease');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(poolReads,4);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,2);assert.ok(!calls.some(c=>c.sql==='rollback'));
+reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(poolReads,4);assert.deepEqual(releases,[false,false]);
+console.log('PASS candidate connection hygiene: clean checkout, exact postcommit settings restoration, contaminated connections discarded, committed outcomes never retried or rolled back');
