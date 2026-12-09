@@ -255,3 +255,28 @@ await httpResult(rejectedCheckout,httpRequest(),503,'unavailable');
 rejectLate(Error('private late checkout detail'));await new Promise(resolve=>setImmediate(resolve));
 assert.equal(attempts,1);assert.equal(connections,0);assert.deepEqual(calls,[]);assert.deepEqual(releases,[]);
 console.log('PASS bounded candidate checkout: initial and second stall, late client discard without SQL, committed debit retained, late rejection and discard failure sanitized, no retry');
+
+// B03-S: a stalled final release must fail closed without a second
+// release, new SQL or replay of a confirmed commit.
+for(const [scenario,stallAt,expectedCommits] of [['normal',1,1],['normal',2,2],['lateRevocation',1,0]]){
+ reset(scenario);
+ let releaseCalls=[],finish;
+ const bounded=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true,
+  connect:async()=>{
+   const c=await config.connect(),n=connections;
+   return {...c,async release(discard){
+    releaseCalls.push([n,discard]);
+    await c.release(discard);
+    if(n===stallAt)return new Promise((resolve,reject)=>{finish=stallAt===2?()=>reject(Error('private late release detail')):resolve;});
+   }};
+  }
+ });
+ await httpResult(bounded,httpRequest(),503,stallAt===2?'outcome_unconfirmed':'unavailable');
+ assert.equal(connections,stallAt);assert.equal(calls.filter(c=>c.sql==='commit').length,expectedCommits);
+ assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,stallAt===2?1:0);
+ assert.equal(calls.filter(c=>c.sql==='rollback').length,expectedCommits===0?1:0);
+ assert.deepEqual(releaseCalls,stallAt===2?[[1,false],[2,false]]:[[1,expectedCommits===0]]);
+ assert.equal(typeof finish,'function');const before=calls.length;finish();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls.length,before);assert.equal(releaseCalls.length,stallAt);assert.equal(connections,stallAt);
+}
+console.log('PASS bounded candidate final release: admission and reservation commit retained, failed transaction discarded, late settlement sanitized, no retry, second release or late SQL');

@@ -79,6 +79,17 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    return await Promise.race([acquisition,timeout]);
   }finally{clearTimeout(timer);}
  }
+ // B03-S: bound waiting for the single, final release invocation.
+ // Do not issue a second release or SQL after the connector owns disposal.
+ async function releaseBounded(client,discard){
+  const deadline=performance.now()+5000;
+  let timer;
+  try{
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(denied()),5000);});
+   await Promise.race([Promise.resolve().then(()=>client.release(discard)),timeout]);
+   if(performance.now()>=deadline)throw denied();
+  }finally{clearTimeout(timer);}
+ }
  async function execute(credential,request){
   if(enabled!==true)throw denied();
   // No caller-controlled identity, session, SQL or generic callback.
@@ -178,7 +189,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
   }finally{
    // Even a confirmed rollback is discarded; no failed or uncertain
    // transaction can return its connection to a reusable pool.
-   if(client){try{await client.release(!committed);}catch{throw denied();}}
+   if(client){try{await releaseBounded(client,!committed);}catch{throw denied();}}
   }
  }
  return Object.freeze({execute});

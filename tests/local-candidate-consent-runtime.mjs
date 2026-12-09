@@ -317,6 +317,33 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.deepEqual(seen.filter(([k])=>k==='pool-clean').map(([,v])=>v),fault==='claims'?[true,false]:[true,true]);
  }
  console.log('PASS actual candidate connection hygiene: dirty checkout denied, postcommit claim and timeout contamination discarded, exact committed debit preserved');
+ // Complete actual physical disposal first, then stall only its trusted
+ // acknowledgement. Prove the committed/rolled-back row count independently.
+ for(const failPrecommit of [true,false]){
+  const seen=[],options=localCandidateOptions({env,container,failPrecommit,observe:(...x)=>seen.push(x)});
+  let releaseCalls=0,finish;
+  const stalled=createCandidateAdmissionTransaction({...options,connect:async()=>{
+   const actual=await options.connect();
+   return {...actual,async release(discard){
+    releaseCalls++;await actual.release(discard);
+    return new Promise(resolve=>{finish=resolve;});
+   }};
+  }});
+  try{
+   await denied(()=>stalled.admit(token));
+   assert.equal(releaseCalls,1);assert.equal(typeof finish,'function');
+   assert.equal(seen.filter(([k])=>k==='connection').length,1);
+   assert.ok(seen.some(([k,v])=>k==='admission'&&v===true));
+   assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',failPrecommit]]);
+   assert.equal(seen.filter(([k,v])=>k==='commit'&&v===true).length,failPrecommit?0:1);
+   assert.equal(seen.filter(([k,v])=>k==='rollback'&&v===true).length,failPrecommit?1:0);
+   assert.ok(!seen.some(([k])=>k==='reservation'));
+   assert.equal(snapshot(),String(failPrecommit?persisted:++persisted));
+  }finally{if(finish)finish();}
+  const completed=seen.length;await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(seen.length,completed);assert.equal(releaseCalls,1);assert.equal(snapshot(),String(persisted));
+ }
+ console.log('PASS actual candidate release acknowledgement deadline: physical commit or rollback preserved, exact quota, single release, no retry or late SQL');
  seed(9,false);const before=events.length;
  const results=await Promise.all([api.admit(token),api.admit(token)]);assert.deepEqual(results.sort(),[false,true]);assert.equal(snapshot(),'10');
  assert.equal(events.slice(before).filter(([k])=>k==='connection').length,2);assert.equal(events.slice(before).filter(([k,v])=>k==='commit'&&v===true).length,2);
