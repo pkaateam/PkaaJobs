@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createDisputeAdmission} from '../server/proposals/recruitment-dispute-admission.mjs';
 const input={credential:'a.b.c',ownerId:'00000000-0000-4000-8000-000000000001',sessionId:'00000000-0000-4000-8000-000000000002',role:'candidate',operation:'dispute-intake'};
-function fixture(mode='ok'){
+function fixture(mode='ok',strictOutcomes=false){
  const calls=[],releases=[];let checks=0,contexts=0;
  const clean={role:'pkaa_dispute_intake',login:'pkaa_dispute_fixture',claims:null,sub:null,claim_role:null,statement_timeout:'17s',lock_timeout:'7s',idle_timeout:'23s'};
  const client={query:async(s,p)=>{calls.push([s,p]);
@@ -11,7 +11,7 @@ function fixture(mode='ok'){
  if(['begin','commit','rollback'].includes(s))return {command:s.toUpperCase()};
  if(s.includes('private.admit_recruitment_dispute'))return {rows:[{allowed:mode!=='quota'}]};
  return {rows:[]};},release:async d=>releases.push(d)};
- const adapter=createDisputeAdmission({enabled:true,loginName:'pkaa_dispute_fixture',checkout:async()=>client,verifySession:async token=>token===input.credential&&!(mode==='drift'&&++checks===3)?{verified:true,anonymous:false,...input}:null});
+ const adapter=createDisputeAdmission({enabled:true,strictOutcomes,loginName:'pkaa_dispute_fixture',checkout:async()=>client,verifySession:async token=>token===input.credential&&!(mode==='drift'&&++checks===3)?{verified:true,anonymous:false,...input}:null});
  return {adapter,calls,releases};
 }
 test('confirmed commit binds identity and transaction-local timeouts',async()=>{
@@ -25,3 +25,9 @@ for(const [mode,allowed,discard,commit,rollback] of [['dirty',false,true,0,0],['
  test(mode,async()=>{const f=fixture(mode);assert.equal(await f.adapter(input),allowed);assert.deepEqual(f.releases,[discard]);assert.equal(f.calls.filter(([s])=>s==='commit').length,commit);assert.equal(f.calls.filter(([s])=>s==='rollback').length,rollback);});
 }
 test('disabled and invalid identity never checkout',async()=>{assert.equal(await createDisputeAdmission()(input),false);const f=fixture();assert.equal(await f.adapter({...input,credential:'x.y.z'}),false);assert.equal(await f.adapter({...input,operation:'other'}),false);assert.equal(f.calls.length,0);});
+
+for(const [mode,commit,rollback,discard] of [['dirty',0,0,true],['ambiguous',1,0,true],['drift',0,1,false]]){
+ test('strict outcome '+mode,async()=>{const f=fixture(mode,true);await assert.rejects(()=>f.adapter(input),{message:'Admission unavailable'});assert.deepEqual(f.releases,[discard]);assert.equal(f.calls.filter(([s])=>s==='commit').length,commit);assert.equal(f.calls.filter(([s])=>s==='rollback').length,rollback);});
+}
+test('strict confirmed quota exhaustion is false',async()=>{const f=fixture('quota',true);assert.equal(await f.adapter(input),false);assert.deepEqual(f.releases,[false]);assert.equal(f.calls.filter(([s])=>s==='commit').length,1);});
+test('strict confirmed commit survives cleanup mismatch',async()=>{const f=fixture('mismatch',true);assert.equal(await f.adapter(input),true);assert.deepEqual(f.releases,[true]);});
