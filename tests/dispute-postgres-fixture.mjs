@@ -38,6 +38,17 @@ try{
  insert into public.jobs values('${job}','${company}','${e}');
  insert into public.applications values('${app}','${job}','${company}','${c}','submitted');`+gate.slice(start,end)+['application-messaging','communication-direct-access-barrier','communication-server-capabilities','communication-scoped-locks','communication-session-locks','recruitment-dispute-intake'].map(n=>read('database/review/'+n+'.sql')).join('\n'));
  sql(read('tests/recruitment-dispute-database.sql'));
+ sql(read('database/review/recruitment-dispute-capability.sql'));
+ sql("create role pkaa_dispute_fixture login noinherit; grant pkaa_dispute_intake to pkaa_dispute_fixture;");
+ const restricted="set session authorization pkaa_dispute_fixture;set role pkaa_dispute_intake;";
+ assert.equal(sql("select has_function_privilege('pkaa_dispute_intake','private.record_recruitment_dispute(uuid,text,uuid,text,text)','EXECUTE')"),'t');
+ assert.throws(()=>sql(restricted+"select * from private.recruitment_disputes;"));
+ assert.throws(()=>sql(restricted+"select * from auth.sessions;"));
+ assert.throws(()=>sql(restricted+invoke(o,os,'candidate',app,'vacancy_terms')));
+ assert.equal(status(restricted+claims(c,cs)+"select private.communication_lock_participant_session('"+cs+"','candidate');"),'t');
+ sql("delete from auth.sessions where id='"+os+"';");
+ assert.throws(()=>sql(restricted+claims(o,os)+"select private.communication_lock_participant_session('"+os+"','candidate');"));
+ console.log('PASS dedicated dispute capability and revoked synthetic session denial');
  assert.throws(()=>sql(invoke(o,os,'candidate',app,'vacancy_terms')));
  assert.throws(()=>sql(invoke(c,es,'candidate',app,'vacancy_terms')));
  assert.deepEqual((await Promise.all([parallel(invoke(c,cs,'candidate',app,'vacancy_terms')),parallel(invoke(c,cs,'candidate',app,'vacancy_terms'))])).sort(),['conflict','recorded']);
@@ -55,6 +66,7 @@ try{
  console.log('PASS synthetic PostgreSQL participant, duplicate, quota and rollback checks');
 }finally{
  execFileSync('docker',['exec',container,'dropdb','-U','postgres',db],{timeout:15000});
+ execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake;'],{timeout:15000});
  const remaining=execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_database where datname='"+db+"'"],{encoding:'utf8'}).trim();
  assert.equal(remaining,'0');
 }
