@@ -532,7 +532,19 @@ try{
  assert.throws(()=>sql(queue(adminActor,adminSession)));
  sql("delete from public.user_roles where user_id='"+adminActor+"' and role='candidate'");
  assert.equal(JSON.parse(status(queue(adminActor,adminSession))).length,3);
- sql("delete from auth.sessions where id='"+adminSession+"'");
+ sql("create role pkaa_dispute_review_fixture login noinherit;grant pkaa_dispute_review to pkaa_dispute_review_fixture;");
+ const {createDisputeAdminQueueHttp}=await import('../server/proposals/dispute-admin-queue-http.mjs');
+ identities.set('admin.a.t',[adminActor,adminSession,'admin']);
+ const adminHttp=createDisputeAdminQueueHttp({enabled:true,origin,authClient,checkout:()=>openDisputePhysicalClient(container,true),loginName:'pkaa_dispute_review_fixture'});
+ const adminReq=(token='admin.a.t',query='?limit=2')=>new Request(origin+'/administrator/disputes/queue'+query,{headers:{origin,authorization:'Bearer '+token}});
+ const adminResponse=await adminHttp(adminReq());
+ assert.equal(adminResponse.status,200);
+ const adminPage=await adminResponse.json();
+ assert.deepEqual(adminPage.items,page.slice(0,2));
+ assert.equal(adminPage.nextCursor,page[1].id);
+ assert.equal((await adminHttp(adminReq('e.a.t'))).status,503);
+  sql("delete from auth.sessions where id='"+adminSession+"'");
+ assert.equal((await adminHttp(adminReq())).status,503);
  assert.throws(()=>sql(queue(adminActor,adminSession)));
  console.log('PASS administrator queue privacy, pagination, role isolation and session revocation');
 
@@ -557,8 +569,8 @@ try{
 
 }finally{
  execFileSync('docker',['exec',container,'dropdb','-U','postgres',db],{timeout:15000});
- execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review;'],{timeout:15000});
+ execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review_fixture; drop role if exists pkaa_dispute_review;'],{timeout:15000});
  const remaining=execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_database where datname='"+db+"'"],{encoding:'utf8'}).trim();
  assert.equal(remaining,'0');
- assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review')"],{encoding:'utf8'}).trim(),'0');
+ assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review','pkaa_dispute_review_fixture')"],{encoding:'utf8'}).trim(),'0');
 }
