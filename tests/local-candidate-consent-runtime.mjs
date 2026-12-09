@@ -29,7 +29,7 @@ function localVerifier(env){
   }catch{throw Error('Disposable provider verification denied');}
  };
 }
-function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',boundsFault='',poolFault='',observe=()=>{}}){
+function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',contextKind='role',boundsFault='',poolFault='',observe=()=>{}}){
  const verify=localVerifier(env);let verifications=0;
  const connect=async()=>{
   const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
@@ -39,9 +39,17 @@ function localCandidateOptions({env,container,failPrecommit=false,failVerificati
   return {async query(sql,params){
    const result=await client.query(sql,params);
    if(sql.includes('review_admit_candidate_alert()'))observe('admission',result.rows[0]?.allowed);
-   // Synthetic connection only: perturb local scalar setting, never provider data.
+   // Synthetic connection only: mutate actual local claims, never provider data.
    if((contextFault==='before'&&sql.startsWith("select set_config('request.jwt.claims'"))||(contextFault==='after'&&sql.includes('review_admit_candidate_alert()'))){
-    await client.query("select set_config('request.jwt.claim.role','anon',true)");
+    const drift={
+     role:"select set_config('request.jwt.claim.role','anon',true)",
+     subject:"select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000000',true)",
+     session:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{session_id}',to_jsonb('00000000-0000-0000-0000-000000000000'::text))::text,true)",
+     anonymous:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{is_anonymous}','true'::jsonb)::text,true)",
+     extra:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{synthetic_extra}','true'::jsonb)::text,true)",
+     legacy:"select set_config('request.jwt.claim',current_setting('request.jwt.claims'),true)"
+    }[contextKind];
+    assert.ok(drift);await client.query(drift);
     observe('context-fault');
    }
    // Synthetic only: mutate one actual transaction-local timeout after debit.
@@ -243,6 +251,18 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
  }
  console.log('PASS actual candidate database context readback: synthetic scalar drift before work and after quota mutation, rollback and unchanged quota');
+ for(const kind of ['subject','session','anonymous','extra','legacy']){
+  for(const phase of ['before','after']){
+   const seen=[],faulted=localCandidateConsent({env,container,admission:true,contextFault:phase,contextKind:kind,observe:(...x)=>seen.push(x)});
+   await denied(()=>faulted.admit(token));
+   assert.ok(seen.some(([k])=>k==='context-fault'));
+   assert.deepEqual(seen.filter(([k])=>k==='context').map(([,v])=>v),phase==='before'?[false]:[true,false]);
+   assert.equal(seen.some(([k,v])=>k==='admission'&&v===true),phase==='after');
+   assert.ok(seen.some(([k,v])=>k==='rollback'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));
+   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
+  }
+ }
+ console.log('PASS actual candidate extended context integrity: scalar subject, JSON session, anonymity, extra claims and equivalent legacy JWT rejected before work and after debit, exact rollback and disposal');
  for(const fault of ['statement','lock','idle']){
   const seen=[],faulted=localCandidateConsent({env,container,admission:true,boundsFault:fault,observe:(...x)=>seen.push(x)});
   await denied(()=>faulted.admit(token));

@@ -94,9 +94,11 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    if(!active())throw denied();
    const context=JSON.stringify({sub:actor,session_id:session,role:'authenticated',is_anonymous:false});
    await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[context,actor,'authenticated']);
+   // B03-O: reject even an equivalent legacy claims setting introduced
+   // during a transaction; only the explicitly installed context is valid.
    // Confirm installed and effective minimal claims before work and commit.
    const gate=async()=>{
-    const binding=single(await client.query("select (auth.jwt()::jsonb=$1::jsonb and current_setting('request.jwt.claims',true)::jsonb=$1::jsonb and current_setting('request.jwt.claim.sub',true)=$2 and current_setting('request.jwt.claim.role',true)='authenticated') as context_ok",[context,actor]));
+    const binding=single(await client.query("select (auth.jwt()::jsonb=$1::jsonb and nullif(current_setting('request.jwt.claim',true),'') is null and current_setting('request.jwt.claims',true)::jsonb=$1::jsonb and current_setting('request.jwt.claim.sub',true)=$2 and current_setting('request.jwt.claim.role',true)='authenticated') as context_ok",[context,actor]));
     if(binding.context_ok!==true||!active())throw denied();
     // Existing strict gate locks user, candidate role, session and account state
     // in reviewed order; then reject ambiguous/privileged multi-role identities.

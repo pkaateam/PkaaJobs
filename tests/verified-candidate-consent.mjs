@@ -27,7 +27,7 @@ const config={auth,issuer,now:()=>now,connect:async()=>{connections++;if(mode===
   return {rows:[{statement_limit:mode==='unsafeTimeout'||mode==='lateStatementTimeout'&&late?'0':'5s',lock_limit:mode==='lateLockTimeout'&&late?'4s':'3s',idle_limit:mode==='lateIdleTimeout'&&late||mode==='lateReservationBounds'&&lateReservation?'21s':'20s'}]};
  }
  if(sql.startsWith('select set_config')){assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.deepEqual(params.slice(1),[actor,'authenticated']);return {rows:[{}]};}
- if(sql.startsWith('select (auth.jwt()::jsonb=')){bindings++;assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.equal(params[1],actor);return {rows:[{context_ok:mode==='contextMismatch'||mode==='lateContextMismatch'&&bindings===2?false:mode==='contextUnknown'?null:mode==='contextMalformed'?'true':true}]};}
+ if(sql.startsWith('select (auth.jwt()::jsonb=')){assert.ok(sql.includes("nullif(current_setting('request.jwt.claim',true),'') is null"));bindings++;assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.equal(params[1],actor);return {rows:[{context_ok:mode==='contextMismatch'||mode==='legacyContext'||(mode==='lateContextMismatch'||mode==='lateLegacyContext')&&bindings===2?false:mode==='contextUnknown'?null:mode==='contextMalformed'?'true':true}]};}
  if(sql.startsWith('select auth.uid()')){gates++;return {rows:[{actor:mode==='wrongDbActor'?id(9):actor,active:!(mode==='revoked'||mode==='lateRevocation'&&gates===2)}]};}
  if(sql.startsWith('select role')){assert.deepEqual(params,[actor]);return {rows:mode==='employer'?[{role:'employer'}]:mode==='ambiguous'?[{role:'candidate'},{role:'admin'}]:[{role:'candidate'}]};}
  if(sql.includes('review_candidate_alert_consent_revision()'))return {rows:[{revision:mode==='disabledPreference'?null:revision}]};
@@ -162,3 +162,11 @@ for(const m of ['dirtyAfterCommit','changedPoolBounds']){
 reset('dirtyReservationRelease');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(poolReads,4);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,2);assert.ok(!calls.some(c=>c.sql==='rollback'));
 reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(poolReads,4);assert.deepEqual(releases,[false,false]);
 console.log('PASS candidate connection hygiene: clean checkout, exact postcommit settings restoration, contaminated connections discarded, committed outcomes never retried or rolled back');
+
+for(const m of ['legacyContext','lateLegacyContext']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');
+ assert.equal(bindings,m==='legacyContext'?1:2);assert.equal(gates,m==='legacyContext'?0:1);
+ assert.equal(calls.some(c=>c.sql.includes('review_admit_candidate_alert()')),m==='lateLegacyContext');
+ assert.ok(!calls.some(c=>c.sql==='commit'||c.sql.includes('review_reserve_candidate_alert(')));
+}
+console.log('PASS candidate legacy JWT context exclusion: explicit absence check, initial and precommit denial, no reservation fallback');
