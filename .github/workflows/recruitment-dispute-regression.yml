@@ -16,4 +16,4 @@ jobs:
         with:
           node-version: '22'
       - name: Review-only dispute contract regression
-        run: node --test tests/recruitment-dispute-contract.test.mjs
+        run: node --test tests/recruitment-dispute-contract.test.mjs tests/recruitment-dispute-intake.test.mjs
