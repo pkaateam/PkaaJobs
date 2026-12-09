@@ -514,6 +514,28 @@ try{
  assert.equal(remaining,'0');
  }}
  console.log('PASS admission and persistence reject open and failed physical transactions without nested BEGIN');
+ sql(read('database/review/recruitment-dispute-admin-queue.sql'));
+ const adminActor=id(30),adminSession=id(31);
+ sql("insert into auth.users(id) values('"+adminActor+"');insert into auth.sessions(id,user_id,created_at) values('"+adminSession+"','"+adminActor+"',now());insert into public.user_roles values('"+adminActor+"','admin');");
+ const queue=(actor,session,after='null',limit=2)=>"set role pkaa_dispute_review;"+claims(actor,session)+"select set_config('request.jwt.claim.sub','"+actor+"',false);select private.list_recruitment_dispute_queue('"+session+"',"+after+","+limit+");";
+ const page=JSON.parse(status(queue(adminActor,adminSession)));
+ assert.equal(page.length,3);
+ for(const row of page)assert.deepEqual(Object.keys(row).sort(),['category','id','status']);
+ const next=JSON.parse(status(queue(adminActor,adminSession,"'"+page[1].id+"'")));
+ assert.equal(next[0].id,page[2].id);
+ assert.throws(()=>sql(queue(e,es)));
+ assert.throws(()=>sql(queue(adminActor,es)));
+ assert.throws(()=>sql(queue(adminActor,adminSession,'null',51)));
+ assert.throws(()=>sql("set role pkaa_dispute_review;select * from private.recruitment_disputes;"));
+ for(const role of ['anon','authenticated','service_role','pkaa_dispute_intake','pkaa_communication_moderator','pkaa_communication_participant'])assert.equal(sql("select has_function_privilege('"+role+"','private.list_recruitment_dispute_queue(uuid,uuid,integer)','EXECUTE')"),'f');
+ sql("insert into public.user_roles values('"+adminActor+"','candidate')");
+ assert.throws(()=>sql(queue(adminActor,adminSession)));
+ sql("delete from public.user_roles where user_id='"+adminActor+"' and role='candidate'");
+ assert.equal(JSON.parse(status(queue(adminActor,adminSession))).length,3);
+ sql("delete from auth.sessions where id='"+adminSession+"'");
+ assert.throws(()=>sql(queue(adminActor,adminSession)));
+ console.log('PASS administrator queue privacy, pagination, role isolation and session revocation');
+
 
 
 
@@ -535,8 +557,8 @@ try{
 
 }finally{
  execFileSync('docker',['exec',container,'dropdb','-U','postgres',db],{timeout:15000});
- execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake;'],{timeout:15000});
+ execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review;'],{timeout:15000});
  const remaining=execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_database where datname='"+db+"'"],{encoding:'utf8'}).trim();
  assert.equal(remaining,'0');
- assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake')"],{encoding:'utf8'}).trim(),'0');
+ assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review')"],{encoding:'utf8'}).trim(),'0');
 }
