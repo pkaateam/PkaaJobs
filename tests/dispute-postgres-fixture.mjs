@@ -452,8 +452,20 @@ try{
  assert.equal(sql('select count(*) from private.recruitment_disputes'),disputesBefore);
  }finally{sql("delete from public.user_roles where user_id='"+e+"' and role='candidate'");}
  assert.equal((await sdkHttp(req('e.a.t',employerBody))).status,409);
- const created=await sdkHttp(req('e.a.t',JSON.stringify({...httpPayload,applicationId:id(16),category:'recruitment_outcome'})));
+ // The employer has already exhausted the five-dispute daily quota in prior coverage.
+ // Preserve that quota and verify the denial separately from fresh-account creation.
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'5');
+ const quotaDenied=await sdkHttp(req('e.a.t',JSON.stringify({...httpPayload,applicationId:id(16),category:'recruitment_outcome'})));
+ assert.equal(quotaDenied.status,429);
+ assert.deepEqual(await quotaDenied.json(),{status:'rate_limited'});
+ assert.equal(sql('select count(*) from private.recruitment_disputes'),disputesBefore);
+ const freshActor=id(20),freshSession=id(21),freshApplication=id(22),freshToken='fresh.a.t';
+ sql("insert into auth.users(id) values('"+freshActor+"');insert into auth.sessions(id,user_id,created_at) values('"+freshSession+"','"+freshActor+"',now());insert into public.user_roles values('"+freshActor+"','candidate');insert into public.applications values('"+freshApplication+"','"+job+"','"+company+"','"+freshActor+"','submitted');");
+ identities.set(freshToken,[freshActor,freshSession,'candidate']);
+ const created=await sdkHttp(req(freshToken,JSON.stringify({...httpPayload,applicationId:freshApplication,category:'recruitment_outcome'})));
  assert.equal(created.status,201);
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+freshActor+"'"),'1');
+ assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+freshActor+"'"),'1');
  assert.deepEqual(Object.keys(await created.json()).sort(),['disputeId','status']);
  console.log('PASS trusted SDK composition, authoritative ambiguous role rejection and restoration');
 
