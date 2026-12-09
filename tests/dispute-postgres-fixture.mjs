@@ -268,6 +268,23 @@ try{
  assert.equal(trustedCount(),50);
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+o+"'"),'3');
  console.log('PASS trusted HTTP durable admission, independent quota and override rejection');
+ const strictOptions={enabled:true,origin,loginName:'pkaa_dispute_fixture',
+ verifyCredential:async token=>{const x=identities.get(token);return x?{sub:x[0],session_id:x[1],role:'authenticated',is_anonymous:false,exp}:null;},
+ readRoles:async ({credential,ownerId,sessionId})=>{const x=identities.get(credential);return x&&x[0]===ownerId&&x[1]===sessionId?{ownerId,roles:[x[2]]}:null;}};
+ const expectUnavailable=async checkout=>{const response=await createTrustedDisputeHttpHandler({...strictOptions,checkout})(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});};
+ await expectUnavailable(async()=>{throw Error('synthetic private database detail');});
+ const strictDirty=await openDisputePhysicalClient(container);
+ await strictDirty.query("select set_config('request.jwt.claim.sub',$1,false)",[o]);
+ let strictDiscard=false;
+ await expectUnavailable(async()=>({query:(...args)=>strictDirty.query(...args),release:async d=>{strictDiscard=d;await strictDirty.release(d);}}));
+ assert.equal(strictDiscard,true);assert.equal(trustedCount(),50);
+ sql("update private.recruitment_dispute_admission set day_count=1,minute_count=1 where actor_id='"+o+"';");
+ let strictCommits=0,strictRollbacks=0,strictCheckouts=0;
+ await expectUnavailable(async()=>{strictCheckouts++;const physical=await openDisputePhysicalClient(container);return {query:async(s,p)=>{if(s==='rollback')strictRollbacks++;const result=await physical.query(s,p);if(s==='commit'){strictCommits++;throw Error('synthetic lost commit response');}return result;},release:d=>physical.release(d)};});
+ assert.equal(strictCheckouts,1);assert.equal(strictCommits,1);assert.equal(strictRollbacks,0);assert.equal(trustedCount(),2);
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+o+"'"),'3');
+ console.log('PASS strict HTTP admission unavailable versus quota exhaustion and ambiguous commit preservation');
+
 
 
 
