@@ -122,6 +122,7 @@ export async function verifyRevokedCandidateConsent({env,container,revoked}){
 }
 
 export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota,verifyQuotaIsolation,freshJobId,freshSnapshot}){
+ try{
  const events=[],api=localCandidateConsent({env,container,reservation:true,observe:(...x)=>events.push(x)});
  const request={action:'reserve',alertId,jobId,revision};
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
@@ -291,6 +292,15 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  console.log('PASS concurrent credential-bound reservation adapters across distinct alerts: independent commits, one durable admission, duplicate replay denial');
  console.log('PASS actual credential-bound reservation adapter: provider verification, foreign and employer denial, committed admission, duplicate denial, precommit rollback and disposal');
  return async()=>{await denied(()=>api.execute(token,request));const response=await http(httpInput(token,request));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable',deliveryAuthorized:false});const durableDeleted=await durable(httpInput(token,request));assert.equal(durableDeleted.status,503);assert.deepEqual(await durableDeleted.json(),{status:'unavailable',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'0');console.log('PASS actual reservation adapter rejects deleted provider credential');console.log('PASS inactive reservation HTTP review rejects deleted credential at admission');console.log('PASS durable reservation HTTP rejects deleted credential without recreating quota');};
+ }catch(error){
+  // Fixed diagnostic vocabulary and source coordinates only; never print
+  // assertion operands, SQL, credentials, raw response or arbitrary errors.
+  const frames=typeof error?.stack==='string'?error.stack.split('\n').slice(1):[];
+  const frame=frames.find(line=>/\/local-candidate-consent-runtime\.mjs:[0-9]+:[0-9]+\)?$/.test(line));
+  const location=frame?.match(/local-candidate-consent-runtime\.mjs:([0-9]+):([0-9]+)/);
+  console.error('Candidate reservation acceptance diagnostic kind='+ (error instanceof assert.AssertionError?'assertion':'operation')+' line='+(location?.[1]??'unknown')+' column='+(location?.[2]??'unknown'));
+  throw Error('Disposable candidate reservation acceptance failed');
+ }
 }
 
 export async function verifyRealCandidateAdmission({env,container,token,employerToken,snapshot,seed}){
