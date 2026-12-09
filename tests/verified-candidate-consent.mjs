@@ -15,11 +15,13 @@ const config={auth,issuer,now:()=>now,connect:async()=>{connections++;return {as
  if(sql.startsWith('begin'))return {command:'BEGIN'};
  if(sql==='rollback'){if(mode==='rollbackFailure')throw Error('private rollback detail');return {command:'ROLLBACK'};}
  if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
+ if(sql.startsWith("select set_config('statement_timeout'")){assert.equal(sql,"select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");assert.equal(params,undefined);if(mode==='timeoutSetupFailure')throw Error('private setting detail');return {rows:[{}]};}
+ if(sql.startsWith("select current_setting('statement_timeout'"))return {rows:[{statement_limit:mode==='unsafeTimeout'?'0':'5s',lock_limit:'3s',idle_limit:'20s'}]};
  if(sql.startsWith('select set_config')){assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.deepEqual(params.slice(1),[actor,'authenticated']);return {rows:[{}]};}
  if(sql.startsWith('select auth.uid()')){gates++;return {rows:[{actor:mode==='wrongDbActor'?id(9):actor,active:!(mode==='revoked'||mode==='lateRevocation'&&gates===2)}]};}
  if(sql.startsWith('select role')){assert.deepEqual(params,[actor]);return {rows:mode==='employer'?[{role:'employer'}]:mode==='ambiguous'?[{role:'candidate'},{role:'admin'}]:[{role:'candidate'}]};}
  if(sql.includes('review_candidate_alert_consent_revision()'))return {rows:[{revision:mode==='disabledPreference'?null:revision}]};
- if(sql.includes('review_admit_candidate_alert()')){assert.equal(params,undefined);if(mode==='workFailure')throw Error('private quota detail');return {rows:[{allowed:mode==='unsafeResult'?'true':mode!=='stale'}]};}
+ if(sql.includes('review_admit_candidate_alert()')){assert.equal(params,undefined);if(mode==='workFailure'||mode==='quotaTimeout')throw Error('private quota detail');return {rows:[{allowed:mode==='unsafeResult'?'true':mode!=='stale'}]};}
  if(sql.includes('review_reserve_candidate_alert(')){assert.deepEqual(params,[id(4),id(5),revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{result:{status:mode==='stale'?'not_reserved':'reserved_for_review',deliveryAuthorized:mode==='unsafeResult'}}]};}
  if(sql.includes('review_set_candidate_alert_consent(')){assert.deepEqual(params,[true,'en',true,revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{accepted:mode!=='stale'}]};}
  throw Error('Unexpected query');
@@ -114,3 +116,12 @@ const debit=calls.findIndex(c=>c.sql.includes('review_admit_candidate_alert()'))
 assert.ok(debit>=0&&firstCommit>debit&&reservationCall>firstCommit);
 reset('unsafeResult');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);
 console.log('PASS durable reservation HTTP factory: mandatory committed admission before independent reservation, confirmed exhaustion, no fallback, no reservation on admission failure');
+
+for(const m of ['timeoutSetupFailure','unsafeTimeout']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes("request.jwt.claims")||c.sql.includes('review_admit_candidate_alert()')));
+}
+reset('quotaTimeout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert(')));
+reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');
+assert.equal(calls.filter(c=>c.sql.startsWith("select set_config('statement_timeout'")).length,2);
+assert.equal(calls.filter(c=>c.sql.startsWith("select current_setting('statement_timeout'")).length,2);
+console.log('PASS bounded candidate transactions: confirmed local limits before claims, setup failure and timeout fail closed, no admission fallback or reservation on timeout');

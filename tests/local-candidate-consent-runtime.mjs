@@ -126,6 +126,27 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  const forbidden=await http(httpInput(employerToken,request));assert.equal(forbidden.status,503);assert.deepEqual(await forbidden.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
  const durableEvents=[],durable=createDurableCandidateReservationReviewTransaction({...localCandidateOptions({env,container,observe:(...x)=>durableEvents.push(x)}),origin});
  assert.equal(quotaSnapshot(),'1');
+ // Hold only the target's existing rate counter from a distinct disposable
+ // connection. The real HTTP admission must hit its database lock timeout,
+ // not misreport a confirmed quota exhaustion or start reservation work.
+ const actor=(await localVerifier(env)(token)).sub;
+ const holder=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+ let holderCommitted=false;
+ try{
+  assert.equal((await holder.query('begin isolation level read committed read write')).command,'BEGIN');
+  const locked=await holder.query('select user_id from private.candidate_alert_review_rate_limits where user_id=$1::uuid for update',[actor]);
+  assert.deepEqual(locked.rows,[{user_id:actor}]);
+  const beforeTimeout=durableEvents.length;
+  const response=await durable(httpInput(token,request));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable',deliveryAuthorized:false});
+  const observed=durableEvents.slice(beforeTimeout);
+  assert.equal(observed.filter(([k])=>k==='connection').length,1);
+  assert.ok(observed.some(([k,v])=>k==='release'&&v===true));assert.ok(!observed.some(([k])=>k==='commit'||k==='reservation'||k==='admission'));
+  assert.equal((await holder.query('rollback')).command,'ROLLBACK');holderCommitted=true;
+ }finally{await holder.release(!holderCommitted);}
+ assert.equal(quotaSnapshot(),'1');assert.equal(snapshot(),baseline);
+ // Do not mix the expected failed connection with the later race evidence.
+ durableEvents.length=0;
+ console.log('PASS durable HTTP quota lock timeout: actual independent counter lock, fail closed, failed connection disposal, unchanged quota and no reservation');
  const failedHttpEvents=[],failedHttp=createDurableCandidateReservationReviewTransaction({...localCandidateOptions({env,container,failVerification:4,observe:(...x)=>failedHttpEvents.push(x)}),origin});
  const unconfirmed=await failedHttp(httpInput(token,request));assert.equal(unconfirmed.status,503);assert.deepEqual(await unconfirmed.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'2');assert.equal(snapshot(),baseline);
  assert.ok(failedHttpEvents.some(([k,v])=>k==='reservation'&&v==='reserved_for_review'));assert.ok(failedHttpEvents.some(([k,v])=>k==='rollback'&&v===true));assert.equal(failedHttpEvents.filter(([k,v])=>k==='commit'&&v===true).length,1);

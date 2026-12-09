@@ -72,6 +72,12 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    const begin=await client.query('begin isolation level read committed read write');
    if(begin?.command!=='BEGIN')throw denied();
    started=true;
+   // B03-I: fixed transaction-local bounds, never caller configurable.
+   // Set before any claims or lifecycle locks. Fail closed if the client
+   // cannot confirm the actual settings; timeout is not quota exhaustion.
+   await client.query("select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");
+   const bounds=single(await client.query("select current_setting('statement_timeout') as statement_limit,current_setting('lock_timeout') as lock_limit,current_setting('idle_in_transaction_session_timeout') as idle_limit"));
+   if(bounds.statement_limit!=='5s'||bounds.lock_limit!=='3s'||bounds.idle_limit!=='20s')throw denied();
    await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:actor,session_id:session,role:'authenticated',is_anonymous:false}),actor,'authenticated']);
    const gate=async()=>{
     // Existing strict gate locks user, candidate role, session and account state
