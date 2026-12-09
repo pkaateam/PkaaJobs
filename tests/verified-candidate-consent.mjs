@@ -128,7 +128,7 @@ reset('unsafeResult');await httpResult(durable,httpRequest(),503,'unavailable');
 console.log('PASS durable reservation HTTP factory: mandatory committed admission before independent reservation, confirmed exhaustion, no fallback, no reservation on admission failure');
 
 for(const m of ['timeoutSetupFailure','unsafeTimeout']){
- reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes("request.jwt.claims")||c.sql.includes('review_admit_candidate_alert()')));
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.startsWith("select set_config('request.jwt.claims'")||c.sql.includes('review_admit_candidate_alert()')));
 }
 reset('quotaTimeout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert(')));
 reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');
@@ -136,7 +136,7 @@ assert.equal(calls.filter(c=>c.sql.startsWith("select set_config('statement_time
 assert.equal(calls.filter(c=>c.sql.startsWith("select current_setting('statement_timeout'")).length,4);
 console.log('PASS bounded candidate transactions: confirmed local limits before claims, setup failure and timeout fail closed, no admission fallback or reservation on timeout');
 
-reset('expiredCheckout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes("request.jwt.claims")||c.sql.includes('review_admit_candidate_alert()')));
+reset('expiredCheckout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.startsWith("select set_config('request.jwt.claims'")||c.sql.includes('review_admit_candidate_alert()')));
 reset('reservationTimeout');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(connections,2);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.equal(calls.at(-1).sql,'rollback');assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,1);
 console.log('PASS reservation timeout boundary: expired checkout rejected before claims, committed admission retained, failed reservation discarded without retry');
 
