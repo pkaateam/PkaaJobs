@@ -1,0 +1,19 @@
+name: Recruitment dispute contract regression
+on:
+  push:
+    branches: [develop/adm-r07-dispute-management]
+permissions:
+  contents: read
+jobs:
+  dispute-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Review-only dispute contract regression
+        run: node --test tests/recruitment-dispute-contract.test.mjs
