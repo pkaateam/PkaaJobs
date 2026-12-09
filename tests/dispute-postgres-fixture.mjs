@@ -389,6 +389,18 @@ try{
  sql("delete from public.user_roles where user_id='"+e+"' and role='candidate';");
  assert.deepEqual(await identityAdapter(employerIdentity),{ownerId:e,sessionId:es,active:true,roles:['employer']});
  console.log('PASS reverse-order role writer contention and committed ambiguous role denial');
+ const openTransaction=await openDisputePhysicalClient(container);
+ const openPid=(await openTransaction.query('select pg_backend_pid() as pid')).rows[0].pid;
+ await openTransaction.query('begin');
+ await new Promise(r=>setTimeout(r,25));
+ let openDiscard=false,unexpectedBegin=0;
+ assert.equal(await createDisputeIdentityLookup({...identityOptions,checkout:async()=>({query:(s,p)=>{if(s==='begin')unexpectedBegin++;return openTransaction.query(s,p);},release:async d=>{openDiscard=d;await openTransaction.release(d);}})})(employerIdentity),null);
+ assert.equal(unexpectedBegin,0);assert.equal(openDiscard,true);
+ let openRemaining;
+ for(let i=0;i<40;i++){openRemaining=sql("select count(*) from pg_stat_activity where pid="+openPid);if(openRemaining==='0')break;await new Promise(r=>setTimeout(r,100));}
+ assert.equal(openRemaining,'0');
+ console.log('PASS preexisting physical transaction rejection without nested begin and backend termination');
+
 
 
 
