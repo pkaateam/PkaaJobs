@@ -6,7 +6,7 @@ export async function openDisputePhysicalClient(container){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/adm-r07-dispute-management');
  assert.match(container,/^[a-f0-9]{64}$/);
- const p=spawn('docker',['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d','pkaa_dispute_fixture','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']});
+ const p=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d','pkaa_dispute_fixture','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe']});
  let pending,buffer='',closed=false;
  const done=new Promise(resolve=>p.once('close',(code,signal)=>resolve({code,signal})));
  const fail=()=>{closed=true;if(pending){const q=pending;pending=null;clearTimeout(q.timer);q.reject(Error('Physical dispute connection failed'));}};
@@ -19,7 +19,7 @@ export async function openDisputePhysicalClient(container){
   assert.ok(!s.includes(';'));
   const statement=s.replace(/\$(\d+)/g,(_,n)=>{const v=params[Number(n)-1];assert.equal(typeof v,'string');assert.ok(!/[\u0000\r\n]/.test(v));return "'"+v.replaceAll("'","''")+"'";});
   if(/^select /i.test(statement)){const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+statement+") q");assert.equal(lines.length,1);return {rows:JSON.parse(lines[0])};}
-  assert.match(statement,/^(begin|commit|rollback)$/);await run(statement);return {command:statement.toUpperCase()};
+  assert.match(statement,/^(begin|commit|rollback)$/);const lines=await run(statement);assert.equal(lines.length,1);return {command:lines[0]};
  },
  async release(discard){if(discard)p.kill();else p.stdin.end();const result=await done;if(!discard)assert.equal(result.code,0);}
  };
