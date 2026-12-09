@@ -15,6 +15,10 @@ export async function openDisputePhysicalClient(container){
  function run(s){if(closed||pending)throw Error('Physical connection unavailable');return new Promise((resolve,reject)=>{const marker='END_'+randomUUID().replaceAll('-','');const timer=setTimeout(()=>{fail();p.kill();},10000);pending={marker,timer,resolve,reject,lines:[]};p.stdin.write(s+';\n\\echo '+marker+'\n');});}
  try{await run('set session authorization pkaa_dispute_fixture;set role pkaa_dispute_intake;set standard_conforming_strings=on');}catch{p.kill();await done;throw Error('Fixture checkout failed');}
  return {
+ async induceFailedTransaction(){
+  await run("\\set ON_ERROR_STOP off\nselect 1");
+  try{await run("select 1/0");}finally{await run("\\set ON_ERROR_STOP on\nselect 1");}
+ },
  async query(s,params=[]){
   assert.ok(!s.includes(';'));
   const statement=s.replace(/\$(\d+)/g,(_,n)=>{const v=params[Number(n)-1];assert.equal(typeof v,'string');assert.ok(!/[\u0000\r\n]/.test(v));return "'"+v.replaceAll("'","''")+"'";});
