@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {verifyCandidateAlertLifecycleRaces} from './candidate-alert-lifecycle-races.mjs';
 import {verifyProtectedProviderLifecycle} from './protected-provider-lifecycle-runtime.mjs';
-import {verifyRealCandidateConsent,verifyRevokedCandidateConsent,verifyRealCandidateReservation} from './local-candidate-consent-runtime.mjs';
+import {verifyRealCandidateConsent,verifyRevokedCandidateConsent,verifyRealCandidateReservation,verifyRealCandidateAdmission} from './local-candidate-consent-runtime.mjs';
 import {readFileSync} from 'node:fs';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -190,7 +190,9 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   const admitted="'{\"status\":\"reserved_for_review\",\"deliveryAuthorized\":false}'::jsonb";
   const reservationRows="(SELECT count(*) FROM private.candidate_alert_review_reservations)";
   sql+=assertSQL("NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private' AND c.relname='candidate_alert_review_reservations' AND c.relrowsecurity AND c.relforcerowsecurity)",'Reservation RLS required');
+  sql+=assertSQL("NOT EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='private' AND c.relname='candidate_alert_review_rate_limits' AND c.relrowsecurity AND c.relforcerowsecurity)",'Admission RLS required');
   for(const role of ['anon','authenticated','service_role']){
+   sql+=assertSQL("has_function_privilege('"+role+"','private.review_admit_candidate_alert()','EXECUTE') OR has_table_privilege('"+role+"','private.candidate_alert_review_rate_limits','SELECT,INSERT,UPDATE,DELETE')",'Admission ACL denied '+role);
    sql+=assertSQL("has_function_privilege('"+role+"','private.review_reserve_candidate_alert(uuid,uuid,uuid)','EXECUTE') OR has_table_privilege('"+role+"','private.candidate_alert_review_reservations','SELECT,INSERT,UPDATE,DELETE')",'Reservation ACL denied '+role);
   }
   sql+=assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Stale revision reserved');
@@ -228,7 +230,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   sql+="UPDATE public.candidate_job_alerts SET paused=false WHERE user_id="+owner+" AND id='"+created.id+"'::uuid;\n"+assertSQL(eligible,'Resumed alert not eligible');
   sql+="INSERT INTO private.account_access_state(user_id,suspended) VALUES("+owner+",true);\n"+assertSQL(deny,'Suspended candidate eligible')+assertSQL(reservation+" IS DISTINCT FROM "+rejected,'Suspended candidate reserved');
   sql+=assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM false",'Suspended consent accepted');
-  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_review_reservations') IS NOT NULL OR to_regprocedure('private.review_reserve_candidate_alert(uuid,uuid,uuid)') IS NOT NULL OR to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regclass('private.candidate_alert_consent_revision') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_consent_revision()') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN("+[job,closedJob,expiredJob,unverifiedJob].join(",")+")) OR EXISTS(SELECT 1 FROM public.companies WHERE id IN("+[company,unverifiedCompany].join(",")+")) THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
+  sql+=checkpoint('ROLLBACK_CLEANUP')+"ROLLBACK;\n"+check("IF to_regclass('private.candidate_alert_review_rate_limits') IS NOT NULL OR to_regprocedure('private.review_admit_candidate_alert()') IS NOT NULL OR to_regclass('private.candidate_alert_review_reservations') IS NOT NULL OR to_regprocedure('private.review_reserve_candidate_alert(uuid,uuid,uuid)') IS NOT NULL OR to_regclass('private.candidate_alert_notification_consent') IS NOT NULL OR to_regclass('private.candidate_alert_consent_revision') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_consent_revision()') IS NOT NULL OR to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NOT NULL OR to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)') IS NOT NULL OR to_regprocedure('private.review_clear_candidate_alert_consent()') IS NOT NULL OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN("+[job,closedJob,expiredJob,unverifiedJob].join(",")+")) OR EXISTS(SELECT 1 FROM public.companies WHERE id IN("+[company,unverifiedCompany].join(",")+")) THEN RAISE EXCEPTION 'Notification fixture cleanup failed'; END IF;");
   runSql(sql);
   console.log('PASS private notification review: explicit consent, opt-out, reconfirmation, owner and role isolation, vacancy restrictions, paused and suspended denial, rollback cleanup');
   console.log('PASS durable candidate reservation review: ACL, RLS, revision binding, unique vacancy admission across alerts, invalid vacancy denial, role and owner denial, optout, suspension, rollback and schema cleanup');
@@ -449,6 +451,9 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
       "INSERT INTO public.candidate_job_alerts(user_id,id,keyword,industry,location,frequency,paused) VALUES("+target+","+qid(targetAlert)+",'Engineer','Construction','Phnom Penh','weekly',false),("+target+","+qid(targetAlternateAlert)+",'Engineer','Construction','Phnom Penh','instant',false); "+
       assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Deletion fixture consent rejected')+'COMMIT;');
      const targetRevision=raceQuery("SELECT revision FROM private.candidate_alert_consent_revision WHERE "+targetScope+";");assert.match(targetRevision,uuid);
+     phase='reservation-admission-adapter';
+     const rateTable='private.candidate_alert_review_rate_limits';
+     const verifyDeletedAdmission=await verifyRealCandidateAdmission({env,container,token,employerToken:employer.token,snapshot:()=>raceQuery("SELECT coalesce((SELECT request_count::text FROM "+rateTable+" WHERE "+targetScope+"),'0');"),seed:(count,expired)=>{assert.ok([9,10].includes(count));runSql(raceBegin('pkaa-reservation-admission-seed')+targetGuard+"UPDATE "+rateTable+" SET request_count="+count+",window_start=clock_timestamp()"+(expired?"-interval '61 seconds'":"")+" WHERE "+targetScope+"; COMMIT;");}});
      phase='reservation-credential-adapter';
      const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,alternateAlertId:targetAlternateAlert,jobId:retainedId,revision:targetRevision,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
      assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
@@ -459,12 +464,13 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
      deletionTarget=null;
      phase='reservation-account-cascade';
      assert.equal(raceQuery("SELECT count(*) FROM auth.users WHERE id="+target+";"),'0');
-     for(const table of [reservationTable,'public.candidate_job_alerts','private.candidate_alert_notification_consent','private.candidate_alert_consent_revision']){
+     for(const table of [reservationTable,rateTable,'public.candidate_job_alerts','private.candidate_alert_notification_consent','private.candidate_alert_consent_revision']){
       assert.equal(raceQuery("SELECT count(*) FROM "+table+" WHERE "+targetScope+";"),'0');
      }
      phase='reservation-account-stale-replay';
      assert.ok(raceQuery(raceBegin('pkaa-reservation-deleted-replay')+targetContext+reserve(retainedId,targetRevision,targetAlert)+'COMMIT;').includes('RESERVED=not_reserved'));
      await verifyDeletedReservation();
+     await verifyDeletedAdmission();
      assert.equal(reservationSnapshot(retainedId),retainedBefore);
      console.log('PASS real disposable provider account deletion cascades reservation, consent and alert; stale context denied and peer retained');
     }finally{
@@ -479,12 +485,12 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
      // Drop only the new review schema and remove exact synthetic fixture rows.
      runSql('BEGIN;\n'+reservationFixtureGuard+
       "DO $reservation_cleanup$ BEGIN IF EXISTS(SELECT 1 FROM "+reservationTable+" WHERE user_id<>"+raceActor+" OR job_id NOT IN ("+jobSet+")) OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN ("+jobSet+") AND (company_id IS DISTINCT FROM "+qid(reservationCompany)+" OR created_by IS DISTINCT FROM "+qid(employer.id)+" OR description IS DISTINCT FROM 'Synthetic notification job')) OR EXISTS(SELECT 1 FROM public.companies WHERE id="+qid(reservationCompany)+" AND (owner_id IS DISTINCT FROM "+qid(employer.id)+" OR name IS DISTINCT FROM 'Synthetic reservation race company')) THEN RAISE EXCEPTION 'Unexpected reservation cleanup scope'; END IF; END $reservation_cleanup$;\n"+
-      "DROP FUNCTION private.review_reserve_candidate_alert(uuid,uuid,uuid); DROP TABLE "+reservationTable+"; "+
+      "DO $quota_cleanup$ BEGIN IF EXISTS(SELECT 1 FROM private.candidate_alert_review_rate_limits) THEN RAISE EXCEPTION 'Unexpected quota cleanup scope'; END IF; END $quota_cleanup$; DROP FUNCTION private.review_admit_candidate_alert(); DROP TABLE private.candidate_alert_review_rate_limits; DROP FUNCTION private.review_reserve_candidate_alert(uuid,uuid,uuid); DROP TABLE "+reservationTable+"; "+
       "DELETE FROM public.jobs WHERE id IN ("+jobSet+") AND company_id="+qid(reservationCompany)+" AND created_by="+qid(employer.id)+"; "+
       "DELETE FROM public.companies WHERE id="+qid(reservationCompany)+" AND owner_id="+qid(employer.id)+" AND name='Synthetic reservation race company'; "+
       "DELETE FROM public.candidate_job_alerts WHERE "+raceScope+" AND id IN ("+alertSet+"); "+
       "COMMIT;");
-     assert.equal(raceQuery("SELECT (to_regclass('"+reservationTable+"') IS NULL AND to_regprocedure('private.review_reserve_candidate_alert(uuid,uuid,uuid)') IS NULL AND NOT EXISTS(SELECT 1 FROM public.jobs WHERE id IN ("+jobSet+")) AND NOT EXISTS(SELECT 1 FROM public.companies WHERE id="+qid(reservationCompany)+") AND NOT EXISTS(SELECT 1 FROM public.candidate_job_alerts WHERE "+raceScope+" AND id IN ("+alertSet+")))::text;"),'true');
+     assert.equal(raceQuery("SELECT (to_regclass('private.candidate_alert_review_rate_limits') IS NULL AND to_regprocedure('private.review_admit_candidate_alert()') IS NULL AND to_regclass('"+reservationTable+"') IS NULL AND to_regprocedure('private.review_reserve_candidate_alert(uuid,uuid,uuid)') IS NULL AND NOT EXISTS(SELECT 1 FROM public.jobs WHERE id IN ("+jobSet+")) AND NOT EXISTS(SELECT 1 FROM public.companies WHERE id="+qid(reservationCompany)+") AND NOT EXISTS(SELECT 1 FROM public.candidate_job_alerts WHERE "+raceScope+" AND id IN ("+alertSet+")))::text;"),'true');
      console.log('PASS durable reservation physical fixture exact schema and row cleanup');
     }
    }

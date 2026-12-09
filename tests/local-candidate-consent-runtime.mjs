@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {createCandidateReservationReviewHandler} from '../server/proposals/candidate-reservation-review-http.mjs';
 import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
 import {connectOwner} from './protected-provider-lifecycle-runtime.mjs';
-import {createCandidateConsentTransaction,createVerifiedCandidateConsent,createCandidateReservationTransaction} from '../server/proposals/verified-candidate-consent.mjs';
+import {createCandidateConsentTransaction,createVerifiedCandidateConsent,createCandidateReservationTransaction,createCandidateAdmissionTransaction} from '../server/proposals/verified-candidate-consent.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fixtureEmail=/^pkaajobs-(?:admin-test-(?:candidate|employer|admin)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 function localVerifier(env){
@@ -29,13 +29,14 @@ function localVerifier(env){
   }catch{throw Error('Disposable provider verification denied');}
  };
 }
-function localCandidateConsent({env,container,failPrecommit=false,observe=()=>{},reservation=false}){
+function localCandidateConsent({env,container,failPrecommit=false,observe=()=>{},reservation=false,admission=false}){
  const verify=localVerifier(env);let verifications=0;
  const connect=async()=>{
   const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
   observe('connection');
   return {async query(sql,params){
    const result=await client.query(sql,params);
+   if(sql.includes('review_admit_candidate_alert()'))observe('admission',result.rows[0]?.allowed);
    if(sql.includes('review_reserve_candidate_alert('))observe('reservation',result.rows[0]?.result?.status);
    if(sql.includes('review_set_candidate_alert_consent('))observe('consent',result.rows[0]?.accepted);
    if(sql.includes('candidate_alert_lock_active_session()'))observe('gate',result.rows[0]?.active);
@@ -44,7 +45,7 @@ function localCandidateConsent({env,container,failPrecommit=false,observe=()=>{}
    return result;
   },async release(discard){await client.release(discard);observe('release',discard);}};
  };
- return (reservation?createCandidateReservationTransaction:createCandidateConsentTransaction)({enabled:true,connect,verifyCredential:async token=>{
+ return (admission?createCandidateAdmissionTransaction:reservation?createCandidateReservationTransaction:createCandidateConsentTransaction)({enabled:true,connect,verifyCredential:async token=>{
   const claims=await verify(token);
   if(failPrecommit&&++verifications===2)throw Error('Synthetic precommit failure');
   return claims;
@@ -134,4 +135,21 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  console.log('PASS concurrent credential-bound reservation adapters across distinct alerts: independent commits, one durable admission, duplicate replay denial');
  console.log('PASS actual credential-bound reservation adapter: provider verification, foreign and employer denial, committed admission, duplicate denial, precommit rollback and disposal');
  return async()=>{await denied(()=>api.execute(token,request));const response=await http(httpInput(token,request));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable',deliveryAuthorized:false});console.log('PASS actual reservation adapter rejects deleted provider credential');console.log('PASS inactive reservation HTTP review rejects deleted credential at admission');};
+}
+
+export async function verifyRealCandidateAdmission({env,container,token,employerToken,snapshot,seed}){
+ const events=[],api=localCandidateConsent({env,container,admission:true,observe:(...x)=>events.push(x)});
+ const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
+ assert.equal(snapshot(),'0');
+ await denied(()=>api.admit(employerToken));assert.equal(snapshot(),'0');
+ const failed=[],failing=localCandidateConsent({env,container,admission:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
+ await denied(()=>failing.admit(token));assert.ok(failed.some(([k,v])=>k==='admission'&&v===true));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),'0');
+ assert.equal(await api.admit(token),true);assert.equal(snapshot(),'1');
+ seed(9,false);const before=events.length;
+ const results=await Promise.all([api.admit(token),api.admit(token)]);assert.deepEqual(results.sort(),[false,true]);assert.equal(snapshot(),'10');
+ assert.equal(events.slice(before).filter(([k])=>k==='connection').length,2);assert.equal(events.slice(before).filter(([k,v])=>k==='commit'&&v===true).length,2);
+ assert.equal(await api.admit(token),false);assert.equal(snapshot(),'10');
+ seed(10,true);assert.equal(await api.admit(token),true);assert.equal(snapshot(),'1');
+ console.log('PASS durable candidate admission: actual provider authorization, precommit rollback, concurrent final slot, committed exhaustion and window renewal');
+ return async()=>{await denied(()=>api.admit(token));assert.equal(snapshot(),'0');console.log('PASS candidate admission deleted credential and counter cascade');};
 }

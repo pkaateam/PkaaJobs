@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createCandidateReservationReviewHandler} from '../server/proposals/candidate-reservation-review-http.mjs';
-import {createVerifiedCandidateConsent,createVerifiedCandidateReservation} from '../server/proposals/verified-candidate-consent.mjs';
+import {createVerifiedCandidateConsent,createVerifiedCandidateReservation,createVerifiedCandidateAdmission} from '../server/proposals/verified-candidate-consent.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
 const start=Date.parse('2026-12-08T00:00:00Z');
@@ -19,6 +19,7 @@ const config={auth,issuer,now:()=>now,connect:async()=>{connections++;return {as
  if(sql.startsWith('select auth.uid()')){gates++;return {rows:[{actor:mode==='wrongDbActor'?id(9):actor,active:!(mode==='revoked'||mode==='lateRevocation'&&gates===2)}]};}
  if(sql.startsWith('select role')){assert.deepEqual(params,[actor]);return {rows:mode==='employer'?[{role:'employer'}]:mode==='ambiguous'?[{role:'candidate'},{role:'admin'}]:[{role:'candidate'}]};}
  if(sql.includes('review_candidate_alert_consent_revision()'))return {rows:[{revision:mode==='disabledPreference'?null:revision}]};
+ if(sql.includes('review_admit_candidate_alert()')){assert.equal(params,undefined);if(mode==='workFailure')throw Error('private quota detail');return {rows:[{allowed:mode==='unsafeResult'?'true':mode!=='stale'}]};}
  if(sql.includes('review_reserve_candidate_alert(')){assert.deepEqual(params,[id(4),id(5),revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{result:{status:mode==='stale'?'not_reserved':'reserved_for_review',deliveryAuthorized:mode==='unsafeResult'}}]};}
  if(sql.includes('review_set_candidate_alert_consent(')){assert.deepEqual(params,[true,'en',true,revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{accepted:mode!=='stale'}]};}
  throw Error('Unexpected query');
@@ -93,3 +94,12 @@ reset('lateRevocation');await httpResult(http,httpRequest(),503,'outcome_unconfi
 const unsafe=createCandidateReservationReviewHandler({...httpConfig,enabled:true,execute:async()=>({status:'reserved_for_review',deliveryAuthorized:true,ownerId:actor})});
 await httpResult(unsafe,httpRequest(),503,'outcome_unconfirmed');
 console.log('PASS inactive reservation HTTP review: default disabled, exact origin and route, bounded canonical JSON, duplicate keys, admission contract, sanitized non-delivery outcomes and rollback');
+
+// B03-G admission is separate, credential only, strict commit before result.
+const admissionApi=createVerifiedCandidateAdmission({...config,enabled:true});
+reset();await reject(()=>createVerifiedCandidateAdmission(config).admit(token));assert.equal(connections,0);assert.equal(admissionApi.execute,undefined);
+assert.equal(await admissionApi.admit(token),true);assert.equal(gates,2);assert.equal(verified,2);assert.deepEqual(releases,[false]);
+reset('stale');assert.equal(await admissionApi.admit(token),false);assert.equal(calls.at(-1).sql,'commit');
+for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>admissionApi.admit(token));assert.equal(connections,0);}
+for(const m of ['revoked','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','workFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>admissionApi.admit(token));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');}
+console.log('PASS candidate-specific admission adapter: default disabled, credential only, strict role/session, committed quota boolean, rollback and disposal');

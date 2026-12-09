@@ -37,6 +37,14 @@ export function createVerifiedCandidateReservation({enabled=false,connect,auth,i
 export function createCandidateReservationTransaction(options={}){
  return createCandidateReviewTransaction(options,true);
 }
+// B03-G: separate credential-only admission API. No caller quota/identity.
+export function createVerifiedCandidateAdmission({enabled=false,connect,auth,issuer,now=Date.now}={}){
+ return createCandidateAdmissionTransaction({enabled,connect,verifyCredential:createSupabaseCredentialVerifier({auth,issuer,now}),now});
+}
+export function createCandidateAdmissionTransaction(options={}){
+ const tx=createCandidateReviewTransaction(options,'admission');
+ return Object.freeze({admit:credential=>tx.execute(credential,{action:'admit'})});
+}
 function createCandidateReviewTransaction({enabled=false,connect,verifyCredential:verify,now=Date.now}={},reservationOnly){
  if([connect,verify,now].some(f=>typeof f!=='function'))throw denied();
  async function execute(credential,request){
@@ -44,7 +52,10 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
   // No caller-controlled identity, session, SQL or generic callback.
   request=snapshotRequest(request);
   let operation;
-  if(reservationOnly){
+  if(reservationOnly==='admission'){
+   if(!exact(request,['action'])||request.action!=='admit')throw denied();
+   operation=Object.freeze({action:'admit'});
+  }else if(reservationOnly){
    if(!exact(request,['action','alertId','jobId','revision'])||request.action!=='reserve'||![request.alertId,request.jobId,request.revision].every(uuid))throw denied();
    operation=Object.freeze({...request});
   }else if(exact(request,['action'])&&request.action==='revision')operation=Object.freeze({action:'revision'});
@@ -72,7 +83,11 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    };
    await gate();
    let result;
-   if(operation.action==='reserve'){
+   if(operation.action==='admit'){
+    const row=single(await client.query('select private.review_admit_candidate_alert() as allowed'));
+    if(typeof row.allowed!=='boolean')throw denied();
+    result=row.allowed;
+   }else if(operation.action==='reserve'){
     const row=single(await client.query('select private.review_reserve_candidate_alert($1::uuid,$2::uuid,$3::uuid) as result',[operation.alertId,operation.jobId,operation.revision]));
     if(!exact(row.result,['status','deliveryAuthorized'])||!['reserved_for_review','not_reserved'].includes(row.result.status)||row.result.deliveryAuthorized!==false)throw denied();
     result={status:row.result.status,deliveryAuthorized:false};
@@ -92,7 +107,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    const commit=await client.query('commit');
    if(commit?.command!=='COMMIT')throw denied();
    started=false;committed=true;
-   return Object.freeze(result);
+   return typeof result==='boolean'?result:Object.freeze(result);
   }catch{
    if(started){try{await client.query('rollback');}catch{}}
    throw denied();

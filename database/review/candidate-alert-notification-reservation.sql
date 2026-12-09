@@ -60,4 +60,42 @@ begin
  return '{"status":"reserved_for_review","deliveryAuthorized":false}'::jsonb;
 end $reserve$;
 revoke all on function private.review_reserve_candidate_alert(uuid,uuid,uuid) from public,anon,authenticated,service_role;
+-- B03-G: inactive candidate-specific admission, separate from reservation.
+-- Provisional review policy: ten admitted requests per 60-second window,
+-- shared across sessions and alerts. One minimal counter per actor; no history.
+create table private.candidate_alert_review_rate_limits (
+ user_id uuid primary key references auth.users(id) on delete cascade,
+ window_start timestamptz not null,
+ request_count integer not null check(request_count between 1 and 10)
+);
+alter table private.candidate_alert_review_rate_limits enable row level security;
+alter table private.candidate_alert_review_rate_limits force row level security;
+revoke all on private.candidate_alert_review_rate_limits from public,anon,authenticated,service_role;
+create function private.review_admit_candidate_alert() returns boolean
+language plpgsql volatile security invoker set search_path='' as $admit$
+declare actor uuid:=auth.uid(); stamp timestamptz; accepted boolean;
+begin
+ if actor is null or pg_catalog.current_setting('transaction_read_only')='on'
+ or not coalesce(private.candidate_alert_lock_active_session(),false) then
+  raise exception 'Candidate admission unavailable' using errcode='42501';
+ end if;
+ perform 1 from public.user_roles r where r.user_id=actor for share;
+ if (select count(*) from public.user_roles r where r.user_id=actor)<>1 then
+  raise exception 'Candidate admission unavailable' using errcode='42501';
+ end if;
+ stamp:=pg_catalog.clock_timestamp();
+ insert into private.candidate_alert_review_rate_limits as old(user_id,window_start,request_count)
+ values(actor,stamp,1)
+ on conflict(user_id) do update set
+ window_start=case when old.window_start+interval '60 seconds'<=excluded.window_start then excluded.window_start else old.window_start end,
+ request_count=case when old.window_start+interval '60 seconds'<=excluded.window_start then 1 else old.request_count+1 end
+ where old.window_start<=excluded.window_start and
+ (old.window_start+interval '60 seconds'<=excluded.window_start or old.request_count<10)
+ returning true into accepted;
+ if not coalesce(private.candidate_alert_lock_active_session(),false) then
+  raise exception 'Candidate admission unavailable' using errcode='42501';
+ end if;
+ return coalesce(accepted,false);
+end $admit$;
+revoke all on function private.review_admit_candidate_alert() from public,anon,authenticated,service_role;
 commit;
