@@ -354,6 +354,23 @@ try{
  for(let i=0;i<40;i++){identityRemaining=sql("select count(*) from pg_stat_activity where pid="+identityPid);if(identityRemaining==='0')break;await new Promise(r=>setTimeout(r,100));}
  assert.equal(identityRemaining,'0');
  console.log('PASS identity transaction exact timeout restoration and contaminated backend exit');
+ sql(read('database/review/recruitment-dispute-role-lock.sql'));
+ const roleReader=await openDisputePhysicalClient(container);
+ try{
+ await roleReader.query('begin');
+ await roleReader.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true)",[JSON.stringify({sub:e,session_id:es,role:'authenticated',is_anonymous:false}),e]);
+ assert.deepEqual((await roleReader.query('select private.recruitment_dispute_identity($1::uuid) as identity',[es])).rows[0].identity.roles,['employer']);
+ for(const mutation of ["insert into public.user_roles(user_id,role) values('"+e+"','candidate')","delete from public.user_roles where user_id='"+e+"' and role='employer'","update public.user_roles set role='candidate' where user_id='"+e+"' and role='employer'"]){
+ assert.throws(()=>sql("set lock_timeout='250ms'; "+mutation),/lock timeout/);
+ }
+ await roleReader.query('rollback');
+ }finally{await roleReader.release(true);}
+ sql("insert into public.user_roles(user_id,role) values('"+e+"','candidate');");
+ assert.equal(await identityAdapter(employerIdentity),null);
+ sql("delete from public.user_roles where user_id='"+e+"' and role='candidate';");
+ assert.deepEqual(await identityAdapter(employerIdentity),{ownerId:e,sessionId:es,active:true,roles:['employer']});
+ console.log('PASS shared role mutation locking, concurrent insert delete update denial and ambiguous role rejection');
+
 
 
 
