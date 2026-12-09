@@ -336,6 +336,25 @@ try{
  assert.equal(await createDisputeIdentityLookup({...identityOptions,checkout:async()=>({query:(...a)=>dirtyIdentity.query(...a),release:async d=>{identityDiscard=d;await dirtyIdentity.release(d);}})})(employerIdentity),null);
  assert.equal(identityDiscard,true);
  console.log('PASS trusted physical identity transaction credential binding and contaminated checkout rejection');
+ const timedIdentity=await openDisputePhysicalClient(container);
+ await timedIdentity.query("select set_config('statement_timeout','17s',false),set_config('lock_timeout','7s',false),set_config('idle_in_transaction_session_timeout','23s',false)");
+ const originalIdentitySettings=(await timedIdentity.query(settingsQuery)).rows[0];
+ let identityTimeoutObserved=false,identityRestored=false;
+ const timedLookup=createDisputeIdentityLookup({...identityOptions,checkout:async()=>({
+ query:async(s,p)=>{if(s.includes('private.recruitment_dispute_identity')){assert.deepEqual((await timedIdentity.query(settingsQuery)).rows[0],{s:'5s',l:'2s',i:'10s'});identityTimeoutObserved=true;}return timedIdentity.query(s,p);},
+ release:async d=>{try{assert.equal(d,false);assert.deepEqual((await timedIdentity.query(settingsQuery)).rows[0],originalIdentitySettings);identityRestored=true;}finally{await timedIdentity.release(d);}}
+ })});
+ assert.deepEqual(await timedLookup(employerIdentity),{ownerId:e,sessionId:es,active:true,roles:['employer']});
+ assert.ok(identityTimeoutObserved&&identityRestored);
+ const dirtyBackend=await openDisputePhysicalClient(container);
+ const identityPid=(await dirtyBackend.query('select pg_backend_pid() as pid')).rows[0].pid;
+ await dirtyBackend.query("select set_config('request.jwt.claim.sub',$1,false)",[e]);
+ assert.equal(await createDisputeIdentityLookup({...identityOptions,checkout:async()=>dirtyBackend})(employerIdentity),null);
+ let identityRemaining;
+ for(let i=0;i<40;i++){identityRemaining=sql("select count(*) from pg_stat_activity where pid="+identityPid);if(identityRemaining==='0')break;await new Promise(r=>setTimeout(r,100));}
+ assert.equal(identityRemaining,'0');
+ console.log('PASS identity transaction exact timeout restoration and contaminated backend exit');
+
 
 
 
