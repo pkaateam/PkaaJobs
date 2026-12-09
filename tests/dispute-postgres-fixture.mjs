@@ -323,7 +323,7 @@ try{
  sql("delete from auth.sessions where id='"+os+"';");
  await assert.rejects(()=>lookup(o,os));
  console.log('PASS restricted physical identity lookup, subject session binding and revocation');
- const {createDisputeIdentityLookup}=await import('../server/proposals/dispute-identity-transaction.mjs');
+ const {createDisputeIdentityLookup,createDisputeIdentitySnapshotLookup}=await import('../server/proposals/dispute-identity-transaction.mjs');
  const identityOptions={enabled:true,loginName:'pkaa_dispute_fixture',checkout:()=>openDisputePhysicalClient(container),verifyClaims:async token=>{const x=identities.get(token);return x?{sub:x[0],session_id:x[1],role:'authenticated',is_anonymous:false,exp}:null;}};
  const identityAdapter=createDisputeIdentityLookup(identityOptions);
  const employerIdentity={credential:'e.a.t',ownerId:e,sessionId:es};
@@ -424,6 +424,9 @@ try{
  await snapshot.query("select set_config('lock_timeout','250ms',true)");
  assert.deepEqual((await snapshot.query('select private.recruitment_dispute_identity_snapshot($1::uuid) as identity',[es])).rows[0].identity,{ownerId:e,sessionId:es,active:true,roles:['employer']});
  await snapshot.query('rollback');
+ const advisory=createDisputeIdentitySnapshotLookup(identityOptions);
+ assert.deepEqual(await advisory(employerIdentity),{ownerId:e,sessionId:es,active:true,roles:['employer']});
+ assert.equal(await advisory({...employerIdentity,ownerId:o}),null);
  await held.query('rollback');
  }finally{await snapshot.release(true);await held.release(true);}
  console.log('PASS nonlocking identity snapshot while authoritative account lock held');
