@@ -81,8 +81,12 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // Checkout and timeout setup can consume the remaining credential lifetime.
    // Never install a context already expired while obtaining the connection.
    if(!active())throw denied();
-   await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[JSON.stringify({sub:actor,session_id:session,role:'authenticated',is_anonymous:false}),actor,'authenticated']);
+   const context=JSON.stringify({sub:actor,session_id:session,role:'authenticated',is_anonymous:false});
+   await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[context,actor,'authenticated']);
+   // Confirm installed and effective minimal claims before work and commit.
    const gate=async()=>{
+    const binding=single(await client.query("select (auth.jwt()::jsonb=$1::jsonb and current_setting('request.jwt.claims',true)::jsonb=$1::jsonb and current_setting('request.jwt.claim.sub',true)=$2 and current_setting('request.jwt.claim.role',true)='authenticated') as context_ok",[context,actor]));
+    if(binding.context_ok!==true||!active())throw denied();
     // Existing strict gate locks user, candidate role, session and account state
     // in reviewed order; then reject ambiguous/privileged multi-role identities.
     const row=single(await client.query('select auth.uid() as actor, private.candidate_alert_lock_active_session() as active'));

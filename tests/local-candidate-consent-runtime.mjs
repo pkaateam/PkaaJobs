@@ -29,7 +29,7 @@ function localVerifier(env){
   }catch{throw Error('Disposable provider verification denied');}
  };
 }
-function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,observe=()=>{}}){
+function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',observe=()=>{}}){
  const verify=localVerifier(env);let verifications=0;
  const connect=async()=>{
   const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
@@ -37,6 +37,12 @@ function localCandidateOptions({env,container,failPrecommit=false,failVerificati
   return {async query(sql,params){
    const result=await client.query(sql,params);
    if(sql.includes('review_admit_candidate_alert()'))observe('admission',result.rows[0]?.allowed);
+   // Synthetic connection only: perturb local scalar setting, never provider data.
+   if((contextFault==='before'&&sql.startsWith("select set_config('request.jwt.claims'"))||(contextFault==='after'&&sql.includes('review_admit_candidate_alert()'))){
+    await client.query("select set_config('request.jwt.claim.role','anon',true)");
+    observe('context-fault');
+   }
+   if(sql.startsWith('select (auth.jwt()::jsonb='))observe('context',result.rows[0]?.context_ok);
    if(sql.includes('review_reserve_candidate_alert('))observe('reservation',result.rows[0]?.result?.status);
    if(sql.includes('review_set_candidate_alert_consent('))observe('consent',result.rows[0]?.accepted);
    if(sql.includes('candidate_alert_lock_active_session()'))observe('gate',result.rows[0]?.active);
@@ -196,6 +202,15 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
  const events=[],api=localCandidateConsent({env,container,admission:true,observe:(...x)=>events.push(x)});
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
  assert.equal(snapshot(),'0');
+ for(const fault of ['before','after']){
+  const seen=[],faulted=localCandidateConsent({env,container,admission:true,contextFault:fault,observe:(...x)=>seen.push(x)});
+  await denied(()=>faulted.admit(token));
+  assert.ok(seen.some(([k])=>k==='context-fault'));assert.ok(seen.some(([k,v])=>k==='context'&&v===false));
+  assert.equal(seen.some(([k])=>k==='admission'),fault==='after');
+  assert.ok(seen.some(([k,v])=>k==='rollback'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));
+  assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
+ }
+ console.log('PASS actual candidate database context readback: synthetic scalar drift before work and after quota mutation, rollback and unchanged quota');
  await denied(()=>api.admit(employerToken));assert.equal(snapshot(),'0');
  const failed=[],failing=localCandidateConsent({env,container,admission:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
  await denied(()=>failing.admit(token));assert.ok(failed.some(([k,v])=>k==='admission'&&v===true));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),'0');

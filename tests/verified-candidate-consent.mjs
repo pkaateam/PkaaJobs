@@ -4,8 +4,8 @@ import {createVerifiedCandidateConsent,createVerifiedCandidateReservation,create
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
 const start=Date.parse('2026-12-08T00:00:00Z');
-let mode,now,calls,releases,verified,connections,gates;
-function reset(m='normal'){mode=m;now=start;calls=[];releases=[];verified=0;connections=0;gates=0;}
+let mode,now,calls,releases,verified,connections,gates,bindings;
+function reset(m='normal'){mode=m;now=start;calls=[];releases=[];verified=0;connections=0;gates=0;bindings=0;}
 reset();
 const auth={
  async getClaims(value){assert.equal(value,token);verified++;if(mode==='forged')return {error:Error('private provider detail')};return {data:{claims:{iss:issuer,aud:'authenticated',role:'authenticated',is_anonymous:mode==='anonymous',sub:mode==='identityChanged'&&verified===2?id(9):actor,session_id:mode==='sessionChanged'&&verified===2?id(8):session,exp:start/1000+(mode==='expired'?-1:60),iat:start/1000-60}}};},
@@ -18,6 +18,7 @@ const config={auth,issuer,now:()=>now,connect:async()=>{connections++;if(mode===
  if(sql.startsWith("select set_config('statement_timeout'")){assert.equal(sql,"select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");assert.equal(params,undefined);if(mode==='timeoutSetupFailure')throw Error('private setting detail');return {rows:[{}]};}
  if(sql.startsWith("select current_setting('statement_timeout'"))return {rows:[{statement_limit:mode==='unsafeTimeout'?'0':'5s',lock_limit:'3s',idle_limit:'20s'}]};
  if(sql.startsWith('select set_config')){assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.deepEqual(params.slice(1),[actor,'authenticated']);return {rows:[{}]};}
+ if(sql.startsWith('select (auth.jwt()::jsonb=')){bindings++;assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.equal(params[1],actor);return {rows:[{context_ok:mode==='contextMismatch'||mode==='lateContextMismatch'&&bindings===2?false:mode==='contextUnknown'?null:mode==='contextMalformed'?'true':true}]};}
  if(sql.startsWith('select auth.uid()')){gates++;return {rows:[{actor:mode==='wrongDbActor'?id(9):actor,active:!(mode==='revoked'||mode==='lateRevocation'&&gates===2)}]};}
  if(sql.startsWith('select role')){assert.deepEqual(params,[actor]);return {rows:mode==='employer'?[{role:'employer'}]:mode==='ambiguous'?[{role:'candidate'},{role:'admin'}]:[{role:'candidate'}]};}
  if(sql.includes('review_candidate_alert_consent_revision()'))return {rows:[{revision:mode==='disabledPreference'?null:revision}]};
@@ -129,3 +130,10 @@ console.log('PASS bounded candidate transactions: confirmed local limits before 
 reset('expiredCheckout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes("request.jwt.claims")||c.sql.includes('review_admit_candidate_alert()')));
 reset('reservationTimeout');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(connections,2);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.equal(calls.at(-1).sql,'rollback');assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,1);
 console.log('PASS reservation timeout boundary: expired checkout rejected before claims, committed admission retained, failed reservation discarded without retry');
+
+for(const m of ['contextMismatch','contextUnknown','contextMalformed']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.equal(bindings,1);assert.equal(gates,0);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes('review_admit_candidate_alert()')||c.sql.includes('review_reserve_candidate_alert(')));
+}
+reset('lateContextMismatch');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.equal(bindings,2);assert.equal(gates,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql==='commit'||c.sql.includes('review_reserve_candidate_alert(')));
+reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(bindings,4);assert.equal(gates,4);
+console.log('PASS verified candidate context binding: strict boolean readback before lifecycle locks and precommit, context mismatch rollback, no reservation fallback');
