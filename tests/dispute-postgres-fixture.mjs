@@ -171,6 +171,26 @@ try{
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+o+"'"),'2');
  assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'11');
  console.log('PASS secure HTTP boundary and physical candidate employer intake');
+ sql(read('database/review/recruitment-dispute-admission.sql'));
+ const admitSql=(actor,session,role)=>restricted+claims(actor,session)+"select set_config('request.jwt.claim.sub','"+actor+"',false);select private.admit_recruitment_dispute('"+session+"','"+role+"');";
+ assert.throws(()=>sql(restricted+"select * from private.recruitment_dispute_admission;"));
+ assert.throws(()=>sql(admitSql(c,os,'candidate')));
+ assert.throws(()=>sql(admitSql(e,es,'employer')));
+ assert.throws(()=>sql(admitSql(c,cs,'employer')));
+ // Seed a current window just below the limit, then race independent connections.
+ sql("insert into private.recruitment_dispute_admission values('"+c+"',floor(extract(epoch from clock_timestamp())/60)::bigint,floor(extract(epoch from clock_timestamp())/86400)::bigint,9,9);");
+ const admissions=await Promise.all(Array.from({length:3},()=>parallel(admitSql(c,cs,'candidate'))));
+ assert.equal(admissions.filter(x=>x==='t').length,1);
+ assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+c+"'"),'10');
+ sql("update private.recruitment_dispute_admission set minute_slot=minute_slot-1,day_count=50 where actor_id='"+c+"';");
+ assert.equal(status(admitSql(c,cs,'candidate')),'f');
+ assert.equal(status(admitSql(o,os,'candidate')),'t');
+ assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+o+"'"),'1');
+ sql("update private.recruitment_dispute_admission set minute_slot=minute_slot-1440,day_slot=day_slot-1 where actor_id='"+c+"';");
+ assert.equal(status(admitSql(c,cs,'candidate')),'t');
+ assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+c+"'"),'1');
+ console.log('PASS durable dispute admission limits, concurrency and live session checks');
+
 
 
 
