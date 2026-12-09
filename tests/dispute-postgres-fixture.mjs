@@ -400,6 +400,18 @@ try{
  for(let i=0;i<40;i++){openRemaining=sql("select count(*) from pg_stat_activity where pid="+openPid);if(openRemaining==='0')break;await new Promise(r=>setTimeout(r,100));}
  assert.equal(openRemaining,'0');
  console.log('PASS preexisting physical transaction rejection without nested begin and backend termination');
+ const failedIdentity=await openDisputePhysicalClient(container);
+ const failedPid=(await failedIdentity.query('select pg_backend_pid() as pid')).rows[0].pid;
+ await failedIdentity.query('begin');
+ await failedIdentity.induceFailedTransaction();
+ let failedDiscard=false,failedBegin=0;
+ assert.equal(await createDisputeIdentityLookup({...identityOptions,checkout:async()=>({query:(s,p)=>{if(s==='begin')failedBegin++;return failedIdentity.query(s,p);},release:async d=>{failedDiscard=d;await failedIdentity.release(d);}})})(employerIdentity),null);
+ assert.equal(failedBegin,0);assert.equal(failedDiscard,true);
+ let failedRemaining;
+ for(let i=0;i<40;i++){failedRemaining=sql("select count(*) from pg_stat_activity where pid="+failedPid);if(failedRemaining==='0')break;await new Promise(r=>setTimeout(r,100));}
+ assert.equal(failedRemaining,'0');
+ console.log('PASS failed physical transaction rejection and backend termination');
+
 
 
 
