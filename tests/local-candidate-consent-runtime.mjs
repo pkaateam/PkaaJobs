@@ -226,6 +226,30 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  assert.deepEqual(await api.execute(token,request),{status:'not_reserved',deliveryAuthorized:false});
  assert.deepEqual(await api.execute(token,competing),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');
  const replay=await durable(httpInput(token,competing));assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'6');
+ // Exercise uncertain acknowledgement of a real committed duplicate
+ // reservation attempt. Preserve the existing concurrent mutation test.
+ {
+  const seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  let checkouts=0;
+  const uncertain=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
+   const actual=await options.connect(),n=++checkouts;
+   return {...actual,async query(sql,params){
+    queries.push([n,sql]);const result=await actual.query(sql,params);
+    if(n===2&&sql==='commit'){assert.equal(result.command,'COMMIT');throw Error('Synthetic lost reservation commit acknowledgement');}
+    return result;
+   }};
+  }});
+  const response=await uncertain(httpInput(token,competing));
+  assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});
+  assert.equal(response.headers.get('cache-control'),'no-store, private');
+  assert.equal(checkouts,2);assert.deepEqual(queries.at(-1),[2,'commit']);
+  assert.deepEqual(seen.filter(([k])=>k==='commit'),[['commit',true],['commit',true]]);
+  assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
+  assert.deepEqual(seen.filter(([k])=>k==='reservation'),[['reservation','not_reserved']]);
+  assert.ok(!seen.some(([k])=>k==='rollback'));
+  assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'7');
+ }
+ console.log('PASS actual candidate duplicate reservation lost COMMIT acknowledgement: exact committed debit and existing reservation preserved, no subsequent SQL or retry');
  seedQuota(9,false);const beforeQuotaRace=durableEvents.length;
  const quotaResponses=await Promise.all([durable(httpInput(token,request)),durable(httpInput(token,competing))]);assert.deepEqual(quotaResponses.map(r=>r.status).sort((a,b)=>a-b),[200,429]);
  for(const response of quotaResponses)assert.deepEqual(await response.json(),{status:response.status===429?'rate_limited':'not_reserved',deliveryAuthorized:false});
@@ -344,6 +368,28 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.equal(seen.length,completed);assert.equal(releaseCalls,1);assert.equal(snapshot(),String(persisted));
  }
  console.log('PASS actual candidate release acknowledgement deadline: physical commit or rollback preserved, exact quota, single release, no retry or late SQL');
+ // Suppress the actual successful commit acknowledgement after physical
+ // persistence; the adapter must not issue ROLLBACK or readback SQL.
+ {
+  const seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  const uncertain=createCandidateAdmissionTransaction({...options,connect:async()=>{
+   const actual=await options.connect();
+   return {...actual,async query(sql,params){
+    queries.push(sql);
+    const result=await actual.query(sql,params);
+    if(sql==='commit'){assert.equal(result.command,'COMMIT');throw Error('Synthetic lost commit acknowledgement');}
+    return result;
+   }};
+  }});
+  await denied(()=>uncertain.admit(token));
+  assert.equal(queries.at(-1),'commit');
+  assert.equal(seen.filter(([k])=>k==='connection').length,1);
+  assert.deepEqual(seen.filter(([k])=>k==='commit'),[['commit',true]]);
+  assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',true]]);
+  assert.ok(!seen.some(([k])=>k==='rollback'||k==='reservation'));
+  assert.equal(snapshot(),String(++persisted));
+ }
+ console.log('PASS actual candidate admission lost COMMIT acknowledgement: physical debit preserved, no subsequent SQL, destructive release and no retry');
  seed(9,false);const before=events.length;
  const results=await Promise.all([api.admit(token),api.admit(token)]);assert.deepEqual(results.sort(),[false,true]);assert.equal(snapshot(),'10');
  assert.equal(events.slice(before).filter(([k])=>k==='connection').length,2);assert.equal(events.slice(before).filter(([k,v])=>k==='commit'&&v===true).length,2);

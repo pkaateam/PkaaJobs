@@ -46,7 +46,7 @@ reset('stale');assert.deepEqual(await api.execute(token,confirmation),{status:'n
 reset('disabledPreference');assert.deepEqual(await api.execute(token,{action:'revision'}),{status:'unavailable',deliveryAuthorized:false});
 for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>api.execute(token,confirmation));assert.equal(connections,0);}
 for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','lateExpiry','workFailure','rollbackFailure','commitFailure']){
- reset(m);await reject(()=>api.execute(token,confirmation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');
+ reset(m);await reject(()=>api.execute(token,confirmation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,m==='commitFailure'?'commit':'rollback');
  if(['revoked','wrongDbActor','employer','ambiguous'].includes(m))assert.ok(!calls.some(c=>c.sql.includes('review_set_candidate_alert_consent')));
 }
 reset();for(const request of [{...confirmation,ownerId:id(9)},{...confirmation,sessionId:id(8)},{...confirmation,confirmed:false},{...confirmation,revision:'invalid'},{action:'sql'}])await reject(()=>api.execute(token,request));assert.equal(connections,0);
@@ -59,7 +59,7 @@ for(const request of [{...reservation,ownerId:id(9)},{...reservation,sessionId:i
 assert.deepEqual(await reserve.execute(token,reservation),{status:'reserved_for_review',deliveryAuthorized:false});assert.equal(verified,2);assert.equal(gates,2);assert.deepEqual(releases,[false]);
 reset('stale');assert.deepEqual(await reserve.execute(token,reservation),{status:'not_reserved',deliveryAuthorized:false});
 for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.equal(connections,0);}
-for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','lateExpiry','workFailure','rollbackFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');if(['revoked','wrongDbActor','employer','ambiguous'].includes(m))assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));}
+for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','lateExpiry','workFailure','rollbackFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,m==='commitFailure'?'commit':'rollback');if(['revoked','wrongDbActor','employer','ambiguous'].includes(m))assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));}
 console.log('PASS verified reservation adapter: separate disabled API, credential binding, parameter validation, minimal non-delivery result, precommit recheck, rollback and disposal');
 
 // B03-E request-boundary regression: no getter execution, hidden fields,
@@ -130,7 +130,7 @@ reset();await reject(()=>createVerifiedCandidateAdmission(config).admit(token));
 assert.equal(await admissionApi.admit(token),true);assert.equal(gates,2);assert.equal(verified,2);assert.deepEqual(releases,[false]);
 reset('stale');assert.equal(await admissionApi.admit(token),false);assert.ok(calls.at(-1).sql.includes(' as pool_clean,'));assert.equal(calls.at(-2).sql,'commit');
 for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>admissionApi.admit(token));assert.equal(connections,0);}
-for(const m of ['revoked','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','workFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>admissionApi.admit(token));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');}
+for(const m of ['revoked','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','workFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>admissionApi.admit(token));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,m==='commitFailure'?'commit':'rollback');}
 console.log('PASS candidate-specific admission adapter: default disabled, credential only, strict role/session, committed quota boolean, rollback and disposal');
 
 const durable=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true});
@@ -280,3 +280,32 @@ for(const [scenario,stallAt,expectedCommits] of [['normal',1,1],['normal',2,2],[
  assert.equal(calls.length,before);assert.equal(releaseCalls.length,stallAt);assert.equal(connections,stallAt);
 }
 console.log('PASS bounded candidate final release: admission and reservation commit retained, failed transaction discarded, late settlement sanitized, no retry, second release or late SQL');
+
+// B03-T: dispatching COMMIT establishes a terminal SQL boundary if its
+// acknowledgement is lost or non-confirming. Never send another query.
+for(const stage of [1,2]){
+ for(const fault of ['throw','missing','rollback']){
+  reset();
+  const uncertain=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true,
+   connect:async()=>{
+    const c=await config.connect(),n=connections;
+    return {...c,async query(sql,params){
+     const result=await c.query(sql,params);
+     if(n!==stage||sql!=='commit')return result;
+     if(fault==='throw')throw Error('private commit acknowledgement detail');
+     if(fault==='missing')return undefined;
+     return {command:'ROLLBACK'};
+    }};
+   }
+  });
+  await httpResult(uncertain,httpRequest(),503,stage===1?'unavailable':'outcome_unconfirmed');
+  assert.equal(connections,stage);
+  assert.equal(calls.filter(c=>c.sql==='commit').length,stage);
+  assert.equal(calls.at(-1).sql,'commit');
+  assert.ok(!calls.some(c=>c.sql==='rollback'));
+  assert.equal(calls.filter(c=>c.sql.includes('review_admit_candidate_alert()')).length,1);
+  assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,stage-1);
+  assert.deepEqual(releases,stage===1?[true]:[false,true]);
+ }
+}
+console.log('PASS candidate uncertain COMMIT boundary: admission and reservation denial, no SQL after non-confirming commit, destructive disposal, no retry or refund');

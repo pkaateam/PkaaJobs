@@ -174,11 +174,15 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // Read back, never silently repair an unexpected setting after work.
    await verifyBounds();
    if(!active())throw denied();
+   // B03-T: once COMMIT is dispatched its outcome may be unknown even
+   // when the connector throws. Never send a follow-up ROLLBACK or other
+   // SQL on that uncertain connection; destructive release is required.
+   // A returned ROLLBACK tag is already a terminal transaction outcome.
+   started=false;
    const commit=await client.query('commit');
    if(commit?.command!=='COMMIT')throw denied();
    // The database has committed. A failed postcommit readback is not a
    // rollback, and must never trigger a retry or refund of committed quota.
-   started=false;
    const restored=await readPoolState();
    if(restored.some((v,i)=>v!==poolBaseline[i]))throw denied();
    committed=true;
