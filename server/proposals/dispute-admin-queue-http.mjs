@@ -13,7 +13,7 @@ export function createDisputeAdminQueueHttp({enabled=false,origin,authClient,che
   if(!configured)return reply(503,{status:'unavailable'});
   const url=new URL(request.url);
   if(request.method!=='GET')return reply(405,{status:'method_not_allowed'});
-  if(url.origin!==origin||request.headers.get('origin')!==origin)return reply(403,{status:'denied'});
+  if(url.origin!==origin||(request.headers.has('origin')?request.headers.get('origin')!==origin:request.headers.get('sec-fetch-site')!=='same-origin')||(request.headers.has('sec-fetch-site')&&request.headers.get('sec-fetch-site')!=='same-origin'))return reply(403,{status:'denied'});
   if(url.pathname!=='/administrator/disputes/queue')return reply(404,{status:'not_found'});
   const token=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/)?.[1];
   if(!token||token.length>16384)return reply(401,{status:'unauthorized'});

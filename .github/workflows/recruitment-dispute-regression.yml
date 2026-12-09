@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: '22'
       - name: Review-only dispute contract regression
-        run: node --test tests/recruitment-dispute-contract.test.mjs tests/recruitment-dispute-intake.test.mjs tests/recruitment-dispute-store.test.mjs tests/recruitment-dispute-admission.test.mjs tests/dispute-provider-auth.test.mjs tests/dispute-admin-queue-http.test.mjs
+        run: node --test tests/recruitment-dispute-contract.test.mjs tests/recruitment-dispute-intake.test.mjs tests/recruitment-dispute-store.test.mjs tests/recruitment-dispute-admission.test.mjs tests/dispute-provider-auth.test.mjs tests/dispute-admin-queue-http.test.mjs tests/dispute-admin-queue-view.test.mjs
   dispute-postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 10
