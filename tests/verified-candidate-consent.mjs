@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createCandidateReservationReviewHandler} from '../server/proposals/candidate-reservation-review-http.mjs';
+import {createCandidateReservationReviewHandler,createDurableCandidateReservationReview} from '../server/proposals/candidate-reservation-review-http.mjs';
 import {createVerifiedCandidateConsent,createVerifiedCandidateReservation,createVerifiedCandidateAdmission} from '../server/proposals/verified-candidate-consent.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
@@ -103,3 +103,14 @@ reset('stale');assert.equal(await admissionApi.admit(token),false);assert.equal(
 for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>admissionApi.admit(token));assert.equal(connections,0);}
 for(const m of ['revoked','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','workFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>admissionApi.admit(token));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');}
 console.log('PASS candidate-specific admission adapter: default disabled, credential only, strict role/session, committed quota boolean, rollback and disposal');
+
+const durable=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true});
+reset();await httpResult(createDurableCandidateReservationReview(),httpRequest(),503,'unavailable');assert.equal(connections,0);
+await httpResult(durable,httpRequest({body:'{}'}),400,'invalid_request');assert.equal(connections,0);
+reset('stale');await httpResult(durable,httpRequest(),429,'rate_limited');assert.equal(connections,1);assert.equal(calls.at(-1).sql,'commit');assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));
+reset('commitFailure');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));
+reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(connections,2);assert.equal(verified,4);assert.equal(gates,4);assert.deepEqual(releases,[false,false]);
+const debit=calls.findIndex(c=>c.sql.includes('review_admit_candidate_alert()')),reservationCall=calls.findIndex(c=>c.sql.includes('review_reserve_candidate_alert(')),firstCommit=calls.findIndex(c=>c.sql==='commit');
+assert.ok(debit>=0&&firstCommit>debit&&reservationCall>firstCommit);
+reset('unsafeResult');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);
+console.log('PASS durable reservation HTTP factory: mandatory committed admission before independent reservation, confirmed exhaustion, no fallback, no reservation on admission failure');

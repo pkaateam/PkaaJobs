@@ -453,9 +453,11 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
      const targetRevision=raceQuery("SELECT revision FROM private.candidate_alert_consent_revision WHERE "+targetScope+";");assert.match(targetRevision,uuid);
      phase='reservation-admission-adapter';
      const rateTable='private.candidate_alert_review_rate_limits';
-     const verifyDeletedAdmission=await verifyRealCandidateAdmission({env,container,token,employerToken:employer.token,snapshot:()=>raceQuery("SELECT coalesce((SELECT request_count::text FROM "+rateTable+" WHERE "+targetScope+"),'0');"),seed:(count,expired)=>{assert.ok([9,10].includes(count));runSql(raceBegin('pkaa-reservation-admission-seed')+targetGuard+"UPDATE "+rateTable+" SET request_count="+count+",window_start=clock_timestamp()"+(expired?"-interval '61 seconds'":"")+" WHERE "+targetScope+"; COMMIT;");}});
+     const quotaSnapshot=()=>raceQuery("SELECT coalesce((SELECT request_count::text FROM "+rateTable+" WHERE "+targetScope+"),'0');");
+     const seedQuota=(count,expired)=>{assert.ok([9,10].includes(count));runSql(raceBegin('pkaa-reservation-admission-seed')+targetGuard+"UPDATE "+rateTable+" SET request_count="+count+",window_start=clock_timestamp()"+(expired?"-interval '61 seconds'":"")+" WHERE "+targetScope+"; COMMIT;");};
+     const verifyDeletedAdmission=await verifyRealCandidateAdmission({env,container,token,employerToken:employer.token,snapshot:quotaSnapshot,seed:seedQuota});
      phase='reservation-credential-adapter';
-     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,alternateAlertId:targetAlternateAlert,jobId:retainedId,revision:targetRevision,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
+     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,alternateAlertId:targetAlternateAlert,jobId:retainedId,revision:targetRevision,quotaSnapshot,seedQuota,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
      assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
      phase='reservation-account-signout';
      await adapter.signOut(token);
