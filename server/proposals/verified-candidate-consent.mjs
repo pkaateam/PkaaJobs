@@ -5,6 +5,22 @@ import {createSupabaseCredentialVerifier} from './supabase-credential-verifier.m
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
 const denied=()=>Error('Candidate consent authorization unavailable');
+// Snapshot only ordinary own enumerable data properties. Never execute an
+// accessor or spread a caller object after validating a different value.
+function snapshotRequest(input){
+ try{
+  if(input===null||typeof input!=='object')throw denied();
+  const proto=Object.getPrototypeOf(input);
+  if(proto!==Object.prototype&&proto!==null)throw denied();
+  const descriptors=Object.getOwnPropertyDescriptors(input),snapshot=Object.create(null);
+  for(const key of Reflect.ownKeys(descriptors)){
+   const d=descriptors[key];
+   if(typeof key!=='string'||!d.enumerable||!Object.hasOwn(d,'value'))throw denied();
+   snapshot[key]=d.value;
+  }
+  return Object.freeze(snapshot);
+ }catch{throw denied();}
+}
 const single=r=>{if(!Array.isArray(r?.rows)||r.rows.length!==1)throw denied();return r.rows[0];};
 export function createVerifiedCandidateConsent({enabled=false,connect,auth,issuer,now=Date.now}={}){
  return createCandidateConsentTransaction({enabled,connect,verifyCredential:createSupabaseCredentialVerifier({auth,issuer,now}),now});
@@ -26,6 +42,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
  async function execute(credential,request){
   if(enabled!==true)throw denied();
   // No caller-controlled identity, session, SQL or generic callback.
+  request=snapshotRequest(request);
   let operation;
   if(reservationOnly){
    if(!exact(request,['action','alertId','jobId','revision'])||request.action!=='reserve'||![request.alertId,request.jobId,request.revision].every(uuid))throw denied();

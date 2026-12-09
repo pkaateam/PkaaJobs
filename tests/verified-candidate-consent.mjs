@@ -47,3 +47,18 @@ reset('stale');assert.deepEqual(await reserve.execute(token,reservation),{status
 for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.equal(connections,0);}
 for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','lateExpiry','workFailure','rollbackFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');if(['revoked','wrongDbActor','employer','ambiguous'].includes(m))assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));}
 console.log('PASS verified reservation adapter: separate disabled API, credential binding, parameter validation, minimal non-delivery result, precommit recheck, rollback and disposal');
+
+// B03-E request-boundary regression: no getter execution, hidden fields,
+// inherited identity, symbol fields or unsanitized proxy exceptions.
+reset();let getterReads=0;
+const getterRequest={...reservation};Object.defineProperty(getterRequest,'jobId',{enumerable:true,get(){getterReads++;return id(5);}});
+const hidden={...reservation};Object.defineProperty(hidden,'ownerId',{value:id(9)});
+const inherited=Object.assign(Object.create({ownerId:id(9)}),reservation);
+const symbolic={...reservation,[Symbol('hidden')]:true};
+const proxy=new Proxy({...reservation},{ownKeys(){throw Error('private request detail');}});
+for(const request of [getterRequest,hidden,inherited,symbolic,proxy])await reject(()=>reserve.execute(token,request));
+assert.equal(getterReads,0);assert.equal(connections,0);
+const mutable={...reservation};const pending=reserve.execute(token,mutable);mutable.jobId=id(9);mutable.revision=id(8);mutable.ownerId=id(9);
+assert.deepEqual(await pending,{status:'reserved_for_review',deliveryAuthorized:false});
+assert.ok(calls.some(x=>x.sql.includes('review_reserve_candidate_alert')&&x.params[1]===id(5)&&x.params[2]===revision));
+console.log('PASS reservation request snapshot: accessor, inherited, hidden and symbol denial; immutable admitted parameters and sanitized errors');

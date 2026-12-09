@@ -439,18 +439,18 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
      const identity=await adapter.getUser(token);
      assert.equal(identity.id,deletionTarget);assert.equal(identity.email,deletionEmail);assert.equal(identity.is_anonymous,false);
      assert.deepEqual(await adapter.readRoles(deletionTarget,token),['candidate']);
-     const target=qid(deletionTarget),targetAlert=randomUUID();
+     const target=qid(deletionTarget),targetAlert=randomUUID(),targetAlternateAlert=randomUUID();
      const targetScope="user_id="+target;
      const targetGuard=check("IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id="+target+" AND email='"+deletionEmail+"' AND NOT is_anonymous) THEN RAISE EXCEPTION 'Unexpected reservation deletion fixture'; END IF;");
      const targetContext=claimSQL({id:deletionTarget,token});
      phase='reservation-account-seed';
      runSql(raceBegin('pkaa-reservation-account-seed')+targetGuard+targetContext+
       "INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+target+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true; "+
-      "INSERT INTO public.candidate_job_alerts(user_id,id,keyword,industry,location,frequency,paused) VALUES("+target+","+qid(targetAlert)+",'Engineer','Construction','Phnom Penh','weekly',false); "+
+      "INSERT INTO public.candidate_job_alerts(user_id,id,keyword,industry,location,frequency,paused) VALUES("+target+","+qid(targetAlert)+",'Engineer','Construction','Phnom Penh','weekly',false),("+target+","+qid(targetAlternateAlert)+",'Engineer','Construction','Phnom Penh','instant',false); "+
       assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Deletion fixture consent rejected')+'COMMIT;');
      const targetRevision=raceQuery("SELECT revision FROM private.candidate_alert_consent_revision WHERE "+targetScope+";");assert.match(targetRevision,uuid);
      phase='reservation-credential-adapter';
-     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,jobId:retainedId,revision:targetRevision,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
+     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,alternateAlertId:targetAlternateAlert,jobId:retainedId,revision:targetRevision,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
      assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
      phase='reservation-account-signout';
      await adapter.signOut(token);

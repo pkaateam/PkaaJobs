@@ -95,7 +95,7 @@ export async function verifyRevokedCandidateConsent({env,container,revoked}){
  console.log('PASS actual candidate consent adapter authorization after real provider logout');
 }
 
-export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,jobId,revision,snapshot}){
+export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot}){
  const events=[],api=localCandidateConsent({env,container,reservation:true,observe:(...x)=>events.push(x)});
  const request={action:'reserve',alertId,jobId,revision};
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
@@ -106,8 +106,20 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  assert.deepEqual(await api.execute(foreignToken,request),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
  const failed=[],failing=localCandidateConsent({env,container,reservation:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
  await denied(()=>failing.execute(token,request));assert.ok(failed.some(([k,v])=>k==='reservation'&&v==='reserved_for_review'));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),baseline);
- assert.deepEqual(await api.execute(token,request),{status:'reserved_for_review',deliveryAuthorized:false});assert.equal(snapshot(),'1');
- assert.deepEqual(await api.execute(token,request),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');
+ // Competing actual server adapter transactions use independent connections
+ // and distinct matching alerts for the same candidate/vacancy boundary.
+ assert.match(alternateAlertId,uuid);assert.notEqual(alternateAlertId,alertId);
+ const competing={...request,alertId:alternateAlertId};
+ const beforeRace=events.length;
+ const results=await Promise.all([api.execute(token,request),api.execute(token,competing)]);
+ assert.deepEqual(results.map(r=>r.status).sort(),['not_reserved','reserved_for_review']);
+ assert.ok(results.every(r=>r.deliveryAuthorized===false&&Object.keys(r).length===2));
+ assert.equal(events.slice(beforeRace).filter(([k])=>k==='connection').length,2);
+ assert.equal(events.slice(beforeRace).filter(([k,v])=>k==='commit'&&v===true).length,2);
+ assert.equal(snapshot(),'1');
+ assert.deepEqual(await api.execute(token,request),{status:'not_reserved',deliveryAuthorized:false});
+ assert.deepEqual(await api.execute(token,competing),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');
+ console.log('PASS concurrent credential-bound reservation adapters across distinct alerts: independent commits, one durable admission, duplicate replay denial');
  console.log('PASS actual credential-bound reservation adapter: provider verification, foreign and employer denial, committed admission, duplicate denial, precommit rollback and disposal');
  return async()=>{await denied(()=>api.execute(token,request));console.log('PASS actual reservation adapter rejects deleted provider credential');};
 }
