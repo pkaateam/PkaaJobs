@@ -65,7 +65,7 @@ try{
  assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'6');
  console.log('PASS synthetic PostgreSQL participant, duplicate, quota and rollback checks');
  // Switch only the disposable Auth shim to the same claim interface as the adapter.
- sql("create or replace function auth.uid() returns uuid language sql stable as $select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$;");
+ sql("create or replace function auth.uid() returns uuid language sql stable as $uid$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$uid$;");
  const {openDisputePhysicalClient}=await import('./dispute-physical-client.mjs');
  const {createDisputeStore}=await import('../server/proposals/recruitment-dispute-store.mjs');
  const input={credential:'a.b.c',ownerId:e,sessionId:es,role:'employer',applicationId:app,category:'application_process',reason:'Synthetic adapter'};
