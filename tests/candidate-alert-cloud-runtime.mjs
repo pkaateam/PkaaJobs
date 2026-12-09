@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync,spawn} from 'node:child_process';
 import {verifyCandidateAlertLifecycleRaces} from './candidate-alert-lifecycle-races.mjs';
 import {verifyProtectedProviderLifecycle} from './protected-provider-lifecycle-runtime.mjs';
-import {verifyRealCandidateConsent,verifyRevokedCandidateConsent} from './local-candidate-consent-runtime.mjs';
+import {verifyRealCandidateConsent,verifyRevokedCandidateConsent,verifyRealCandidateReservation} from './local-candidate-consent-runtime.mjs';
 import {readFileSync} from 'node:fs';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -447,8 +447,10 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
      runSql(raceBegin('pkaa-reservation-account-seed')+targetGuard+targetContext+
       "INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+target+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true; "+
       "INSERT INTO public.candidate_job_alerts(user_id,id,keyword,industry,location,frequency,paused) VALUES("+target+","+qid(targetAlert)+",'Engineer','Construction','Phnom Penh','weekly',false); "+
-      assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Deletion fixture consent rejected')+
-      assertSQL("private.review_reserve_candidate_alert("+qid(targetAlert)+","+qid(retainedId)+",private.review_candidate_alert_consent_revision()) IS DISTINCT FROM "+admitted,'Deletion fixture reservation rejected')+'COMMIT;');
+      assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Deletion fixture consent rejected')+'COMMIT;');
+     const targetRevision=raceQuery("SELECT revision FROM private.candidate_alert_consent_revision WHERE "+targetScope+";");assert.match(targetRevision,uuid);
+     phase='reservation-credential-adapter';
+     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,jobId:retainedId,revision:targetRevision,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
      assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
      phase='reservation-account-signout';
      await adapter.signOut(token);
@@ -461,7 +463,8 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
       assert.equal(raceQuery("SELECT count(*) FROM "+table+" WHERE "+targetScope+";"),'0');
      }
      phase='reservation-account-stale-replay';
-     assert.ok(raceQuery(raceBegin('pkaa-reservation-deleted-replay')+targetContext+reserve(retainedId,retainRevision,targetAlert)+'COMMIT;').includes('RESERVED=not_reserved'));
+     assert.ok(raceQuery(raceBegin('pkaa-reservation-deleted-replay')+targetContext+reserve(retainedId,targetRevision,targetAlert)+'COMMIT;').includes('RESERVED=not_reserved'));
+     await verifyDeletedReservation();
      assert.equal(reservationSnapshot(retainedId),retainedBefore);
      console.log('PASS real disposable provider account deletion cascades reservation, consent and alert; stale context denied and peer retained');
     }finally{

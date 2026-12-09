@@ -11,13 +11,26 @@ export function createVerifiedCandidateConsent({enabled=false,connect,auth,issue
 }
 // Trusted server dependency only. The hosted factory retains the pinned issuer
 // policy. The disposable runtime composes this same transaction with local Auth.
-export function createCandidateConsentTransaction({enabled=false,connect,verifyCredential:verify,now=Date.now}={}){
+export function createCandidateConsentTransaction(options={}){
+ return createCandidateReviewTransaction(options,false);
+}
+// B03-D: separate reservation-only API; existing consent API cannot reserve.
+export function createVerifiedCandidateReservation({enabled=false,connect,auth,issuer,now=Date.now}={}){
+ return createCandidateReservationTransaction({enabled,connect,verifyCredential:createSupabaseCredentialVerifier({auth,issuer,now}),now});
+}
+export function createCandidateReservationTransaction(options={}){
+ return createCandidateReviewTransaction(options,true);
+}
+function createCandidateReviewTransaction({enabled=false,connect,verifyCredential:verify,now=Date.now}={},reservationOnly){
  if([connect,verify,now].some(f=>typeof f!=='function'))throw denied();
  async function execute(credential,request){
   if(enabled!==true)throw denied();
   // No caller-controlled identity, session, SQL or generic callback.
   let operation;
-  if(exact(request,['action'])&&request.action==='revision')operation=Object.freeze({action:'revision'});
+  if(reservationOnly){
+   if(!exact(request,['action','alertId','jobId','revision'])||request.action!=='reserve'||![request.alertId,request.jobId,request.revision].every(uuid))throw denied();
+   operation=Object.freeze({...request});
+  }else if(exact(request,['action'])&&request.action==='revision')operation=Object.freeze({action:'revision'});
   else if(exact(request,['action','granted','locale','confirmed','revision'])&&request.action==='confirm'&&typeof request.granted==='boolean'&&['en','km','zh'].includes(request.locale)&&request.confirmed===true&&uuid(request.revision))operation=Object.freeze({...request});
   else throw denied();
   let client,started=false,committed=false;
@@ -42,7 +55,11 @@ export function createCandidateConsentTransaction({enabled=false,connect,verifyC
    };
    await gate();
    let result;
-   if(operation.action==='revision'){
+   if(operation.action==='reserve'){
+    const row=single(await client.query('select private.review_reserve_candidate_alert($1::uuid,$2::uuid,$3::uuid) as result',[operation.alertId,operation.jobId,operation.revision]));
+    if(!exact(row.result,['status','deliveryAuthorized'])||!['reserved_for_review','not_reserved'].includes(row.result.status)||row.result.deliveryAuthorized!==false)throw denied();
+    result={status:row.result.status,deliveryAuthorized:false};
+   }else if(operation.action==='revision'){
     const row=single(await client.query('select private.review_candidate_alert_consent_revision() as revision'));
     if(row.revision!==null&&!uuid(row.revision))throw denied();
     result=row.revision===null?{status:'unavailable',deliveryAuthorized:false}:{status:'confirmation_required',revision:row.revision,deliveryAuthorized:false};

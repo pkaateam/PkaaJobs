@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
 import {connectOwner} from './protected-provider-lifecycle-runtime.mjs';
-import {createCandidateConsentTransaction,createVerifiedCandidateConsent} from '../server/proposals/verified-candidate-consent.mjs';
+import {createCandidateConsentTransaction,createVerifiedCandidateConsent,createCandidateReservationTransaction} from '../server/proposals/verified-candidate-consent.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fixtureEmail=/^pkaajobs-(?:admin-test-(?:candidate|employer|admin)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 function localVerifier(env){
@@ -28,13 +28,14 @@ function localVerifier(env){
   }catch{throw Error('Disposable provider verification denied');}
  };
 }
-function localCandidateConsent({env,container,failPrecommit=false,observe=()=>{}}){
+function localCandidateConsent({env,container,failPrecommit=false,observe=()=>{},reservation=false}){
  const verify=localVerifier(env);let verifications=0;
  const connect=async()=>{
   const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
   observe('connection');
   return {async query(sql,params){
    const result=await client.query(sql,params);
+   if(sql.includes('review_reserve_candidate_alert('))observe('reservation',result.rows[0]?.result?.status);
    if(sql.includes('review_set_candidate_alert_consent('))observe('consent',result.rows[0]?.accepted);
    if(sql.includes('candidate_alert_lock_active_session()'))observe('gate',result.rows[0]?.active);
    if(sql==='rollback')observe('rollback',result.command==='ROLLBACK');
@@ -42,7 +43,7 @@ function localCandidateConsent({env,container,failPrecommit=false,observe=()=>{}
    return result;
   },async release(discard){await client.release(discard);observe('release',discard);}};
  };
- return createCandidateConsentTransaction({enabled:true,connect,verifyCredential:async token=>{
+ return (reservation?createCandidateReservationTransaction:createCandidateConsentTransaction)({enabled:true,connect,verifyCredential:async token=>{
   const claims=await verify(token);
   if(failPrecommit&&++verifications===2)throw Error('Synthetic precommit failure');
   return claims;
@@ -92,4 +93,21 @@ export async function verifyRevokedCandidateConsent({env,container,revoked}){
  assert.ok(events.length===0||events.some(([k,v])=>k==='gate'&&v===false),'Revoked credential did not fail at authorization boundary');
  assert.ok(!events.some(([k])=>k==='commit'),'Revoked credential committed');
  console.log('PASS actual candidate consent adapter authorization after real provider logout');
+}
+
+export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,jobId,revision,snapshot}){
+ const events=[],api=localCandidateConsent({env,container,reservation:true,observe:(...x)=>events.push(x)});
+ const request={action:'reserve',alertId,jobId,revision};
+ const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
+ const baseline=snapshot();assert.equal(baseline,'0');
+ const parts=token.split('.'),forged=[parts[0],parts[1],(parts[2][0]==='A'?'B':'A')+parts[2].slice(1)].join('.');
+ await denied(()=>api.execute(forged,request));await denied(()=>api.execute(token,{...request,ownerId:alertId}));assert.equal(events.length,0);
+ await denied(()=>api.execute(employerToken,request));
+ assert.deepEqual(await api.execute(foreignToken,request),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
+ const failed=[],failing=localCandidateConsent({env,container,reservation:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
+ await denied(()=>failing.execute(token,request));assert.ok(failed.some(([k,v])=>k==='reservation'&&v==='reserved_for_review'));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),baseline);
+ assert.deepEqual(await api.execute(token,request),{status:'reserved_for_review',deliveryAuthorized:false});assert.equal(snapshot(),'1');
+ assert.deepEqual(await api.execute(token,request),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');
+ console.log('PASS actual credential-bound reservation adapter: provider verification, foreign and employer denial, committed admission, duplicate denial, precommit rollback and disposal');
+ return async()=>{await denied(()=>api.execute(token,request));console.log('PASS actual reservation adapter rejects deleted provider credential');};
 }

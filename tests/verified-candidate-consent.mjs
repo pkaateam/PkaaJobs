@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createVerifiedCandidateConsent} from '../server/proposals/verified-candidate-consent.mjs';
+import {createVerifiedCandidateConsent,createVerifiedCandidateReservation} from '../server/proposals/verified-candidate-consent.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
 const start=Date.parse('2026-12-08T00:00:00Z');
@@ -18,6 +18,7 @@ const config={auth,issuer,now:()=>now,connect:async()=>{connections++;return {as
  if(sql.startsWith('select auth.uid()')){gates++;return {rows:[{actor:mode==='wrongDbActor'?id(9):actor,active:!(mode==='revoked'||mode==='lateRevocation'&&gates===2)}]};}
  if(sql.startsWith('select role')){assert.deepEqual(params,[actor]);return {rows:mode==='employer'?[{role:'employer'}]:mode==='ambiguous'?[{role:'candidate'},{role:'admin'}]:[{role:'candidate'}]};}
  if(sql.includes('review_candidate_alert_consent_revision()'))return {rows:[{revision:mode==='disabledPreference'?null:revision}]};
+ if(sql.includes('review_reserve_candidate_alert(')){assert.deepEqual(params,[id(4),id(5),revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{result:{status:mode==='stale'?'not_reserved':'reserved_for_review',deliveryAuthorized:mode==='unsafeResult'}}]};}
  if(sql.includes('review_set_candidate_alert_consent(')){assert.deepEqual(params,[true,'en',true,revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{accepted:mode!=='stale'}]};}
  throw Error('Unexpected query');
  },async release(destroy){releases.push(destroy);}};}};
@@ -36,3 +37,13 @@ for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation'
 }
 reset();for(const request of [{...confirmation,ownerId:id(9)},{...confirmation,sessionId:id(8)},{...confirmation,confirmed:false},{...confirmation,revision:'invalid'},{action:'sql'}])await reject(()=>api.execute(token,request));assert.equal(connections,0);
 console.log('PASS verified candidate consent: provider identity, strict live gate, role isolation, revision binding, stale denial, expiry, rollback, connection disposal and minimal response');
+
+const reservation={action:'reserve',alertId:id(4),jobId:id(5),revision};
+const reserve=createVerifiedCandidateReservation({...config,enabled:true});
+reset();await reject(()=>createVerifiedCandidateReservation(config).execute(token,reservation));await reject(()=>api.execute(token,reservation));await reject(()=>reserve.execute(token,confirmation));
+for(const request of [{...reservation,ownerId:id(9)},{...reservation,sessionId:id(8)},{...reservation,jobId:'invalid'},{...reservation,deliveryAuthorized:true}])await reject(()=>reserve.execute(token,request));assert.equal(connections,0);
+assert.deepEqual(await reserve.execute(token,reservation),{status:'reserved_for_review',deliveryAuthorized:false});assert.equal(verified,2);assert.equal(gates,2);assert.deepEqual(releases,[false]);
+reset('stale');assert.deepEqual(await reserve.execute(token,reservation),{status:'not_reserved',deliveryAuthorized:false});
+for(const m of ['forged','anonymous','expired','wrongUser','banned']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.equal(connections,0);}
+for(const m of ['revoked','wrongDbActor','employer','ambiguous','lateRevocation','identityChanged','sessionChanged','lateExpiry','workFailure','rollbackFailure','commitFailure','unsafeResult']){reset(m);await reject(()=>reserve.execute(token,reservation));assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');if(['revoked','wrongDbActor','employer','ambiguous'].includes(m))assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert')));}
+console.log('PASS verified reservation adapter: separate disabled API, credential binding, parameter validation, minimal non-delivery result, precommit recheck, rollback and disposal');
