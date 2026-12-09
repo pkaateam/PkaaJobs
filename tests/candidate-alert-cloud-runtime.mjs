@@ -306,7 +306,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    // Use the already verified storage-other candidate and new, exact synthetic
    // vacancies. Keep existing alert rows and preference restoration unchanged.
    const reservationCompany=randomUUID(),reservationAlert=randomUUID(),alternateAlert=randomUUID();
-   const reservationJobs=Array.from({length:4},()=>randomUUID());
+   const reservationJobs=Array.from({length:6},()=>randomUUID());
    const qid=id=>{assert.match(id,uuid);return "'"+id+"'::uuid";};
    const jobSet=reservationJobs.map(qid).join(',');
    const alertSet=[reservationAlert,alternateAlert].map(qid).join(',');
@@ -381,6 +381,85 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
     assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+";"),'4');
     assert.equal(raceQuery("SELECT count(*) FROM public.notifications WHERE "+raceScope+";"),noticeBaseline,'Reservation emitted a notification');
     console.log('PASS durable reservation committed cross-session persistence, minimal row state and no notification delivery');
+    phase='reservation-lifecycle-retention';
+    assert.equal(raceQuery("SELECT count(*) FROM pg_constraint WHERE conrelid='"+reservationTable+"'::regclass AND contype='f' AND confdeltype='c' AND confrelid IN ('auth.users'::regclass,'public.jobs'::regclass);"),'2');
+    assert.equal(raceQuery("SELECT count(*) FROM pg_index i WHERE i.indrelid='"+reservationTable+"'::regclass AND i.indisvalid AND i.indkey[0]=(SELECT attnum FROM pg_attribute WHERE attrelid=i.indrelid AND attname='job_id');"),'1');
+    // Governance is draft. Preserve admission across deletion of the alert;
+    // never infer time-based purge authority from age, opt-out or preference.
+    const retainedId=reservationJobs[0],retainedBefore=reservationSnapshot(retainedId);
+    const retainRevision=reconfirm();
+    runSql(raceBegin('pkaa-reservation-alert-delete')+raceContext+"DELETE FROM public.candidate_job_alerts WHERE "+raceScope+" AND id="+qid(reservationAlert)+"; COMMIT;");
+    assert.equal(raceQuery("SELECT count(*) FROM public.candidate_job_alerts WHERE "+raceScope+" AND id="+qid(reservationAlert)+";"),'0');
+    assert.ok(invokeReservation(retainedId,retainRevision,alternateAlert).includes('RESERVED=not_reserved'));
+    assert.equal(reservationSnapshot(retainedId),retainedBefore);
+    console.log('PASS alert deletion preserves committed duplicate boundary');
+    // Race a real parent DELETE against a fresh reservation in each order.
+    for(const [index,order] of ['vacancy-delete-first','reservation-before-vacancy-delete'].entries()){
+     const id=reservationJobs[index+4],revision=reconfirm(),tag='pkaa-reservation-delete-'+randomUUID();
+     const first=raceConnection(),second=raceConnection(),deleteFirst=index===0;
+     const erase="WITH changed AS (DELETE FROM public.jobs WHERE id="+qid(id)+" AND company_id="+companyRef+" AND created_by="+qid(employer.id)+" AND description='Synthetic notification job' RETURNING id) SELECT 'DELETED='||count(*) FROM changed;";
+     const firstOperation=deleteFirst?erase:raceContext+reserve(id,revision,alternateAlert);
+     const secondOperation=deleteFirst?raceContext+reserve(id,revision,alternateAlert):erase;
+     try{
+      assert.equal(reservationCount(id),'0');
+      first.send(raceBegin(tag+'-a')+reservationFixtureGuard+firstOperation+"SELECT 'FIRST_HELD';");
+      await raceUntil(()=>first.out().includes('FIRST_HELD'),'Reservation deletion first barrier unavailable');
+      assert.ok(first.out().includes(deleteFirst?'DELETED=1':'RESERVED=reserved_for_review'));
+      assert.equal(reservationCount(id),'0');
+      second.end(raceBegin(tag+'-b')+reservationFixtureGuard+secondOperation+'COMMIT;');
+      await raceUntil(()=>raceQuery("SELECT count(*) FROM pg_stat_activity w WHERE w.application_name='"+tag+"-b' AND w.wait_event_type='Lock' AND EXISTS(SELECT 1 FROM pg_stat_activity h WHERE h.application_name='"+tag+"-a' AND h.pid=ANY(pg_blocking_pids(w.pid)));")==='1','Reservation deletion physical lock contention unavailable');
+      first.end('COMMIT;');
+      const resultA=await first.done,resultB=await second.done;
+      if(resultA.code!==0||resultB.code!==0){console.error('Reservation deletion SQLSTATE='+resultA.state+','+resultB.state);throw Error('Reservation deletion race failed');}
+      assert.ok(resultB.out.includes(deleteFirst?'RESERVED=not_reserved':'DELETED=1'));
+      assert.equal(raceQuery("SELECT count(*) FROM public.jobs WHERE id="+qid(id)+";"),'0');
+      assert.equal(reservationCount(id),'0');
+      assert.ok(invokeReservation(id,revision,alternateAlert).includes('RESERVED=not_reserved'));
+      assert.equal(reservationSnapshot(retainedId),retainedBefore);
+      console.log('PASS reservation physical vacancy lifecycle: '+order);
+     }finally{
+      first.child.kill();second.child.kill();await Promise.allSettled([first.done,second.done]);
+     }
+    }
+    // Use a dedicated provider-created identity, not either shared fixture.
+    const deletionEmail='pkaajobs-storage-test-storage-other-'+randomUUID()+'@example.invalid';
+    const deletionPassword=randomUUID()+randomUUID()+'Aa1!';
+    let deletionTarget=null;
+    try{
+     const user=await adapter.createUser({email:deletionEmail,password:deletionPassword,email_confirm:true});
+     assert.match(user.id,uuid);assert.equal(user.email,deletionEmail);
+     assert.ok(![a.id,b.id,employer.id].includes(user.id));deletionTarget=user.id;
+     await adapter.assignRole(deletionTarget,'candidate',deletionEmail);
+     const token=(await adapter.signIn({email:deletionEmail,password:deletionPassword})).access_token;
+     const identity=await adapter.getUser(token);
+     assert.equal(identity.id,deletionTarget);assert.equal(identity.email,deletionEmail);assert.equal(identity.is_anonymous,false);
+     assert.deepEqual(await adapter.readRoles(deletionTarget,token),['candidate']);
+     const target=qid(deletionTarget),targetAlert=randomUUID();
+     const targetScope="user_id="+target;
+     const targetGuard=check("IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id="+target+" AND email='"+deletionEmail+"' AND NOT is_anonymous) THEN RAISE EXCEPTION 'Unexpected reservation deletion fixture'; END IF;");
+     const targetContext=claimSQL({id:deletionTarget,token});
+     runSql(raceBegin('pkaa-reservation-account-seed')+targetGuard+targetContext+
+      "INSERT INTO public.notification_preferences(user_id,in_app_enabled) VALUES("+target+",true) ON CONFLICT(user_id) DO UPDATE SET in_app_enabled=true; "+
+      "INSERT INTO public.candidate_job_alerts(user_id,id,keyword,industry,location,frequency,paused) VALUES("+target+","+qid(targetAlert)+",'Engineer','Construction','Phnom Penh','weekly',false); "+
+      assertSQL("private.review_set_candidate_alert_consent(true,'en',true,private.review_candidate_alert_consent_revision()) IS DISTINCT FROM true",'Deletion fixture consent rejected')+
+      assertSQL("private.review_reserve_candidate_alert("+qid(targetAlert)+","+qid(retainedId)+",private.review_candidate_alert_consent_revision()) IS DISTINCT FROM "+admitted,'Deletion fixture reservation rejected')+'COMMIT;');
+     assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
+     await adapter.signOut(token);
+     await adapter.deleteUser(deletionTarget,deletionEmail);
+     deletionTarget=null;
+     assert.equal(raceQuery("SELECT count(*) FROM auth.users WHERE id="+target+";"),'0');
+     for(const table of [reservationTable,'public.candidate_job_alerts','private.candidate_alert_notification_consent','private.candidate_alert_consent_revision']){
+      assert.equal(raceQuery("SELECT count(*) FROM "+table+" WHERE "+targetScope+";"),'0');
+     }
+     assert.ok(raceQuery(raceBegin('pkaa-reservation-deleted-replay')+targetContext+reserve(retainedId,retainRevision,targetAlert)+'COMMIT;').includes('RESERVED=not_reserved'));
+     assert.equal(reservationSnapshot(retainedId),retainedBefore);
+     console.log('PASS real disposable provider account deletion cascades reservation, consent and alert; stale context denied and peer retained');
+    }finally{
+     if(deletionTarget)await adapter.deleteUser(deletionTarget,deletionEmail);
+    }
+    assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+";"),'4');
+    assert.equal(raceQuery("SELECT count(*) FROM public.notifications WHERE "+raceScope+";"),noticeBaseline);
+    console.log('PASS reservation lifecycle retention boundary and exact peer isolation; no purge or delivery');
    }finally{
     if(reservationInstalled){
      // Drop only the new review schema and remove exact synthetic fixture rows.

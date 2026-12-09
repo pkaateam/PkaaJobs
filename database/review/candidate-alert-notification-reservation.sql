@@ -18,6 +18,14 @@ create table private.candidate_alert_review_reservations (
  reserved_at timestamptz not null default clock_timestamp(),
  primary key(user_id,job_id)
 );
+-- B03-C: bound the work of vacancy deletion by the referencing key.
+-- The existing primary key covers candidate deletion. Do not purge on opt-out,
+-- alert removal, expiry or a reversible vacancy state: that would reopen
+-- admission. No time-based retention period has been approved.
+create index candidate_alert_review_reservations_job_idx
+ on private.candidate_alert_review_reservations(job_id);
+comment on table private.candidate_alert_review_reservations is
+ 'Review-only deduplication: parent deletion cascades; no scheduled or age-based purge authorized; retention governance pending.';
 alter table private.candidate_alert_review_reservations enable row level security;
 alter table private.candidate_alert_review_reservations force row level security;
 revoke all on private.candidate_alert_review_reservations from public,anon,authenticated,service_role;
