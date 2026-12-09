@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createCandidateReservationReviewHandler} from '../server/proposals/candidate-reservation-review-http.mjs';
 import {createVerifiedCandidateConsent,createVerifiedCandidateReservation} from '../server/proposals/verified-candidate-consent.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
@@ -62,3 +63,33 @@ const mutable={...reservation};const pending=reserve.execute(token,mutable);muta
 assert.deepEqual(await pending,{status:'reserved_for_review',deliveryAuthorized:false});
 assert.ok(calls.some(x=>x.sql.includes('review_reserve_candidate_alert')&&x.params[1]===id(5)&&x.params[2]===revision));
 console.log('PASS reservation request snapshot: accessor, inherited, hidden and symbol denial; immutable admitted parameters and sanitized errors');
+
+const reviewOrigin='https://review.example.invalid',reviewPath='/review/candidate-alert-reservation';
+const reviewBody=JSON.stringify({alertId:reservation.alertId,jobId:reservation.jobId,revision});
+const httpRequest=({body=reviewBody,method='POST',url=reviewOrigin+reviewPath,headers={}}={})=>new Request(url,{method,headers:{origin:reviewOrigin,'content-type':'application/json',authorization:'Bearer '+token,...headers},...(method==='GET'?{}:{body})});
+let admitted=0,executed=0,admission=true;
+const httpConfig={origin:reviewOrigin,admit:async credential=>{assert.equal(credential,token);admitted++;return admission;},execute:async(credential,operation)=>{executed++;return reserve.execute(credential,operation);}};
+const http=createCandidateReservationReviewHandler({...httpConfig,enabled:true});
+async function httpResult(handler,request,code,status){const response=await handler(request);assert.equal(response.status,code);assert.equal(response.headers.get('cache-control'),'no-store, private');assert.deepEqual(await response.json(),{status,deliveryAuthorized:false});}
+reset();
+await httpResult(createCandidateReservationReviewHandler(httpConfig),httpRequest(),503,'unavailable');
+await httpResult(http,httpRequest({method:'GET'}),405,'method_not_allowed');
+await httpResult(http,httpRequest({headers:{origin:'https://foreign.invalid'}}),403,'denied');
+await httpResult(http,httpRequest({url:'https://foreign.invalid'+reviewPath}),403,'denied');
+await httpResult(http,httpRequest({url:reviewOrigin+'/wrong'}),404,'not_found');
+await httpResult(http,httpRequest({url:reviewOrigin+reviewPath+'?owner=1'}),400,'invalid_request');
+await httpResult(http,httpRequest({headers:{authorization:'Bearer invalid'}}),401,'unauthorized');
+for(const body of ['{}','[1]',reviewBody.slice(0,-1)+',"ownerId":"x"}',reviewBody.replace('"jobId"','"alertId"'),reviewBody.replace('"jobId"','"\\u006aobId"'),reviewBody.slice(0,-1)+',"deliveryAuthorized":true}','{'])await httpResult(http,httpRequest({body}),400,'invalid_request');
+await httpResult(http,httpRequest({body:'x'.repeat(1025)}),413,'invalid_request');
+await httpResult(http,httpRequest({headers:{'content-length':'1025'}}),413,'invalid_request');
+await httpResult(http,httpRequest({headers:{'content-length':'1'}}),400,'invalid_request');
+await httpResult(http,httpRequest({headers:{'content-encoding':'gzip'}}),400,'invalid_request');
+assert.equal(admitted,0);assert.equal(executed,0);assert.equal(connections,0);
+admission=false;await httpResult(http,httpRequest(),429,'rate_limited');assert.equal(executed,0);
+admission=undefined;await httpResult(http,httpRequest(),503,'unavailable');assert.equal(executed,0);
+admission=true;await httpResult(http,httpRequest(),200,'reserved_for_review');assert.equal(executed,1);
+reset('stale');await httpResult(http,httpRequest(),200,'not_reserved');
+reset('lateRevocation');await httpResult(http,httpRequest(),503,'outcome_unconfirmed');assert.deepEqual(releases,[true]);
+const unsafe=createCandidateReservationReviewHandler({...httpConfig,enabled:true,execute:async()=>({status:'reserved_for_review',deliveryAuthorized:true,ownerId:actor})});
+await httpResult(unsafe,httpRequest(),503,'outcome_unconfirmed');
+console.log('PASS inactive reservation HTTP review: default disabled, exact origin and route, bounded canonical JSON, duplicate keys, admission contract, sanitized non-delivery outcomes and rollback');

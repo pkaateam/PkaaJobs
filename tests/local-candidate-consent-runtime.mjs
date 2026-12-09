@@ -1,6 +1,7 @@
 // Disposable CI only: authenticate the exact bearer with real Auth before decoding.
 // No hosted fallback, service-role key, public endpoint or credential logging.
 import assert from 'node:assert/strict';
+import {createCandidateReservationReviewHandler} from '../server/proposals/candidate-reservation-review-http.mjs';
 import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
 import {connectOwner} from './protected-provider-lifecycle-runtime.mjs';
 import {createCandidateConsentTransaction,createVerifiedCandidateConsent,createCandidateReservationTransaction} from '../server/proposals/verified-candidate-consent.mjs';
@@ -110,8 +111,17 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  // and distinct matching alerts for the same candidate/vacancy boundary.
  assert.match(alternateAlertId,uuid);assert.notEqual(alternateAlertId,alertId);
  const competing={...request,alertId:alternateAlertId};
+ // The HTTP boundary is invoked in-process, never registered on a listener.
+ const origin='https://review.example.invalid',url=origin+'/review/candidate-alert-reservation';
+ const httpInput=(credential,operation)=>new Request(url,{method:'POST',headers:{origin,'content-type':'application/json',authorization:'Bearer '+credential},body:JSON.stringify({alertId:operation.alertId,jobId:operation.jobId,revision:operation.revision})});
+ // Local fixture admission authenticates the exact bearer. It is not a
+ // durable quota implementation and does not authorize the transaction.
+ const admit=async credential=>{await localVerifier(env)(credential);return true;};
+ const http=createCandidateReservationReviewHandler({enabled:true,origin,admit,execute:api.execute});
+ const foreign=await http(httpInput(foreignToken,request));assert.equal(foreign.status,200);assert.deepEqual(await foreign.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
+ const forbidden=await http(httpInput(employerToken,request));assert.equal(forbidden.status,503);assert.deepEqual(await forbidden.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
  const beforeRace=events.length;
- const results=await Promise.all([api.execute(token,request),api.execute(token,competing)]);
+ const results=await Promise.all([api.execute(token,request),(async()=>{const response=await http(httpInput(token,competing));assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store, private');return response.json();})()]);
  assert.deepEqual(results.map(r=>r.status).sort(),['not_reserved','reserved_for_review']);
  assert.ok(results.every(r=>r.deliveryAuthorized===false&&Object.keys(r).length===2));
  assert.equal(events.slice(beforeRace).filter(([k])=>k==='connection').length,2);
@@ -119,7 +129,9 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  assert.equal(snapshot(),'1');
  assert.deepEqual(await api.execute(token,request),{status:'not_reserved',deliveryAuthorized:false});
  assert.deepEqual(await api.execute(token,competing),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');
+ const replay=await http(httpInput(token,competing));assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');
+ console.log('PASS inactive reservation HTTP composition: actual provider admission fixture, foreign and employer denial, concurrent direct and HTTP transactions, minimal response and duplicate replay');
  console.log('PASS concurrent credential-bound reservation adapters across distinct alerts: independent commits, one durable admission, duplicate replay denial');
  console.log('PASS actual credential-bound reservation adapter: provider verification, foreign and employer denial, committed admission, duplicate denial, precommit rollback and disposal');
- return async()=>{await denied(()=>api.execute(token,request));console.log('PASS actual reservation adapter rejects deleted provider credential');};
+ return async()=>{await denied(()=>api.execute(token,request));const response=await http(httpInput(token,request));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable',deliveryAuthorized:false});console.log('PASS actual reservation adapter rejects deleted provider credential');console.log('PASS inactive reservation HTTP review rejects deleted credential at admission');};
 }
