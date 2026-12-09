@@ -1,0 +1,683 @@
+{
+  "capturedOn": "2026-12-03",
+  "source": "Foundation read-only catalog",
+  "status": "metadata only; non-extension application functions; not deployable SQL",
+  "functions": [
+    {
+      "schema_name": "private",
+      "function_name": "capture_audit_evidence",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "9945aa82616c9b3cb3eb33d8867bcc50"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "change_ordinary_account_role",
+      "arguments": "p_target uuid, p_role text, p_expected_present boolean, p_grant boolean, p_reason text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "08b5ea10bd4bc93c051307d5936aa218"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "create_security_incident_once",
+      "arguments": "p_request_id uuid, p_category text, p_severity text, p_title text, p_reason text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "465e40ef43b8e8ef344a822c841e2ce0"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "expire_due_vacancies",
+      "arguments": "",
+      "result_type": "integer",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "30830f443585dea71c98666a9d7c7fd3"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "guard_company_identity_review",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "b9e6edd0a7fe70ebedc723acca46d226"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "guard_vacancy_review_revision",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "24121e4c712fc8c74b5ef12b0a45270e"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "handle_new_user",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "8fc6e2cf0a79726ac51bb441fb5c5e67"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "has_own_application_for_job",
+      "arguments": "p_job_id uuid",
+      "result_type": "boolean",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "e1452168aee9b761dc0d8999cb2d3462"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "is_admin",
+      "arguments": "",
+      "result_type": "boolean",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "c8318d440878a2e56250d570fed0313e"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "lock_company_for_verification_request",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "9b5fd617865bc531305b793344ca9eae"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "manage_security_incident",
+      "arguments": "p_id uuid, p_expected_status text, p_action text, p_category text, p_severity text, p_title text, p_reason text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "c13abb7dce8288f88c956b73f82ac176"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "owns_company",
+      "arguments": "company_uuid uuid",
+      "result_type": "boolean",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "e08408c72a9ad6fa08c2ea8a1e671d15"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "record_initial_application_submission",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "07e00a5d08c78a104384c47a2eb3e3ba"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "renew_expired_vacancy_atomic",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone, p_new_expires_at timestamp with time zone",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "cc775adafb4b45f2ac724ff36ff38982"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "require_atomic_employer_verification",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "cf42f93ca8eaeb76635e457716943e6a"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "require_atomic_vacancy_decision",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "bc9841f77a8609b99c7a4de2195b0233"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "resubmit_closed_vacancy_atomic",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "7a8d5219882663a1d99c8128844b88a9"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "review_employer_verification_atomic",
+      "arguments": "p_request_id uuid, p_decision text, p_notes text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "4a949951385e1582b43ddc831dd0050a"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "review_pending_vacancy_atomic",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone, p_decision text, p_notes text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "c2965f5922ef65ebbab5b2d8a7a0504d"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "revoke_company_verification_atomic",
+      "arguments": "p_company_id uuid, p_expected_name text, p_reason text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "3b96b2ae5b3da1d416c35b27f3f60941"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "set_job_publication_time",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "92c365b3688c37a040c1b8e078d2ddc5"
+    },
+    {
+      "schema_name": "private",
+      "function_name": "validate_application_cv_object",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "d66b219049878b3b8922169d10d2cbae"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_audit_activity_summary",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "9042f50353644bf6ede8459f46c35da5"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_audit_evidence_page",
+      "arguments": "p_source text, p_state text, p_event uuid, p_after_source text, p_after_id uuid",
+      "result_type": "TABLE(source text, event_id uuid, integrity_state text, live_action text, retained_action text, live_at timestamp with time zone, retained_at timestamp with time zone, captured_at timestamp with time zone)",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "3180864b279cdf1100beafc3825d4184"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_audit_integrity_health",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "fa6deec0a7932d9b753ad6e406784bf5"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_change_ordinary_account_role",
+      "arguments": "p_target uuid, p_role text, p_expected_present boolean, p_grant boolean, p_reason text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "3e63bb032e7b4c482ccf4eb8bc867270"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_control_overview",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "f190b8de9728e61482468c08675475a5"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_create_security_incident_once",
+      "arguments": "p_request_id uuid, p_category text, p_severity text, p_title text, p_reason text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "4613e1d6bed2205fb98d247333093698"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_integrated_audit",
+      "arguments": "p_source text, p_action text, p_actor uuid, p_subject uuid, p_from timestamp with time zone, p_to timestamp with time zone, p_before_time timestamp with time zone, p_before_source text, p_before_id uuid",
+      "result_type": "TABLE(source text, event_id uuid, subject_id uuid, actor_id uuid, action text, detail text, notes text, event_at timestamp with time zone)",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "2218bc1ebb9134459270c841bed96898"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_integrated_audit_export",
+      "arguments": "p_source text, p_action text, p_actor uuid, p_subject uuid, p_from timestamp with time zone, p_to timestamp with time zone",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "a75ca60995a8dae091c46f1c412d2f00"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_manage_security_incident",
+      "arguments": "p_id uuid, p_expected_status text, p_action text, p_category text, p_severity text, p_title text, p_reason text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "cf64d7f88ea8216aac9b513ebec23c08"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_security_incident_summary",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "75535722c91e1761642d6dd872c8c3cf"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_vacancy_health",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "808a2cfa3ef4babebe351dffdbba1162"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "audit_my_unlinked_application_cvs",
+      "arguments": "",
+      "result_type": "TABLE(storage_path text, last_modified timestamp with time zone)",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "99ffa10d1c649b3a0939b4f8514b1a5d"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "guard_company_logo_reference",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "8a8d53fff2108ab541b231f240758883"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "guard_review_fields",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "553124c60eab6139ea160bc3a7323f13"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_candidate_dashboard",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "aca62066e2231d2aec90b9223bb1d2eb"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_employer_dashboard",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "4b345829fd7954dd6f1254dc20ae6853"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_employer_recruitment_activity",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "c7d9e67802b00dd7bd0507a9ccaf9b6a"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_employer_recruitment_conversion",
+      "arguments": "",
+      "result_type": "jsonb",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "cc1b8f3dda6f827d9670a4e6bda6d3e8"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_recent_career_matches",
+      "arguments": "",
+      "result_type": "TABLE(id uuid, title text, location text, employment_type text, work_mode text, published_at timestamp with time zone)",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "s",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "fce57a423c5e6b97cbc72fe449fd9185"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "record_application_status_change",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "d2ac8e4ac5f018eba2d9d007ee8ca219"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "renew_expired_vacancy",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone, p_new_expires_at timestamp with time zone",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "fc06f71943368d825fe271f968a8bebd"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "resubmit_closed_vacancy",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "fd48a2c1cbc1f6df8a9c4769ce910be7"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "review_employer_verification",
+      "arguments": "p_request_id uuid, p_decision text, p_notes text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "b562d85a43d90dc965de9fab1b1627b9"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "review_pending_vacancy",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone, p_decision text, p_notes text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "c43bad2a309acdac75748a7496ff57f4"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "revoke_company_verification",
+      "arguments": "p_company_id uuid, p_expected_name text, p_reason text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "29e8621fdae80492f101e890a4d61536"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "rls_auto_enable",
+      "arguments": "",
+      "result_type": "event_trigger",
+      "owner": "postgres",
+      "security_definer": true,
+      "volatility": "v",
+      "configuration": [
+        "search_path=pg_catalog"
+      ],
+      "fingerprint": "846ec2fbff751d24b890656d63c3a9bf"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "set_application_company",
+      "arguments": "",
+      "result_type": "trigger",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "4dc93708dd13870017ca67fcb2f46e7f"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "set_my_saved_job",
+      "arguments": "p_job_id uuid, p_saved boolean",
+      "result_type": "boolean",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "bd86899023e95b343647ca15f890a9d6"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "submit_application_with_cv",
+      "arguments": "p_job_id uuid, p_application_id uuid, p_cover_letter text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "3f460af26b35407528e4c392ba91fdfa"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "submit_application_with_cv_verified",
+      "arguments": "p_job_id uuid, p_application_id uuid, p_cover_letter text, p_company_id uuid, p_company_name text",
+      "result_type": "uuid",
+      "owner": "postgres",
+      "security_definer": false,
+      "volatility": "v",
+      "configuration": [
+        "search_path=\"\""
+      ],
+      "fingerprint": "554e12217f1a8ca39b3e94c692de1fa6"
+    }
+  ]
+}

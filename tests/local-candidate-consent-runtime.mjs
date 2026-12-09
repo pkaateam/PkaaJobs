@@ -1,0 +1,296 @@
+// Disposable CI only: authenticate the exact bearer with real Auth before decoding.
+// No hosted fallback, service-role key, public endpoint or credential logging.
+import assert from 'node:assert/strict';
+import {createCandidateReservationReviewHandler,createDurableCandidateReservationReviewTransaction} from '../server/proposals/candidate-reservation-review-http.mjs';
+import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
+import {connectOwner} from './protected-provider-lifecycle-runtime.mjs';
+import {createCandidateConsentTransaction,createVerifiedCandidateConsent,createCandidateReservationTransaction,createCandidateAdmissionTransaction} from '../server/proposals/verified-candidate-consent.mjs';
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const fixtureEmail=/^pkaajobs-(?:admin-test-(?:candidate|employer|admin)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
+function localVerifier(env){
+ const origin=acceptanceOrigin(env);
+ assert.equal(origin.origin,'http://127.0.0.1:54321');
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
+ assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
+ assert.match(env.PK_LOCAL_DB_MARKER,uuid);
+ assert.equal(env.PK_LOCAL_DB_MARKER,process.env.PK_LOCAL_DB_MARKER);
+ assertPublishableKey(env.PK_TEST_PUBLISHABLE_KEY);
+ return async token=>{
+  try{
+   if(typeof token!=='string'||token.length>16384||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw Error();
+   const target=acceptanceURL(origin,'/auth/v1/user');
+   const response=await fetch(target,{headers:{apikey:env.PK_TEST_PUBLISHABLE_KEY,Authorization:'Bearer '+token},redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(15000)});
+   if(response.status!==200||response.redirected||response.url!==target){await response.body?.cancel();throw Error();}
+   const user=await response.json(),c=JSON.parse(Buffer.from(token.split('.')[1],'base64url')),time=Date.now()/1000;
+   if(!['http://127.0.0.1:54321/auth/v1','http://localhost:54321/auth/v1'].includes(c.iss)||!(c.aud==='authenticated'||Array.isArray(c.aud)&&c.aud.length===1&&c.aud[0]==='authenticated')||!uuid.test(c.sub)||!uuid.test(c.session_id)||c.role!=='authenticated'||c.is_anonymous!==false||!Number.isSafeInteger(c.iat)||!Number.isSafeInteger(c.exp)||c.iat>time+30||c.iat>=c.exp||c.exp<=time||user.id!==c.sub||user.role!=='authenticated'||user.is_anonymous!==false||!fixtureEmail.test(user.email||'')||(user.banned_until!=null&&(!Number.isFinite(Date.parse(user.banned_until))||Date.parse(user.banned_until)>Date.now())))throw Error();
+   return Object.freeze({sub:c.sub,session_id:c.session_id,role:c.role,is_anonymous:false,exp:c.exp});
+  }catch{throw Error('Disposable provider verification denied');}
+ };
+}
+function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',contextKind='role',boundsFault='',poolFault='',observe=()=>{}}){
+ const verify=localVerifier(env);let verifications=0;
+ const connect=async()=>{
+  const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+  observe('connection');
+  // Actual synthetic session contamination, not a provider or global mutation.
+  if(poolFault==='checkout')await client.query("select set_config('request.jwt.claim.role','anon',false)");
+  return {async query(sql,params){
+   const result=await client.query(sql,params);
+   if(sql.includes('review_admit_candidate_alert()'))observe('admission',result.rows[0]?.allowed);
+   // Synthetic connection only: mutate actual local claims, never provider data.
+   if((contextFault==='before'&&sql.startsWith("select set_config('request.jwt.claims'"))||(contextFault==='after'&&sql.includes('review_admit_candidate_alert()'))){
+    const drift={
+     role:"select set_config('request.jwt.claim.role','anon',true)",
+     subject:"select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000000',true)",
+     session:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{session_id}',to_jsonb('00000000-0000-0000-0000-000000000000'::text))::text,true)",
+     anonymous:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{is_anonymous}','true'::jsonb)::text,true)",
+     extra:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{synthetic_extra}','true'::jsonb)::text,true)",
+     legacy:"select set_config('request.jwt.claim',current_setting('request.jwt.claims'),true)"
+    }[contextKind];
+    assert.ok(drift);await client.query(drift);
+    observe('context-fault');
+   }
+   // Synthetic only: mutate one actual transaction-local timeout after debit.
+   if(boundsFault&&sql.includes('review_admit_candidate_alert()')){
+    const drift={statement:"select set_config('statement_timeout','6s',true)",lock:"select set_config('lock_timeout','4s',true)",idle:"select set_config('idle_in_transaction_session_timeout','21s',true)"}[boundsFault];
+    assert.ok(drift);await client.query(drift);observe('bounds-fault');
+   }
+   if(sql.startsWith("select current_setting('statement_timeout'")){
+    const b=result.rows[0];observe('bounds',b?.statement_limit==='5s'&&b?.lock_limit==='3s'&&b?.idle_limit==='20s');
+   }
+   if(sql.startsWith('select (auth.jwt()::jsonb='))observe('context',result.rows[0]?.context_ok);
+   if(sql.includes('review_reserve_candidate_alert('))observe('reservation',result.rows[0]?.result?.status);
+   if(sql.includes('review_set_candidate_alert_consent('))observe('consent',result.rows[0]?.accepted);
+   if(sql.includes('candidate_alert_lock_active_session()'))observe('gate',result.rows[0]?.active);
+   if(sql==='rollback')observe('rollback',result.command==='ROLLBACK');
+   if(sql==='commit'){
+    observe('commit',result.command==='COMMIT');
+    if(poolFault==='claims')await client.query("select set_config('request.jwt.claim.role','anon',false)");
+    if(poolFault==='timeout')await client.query("select set_config('statement_timeout',case when current_setting('statement_timeout')='7s' then '8s' else '7s' end,false)");
+   }
+   if(sql.includes(' as pool_clean,'))observe('pool-clean',result.rows[0]?.pool_clean);
+   return result;
+  },async release(discard){await client.release(discard);observe('release',discard);}};
+ };
+ return {enabled:true,connect,verifyCredential:async token=>{
+  const claims=await verify(token);
+  if(++verifications===(failVerification||(failPrecommit?2:0)))throw Error('Synthetic precommit failure');
+  return claims;
+ }};
+}
+function localCandidateConsent(options){
+ return (options.admission?createCandidateAdmissionTransaction:options.reservation?createCandidateReservationTransaction:createCandidateConsentTransaction)(localCandidateOptions(options));
+}
+export async function verifyRealCandidateConsent({env,container,a,b,employer,enablePreference,disablePreference,snapshot}){
+ const events=[],api=localCandidateConsent({env,container,observe:(...x)=>events.push(x)});
+ assert.throws(()=>createVerifiedCandidateConsent({enabled:true,connect:async()=>{},auth:{getClaims:async()=>{},getUser:async()=>{}},issuer:'http://127.0.0.1:54321/auth/v1'}));
+ const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
+ const revisionRequest={action:'revision'};
+ const confirmation=(revision,granted=true)=>({action:'confirm',revision,granted,locale:'en',confirmed:true});
+ disablePreference();enablePreference();
+ const ready=await api.execute(b.token,revisionRequest);
+ assert.equal(ready.status,'confirmation_required');assert.equal(ready.deliveryAuthorized,false);assert.match(ready.revision,uuid);
+ const baseline=snapshot();
+ assert.deepEqual(await api.execute(a.token,confirmation(ready.revision)),{status:'not_confirmed',deliveryAuthorized:false});
+ assert.ok(snapshot()===baseline,'Foreign revision changed state');
+ const before=events.length,parts=b.token.split('.');
+ const forged=[parts[0],parts[1],(parts[2][0]==='A'?'B':'A')+parts[2].slice(1)].join('.');
+ await denied(()=>api.execute(forged,revisionRequest));
+ await denied(()=>api.execute(b.token,{...confirmation(ready.revision),ownerId:a.id}));
+ assert.equal(events.length,before,'Unverified request opened database connection');
+ await denied(()=>api.execute(employer.token,revisionRequest));
+ assert.ok(snapshot()===baseline,'Denied requests changed state');
+ assert.deepEqual(await api.execute(b.token,confirmation(ready.revision)),{status:'confirmed',deliveryAuthorized:false});
+ const next=await api.execute(b.token,revisionRequest);
+ assert.equal(next.status,'confirmation_required');assert.notEqual(next.revision,ready.revision);
+ const confirmed=snapshot();
+ assert.deepEqual(await api.execute(b.token,confirmation(ready.revision)),{status:'not_confirmed',deliveryAuthorized:false});
+ assert.ok(snapshot()===confirmed,'Stale confirmation changed state');
+ const rollbackEvents=[],failing=localCandidateConsent({env,container,failPrecommit:true,observe:(...x)=>rollbackEvents.push(x)});
+ await denied(()=>failing.execute(b.token,confirmation(next.revision,false)));
+ assert.ok(rollbackEvents.some(([k,v])=>k==='consent'&&v===true),'Real mutation did not execute');
+ assert.ok(rollbackEvents.some(([k,v])=>k==='rollback'&&v===true),'Real rollback not confirmed');
+ assert.ok(rollbackEvents.some(([k,v])=>k==='release'&&v===true),'Failed connection not discarded');
+ assert.ok(snapshot()===confirmed,'Rollback failed to restore exact state');
+ assert.deepEqual(await api.execute(b.token,confirmation(next.revision,false)),{status:'confirmed',deliveryAuthorized:false});
+ disablePreference();
+ assert.deepEqual(await api.execute(b.token,revisionRequest),{status:'unavailable',deliveryAuthorized:false});
+ console.log('PASS actual candidate consent adapter: real provider signature verification, hosted issuer boundary, foreign revision, owner injection, employer denial, real PostgreSQL mutation, stale denial, precommit rollback and disposal');
+}
+export async function verifyRevokedCandidateConsent({env,container,revoked}){
+ const events=[],api=localCandidateConsent({env,container,observe:(...x)=>events.push(x)});
+ await assert.rejects(()=>api.execute(revoked.token,{action:'revision'}),{message:'Candidate consent authorization unavailable'});
+ // The review schema has already been cleaned; denial must precede any
+ // attempted private consent operation, not rely on a missing SQL routine.
+ assert.ok(events.length===0||events.some(([k,v])=>k==='gate'&&v===false),'Revoked credential did not fail at authorization boundary');
+ assert.ok(!events.some(([k])=>k==='commit'),'Revoked credential committed');
+ console.log('PASS actual candidate consent adapter authorization after real provider logout');
+}
+
+export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota,verifyQuotaIsolation}){
+ const events=[],api=localCandidateConsent({env,container,reservation:true,observe:(...x)=>events.push(x)});
+ const request={action:'reserve',alertId,jobId,revision};
+ const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
+ const baseline=snapshot();assert.equal(baseline,'0');
+ const parts=token.split('.'),forged=[parts[0],parts[1],(parts[2][0]==='A'?'B':'A')+parts[2].slice(1)].join('.');
+ await denied(()=>api.execute(forged,request));await denied(()=>api.execute(token,{...request,ownerId:alertId}));assert.equal(events.length,0);
+ await denied(()=>api.execute(employerToken,request));
+ assert.deepEqual(await api.execute(foreignToken,request),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
+ const failed=[],failing=localCandidateConsent({env,container,reservation:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
+ await denied(()=>failing.execute(token,request));assert.ok(failed.some(([k,v])=>k==='reservation'&&v==='reserved_for_review'));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),baseline);
+ // Competing actual server adapter transactions use independent connections
+ // and distinct matching alerts for the same candidate/vacancy boundary.
+ assert.match(alternateAlertId,uuid);assert.notEqual(alternateAlertId,alertId);
+ const competing={...request,alertId:alternateAlertId};
+ // The HTTP boundary is invoked in-process, never registered on a listener.
+ const origin='https://review.example.invalid',url=origin+'/review/candidate-alert-reservation';
+ const httpInput=(credential,operation)=>new Request(url,{method:'POST',headers:{origin,'content-type':'application/json',authorization:'Bearer '+credential},body:JSON.stringify({alertId:operation.alertId,jobId:operation.jobId,revision:operation.revision})});
+ // Local fixture admission authenticates the exact bearer. It is not a
+ // durable quota implementation and does not authorize the transaction.
+ const admit=async credential=>{await localVerifier(env)(credential);return true;};
+ const http=createCandidateReservationReviewHandler({enabled:true,origin,admit,execute:api.execute});
+ const foreign=await http(httpInput(foreignToken,request));assert.equal(foreign.status,200);assert.deepEqual(await foreign.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
+ const forbidden=await http(httpInput(employerToken,request));assert.equal(forbidden.status,503);assert.deepEqual(await forbidden.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
+ const durableEvents=[],durable=createDurableCandidateReservationReviewTransaction({...localCandidateOptions({env,container,observe:(...x)=>durableEvents.push(x)}),origin});
+ assert.equal(quotaSnapshot(),'1');
+ // Exercise the durable factory, not the provider-only admission fixture.
+ await verifyQuotaIsolation(async({peerQuota,employerQuota,peerReservation})=>{
+  assert.equal(peerQuota(),'0');assert.equal(employerQuota(),'0');assert.equal(peerReservation(),'0');
+  const malformed=await durable(new Request(url,{method:'POST',headers:{origin,'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({alertId,jobId,revision,ownerId:alertId})}));
+  assert.equal(malformed.status,400);assert.deepEqual(await malformed.json(),{status:'invalid_request',deliveryAuthorized:false});assert.equal(durableEvents.length,0);
+  const wrongRole=await durable(httpInput(employerToken,request));assert.equal(wrongRole.status,503);assert.deepEqual(await wrongRole.json(),{status:'unavailable',deliveryAuthorized:false});
+  assert.equal(employerQuota(),'0');assert.equal(quotaSnapshot(),'1');assert.ok(!durableEvents.some(([k])=>k==='admission'||k==='reservation'||k==='commit'));
+  durableEvents.length=0;
+  // Foreign candidate can spend only its own quota, without accessing the
+  // target's alert. Two concurrent attempts must debit that peer exactly twice.
+  const foreignResponses=await Promise.all([durable(httpInput(foreignToken,request)),durable(httpInput(foreignToken,competing))]);
+  for(const response of foreignResponses){assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store, private');assert.deepEqual(await response.json(),{status:'not_reserved',deliveryAuthorized:false});}
+  assert.equal(peerQuota(),'2');assert.equal(employerQuota(),'0');assert.equal(quotaSnapshot(),'1');assert.equal(snapshot(),baseline);assert.equal(peerReservation(),'0');
+  assert.equal(durableEvents.filter(([k,v])=>k==='admission'&&v===true).length,2);assert.equal(durableEvents.filter(([k,v])=>k==='reservation'&&v==='not_reserved').length,2);assert.equal(durableEvents.filter(([k,v])=>k==='commit'&&v===true).length,4);
+  durableEvents.length=0;
+ });
+ console.log('PASS durable HTTP cross-account quota isolation: malformed no debit, employer denied, foreign candidate own quota only, concurrent foreign alert denial, exact peer cleanup');
+ // Hold only the target's existing rate counter from a distinct disposable
+ // connection. The real HTTP admission must hit its database lock timeout,
+ // not misreport a confirmed quota exhaustion or start reservation work.
+ const actor=(await localVerifier(env)(token)).sub;
+ const holder=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+ let holderCommitted=false;
+ try{
+  assert.equal((await holder.query('begin isolation level read committed read write')).command,'BEGIN');
+  const locked=await holder.query('select user_id from private.candidate_alert_review_rate_limits where user_id=$1::uuid for update',[actor]);
+  assert.deepEqual(locked.rows,[{user_id:actor}]);
+  const beforeTimeout=durableEvents.length;
+  const response=await durable(httpInput(token,request));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable',deliveryAuthorized:false});
+  const observed=durableEvents.slice(beforeTimeout);
+  assert.equal(observed.filter(([k])=>k==='connection').length,1);
+  assert.ok(observed.some(([k,v])=>k==='release'&&v===true));assert.ok(!observed.some(([k])=>k==='commit'||k==='reservation'||k==='admission'));
+  assert.equal((await holder.query('rollback')).command,'ROLLBACK');holderCommitted=true;
+ }finally{await holder.release(!holderCommitted);}
+ assert.equal(quotaSnapshot(),'1');assert.equal(snapshot(),baseline);
+ // Do not mix the expected failed connection with the later race evidence.
+ durableEvents.length=0;
+ console.log('PASS durable HTTP quota lock timeout: actual independent counter lock, fail closed, failed connection disposal, unchanged quota and no reservation');
+ // Admission must still commit when only the owned alert row is locked.
+ // The reservation's eligibility locks then encounter a real lock timeout.
+ const reservationHolder=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+ let reservationHolderRolledBack=false;
+ try{
+  assert.equal((await reservationHolder.query('begin isolation level read committed read write')).command,'BEGIN');
+  const locked=await reservationHolder.query('select id from public.candidate_job_alerts where user_id=$1::uuid and id=$2::uuid for update',[actor,alertId]);
+  assert.deepEqual(locked.rows,[{id:alertId}]);
+  const response=await durable(httpInput(token,request));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(response.headers.get('cache-control'),'no-store, private');
+  assert.equal(durableEvents.filter(([k])=>k==='connection').length,2);
+  assert.equal(durableEvents.filter(([k,v])=>k==='commit'&&v===true).length,1);
+  assert.ok(durableEvents.some(([k,v])=>k==='admission'&&v===true));
+  assert.ok(durableEvents.some(([k,v])=>k==='release'&&v===true));assert.ok(!durableEvents.some(([k])=>k==='reservation'));
+  assert.equal((await reservationHolder.query('rollback')).command,'ROLLBACK');reservationHolderRolledBack=true;
+ }finally{await reservationHolder.release(!reservationHolderRolledBack);}
+ assert.equal(quotaSnapshot(),'2');assert.equal(snapshot(),baseline);
+ durableEvents.length=0;
+ console.log('PASS durable HTTP reservation lock timeout: committed debit retained, actual owned alert lock, unconfirmed outcome, failed connection disposal and no new reservation');
+ const failedHttpEvents=[],failedHttp=createDurableCandidateReservationReviewTransaction({...localCandidateOptions({env,container,failVerification:4,observe:(...x)=>failedHttpEvents.push(x)}),origin});
+ const unconfirmed=await failedHttp(httpInput(token,request));assert.equal(unconfirmed.status,503);assert.deepEqual(await unconfirmed.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'3');assert.equal(snapshot(),baseline);
+ assert.ok(failedHttpEvents.some(([k,v])=>k==='reservation'&&v==='reserved_for_review'));assert.ok(failedHttpEvents.some(([k,v])=>k==='rollback'&&v===true));assert.equal(failedHttpEvents.filter(([k,v])=>k==='commit'&&v===true).length,1);
+ const beforeRace=events.length;
+ const results=await Promise.all([api.execute(token,request),(async()=>{const response=await durable(httpInput(token,competing));assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store, private');return response.json();})()]);
+ assert.deepEqual(results.map(r=>r.status).sort(),['not_reserved','reserved_for_review']);
+ assert.ok(results.every(r=>r.deliveryAuthorized===false&&Object.keys(r).length===2));
+ assert.equal(events.slice(beforeRace).filter(([k])=>k==='connection').length,1);
+ assert.equal(events.slice(beforeRace).filter(([k,v])=>k==='commit'&&v===true).length,1);
+ assert.equal(durableEvents.filter(([k])=>k==='connection').length,2);assert.equal(durableEvents.filter(([k,v])=>k==='commit'&&v===true).length,2);
+ assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'4');
+ assert.deepEqual(await api.execute(token,request),{status:'not_reserved',deliveryAuthorized:false});
+ assert.deepEqual(await api.execute(token,competing),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');
+ const replay=await durable(httpInput(token,competing));assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'5');
+ seedQuota(9,false);const beforeQuotaRace=durableEvents.length;
+ const quotaResponses=await Promise.all([durable(httpInput(token,request)),durable(httpInput(token,competing))]);assert.deepEqual(quotaResponses.map(r=>r.status).sort((a,b)=>a-b),[200,429]);
+ for(const response of quotaResponses)assert.deepEqual(await response.json(),{status:response.status===429?'rate_limited':'not_reserved',deliveryAuthorized:false});
+ assert.equal(quotaSnapshot(),'10');assert.equal(snapshot(),'1');assert.equal(durableEvents.slice(beforeQuotaRace).filter(([k])=>k==='reservation').length,1);
+ const limited=await durable(httpInput(token,request));assert.equal(limited.status,429);assert.deepEqual(await limited.json(),{status:'rate_limited',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'10');
+ seedQuota(10,true);const renewed=await durable(httpInput(token,request));assert.equal(renewed.status,200);assert.deepEqual(await renewed.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'1');
+ console.log('PASS durable reservation HTTP integration: committed quota before reservation, retained debit after rollback, concurrent final slot, confirmed 429, renewal and one durable reservation');
+ console.log('PASS inactive reservation HTTP composition: actual provider admission fixture, foreign and employer denial, concurrent direct and HTTP transactions, minimal response and duplicate replay');
+ console.log('PASS concurrent credential-bound reservation adapters across distinct alerts: independent commits, one durable admission, duplicate replay denial');
+ console.log('PASS actual credential-bound reservation adapter: provider verification, foreign and employer denial, committed admission, duplicate denial, precommit rollback and disposal');
+ return async()=>{await denied(()=>api.execute(token,request));const response=await http(httpInput(token,request));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable',deliveryAuthorized:false});const durableDeleted=await durable(httpInput(token,request));assert.equal(durableDeleted.status,503);assert.deepEqual(await durableDeleted.json(),{status:'unavailable',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'0');console.log('PASS actual reservation adapter rejects deleted provider credential');console.log('PASS inactive reservation HTTP review rejects deleted credential at admission');console.log('PASS durable reservation HTTP rejects deleted credential without recreating quota');};
+}
+
+export async function verifyRealCandidateAdmission({env,container,token,employerToken,snapshot,seed}){
+ const events=[],api=localCandidateConsent({env,container,admission:true,observe:(...x)=>events.push(x)});
+ const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
+ assert.equal(snapshot(),'0');
+ for(const fault of ['before','after']){
+  const seen=[],faulted=localCandidateConsent({env,container,admission:true,contextFault:fault,observe:(...x)=>seen.push(x)});
+  await denied(()=>faulted.admit(token));
+  assert.ok(seen.some(([k])=>k==='context-fault'));assert.ok(seen.some(([k,v])=>k==='context'&&v===false));
+  assert.equal(seen.some(([k])=>k==='admission'),fault==='after');
+  assert.ok(seen.some(([k,v])=>k==='rollback'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));
+  assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
+ }
+ console.log('PASS actual candidate database context readback: synthetic scalar drift before work and after quota mutation, rollback and unchanged quota');
+ for(const kind of ['subject','session','anonymous','extra','legacy']){
+  for(const phase of ['before','after']){
+   const seen=[],faulted=localCandidateConsent({env,container,admission:true,contextFault:phase,contextKind:kind,observe:(...x)=>seen.push(x)});
+   await denied(()=>faulted.admit(token));
+   assert.ok(seen.some(([k])=>k==='context-fault'));
+   assert.deepEqual(seen.filter(([k])=>k==='context').map(([,v])=>v),phase==='before'?[false]:[true,false]);
+   assert.equal(seen.some(([k,v])=>k==='admission'&&v===true),phase==='after');
+   assert.ok(seen.some(([k,v])=>k==='rollback'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));
+   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
+  }
+ }
+ console.log('PASS actual candidate extended context integrity: scalar subject, JSON session, anonymity, extra claims and equivalent legacy JWT rejected before work and after debit, exact rollback and disposal');
+ for(const fault of ['statement','lock','idle']){
+  const seen=[],faulted=localCandidateConsent({env,container,admission:true,boundsFault:fault,observe:(...x)=>seen.push(x)});
+  await denied(()=>faulted.admit(token));
+  assert.deepEqual(seen.filter(([k])=>k==='bounds').map(([,v])=>v),[true,false]);
+  assert.ok(seen.some(([k])=>k==='bounds-fault'));assert.ok(seen.some(([k,v])=>k==='admission'&&v===true));
+  assert.ok(seen.some(([k,v])=>k==='rollback'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));
+  assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
+ }
+ console.log('PASS actual precommit timeout integrity: statement, lock and idle setting drift after quota mutation, fail-closed rollback, exact unchanged quota and connection disposal');
+ await denied(()=>api.admit(employerToken));assert.equal(snapshot(),'0');
+ const failed=[],failing=localCandidateConsent({env,container,admission:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
+ await denied(()=>failing.admit(token));assert.ok(failed.some(([k,v])=>k==='admission'&&v===true));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),'0');
+ assert.equal(await api.admit(token),true);assert.equal(snapshot(),'1');
+ const dirty=[],dirtyCheckout=localCandidateConsent({env,container,admission:true,poolFault:'checkout',observe:(...x)=>dirty.push(x)});
+ await denied(()=>dirtyCheckout.admit(token));assert.deepEqual(dirty.filter(([k])=>k==='pool-clean').map(([,v])=>v),[false]);assert.ok(dirty.some(([k,v])=>k==='release'&&v===true));assert.ok(!dirty.some(([k])=>k==='admission'||k==='commit'));assert.equal(snapshot(),'1');
+ let persisted=1;
+ for(const fault of ['claims','timeout']){
+  const seen=[],faulted=localCandidateConsent({env,container,admission:true,poolFault:fault,observe:(...x)=>seen.push(x)});
+  await denied(()=>faulted.admit(token));assert.equal(snapshot(),String(++persisted));
+  assert.ok(seen.some(([k,v])=>k==='commit'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));assert.ok(!seen.some(([k])=>k==='rollback'||k==='reservation'));
+  assert.deepEqual(seen.filter(([k])=>k==='pool-clean').map(([,v])=>v),fault==='claims'?[true,false]:[true,true]);
+ }
+ console.log('PASS actual candidate connection hygiene: dirty checkout denied, postcommit claim and timeout contamination discarded, exact committed debit preserved');
+ seed(9,false);const before=events.length;
+ const results=await Promise.all([api.admit(token),api.admit(token)]);assert.deepEqual(results.sort(),[false,true]);assert.equal(snapshot(),'10');
+ assert.equal(events.slice(before).filter(([k])=>k==='connection').length,2);assert.equal(events.slice(before).filter(([k,v])=>k==='commit'&&v===true).length,2);
+ assert.equal(await api.admit(token),false);assert.equal(snapshot(),'10');
+ seed(10,true);assert.equal(await api.admit(token),true);assert.equal(snapshot(),'1');
+ console.log('PASS durable candidate admission: actual provider authorization, precommit rollback, concurrent final slot, committed exhaustion and window renewal');
+ return async()=>{await denied(()=>api.admit(token));assert.equal(snapshot(),'0');console.log('PASS candidate admission deleted credential and counter cascade');};
+}

@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {createEmployerCatalogHandler} from '../server/proposals/employer-service-catalog-http.mjs';
+const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const actor=id(1),company=id(2),session=id(3),requestId=id(4),origin='https://fixture.example.invalid',token='synthetic.fixture.token',clock=Date.parse('2026-12-03T12:00:00Z'),ts='2026-12-03T11:00:00.000001Z';
+const path='/business/employer/service-catalog';
+let mode='normal',admissions=0,connections=0,queries=[],releases=[];
+const row={id:requestId,company_id:company,plan_id:'featured-weekly',price_revision:'v1',status:'quote_review',created_at:ts,amount:'12.50',currency:'USD'};
+const config={origin,now:()=>clock,authorizeRequest:async credential=>{assert.equal(credential,token);admissions++;if(mode==='denied')throw Error('private admission');return {actorId:actor,allowed:mode!=='limited'};},verifyCredential:async credential=>{assert.equal(credential,token);return {sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:clock/1000+60};},connect:async()=>{connections++;return {query:async(sql,params)=>{
+ queries.push({sql,params});
+ if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
+ if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions'))return {rows:mode==='revoked'?[]:[{id:session}]};
+ if(sql.startsWith('select user_id'))return {rows:[{user_id:actor}]};
+ if(sql.startsWith('select id from public.companies'))return {rows:mode==='foreign'?[]:[{id:company}]};
+ if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,employer:true,session:true,company:true}]};
+ if(sql.startsWith('select plan_id,revision'))return {rows:mode==='missingPrice'?[]:[{plan_id:params[0],revision:params[1],amount:'12.50',currency:'USD'}]};
+ throw Error('Unexpected SQL');
+ },release:async destroy=>releases.push(destroy)};}};
+const req=(payload={companyId:company},url=path,headers={},method='POST')=>new Request(origin+url,{method,headers:{origin,authorization:'Bearer '+token,'content-type':'application/json',...headers},body:method==='POST'?JSON.stringify(payload):undefined});
+assert.equal((await createEmployerCatalogHandler(config)(req())).status,503);assert.equal(admissions,0);
+const handler=createEmployerCatalogHandler({...config,enabled:true,commercialEnabled:true,approvedRevisions:[{planId:'featured-weekly',revision:'v1'}]});
+for(const [request,status] of [[req(undefined,path,{},'GET'),405],[req(undefined,path,{origin:'https://foreign.invalid'}),403],[req(undefined,path,{authorization:'Bearer invalid'}),401],[req(undefined,path+'?actor=forged'),400],[req(undefined,'/unknown'),404],[new Request('https://foreign.invalid'+path,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({companyId:company})}),403]])assert.equal((await handler(request)).status,status);
+assert.equal(admissions,0);
+for(const payload of [null,[],{}, {companyId:company,actorId:actor},{companyId:company,price:'0.01'},{companyId:'x'.repeat(600)}])assert.equal((await handler(req(payload))).status,400);
+assert.equal((await handler(req(undefined,path,{'content-type':'text/plain'}))).status,400);
+assert.equal(connections,0);
+mode='denied';assert.equal((await handler(req())).status,403);mode='limited';assert.equal((await handler(req())).status,429);assert.equal(connections,0);
+mode='normal';let response=await handler(req());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+const body=await response.json();assert.equal(body.status,'ok');assert.equal(body.companyId,company);assert.equal(body.paymentActionsEnabled,false);assert.equal(body.plans.length,4);
+assert.deepEqual(body.plans[2].price,{amount:'12.50',currency:'USD',revision:'v1'});assert.equal(body.plans[1].price,null);assert.equal(body.plans[3].price,null);assert.ok(body.plans.every(p=>p.checkoutEnabled===false&&p.automaticActivation===false));
+assert.deepEqual(queries.find(q=>q.sql.startsWith('select plan_id,revision')).params,['featured-weekly','v1']);assert.equal(queries.at(-1).sql,'commit');assert.ok(!queries.some(q=>q.sql.startsWith('insert into')));assert.deepEqual(releases,[false]);
+for(const failure of ['foreign','revoked','missingPrice']){mode=failure;queries=[];response=await handler(req());assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable'});assert.equal(queries.at(-1).sql,'rollback');assert.ok(!queries.some(q=>q.sql.startsWith('insert into')));}
+mode='normal';queries=[];response=await createEmployerCatalogHandler({...config,enabled:true})(req());assert.equal(response.status,200);const baseline=await response.json();assert.equal(baseline.plans[0].status,'baseline');assert.ok(baseline.plans.slice(1).every(p=>p.status==='unavailable'&&p.price===null));assert.ok(!queries.some(q=>q.sql.startsWith('select plan_id,revision')));
+console.log('PASS protected employer catalog HTTP gate, company ownership, revocation, approved prices and no payment actions');
