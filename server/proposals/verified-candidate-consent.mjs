@@ -76,8 +76,11 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // Set before any claims or lifecycle locks. Fail closed if the client
    // cannot confirm the actual settings; timeout is not quota exhaustion.
    await client.query("select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");
-   const bounds=single(await client.query("select current_setting('statement_timeout') as statement_limit,current_setting('lock_timeout') as lock_limit,current_setting('idle_in_transaction_session_timeout') as idle_limit"));
-   if(bounds.statement_limit!=='5s'||bounds.lock_limit!=='3s'||bounds.idle_limit!=='20s')throw denied();
+   const verifyBounds=async()=>{
+    const bounds=single(await client.query("select current_setting('statement_timeout') as statement_limit,current_setting('lock_timeout') as lock_limit,current_setting('idle_in_transaction_session_timeout') as idle_limit"));
+    if(bounds.statement_limit!=='5s'||bounds.lock_limit!=='3s'||bounds.idle_limit!=='20s')throw denied();
+   };
+   await verifyBounds();
    // Checkout and timeout setup can consume the remaining credential lifetime.
    // Never install a context already expired while obtaining the connection.
    if(!active())throw denied();
@@ -116,6 +119,9 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    const fresh=await verify(credential);
    if(fresh.sub!==actor||fresh.session_id!==session||fresh.exp!==expiry||fresh.role!=='authenticated'||fresh.is_anonymous!==false||!active())throw denied();
    await gate();
+   // B03-M: do not commit if the actual transaction-local bounds drifted.
+   // Read back, never silently repair an unexpected setting after work.
+   await verifyBounds();
    if(!active())throw denied();
    const commit=await client.query('commit');
    if(commit?.command!=='COMMIT')throw denied();

@@ -4,8 +4,8 @@ import {createVerifiedCandidateConsent,createVerifiedCandidateReservation,create
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
 const start=Date.parse('2026-12-08T00:00:00Z');
-let mode,now,calls,releases,verified,connections,gates,bindings;
-function reset(m='normal'){mode=m;now=start;calls=[];releases=[];verified=0;connections=0;gates=0;bindings=0;}
+let mode,now,calls,releases,verified,connections,gates,bindings,boundReads;
+function reset(m='normal'){mode=m;now=start;calls=[];releases=[];verified=0;connections=0;gates=0;bindings=0;boundReads=0;}
 reset();
 const auth={
  async getClaims(value){assert.equal(value,token);verified++;if(mode==='forged')return {error:Error('private provider detail')};return {data:{claims:{iss:issuer,aud:'authenticated',role:'authenticated',is_anonymous:mode==='anonymous',sub:mode==='identityChanged'&&verified===2?id(9):actor,session_id:mode==='sessionChanged'&&verified===2?id(8):session,exp:start/1000+(mode==='expired'?-1:60),iat:start/1000-60}}};},
@@ -16,7 +16,11 @@ const config={auth,issuer,now:()=>now,connect:async()=>{connections++;if(mode===
  if(sql==='rollback'){if(mode==='rollbackFailure')throw Error('private rollback detail');return {command:'ROLLBACK'};}
  if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
  if(sql.startsWith("select set_config('statement_timeout'")){assert.equal(sql,"select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");assert.equal(params,undefined);if(mode==='timeoutSetupFailure')throw Error('private setting detail');return {rows:[{}]};}
- if(sql.startsWith("select current_setting('statement_timeout'"))return {rows:[{statement_limit:mode==='unsafeTimeout'?'0':'5s',lock_limit:'3s',idle_limit:'20s'}]};
+ if(sql.startsWith("select current_setting('statement_timeout'")){
+  boundReads++;
+  const late=boundReads===2,lateReservation=boundReads===4;
+  return {rows:[{statement_limit:mode==='unsafeTimeout'||mode==='lateStatementTimeout'&&late?'0':'5s',lock_limit:mode==='lateLockTimeout'&&late?'4s':'3s',idle_limit:mode==='lateIdleTimeout'&&late||mode==='lateReservationBounds'&&lateReservation?'21s':'20s'}]};
+ }
  if(sql.startsWith('select set_config')){assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.deepEqual(params.slice(1),[actor,'authenticated']);return {rows:[{}]};}
  if(sql.startsWith('select (auth.jwt()::jsonb=')){bindings++;assert.deepEqual(JSON.parse(params[0]),{sub:actor,session_id:session,role:'authenticated',is_anonymous:false});assert.equal(params[1],actor);return {rows:[{context_ok:mode==='contextMismatch'||mode==='lateContextMismatch'&&bindings===2?false:mode==='contextUnknown'?null:mode==='contextMalformed'?'true':true}]};}
  if(sql.startsWith('select auth.uid()')){gates++;return {rows:[{actor:mode==='wrongDbActor'?id(9):actor,active:!(mode==='revoked'||mode==='lateRevocation'&&gates===2)}]};}
@@ -124,7 +128,7 @@ for(const m of ['timeoutSetupFailure','unsafeTimeout']){
 reset('quotaTimeout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert(')));
 reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');
 assert.equal(calls.filter(c=>c.sql.startsWith("select set_config('statement_timeout'")).length,2);
-assert.equal(calls.filter(c=>c.sql.startsWith("select current_setting('statement_timeout'")).length,2);
+assert.equal(calls.filter(c=>c.sql.startsWith("select current_setting('statement_timeout'")).length,4);
 console.log('PASS bounded candidate transactions: confirmed local limits before claims, setup failure and timeout fail closed, no admission fallback or reservation on timeout');
 
 reset('expiredCheckout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes("request.jwt.claims")||c.sql.includes('review_admit_candidate_alert()')));
@@ -137,3 +141,9 @@ for(const m of ['contextMismatch','contextUnknown','contextMalformed']){
 reset('lateContextMismatch');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.equal(bindings,2);assert.equal(gates,1);assert.deepEqual(releases,[true]);assert.ok(!calls.some(c=>c.sql==='commit'||c.sql.includes('review_reserve_candidate_alert(')));
 reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(bindings,4);assert.equal(gates,4);
 console.log('PASS verified candidate context binding: strict boolean readback before lifecycle locks and precommit, context mismatch rollback, no reservation fallback');
+
+for(const m of ['lateStatementTimeout','lateLockTimeout','lateIdleTimeout']){
+ reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(boundReads,2);assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(calls.some(c=>c.sql.includes('review_admit_candidate_alert()')));assert.ok(!calls.some(c=>c.sql==='commit'||c.sql.includes('review_reserve_candidate_alert(')));
+}
+reset('lateReservationBounds');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(boundReads,4);assert.equal(connections,2);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.equal(calls.at(-1).sql,'rollback');assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,1);
+console.log('PASS precommit timeout integrity: all three limits revalidated, admission rollback, committed debit retained on reservation drift, failed connections discarded');

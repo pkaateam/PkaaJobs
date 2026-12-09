@@ -29,7 +29,7 @@ function localVerifier(env){
   }catch{throw Error('Disposable provider verification denied');}
  };
 }
-function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',observe=()=>{}}){
+function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',boundsFault='',observe=()=>{}}){
  const verify=localVerifier(env);let verifications=0;
  const connect=async()=>{
   const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
@@ -41,6 +41,14 @@ function localCandidateOptions({env,container,failPrecommit=false,failVerificati
    if((contextFault==='before'&&sql.startsWith("select set_config('request.jwt.claims'"))||(contextFault==='after'&&sql.includes('review_admit_candidate_alert()'))){
     await client.query("select set_config('request.jwt.claim.role','anon',true)");
     observe('context-fault');
+   }
+   // Synthetic only: mutate one actual transaction-local timeout after debit.
+   if(boundsFault&&sql.includes('review_admit_candidate_alert()')){
+    const drift={statement:"select set_config('statement_timeout','6s',true)",lock:"select set_config('lock_timeout','4s',true)",idle:"select set_config('idle_in_transaction_session_timeout','21s',true)"}[boundsFault];
+    assert.ok(drift);await client.query(drift);observe('bounds-fault');
+   }
+   if(sql.startsWith("select current_setting('statement_timeout'")){
+    const b=result.rows[0];observe('bounds',b?.statement_limit==='5s'&&b?.lock_limit==='3s'&&b?.idle_limit==='20s');
    }
    if(sql.startsWith('select (auth.jwt()::jsonb='))observe('context',result.rows[0]?.context_ok);
    if(sql.includes('review_reserve_candidate_alert('))observe('reservation',result.rows[0]?.result?.status);
@@ -228,6 +236,15 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
  }
  console.log('PASS actual candidate database context readback: synthetic scalar drift before work and after quota mutation, rollback and unchanged quota');
+ for(const fault of ['statement','lock','idle']){
+  const seen=[],faulted=localCandidateConsent({env,container,admission:true,boundsFault:fault,observe:(...x)=>seen.push(x)});
+  await denied(()=>faulted.admit(token));
+  assert.deepEqual(seen.filter(([k])=>k==='bounds').map(([,v])=>v),[true,false]);
+  assert.ok(seen.some(([k])=>k==='bounds-fault'));assert.ok(seen.some(([k,v])=>k==='admission'&&v===true));
+  assert.ok(seen.some(([k,v])=>k==='rollback'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));
+  assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
+ }
+ console.log('PASS actual precommit timeout integrity: statement, lock and idle setting drift after quota mutation, fail-closed rollback, exact unchanged quota and connection disposal');
  await denied(()=>api.admit(employerToken));assert.equal(snapshot(),'0');
  const failed=[],failing=localCandidateConsent({env,container,admission:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
  await denied(()=>failing.admit(token));assert.ok(failed.some(([k,v])=>k==='admission'&&v===true));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),'0');
