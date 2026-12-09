@@ -323,6 +323,20 @@ try{
  sql("delete from auth.sessions where id='"+os+"';");
  await assert.rejects(()=>lookup(o,os));
  console.log('PASS restricted physical identity lookup, subject session binding and revocation');
+ const {createDisputeIdentityLookup}=await import('../server/proposals/dispute-identity-transaction.mjs');
+ const identityOptions={enabled:true,loginName:'pkaa_dispute_fixture',checkout:()=>openDisputePhysicalClient(container),verifyClaims:async token=>{const x=identities.get(token);return x?{sub:x[0],session_id:x[1],role:'authenticated',is_anonymous:false,exp}:null;}};
+ const identityAdapter=createDisputeIdentityLookup(identityOptions);
+ const employerIdentity={credential:'e.a.t',ownerId:e,sessionId:es};
+ assert.deepEqual(await identityAdapter(employerIdentity),{ownerId:e,sessionId:es,active:true,roles:['employer']});
+ assert.equal(await identityAdapter({...employerIdentity,ownerId:o}),null);
+ assert.equal(await identityAdapter({credential:'o.a.t',ownerId:o,sessionId:os}),null);
+ const dirtyIdentity=await openDisputePhysicalClient(container);
+ await dirtyIdentity.query("select set_config('request.jwt.claim.sub',$1,false)",[e]);
+ let identityDiscard=false;
+ assert.equal(await createDisputeIdentityLookup({...identityOptions,checkout:async()=>({query:(...a)=>dirtyIdentity.query(...a),release:async d=>{identityDiscard=d;await dirtyIdentity.release(d);}})})(employerIdentity),null);
+ assert.equal(identityDiscard,true);
+ console.log('PASS trusted physical identity transaction credential binding and contaminated checkout rejection');
+
 
 
 
