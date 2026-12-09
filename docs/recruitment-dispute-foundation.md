@@ -1,0 +1,4 @@
+# ADM-R07-A02-A — review-only dispute foundation
+Baseline 1446830dd4db37ca1f0872979a531b23dc808eca. Master build 067 is open; authoritative MDM unavailable. Categories are provisional design choices, not approved policy.
+Existing application-message safety and moderation remain authoritative for message reports. This separate pure contract covers application process, vacancy terms and recruitment outcome concerns only. No route or persistence is registered. Validation is not authorization.
+Future intake requires live participant identity, application ownership, transactional deduplication and quota. Future review requires live administrator authorization, atomic state comparison, minimal audit and explicit human decision. Retention, evidence access, appeals and privacy policy remain open. No automatic sanctions, notifications, migration, deployment or release authorization. ADM-R06-I03/I04 gates remain independent and unchanged.
