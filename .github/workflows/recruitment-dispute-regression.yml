@@ -17,3 +17,27 @@ jobs:
           node-version: '22'
       - name: Review-only dispute contract regression
         run: node --test tests/recruitment-dispute-contract.test.mjs tests/recruitment-dispute-intake.test.mjs
+  dispute-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-fixture-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Physical dispute PostgreSQL acceptance
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/dispute-postgres-fixture.mjs
