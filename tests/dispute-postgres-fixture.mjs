@@ -411,6 +411,23 @@ try{
  for(let i=0;i<40;i++){failedRemaining=sql("select count(*) from pg_stat_activity where pid="+failedPid);if(failedRemaining==='0')break;await new Promise(r=>setTimeout(r,100));}
  assert.equal(failedRemaining,'0');
  console.log('PASS failed physical transaction rejection and backend termination');
+ sql(read('database/review/recruitment-dispute-identity-snapshot.sql'));
+ const held=await openDisputePhysicalClient(container);
+ const snapshot=await openDisputePhysicalClient(container);
+ try{
+ const claims=JSON.stringify({sub:e,session_id:es,role:'authenticated',is_anonymous:false});
+ for(const client of [held,snapshot]){
+ await client.query('begin');
+ await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true)",[claims,e]);
+ }
+ await held.query('select private.recruitment_dispute_identity($1::uuid) as identity',[es]);
+ await snapshot.query("select set_config('lock_timeout','250ms',true)");
+ assert.deepEqual((await snapshot.query('select private.recruitment_dispute_identity_snapshot($1::uuid) as identity',[es])).rows[0].identity,{ownerId:e,sessionId:es,active:true,roles:['employer']});
+ await snapshot.query('rollback');
+ await held.query('rollback');
+ }finally{await snapshot.release(true);await held.release(true);}
+ console.log('PASS nonlocking identity snapshot while authoritative account lock held');
+
 
 
 
