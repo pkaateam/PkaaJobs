@@ -284,6 +284,29 @@ try{
  assert.equal(strictCheckouts,1);assert.equal(strictCommits,1);assert.equal(strictRollbacks,0);assert.equal(trustedCount(),2);
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+o+"'"),'3');
  console.log('PASS strict HTTP admission unavailable versus quota exhaustion and ambiguous commit preservation');
+ // Fresh synthetic application, independent physical connections per HTTP request.
+ sql("insert into public.applications values('"+id(16)+"','"+job+"','"+company+"','"+o+"','submitted');");
+ sql("insert into auth.sessions(id,user_id,created_at) values('"+es+"','"+e+"',now());");
+ const raceBody=JSON.stringify({...httpPayload,applicationId:id(16)});
+ const raceHandler=createTrustedDisputeHttpHandler({...strictOptions,checkout:()=>openDisputePhysicalClient(container)});
+ const auditBefore=Number(sql("select count(*) from private.recruitment_dispute_audit"));
+ const duplicateRace=await Promise.all([raceHandler(req('o.a.t',raceBody)),raceHandler(req('o.a.t',raceBody))]);
+ assert.deepEqual(duplicateRace.map(x=>x.status).sort(),[201,409]);
+ for(const response of duplicateRace){const body=await response.json();assert.deepEqual(Object.keys(body).sort(),response.status===201?['disputeId','status']:['status']);assert.equal(response.headers.get('cache-control'),'no-store, private');}
+ assert.equal(trustedCount(),4);
+ assert.equal(Number(sql("select count(*) from private.recruitment_dispute_audit")),auditBefore+1);
+ sql("update private.recruitment_dispute_admission set day_count=49,minute_count=1 where actor_id='"+o+"';");
+ const capRace=await Promise.all(Array.from({length:3},()=>raceHandler(req('o.a.t',raceBody))));
+ assert.deepEqual(capRace.map(x=>x.status).sort(),[409,429,429]);
+ assert.equal(trustedCount(),50);
+ assert.equal(Number(sql("select count(*) from private.recruitment_dispute_audit")),auditBefore+1);
+ const employerResponse=await raceHandler(req('e.a.t',raceBody));
+ assert.equal(employerResponse.status,201);
+ assert.equal(trustedCount(),50);
+ assert.equal(Number(sql("select count(*) from private.recruitment_dispute_audit")),auditBefore+2);
+ assert.equal(sql("select count(*) from private.recruitment_disputes where application_id='"+id(16)+"'"),'2');
+ console.log('PASS integrated HTTP concurrency, duplicate prevention, durable admission and account isolation');
+
 
 
 
