@@ -543,7 +543,30 @@ try{
  assert.deepEqual(adminPage.items,page.slice(0,2));
  assert.equal(adminPage.nextCursor,page[1].id);
  assert.equal((await adminHttp(adminReq('e.a.t'))).status,503);
-  sql("delete from auth.sessions where id='"+adminSession+"'");
+ sql(read('database/review/recruitment-dispute-admin-decision.sql'));
+ const target=page[0].id,requestId=id(40);
+ const decide=(actor,session,request,prior='pending',next='in_review',reason='review_started',confirm=true)=>"set role pkaa_dispute_decision;"+claims(actor,session)+"select set_config('request.jwt.claim.sub','"+actor+"',false);select private.decide_recruitment_dispute('"+session+"','"+request+"','"+target+"','"+prior+"','"+next+"','"+reason+"',"+confirm+");";
+ assert.throws(()=>sql(decide(e,es,requestId)));
+ assert.throws(()=>sql(decide(adminActor,adminSession,requestId,'pending','in_review','review_started',false)));
+ assert.throws(()=>sql(decide(adminActor,adminSession,requestId,'pending','resolved','review_completed')));
+ const first=JSON.parse(status(decide(adminActor,adminSession,requestId)));
+ assert.deepEqual(first,{status:'recorded',disputeId:target,requestId,reviewStatus:'in_review'});
+ assert.deepEqual(JSON.parse(status(decide(adminActor,adminSession,requestId))),first);
+ assert.equal(JSON.parse(status(decide(adminActor,adminSession,id(41)))).status,'conflict');
+ assert.equal(JSON.parse(status(decide(adminActor,adminSession,requestId,'in_review','resolved','review_completed'))).status,'conflict');
+ assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'1');
+ sql("alter table private.recruitment_dispute_decisions add constraint synthetic_decision_failure check(false) not valid;");
+ assert.throws(()=>sql(decide(adminActor,adminSession,id(42),'in_review','resolved','review_completed')));
+ assert.equal(sql("select status from private.recruitment_disputes where id='"+target+"'"),'in_review');
+ sql("alter table private.recruitment_dispute_decisions drop constraint synthetic_decision_failure;");
+ const resultsDecision=await Promise.all([parallel(decide(adminActor,adminSession,id(42),'in_review','resolved','review_completed')),parallel(decide(adminActor,adminSession,id(43),'in_review','dismissed','closed_without_action'))]);
+ assert.deepEqual(resultsDecision.map(x=>JSON.parse(x).status).sort(),['conflict','recorded']);
+ assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'2');
+ assert.throws(()=>sql("set role pkaa_dispute_decision;select * from private.recruitment_dispute_decisions;"));
+ assert.equal(sql("select has_function_privilege('pkaa_dispute_review','private.decide_recruitment_dispute(uuid,uuid,uuid,text,text,text,boolean)','EXECUTE')"),'f');
+   sql("delete from auth.sessions where id='"+adminSession+"'");
+ assert.throws(()=>sql(decide(adminActor,adminSession,id(44))));
+ console.log('PASS human decision confirmation, idempotency, rollback, concurrent state conflict and revocation');
  assert.equal((await adminHttp(adminReq())).status,503);
  assert.throws(()=>sql(queue(adminActor,adminSession)));
  console.log('PASS administrator queue privacy, pagination, role isolation and session revocation');
@@ -569,8 +592,8 @@ try{
 
 }finally{
  execFileSync('docker',['exec',container,'dropdb','-U','postgres',db],{timeout:15000});
- execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review_fixture; drop role if exists pkaa_dispute_review;'],{timeout:15000});
+ execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review_fixture; drop role if exists pkaa_dispute_review; drop role if exists pkaa_dispute_decision;'],{timeout:15000});
  const remaining=execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_database where datname='"+db+"'"],{encoding:'utf8'}).trim();
  assert.equal(remaining,'0');
- assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review','pkaa_dispute_review_fixture')"],{encoding:'utf8'}).trim(),'0');
+ assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review','pkaa_dispute_review_fixture','pkaa_dispute_decision')"],{encoding:'utf8'}).trim(),'0');
 }
