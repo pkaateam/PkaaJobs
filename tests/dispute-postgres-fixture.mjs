@@ -124,11 +124,17 @@ try{
  assert.equal(recorded.status,201);assert.deepEqual(Object.keys(recorded.body).sort(),['disputeId','status']);
  assert.equal((await intake('e.a.t',payload)).status,409);
  const unrelated=await intake('o.a.t',payload);assert.equal(unrelated.status,503);assert.deepEqual(unrelated.body,{status:'outcome_unconfirmed'});
+ sql("insert into public.applications values('"+id(15)+"','"+job+"','"+company+"','"+o+"','submitted');");
+ const candidateRecorded=await intake('o.a.t',{...payload,applicationId:id(15)});
+ assert.equal(candidateRecorded.status,201);assert.deepEqual(Object.keys(candidateRecorded.body).sort(),['disputeId','status']);
+ assert.equal((await intake('o.a.t',{...payload,applicationId:id(15)})).status,409);
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+o+"'"),'1');
+
  sql("delete from auth.sessions where id='"+es+"';");
  assert.equal((await intake('e.a.t',{...payload,applicationId:id(10)})).status,503);
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'3');
  assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+c+"'"),'5');
- assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'8');
+ assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'9');
  console.log('PASS integrated candidate and employer intake, admission, quota, privacy and revocation');
 
 
