@@ -64,6 +64,28 @@ try{
  assert.equal(results.filter(x=>x==='recorded').length,4);assert.equal(results.filter(x=>x==='rate_limited').length,1);
  assert.equal(sql('select count(*) from private.recruitment_dispute_audit'),'6');
  console.log('PASS synthetic PostgreSQL participant, duplicate, quota and rollback checks');
+ // Switch only the disposable Auth shim to the same claim interface as the adapter.
+ sql("create or replace function auth.uid() returns uuid language sql stable as $select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$;");
+ const {openDisputePhysicalClient}=await import('./dispute-physical-client.mjs');
+ const {createDisputeStore}=await import('../server/proposals/recruitment-dispute-store.mjs');
+ const input={credential:'a.b.c',ownerId:e,sessionId:es,role:'employer',applicationId:app,category:'application_process',reason:'Synthetic adapter'};
+ const verifySession=async credential=>credential===input.credential?{verified:true,anonymous:false,ownerId:e,sessionId:es,role:'employer'}:null;
+ let disposed;
+ const make=(dirty=false)=>createDisputeStore({enabled:true,loginName:'pkaa_dispute_fixture',verifySession,checkout:async()=>{
+  const client=await openDisputePhysicalClient(container);
+  if(dirty)await client.query("select set_config('request.jwt.claim.sub',$1,false)",[e]);
+  return {query:client.query,release:async discard=>{disposed=discard;await client.release(discard);}};
+ }});
+ assert.equal((await make()(input)).status,'recorded');assert.equal(disposed,false);
+ assert.equal((await make()(input)).status,'conflict');
+ await assert.rejects(make(true)(input));assert.equal(disposed,true);
+ await assert.rejects(make()({...input,credential:'x.y.z'}));
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'2');
+ sql("delete from auth.sessions where id='"+es+"';");
+ await assert.rejects(make()({...input,category:'recruitment_outcome'}));
+ assert.equal(sql("select count from private.recruitment_dispute_quota where actor_id='"+e+"'"),'2');
+ console.log('PASS physical trusted adapter commit, duplicate, residual claims and revoked session checks');
+
 }finally{
  execFileSync('docker',['exec',container,'dropdb','-U','postgres',db],{timeout:15000});
  execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake;'],{timeout:15000});
