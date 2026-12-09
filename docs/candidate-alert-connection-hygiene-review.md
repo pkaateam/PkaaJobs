@@ -16,3 +16,11 @@ Exact revision 2c41faa656795e4fe8cd5e0c208ce604b5130af2: all five mandatory jobs
 ## B03-P — Admission-to-reservation cancellation boundary
 
 Source review found that an abort during durable admission could start a new reservation after admission completed. Recheck the request signal immediately after admission resolves; return generic unavailable if aborted. Retain confirmed quota debit and finish existing transaction cleanup. Never refund, retry, roll back a committed debit or imply cancellation of an already-started reservation. Add mocked transaction regressions and physical PostgreSQL admission-commit cancellation with unchanged reservation count and exactly retained quota. No live endpoint, delivery, scheduling or production migration. New exact-revision CI required.
+
+## B03-P accepted baseline
+
+Exact revision 289e3f15b4d986189fe39ba3b1b152b11316f1a4: five mandatory jobs passed (authentication 148634996644, foundation 148634996450, account 148634995952, layout 148634995490, runtime 148634994137). Physical cancellation after confirmed admission preserved exactly one debit, no reservation checkout or mutation, no retry or rollback. Backup/restore and exact synthetic cleanup passed. Active-session provider revocation remains fail-closed where provider logout is refused. Not production approval.
+
+## B03-Q — Bounded candidate credential verification
+
+Candidate-only initial and precommit verification previously awaited an unbounded provider result. Add a fixed five-second monotonic deadline per verification call, clear the timer on settlement and deny late results. Never race or cancel database queries, retry verification, or change the shared administrator verifier. Initial timeout must not check out a connection; precommit timeout must roll back and discard the physical connection, preserving exact quota and preventing new reservation work. Mock tests cover late fulfillment and rejection; disposable PostgreSQL tests stall the trusted adapter return after actual loopback Auth verification. This bounds application waiting, not the underlying provider network request, full transaction duration, or production transport. Exact-revision CI required. No activation, deployment, production migration, delivery, scheduler or main merge.

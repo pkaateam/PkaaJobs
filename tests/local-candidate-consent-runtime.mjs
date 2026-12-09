@@ -261,6 +261,27 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
  }
  console.log('PASS actual precommit timeout integrity: statement, lock and idle setting drift after quota mutation, fail-closed rollback, exact unchanged quota and connection disposal');
+ // Real loopback Auth plus physical PostgreSQL; only the synthetic verifier
+ // return is stalled after the provider has authenticated the same credential.
+ for(const stallAt of [1,2]){
+  const seen=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  let invocations=0,finish;
+  const stalled=createCandidateAdmissionTransaction({...options,verifyCredential:async credential=>{
+   const claims=await options.verifyCredential(credential);
+   if(++invocations===stallAt)return new Promise(resolve=>{finish=()=>resolve(claims);});
+   return claims;
+  }});
+  await denied(()=>stalled.admit(token));
+  assert.equal(invocations,stallAt);assert.equal(typeof finish,'function');
+  assert.equal(seen.filter(([k])=>k==='connection').length,stallAt-1);
+  assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));
+  if(stallAt===1)assert.equal(seen.length,0);
+  else{assert.ok(seen.some(([k,v])=>k==='admission'&&v===true));assert.ok(seen.some(([k,v])=>k==='rollback'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));}
+  assert.equal(snapshot(),'0');const completed=seen.length;finish();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(seen.length,completed);assert.equal(invocations,stallAt);assert.equal(snapshot(),'0');
+ }
+ console.log('PASS actual candidate credential verification timeout: real provider initial denial before checkout, precommit stall rolls back physical quota, late results ignored and exact unchanged quota');
  await denied(()=>api.admit(employerToken));assert.equal(snapshot(),'0');
  const failed=[],failing=localCandidateConsent({env,container,admission:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
  await denied(()=>failing.admit(token));assert.ok(failed.some(([k,v])=>k==='admission'&&v===true));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),'0');

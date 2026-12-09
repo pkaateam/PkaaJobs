@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createCandidateReservationReviewHandler,createDurableCandidateReservationReview} from '../server/proposals/candidate-reservation-review-http.mjs';
+import {createCandidateReservationReviewHandler,createDurableCandidateReservationReview,createDurableCandidateReservationReviewTransaction} from '../server/proposals/candidate-reservation-review-http.mjs';
 import {createVerifiedCandidateConsent,createVerifiedCandidateReservation,createVerifiedCandidateAdmission} from '../server/proposals/verified-candidate-consent.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const actor=id(1),session=id(2),revision=id(3),issuer='https://fixture.supabase.co/auth/v1',token='synthetic.fixture.token';
@@ -204,3 +204,25 @@ const lateDurable=createDurableCandidateReservationReview({...config,origin:revi
 await httpResult(lateDurable,streamed(new ReadableStream({start(c){c.enqueue(encoder.encode(reviewBody));c.close();}}),lateAbort.signal),200,'reserved_for_review');
 assert.equal(connections,2);assert.equal(calls.filter(c=>c.sql==='commit').length,2);assert.deepEqual(releases,[false,false]);assert.ok(!calls.some(c=>c.sql==='rollback'));
 console.log('PASS admission cancellation: committed debit retained, no reservation checkout, no retry or refund; already-started reservation outcome preserved');
+
+// B03-Q: a stalled verification must not hold the caller indefinitely or
+// authorize late database work. Exercise the real transaction composition.
+for(const stallAt of [1,2]){
+ reset();
+ let invocations=0,settleLate;
+ const claims=Object.freeze({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:start/1000+60});
+ const bounded=createDurableCandidateReservationReviewTransaction({enabled:true,origin:reviewOrigin,connect:config.connect,now:()=>now,verifyCredential:async value=>{
+  assert.equal(value,token);
+  if(++invocations===stallAt)return new Promise((resolve,reject)=>{settleLate=stallAt===1?()=>resolve(claims):()=>reject(Error('private late provider detail'));});
+  return claims;
+ }});
+ await httpResult(bounded,httpRequest(),503,'unavailable');
+ assert.equal(invocations,stallAt);assert.equal(connections,stallAt-1);
+ assert.ok(!calls.some(c=>c.sql==='commit'||c.sql.includes('review_reserve_candidate_alert(')));
+ if(stallAt===1){assert.deepEqual(calls,[]);assert.deepEqual(releases,[]);}
+ else{assert.ok(calls.some(c=>c.sql.includes('review_admit_candidate_alert()')));assert.equal(calls.at(-1).sql,'rollback');assert.deepEqual(releases,[true]);}
+ const completed=calls.length;assert.equal(typeof settleLate,'function');settleLate();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls.length,completed);assert.equal(connections,stallAt-1);assert.equal(invocations,stallAt);
+}
+console.log('PASS bounded candidate credential verification: initial and precommit stalls denied, late fulfillment/rejection ignored, no retry or reservation and failed transaction discarded');

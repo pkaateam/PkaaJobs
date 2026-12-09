@@ -47,6 +47,19 @@ export function createCandidateAdmissionTransaction(options={}){
 }
 function createCandidateReviewTransaction({enabled=false,connect,verifyCredential:verify,now=Date.now}={},reservationOnly){
  if([connect,verify,now].some(f=>typeof f!=='function'))throw denied();
+ // Bound each candidate-only verification, including precommit verification
+ // while a physical transaction is open. Late provider results cannot resume
+ // database work. This is not cancellation of the underlying provider call.
+ async function verifyBounded(credential){
+  const deadline=performance.now()+5000;
+  let timer;
+  try{
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(denied()),5000);});
+   const claims=await Promise.race([Promise.resolve().then(()=>verify(credential)),timeout]);
+   if(performance.now()>=deadline)throw denied();
+   return claims;
+  }finally{clearTimeout(timer);}
+ }
  async function execute(credential,request){
   if(enabled!==true)throw denied();
   // No caller-controlled identity, session, SQL or generic callback.
@@ -63,7 +76,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
   else throw denied();
   let client,started=false,committed=false;
   try{
-   const claims=await verify(credential);
+   const claims=await verifyBounded(credential);
    const actor=claims.sub,session=claims.session_id,expiry=claims.exp;
    const active=()=>uuid(actor)&&uuid(session)&&claims.role==='authenticated'&&claims.is_anonymous===false&&Number.isSafeInteger(expiry)&&expiry>now()/1000;
    if(!active())throw denied();
@@ -124,7 +137,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
     if(typeof row.accepted!=='boolean')throw denied();
     result={status:row.accepted?'confirmed':'not_confirmed',deliveryAuthorized:false};
    }
-   const fresh=await verify(credential);
+   const fresh=await verifyBounded(credential);
    if(fresh.sub!==actor||fresh.session_id!==session||fresh.exp!==expiry||fresh.role!=='authenticated'||fresh.is_anonymous!==false||!active())throw denied();
    await gate();
    // B03-M: do not commit if the actual transaction-local bounds drifted.
