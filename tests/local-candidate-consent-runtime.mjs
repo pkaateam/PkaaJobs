@@ -106,7 +106,7 @@ export async function verifyRevokedCandidateConsent({env,container,revoked}){
  console.log('PASS actual candidate consent adapter authorization after real provider logout');
 }
 
-export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota}){
+export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota,verifyQuotaIsolation}){
  const events=[],api=localCandidateConsent({env,container,reservation:true,observe:(...x)=>events.push(x)});
  const request={action:'reserve',alertId,jobId,revision};
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
@@ -132,6 +132,23 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  const forbidden=await http(httpInput(employerToken,request));assert.equal(forbidden.status,503);assert.deepEqual(await forbidden.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
  const durableEvents=[],durable=createDurableCandidateReservationReviewTransaction({...localCandidateOptions({env,container,observe:(...x)=>durableEvents.push(x)}),origin});
  assert.equal(quotaSnapshot(),'1');
+ // Exercise the durable factory, not the provider-only admission fixture.
+ await verifyQuotaIsolation(async({peerQuota,employerQuota,peerReservation})=>{
+  assert.equal(peerQuota(),'0');assert.equal(employerQuota(),'0');assert.equal(peerReservation(),'0');
+  const malformed=await durable(new Request(url,{method:'POST',headers:{origin,'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({alertId,jobId,revision,ownerId:alertId})}));
+  assert.equal(malformed.status,400);assert.deepEqual(await malformed.json(),{status:'invalid_request',deliveryAuthorized:false});assert.equal(durableEvents.length,0);
+  const wrongRole=await durable(httpInput(employerToken,request));assert.equal(wrongRole.status,503);assert.deepEqual(await wrongRole.json(),{status:'unavailable',deliveryAuthorized:false});
+  assert.equal(employerQuota(),'0');assert.equal(quotaSnapshot(),'1');assert.ok(!durableEvents.some(([k])=>k==='admission'||k==='reservation'||k==='commit'));
+  durableEvents.length=0;
+  // Foreign candidate can spend only its own quota, without accessing the
+  // target's alert. Two concurrent attempts must debit that peer exactly twice.
+  const foreignResponses=await Promise.all([durable(httpInput(foreignToken,request)),durable(httpInput(foreignToken,competing))]);
+  for(const response of foreignResponses){assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store, private');assert.deepEqual(await response.json(),{status:'not_reserved',deliveryAuthorized:false});}
+  assert.equal(peerQuota(),'2');assert.equal(employerQuota(),'0');assert.equal(quotaSnapshot(),'1');assert.equal(snapshot(),baseline);assert.equal(peerReservation(),'0');
+  assert.equal(durableEvents.filter(([k,v])=>k==='admission'&&v===true).length,2);assert.equal(durableEvents.filter(([k,v])=>k==='reservation'&&v==='not_reserved').length,2);assert.equal(durableEvents.filter(([k,v])=>k==='commit'&&v===true).length,4);
+  durableEvents.length=0;
+ });
+ console.log('PASS durable HTTP cross-account quota isolation: malformed no debit, employer denied, foreign candidate own quota only, concurrent foreign alert denial, exact peer cleanup');
  // Hold only the target's existing rate counter from a distinct disposable
  // connection. The real HTTP admission must hit its database lock timeout,
  // not misreport a confirmed quota exhaustion or start reservation work.

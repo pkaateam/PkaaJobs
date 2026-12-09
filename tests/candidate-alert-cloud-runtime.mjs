@@ -457,7 +457,292 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
      const seedQuota=(count,expired)=>{assert.ok([9,10].includes(count));runSql(raceBegin('pkaa-reservation-admission-seed')+targetGuard+"UPDATE "+rateTable+" SET request_count="+count+",window_start=clock_timestamp()"+(expired?"-interval '61 seconds'":"")+" WHERE "+targetScope+"; COMMIT;");};
      const verifyDeletedAdmission=await verifyRealCandidateAdmission({env,container,token,employerToken:employer.token,snapshot:quotaSnapshot,seed:seedQuota});
      phase='reservation-credential-adapter';
-     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,alternateAlertId:targetAlternateAlert,jobId:retainedId,revision:targetRevision,quotaSnapshot,seedQuota,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
+     // Only the already-provisioned synthetic peer may acquire a temporary
+     // quota row. Verify its exact identity and zero baseline before testing.
+     const peerScope="user_id="+qid(a.id),employerScope="user_id="+qid(employer.id);
+     const peerGuard=check("IF NOT EXISTS(SELECT 1 FROM auth.users WHERE id="+qid(a.id)+" AND email ~ '^pkaajobs-admin-test-candidate-[0-9a-f-]{36}@example[.]invalid()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
+     assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
+     phase='reservation-account-signout';
+     await adapter.signOut(token);
+     phase='reservation-account-delete';
+     await adapter.deleteUser(deletionTarget,deletionEmail);
+     deletionTarget=null;
+     phase='reservation-account-cascade';
+     assert.equal(raceQuery("SELECT count(*) FROM auth.users WHERE id="+target+";"),'0');
+     for(const table of [reservationTable,rateTable,'public.candidate_job_alerts','private.candidate_alert_notification_consent','private.candidate_alert_consent_revision']){
+      assert.equal(raceQuery("SELECT count(*) FROM "+table+" WHERE "+targetScope+";"),'0');
+     }
+     phase='reservation-account-stale-replay';
+     assert.ok(raceQuery(raceBegin('pkaa-reservation-deleted-replay')+targetContext+reserve(retainedId,targetRevision,targetAlert)+'COMMIT;').includes('RESERVED=not_reserved'));
+     await verifyDeletedReservation();
+     await verifyDeletedAdmission();
+     assert.equal(reservationSnapshot(retainedId),retainedBefore);
+     console.log('PASS real disposable provider account deletion cascades reservation, consent and alert; stale context denied and peer retained');
+    }finally{
+     if(deletionTarget)await adapter.deleteUser(deletionTarget,deletionEmail);
+    }
+    phase='reservation-retention-final';
+    assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+";"),'4');
+    assert.equal(raceQuery("SELECT count(*) FROM public.notifications WHERE "+raceScope+";"),noticeBaseline);
+    console.log('PASS reservation lifecycle retention boundary and exact peer isolation; no purge or delivery');
+   }finally{
+    if(reservationInstalled){
+     // Drop only the new review schema and remove exact synthetic fixture rows.
+     runSql('BEGIN;\n'+reservationFixtureGuard+
+      "DO $reservation_cleanup$ BEGIN IF EXISTS(SELECT 1 FROM "+reservationTable+" WHERE user_id<>"+raceActor+" OR job_id NOT IN ("+jobSet+")) OR EXISTS(SELECT 1 FROM public.jobs WHERE id IN ("+jobSet+") AND (company_id IS DISTINCT FROM "+qid(reservationCompany)+" OR created_by IS DISTINCT FROM "+qid(employer.id)+" OR description IS DISTINCT FROM 'Synthetic notification job')) OR EXISTS(SELECT 1 FROM public.companies WHERE id="+qid(reservationCompany)+" AND (owner_id IS DISTINCT FROM "+qid(employer.id)+" OR name IS DISTINCT FROM 'Synthetic reservation race company')) THEN RAISE EXCEPTION 'Unexpected reservation cleanup scope'; END IF; END $reservation_cleanup$;\n"+
+      "DO $quota_cleanup$ BEGIN IF EXISTS(SELECT 1 FROM private.candidate_alert_review_rate_limits) THEN RAISE EXCEPTION 'Unexpected quota cleanup scope'; END IF; END $quota_cleanup$; DROP FUNCTION private.review_admit_candidate_alert(); DROP TABLE private.candidate_alert_review_rate_limits; DROP FUNCTION private.review_reserve_candidate_alert(uuid,uuid,uuid); DROP TABLE "+reservationTable+"; "+
+      "DELETE FROM public.jobs WHERE id IN ("+jobSet+") AND company_id="+qid(reservationCompany)+" AND created_by="+qid(employer.id)+"; "+
+      "DELETE FROM public.companies WHERE id="+qid(reservationCompany)+" AND owner_id="+qid(employer.id)+" AND name='Synthetic reservation race company'; "+
+      "DELETE FROM public.candidate_job_alerts WHERE "+raceScope+" AND id IN ("+alertSet+"); "+
+      "COMMIT;");
+     assert.equal(raceQuery("SELECT (to_regclass('private.candidate_alert_review_rate_limits') IS NULL AND to_regprocedure('private.review_admit_candidate_alert()') IS NULL AND to_regclass('"+reservationTable+"') IS NULL AND to_regprocedure('private.review_reserve_candidate_alert(uuid,uuid,uuid)') IS NULL AND NOT EXISTS(SELECT 1 FROM public.jobs WHERE id IN ("+jobSet+")) AND NOT EXISTS(SELECT 1 FROM public.companies WHERE id="+qid(reservationCompany)+") AND NOT EXISTS(SELECT 1 FROM public.candidate_job_alerts WHERE "+raceScope+" AND id IN ("+alertSet+")))::text;"),'true');
+     console.log('PASS durable reservation physical fixture exact schema and row cleanup');
+    }
+   }
+  }finally{
+   if(raceInstalled){
+    // Restore only the designated synthetic preference and remove only
+    // the review objects created by this phase. No CASCADE or global cleanup.
+    const backupLiteral="'"+preferenceBackup.replaceAll("'","''")+"'";
+    runSql('BEGIN;\n'+raceGuard+
+     "DROP TRIGGER review_clear_candidate_alert_consent ON public.notification_preferences; "+
+     "DROP FUNCTION private.review_clear_candidate_alert_consent(); "+
+     "DROP FUNCTION private.review_candidate_alert_eligibility(uuid,uuid); "+
+     "DROP FUNCTION private.review_set_candidate_alert_consent(boolean,text,boolean,uuid); "+
+     "DROP FUNCTION private.review_candidate_alert_consent_revision(); "+
+     "DROP TABLE private.candidate_alert_notification_consent; DROP TABLE private.candidate_alert_consent_revision; "+
+     "DELETE FROM public.notification_preferences WHERE "+raceScope+"; "+
+     (preferenceBackup==='null'?'':"INSERT INTO public.notification_preferences SELECT (json_populate_record(NULL::public.notification_preferences,"+backupLiteral+"::json)).*; ")+
+     "COMMIT;");
+    assert.equal(raceQuery("SELECT coalesce((SELECT row_to_json(n)::text FROM public.notification_preferences n WHERE "+raceScope+"),'null');"),preferenceBackup);
+    assert.equal(raceQuery("SELECT (to_regclass('private.candidate_alert_notification_consent') IS NULL AND to_regclass('private.candidate_alert_consent_revision') IS NULL AND to_regprocedure('private.review_candidate_alert_consent_revision()') IS NULL AND to_regprocedure('private.review_set_candidate_alert_consent(boolean,text,boolean,uuid)') IS NULL AND to_regprocedure('private.review_candidate_alert_eligibility(uuid,uuid)') IS NULL AND to_regprocedure('private.review_clear_candidate_alert_consent()') IS NULL)::text;"),'true');
+    console.log('PASS private consent race exact synthetic restoration and schema cleanup');
+   }
+  }
+  phase='denial';
+  const foreign=path({user_id:'eq.'+a.id,id:'eq.'+created.id});
+  assert.deepEqual(await request(b,foreign),[]);
+  assert.deepEqual(await request(b,foreign,'PATCH',{paused:true},'return=representation'),[]);
+  assert.deepEqual(await request(b,foreign,'DELETE',undefined,'return=representation'),[]);
+  assert.equal((await response(b,path(),'POST',{id:randomUUID(),user_id:a.id,...values},'return=representation')).status,403);
+  assert.deepEqual(await request(employer,path()),[]);
+  assert.equal((await response(employer,path(),'POST',{id:randomUUID(),user_id:employer.id,...values},'return=representation')).status,403);
+  assert.ok([401,403].includes((await response(null,path())).status),'Anonymous access not denied');
+  assert.deepEqual(await first.client.list(),[resumed]);
+  assert.deepEqual(await other.client.list(),[unrelated]);
+  phase='quota';
+  for(let n=1;n<=29;n++){
+   const result=await request(a,path(),'POST',{id:randomUUID(),user_id:a.id,...values,keyword:'Synthetic quota '+n},'return=representation');
+   assert.equal(result.length,1);
+  }
+  assert.equal((await first.client.list()).length,30);
+  await assert.rejects(()=>first.client.create({...values,keyword:'Overflow'}),/quota/);
+  const overflow=await response(a,path(),'POST',{id:randomUUID(),user_id:a.id,...values,keyword:'Overflow'},'return=representation');
+  assert.equal(overflow.status,400);assert.equal((await overflow.json()).code,'23514');
+  phase='delete-and-client-logout';
+  await first.client.remove(created.id,true);
+  assert.equal((await second.client.list()).length,29);
+  first.logout();
+  await assert.rejects(()=>first.client.list(),/unavailable/);
+  assert.deepEqual(await other.client.list(),[unrelated]);
+  await request(a,path({user_id:'eq.'+a.id}),'DELETE',undefined,'return=representation');
+  await request(b,path({user_id:'eq.'+b.id}),'DELETE',undefined,'return=representation');
+  assert.deepEqual(await second.client.list(),[]);
+  assert.deepEqual(await other.client.list(),[]);
+  console.log('PASS candidate cloud alerts: real provider owner CRUD, independent client synchronization, stale writes, cross-account/role/anonymous denial, quota and local logout');
+  phase='real-browser-workspace';
+  assert.equal(env.PK_LOCAL_BROWSER_OPT_IN,'real-disposable-browser-only');
+  assert.equal(typeof lifecycle?.runCloudAlertBrowser,'function');
+  const sentinel=await request(a,path(),'POST',{id:randomUUID(),user_id:a.id,...values,keyword:'Synthetic foreign owner alert'},'return=representation');
+  assert.equal(sentinel.length,1);
+  phase='strict-account-lifecycle';
+  const lifecycleRow=await request(b,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Synthetic lifecycle alert'},'return=representation');
+  assert.equal(lifecycleRow.length,1);
+  const own=path({user_id:'eq.'+b.id,id:'eq.'+lifecycleRow[0].id});
+  const blocked=async identity=>{
+   assert.deepEqual(await request(identity,path()),[]);
+   assert.deepEqual(await request(identity,own,'PATCH',{paused:false},'return=representation'),[]);
+   assert.deepEqual(await request(identity,own,'DELETE',undefined,'return=representation'),[]);
+   assert.equal((await response(identity,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Denied lifecycle insert'},'return=representation')).status,403);
+   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  };
+  assert.deepEqual(await request(b,own),lifecycleRow);
+  phase='protected-administrator-missing-state';
+  const administrator=fixtures.admin;
+  assert.match(administrator.id,uuid);
+  assert.ok(![a.id,b.id,employer.id].includes(administrator.id));
+  assert.deepEqual(await adapter.readRoles(administrator.id,administrator.token),['admin']);
+  const verifiedAdmin=await adapter.getUser(administrator.token);
+  assert.equal(verifiedAdmin.id,administrator.id);assert.equal(verifiedAdmin.is_anonymous,false);
+  // Execute the exact reviewed private database transition in the disposable
+  // stack. Extract only its event table and function, not hosted policies,
+  // operation orchestration, grants, or other protected entrypoints.
+  const gateProposal=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
+  const gateStart=gateProposal.indexOf('create table private.account_access_events (');
+  const gateEnd=gateProposal.indexOf('-- Durable journal proposal.',gateStart);
+  assert.ok(gateStart>=0&&gateEnd>gateStart);
+  const protectedFragment=gateProposal.slice(gateStart,gateEnd);
+  assert.ok(protectedFragment.includes('create function private.change_account_access_state(')&&protectedFragment.includes('from public, anon, authenticated, service_role;'));
+  const protectedSignature='private.change_account_access_state(uuid,uuid,bigint,boolean,text)';
+  runSql('BEGIN;\n'+check("IF to_regclass('private.account_access_events') IS NOT NULL OR to_regprocedure('"+protectedSignature+"') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected existing protected lifecycle schema'; END IF;")+protectedFragment+"\n"+check("IF has_function_privilege('authenticated','"+protectedSignature+"','EXECUTE') OR has_function_privilege('anon','"+protectedSignature+"','EXECUTE') OR has_function_privilege('service_role','"+protectedSignature+"','EXECUTE') THEN RAISE EXCEPTION 'Unexpected protected lifecycle execution grant'; END IF;")+"COMMIT;");
+  try{
+   await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:lifecycleRow[0].id,mutateB,mode:'protected-admin-missing-state',administrator});
+   assert.deepEqual(await request(b,own),lifecycleRow);
+   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  }finally{
+   runSql('BEGIN;\n'+check("IF EXISTS(SELECT 1 FROM private.account_access_events) OR EXISTS(SELECT 1 FROM private.account_access_state WHERE user_id='"+b.id+"'::uuid) THEN RAISE EXCEPTION 'Protected lifecycle cleanup not confirmed'; END IF;")+"DROP FUNCTION "+protectedSignature+"; DROP TABLE private.account_access_events;\n"+check("IF to_regclass('private.account_access_events') IS NOT NULL OR to_regprocedure('"+protectedSignature+"') IS NOT NULL THEN RAISE EXCEPTION 'Protected lifecycle schema remains'; END IF;")+"COMMIT;");
+   console.log('PASS disposable protected administrator lifecycle schema cleanup');
+  }
+  phase='protected-administrator-role-writer';
+  // Apply only the fingerprint-guarded reviewed role writer in the local
+  // fixture; keep existing invoker RPC, ownership and ACL unchanged.
+  const roleSignature='private.change_ordinary_account_role(uuid,text,boolean,boolean,text)';
+  const rpcSignature='public.admin_change_ordinary_account_role(uuid,text,boolean,boolean,text)';
+  const roleReference=JSON.parse(readFileSync(new URL('../database/reference/foundation-current-functions-private.json',import.meta.url),'utf8')).functions.find(f=>f.function_name==='change_ordinary_account_role');
+  assert.equal(roleReference.fingerprint,'08b5ea10bd4bc93c051307d5936aa218');
+  const writerStart=gateProposal.indexOf('CREATE OR REPLACE FUNCTION private.change_ordinary_account_role(');
+  const writerEnd=gateProposal.indexOf('end $function$;',writerStart)+'end $function$;'.length;
+  assert.ok(writerStart>=0&&writerEnd>writerStart);
+  const writer=gateProposal.slice(writerStart,writerEnd);
+  assert.ok(writer.includes('if not private.account_access_allowed()')&&!writer.includes('GRANT '));
+  const originalWriterCheck="IF md5(pg_get_functiondef('"+roleSignature+"'::regprocedure))<>'"+roleReference.fingerprint+"' OR md5(pg_get_functiondef('"+rpcSignature+"'::regprocedure))<>'3e63bb032e7b4c482ccf4eb8bc867270' THEN RAISE EXCEPTION 'Role writer definition drift'; END IF;";
+  const aclCheck="IF NOT has_function_privilege('authenticated','"+roleSignature+"','EXECUTE') OR NOT has_function_privilege('authenticated','"+rpcSignature+"','EXECUTE') OR has_function_privilege('anon','"+roleSignature+"','EXECUTE') OR has_function_privilege('anon','"+rpcSignature+"','EXECUTE') OR has_function_privilege('service_role','"+roleSignature+"','EXECUTE') THEN RAISE EXCEPTION 'Role writer ACL drift'; END IF;";
+  runSql('BEGIN;\n'+check(originalWriterCheck+aclCheck)+writer+'\n'+check(aclCheck)+'COMMIT;');
+  try{
+   await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:lifecycleRow[0].id,mutateB,mode:'protected-admin-role-writer',administrator,verifyRevokedRest:()=>blocked(b)});
+   assert.deepEqual(await adapter.readRoles(b.id,b.token),['candidate']);
+   assert.deepEqual(await request(b,own),lifecycleRow);
+   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  }finally{
+   // Restore the exact original reviewed baseline and verify the fingerprint
+   // and ACL. Never leave even the disposable fixture on a changed writer.
+   runSql('BEGIN;\n'+check(aclCheck)+roleReference.definition+';\n'+check(originalWriterCheck+aclCheck)+'COMMIT;');
+   console.log('PASS disposable protected administrator role writer baseline restored');
+  }
+  phase='protected-administrator-provider-lifecycle';
+  for(const mode of ['active-session','provider-revoked-first','administrator-only'])await verifyProtectedProviderLifecycle({env,container,guard,runSql,check,adapter,administrator,mode,
+   verifyPeer:async()=>assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel),
+   createAlert:async identity=>{
+    const rows=await request(identity,path(),'POST',{id:randomUUID(),user_id:identity.id,...values,keyword:'Synthetic protected provider lifecycle'},'return=representation');
+    assert.equal(rows.length,1);return rows[0];
+   },
+   verifyDenied:async(identity,alert)=>{
+    const ownPath=path({id:'eq.'+alert.id,user_id:'eq.'+identity.id});
+    for(const [method,body] of [['GET',undefined],['PATCH',{paused:false}],['DELETE',undefined]]){
+     const r=await response(identity,ownPath,method,body,'return=representation');
+     if(r.ok)assert.deepEqual(await r.json(),[]);
+     else assert.ok([401,403].includes(r.status));
+    }
+    const inserted=await response(identity,path(),'POST',{id:randomUUID(),user_id:identity.id,...values},'return=representation');
+    assert.ok([401,403].includes(inserted.status));
+   },
+   verifyFresh:async(identity,alert)=>assert.deepEqual(await request(identity,path({id:'eq.'+alert.id,user_id:'eq.'+identity.id})),[alert])
+  });
+  phase='strict-account-lifecycle';
+  mutateB("INSERT INTO private.account_access_state(user_id,suspended) VALUES('"+b.id+"'::uuid,true);");
+  accessStateCreated=true;
+  await blocked(b);
+  mutateB("UPDATE private.account_access_state SET suspended=false,sessions_valid_after=clock_timestamp() WHERE user_id='"+b.id+"'::uuid AND suspended; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic restore cutoff unavailable'; END IF;");
+  await blocked(b);
+  const oldB={id:b.id,token:b.token};
+  // Remove only the exact synthetic test row before the existing empty-workspace journey.
+  assert.match(lifecycleRow[0].id,uuid);
+  mutateB("DELETE FROM public.candidate_job_alerts WHERE user_id='"+b.id+"'::uuid AND id='"+lifecycleRow[0].id+"'::uuid; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic lifecycle row missing'; END IF;");
+  phase='real-browser-workspace';
+  const browserEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
+  await lifecycle.runCloudAlertBrowser(async identity=>{
+   assert.equal(identity.id,b.id);
+   await runAuthenticatedBrowser({env:browserEnv,identity,viewport:'1440,900',cloudAlerts:'create'});
+   await runAuthenticatedBrowser({env:browserEnv,identity,viewport:'390,844',cloudAlerts:'verify'});
+  });
+  assert.notEqual(b.token,oldB.token);
+  assert.deepEqual(await request(b,path({user_id:'eq.'+b.id})),[]);
+  await blocked(oldB);
+  phase='strict-session-expiry';
+  const postRestore=await request(b,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Synthetic restored session alert'},'return=representation');
+  assert.equal(postRestore.length,1);
+  const restoredPath=path({user_id:'eq.'+b.id,id:'eq.'+postRestore[0].id});
+  assert.deepEqual(await request(b,restoredPath),postRestore);
+  const claims=JSON.parse(Buffer.from(b.token.split('.')[1],'base64url'));
+  assert.equal(claims.sub,b.id);assert.match(claims.session_id,uuid);
+  const match="id='"+claims.session_id+"'::uuid AND user_id='"+b.id+"'::uuid";
+  const expired="'2000-01-01 00:00:00+00'::timestamptz";
+  // Only the exact fresh disposable session is temporarily expired.
+  mutateB("UPDATE auth.sessions SET not_after="+expired+" WHERE "+match+" AND not_after IS NULL; IF NOT FOUND THEN RAISE EXCEPTION 'Fresh synthetic alert session unavailable'; END IF;");
+  try{
+   assert.deepEqual(await request(b,restoredPath),[]);
+   assert.deepEqual(await request(b,restoredPath,'PATCH',{paused:false},'return=representation'),[]);
+   assert.deepEqual(await request(b,restoredPath,'DELETE',undefined,'return=representation'),[]);
+   assert.equal((await response(b,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Expired session insert'},'return=representation')).status,403);
+  }finally{
+   mutateB("UPDATE auth.sessions SET not_after=NULL WHERE "+match+" AND not_after="+expired+"; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic expiry restoration unconfirmed'; END IF;");
+  }
+  assert.deepEqual(await request(b,restoredPath),postRestore);
+  phase='concurrent-lifecycle';
+  await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:postRestore[0].id,mutateB});
+  assert.deepEqual(await request(b,restoredPath),postRestore);
+  assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  phase='concurrent-session-deletion-first';
+  const deleted={id:b.id,token:b.token};
+  assert.equal(typeof lifecycle.rotateCloudAlertAfterDeletion,'function');
+  await lifecycle.rotateCloudAlertAfterDeletion(async()=>{
+   await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:postRestore[0].id,mutateB,mode:'deletion-first'});
+   assert.deepEqual(await request(deleted,restoredPath),[]);
+   assert.deepEqual(await request(deleted,restoredPath,'PATCH',{paused:false},'return=representation'),[]);
+   assert.deepEqual(await request(deleted,restoredPath,'DELETE',undefined,'return=representation'),[]);
+   assert.equal((await response(deleted,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Deleted session insert'},'return=representation')).status,403);
+   assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  });
+  assert.notEqual(b.token,deleted.token);
+  assert.deepEqual(await request(b,restoredPath),postRestore);
+  assert.deepEqual(await request(deleted,restoredPath),[]);
+  const freshClaims=JSON.parse(Buffer.from(b.token.split('.')[1],'base64url'));
+  assert.equal(freshClaims.sub,b.id);assert.match(freshClaims.session_id,uuid);
+  assert.notEqual(freshClaims.session_id,claims.session_id);
+  const freshMatch="id='"+freshClaims.session_id+"'::uuid AND user_id='"+b.id+"'::uuid";
+  phase='concurrent-provider-logout-alert-first';
+  const revoked={id:b.id,token:b.token};
+  assert.equal(typeof lifecycle.revokeCloudAlertSession,'function');
+  await verifyCandidateAlertLifecycleRaces({env,container,guard,identity:b,rowId:postRestore[0].id,mutateB,mode:'provider-alert-first',revokeProviderSession:()=>lifecycle.revokeCloudAlertSession()});
+  mutateB("IF EXISTS (SELECT 1 FROM auth.sessions WHERE "+freshMatch+") THEN RAISE EXCEPTION 'Provider logout did not revoke alert session'; END IF;");
+  await verifyRevokedCandidateConsent({env,container,revoked});
+  assert.deepEqual(await request(revoked,restoredPath),[]);
+  assert.deepEqual(await request(revoked,restoredPath,'PATCH',{paused:false},'return=representation'),[]);
+  assert.deepEqual(await request(revoked,restoredPath,'DELETE',undefined,'return=representation'),[]);
+  assert.equal((await response(revoked,path(),'POST',{id:randomUUID(),user_id:b.id,...values,keyword:'Revoked session insert'},'return=representation')).status,403);
+  mutateB("IF NOT EXISTS (SELECT 1 FROM public.candidate_job_alerts WHERE user_id='"+b.id+"'::uuid AND id='"+postRestore[0].id+"'::uuid AND paused) THEN RAISE EXCEPTION 'Denied operation changed alert'; END IF;");
+  console.log('PASS strict candidate cloud alert lifecycle: suspension, restoration cutoff, fresh browser session, explicit expiry and real provider logout deny owner CRUD; peer isolated');
+  assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),sentinel);
+  await request(a,path({user_id:'eq.'+a.id}),'DELETE',undefined,'return=representation');
+  assert.deepEqual(await request(a,path({user_id:'eq.'+a.id})),[]);
+  console.log('PASS real candidate cloud workspace: independent desktop and mobile browser profiles, explicit confirmation, persistence, locale, owner isolation, deletion, close and logout cleanup');
+ }catch{
+  console.error('Candidate cloud alert runtime failed phase='+phase);
+  throw Error('Disposable candidate cloud alert acceptance failed');
+ }finally{
+  if(accessStateCreated){
+   mutateB("DELETE FROM private.account_access_state WHERE user_id='"+b.id+"'::uuid; IF NOT FOUND THEN RAISE EXCEPTION 'Synthetic alert access state cleanup unconfirmed'; END IF;");
+  }
+  if(installed){
+   runSql('BEGIN;\n'+check("IF EXISTS (SELECT 1 FROM public.candidate_job_alerts WHERE user_id NOT IN ('"+a.id+"'::uuid,'"+b.id+"'::uuid)) THEN RAISE EXCEPTION 'Unexpected alert owner'; END IF;")+"DROP TABLE public.candidate_job_alerts;\nDROP FUNCTION public.assign_candidate_job_alert_slot();\nDROP FUNCTION IF EXISTS private.candidate_alert_lock_active_session();\nNOTIFY pgrst, 'reload schema';\n"+check("IF to_regclass('public.candidate_job_alerts') IS NOT NULL OR to_regprocedure('public.assign_candidate_job_alert_slot()') IS NOT NULL OR to_regprocedure('private.candidate_alert_lock_active_session()') IS NOT NULL THEN RAISE EXCEPTION 'Alert cleanup unconfirmed'; END IF;")+"COMMIT;");
+   console.log('PASS disposable candidate cloud alert schema cleanup');
+  }
+ }
+}
+ AND NOT is_anonymous) THEN RAISE EXCEPTION 'Unexpected quota peer fixture'; END IF;");
+     const countQuota=scope=>raceQuery("SELECT coalesce((SELECT request_count::text FROM "+rateTable+" WHERE "+scope+"),'0');");
+     const peerQuota=()=>countQuota(peerScope),employerQuota=()=>countQuota(employerScope);
+     const peerReservation=()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+peerScope+";");
+     const verifyQuotaIsolation=async test=>{
+      raceQuery(peerGuard);assert.equal(peerQuota(),'0');assert.equal(employerQuota(),'0');assert.equal(peerReservation(),'0');
+      try{await test({peerQuota,employerQuota,peerReservation});}
+      finally{
+       // Exact row only, after marker and synthetic identity validation.
+       runSql(raceBegin('pkaa-reservation-peer-quota-cleanup')+peerGuard+"DELETE FROM "+rateTable+" WHERE "+peerScope+"; COMMIT;");
+       assert.equal(peerQuota(),'0');assert.equal(employerQuota(),'0');assert.equal(peerReservation(),'0');
+      }
+     };
+     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,alternateAlertId:targetAlternateAlert,jobId:retainedId,revision:targetRevision,quotaSnapshot,seedQuota,verifyQuotaIsolation,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
      assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
      phase='reservation-account-signout';
      await adapter.signOut(token);
