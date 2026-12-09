@@ -78,6 +78,9 @@ export function createCandidateReservationReviewHandler({enabled=false,origin,ad
   let attempted=false;
   try{
    const allowed=await admit(token);
+   // Admission may already have committed. Never refund or retry it.
+   // An aborted request cannot start a new reservation transaction.
+   if(request.signal.aborted)return reply(503,'unavailable');
    if(allowed===false)return reply(429,'rate_limited');
    if(allowed!==true)return reply(503,'unavailable');
    attempted=true;

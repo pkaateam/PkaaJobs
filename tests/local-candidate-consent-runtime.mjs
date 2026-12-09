@@ -185,6 +185,15 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  // Do not mix the expected failed connection with the later race evidence.
  durableEvents.length=0;
  console.log('PASS durable HTTP quota lock timeout: actual independent counter lock, fail closed, failed connection disposal, unchanged quota and no reservation');
+ // Cancel at the confirmed physical admission COMMIT, before a second checkout.
+ const admissionAbort=new AbortController(),cancelEvents=[];
+ const cancelled=createDurableCandidateReservationReviewTransaction({...localCandidateOptions({env,container,observe:(...x)=>{cancelEvents.push(x);if(x[0]==='commit'&&x[1]===true)admissionAbort.abort();}}),origin});
+ const cancelledResponse=await cancelled(new Request(httpInput(token,request),{signal:admissionAbort.signal}));
+ assert.equal(cancelledResponse.status,503);assert.equal(cancelledResponse.headers.get('cache-control'),'no-store, private');assert.deepEqual(await cancelledResponse.json(),{status:'unavailable',deliveryAuthorized:false});
+ assert.equal(cancelEvents.filter(([k])=>k==='connection').length,1);assert.equal(cancelEvents.filter(([k,v])=>k==='commit'&&v===true).length,1);
+ assert.ok(cancelEvents.some(([k,v])=>k==='admission'&&v===true));assert.ok(cancelEvents.some(([k,v])=>k==='release'&&v===false));assert.ok(!cancelEvents.some(([k])=>k==='reservation'||k==='rollback'));
+ assert.equal(quotaSnapshot(),'2');assert.equal(snapshot(),baseline);
+ console.log('PASS actual admission cancellation after committed debit: no second checkout or reservation, exact retained quota, no retry or rollback');
  // Admission must still commit when only the owned alert row is locked.
  // The reservation's eligibility locks then encounter a real lock timeout.
  const reservationHolder=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
@@ -200,11 +209,11 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.ok(durableEvents.some(([k,v])=>k==='release'&&v===true));assert.ok(!durableEvents.some(([k])=>k==='reservation'));
   assert.equal((await reservationHolder.query('rollback')).command,'ROLLBACK');reservationHolderRolledBack=true;
  }finally{await reservationHolder.release(!reservationHolderRolledBack);}
- assert.equal(quotaSnapshot(),'2');assert.equal(snapshot(),baseline);
+ assert.equal(quotaSnapshot(),'3');assert.equal(snapshot(),baseline);
  durableEvents.length=0;
  console.log('PASS durable HTTP reservation lock timeout: committed debit retained, actual owned alert lock, unconfirmed outcome, failed connection disposal and no new reservation');
  const failedHttpEvents=[],failedHttp=createDurableCandidateReservationReviewTransaction({...localCandidateOptions({env,container,failVerification:4,observe:(...x)=>failedHttpEvents.push(x)}),origin});
- const unconfirmed=await failedHttp(httpInput(token,request));assert.equal(unconfirmed.status,503);assert.deepEqual(await unconfirmed.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'3');assert.equal(snapshot(),baseline);
+ const unconfirmed=await failedHttp(httpInput(token,request));assert.equal(unconfirmed.status,503);assert.deepEqual(await unconfirmed.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'4');assert.equal(snapshot(),baseline);
  assert.ok(failedHttpEvents.some(([k,v])=>k==='reservation'&&v==='reserved_for_review'));assert.ok(failedHttpEvents.some(([k,v])=>k==='rollback'&&v===true));assert.equal(failedHttpEvents.filter(([k,v])=>k==='commit'&&v===true).length,1);
  const beforeRace=events.length;
  const results=await Promise.all([api.execute(token,request),(async()=>{const response=await durable(httpInput(token,competing));assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store, private');return response.json();})()]);
@@ -213,10 +222,10 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  assert.equal(events.slice(beforeRace).filter(([k])=>k==='connection').length,1);
  assert.equal(events.slice(beforeRace).filter(([k,v])=>k==='commit'&&v===true).length,1);
  assert.equal(durableEvents.filter(([k])=>k==='connection').length,2);assert.equal(durableEvents.filter(([k,v])=>k==='commit'&&v===true).length,2);
- assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'4');
+ assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'5');
  assert.deepEqual(await api.execute(token,request),{status:'not_reserved',deliveryAuthorized:false});
  assert.deepEqual(await api.execute(token,competing),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');
- const replay=await durable(httpInput(token,competing));assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'5');
+ const replay=await durable(httpInput(token,competing));assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'6');
  seedQuota(9,false);const beforeQuotaRace=durableEvents.length;
  const quotaResponses=await Promise.all([durable(httpInput(token,request)),durable(httpInput(token,competing))]);assert.deepEqual(quotaResponses.map(r=>r.status).sort((a,b)=>a-b),[200,429]);
  for(const response of quotaResponses)assert.deepEqual(await response.json(),{status:response.status===429?'rate_limited':'not_reserved',deliveryAuthorized:false});

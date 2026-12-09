@@ -179,3 +179,28 @@ for(const m of ['dirtyAfterCommit','changedPoolBounds']){
 reset('dirtyReservationRelease');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(poolReads,4);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,2);assert.ok(!calls.some(c=>c.sql==='rollback'));
 reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');assert.equal(poolReads,4);assert.deepEqual(releases,[false,false]);
 console.log('PASS candidate connection hygiene: clean checkout, exact postcommit settings restoration, contaminated connections discarded, committed outcomes never retried or rolled back');
+
+// B03-P: cancellation after admission starts is not cancellation of a
+// committed transaction. Do not start new work or undo the debit.
+for(const modeOfAdmission of ['normal','stale','commitFailure']){
+ reset(modeOfAdmission);
+ const controller=new AbortController();
+ const cancelledDurable=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true,
+  connect:async()=>{const c=await config.connect();return {...c,async query(sql,params){const result=await c.query(sql,params);if(sql==='commit')controller.abort();return result;}};}
+ });
+ await httpResult(cancelledDurable,streamed(new ReadableStream({start(c){c.enqueue(encoder.encode(reviewBody));c.close();}}),controller.signal),503,'unavailable');
+ assert.equal(connections,1);assert.equal(calls.filter(c=>c.sql==='commit').length,1);
+ assert.ok(!calls.some(c=>c.sql.includes('review_reserve_candidate_alert(')));
+ if(modeOfAdmission==='commitFailure')assert.deepEqual(releases,[true]);
+ else{assert.deepEqual(releases,[false]);assert.ok(!calls.some(c=>c.sql==='rollback'));}
+}
+// Once reservation starts, preserve its independently confirmed outcome
+// rather than falsely claiming the operation was cancelled.
+reset();
+const lateAbort=new AbortController();
+const lateDurable=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true,
+ connect:async()=>{const c=await config.connect(),n=connections;return {...c,async query(sql,params){const result=await c.query(sql,params);if(n===2&&sql.includes('review_reserve_candidate_alert('))lateAbort.abort();return result;}};}
+});
+await httpResult(lateDurable,streamed(new ReadableStream({start(c){c.enqueue(encoder.encode(reviewBody));c.close();}}),lateAbort.signal),200,'reserved_for_review');
+assert.equal(connections,2);assert.equal(calls.filter(c=>c.sql==='commit').length,2);assert.deepEqual(releases,[false,false]);assert.ok(!calls.some(c=>c.sql==='rollback'));
+console.log('PASS admission cancellation: committed debit retained, no reservation checkout, no retry or refund; already-started reservation outcome preserved');
