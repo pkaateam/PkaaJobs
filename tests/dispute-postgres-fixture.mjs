@@ -430,6 +430,33 @@ try{
  await held.query('rollback');
  }finally{await snapshot.release(true);await held.release(true);}
  console.log('PASS nonlocking identity snapshot while authoritative account lock held');
+ sql(read('database/review/recruitment-dispute-locked-mutations.sql'));
+ const {createSupabaseDisputeHttpHandler}=await import('../server/proposals/dispute-supabase-composition.mjs');
+ const authClient={auth:{
+ getClaims:async token=>({data:{claims:await identityOptions.verifyClaims(token)}}),
+ getUser:async token=>({data:{user:{id:identities.get(token)?.[0],is_anonymous:false}}})
+ }};
+ const sdkHttp=createSupabaseDisputeHttpHandler({enabled:true,origin,authClient,checkout:identityOptions.checkout,loginName:identityOptions.loginName});
+ const employerBody=JSON.stringify({...httpPayload,applicationId:id(16)});
+ const response=await sdkHttp(req('e.a.t',employerBody));
+ assert.equal(response.status,409);
+ assert.deepEqual(await response.json(),{status:'conflict'});
+ const quotaBefore=sql("select day_count from private.recruitment_dispute_admission where actor_id='"+e+"'");
+ const disputesBefore=sql('select count(*) from private.recruitment_disputes');
+ sql("insert into public.user_roles values('"+e+"','candidate')");
+ try{
+ assert.equal((await sdkHttp(req('e.a.t',employerBody))).status,403);
+ assert.throws(()=>sql(admitSql(e,es,'employer')));
+ assert.throws(()=>sql(restricted+claims(e,es)+"select set_config('request.jwt.claim.sub','"+e+"',false); select "+call(es,'employer',id(16),'recruitment_outcome')+";"));
+ assert.equal(sql("select day_count from private.recruitment_dispute_admission where actor_id='"+e+"'"),quotaBefore);
+ assert.equal(sql('select count(*) from private.recruitment_disputes'),disputesBefore);
+ }finally{sql("delete from public.user_roles where user_id='"+e+"' and role='candidate'");}
+ assert.equal((await sdkHttp(req('e.a.t',employerBody))).status,409);
+ const created=await sdkHttp(req('e.a.t',JSON.stringify({...httpPayload,applicationId:id(16),category:'recruitment_outcome'})));
+ assert.equal(created.status,201);
+ assert.deepEqual(Object.keys(await created.json()).sort(),['disputeId','status']);
+ console.log('PASS trusted SDK composition, authoritative ambiguous role rejection and restoration');
+
 
 
 
