@@ -11,7 +11,7 @@ const auth={
  async getClaims(value){assert.equal(value,token);verified++;if(mode==='forged')return {error:Error('private provider detail')};return {data:{claims:{iss:issuer,aud:'authenticated',role:'authenticated',is_anonymous:mode==='anonymous',sub:mode==='identityChanged'&&verified===2?id(9):actor,session_id:mode==='sessionChanged'&&verified===2?id(8):session,exp:start/1000+(mode==='expired'?-1:60),iat:start/1000-60}}};},
  async getUser(value){assert.equal(value,token);return {data:{user:{id:mode==='wrongUser'?id(9):mode==='identityChanged'&&verified===2?id(9):actor,role:'authenticated',is_anonymous:false,banned_until:mode==='banned'?'2099-01-01T00:00:00Z':null}}};}
 };
-const config={auth,issuer,now:()=>now,connect:async()=>{connections++;return {async query(sql,params){calls.push({sql,params});
+const config={auth,issuer,now:()=>now,connect:async()=>{connections++;if(mode==='expiredCheckout')now+=61000;return {async query(sql,params){calls.push({sql,params});
  if(sql.startsWith('begin'))return {command:'BEGIN'};
  if(sql==='rollback'){if(mode==='rollbackFailure')throw Error('private rollback detail');return {command:'ROLLBACK'};}
  if(sql==='commit')return {command:mode==='commitFailure'?'ROLLBACK':'COMMIT'};
@@ -22,7 +22,7 @@ const config={auth,issuer,now:()=>now,connect:async()=>{connections++;return {as
  if(sql.startsWith('select role')){assert.deepEqual(params,[actor]);return {rows:mode==='employer'?[{role:'employer'}]:mode==='ambiguous'?[{role:'candidate'},{role:'admin'}]:[{role:'candidate'}]};}
  if(sql.includes('review_candidate_alert_consent_revision()'))return {rows:[{revision:mode==='disabledPreference'?null:revision}]};
  if(sql.includes('review_admit_candidate_alert()')){assert.equal(params,undefined);if(mode==='workFailure'||mode==='quotaTimeout')throw Error('private quota detail');return {rows:[{allowed:mode==='unsafeResult'?'true':mode!=='stale'}]};}
- if(sql.includes('review_reserve_candidate_alert(')){assert.deepEqual(params,[id(4),id(5),revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{result:{status:mode==='stale'?'not_reserved':'reserved_for_review',deliveryAuthorized:mode==='unsafeResult'}}]};}
+ if(sql.includes('review_reserve_candidate_alert(')){assert.deepEqual(params,[id(4),id(5),revision]);if(mode==='workFailure'||mode==='rollbackFailure'||mode==='reservationTimeout')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{result:{status:mode==='stale'?'not_reserved':'reserved_for_review',deliveryAuthorized:mode==='unsafeResult'}}]};}
  if(sql.includes('review_set_candidate_alert_consent(')){assert.deepEqual(params,[true,'en',true,revision]);if(mode==='workFailure'||mode==='rollbackFailure')throw Error('private database detail');if(mode==='lateExpiry')now+=61000;return {rows:[{accepted:mode!=='stale'}]};}
  throw Error('Unexpected query');
  },async release(destroy){releases.push(destroy);}};}};
@@ -125,3 +125,7 @@ reset();await httpResult(durable,httpRequest(),200,'reserved_for_review');
 assert.equal(calls.filter(c=>c.sql.startsWith("select set_config('statement_timeout'")).length,2);
 assert.equal(calls.filter(c=>c.sql.startsWith("select current_setting('statement_timeout'")).length,2);
 console.log('PASS bounded candidate transactions: confirmed local limits before claims, setup failure and timeout fail closed, no admission fallback or reservation on timeout');
+
+reset('expiredCheckout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes("request.jwt.claims")||c.sql.includes('review_admit_candidate_alert()')));
+reset('reservationTimeout');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(connections,2);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.equal(calls.at(-1).sql,'rollback');assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,1);
+console.log('PASS reservation timeout boundary: expired checkout rejected before claims, committed admission retained, failed reservation discarded without retry');
