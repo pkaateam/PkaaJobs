@@ -420,6 +420,33 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.equal(snapshot(),String(++persisted));
  }
  console.log('PASS actual candidate admission lost COMMIT acknowledgement: physical debit preserved, no subsequent SQL, destructive release and no retry');
+ // Suppress acknowledgement after actual physical commit until the
+ // application deadline expires; late rejection cannot resume work.
+ {
+  const seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  let finish;
+  const stalled=createCandidateAdmissionTransaction({...options,connect:async()=>{
+   const actual=await options.connect();
+   return {...actual,async query(sql,params){
+    queries.push(sql);const result=await actual.query(sql,params);
+    if(sql==='commit'){
+     assert.equal(result.command,'COMMIT');
+     return new Promise((_,reject)=>{finish=()=>reject(Error('Synthetic late COMMIT acknowledgement'));});
+    }
+    return result;
+   }};
+  }});
+  await denied(()=>stalled.admit(token));
+  assert.equal(queries.at(-1),'commit');
+  assert.deepEqual(seen.filter(([k])=>k==='commit'),[['commit',true]]);
+  assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',true]]);
+  assert.ok(!seen.some(([k])=>k==='rollback'||k==='reservation'));
+  assert.equal(snapshot(),String(++persisted));
+  const count=queries.length;assert.equal(typeof finish,'function');finish();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(queries.length,count);assert.equal(snapshot(),String(persisted));
+ }
+ console.log('PASS actual bounded COMMIT acknowledgement: committed debit retained, late rejection isolated, destructive disposal, no further SQL');
  seed(9,false);const before=events.length;
  const results=await Promise.all([api.admit(token),api.admit(token)]);assert.deepEqual(results.sort(),[false,true]);assert.equal(snapshot(),'10');
  assert.equal(events.slice(before).filter(([k])=>k==='connection').length,2);assert.equal(events.slice(before).filter(([k,v])=>k==='commit'&&v===true).length,2);

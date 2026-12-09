@@ -90,6 +90,17 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    if(performance.now()>=deadline)throw denied();
   }finally{clearTimeout(timer);}
  }
+ // B03-V: bound COMMIT acknowledgement without assuming cancellation.
+ async function commitBounded(client){
+  const deadline=performance.now()+5000;
+  let timer;
+  try{
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(denied()),5000);});
+   const result=await Promise.race([Promise.resolve().then(()=>client.query('commit')),timeout]);
+   if(performance.now()>=deadline)throw denied();
+   return result;
+  }finally{clearTimeout(timer);}
+ }
  async function execute(credential,request){
   if(enabled!==true)throw denied();
   // No caller-controlled identity, session, SQL or generic callback.
@@ -179,7 +190,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // SQL on that uncertain connection; destructive release is required.
    // A returned ROLLBACK tag is already a terminal transaction outcome.
    started=false;
-   const commit=await client.query('commit');
+   const commit=await commitBounded(client);
    if(commit?.command!=='COMMIT')throw denied();
    // The database has committed. A failed postcommit readback is not a
    // rollback, and must never trigger a retry or refund of committed quota.

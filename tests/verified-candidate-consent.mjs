@@ -309,3 +309,29 @@ for(const stage of [1,2]){
  }
 }
 console.log('PASS candidate uncertain COMMIT boundary: admission and reservation denial, no SQL after non-confirming commit, destructive disposal, no retry or refund');
+
+ // B03-V: late COMMIT fulfillment or rejection must not revive SQL.
+for(const stage of [1,2]){
+ reset();
+ let finish;
+ const bounded=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true,
+  connect:async()=>{
+   const c=await config.connect(),n=connections;
+   return {...c,async query(sql,params){
+    const result=await c.query(sql,params);
+    if(n!==stage||sql!=='commit')return result;
+    return new Promise((resolve,reject)=>{finish=stage===1?()=>resolve(result):()=>reject(Error('private late COMMIT detail'));});
+   }};
+  }
+ });
+ await httpResult(bounded,httpRequest(),503,stage===1?'unavailable':'outcome_unconfirmed');
+ assert.equal(connections,stage);assert.equal(calls.at(-1).sql,'commit');
+ assert.equal(calls.filter(c=>c.sql==='commit').length,stage);
+ assert.ok(!calls.some(c=>c.sql==='rollback'));
+ assert.deepEqual(releases,stage===1?[true]:[false,true]);
+ const before=calls.length;assert.equal(typeof finish,'function');finish();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls.length,before);assert.equal(connections,stage);
+ assert.deepEqual(releases,stage===1?[true]:[false,true]);
+}
+console.log('PASS bounded COMMIT acknowledgement: both stages, late fulfillment and rejection isolated, no SQL or retry');
