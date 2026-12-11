@@ -6,7 +6,10 @@ import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-export async function verifyAuthenticatedAdvisoryBrowser({anonKey,admin,candidate}){
+export async function verifyAuthenticatedAdvisoryBrowser(fixture){
+ for(const width of [1440,390,320])await verifyViewport(fixture,width);
+}
+async function verifyViewport({anonKey,admin,candidate},width){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.equal(process.env.PK_ADVISORY_LOCAL_OPT_IN,'disposable-advisory-auth-only');
  assert.equal(JSON.parse(Buffer.from(anonKey.split('.')[1],'base64url')).role,'anon');
@@ -17,7 +20,7 @@ export async function verifyAuthenticatedAdvisoryBrowser({anonKey,admin,candidat
  assert.equal(components.split('const adminAdvisoryAuditReleased=false;').length,2);
  const transport=slice('async function ensureSession(){','const cloudAuthTranslations=')+slice("async function api(path,method='GET'","async function readPrivateCandidateCv(){");
  const role=slice('function hasVerifiedRole(role,user=currentUser)','function canPostAsEmployer');
- const input=JSON.stringify({anonKey,admin:{email:admin.email,password:admin.password},candidate:{email:candidate.email,password:candidate.password}});
+ const input=JSON.stringify({width,anonKey,admin:{email:admin.email,password:admin.password},candidate:{email:candidate.email,password:candidate.password}});
  const script=transport+'\n'+role+'\n'+components.replace('const adminAdvisoryAuditReleased=false;',()=> 'const adminAdvisoryAuditReleased=true;')+'\n'+
  'const fixture='+input+';\n'+String.raw`
  let project='http://127.0.0.1:54321',clientKey=fixture.anonKey,account=null,currentUser=null,sessionGeneration=0,refreshPending=null;
@@ -50,19 +53,25 @@ export async function verifyAuthenticatedAdvisoryBrowser({anonKey,admin,candidat
   for(let i=0;i<200&&b.disabled&&b.isConnected;i++)await new Promise(r=>setTimeout(r,50));
   check(!b.isConnected||!b.disabled,'request completion');
  }
+ function checkLayout(){
+  check(innerWidth===fixture.width,'exact viewport');
+  check(document.documentElement.scrollWidth<=innerWidth,'no horizontal overflow');
+  for(const b of root.querySelectorAll('button'))check(b.type==='button'&&b.textContent.trim().length>0&&b.getBoundingClientRect().height>=44,'accessible control');
+ }
  async function run(){
+  checkLayout();
   await login(fixture.candidate,['candidate']);check(!mount()&&!root.childElementCount,'candidate UI denied');
   // Even if client-side role state were forged, actual RPC must deny it.
   currentUser.verifiedRoles=['admin'];check(mount(),'forged role fixture');await activate(0);
   check(!root.textContent.includes('Acknowledgment recorded;')&&!root.textContent.includes('already exists today'),'server denies forged role');
-  await login(fixture.admin,['admin']);check(mount(),'admin mount');
+  await login(fixture.admin,['admin']);check(mount(),'admin mount');checkLayout();
   const oldRefresh=account.refresh_token;account.expires_at=1;
   await activate(0);check(account.refresh_token!==oldRefresh,'real token refresh');
-  check(root.textContent.includes('Acknowledgment recorded; human review is not confirmed.'),'real acknowledgment');
+  check(root.textContent.includes(fixture.width===1440?'Acknowledgment recorded; human review is not confirmed.':'already exists today'),'real acknowledgment or prior viewport deduplication');
   await activate(0);check(root.textContent.includes('already exists today'),'real deduplication');
   await activate(1);check(root.textContent.includes('Security: 1')&&root.textContent.includes('not proof of human review'),'real report');
   for(const index of [1,2]){
-   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'locale mount');await activate(1);
+   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'locale mount');checkLayout();await activate(1);checkLayout();
    check(root.querySelectorAll('[role="status"]').length===2&&root.textContent.includes('(UTC)'),'localized live report');
   }
   localeIndex=0;check(mount(),'return English');const stale=root.querySelectorAll('button')[1],token=account.access_token,refresh=account.refresh_token;
@@ -80,8 +89,13 @@ export async function verifyAuthenticatedAdvisoryBrowser({anonKey,admin,candidat
  const server=createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if(req.method==='GET'&&req.url===route){
+   res.setHeader('Content-Type','text/html; charset=utf-8');
+   res.setHeader('Content-Security-Policy',"default-src 'none'; frame-src 'self'; style-src 'unsafe-inline'; base-uri 'none'");
+   res.end('<!doctype html><body style="margin:0"><iframe title="Authenticated advisory viewport" src="'+route+'/frame" style="display:block;border:0;width:'+width+'px;height:844px"></iframe>');return;
+  }
+  if(req.method==='GET'&&req.url===route+'/frame'){
    res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' http://127.0.0.1:54321; base-uri 'none'; form-action 'none'");
-   res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;margin:8px}main{overflow-wrap:anywhere}button{max-width:100%;min-height:44px}</style><main></main><script src="'+route+'.js"></script></html>');return;
+   res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{font:16px system-ui;margin:8px}main{max-width:100%;overflow-wrap:anywhere}button{max-width:100%;min-height:44px;white-space:normal}button:focus-visible{outline:2px solid}</style><main></main><script src="'+route+'.js"></script></html>');return;
   }
   if(req.method==='GET'&&req.url===route+'.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(script.replaceAll("fetch('/result'",()=> "fetch('"+route+"/result'"));return;}
   if(req.method==='POST'&&req.url===route+'/result'){
@@ -92,10 +106,10 @@ export async function verifyAuthenticatedAdvisoryBrowser({anonKey,admin,candidat
  let chrome,timer;
  try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1440,900','http://127.0.0.1:'+server.address().port+route],{stdio:'ignore',detached:true});
+  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1500,900','http://127.0.0.1:'+server.address().port+route],{stdio:'ignore',detached:true});
   chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited')));
   timer=setTimeout(()=>rejectResult(Error('Authenticated advisory browser timeout')),90000);
-  await result;console.log('PASS real local Auth + exact advisory components and transport in Chromium; no production activation');
+  await result;console.log('PASS real local Auth + exact advisory components and transport in Chromium at '+width+'px; no production activation');
  }finally{
   clearTimeout(timer);
   if(chrome?.pid){const exited=chrome.exitCode!==null||chrome.signalCode!==null?Promise.resolve():new Promise(r=>chrome.once('exit',r));try{process.kill(-chrome.pid,'SIGTERM');}catch(e){if(e.code!=='ESRCH')throw e;}await Promise.race([exited,new Promise(r=>setTimeout(r,2000))]);try{process.kill(-chrome.pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}await exited;}
