@@ -10,7 +10,7 @@ const labels={
  submitting:['Submitting…','កំពុងបញ្ជូន…','正在提交…']
 };
 export function startDisputeAdminDecision({enabled=false,root,document,getSession,getLocale=()=> 'en',newId=()=>globalThis.crypto.randomUUID(),...deps}={}){
- if(enabled!==true)return Object.freeze({select:()=>false,sync:()=>false,destroy:()=>{}});
+ if(enabled!==true)return Object.freeze({select:()=>false,clearSelection:()=>true,sync:()=>false,destroy:()=>{}});
  const request=createDisputeAdminDecisionClient({...deps,enabled:true,getSession});
  let dead=false,owner=null,row=null,choice=null,pending=null,result=null;
  const current=()=>{const s=getSession();return !dead&&activeDisputeAdmin(s)?s.owner+':'+s.generation:null;};
@@ -29,6 +29,7 @@ export function startDisputeAdminDecision({enabled=false,root,document,getSessio
  try{const input={requestId:newId(),disputeId:row.id,priorStatus:row.status,nextStatus:choice,confirmation:true};const r=await request(input,c.signal);if(pending===c&&owner===current())result=r.status;}catch{if(pending===c&&owner===current())result='outcome_unconfirmed';}finally{if(pending===c){pending=null;render();}}
  }
  function sync(){const next=current();if(next!==owner||!next){reset();owner=next;}render();return !!next;}
- function select(item){sync();if(!owner||pending||result==='outcome_unconfirmed'||!item||typeof item.id!=='string'||! /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item.id)||!['pending','in_review'].includes(item.status))return false;row={id:item.id,status:item.status};choice=null;result=null;render();return true;}
- sync();return Object.freeze({select,sync,destroy(){dead=true;reset();owner=null;render();}});
+ function select(item){sync();if(!owner||pending||result||!item||typeof item.id!=='string'||! /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(item.id)||!['pending','in_review'].includes(item.status))return false;row={id:item.id,status:item.status};choice=null;result=null;render();return true;}
+ function clearSelection(){sync();if(pending||result==='outcome_unconfirmed')return false;row=null;choice=null;result=null;render();return true;}
+ sync();return Object.freeze({select,clearSelection,sync,destroy(){dead=true;reset();owner=null;render();}});
 }
