@@ -141,4 +141,18 @@ try{
 }
 assert.equal(query('postgres',"select count(*) from pg_database where datname='"+recoveryDb+"'"),'0');
 console.log('PASS advisory recovery database removed; retention and hosted recovery remain unapproved');
-// All accounts and data exist only in the disposable runner stack, destroyed by workflow cleanup.
+// I04-E: verify exact synthetic account and advisory data cleanup, independently of stack destruction.
+const fixtureIds="'"+uuid(admin.id)+"','"+uuid(candidate.id)+"'";
+fixtureSql("DO $guard$ BEGIN IF (SELECT count(*) FROM auth.users WHERE id IN ("+fixtureIds+"))<>2 OR (SELECT count(*) FROM "+table+" WHERE actor_id IN ("+fixtureIds+"))<>2 OR EXISTS(SELECT 1 FROM "+table+" WHERE actor_id NOT IN ("+fixtureIds+")) THEN RAISE EXCEPTION 'Unexpected advisory cleanup scope'; END IF; END $guard$;");
+for(const identity of [admin,candidate]){
+ const removed=await request('/auth/v1/admin/users/'+uuid(identity.id),{method:'DELETE',key:status.SERVICE_ROLE_KEY});
+ assert.ok([200,204].includes(removed.status),'Synthetic identity deletion failed');
+}
+fixtureSql("DELETE FROM "+table+" WHERE actor_id IN ("+fixtureIds+");");
+for(const [relation,column] of [['auth.users','id'],['auth.sessions','user_id'],['public.user_roles','user_id'],['private.account_access_state','user_id'],[table,'actor_id']]){
+ assert.equal(query('postgres',"select count(*) from "+relation+" where "+column+" in ("+fixtureIds+")"),'0','Residual synthetic fixture state');
+}
+assert.equal(query('postgres',"select count(*) from "+table),'0');
+console.log('PASS exact synthetic identities, sessions, roles, access state and advisory rows removed');
+// The enclosing disposable stack is still destroyed by the mandatory workflow cleanup.
+
