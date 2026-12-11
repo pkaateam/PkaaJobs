@@ -30,3 +30,26 @@ for(const [locale,refresh,create,count,empty,ready,limit] of fixtures){
  assert.equal(calls,start+3);
 }
 console.log('PASS UX-R01: localized empty, loaded, full and below-quota states; explicit refresh only');
+// UX-R02: show exact action and all six preference fields before confirmation.
+for(const [locale,refresh,create,edit,pause,resume,remove,cancel,any,active,paused] of [
+ ['en','Load / refresh alerts','Create paused alert','Review edit','Pause','Resume','Delete','Cancel','Any','Active','Paused'],
+ ['km','ផ្ទុក / ធ្វើបច្ចុប្បន្នភាព','បង្កើតការជូនដំណឹងដែលផ្អាក','ពិនិត្យការកែប្រែ','ផ្អាក','បន្ត','លុប','បោះបង់','ទាំងអស់','សកម្ម','ផ្អាក'],
+ ['zh-Hans','加载 / 刷新提醒','创建暂停的提醒','审核编辑','暂停','恢复','删除','取消','不限','启用','已暂停']
+]){
+ w.sync(locale);rows=[{id:'97000000-0000-4000-8000-000000000010',user_id:owner,keyword:'Engineer',industry:'',location:'Phnom Penh',experience:'',frequency:'daily',paused:true}];
+ await button(refresh).events.click();const before=calls;
+ const check=(action,status,keyword)=>{
+  button(action).events.click();const review=all(root).find(n=>n.tag==='dl');assert.ok(review);
+  const parent=all(root).find(n=>n.children.includes(review));assert.equal(parent.children[1].textContent,action);
+  assert.equal(review.children.filter(n=>n.tag==='dt').length,6);
+  const values=review.children.filter(n=>n.tag==='dd').map(n=>n.textContent);
+  assert.equal(values.length,6);assert.equal(values[0],keyword);assert.equal(values[1],any);assert.equal(values[3],any);assert.equal(values[5],status);
+  button(cancel).events.click();assert.equal(calls,before);assert.ok(!all(root).some(n=>n.tag==='dl'));
+ };
+ check(create,paused,any);check(edit,paused,'Engineer');check(resume,active,'Engineer');check(remove,paused,'Engineer');
+ rows=[{...rows[0],paused:false}];await button(refresh).events.click();
+ button(pause).events.click();const review=all(root).find(n=>n.tag==='dl');assert.equal(review.children.at(-1).textContent,paused);
+ assert.equal(all(root).find(n=>n.children.includes(review)).children[1].textContent,pause);
+ button(cancel).events.click();assert.equal(calls,before+1);
+}
+console.log('PASS UX-R02: five explicit confirmation actions, six labeled values, cancel without mutation in three locales');
