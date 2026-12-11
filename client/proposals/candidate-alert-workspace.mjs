@@ -14,6 +14,7 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
  const client=createCandidateCloudAlerts({enabled,getSession,request,newId});
  let key=null,lang='en',version=0,renderVersion=0,busy=false,loaded=false,rows=[],pending=null,message=16,filter='all';
  const valid=()=>enabled===true&&key!==null&&identity(getSession())===key;
+ const ownsFocus=()=>root.contains?.(document.activeElement)===true;
  const make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
  function reset(){version++;renderVersion++;key=null;busy=false;loaded=false;rows=[];pending=null;message=16;filter='all';client.clear();root.replaceChildren();root.hidden=true;}
  function sync(locale='en'){
@@ -34,8 +35,8 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
    const n=make('button',text);n.type='button';n.className='btn btn-outline';n.disabled=disabled;
    n.addEventListener('click',()=>{if(!current()||n.disabled||busy)return false;return action();});return n;
   };
-  const status=make('p',t[message]);status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  panel.append(button(t[2],refresh,busy),status);
+  const status=make('p',t[message]);status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');status.setAttribute('tabindex','-1');
+  panel.append(remember('refresh',button(t[2],refresh,busy)),remember('operation-status',status));
   if(loaded&&!busy){
    const form=(row=null)=>{
     const section=make('div'),inputs={},origin=row?row.id+':edit':'create';
@@ -114,21 +115,21 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
  }
  async function refresh(){
   if(!valid()||busy)return false;
-  const v=version;busy=true;loaded=false;rows=[];pending=null;message=20;render();
+  const v=version;busy=true;loaded=false;rows=[];pending=null;message=20;render(ownsFocus()?'operation-status':null);
   try{const result=await client.list();if(v!==version)return false;if(!valid()){reset();return false;}rows=result;loaded=true;message=rows.length?26:17;return true;}
   catch{if(v===version&&valid())message=18;return false;}
-  finally{if(v===version){if(!valid())reset();else{busy=false;render();}}}
+  finally{if(v===version){if(!valid())reset();else{const recover=ownsFocus();busy=false;render(recover?'refresh':null);}}}
  }
  async function commit(){
   if(!valid()||busy||!loaded||!pending)return false;
-  const v=version,op=pending;pending=null;busy=true;loaded=false;rows=[];message=20;render();
+  const v=version,op=pending;pending=null;busy=true;loaded=false;rows=[];message=20;render(ownsFocus()?'operation-status':null);
   try{
    if(op.action==='create')await client.create(op.values);
    else if(op.action==='update')await client.update(op.id,op.values,true);
    else await client.remove(op.id,true);
    if(v!==version)return false;if(!valid()){reset();return false;}message=19;return true;
   }catch{if(v===version&&valid())message=18;return false;}
-  finally{if(v===version){if(!valid())reset();else{busy=false;render();}}}
+  finally{if(v===version){if(!valid())reset();else{const recover=ownsFocus();busy=false;render(recover?'refresh':null);}}}
  }
  reset();return Object.freeze({sync,reset});
 }

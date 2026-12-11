@@ -1,0 +1,53 @@
+name: Candidate UX operation feedback acceptance
+on:
+  push:
+    branches:
+      - develop/ux-r16-operation-feedback
+permissions:
+  contents: read
+concurrency:
+  group: candidate-ux-feedback-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate-ux-feedback:
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r16-operation-feedback' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare disposable browser tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --no-cache-dir playwright==1.56.0
+          command -v google-chrome
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Verify exact revision and cumulative UX
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python scripts/verify-candidate-ux.py | tee "$RUNNER_TEMP/candidate-ux.log"
+          python scripts/verify-candidate-ux-evidence.py "$RUNNER_TEMP/candidate-ux.log" "$GITHUB_SHA"
+      - name: Original workspace and host-shell acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/candidate-alert-workspace.mjs
+          python tests/candidate-alert-host-layout-ux.py
+          python tests/candidate-alert-host-interactions-ux.py
+          python tests/candidate-alert-keyboard-ux.py
+          python tests/candidate-alert-draft-ux.py
+          python tests/candidate-alert-dialog-ux.py
+          python tests/candidate-alert-review-ux.py
+          python tests/candidate-alert-operation-ux.py
+          test -z "$(git status --porcelain --untracked-files=no)"
+          echo "PASS host-shell exact revision $GITHUB_SHA"
