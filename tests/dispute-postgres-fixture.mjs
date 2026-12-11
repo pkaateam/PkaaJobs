@@ -636,6 +636,13 @@ try{
  assert.equal(sql("select has_function_privilege('pkaa_dispute_audit_reader','private.decide_recruitment_dispute(uuid,uuid,uuid,text,text,text,boolean)','EXECUTE')"),'f');
  assert.equal(sql("select has_function_privilege('pkaa_dispute_reconcile','private.list_recruitment_dispute_decision_audit(uuid,uuid)','EXECUTE')"),'f');
  assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'4');
+ sql("create role pkaa_dispute_audit_reader_fixture login noinherit;grant pkaa_dispute_audit_reader to pkaa_dispute_audit_reader_fixture;");
+ const {createDisputeAdminAuditHttp}=await import('../server/proposals/dispute-admin-audit-http.mjs');
+ const auditHttp=createDisputeAdminAuditHttp({enabled:true,origin,authClient,checkout:()=>openDisputePhysicalClient(container,'audit'),loginName:'pkaa_dispute_audit_reader_fixture'});
+ const auditReq=(token='admin.a.t',disputeId=target)=>new Request(origin+'/administrator/disputes/audit',{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({disputeId})});
+ assert.deepEqual(await (await auditHttp(auditReq())).json(),{items:history.map(r=>({requestId:r.request_id,priorStatus:r.prior_status,nextStatus:r.next_status,reasonCode:r.reason_code,createdAt:r.created_at}))});
+ assert.deepEqual(await (await auditHttp(auditReq('admin.a.t',id(999)))).json(),{items:[]});
+ assert.equal((await auditHttp(auditReq('e.a.t'))).status,503);
  console.log('PASS bounded privacy-safe administrator audit history and capability isolation');
    sql("delete from auth.sessions where id='"+adminSession+"'");
  assert.throws(()=>sql(decide(adminActor,adminSession,id(44))));
@@ -643,6 +650,7 @@ try{
  assert.throws(()=>sql(reconcile(adminActor,adminSession)));
  assert.equal((await reconcileHttp(reconcileReq())).status,503);
  assert.throws(()=>sql(auditHistory(adminActor,adminSession)));
+ assert.equal((await auditHttp(auditReq())).status,503);
  console.log('PASS human decision confirmation, idempotency, rollback, concurrent state conflict and revocation');
  assert.equal((await adminHttp(adminReq())).status,503);
  assert.throws(()=>sql(queue(adminActor,adminSession)));
@@ -669,8 +677,8 @@ try{
 
 }finally{
  execFileSync('docker',['exec',container,'dropdb','-U','postgres',db],{timeout:15000});
- execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review_fixture; drop role if exists pkaa_dispute_review; drop role if exists pkaa_dispute_decision_fixture; drop role if exists pkaa_dispute_decision; drop role if exists pkaa_dispute_reconcile_fixture; drop role if exists pkaa_dispute_reconcile; drop role if exists pkaa_dispute_audit_reader;'],{timeout:15000});
+ execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review_fixture; drop role if exists pkaa_dispute_review; drop role if exists pkaa_dispute_decision_fixture; drop role if exists pkaa_dispute_decision; drop role if exists pkaa_dispute_reconcile_fixture; drop role if exists pkaa_dispute_reconcile; drop role if exists pkaa_dispute_audit_reader_fixture; drop role if exists pkaa_dispute_audit_reader;'],{timeout:15000});
  const remaining=execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_database where datname='"+db+"'"],{encoding:'utf8'}).trim();
  assert.equal(remaining,'0');
- assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review','pkaa_dispute_review_fixture','pkaa_dispute_decision','pkaa_dispute_decision_fixture','pkaa_dispute_reconcile','pkaa_dispute_reconcile_fixture','pkaa_dispute_audit_reader')"],{encoding:'utf8'}).trim(),'0');
+ assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review','pkaa_dispute_review_fixture','pkaa_dispute_decision','pkaa_dispute_decision_fixture','pkaa_dispute_reconcile','pkaa_dispute_reconcile_fixture','pkaa_dispute_audit_reader','pkaa_dispute_audit_reader_fixture')"],{encoding:'utf8'}).trim(),'0');
 }
