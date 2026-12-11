@@ -53,3 +53,27 @@ for(const [locale,refresh,create,edit,pause,resume,remove,cancel,any,active,paus
  button(cancel).events.click();assert.equal(calls,before+1);
 }
 console.log('PASS UX-R02: five explicit confirmation actions, six labeled values, cancel without mutation in three locales');
+// UX-R03: local validation keeps draft fields intact and does not request writes.
+for(const [locale,refresh,create,edit,cancel,keywordLabel,industryLabel,frequencyLabel] of [
+ ['en','Load / refresh alerts','Create paused alert','Review edit','Cancel','Job keywords','Industry','Frequency'],
+ ['km','ផ្ទុក / ធ្វើបច្ចុប្បន្នភាព','បង្កើតការជូនដំណឹងដែលផ្អាក','ពិនិត្យការកែប្រែ','បោះបង់','ពាក្យគន្លឹះការងារ','វិស័យ','ប្រេកង់'],
+ ['zh-Hans','加载 / 刷新提醒','创建暂停的提醒','审核编辑','取消','职位关键词','行业','频率']
+]){
+ w.sync(locale);rows=[{id:'97000000-0000-4000-8000-000000000010',user_id:owner,keyword:'Engineer',industry:'',location:'Phnom Penh',experience:'',frequency:'daily',paused:true}];
+ await button(refresh).events.click();const before=calls;
+ for(const action of [create,edit]){
+  const control=button(action),form=all(root).find(n=>n.children.includes(control));
+  const fields=all(form).filter(n=>n.tag==='input'||n.tag==='select'),feedback=all(form).find(n=>n.attributes.role==='alert');
+  fields[0].value='A'.repeat(121);fields[1].value='B'.repeat(101);fields[4].value='invalid';
+  assert.equal(control.events.click(),false);assert.equal(calls,before);assert.ok(!all(root).some(n=>n.tag==='dl'));
+  for(const i of [0,1,4])assert.equal(fields[i].attributes['aria-invalid'],'true');
+  assert.equal(fields[2].attributes['aria-invalid'],'false');assert.equal(fields[0].value.length,121);
+  for(const label of [keywordLabel,industryLabel,frequencyLabel])assert.ok(feedback.textContent.includes(label+':'));
+  fields[0].value='  '+ 'A'.repeat(120)+'  ';fields[1].value='B'.repeat(100);fields[4].value='weekly';
+  control.events.click();assert.equal(calls,before);assert.equal(feedback.textContent,'');
+  assert.ok(fields.every(n=>n.attributes['aria-invalid']==='false'));
+  const details=all(root).find(n=>n.tag==='dl');assert.ok(details);assert.equal(details.children[1].textContent,'A'.repeat(120));
+  button(cancel).events.click();assert.equal(calls,before);
+ }
+}
+console.log('PASS UX-R03: localized invalid fields, retained draft, exact limits, correction and confirmation without writes');
