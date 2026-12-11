@@ -118,12 +118,21 @@ let created=false;
 try{
  dock(['createdb','-U','postgres',recoveryDb]);created=true;
  query(recoveryDb,'create schema private; revoke all on schema private from public;');
- dock(['pg_restore','-U','postgres','-d',recoveryDb,'--exit-on-error','--single-transaction'],archive);
+ // I04-C: malformed archive must fail without creating a partial relation.
+ const restoreArgs=['pg_restore','-U','postgres','-d',recoveryDb,'--exit-on-error','--single-transaction'];
+ const invalid=Buffer.from(archive);invalid.fill(0,0,Math.min(16,invalid.length));
+ const rejected=spawnSync('docker',['exec','-i',container,...restoreArgs],{input:invalid,timeout:60000,maxBuffer:4*1024*1024});
+ assert.ok(Number.isInteger(rejected.status)&&rejected.status!==0&&!rejected.error&&!rejected.signal,'Invalid archive must be rejected by restore');
+ assert.equal(query(recoveryDb,"select to_regclass('"+table+"') is null"),'t');
+ assert.equal(digest('postgres'),original);
+ console.log('PASS malformed advisory archive rejected without partial relation or source change');
+ dock(restoreArgs,archive);
  assert.equal(digest(recoveryDb),original);
  assert.deepEqual(JSON.parse(schema(recoveryDb)),JSON.parse(originalSchema));
  assert.equal(query(recoveryDb,"select count(*) from "+table),'2');
  for(const roleName of ['anon','authenticated','service_role']){
   assert.equal(query(recoveryDb,"select has_table_privilege('"+roleName+"','"+table+"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')"),'f');
+  assert.equal(query(recoveryDb,"select has_any_column_privilege('"+roleName+"','"+table+"','SELECT,INSERT,UPDATE,REFERENCES')"),'f');
  }
  assert.equal(digest('postgres'),original);
  console.log('PASS scoped advisory physical archive restore: exact rows, RLS, ACL, constraints, indexes and source integrity');
