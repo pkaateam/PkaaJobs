@@ -22,3 +22,8 @@ test('unconfirmed decision prevents refresh and further selection',async()=>{
  const v=startDisputeAdminQueue({enabled:true,decisionEnabled:true,decisionRoot,root,document:{createElement:node},origin,getSession:()=>session,ensureSession:async()=>{},newId:()=>id(3),fetchImpl:async(url,o)=>{if(o.method==='GET'){gets++;return response();}posts++;throw Error('lost');}});
  await root.children[2].click();const select=root.children.at(-1).children[0].children[0].click;select();decisionRoot.children[2].click();await decisionRoot.children[3].click();await root.children[2].click();select();assert.equal(gets,1);assert.equal(posts,1);assert.match(decisionRoot.children[2].textContent,/unconfirmed/);v.destroy();
 });
+test('audit queue selection is opt-in, fresh, read-only and cleared on refresh',async()=>{
+ const root=node('root'),auditRoot=node('root');let hits=0;
+ const v=startDisputeAdminQueue({enabled:true,auditEnabled:true,auditRoot,root,document:{createElement:node},origin,getSession:()=>session,ensureSession:async()=>{},fetchImpl:async(url,o)=>{if(o.method==='GET')return response();hits++;assert.ok(url.endsWith('/audit'));return new Response(JSON.stringify({items:[]}),{headers:{'content-type':'application/json'}});}});
+ await root.children[2].click();const old=root.children.at(-1).children[0].children[0].click;old();await auditRoot.children[2].click();assert.equal(hits,1);await root.children[2].click();assert.equal(auditRoot.children.length,0);old();assert.equal(auditRoot.children.length,0);v.destroy();
+});

@@ -643,6 +643,19 @@ try{
  assert.deepEqual(await (await auditHttp(auditReq())).json(),{items:history.map(r=>({requestId:r.request_id,priorStatus:r.prior_status,nextStatus:r.next_status,reasonCode:r.reason_code,createdAt:r.created_at}))});
  assert.deepEqual(await (await auditHttp(auditReq('admin.a.t',id(999)))).json(),{items:[]});
  assert.equal((await auditHttp(auditReq('e.a.t'))).status,503);
+ {
+ const {startDisputeAdminQueue}=await import('../client/proposals/dispute-admin-queue-view.mjs');
+ const makeNode=tag=>({tag,children:[],textContent:'',append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},setAttribute(){},addEventListener(k,f){this[k]=f;}});
+ const root=makeNode('root'),auditRoot=makeNode('root');let session={owner:adminActor,generation:1,verifiedAdmin:true,accessToken:'admin.a.t'},reads=0;
+ const desk=startDisputeAdminQueue({enabled:true,auditEnabled:true,root,auditRoot,document:{createElement:makeNode},origin,getSession:()=>session,ensureSession:async()=>{},fetchImpl:async(url,opts)=>{const headers=new Headers(opts.headers);headers.set('origin',origin);const r=new Request(url,{method:opts.method,headers,body:opts.body,signal:opts.signal});if(opts.method==='GET')return adminHttp(r);reads++;return auditHttp(r);}});
+ await root.children[2].click();
+ const selected=root.children.at(-1).children.find(x=>x.textContent.includes(page[1].id));
+ assert.ok(selected);selected.children[0].click();await auditRoot.children[2].click();
+ assert.equal(reads,1);assert.match(auditRoot.children.at(-1).children[0].textContent,/Review started/);
+ assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'4');
+ session=null;desk.sync();assert.equal(root.children.length,0);assert.equal(auditRoot.children.length,0);desk.destroy();
+ console.log('PASS integrated browser audit history from physical committed decision without mutation');
+ }
  console.log('PASS bounded privacy-safe administrator audit history and capability isolation');
    sql("delete from auth.sessions where id='"+adminSession+"'");
  assert.throws(()=>sql(decide(adminActor,adminSession,id(44))));
