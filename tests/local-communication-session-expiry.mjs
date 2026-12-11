@@ -1,10 +1,11 @@
 // Actual provider-issued fixture token and marker-verified local DB only.
 // No suspension mutation, hosted traffic, or token material in diagnostics.
 import assert from 'node:assert/strict';
+import {isUxR20DisposablePush} from './ux-r20-disposable-branch.mjs';
 import {randomUUID} from 'node:crypto';
 export async function verifyCommunicationSessionExpiry({db,employer,applicationId,requestId,messageId,comm,verifyCredential}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
+ assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
  const claims=await verifyCredential(employer.token);
  assert.equal(claims.sub,employer.id);
  assert.match(claims.session_id,/^[0-9a-f-]{36}$/i);

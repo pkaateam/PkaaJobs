@@ -1,6 +1,7 @@
 // Disposable CI only: authenticate the exact bearer with real Auth before decoding.
 // No hosted fallback, service-role key, public endpoint or credential logging.
 import assert from 'node:assert/strict';
+import {isUxR20DisposablePush} from './ux-r20-disposable-branch.mjs';
 import {createCandidateReservationReviewHandler,createDurableCandidateReservationReviewTransaction} from '../server/proposals/candidate-reservation-review-http.mjs';
 import {acceptanceOrigin,acceptanceURL,assertPublishableKey} from './acceptance-origin.mjs';
 import {connectOwner} from './protected-provider-lifecycle-runtime.mjs';
@@ -11,7 +12,7 @@ function localVerifier(env){
  const origin=acceptanceOrigin(env);
  assert.equal(origin.origin,'http://127.0.0.1:54321');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
+ assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
  assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
  assert.match(env.PK_LOCAL_DB_MARKER,uuid);

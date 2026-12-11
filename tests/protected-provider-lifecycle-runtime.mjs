@@ -2,6 +2,7 @@
 // and real loopback Auth provider. No production route or credential.
 // Only a newly created, exact synthetic target is ever mutated.
 import assert from 'node:assert/strict';
+import {isUxR20DisposablePush} from './ux-r20-disposable-branch.mjs';
 import {spawn} from 'node:child_process';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
@@ -23,7 +24,7 @@ const literal=v=>{
 // process; it is never a production connection adapter or a public executor.
 export async function connectOwner(container,marker){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
+ assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
  assert.equal(process.env.PK_LOCAL_DB_MARKER,marker);
  assert.match(container,/^[a-f0-9]{12}$/);assert.match(marker,uuid);
  const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{env:{PATH:process.env.PATH,HOME:process.env.HOME},stdio:['pipe','pipe','pipe']});

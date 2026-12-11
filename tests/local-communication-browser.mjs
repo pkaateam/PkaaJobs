@@ -2,6 +2,7 @@
 // provider-verified synthetic sessions, actual review clients and real handler.
 // Does not enable production website gates or simulate a browser login.
 import assert from 'node:assert/strict';
+import {isUxR20DisposablePush} from './ux-r20-disposable-branch.mjs';
 import {createServer} from 'node:http';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -166,7 +167,7 @@ try{
 }catch{await fetch(fixture.report,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ok:false,stage})});}
 `;
 export async function verifyLocalCommunicationBrowser({candidate,employer,admin,applicationId,bodies,reportBody,communication,width,interactive=false}){
- assert.equal(process.env.GITHUB_ACTIONS,'true');assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
  assert.ok([1440,390].includes(width));assert.match(applicationId,uuid);
  assert.equal(typeof interactive,'boolean');
  assert.ok(Array.isArray(bodies)&&bodies.length===(interactive?1:2)&&bodies.every(x=>typeof x==='string'&&x.startsWith('Synthetic ')));

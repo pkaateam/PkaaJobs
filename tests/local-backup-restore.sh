@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Synthetic recovery drill only. Never export hosted data or credentials.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && ( "${GITHUB_REF:-}" == refs/heads/develop/build-006-authentication || "${GITHUB_REF:-}" == refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary ) ]]
+[[ "${GITHUB_ACTIONS:-}" == true && ( "${GITHUB_REF:-}" == refs/heads/develop/build-006-authentication || "${GITHUB_REF:-}" == refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary || ( "${GITHUB_REPOSITORY:-}" == pkaateam/PkaaJobs && "${GITHUB_EVENT_NAME:-}" == push && "${GITHUB_REF:-}" == refs/heads/develop/ux-r20-final-acceptance ) ) ]]
 [[ "${PK_LOCAL_DB_MARKER:-}" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
 container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
 [[ "$container" =~ ^[a-f0-9]{12}$ ]]

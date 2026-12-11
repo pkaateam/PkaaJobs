@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD:tests/candidate-alert-cloud-runtime.mjs)" = "ab1182b02b0d3a6047237b5a2248f150a9c5280e"
-          test "$(git rev-parse HEAD:tests/local-candidate-consent-runtime.mjs)" = "b703fc62ce324e8f077b719b8d1cb722b3f57d35"
+          node tests/ux-r20-preserved-consent-test.mjs
           echo "PASS preserved candidate runtime regression blobs"
           python scripts/verify-candidate-ux.py | tee "$RUNNER_TEMP/candidate-ux.log"
           python scripts/verify-candidate-ux-evidence.py "$RUNNER_TEMP/candidate-ux.log" "$GITHUB_SHA"
