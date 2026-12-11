@@ -1,0 +1,7 @@
+# UX-R28 — Candidate profile and professional skills
+
+Accepted predecessor 562bb977d717823781b675dc6f596b1d816b03d4: all six mandatory jobs succeeded, including runtime 149819894567, physical candidate workspace, synthetic cleanup and disposable database backup/restore. This is scoped development acceptance, not production approval.
+
+Master traceability: 008, 017, 024, 015 and 083. The existing profile form already persists skills, qualifications, employment history, education and job preferences; dashboard provides only a total completeness score. Add saved professional field count (seven optional fields), explicit non-assessment disclosure and direct existing profile skills navigation. Keep overall 11-field completeness, existing edit button and persistence behavior. No new personal data display, storage or write path. New offline actual-source DOM regression covers English, Khmer and Simplified Chinese, empty/partial/full saved counts, whitespace, skills focus, no raw skills summary and account/role cleanup. Existing regression inventory preserved; require 57 scenarios and 25 committed inputs plus all six exact-revision jobs.
+
+No claim of skills assessment, full career guidance, hosted profile certification, independent translation/accessibility review, complete UAT or formal MDM approval. No deployment, main merge, production migration, live delivery, scheduler activation or paid infrastructure. Existing ADM-R06 and Founder Bot gates remain independent.

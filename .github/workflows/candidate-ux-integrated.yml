@@ -1,4 +1,4 @@
-name: UX-R27 Candidate integrated reacceptance
+name: UX-R28 Candidate profile and skills acceptance
 on:
   push:
     branches:
@@ -58,6 +58,7 @@ jobs:
           python tests/candidate-alert-form-context-ux.py
           python tests/candidate-alert-change-review-ux.py
           python tests/candidate-dashboard-progress-ux.py
+          python tests/candidate-profile-skills-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
