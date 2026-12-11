@@ -7229,7 +7229,8 @@ if(candidateCloudAlertsReleased===true){
   panel.addEventListener('toggle',sync);
   settings.addEventListener('toggle',sync);
   dialog.addEventListener('toggle',sync);
-  dialog.addEventListener('close',reset);
+  // Always clear the closed view, even when a queued close event arrives after reopening.
+  dialog.addEventListener('close',()=>{reset();if(dialog.open)sync();});
   void import('./client/proposals/candidate-alert-workspace.mjs').then(({createCandidateAlertWorkspace})=>{
     workspace=createCandidateAlertWorkspace({enabled:candidateCloudAlertsReleased,document,root,getSession,request:api,newId:()=>crypto.randomUUID()});
     sync();
