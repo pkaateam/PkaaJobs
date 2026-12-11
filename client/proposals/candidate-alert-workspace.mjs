@@ -23,11 +23,13 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
   // Changing locale also discards drafts and in-flight results. No implicit requests.
   reset();key=next;lang=languageCode;root.hidden=false;render();return true;
  }
- function render(){
+ function render(focusTarget=null){
   if(!valid()){reset();return;}
   const rv=++renderVersion,scope=version,t=labels[lang],panel=make('section');
   panel.setAttribute('lang',lang);panel.append(make('h2',t[0]),make('p',t[1]));
   const current=()=>valid()&&version===scope&&renderVersion===rv;
+  const focusTargets=new Map();
+  const remember=(name,node)=>{focusTargets.set(name,node);return node;};
   const button=(text,action,disabled=false)=>{
    const n=make('button',text);n.type='button';n.className='btn btn-outline';n.disabled=disabled;
    n.addEventListener('click',()=>{if(!current()||n.disabled||busy)return false;return action();});return n;
@@ -44,20 +46,21 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
      label.append(input);section.append(label);inputs[k]=input;
     }
     const feedback=make('p','');feedback.setAttribute('role','alert');feedback.setAttribute('aria-atomic','true');section.append(feedback);
-    section.append(button(row?t[10]:t[9],()=>{
-     const values={},errors=[];
+    const origin=row?row.id+':edit':'create';
+    section.append(remember(origin,button(row?t[10]:t[9],()=>{
+     const values={},errors=[];let firstInvalid=null;
      for(const [i,k] of keys.slice(0,5).entries()){
       const raw=inputs[k].value,value=typeof raw==='string'?raw.trim():null;
       const invalid=value===null||(k==='frequency'?!['instant','daily','weekly'].includes(value):[...value].length>(k==='keyword'?120:100)||/[\u0000-\u001f\u007f-\u009f]/u.test(value));
       inputs[k].setAttribute('aria-invalid',invalid?'true':'false');
-      if(invalid)errors.push(t[i+3]+': '+t[k==='frequency'?34:k==='keyword'?32:33]);
+      if(invalid){firstInvalid??=inputs[k];errors.push(t[i+3]+': '+t[k==='frequency'?34:k==='keyword'?32:33]);}
       else values[k]=value;
      }
      feedback.textContent=errors.join(' ');
-     if(errors.length)return false;
+     if(errors.length){firstInvalid?.focus?.();return false;}
      values.paused=row?.paused??true;
-     pending={action:row?'update':'create',id:row?.id,values};render();
-    },pending!==null||(!row&&rows.length>=30)));return section;
+     pending={action:row?'update':'create',id:row?.id,values,origin};render('review');
+    },pending!==null||(!row&&rows.length>=30))));return section;
    };
    const summary=make('section');summary.setAttribute('aria-label',t[35]);summary.append(make('h3',t[35]));
    const pausedCount=rows.filter(row=>row.paused).length;
@@ -86,12 +89,13 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
     const card=make('article');card.className='pj-alert-card';
     card.append(make('h3',row.keyword||row.industry||row.location||t[25]),make('p',[row.industry,row.location,row.experience,t[21+['instant','daily','weekly'].indexOf(row.frequency)],row.paused?t[8]:t[24]].filter(Boolean).join(' · ')),form(row));
     const values=Object.fromEntries(keys.map(k=>[k,row[k]]));values.paused=!row.paused;
-    card.append(button(row.paused?t[12]:t[11],()=>{pending={action:'update',id:row.id,values};render();},pending!==null),button(t[13],()=>{pending={action:'delete',id:row.id};render();},pending!==null));cards.push({row,card});panel.append(card);
+    const toggle=row.id+':toggle',remove=row.id+':delete';
+    card.append(remember(toggle,button(row.paused?t[12]:t[11],()=>{pending={action:'update',id:row.id,values,origin:toggle};render('review');},pending!==null)),remember(remove,button(t[13],()=>{pending={action:'delete',id:row.id,origin:remove};render('review');},pending!==null)));cards.push({row,card});panel.append(card);
    }
    applyFilter();
    if(pending){
     // Render an explicit review of the exact frozen payload before any write.
-    const review=make('section');review.append(make('h3',t[14]));
+    const review=make('section'),heading=make('h3',t[14]);heading.setAttribute('tabindex','-1');review.append(remember('review',heading));
     const row=rows.find(r=>r.id===pending.id),data=pending.values??row;
     const actionLabel=pending.action==='delete'?t[13]:pending.action==='create'?t[9]:row&&data.paused!==row.paused?(data.paused?t[11]:t[12]):t[10];
     review.append(make('p',actionLabel));
@@ -100,10 +104,11 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
      for(const [label,value] of [[t[3],data.keyword],[t[4],data.industry],[t[5],data.location],[t[6],data.experience],[t[7],t[21+['instant','daily','weekly'].indexOf(data.frequency)]],[t[31],data.paused?t[8]:t[24]]])details.append(make('dt',label),make('dd',value||t[30]));
      review.append(details);
     }
-    review.append(button(t[14],commit),button(t[15],()=>{pending=null;render();}));panel.append(review);
+    review.append(button(t[14],commit),button(t[15],()=>{const origin=pending.origin;pending=null;render(origin);}));panel.append(review);
    }
   }
   root.replaceChildren(panel);
+  if(focusTarget&&current())focusTargets.get(focusTarget)?.focus?.();
  }
  async function refresh(){
   if(!valid()||busy)return false;
