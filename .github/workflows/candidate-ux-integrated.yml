@@ -1,8 +1,8 @@
-name: Candidate UX bounded integration acceptance
+name: UX-R20 Candidate UX integrated evidence acceptance
 on:
   push:
     branches:
-      - develop/ux-r19-integration-readiness
+      - develop/ux-r20-final-acceptance
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate-ux-integrated:
-    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r19-integration-readiness' && github.event.repository.private == false
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r20-final-acceptance' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

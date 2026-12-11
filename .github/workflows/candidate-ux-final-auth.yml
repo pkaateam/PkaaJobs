@@ -1,0 +1,562 @@
+name: UX-R20 Authentication verification
+on:
+  push:
+    branches:
+      - develop/ux-r20-final-acceptance
+permissions:
+  contents: read
+concurrency:
+  group: ux-r20-candidate-ux-final-auth-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  auth-static:
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r20-final-acceptance' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact integration revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Static authentication checks
+        run: node tests/auth-static.mjs
+      - name: Authentication behavior checks
+        if: ${{ !cancelled() }}
+        run: node tests/auth-behavior.mjs
+      - name: Offline browser smoke checks
+        if: ${{ !cancelled() }}
+        run: node tests/browser-smoke.mjs
+      - name: Account access orchestration prototype checks
+        if: ${{ !cancelled() }}
+        run: node tests/account-access-orchestrator.mjs
+      - name: Account access release barrier
+        if: ${{ !cancelled() }}
+        run: node tests/account-access-release-barrier.mjs
+      - name: Administrator and Storage HTTP harness self-tests
+        if: ${{ !cancelled() }}
+        run: |
+          node tests/admin-http-acceptance.mjs --self-test
+          node tests/storage-http-acceptance.mjs --self-test
+          node tests/local-fixture-provisioning.mjs --self-test
+          node tests/local-supabase-auth-adapter.test.mjs
+          node tests/local-database-role-adapter.test.mjs
+          node tests/local-acceptance-runner.mjs --self-test
+          node tests/local-schema-preflight.mjs --self-test
+          node tests/foundation-schema-reference.mjs
+      - name: Sponsorship reporting foundation checks
+        if: ${{ !cancelled() }}
+        run: node tests/sponsorship-reporting.mjs
+      - name: Sponsorship period analytics client checks
+        if: ${{ !cancelled() }}
+        run: node tests/sponsorship-periods-client.mjs
+      - name: Sponsorship period analytics dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/sponsorship-periods-view.mjs
+      - name: Business quotation pipeline analytics checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-performance-report.mjs
+      - name: Cambodia quotation trend checks
+        run: node tests/business-quotation-trends.mjs
+      - name: Executive business performance client checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-performance-client.mjs
+      - name: Executive business performance dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-performance-view.mjs
+      - name: Employer service catalog checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-catalog.mjs
+      - name: Protected employer catalog API checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-catalog-http.mjs
+      - name: Payment reconciliation checks
+        if: ${{ !cancelled() }}
+        run: node tests/payment-reconciliation.mjs
+      - name: Application messaging review presentation checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-view.mjs
+      - name: Application thread retrieval review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-thread-http.mjs
+      - name: Application message submission review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-message-submit-http.mjs
+      - name: Verified communication transaction review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-message-transaction.mjs
+      - name: Application messaging client review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-client.mjs
+      - name: Application messaging dashboard controller checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-controller.mjs
+      - name: Application messaging workspace review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-workspace.mjs
+      - name: Application inbox and read marking review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-inbox-http.mjs
+      - name: Application inbox client and view review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-inbox-client-view.mjs
+      - name: Shared notification inbox acceptance
+        if: always()
+        run: node tests/notification-inbox-client.mjs
+      - name: Shared notification interface acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/notification-inbox-view.mjs
+      - name: Shared notification dashboard acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/notification-dashboard.mjs
+      - name: Shared notification main application acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/notification-main-application.mjs
+      - name: Application safety and reporting review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-safety-http.mjs
+      - name: Administrator communication moderation review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-moderation-http.mjs
+      - name: Administrator communication moderation dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-moderation-dashboard.mjs
+      - name: Communication router integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/communication-router-integration.mjs
+      - name: Communication participant database adapter checks
+        if: ${{ !cancelled() }}
+        run: node tests/communication-read-store.mjs
+      - name: Communication moderation database adapter checks
+        if: ${{ !cancelled() }}
+        run: node tests/communication-moderation-store.mjs
+      - name: Integrated communication runtime contract checks
+        if: ${{ !cancelled() }}
+        run: node tests/integrated-communication.mjs
+      - name: Communication main website mount checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-communication-mount.mjs
+      - name: Communication participant safety controls checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-safety-client-controls.mjs
+      - name: Communication participant inbox dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-inbox-dashboard.mjs
+      - name: Financial review audit checks
+        if: ${{ !cancelled() }}
+        run: node tests/financial-review-audit.mjs
+      - name: Integrated business review checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-review-overview.mjs
+      - name: Financial review persistence checks
+        if: ${{ !cancelled() }}
+        run: node tests/financial-review-store.mjs
+      - name: Employer service persistence checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-store.mjs
+      - name: Founder price storage checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-price-store.mjs
+      - name: Service review directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/service-review-directory.mjs
+      - name: Financial audit directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/financial-audit-directory.mjs
+      - name: Business directory HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-directory-http.mjs
+      - name: Business admin client checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-admin-client.mjs
+      - name: Business admin controller checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-admin-controller.mjs
+      - name: Business admin view checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-admin-view.mjs
+      - name: Telegram bot proposal fixture checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-bot.mjs
+      - name: Founder Telegram bot security acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-bot.mjs
+      - name: Founder GitHub summary acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-github-summary.mjs
+      - name: Telegram role-scoped intent acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-intent.mjs
+      - name: Telegram AI orchestration boundary acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-ai-orchestrator.mjs
+      - name: Telegram account authorization regression acceptance
+        run: node tests/telegram-account-auth-context.mjs
+      - name: Telegram canonical operation digest regression
+        run: node tests/telegram-operation-digest.mjs
+      - name: Telegram account association acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-account-link.mjs
+      - name: Telegram notification dispatch acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-notification-dispatch.mjs
+      - name: Dual Telegram bot composition acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-dual-bot-composition.mjs
+      - name: Founder executive alert preparation checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-executive-alerts.mjs
+      - name: Founder notification receipt history acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-notification-history.mjs
+      - name: Founder notification history browser client checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-notification-history-client.mjs
+      - name: Founder notification history dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-notification-history-view.mjs
+      - name: Founder notification historical analytics checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-notification-analytics.mjs
+      - name: Founder notification analytics browser checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-notification-analytics-client.mjs
+      - name: Founder notification analytics dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-notification-analytics-view.mjs
+      - name: Founder security incident intelligence acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/founder-security-incident-intelligence.mjs
+      - name: Telegram Mini App synthetic identity checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-mini-app-auth.mjs
+      - name: Telegram public vacancy reader synthetic HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-public-vacancies.mjs
+      - name: Business client and router integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-client-router-integration.mjs
+      - name: Telegram Mini App offline preview checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-mini-app-preview.mjs
+      - name: Local multilingual search intent checks
+        if: ${{ !cancelled() }}
+        run: node tests/local-search-intent.mjs
+      - name: Verified employer transaction checks
+        if: ${{ !cancelled() }}
+        run: node tests/verified-employer-transaction.mjs
+      - name: Verified candidate consent transaction checks
+        if: ${{ !cancelled() }}
+        run: node tests/verified-candidate-consent.mjs
+      - name: Integrated employer service checks
+        if: ${{ !cancelled() }}
+        run: node tests/integrated-employer-service.mjs
+      - name: Employer subscription readiness checks
+        run: node tests/employer-subscription-review.mjs
+      - name: Founder subscription review decision checks
+        run: node tests/founder-subscription-review-store.mjs
+      - name: Service entitlement readiness checks
+        run: node tests/service-entitlement-review.mjs
+      - name: Service lifecycle review and expiration checks
+        run: node tests/service-lifecycle-review.mjs
+      - name: Founder entitlement transaction checks
+        run: node tests/founder-entitlement-review-store.mjs
+      - name: Founder entitlement audit directory checks
+        run: node tests/founder-entitlement-review-directory.mjs
+      - name: Founder entitlement browser client checks
+        run: node tests/founder-entitlement-review-client.mjs
+      - name: Founder entitlement dashboard checks
+        run: node tests/founder-entitlement-review-view.mjs
+      - name: Employer entitlement review privacy and ownership checks
+        run: node tests/employer-entitlement-review.mjs
+      - name: Employer entitlement HTTP security checks
+        run: node tests/employer-entitlement-review-http.mjs
+      - name: Founder entitlement history HTTP checks
+        run: node tests/founder-entitlement-history-http.mjs
+      - name: Founder subscription review directory checks
+        run: node tests/founder-subscription-review-directory.mjs
+      - name: Founder subscription review API checks
+        run: node tests/founder-subscription-review-http.mjs
+      - name: Founder subscription review client checks
+        run: node tests/founder-subscription-review-client.mjs
+      - name: Founder subscription dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-subscription-review-view.mjs
+      - name: Employer subscription readiness HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-subscription-http.mjs
+      - name: Restricted preview deployment package checks
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/package-preview.mjs --self-test
+          evidence_dir="$(mktemp -d "${RUNNER_TEMP}/pkaa-preview-evidence.XXXXXX")"
+          trap 'rm -rf -- "$evidence_dir"' EXIT
+          node scripts/package-preview.mjs --output-revision "$GITHUB_SHA" "$evidence_dir/public" > "$evidence_dir/manifest.json"
+          node scripts/package-preview.mjs --verify-revision "$GITHUB_SHA" "$evidence_dir/public" "$evidence_dir/manifest.json" > "$evidence_dir/verification.json"
+          echo "Revision-bound restricted preview manifest (no deployment):"
+          cat "$evidence_dir/manifest.json"
+          echo "Independent committed-byte verification:"
+          cat "$evidence_dir/verification.json"
+          {
+            echo '## Restricted preview package evidence'
+            echo 'Development-only; no deployment or production approval.'
+            echo '```json'
+            cat "$evidence_dir/manifest.json"
+            echo '```'
+            echo 'Independent verification:'
+            echo '```json'
+            cat "$evidence_dir/verification.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Employer service HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-http.mjs
+      - name: Candidate cloud alert preference client acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/candidate-alert-cloud-client.mjs
+      - name: Candidate cloud alert workspace acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/candidate-alert-workspace.mjs
+      - name: Exact release candidate evidence self-test
+        if: ${{ !cancelled() }}
+        run: node scripts/verify-release-candidate.mjs --self-test
+      - name: Hosted preview asset verification self-test
+        if: ${{ !cancelled() }}
+        run: node scripts/verify-hosted-preview.mjs --self-test
+      - name: Employer service client checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-client.mjs
+      - name: Employer service view checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-view.mjs
+      - name: Employer service history checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-history.mjs
+      - name: Employer service history HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-history-http.mjs
+      - name: Owner-scoped profile export proposal checks
+        if: ${{ !cancelled() }}
+        run: node tests/profile-export-http.mjs
+      - name: Hosted boundary monitoring self-test
+        if: ${{ !cancelled() }}
+        run: node scripts/check-host-boundaries.mjs --self-test
+      - name: Employer service cancellation checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-cancellation.mjs
+      - name: Privacy request intake proposal checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-request-http.mjs
+      - name: Offline account erasure dependency inventory
+        if: ${{ !cancelled() }}
+        run: node tests/erasure-dependency-inventory.mjs
+      - name: Employer service cancellation HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-cancellation-http.mjs
+      - name: Owner-scoped privacy request status checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-request-status-http.mjs
+      - name: Privacy administrator review transaction checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-review-store.mjs
+      - name: Administrator cancellation directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/service-cancellation-directory.mjs
+      - name: Privacy administrator directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-review-directory.mjs
+      - name: Privacy administrator HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-admin-http.mjs
+      - name: Private price revision directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-price-directory.mjs
+      - name: Privacy administrator dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-admin-view.mjs
+      - name: Founder pricing API checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-pricing-http.mjs
+      - name: Founder pricing client checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-pricing-client.mjs
+      - name: Founder pricing dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-pricing-view.mjs
+      - name: Founder publication decision checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-store.mjs
+      - name: Founder publication directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-directory.mjs
+      - name: User privacy client checks
+        if: ${{ !cancelled() }}
+        run: node tests/user-privacy-client.mjs
+      - name: Founder publication API checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-http.mjs
+      - name: User privacy center interface checks
+        if: ${{ !cancelled() }}
+        run: node tests/user-privacy-view.mjs
+      - name: Founder publication client checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-client.mjs
+      - name: Founder publication dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-view.mjs
+      - name: User privacy persistence checks
+        if: ${{ !cancelled() }}
+        run: node tests/user-privacy-store.mjs
+      - name: Integrated privacy routing checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-router.mjs
+      - name: Composed privacy workflow checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-workflow-integration.mjs
+      - name: Privacy retention governance checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-retention-governance.mjs
+      - name: Founder retention dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-retention-view.mjs
+      - name: Founder retention API integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-retention-http.mjs
+      - name: Founder governance overview checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-governance-overview.mjs
+      - name: Executive financial consolidation checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-financial-summary.mjs
+      - name: Executive financial dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-financial-view.mjs
+      - name: Executive financial backend integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-financial-http.mjs
+      - name: Executive intelligence evidence checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-intelligence.mjs
+      - name: Verification summary
+        if: ${{ always() }}
+        run: |
+          echo '## Authentication verification' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Revision: ${{ github.sha }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Static, mocked and offline Chrome checks; live authentication and Storage API verification remain required.' >> "$GITHUB_STEP_SUMMARY"
+  account-access-isolated-db:
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r20-final-acceptance' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci-fixture
+          POSTGRES_DB: pkaa_access_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pkaa_access_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact integration revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Synthetic PostgreSQL account access acceptance
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node tests/account-access-isolated-db.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_access_fixture -v ON_ERROR_STOP=1
+      - name: Concurrent administrator database acceptance
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/admin-db-concurrency.mjs
+
+  foundation-schema-isolated-db:
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r20-final-acceptance' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-schema-fixture
+          POSTGRES_DB: pkaa_foundation_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pkaa_foundation_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact integration revision
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile recovered Foundation schema in disposable PostgreSQL
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node tests/foundation-schema-fixture.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-reference.mjs --emit-review-sql | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-fixture-assertions.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+      - name: Communication multi-connection security acceptance
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/communication-db-concurrency.mjs
+      - name: Private business administration proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/business-administration.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/business-administration-db.sql
+      - name: Private vacancy import review schema checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/vacancy-import-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/vacancy-import-review-db.sql
+          node tests/vacancy-daily-reservation-concurrency.mjs
+      - name: Private privacy review proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/privacy-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/privacy-review-db.sql
+      - name: Smart Job Alerts owner-scoped database acceptance
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/smart-job-alerts.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/smart-job-alerts-db.sql
+          node tests/smart-job-alerts-concurrency.mjs
