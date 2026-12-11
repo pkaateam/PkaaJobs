@@ -649,8 +649,9 @@ console.log('PASS catalog refresh retains only unique unchanged vacancy editor c
 
 const clearDraftStart=source.indexOf(' function clearDraft()'),clearDraftEnd=source.indexOf(' function savedRecommendationSkills(',clearDraftStart);
 assert.ok(clearDraftStart>=0&&clearDraftEnd>clearDraftStart);
-const clearDraftFields={smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
+const clearDraftFields={smartDiscardDraft:{},smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
 runInNewContext(source.slice(clearDraftStart,clearDraftEnd),{el:id=>clearDraftFields[id]});
+assert.equal(typeof clearDraftFields.smartDiscardDraft.onclick,'function');
 for(const [field,event] of [['smartResume','oninput'],['smartJob','onchange']]){
  clearDraftFields.smartDraft.value='Previous message';clearDraftFields.smartDraftBox.hidden=false;clearDraftFields.smartMatch.textContent='Previous match';
  clearDraftFields[field][event]();
@@ -2460,13 +2461,14 @@ assert.match(rankingCtx.applicationMessageTemplate({title:'Engineer'}),/^Dear hi
 assert.match(rankingCtx.applicationMessageTemplate({title:'Site\nEngineer',company:'Example\nCompany'}),/Example Company hiring team/);
 const compareStart=source.indexOf(" el('smartCompare').onclick="),compareEnd=source.indexOf(' function currentRecommendationPreferences()',compareStart);
 assert.ok(compareStart>=0&&compareEnd>compareStart);
-const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true,open:false},smartPreparationText:{textContent:''}};
+const compareNodes={smartDiscardDraft:{},smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true,open:false},smartPreparationText:{textContent:''}};
 const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry};
 // Load production comparison helpers together instead of maintaining individual fixture stubs.
 const compareHelpersStart=source.indexOf(" const stop=new Set('and the for with");
 const compareHelpersEnd=source.indexOf(" el('smartResume').oninput=",compareHelpersStart);
 assert.ok(compareHelpersStart>=0&&compareHelpersEnd>compareHelpersStart);
 runInNewContext(source.slice(compareHelpersStart,compareHelpersEnd),compareCtx);
+assert.equal(typeof compareNodes.smartDiscardDraft.onclick,'function');
 compareNodes.smartCompare={};
 runInNewContext(source.slice(compareStart,compareEnd),compareCtx);
 compareNodes.smartCompare.onclick();
