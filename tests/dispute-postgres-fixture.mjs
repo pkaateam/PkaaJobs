@@ -589,11 +589,20 @@ try{
  assert.equal(sql("select has_function_privilege('pkaa_dispute_reconcile','private.decide_recruitment_dispute(uuid,uuid,uuid,text,text,text,boolean)','EXECUTE')"),'f');
  assert.equal(sql("select has_function_privilege('pkaa_dispute_decision','private.reconcile_recruitment_dispute_decision(uuid,uuid,uuid)','EXECUTE')"),'f');
  assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'3');
+ sql("create role pkaa_dispute_reconcile_fixture login noinherit;grant pkaa_dispute_reconcile to pkaa_dispute_reconcile_fixture;");
+ const {createDisputeAdminReconciliationHttp}=await import('../server/proposals/dispute-admin-reconciliation-http.mjs');
+ const reconcileHttp=createDisputeAdminReconciliationHttp({enabled:true,origin,authClient,checkout:()=>openDisputePhysicalClient(container,'reconcile'),loginName:'pkaa_dispute_reconcile_fixture'});
+ const reconcileReq=(token='admin.a.t',requestId=id(45))=>new Request(origin+'/administrator/disputes/reconciliation',{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({requestId,disputeId:page[1].id})});
+ assert.deepEqual(await (await reconcileHttp(reconcileReq())).json(),{status:'recorded',requestId:id(45),disputeId:page[1].id,reviewStatus:'in_review'});
+ assert.deepEqual(await (await reconcileHttp(reconcileReq('admin.a.t',id(99)))).json(),{status:'unconfirmed'});
+ assert.equal((await reconcileHttp(reconcileReq('e.a.t'))).status,503);
+ assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'3');
  console.log('PASS privacy-safe read-only decision receipt reconciliation and capability separation');
    sql("delete from auth.sessions where id='"+adminSession+"'");
  assert.throws(()=>sql(decide(adminActor,adminSession,id(44))));
  assert.equal((await decisionHttp(decisionReq())).status,503);
  assert.throws(()=>sql(reconcile(adminActor,adminSession)));
+ assert.equal((await reconcileHttp(reconcileReq())).status,503);
  console.log('PASS human decision confirmation, idempotency, rollback, concurrent state conflict and revocation');
  assert.equal((await adminHttp(adminReq())).status,503);
  assert.throws(()=>sql(queue(adminActor,adminSession)));
@@ -620,8 +629,8 @@ try{
 
 }finally{
  execFileSync('docker',['exec',container,'dropdb','-U','postgres',db],{timeout:15000});
- execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review_fixture; drop role if exists pkaa_dispute_review; drop role if exists pkaa_dispute_decision_fixture; drop role if exists pkaa_dispute_decision; drop role if exists pkaa_dispute_reconcile;'],{timeout:15000});
+ execFileSync('docker',['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-c','drop role if exists pkaa_dispute_fixture; drop role if exists pkaa_dispute_intake; drop role if exists pkaa_dispute_review_fixture; drop role if exists pkaa_dispute_review; drop role if exists pkaa_dispute_decision_fixture; drop role if exists pkaa_dispute_decision; drop role if exists pkaa_dispute_reconcile_fixture; drop role if exists pkaa_dispute_reconcile;'],{timeout:15000});
  const remaining=execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_database where datname='"+db+"'"],{encoding:'utf8'}).trim();
  assert.equal(remaining,'0');
- assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review','pkaa_dispute_review_fixture','pkaa_dispute_decision','pkaa_dispute_decision_fixture','pkaa_dispute_reconcile')"],{encoding:'utf8'}).trim(),'0');
+ assert.equal(execFileSync('docker',['exec',container,'psql','-X','-At','-U','postgres','-d','postgres','-c',"select count(*) from pg_roles where rolname in ('pkaa_dispute_fixture','pkaa_dispute_intake','pkaa_dispute_review','pkaa_dispute_review_fixture','pkaa_dispute_decision','pkaa_dispute_decision_fixture','pkaa_dispute_reconcile','pkaa_dispute_reconcile_fixture')"],{encoding:'utf8'}).trim(),'0');
 }
