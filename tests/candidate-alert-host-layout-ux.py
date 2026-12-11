@@ -2,7 +2,7 @@
 import os
 from html.parser import HTMLParser
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 class Styles(HTMLParser):
@@ -119,13 +119,16 @@ def run():
                         assert page.evaluate('fixture.counts()')=={'reads':1,'writes':0}
                         page.evaluate('fixture.close()')
                         root.wait_for(state='hidden')
-                        page.wait_for_function("document.querySelector('#candidateCloudAlertRoot').childElementCount===0")
+                        # Wait for the actual close handler without string evaluation under CSP.
+                        expect(root.locator(':scope > *')).to_have_count(0)
+                        expect(root).to_have_attribute('hidden','')
                         page.evaluate('(lang)=>fixture.open(lang)',locale)
                         root.wait_for(state='visible')
                         assert root.locator('article').count()==0
                         page.evaluate('fixture.logout()')
                         root.wait_for(state='hidden')
-                        assert root.locator('article').count()==0
+                        expect(root.locator(':scope > *')).to_have_count(0)
+                        expect(root).to_have_attribute('hidden','')
                         assert not errors,errors
                         print(f'PASS UX-R10 {width}px {locale}: actual CSS, host mount, filters, keyboard, confirmation, close and reset')
                     finally:
