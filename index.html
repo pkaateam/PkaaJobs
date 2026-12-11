@@ -1054,6 +1054,8 @@ footer>.container{position:relative;z-index:1}
 /* UX-R17: scoped readable controls, selected filters and operation focus. */
 #candidateCloudAlertRoot{background:#fff;color:#102b46}
 #candidateCloudAlertRoot :is(input,select,button):not(:disabled){background:#fff;color:#102b46;border:1px solid #657586}
+/* Apply selection feedback immediately, rather than interpolating inherited button colors. */
+#candidateCloudAlertRoot button[aria-pressed]{transition:none}
 #candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:#102b46;color:#fff;border-color:#102b46;font-weight:700}
 #candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex="-1"]:focus{outline:3px solid #5134a5;outline-offset:2px}
 @media(forced-colors:active){

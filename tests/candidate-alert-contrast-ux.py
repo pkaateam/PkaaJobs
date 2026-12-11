@@ -67,14 +67,19 @@ def run():
                                 assert ratio(s['color'],s['background'])>=4.5,s
                                 assert ratio(s['border'],s['adjacent'])>=3,s
                         active=btn(ACTIVE[locale])
+                        expect(active).to_have_css('transition-duration','0s')
+                        if not forced:
+                            expect(active).to_have_css('background-color','rgb(255, 255, 255)')
                         active.focus()
                         active.press('Enter')
                         expect(active).to_have_attribute('aria-pressed','true')
                         expect(root.locator('article:visible')).to_have_count(2)
                         selected=style(active)
                         if not forced:
+                            assert selected['background']=='rgb(16, 43, 70)',selected
                             assert ratio(selected['color'],selected['background'])>=4.5,selected
                             assert ratio(selected['background'],selected['adjacent'])>=3,selected
+                            check_focus(active,forced)
                         else:
                             assert page.evaluate("matchMedia('(forced-colors: active)').matches")
                             assert selected['color']!=selected['background'],selected
