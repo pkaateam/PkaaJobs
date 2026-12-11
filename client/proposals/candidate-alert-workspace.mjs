@@ -23,7 +23,7 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
   // Changing locale also discards drafts and in-flight results. No implicit requests.
   reset();key=next;lang=languageCode;root.hidden=false;render();return true;
  }
- function render(focusTarget=null){
+ function render(focusTarget=null,restoredDraft=null){
   if(!valid()){reset();return;}
   const rv=++renderVersion,scope=version,t=labels[lang],panel=make('section');
   panel.setAttribute('lang',lang);panel.append(make('h2',t[0]),make('p',t[1]));
@@ -38,15 +38,15 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
   panel.append(button(t[2],refresh,busy),status);
   if(loaded&&!busy){
    const form=(row=null)=>{
-    const section=make('div'),inputs={};
+    const section=make('div'),inputs={},origin=row?row.id+':edit':'create';
+    const draft=restoredDraft?.origin===origin?restoredDraft.values:null;
     for(const [i,k] of keys.slice(0,5).entries()){
      const label=make('label',t[i+3]),input=make(k==='frequency'?'select':'input');
-     if(k==='frequency'){for(const [j,value] of ['instant','daily','weekly'].entries()){const option=make('option',t[21+j]);option.value=value;input.append(option);}input.value=row?.frequency??'daily';}
-     else{input.type='text';input.maxLength=k==='keyword'?120:100;input.value=row?.[k]??'';}
+     if(k==='frequency'){for(const [j,value] of ['instant','daily','weekly'].entries()){const option=make('option',t[21+j]);option.value=value;input.append(option);}input.value=draft?.frequency??row?.frequency??'daily';}
+     else{input.type='text';input.maxLength=k==='keyword'?120:100;input.value=draft?.[k]??row?.[k]??'';}
      label.append(input);section.append(label);inputs[k]=input;
     }
     const feedback=make('p','');feedback.setAttribute('role','alert');feedback.setAttribute('aria-atomic','true');section.append(feedback);
-    const origin=row?row.id+':edit':'create';
     section.append(remember(origin,button(row?t[10]:t[9],()=>{
      const values={},errors=[];let firstInvalid=null;
      for(const [i,k] of keys.slice(0,5).entries()){
@@ -104,7 +104,7 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
      for(const [label,value] of [[t[3],data.keyword],[t[4],data.industry],[t[5],data.location],[t[6],data.experience],[t[7],t[21+['instant','daily','weekly'].indexOf(data.frequency)]],[t[31],data.paused?t[8]:t[24]]])details.append(make('dt',label),make('dd',value||t[30]));
      review.append(details);
     }
-    review.append(button(t[14],commit),button(t[15],()=>{const origin=pending.origin;pending=null;render(origin);}));panel.append(review);
+    review.append(button(t[14],commit),button(t[15],()=>{const origin=pending.origin,draft=origin==='create'||origin?.endsWith(':edit')?{origin,values:pending.values}:null;pending=null;render(origin,draft);}));panel.append(review);
    }
   }
   root.replaceChildren(panel);
