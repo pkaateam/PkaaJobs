@@ -1,4 +1,4 @@
-name: UX-R29 Candidate career preferences and guidance acceptance
+name: UX-R30 Candidate application draft clarity acceptance
 on:
   push:
     branches:
@@ -60,6 +60,7 @@ jobs:
           python tests/candidate-dashboard-progress-ux.py
           python tests/candidate-profile-skills-ux.py
           python tests/candidate-career-preferences-ux.py
+          python tests/candidate-application-draft-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
