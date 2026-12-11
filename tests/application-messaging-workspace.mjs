@@ -34,4 +34,14 @@ session=base;w.render({...state,pending:true,canSend:false});assert.equal(find('
 w.render({...state,latest:false,canSend:false});assert.equal(find('form'),undefined);
 w.render(state);const older=all().find(n=>n.tag==='button'&&n.textContent==='Earlier messages');older.events.click();await tick();assert.equal(calls.at(-1),'older');
 w.render(state);const old=all().find(n=>n.tag==='button'&&n.textContent==='Latest messages');w.reset();old.events.click();await tick();assert.equal(calls.at(-1),'older');assert.equal(root.children.length,0);
+// LANG-R01: outer workspace and nested thread use the same supported locale.
+for(const [locale,lang,title] of [['zh-Hans','zh-Hans','消息'],['zh','zh-Hans','消息'],['km','km','សារ'],['en','en','Messages'],['zh-Hant','en','Messages'],['unknown','en','Messages'],[null,'en','Messages'],[{},'en','Messages']]){
+ assert.equal(w.render(state,locale),true);
+ const sections=all().filter(n=>n.tag==='section');
+ assert.equal(sections.length,2);
+ assert.ok(sections.every(n=>n.attributes.lang===lang));
+ assert.equal(sections[0].children[0].textContent,title);
+ assert.ok(all().some(n=>n.textContent===body));
+}
+console.log('PASS LANG-R01 nested workspace locale consistency and original message preservation');
 console.log('PASS review workspace: safe text, locales, explicit composition, paging and stale controls');

@@ -13,7 +13,7 @@ export function createApplicationMessagingWorkspace({enabled=false,document,root
  let revision=0;
  function render(state,locale='en'){
   const rev=++revision;root.replaceChildren();
-  const lang=Object.hasOwn(copy,locale)?locale:'en',t=copy[lang],session=getSession(),key=identity(session);
+  const lang=locale==='km'?'km':locale==='zh'||locale==='zh-Hans'?'zh':'en',t=copy[lang],session=getSession(),key=identity(session);
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const section=el('section');section.setAttribute('lang',lang==='zh'?'zh-Hans':lang);section.append(el('h2',t.title),el('p',t.review));
   const status=el('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');section.append(status);

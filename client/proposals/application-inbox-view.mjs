@@ -11,7 +11,7 @@ export function createApplicationInboxView({enabled=false,document,root,getSessi
  let revision=0;
  function render(page,applications=[],locale='en'){
   const rev=++revision;root.replaceChildren();
-  const lang=Object.hasOwn(labels,locale)?locale:'en',t=labels[lang],s=getSession(),key=identity(s);
+  const lang=locale==='km'?'km':locale==='zh'||locale==='zh-Hans'?'zh':'en',t=labels[lang],s=getSession(),key=identity(s);
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const section=el('section');section.setAttribute('lang',lang==='zh'?'zh-Hans':lang);section.setAttribute('style','min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;');section.append(el('h2',t.title));
   if(enabled!==true||!key||!page){section.append(el('p',t.unavailable));root.replaceChildren(section);return false;}

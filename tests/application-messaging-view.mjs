@@ -32,4 +32,13 @@ assert.equal(run({thread:{...thread,messages:[]}}),true);
 assert.equal(root.children[0].children.some(x=>x.textContent==='No messages yet.'),true);
 assert.equal(run({thread:{...thread,messages:[{...message,sender_id:session.owner}]}}),true);
 assert.equal(root.children[0].children.find(x=>x.tag==='ol').children[0].children[0].textContent,'You');
+// LANG-R01: match the main website's canonical Simplified Chinese locale.
+for(const [locale,lang,heading] of [['zh-Hans','zh-Hans','求职申请对话'],['zh','zh-Hans','求职申请对话'],['km','km','ការសន្ទនាអំពីពាក្យសុំការងារ'],['en','en','Application conversation'],['zh-Hant','en','Application conversation'],['unknown','en','Application conversation'],[null,'en','Application conversation'],[{},'en','Application conversation']]){
+ assert.equal(run({locale}),true);
+ const section=root.children[0];
+ assert.equal(section.attributes.lang,lang);
+ assert.equal(section.children[0].textContent,heading);
+ assert.equal(section.children.find(x=>x.tag==='ol').children[0].children[1].textContent,body);
+}
+console.log('PASS LANG-R01 thread locale aliases, fallback and original message preservation');
 console.log('PASS localized review-only message presentation, safe text, identity binding and malformed response rejection');

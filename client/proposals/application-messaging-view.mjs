@@ -10,7 +10,7 @@ const copy={
 export function renderApplicationThread({document,root,locale='en',session=null,thread=null}={}){
  if(!document||typeof document.createElement!=='function'||!root||typeof root.replaceChildren!=='function')throw Error('Message view unavailable');
  root.replaceChildren(); // Clear previous identity's content even if replacement is invalid.
- const lang=Object.hasOwn(copy,locale)?locale:'en',labels=copy[lang];
+ const lang=locale==='km'?'km':locale==='zh'||locale==='zh-Hans'?'zh':'en',labels=copy[lang];
  const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
  const section=node('section'),heading=node('h2',labels.heading);
  section.setAttribute('lang',lang==='zh'?'zh-Hans':lang);section.append(heading);

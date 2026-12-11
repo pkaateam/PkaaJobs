@@ -78,4 +78,12 @@ for(const locale of ['en','km','zh']){
  assert.equal(buttons[0].textContent.length,300);
 }
 console.log('PASS UI-R02 responsive control styles, long title, wrapping action group and three locale fixtures');
+// LANG-R01: canonical locale alias and predictable English fallback.
+for(const [locale,lang,heading] of [['zh-Hans','zh-Hans','对话'],['zh','zh-Hans','对话'],['km','km','ការសន្ទនា'],['en','en','Conversations'],['zh-Hant','en','Conversations'],['unknown','en','Conversations'],[null,'en','Conversations'],[{},'en','Conversations']]){
+ assert.equal(view.render(page,directory,locale),true);
+ assert.equal(root.children[0].attributes.lang,lang);
+ assert.ok(all().some(n=>n.tag==='h2'&&n.textContent===heading));
+ assert.ok(all().some(n=>n.textContent===directory[0].title));
+}
+console.log('PASS LANG-R01 inbox locale aliases, fallback and original title preservation');
 console.log('PASS review inbox client and localized view: scoped read batches, unread counts, pagination and stale session protection');
