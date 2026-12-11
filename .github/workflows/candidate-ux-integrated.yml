@@ -1,8 +1,8 @@
-name: UX-R26 Candidate UX integrated evidence acceptance
+name: UX-R27 Candidate integrated reacceptance
 on:
   push:
     branches:
-      - develop/ux-r26-candidate-dashboard
+      - develop/ux-r20-final-acceptance
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate-ux-integrated:
-    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r26-candidate-dashboard' && github.event.repository.private == false
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r20-final-acceptance' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
