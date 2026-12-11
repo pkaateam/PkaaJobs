@@ -1051,7 +1051,17 @@ footer>.container{position:relative;z-index:1}
 #candidateCloudAlertRoot :is(input,select){display:block;width:100%}
 #candidateCloudAlertRoot button{white-space:normal;overflow-wrap:anywhere;margin:4px 0}
 @media(max-width:600px){#candidateCloudAlertRoot button{display:flex;width:100%;margin-inline:0}}
-#candidateCloudAlertRoot :is(input,select,button):focus-visible{outline:2px solid #7655d7;outline-offset:2px}
+/* UX-R17: scoped readable controls, selected filters and operation focus. */
+#candidateCloudAlertRoot{background:#fff;color:#102b46}
+#candidateCloudAlertRoot :is(input,select,button):not(:disabled){background:#fff;color:#102b46;border:1px solid #657586}
+/* Apply selection feedback immediately, rather than interpolating inherited button colors. */
+#candidateCloudAlertRoot button[aria-pressed]{transition:none}
+#candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:#102b46;color:#fff;border-color:#102b46;font-weight:700}
+#candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex="-1"]:focus{outline:3px solid #5134a5;outline-offset:2px}
+@media(forced-colors:active){
+ #candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:Highlight;color:HighlightText;border-color:Highlight;forced-color-adjust:none}
+ #candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex="-1"]:focus{outline-color:Highlight}
+}
 #candidateDashboard #candidateNotificationRecords{display:grid;gap:8px;min-width:0}
 #candidateDashboard #candidateNotificationRecords article{padding:10px;border:1px solid var(--line);border-radius:10px}
 #candidateDashboard #candidateNotificationPreferences label{flex-wrap:wrap;overflow-wrap:anywhere}
@@ -7229,7 +7239,8 @@ if(candidateCloudAlertsReleased===true){
   panel.addEventListener('toggle',sync);
   settings.addEventListener('toggle',sync);
   dialog.addEventListener('toggle',sync);
-  dialog.addEventListener('close',reset);
+  // Always clear the closed view, even when a queued close event arrives after reopening.
+  dialog.addEventListener('close',()=>{reset();if(dialog.open)sync();});
   void import('./client/proposals/candidate-alert-workspace.mjs').then(({createCandidateAlertWorkspace})=>{
     workspace=createCandidateAlertWorkspace({enabled:candidateCloudAlertsReleased,document,root,getSession,request:api,newId:()=>crypto.randomUUID()});
     sync();

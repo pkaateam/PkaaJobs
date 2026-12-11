@@ -1,0 +1,77 @@
+"""UX-R18: require the entire offline UX scenario inventory and committed inputs."""
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+LOCALES=('en','km','zh-Hans')
+HOST_TESTS=(
+ 'tests/candidate-alert-host-layout-ux.py',
+ 'tests/candidate-alert-host-interactions-ux.py',
+ 'tests/candidate-alert-keyboard-ux.py',
+ 'tests/candidate-alert-draft-ux.py',
+ 'tests/candidate-alert-dialog-ux.py',
+ 'tests/candidate-alert-review-ux.py',
+ 'tests/candidate-alert-operation-ux.py',
+ 'tests/candidate-alert-contrast-ux.py',
+)
+FILES=(
+ 'index.html',
+ 'client/proposals/candidate-alert-cloud-client.mjs',
+ 'client/proposals/candidate-alert-workspace.mjs',
+ 'tests/candidate-alert-workspace.mjs',
+ 'tests/candidate-alert-workspace-ux.mjs',
+ 'tests/candidate-alert-summary-ux.mjs',
+ 'tests/candidate-alert-filter-ux.mjs',
+ 'tests/candidate-alert-browser-ux.py',
+ *HOST_TESTS,
+ 'scripts/verify-candidate-ux.py',
+ 'scripts/verify-candidate-ux-evidence.py',
+ 'scripts/verify-candidate-integrated-ux.py',
+ '.github/workflows/candidate-ux-integrated.yml',
+)
+
+def require(condition,message):
+    if not condition:
+        raise ValueError(message)
+
+def git(*args):
+    return subprocess.check_output(['git',*args],cwd=ROOT,text=True).strip()
+
+def expected():
+    return Counter(
+        [f'UX-R06 {w}px {lang}' for w in (320,390,1440) for lang in LOCALES]
+        +[f'UX-R10 {w}px {lang}' for w in (320,390,1440) for lang in LOCALES]
+        +[f'UX-R{r} {lang}' for r in range(11,17) for lang in LOCALES]
+        +[f'UX-R17 {lang} forced-colors={mode}' for lang in LOCALES for mode in ('False','True')]
+    )
+
+def scenarios(component,host):
+    return Counter(m.group(1) for line in (component+'\n'+host).splitlines()
+                   if (m:=re.fullmatch(r'PASS (UX-R(?:06|10|11|12|13|14|15|16|17) [^:]+): .+',line)))
+
+def verify(component,host,revision):
+    require(re.fullmatch(r'[0-9a-f]{40}',revision) and git('rev-parse','HEAD')==revision,'Exact revision mismatch')
+    require(scenarios(component,host)==expected(),'Browser scenario inventory missing, duplicate or unexpected')
+    require(sum(1 for line in host.splitlines() if line.startswith('PASS gated candidate alert workspace:'))==1,'Original workspace evidence missing or duplicate')
+    require(not any(line.startswith('Traceback (most recent call last):') for line in (component+'\n'+host).splitlines()),'Traceback in acceptance log')
+    blobs={}
+    for name in FILES:
+        data=(ROOT/name).read_bytes()
+        actual=hashlib.sha1(b'blob '+str(len(data)).encode('ascii')+b'\0'+data).hexdigest()
+        require(actual==git('rev-parse',revision+':'+name),'Committed input mismatch: '+name)
+        blobs[name]=actual
+    html=(ROOT/'index.html').read_text(encoding='utf-8')
+    require(html.count('const candidateCloudAlertsReleased=false;')==1,'Protected alert release flag changed')
+    require('const candidateCloudAlertsReleased=true;' not in html,'Unexpected enabled alert release flag')
+    report={'scope':'offline component and reconstructed host only','revision':revision,'scenarios':sum(expected().values()),'blobs':blobs,'status':'passed'}
+    print('UX_INTEGRATED_ACCEPTANCE '+json.dumps(report,sort_keys=True),flush=True)
+
+if __name__=='__main__':
+    if len(sys.argv)!=4:
+        sys.exit('Usage: verify-candidate-integrated-ux.py COMPONENT_LOG HOST_LOG FULL_REVISION')
+    verify(Path(sys.argv[1]).read_text(encoding='utf-8'),Path(sys.argv[2]).read_text(encoding='utf-8'),sys.argv[3])
