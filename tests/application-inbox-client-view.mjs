@@ -37,4 +37,30 @@ assert.equal(view.render(page,directory),true);assert.ok(all().some(n=>n.textCon
 view.render(page,directory,'km');assert.equal(root.children[0].attributes.lang,'km');view.render(page,directory,'zh');assert.equal(root.children[0].attributes.lang,'zh-Hans');
 session={...base,generation:2};await btn.events.click();assert.equal(opened.length,1);assert.throws(()=>view.render(page,directory));assert.equal(root.children.length,0);
 session=base;assert.throws(()=>view.render(page,[]));assert.equal(root.children.length,0);
+// UI-R01: localized, accessible action feedback, with stale view isolation.
+let finishAction,rejectAction,refreshCount=0;
+const feedback=createApplicationInboxView({enabled:true,document,root,getSession:()=>session,open:async()=>{},next:async()=>{},refresh:()=>{refreshCount++;return new Promise((resolve,reject)=>{finishAction=resolve;rejectAction=reject;});}});
+for(const [locale,refreshLabel,pendingText,errorText] of [
+ ['en','Refresh','Working…','Unable to complete the action. Please try again.'],
+ ['km','ផ្ទុកឡើងវិញ','កំពុងដំណើរការ…','មិនអាចបញ្ចប់សកម្មភាពបានទេ។ សូមព្យាយាមម្តងទៀត។'],
+ ['zh','刷新','处理中…','无法完成操作，请重试。']
+]){
+ feedback.render(page,directory,locale);
+ const status=all().find(n=>n.attributes.role==='status');
+ assert.equal(status.attributes['aria-atomic'],'true');assert.equal(status.textContent,'');
+ const refreshButton=all().find(n=>n.tag==='button'&&n.textContent===refreshLabel);
+ const before=refreshCount,action=refreshButton.events.click();
+ assert.equal(status.textContent,pendingText);assert.equal(refreshButton.disabled,true);
+ await refreshButton.events.click();assert.equal(refreshCount,before+1);
+ rejectAction(Error('Synthetic private detail'));await action;
+ assert.equal(status.textContent,errorText);assert.equal(refreshButton.disabled,false);
+ const retry=refreshButton.events.click();finishAction();await retry;
+ assert.equal(status.textContent,'');assert.equal(refreshButton.disabled,false);
+}
+feedback.render(page,directory);const oldStatus=all().find(n=>n.attributes.role==='status');
+const oldAction=all().find(n=>n.textContent==='Refresh').events.click();
+feedback.render(page,directory);const newStatus=all().find(n=>n.attributes.role==='status');
+rejectAction(Error('Synthetic stale response'));await oldAction;
+assert.equal(newStatus.textContent,'');assert.equal(oldStatus.textContent,'Working…');
+console.log('PASS UI-R01 localized pending, generic failure, retry, duplicate action suppression and stale render isolation');
 console.log('PASS review inbox client and localized view: scoped read batches, unread counts, pagination and stale session protection');

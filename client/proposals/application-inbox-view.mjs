@@ -1,8 +1,8 @@
 // Review-only inbox list. Application titles come only from the host's authorized directory.
 const labels={
- en:{title:'Conversations',empty:'No conversations on this page.',unread:'Unread',next:'Next page',refresh:'Refresh',unavailable:'Messaging is not released.'},
- km:{title:'ការសន្ទនា',empty:'មិនមានការសន្ទនានៅលើទំព័រនេះទេ។',unread:'មិនទាន់អាន',next:'ទំព័របន្ទាប់',refresh:'ផ្ទុកឡើងវិញ',unavailable:'មុខងារផ្ញើសារមិនទាន់បើក។'},
- zh:{title:'对话',empty:'此页暂无对话。',unread:'未读',next:'下一页',refresh:'刷新',unavailable:'消息功能尚未发布。'}
+ en:{title:'Conversations',empty:'No conversations on this page.',unread:'Unread',next:'Next page',refresh:'Refresh',unavailable:'Messaging is not released.',working:'Working…',failed:'Unable to complete the action. Please try again.'},
+ km:{title:'ការសន្ទនា',empty:'មិនមានការសន្ទនានៅលើទំព័រនេះទេ។',unread:'មិនទាន់អាន',next:'ទំព័របន្ទាប់',refresh:'ផ្ទុកឡើងវិញ',unavailable:'មុខងារផ្ញើសារមិនទាន់បើក។',working:'កំពុងដំណើរការ…',failed:'មិនអាចបញ្ចប់សកម្មភាពបានទេ។ សូមព្យាយាមម្តងទៀត។'},
+ zh:{title:'对话',empty:'此页暂无对话。',unread:'未读',next:'下一页',refresh:'刷新',unavailable:'消息功能尚未发布。',working:'处理中…',failed:'无法完成操作，请重试。'}
 };
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const identity=s=>uuid(s?.owner)&&Number.isSafeInteger(s.generation)&&s.generation>=0&&s.verified===true&&['candidate','employer'].includes(s.role)?s.owner+':'+s.generation+':'+s.role:null;
@@ -21,10 +21,14 @@ export function createApplicationInboxView({enabled=false,document,root,getSessi
    if(!uuid(a?.id)||typeof a.title!=='string'||!a.title.trim()||a.title.length>300||directory.has(a.id))throw Error('Invalid application directory');
    directory.set(a.id,a.title);
   }
+  const status=el('p','');status.setAttribute('role','status');status.setAttribute('aria-atomic','true');section.append(status);
   let busy=false;
   const button=(label,fn)=>{
    const b=el('button',label);b.type='button';
-   b.addEventListener('click',async()=>{if(busy||revision!==rev||identity(getSession())!==key)return;busy=true;b.disabled=true;try{await fn();}catch{}finally{if(revision===rev&&identity(getSession())===key){busy=false;b.disabled=false;}}});
+   b.addEventListener('click',async()=>{if(busy||revision!==rev||identity(getSession())!==key)return;busy=true;b.disabled=true;status.textContent=t.working;
+    try{await fn();if(revision===rev&&identity(getSession())===key)status.textContent='';}
+    catch{if(revision===rev&&identity(getSession())===key)status.textContent=t.failed;}
+    finally{if(revision===rev&&identity(getSession())===key){busy=false;b.disabled=false;}}});
    return b;
   };
   const list=el('ul'),seen=new Set();
