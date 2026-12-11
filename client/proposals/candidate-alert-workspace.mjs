@@ -9,9 +9,11 @@ const labels={
  'zh-Hans':['云端职位提醒偏好','仅保存偏好，不发送邮件、推送或 Telegram。设备提醒独立保存。','加载 / 刷新提醒','职位关键词','行业','地点','经验','频率','已暂停','创建暂停的提醒','审核编辑','暂停','恢复','删除','确认变更','取消','修改前请刷新提醒。','没有云端提醒。','请求失败或未确认。请刷新后重试。','变更已确认，请刷新后继续。','加载中…','即时','每日','每周','启用','全部职位','提醒已加载。请查看下方偏好设置。','已保存提醒','创建一个暂停的提醒以开始。保存前请审核并确认。','已达到 30 条提醒上限。请先删除现有提醒再创建。','不限','状态','最多输入 120 个字符，不得包含控制字符。','最多输入 100 个字符，不得包含控制字符。','请选择列表中的频率。','提醒概览','剩余容量','筛选提醒','全部提醒','仅启用','仅暂停','显示提醒','没有符合此筛选条件的提醒。']
 };
 const language=v=>v==='km'?'km':['zh','zh-Hans'].includes(v)?'zh-Hans':'en';
+let workspaceSequence=0;
 export function createCandidateAlertWorkspace({enabled=false,document,root,getSession,request,newId}={}){
  if(!document?.createElement||!root?.replaceChildren||typeof getSession!=='function')throw Error('Trusted alert workspace required');
  const client=createCandidateCloudAlerts({enabled,getSession,request,newId});
+ const workspaceId=++workspaceSequence;
  let key=null,lang='en',version=0,renderVersion=0,busy=false,loaded=false,rows=[],pending=null,message=16,filter='all';
  const valid=()=>enabled===true&&key!==null&&identity(getSession())===key;
  const ownsFocus=()=>root.contains?.(document.activeElement)===true;
@@ -38,8 +40,10 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
   const status=make('p',t[message]);status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.setAttribute('aria-atomic','true');status.setAttribute('tabindex','-1');
   panel.append(remember('refresh',button(t[2],refresh,busy)),remember('operation-status',status));
   if(loaded&&!busy){
+   let formSequence=0;
    const form=(row=null)=>{
-    const section=make('div'),inputs={},origin=row?row.id+':edit':'create';
+    const section=make('div'),inputs={},fieldErrors={},messages=new Map(),origin=row?row.id+':edit':'create';
+    const formId='pj-alert-validation-'+workspaceId+'-'+rv+'-'+(++formSequence);
     const draft=restoredDraft?.origin===origin?restoredDraft.values:null;
     for(const [i,k] of keys.slice(0,5).entries()){
      const label=make('label',t[i+3]),input=make(k==='frequency'?'select':'input');
@@ -47,20 +51,46 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
      else{input.type='text';input.maxLength=k==='keyword'?120:100;input.value=draft?.[k]??row?.[k]??'';}
      // While a review is pending, only its exact reviewed payload can be acted on.
      input.disabled=pending!==null;
-     label.append(input);section.append(label);inputs[k]=input;
+     const error=make('p','');error.setAttribute('id',formId+'-'+k);error.hidden=true;
+     label.append(input);section.append(label,error);inputs[k]=input;fieldErrors[k]=error;
     }
     const feedback=make('p','');feedback.setAttribute('role','alert');feedback.setAttribute('aria-atomic','true');section.append(feedback);
-    section.append(remember(origin,button(row?t[10]:t[9],()=>{
-     const values={},errors=[];let firstInvalid=null;
-     for(const [i,k] of keys.slice(0,5).entries()){
-      const raw=inputs[k].value,value=typeof raw==='string'?raw.trim():null;
-      const invalid=value===null||(k==='frequency'?!['instant','daily','weekly'].includes(value):[...value].length>(k==='keyword'?120:100)||/[\u0000-\u001f\u007f-\u009f]/u.test(value));
-      inputs[k].setAttribute('aria-invalid',invalid?'true':'false');
-      if(invalid){firstInvalid??=inputs[k];errors.push(t[i+3]+': '+t[k==='frequency'?34:k==='keyword'?32:33]);}
-      else values[k]=value;
+    const valueOf=k=>{
+     const raw=inputs[k].value;return typeof raw==='string'?raw.trim():null;
+    };
+    const invalidValue=(k,value)=>value===null||(k==='frequency'?!['instant','daily','weekly'].includes(value):[...value].length>(k==='keyword'?120:100)||/[\u0000-\u001f\u007f-\u009f]/u.test(value));
+    const updateSummary=()=>{feedback.textContent=keys.slice(0,5).filter(k=>messages.has(k)).map(k=>messages.get(k)).join(' ');};
+    const markField=(k,i,invalid)=>{
+     const input=inputs[k],error=fieldErrors[k];
+     input.setAttribute('aria-invalid',invalid?'true':'false');
+     if(invalid){
+      const message=t[k==='frequency'?34:k==='keyword'?32:33];
+      error.textContent=message;error.hidden=false;
+      input.setAttribute('aria-describedby',formId+'-'+k);
+      messages.set(k,t[i+3]+': '+message);
+     }else{
+      error.textContent='';error.hidden=true;messages.delete(k);
+      if(typeof input.removeAttribute==='function')input.removeAttribute('aria-describedby');
+      else input.setAttribute('aria-describedby','');
      }
-     feedback.textContent=errors.join(' ');
-     if(errors.length){firstInvalid?.focus?.();return false;}
+    };
+    for(const [i,k] of keys.slice(0,5).entries()){
+     const correct=()=>{
+      if(!current()||pending||busy||!messages.has(k)||invalidValue(k,valueOf(k)))return;
+      markField(k,i,false);updateSummary();
+     };
+     inputs[k].addEventListener('input',correct);
+     inputs[k].addEventListener('change',correct);
+    }
+    section.append(remember(origin,button(row?t[10]:t[9],()=>{
+     const values={};let firstInvalid=null;
+     for(const [i,k] of keys.slice(0,5).entries()){
+      const value=valueOf(k),invalid=invalidValue(k,value);
+      markField(k,i,invalid);
+      if(invalid)firstInvalid??=inputs[k];else values[k]=value;
+     }
+     updateSummary();
+     if(firstInvalid){firstInvalid?.focus?.();return false;}
      values.paused=row?.paused??true;
      pending={action:row?'update':'create',id:row?.id,values,origin};render('review');
     },pending!==null||(!row&&rows.length>=30))));return section;

@@ -18,6 +18,7 @@ HOST_TESTS=(
  'tests/candidate-alert-review-ux.py',
  'tests/candidate-alert-operation-ux.py',
  'tests/candidate-alert-contrast-ux.py',
+ 'tests/candidate-alert-validation-ux.py',
 )
 FILES=(
  'index.html',
@@ -48,11 +49,12 @@ def expected():
         +[f'UX-R10 {w}px {lang}' for w in (320,390,1440) for lang in LOCALES]
         +[f'UX-R{r} {lang}' for r in range(11,17) for lang in LOCALES]
         +[f'UX-R17 {lang} forced-colors={mode}' for lang in LOCALES for mode in ('False','True')]
+        +[f'UX-R22 {lang}' for lang in LOCALES]
     )
 
 def scenarios(component,host):
     return Counter(m.group(1) for line in (component+'\n'+host).splitlines()
-                   if (m:=re.fullmatch(r'PASS (UX-R(?:06|10|11|12|13|14|15|16|17) [^:]+): .+',line)))
+                   if (m:=re.fullmatch(r'PASS (UX-R(?:06|10|11|12|13|14|15|16|17|22) [^:]+): .+',line)))
 
 def verify(component,host,revision):
     require(re.fullmatch(r'[0-9a-f]{40}',revision) and git('rev-parse','HEAD')==revision,'Exact revision mismatch')
