@@ -44,6 +44,8 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
      const label=make('label',t[i+3]),input=make(k==='frequency'?'select':'input');
      if(k==='frequency'){for(const [j,value] of ['instant','daily','weekly'].entries()){const option=make('option',t[21+j]);option.value=value;input.append(option);}input.value=draft?.frequency??row?.frequency??'daily';}
      else{input.type='text';input.maxLength=k==='keyword'?120:100;input.value=draft?.[k]??row?.[k]??'';}
+     // While a review is pending, only its exact reviewed payload can be acted on.
+     input.disabled=pending!==null;
      label.append(input);section.append(label);inputs[k]=input;
     }
     const feedback=make('p','');feedback.setAttribute('role','alert');feedback.setAttribute('aria-atomic','true');section.append(feedback);
