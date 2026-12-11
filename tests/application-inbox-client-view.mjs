@@ -63,4 +63,19 @@ feedback.render(page,directory);const newStatus=all().find(n=>n.attributes.role=
 rejectAction(Error('Synthetic stale response'));await oldAction;
 assert.equal(newStatus.textContent,'');assert.equal(oldStatus.textContent,'Working…');
 console.log('PASS UI-R01 localized pending, generic failure, retry, duplicate action suppression and stale render isolation');
+// UI-R02: responsive presentation rules are scoped to this review view.
+for(const locale of ['en','km','zh']){
+ view.render(page,[{id:id(5),title:'A'.repeat(300)},{id:id(4),title:'Engineer'}],locale);
+ const nodes=all(),buttons=nodes.filter(n=>n.tag==='button');
+ assert.equal(buttons.length,4);
+ for(const button of buttons){
+  assert.equal(button.type,'button');
+  for(const rule of ['min-block-size:44px','min-inline-size:44px','max-inline-size:100%','overflow-wrap:anywhere','white-space:normal'])assert.ok(button.attributes.style.includes(rule));
+ }
+ assert.ok(nodes.find(n=>n.tag==='section').attributes.style.includes('overflow-wrap:anywhere'));
+ assert.ok(nodes.find(n=>n.tag==='div').attributes.style.includes('flex-wrap:wrap'));
+ assert.ok(nodes.filter(n=>n.tag==='time').every(n=>n.attributes.style==='display:block;'));
+ assert.equal(buttons[0].textContent.length,300);
+}
+console.log('PASS UI-R02 responsive control styles, long title, wrapping action group and three locale fixtures');
 console.log('PASS review inbox client and localized view: scoped read batches, unread counts, pagination and stale session protection');

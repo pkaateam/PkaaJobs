@@ -13,7 +13,7 @@ export function createApplicationInboxView({enabled=false,document,root,getSessi
   const rev=++revision;root.replaceChildren();
   const lang=Object.hasOwn(labels,locale)?locale:'en',t=labels[lang],s=getSession(),key=identity(s);
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-  const section=el('section');section.setAttribute('lang',lang==='zh'?'zh-Hans':lang);section.append(el('h2',t.title));
+  const section=el('section');section.setAttribute('lang',lang==='zh'?'zh-Hans':lang);section.setAttribute('style','min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;');section.append(el('h2',t.title));
   if(enabled!==true||!key||!page){section.append(el('p',t.unavailable));root.replaceChildren(section);return false;}
   if(page.owner!==s.owner||page.generation!==s.generation||page.role!==s.role||!Array.isArray(page.rows)||page.rows.length>49||typeof page.hasMore!=='boolean'||!Array.isArray(applications))throw Error('Invalid inbox scope');
   const directory=new Map();
@@ -25,22 +25,26 @@ export function createApplicationInboxView({enabled=false,document,root,getSessi
   let busy=false;
   const button=(label,fn)=>{
    const b=el('button',label);b.type='button';
+   b.setAttribute('style','box-sizing:border-box;min-block-size:44px;min-inline-size:44px;max-inline-size:100%;padding:8px 12px;white-space:normal;overflow-wrap:anywhere;font:inherit;text-align:start;');
    b.addEventListener('click',async()=>{if(busy||revision!==rev||identity(getSession())!==key)return;busy=true;b.disabled=true;status.textContent=t.working;
     try{await fn();if(revision===rev&&identity(getSession())===key)status.textContent='';}
     catch{if(revision===rev&&identity(getSession())===key)status.textContent=t.failed;}
     finally{if(revision===rev&&identity(getSession())===key){busy=false;b.disabled=false;}}});
    return b;
   };
-  const list=el('ul'),seen=new Set();
+  const list=el('ul'),seen=new Set();list.setAttribute('style','padding-inline-start:1.25rem;min-inline-size:0;');
   for(const row of page.rows){
    if(!uuid(row?.application_id)||seen.has(row.application_id)||!directory.has(row.application_id)||!Number.isSafeInteger(row.unread_count)||row.unread_count<0||typeof row.last_message_at!=='string'||!Number.isFinite(Date.parse(row.last_message_at)))throw Error('Inbox application unavailable');
    seen.add(row.application_id);
    const item=el('li'),time=el('time',row.last_message_at);time.setAttribute('datetime',row.last_message_at);
-   item.append(button(directory.get(row.application_id),()=>open(row.application_id)),el('span',t.unread+': '+row.unread_count),time);list.append(item);
+   item.setAttribute('style','min-inline-size:0;margin-block-end:12px;overflow-wrap:anywhere;');
+   const unread=el('span',t.unread+': '+row.unread_count);unread.setAttribute('style','display:block;');time.setAttribute('style','display:block;');
+   item.append(button(directory.get(row.application_id),()=>open(row.application_id)),unread,time);list.append(item);
   }
   if(!page.rows.length)section.append(el('p',t.empty));
-  section.append(list,button(t.refresh,refresh));
-  if(page.hasMore)section.append(button(t.next,next));
+  const actions=el('div');actions.setAttribute('style','display:flex;flex-wrap:wrap;gap:8px;min-inline-size:0;');
+  actions.append(button(t.refresh,refresh));if(page.hasMore)actions.append(button(t.next,next));
+  section.append(list,actions);
   root.replaceChildren(section);return true;
  }
  return Object.freeze({render,reset(){revision++;root.replaceChildren();}});
