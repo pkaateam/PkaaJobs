@@ -90,13 +90,15 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    if(performance.now()>=deadline)throw denied();
   }finally{clearTimeout(timer);}
  }
- // B03-V: bound COMMIT acknowledgement without assuming cancellation.
- async function commitBounded(client){
+ // B03-W03: bound transaction control and pool readback acknowledgements.
+ // Readback is used only before BEGIN or after confirmed COMMIT.
+ // A failed BEGIN or COMMIT never permits follow-up SQL.
+ async function controlBounded(client,statement){
   const deadline=performance.now()+5000;
   let timer;
   try{
    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(denied()),5000);});
-   const result=await Promise.race([Promise.resolve().then(()=>client.query('commit')),timeout]);
+   const result=await Promise.race([Promise.resolve().then(()=>client.query(statement)),timeout]);
    if(performance.now()>=deadline)throw denied();
    return result;
   }finally{clearTimeout(timer);}
@@ -126,12 +128,12 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // B03-N: the dedicated connection must start without any residual claims.
    // Preserve its original timeout settings and verify restoration after COMMIT.
    const readPoolState=async()=>{
-    const state=single(await client.query("select (nullif(current_setting('request.jwt.claims',true),'') is null and nullif(current_setting('request.jwt.claim',true),'') is null and nullif(current_setting('request.jwt.claim.sub',true),'') is null and nullif(current_setting('request.jwt.claim.role',true),'') is null and auth.uid() is null and auth.jwt() is null) as pool_clean,current_setting('statement_timeout') as pool_statement,current_setting('lock_timeout') as pool_lock,current_setting('idle_in_transaction_session_timeout') as pool_idle"));
+    const state=single(await controlBounded(client,"select (nullif(current_setting('request.jwt.claims',true),'') is null and nullif(current_setting('request.jwt.claim',true),'') is null and nullif(current_setting('request.jwt.claim.sub',true),'') is null and nullif(current_setting('request.jwt.claim.role',true),'') is null and auth.uid() is null and auth.jwt() is null) as pool_clean,current_setting('statement_timeout') as pool_statement,current_setting('lock_timeout') as pool_lock,current_setting('idle_in_transaction_session_timeout') as pool_idle"));
     if(state.pool_clean!==true||![state.pool_statement,state.pool_lock,state.pool_idle].every(v=>typeof v==='string'&&v.length>0))throw denied();
     return [state.pool_statement,state.pool_lock,state.pool_idle];
    };
    const poolBaseline=await readPoolState();
-   const begin=await client.query('begin isolation level read committed read write');
+   const begin=await controlBounded(client,'begin isolation level read committed read write');
    if(begin?.command!=='BEGIN')throw denied();
    started=true;
    // B03-I: fixed transaction-local bounds, never caller configurable.
@@ -190,7 +192,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // SQL on that uncertain connection; destructive release is required.
    // A returned ROLLBACK tag is already a terminal transaction outcome.
    started=false;
-   const commit=await commitBounded(client);
+   const commit=await controlBounded(client,'commit');
    if(commit?.command!=='COMMIT')throw denied();
    // The database has committed. A failed postcommit readback is not a
    // rollback, and must never trigger a retry or refund of committed quota.
@@ -199,7 +201,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    committed=true;
    return typeof result==='boolean'?result:Object.freeze(result);
   }catch{
-   if(started){try{await client.query('rollback');}catch{}}
+   if(started){try{await controlBounded(client,'rollback');}catch{}}
    throw denied();
   }finally{
    // Even a confirmed rollback is discarded; no failed or uncertain
