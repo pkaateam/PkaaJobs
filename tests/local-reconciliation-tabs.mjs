@@ -1,5 +1,6 @@
 // Disposable loopback Chromium fixture: real Web Locks and shared localStorage, mock review transport only.
 import assert from 'node:assert/strict';
+import {isUxR20DisposablePush} from './ux-r20-disposable-branch.mjs';
 import {createServer} from 'node:http';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -8,7 +9,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true');
-assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
+assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
 const route='/result/'+randomUUID();
 const actor=randomUUID(),invocation=randomUUID(),reviewA=randomUUID(),reviewB=randomUUID();
 const config=JSON.stringify({route,actor,invocation,reviewA,reviewB});

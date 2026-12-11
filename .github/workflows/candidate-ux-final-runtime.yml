@@ -27,6 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node tests/ux-r20-disposable-branch-test.mjs
           node --check tests/local-native-auth.mjs
           node --check tests/local-native-runner.mjs
           node --check tests/candidate-alert-cloud-runtime.mjs

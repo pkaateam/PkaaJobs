@@ -2,6 +2,7 @@
 // Browser acceptance fixture ONLY. Never serve or deploy the transformed document.
 // Real local Auth and REST; production CAPTCHA and hosted configuration untouched.
 import assert from 'node:assert/strict';
+import {isUxR20DisposablePush} from './ux-r20-disposable-branch.mjs';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -1395,7 +1396,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
 const nativeReadPaths=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety']);
 const fixtureUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 export function createNativeCommunicationReadBridge({localOrigin,owner,applicationId,verifyCredential,communication,incomingMessageIds=[],sendBody=null}){
- assert.equal(process.env.GITHUB_ACTIONS,'true');assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
  assert.match(localOrigin,/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/);
  assert.ok(fixtureUUID(owner)&&fixtureUUID(applicationId));assert.equal(typeof verifyCredential,'function');assert.equal(typeof communication,'function');
  assert.ok(Array.isArray(incomingMessageIds)&&incomingMessageIds.length<=25&&Array.from(incomingMessageIds).every(fixtureUUID)&&new Set(incomingMessageIds).size===incomingMessageIds.length);
@@ -1555,7 +1556,7 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
  }
  assert.equal(acceptanceOrigin(env).origin,'http://127.0.0.1:54321');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
+ assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
  assert.ok(['1440,900','390,844'].includes(viewport));
  await verifyNativeCommunicationReadBridge();
  console.log('Browser fixture preparing '+identity.role+' '+viewport);
