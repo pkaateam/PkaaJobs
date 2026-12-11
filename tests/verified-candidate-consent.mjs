@@ -335,3 +335,40 @@ for(const stage of [1,2]){
  assert.deepEqual(releases,stage===1?[true]:[false,true]);
 }
 console.log('PASS bounded COMMIT acknowledgement: both stages, late fulfillment and rejection isolated, no SQL or retry');
+
+// B03-W04: control/readback deadlines must terminate SQL on the affected
+// connection. A late acknowledgement cannot resume either HTTP stage.
+for(const [boundary,stage,scenario,expectedCommits] of [
+ ['initial',1,'normal',0],['begin',1,'normal',0],
+ ['postcommit',1,'normal',1],['rollback',1,'lateRevocation',0],
+ ['postcommit',2,'normal',2]
+]){
+ reset(scenario);
+ let finish,terminalSql;
+ const bounded=createDurableCandidateReservationReview({...config,origin:reviewOrigin,enabled:true,
+  connect:async()=>{
+   const c=await config.connect(),n=connections;let reads=0;
+   return {...c,async query(sql,params){
+    const result=await c.query(sql,params);
+    const pool=sql.includes(' as pool_clean,');
+    if(pool)reads++;
+    const match=boundary==='initial'?pool&&reads===1:boundary==='postcommit'?pool&&reads===2:boundary==='begin'?sql.startsWith('begin'):sql==='rollback';
+    if(n!==stage||!match)return result;
+    terminalSql=sql;
+    return new Promise((resolve,reject)=>{finish=boundary==='begin'||stage===2?()=>reject(Error('private late control detail')):()=>resolve(result);});
+   }};
+  }
+ });
+ await httpResult(bounded,httpRequest(),503,stage===2?'outcome_unconfirmed':'unavailable');
+ assert.equal(typeof finish,'function');
+ assert.equal(connections,stage);
+ assert.equal(calls.at(-1).sql,terminalSql);
+ assert.equal(calls.filter(c=>c.sql==='commit').length,expectedCommits);
+ assert.equal(calls.filter(c=>c.sql==='rollback').length,boundary==='rollback'?1:0);
+ assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,stage-1);
+ assert.deepEqual(releases,stage===1?[true]:[false,true]);
+ const before=calls.length;finish();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls.length,before);assert.equal(connections,stage);
+ assert.deepEqual(releases,stage===1?[true]:[false,true]);
+}
+console.log('PASS bounded candidate control and readback: initial, BEGIN, ROLLBACK and both postcommit stages, late settlement isolated, no retry or subsequent SQL');
