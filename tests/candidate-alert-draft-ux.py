@@ -59,11 +59,19 @@ def run():
                     expect(btn(create).locator('..').locator('input').first).to_have_value('')
                     expect(first.locator('input').first).to_have_value('A'*120)
                     draft(btn(create),btn(create).locator('..'),['Discard on close','','',''])
-                    page.evaluate('fixture.close()')
+                    # DOM hiding can precede the queued native close event. Await both
+                    # before reopening so the original close handler cannot reset the new view.
+                    assert page.evaluate("""() => new Promise(resolve => {
+                        const dialog=document.getElementById('pkaiTools');
+                        dialog.addEventListener('close',()=>resolve(!dialog.open),{once:true});
+                        fixture.close();
+                    })""") is True
                     expect(root).to_have_attribute('hidden','')
                     expect(root.locator(':scope > *')).to_have_count(0)
+                    assert page.evaluate('fixture.counts()')=={'reads':2,'writes':0}
                     page.evaluate('(lang)=>fixture.open(lang)',locale)
                     root.wait_for(state='visible')
+                    expect(btn(refresh)).to_be_enabled()
                     load()
                     expect(btn(create).locator('..').locator('input').first).to_have_value('')
                     assert page.evaluate('fixture.counts()')=={'reads':3,'writes':0}
