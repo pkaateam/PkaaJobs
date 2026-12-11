@@ -1,0 +1,9 @@
+# UX-R25 — Integrated candidate reacceptance
+
+Date: 11 December 2026. Previous accepted integration: 0ab1eb53a2516d8926bc6690a6f7b076dd38d9a7, six mandatory jobs passed. Latest scoped UX acceptance: 302f3de3ec6e83b29999dc452e8a57aada06a910, [job 149795875287](https://github.com/pkaateam/PkaaJobs/actions/runs/48729741208/job/149795875287), 51 cumulative browser scenarios, 23 committed inputs, nine component checks. The latter is four commits ahead, zero behind the previous integration revision; comparison shows ten changed paths, limited to candidate workspace, offline tests/verifier/workflow and documentation.
+
+Reuse the existing isolated acceptance branch by a non-forced fast-forward from the previous integrated revision through the accepted UX-R24 descendant. Retarget only the cumulative offline UX workflow name and branch trigger/condition. Preserve the three existing physical-runtime/auth/layout workflow blobs and all disposable runtime restrictions unchanged. Prior accepted commits remain addressable; no new branch admission exception, no production authorization or feature flag change.
+
+Required new exact-revision gates: candidate-ux-integrated (51 scenarios, 23 inputs), layout, auth-static, account-access-isolated-db, foundation-schema-isolated-db, runtime. Confirm original candidate runtime regression preservation, full isolated runtime, backup/restore and synthetic cleanup. All six must pass on the new commit; prior evidence does not substitute. CI pending.
+
+Scope: development integration only; independent assistive technology, native-language review, complete UAT, formal MDM and founder release decision remain open. No deployment, main merge, production migrations, live delivery, scheduler activation, or paid infrastructure. ADM-R06-I03/I04 and Founder Bot gates remain independent.
