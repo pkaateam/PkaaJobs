@@ -97,4 +97,39 @@ console.log('PASS real local role revocation, suspension, restoration cutoff, re
 // Use the same disposable stack and synthetic accounts for browser acceptance.
 const {verifyAuthenticatedAdvisoryBrowser}=await import('./admin-advisory-authenticated-browser.mjs');
 await verifyAuthenticatedAdvisoryBrowser({anonKey:status.ANON_KEY,admin,candidate});
+// I04-B: scoped physical backup/restore in a separate disposable database.
+fixtureSql("DO $check$ BEGIN IF (SELECT count(*) FROM private.admin_advisory_acknowledgments)<>2 THEN RAISE EXCEPTION 'Unexpected recovery fixture'; END IF; END $check$;");
+const recoveryDb='advisory_restore_'+randomUUID().replaceAll('-','');
+assert.match(recoveryDb,/^advisory_restore_[a-f0-9]{32}$/);
+const dock=(args,input)=>{
+ const result=spawnSync('docker',['exec','-i',container,...args],{input,timeout:60000,maxBuffer:4*1024*1024});
+ if(result.status!==0)throw Error('Disposable advisory recovery command failed: '+args[0]);
+ return result.stdout;
+};
+const query=(database,statement)=>dock(['psql','-X','-U','postgres','-d',database,'-v','ON_ERROR_STOP=1','-Atqc',statement]).toString('utf8').trim();
+const table='private.admin_advisory_acknowledgments';
+const digest=database=>query(database,"select md5(coalesce(string_agg(row_to_json(t)::text,E'\\n' order by actor_id,scope,event_day),'')) from "+table+" t");
+const schema=database=>query(database,"select jsonb_build_object('rls',c.relrowsecurity,'acl',c.relacl,'constraints',(select jsonb_agg(pg_get_constraintdef(k.oid) order by k.conname) from pg_constraint k where k.conrelid=c.oid),'indexes',(select jsonb_agg(pg_get_indexdef(i.indexrelid) order by i.indexrelid::regclass::text) from pg_index i where i.indrelid=c.oid)) from pg_class c where c.oid='"+table+"'::regclass");
+const original=digest('postgres'),originalSchema=schema('postgres');
+assert.match(original,/^[a-f0-9]{32}$/);
+const archive=dock(['pg_dump','-U','postgres','-d','postgres','-Fc','-t',table]);
+assert.ok(archive.length>0&&archive.length<4*1024*1024);
+let created=false;
+try{
+ dock(['createdb','-U','postgres',recoveryDb]);created=true;
+ query(recoveryDb,'create schema private; revoke all on schema private from public;');
+ dock(['pg_restore','-U','postgres','-d',recoveryDb,'--exit-on-error','--single-transaction'],archive);
+ assert.equal(digest(recoveryDb),original);
+ assert.deepEqual(JSON.parse(schema(recoveryDb)),JSON.parse(originalSchema));
+ assert.equal(query(recoveryDb,"select count(*) from "+table),'2');
+ for(const roleName of ['anon','authenticated','service_role']){
+  assert.equal(query(recoveryDb,"select has_table_privilege('"+roleName+"','"+table+"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')"),'f');
+ }
+ assert.equal(digest('postgres'),original);
+ console.log('PASS scoped advisory physical archive restore: exact rows, RLS, ACL, constraints, indexes and source integrity');
+}finally{
+ if(created)dock(['dropdb','-U','postgres',recoveryDb]);
+}
+assert.equal(query('postgres',"select count(*) from pg_database where datname='"+recoveryDb+"'"),'0');
+console.log('PASS advisory recovery database removed; retention and hosted recovery remain unapproved');
 // All accounts and data exist only in the disposable runner stack, destroyed by workflow cleanup.
