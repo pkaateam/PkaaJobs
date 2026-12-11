@@ -38,7 +38,13 @@ const api=async(path,method,body)=>{
 };
 '''
     script=script.replace(original,replacement,1)
+    # set_content creates an insecure document; inject only the fixture's ID dependency.
+    generator='newId:()=>crypto.randomUUID()'
+    assert script.count(generator)==1
+    script=script.replace(generator,"newId:()=>{generatedIds++;return '97000000-0000-4000-8000-'+String(100+generatedIds).padStart(12,'0');}",1)
     script += '''
+let generatedIds=0;
+fixture.generatedIds=()=>generatedIds;
 fixture.snapshot=()=>rows.map(r=>({...r}));
 fixture.failNext=()=>{failNext=true;};
 '''
@@ -84,7 +90,11 @@ def run():
                             assert counts()==before
                             return
                         btn(confirm).click()
-                        expect(root.get_by_role('status').filter(has_text=failure if fails else success)).to_be_visible()
+                        try:
+                            expect(root.get_by_role('status').filter(has_text=failure if fails else success)).to_be_visible()
+                        except AssertionError:
+                            print(f'UX-R11 diagnostic: locale={locale}, counts={counts()}, generated_ids={page.evaluate("fixture.generatedIds()")}, status={root.get_by_role("status").all_text_contents()}',flush=True)
+                            raise
                         expect(btn(create)).to_have_count(0)
                         assert counts()=={'reads':before['reads'],'writes':before['writes']+1}
                     reload(3)
@@ -94,7 +104,10 @@ def run():
                     root.locator('input').first.fill(target)
                     review(btn(create))
                     assert len(snapshot())==4
-                    assert next(r for r in snapshot() if r['keyword']==target)['paused'] is True
+                    assert page.evaluate('fixture.generatedIds()')==1
+                    created=next(r for r in snapshot() if r['keyword']==target)
+                    assert created['paused'] is True
+                    assert created['id']=='97000000-0000-4000-8000-000000000101'
                     reload(4)
                     card(target).locator('input').first.fill(updated)
                     review(card(target).get_by_role('button',name=edit,exact=True))
@@ -116,6 +129,7 @@ def run():
                     reload(3)
                     assert all(r['keyword']!=updated for r in snapshot())
                     assert counts()=={'reads':7,'writes':6}
+                    assert page.evaluate('fixture.generatedIds()')==1
                     page.evaluate('fixture.logout()')
                     expect(root).to_have_attribute('hidden','')
                     expect(root.locator(':scope > *')).to_have_count(0)
