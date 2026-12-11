@@ -8,6 +8,11 @@ const labels={
  km:['ចំណូលចិត្តការជូនដំណឹងការងារលើពពក','សម្រាប់ចំណូលចិត្តប៉ុណ្ណោះ។ មិនផ្ញើអ៊ីមែល Push ឬ Telegram ទេ។ ការជូនដំណឹងលើឧបករណ៍ដាច់ដោយឡែក។','ផ្ទុក / ធ្វើបច្ចុប្បន្នភាព','ពាក្យគន្លឹះការងារ','វិស័យ','ទីតាំង','បទពិសោធន៍','ប្រេកង់','ផ្អាក','បង្កើតការជូនដំណឹងដែលផ្អាក','ពិនិត្យការកែប្រែ','ផ្អាក','បន្ត','លុប','បញ្ជាក់ការផ្លាស់ប្តូរ','បោះបង់','សូមធ្វើបច្ចុប្បន្នភាពមុនកែប្រែ។','មិនមានការជូនដំណឹងលើពពក។','សំណើបរាជ័យ ឬមិនបានបញ្ជាក់។ សូមធ្វើបច្ចុប្បន្នភាព។','បានបញ្ជាក់។ សូមធ្វើបច្ចុប្បន្នភាពដើម្បីបន្ត។','កំពុងផ្ទុក…','ភ្លាមៗ','ប្រចាំថ្ងៃ','ប្រចាំសប្តាហ៍','សកម្ម','ការងារទាំងអស់','បានផ្ទុកការជូនដំណឹង។ សូមពិនិត្យចំណូលចិត្តខាងក្រោម។','ការជូនដំណឹងដែលបានរក្សាទុក','បង្កើតការជូនដំណឹងដែលផ្អាក ដើម្បីចាប់ផ្តើម។ សូមពិនិត្យ និងបញ្ជាក់មុនរក្សាទុក។','អ្នកបានឈានដល់ដែនកំណត់ ៣០។ សូមលុបការជូនដំណឹងមួយ មុនបង្កើតថ្មី។','ទាំងអស់','ស្ថានភាព','ប្រើតួអក្សរមិនលើស ១២០ ដោយគ្មានតួអក្សរបញ្ជា។','ប្រើតួអក្សរមិនលើស ១០០ ដោយគ្មានតួអក្សរបញ្ជា។','សូមជ្រើសរើសប្រេកង់ក្នុងបញ្ជី។','សេចក្តីសង្ខេបការជូនដំណឹង','ចំនួនដែលអាចបង្កើតបន្ថែម','ត្រងការជូនដំណឹង','ការជូនដំណឹងទាំងអស់','សកម្មប៉ុណ្ណោះ','ផ្អាកប៉ុណ្ណោះ','ការជូនដំណឹងដែលបង្ហាញ','មិនមានការជូនដំណឹងត្រូវនឹងតម្រងនេះទេ។'],
  'zh-Hans':['云端职位提醒偏好','仅保存偏好，不发送邮件、推送或 Telegram。设备提醒独立保存。','加载 / 刷新提醒','职位关键词','行业','地点','经验','频率','已暂停','创建暂停的提醒','审核编辑','暂停','恢复','删除','确认变更','取消','修改前请刷新提醒。','没有云端提醒。','请求失败或未确认。请刷新后重试。','变更已确认，请刷新后继续。','加载中…','即时','每日','每周','启用','全部职位','提醒已加载。请查看下方偏好设置。','已保存提醒','创建一个暂停的提醒以开始。保存前请审核并确认。','已达到 30 条提醒上限。请先删除现有提醒再创建。','不限','状态','最多输入 120 个字符，不得包含控制字符。','最多输入 100 个字符，不得包含控制字符。','请选择列表中的频率。','提醒概览','剩余容量','筛选提醒','全部提醒','仅启用','仅暂停','显示提醒','没有符合此筛选条件的提醒。']
 };
+const reviewLabels={
+ en:['Changes to saved alert','Current','Proposed','No preferences changed.'],
+ km:['ការផ្លាស់ប្តូរការជូនដំណឹងដែលបានរក្សាទុក','បច្ចុប្បន្ន','ស្នើថ្មី','មិនមានការផ្លាស់ប្តូរចំណូលចិត្តទេ។'],
+ 'zh-Hans':['已保存提醒的变更','当前','拟修改为','偏好没有变更。']
+};
 const language=v=>v==='km'?'km':['zh','zh-Hans'].includes(v)?'zh-Hans':'en';
 let workspaceSequence=0;
 export function createCandidateAlertWorkspace({enabled=false,document,root,getSession,request,newId}={}){
@@ -139,6 +144,23 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
      const details=make('dl');
      for(const [label,value] of [[t[3],data.keyword],[t[4],data.industry],[t[5],data.location],[t[6],data.experience],[t[7],t[21+['instant','daily','weekly'].indexOf(data.frequency)]],[t[31],data.paused?t[8]:t[24]]])details.append(make('dt',label),make('dd',value||t[30]));
      review.append(details);
+    }
+    if(pending.action==='update'&&row&&pending.values){
+     const words=reviewLabels[lang],changes=make('section');
+     changes.setAttribute('aria-label',words[0]);changes.append(make('h4',words[0]));
+     const display=(k,value)=>k==='paused'?(value?t[8]:t[24]):k==='frequency'?t[21+['instant','daily','weekly'].indexOf(value)]:(value||t[30]);
+     const changed=keys.filter(k=>row[k]!==pending.values[k]);
+     if(!changed.length)changes.append(make('p',words[3]));
+     else{
+      const list=make('ul');
+      for(const k of changed){
+       const item=make('li'),name=k==='paused'?t[31]:t[3+keys.indexOf(k)];
+       item.append(make('strong',name),make('p',words[1]+': '+display(k,row[k])),make('p',words[2]+': '+display(k,pending.values[k])));
+       list.append(item);
+      }
+      changes.append(list);
+     }
+     review.append(changes);
     }
     review.append(button(t[14],commit),button(t[15],()=>{const origin=pending.origin,draft=origin==='create'||origin?.endsWith(':edit')?{origin,values:pending.values}:null;pending=null;render(origin,draft);}));panel.append(review);
    }

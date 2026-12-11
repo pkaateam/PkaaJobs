@@ -1,8 +1,8 @@
-name: UX-R23 Candidate UX integrated evidence acceptance
+name: UX-R24 Candidate UX integrated evidence acceptance
 on:
   push:
     branches:
-      - develop/ux-r23-accessible-form-context
+      - develop/ux-r24-change-review
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate-ux-integrated:
-    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r23-accessible-form-context' && github.event.repository.private == false
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r24-change-review' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -56,6 +56,7 @@ jobs:
           python tests/candidate-alert-contrast-ux.py
           python tests/candidate-alert-validation-ux.py
           python tests/candidate-alert-form-context-ux.py
+          python tests/candidate-alert-change-review-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
