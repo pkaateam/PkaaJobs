@@ -1,0 +1,5 @@
+# UX-R23 — Accessible candidate form context
+
+Baseline: accepted UX-R22 d70f823f147a3a9e2d4ca9ee0f2c0e8aae28a753, [job 149789803909](https://github.com/pkaateam/PkaaJobs/actions/runs/48727890870/job/149789803909). All 45 previous offline browser scenarios passed. The repeated create/edit preference fields did not have distinct accessible form names.
+
+Add named form landmarks using existing localized action labels, visible row title and position, without including private identifiers or changing form submission. Test create and edit landmarks, filtered visibility, review and cancellation focus, zero writes and logout cleanup in English, Khmer and Simplified Chinese. Preserve all 45 previous scenarios and require 48 cumulative browser scenarios and 22 committed inputs. No new backend, database, release-gate or provider changes. Offline scoped acceptance only; independent assistive-technology review and integrated runtime reacceptance remain required. No deployment, main merge, migrations, schedulers or live notification delivery. Expected additional infrastructure cost $0. CI pending.

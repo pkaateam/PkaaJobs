@@ -44,6 +44,9 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
    const form=(row=null)=>{
     const section=make('div'),inputs={},fieldErrors={},messages=new Map(),origin=row?row.id+':edit':'create';
     const formId='pj-alert-validation-'+workspaceId+'-'+rv+'-'+(++formSequence);
+    // Named form landmarks distinguish repeated preference fields without changing submission behavior.
+    const formName=row?t[10]+' '+(formSequence-1)+': '+(row.keyword||row.industry||row.location||t[25]):t[9];
+    section.setAttribute('role','form');section.setAttribute('aria-label',formName);
     const draft=restoredDraft?.origin===origin?restoredDraft.values:null;
     for(const [i,k] of keys.slice(0,5).entries()){
      const label=make('label',t[i+3]),input=make(k==='frequency'?'select':'input');
