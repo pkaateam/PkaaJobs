@@ -4,18 +4,18 @@ const keys=['keyword','industry','location','experience','frequency','paused'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const identity=s=>typeof s?.owner==='string'&&uuid.test(s.owner)&&s.verified===true&&s.role==='candidate'&&Number.isSafeInteger(s.generation)&&s.generation>=0?s.owner+':'+s.generation:null;
 const labels={
- en:['Cloud job alert preferences','Preferences only. No email, push or Telegram delivery. Device alerts are separate.','Load / refresh alerts','Job keywords','Industry','Location','Experience','Frequency','Paused','Create paused alert','Review edit','Pause','Resume','Delete','Confirm change','Cancel','Refresh required before changing alerts.','No saved cloud alerts.','Request failed or not confirmed. Refresh before retrying.','Change confirmed. Refresh to continue.','Loading…','Instant','Daily','Weekly','Active','All jobs','Alerts loaded. Review your preferences below.','Saved alerts','Create a paused alert to get started. Review and confirm before saving.','You have reached the 30-alert limit. Delete an existing alert before creating another.','Any','Status','Use at most 120 characters, without control characters.','Use at most 100 characters, without control characters.','Select a listed frequency.','Alert summary','Remaining capacity'],
- km:['ចំណូលចិត្តការជូនដំណឹងការងារលើពពក','សម្រាប់ចំណូលចិត្តប៉ុណ្ណោះ។ មិនផ្ញើអ៊ីមែល Push ឬ Telegram ទេ។ ការជូនដំណឹងលើឧបករណ៍ដាច់ដោយឡែក។','ផ្ទុក / ធ្វើបច្ចុប្បន្នភាព','ពាក្យគន្លឹះការងារ','វិស័យ','ទីតាំង','បទពិសោធន៍','ប្រេកង់','ផ្អាក','បង្កើតការជូនដំណឹងដែលផ្អាក','ពិនិត្យការកែប្រែ','ផ្អាក','បន្ត','លុប','បញ្ជាក់ការផ្លាស់ប្តូរ','បោះបង់','សូមធ្វើបច្ចុប្បន្នភាពមុនកែប្រែ។','មិនមានការជូនដំណឹងលើពពក។','សំណើបរាជ័យ ឬមិនបានបញ្ជាក់។ សូមធ្វើបច្ចុប្បន្នភាព។','បានបញ្ជាក់។ សូមធ្វើបច្ចុប្បន្នភាពដើម្បីបន្ត។','កំពុងផ្ទុក…','ភ្លាមៗ','ប្រចាំថ្ងៃ','ប្រចាំសប្តាហ៍','សកម្ម','ការងារទាំងអស់','បានផ្ទុកការជូនដំណឹង។ សូមពិនិត្យចំណូលចិត្តខាងក្រោម។','ការជូនដំណឹងដែលបានរក្សាទុក','បង្កើតការជូនដំណឹងដែលផ្អាក ដើម្បីចាប់ផ្តើម។ សូមពិនិត្យ និងបញ្ជាក់មុនរក្សាទុក។','អ្នកបានឈានដល់ដែនកំណត់ ៣០។ សូមលុបការជូនដំណឹងមួយ មុនបង្កើតថ្មី។','ទាំងអស់','ស្ថានភាព','ប្រើតួអក្សរមិនលើស ១២០ ដោយគ្មានតួអក្សរបញ្ជា។','ប្រើតួអក្សរមិនលើស ១០០ ដោយគ្មានតួអក្សរបញ្ជា។','សូមជ្រើសរើសប្រេកង់ក្នុងបញ្ជី។','សេចក្តីសង្ខេបការជូនដំណឹង','ចំនួនដែលអាចបង្កើតបន្ថែម'],
- 'zh-Hans':['云端职位提醒偏好','仅保存偏好，不发送邮件、推送或 Telegram。设备提醒独立保存。','加载 / 刷新提醒','职位关键词','行业','地点','经验','频率','已暂停','创建暂停的提醒','审核编辑','暂停','恢复','删除','确认变更','取消','修改前请刷新提醒。','没有云端提醒。','请求失败或未确认。请刷新后重试。','变更已确认，请刷新后继续。','加载中…','即时','每日','每周','启用','全部职位','提醒已加载。请查看下方偏好设置。','已保存提醒','创建一个暂停的提醒以开始。保存前请审核并确认。','已达到 30 条提醒上限。请先删除现有提醒再创建。','不限','状态','最多输入 120 个字符，不得包含控制字符。','最多输入 100 个字符，不得包含控制字符。','请选择列表中的频率。','提醒概览','剩余容量']
+ en:['Cloud job alert preferences','Preferences only. No email, push or Telegram delivery. Device alerts are separate.','Load / refresh alerts','Job keywords','Industry','Location','Experience','Frequency','Paused','Create paused alert','Review edit','Pause','Resume','Delete','Confirm change','Cancel','Refresh required before changing alerts.','No saved cloud alerts.','Request failed or not confirmed. Refresh before retrying.','Change confirmed. Refresh to continue.','Loading…','Instant','Daily','Weekly','Active','All jobs','Alerts loaded. Review your preferences below.','Saved alerts','Create a paused alert to get started. Review and confirm before saving.','You have reached the 30-alert limit. Delete an existing alert before creating another.','Any','Status','Use at most 120 characters, without control characters.','Use at most 100 characters, without control characters.','Select a listed frequency.','Alert summary','Remaining capacity','Filter alerts','All alerts','Active only','Paused only','Showing alerts','No alerts match this filter.'],
+ km:['ចំណូលចិត្តការជូនដំណឹងការងារលើពពក','សម្រាប់ចំណូលចិត្តប៉ុណ្ណោះ។ មិនផ្ញើអ៊ីមែល Push ឬ Telegram ទេ។ ការជូនដំណឹងលើឧបករណ៍ដាច់ដោយឡែក។','ផ្ទុក / ធ្វើបច្ចុប្បន្នភាព','ពាក្យគន្លឹះការងារ','វិស័យ','ទីតាំង','បទពិសោធន៍','ប្រេកង់','ផ្អាក','បង្កើតការជូនដំណឹងដែលផ្អាក','ពិនិត្យការកែប្រែ','ផ្អាក','បន្ត','លុប','បញ្ជាក់ការផ្លាស់ប្តូរ','បោះបង់','សូមធ្វើបច្ចុប្បន្នភាពមុនកែប្រែ។','មិនមានការជូនដំណឹងលើពពក។','សំណើបរាជ័យ ឬមិនបានបញ្ជាក់។ សូមធ្វើបច្ចុប្បន្នភាព។','បានបញ្ជាក់។ សូមធ្វើបច្ចុប្បន្នភាពដើម្បីបន្ត។','កំពុងផ្ទុក…','ភ្លាមៗ','ប្រចាំថ្ងៃ','ប្រចាំសប្តាហ៍','សកម្ម','ការងារទាំងអស់','បានផ្ទុកការជូនដំណឹង។ សូមពិនិត្យចំណូលចិត្តខាងក្រោម។','ការជូនដំណឹងដែលបានរក្សាទុក','បង្កើតការជូនដំណឹងដែលផ្អាក ដើម្បីចាប់ផ្តើម។ សូមពិនិត្យ និងបញ្ជាក់មុនរក្សាទុក។','អ្នកបានឈានដល់ដែនកំណត់ ៣០។ សូមលុបការជូនដំណឹងមួយ មុនបង្កើតថ្មី។','ទាំងអស់','ស្ថានភាព','ប្រើតួអក្សរមិនលើស ១២០ ដោយគ្មានតួអក្សរបញ្ជា។','ប្រើតួអក្សរមិនលើស ១០០ ដោយគ្មានតួអក្សរបញ្ជា។','សូមជ្រើសរើសប្រេកង់ក្នុងបញ្ជី។','សេចក្តីសង្ខេបការជូនដំណឹង','ចំនួនដែលអាចបង្កើតបន្ថែម','ត្រងការជូនដំណឹង','ការជូនដំណឹងទាំងអស់','សកម្មប៉ុណ្ណោះ','ផ្អាកប៉ុណ្ណោះ','ការជូនដំណឹងដែលបង្ហាញ','មិនមានការជូនដំណឹងត្រូវនឹងតម្រងនេះទេ។'],
+ 'zh-Hans':['云端职位提醒偏好','仅保存偏好，不发送邮件、推送或 Telegram。设备提醒独立保存。','加载 / 刷新提醒','职位关键词','行业','地点','经验','频率','已暂停','创建暂停的提醒','审核编辑','暂停','恢复','删除','确认变更','取消','修改前请刷新提醒。','没有云端提醒。','请求失败或未确认。请刷新后重试。','变更已确认，请刷新后继续。','加载中…','即时','每日','每周','启用','全部职位','提醒已加载。请查看下方偏好设置。','已保存提醒','创建一个暂停的提醒以开始。保存前请审核并确认。','已达到 30 条提醒上限。请先删除现有提醒再创建。','不限','状态','最多输入 120 个字符，不得包含控制字符。','最多输入 100 个字符，不得包含控制字符。','请选择列表中的频率。','提醒概览','剩余容量','筛选提醒','全部提醒','仅启用','仅暂停','显示提醒','没有符合此筛选条件的提醒。']
 };
 const language=v=>v==='km'?'km':['zh','zh-Hans'].includes(v)?'zh-Hans':'en';
 export function createCandidateAlertWorkspace({enabled=false,document,root,getSession,request,newId}={}){
  if(!document?.createElement||!root?.replaceChildren||typeof getSession!=='function')throw Error('Trusted alert workspace required');
  const client=createCandidateCloudAlerts({enabled,getSession,request,newId});
- let key=null,lang='en',version=0,renderVersion=0,busy=false,loaded=false,rows=[],pending=null,message=16;
+ let key=null,lang='en',version=0,renderVersion=0,busy=false,loaded=false,rows=[],pending=null,message=16,filter='all';
  const valid=()=>enabled===true&&key!==null&&identity(getSession())===key;
  const make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
- function reset(){version++;renderVersion++;key=null;busy=false;loaded=false;rows=[];pending=null;message=16;client.clear();root.replaceChildren();root.hidden=true;}
+ function reset(){version++;renderVersion++;key=null;busy=false;loaded=false;rows=[];pending=null;message=16;filter='all';client.clear();root.replaceChildren();root.hidden=true;}
  function sync(locale='en'){
   const next=enabled===true?identity(getSession()):null,languageCode=language(locale);
   if(!next){reset();return false;}
@@ -66,12 +66,29 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
    if(!rows.length)panel.append(make('p',t[28]));
    if(rows.length>=30)panel.append(make('p',t[29]));
    panel.append(form());
+   const group=make('div');group.setAttribute('role','group');group.setAttribute('aria-label',t[37]);
+   const filteredCount=make('p','');filteredCount.setAttribute('role','status');filteredCount.setAttribute('aria-atomic','true');
+   const noMatches=make('p',t[42]);
+   const cards=[],filters=[];
+   const applyFilter=()=>{
+    let count=0;
+    for(const {row,card} of cards){const show=filter==='all'||(filter==='paused'?row.paused:!row.paused);card.hidden=!show;if(show)count++;}
+    for(const {mode,control} of filters)control.setAttribute('aria-pressed',String(mode===filter));
+    filteredCount.textContent=t[41]+': '+count+' / '+rows.length;
+    noMatches.hidden=count!==0||rows.length===0;
+   };
+   for(const [mode,label] of [['all',t[38]],['active',t[39]],['paused',t[40]]]){
+    const control=button(label,()=>{if(pending)return false;filter=mode;applyFilter();return true;},pending!==null);
+    filters.push({mode,control});group.append(control);
+   }
+   panel.append(group,filteredCount,noMatches);
    for(const row of rows){
     const card=make('article');card.className='pj-alert-card';
     card.append(make('h3',row.keyword||row.industry||row.location||t[25]),make('p',[row.industry,row.location,row.experience,t[21+['instant','daily','weekly'].indexOf(row.frequency)],row.paused?t[8]:t[24]].filter(Boolean).join(' · ')),form(row));
     const values=Object.fromEntries(keys.map(k=>[k,row[k]]));values.paused=!row.paused;
-    card.append(button(row.paused?t[12]:t[11],()=>{pending={action:'update',id:row.id,values};render();},pending!==null),button(t[13],()=>{pending={action:'delete',id:row.id};render();},pending!==null));panel.append(card);
+    card.append(button(row.paused?t[12]:t[11],()=>{pending={action:'update',id:row.id,values};render();},pending!==null),button(t[13],()=>{pending={action:'delete',id:row.id};render();},pending!==null));cards.push({row,card});panel.append(card);
    }
+   applyFilter();
    if(pending){
     // Render an explicit review of the exact frozen payload before any write.
     const review=make('section');review.append(make('h3',t[14]));
