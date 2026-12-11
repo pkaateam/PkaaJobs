@@ -69,6 +69,19 @@ window.fixture={
     script = 'const createCandidateCloudAlerts=(()=>{'+client+'\nreturn createCandidateCloudAlerts;})();\n'+view+'\n'+setup+'\n'+mount
     return shell,script
 
+def await_native_close(page):
+    """Wait for the native event, not just a hidden DOM subtree."""
+    assert page.evaluate("""() => new Promise((resolve,reject) => {
+        const dialog=document.getElementById('pkaiTools');
+        if(!dialog.open){reject(Error('Expected open dialog'));return;}
+        const deadline=setTimeout(()=>reject(Error('Native close event deadline')),5000);
+        dialog.addEventListener('close',()=>{
+            clearTimeout(deadline);
+            resolve(!dialog.open);
+        },{once:true});
+        fixture.close();
+    })""") is True
+
 def run():
     shell,script = fixture()
     with sync_playwright() as p:
@@ -117,14 +130,15 @@ def run():
                         btn(cancel).click()
                         assert root.locator('dl').count()==0
                         assert page.evaluate('fixture.counts()')=={'reads':1,'writes':0}
-                        page.evaluate('fixture.close()')
+                        await_native_close(page)
                         root.wait_for(state='hidden')
-                        # Wait for the actual close handler without string evaluation under CSP.
+                        # Verify the original close handler cleared the workspace.
                         expect(root.locator(':scope > *')).to_have_count(0)
                         expect(root).to_have_attribute('hidden','')
                         page.evaluate('(lang)=>fixture.open(lang)',locale)
                         root.wait_for(state='visible')
                         assert root.locator('article').count()==0
+                        assert page.evaluate('fixture.counts()')=={'reads':1,'writes':0}
                         page.evaluate('fixture.logout()')
                         root.wait_for(state='hidden')
                         expect(root.locator(':scope > *')).to_have_count(0)
