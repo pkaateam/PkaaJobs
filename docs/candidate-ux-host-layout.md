@@ -1,0 +1,5 @@
+# UX-R10 — Actual application CSS and host-shell acceptance
+
+The prior UX-R08 fixture used replacement CSS. This test reads the exact inline style blocks from index.html, reconstructs the relevant Smart Tools > cloud settings > cloud account > candidate dashboard hierarchy and executes the extracted candidate alert mount block with only synthetic session and read-only request dependencies. The disabled gate and module import are substituted only in the in-memory test, never in repository application source. All browser network requests are blocked. The full page scripts, unrelated account UI, real provider and production runtime are not executed.
+
+The new branch-only workflow reruns UX-R01–R08, the original candidate workspace regression and nine host-shell browser cases. Require actual geometry, keyboard focus indication, filtering/draft preservation, explicit confirmation/cancel, close/reset and no write requests. CI results are pending until inspected. No existing workflow is changed. Full application and physical-provider acceptance remain separate. Standard public-repository runner, no paid infrastructure, no deployment, merge or production activation.
