@@ -597,6 +597,32 @@ try{
  assert.deepEqual(await (await reconcileHttp(reconcileReq('admin.a.t',id(99)))).json(),{status:'unconfirmed'});
  assert.equal((await reconcileHttp(reconcileReq('e.a.t'))).status,503);
  assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'3');
+ {
+ // Browser-to-HTTP-to-physical database acceptance with a deliberately lost commit acknowledgment.
+ const {startDisputeAdminQueue}=await import('../client/proposals/dispute-admin-queue-view.mjs');
+ const browserNode=tag=>({tag,children:[],textContent:'',append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},setAttribute(){},addEventListener(k,f){this[k]=f;}});
+ const queueRoot=browserNode('root'),decisionRoot=browserNode('root');
+ let browserSession={owner:adminActor,generation:1,verifiedAdmin:true,accessToken:'admin.a.t'},writes=0,lookups=0,commits=0,rollbacks=0;
+ const lostDecisionHttp=createDisputeAdminDecisionHttp({enabled:true,origin,authClient,loginName:'pkaa_dispute_decision_fixture',checkout:async()=>{const physical=await openDisputePhysicalClient(container,'decision');return {query:async(q,p)=>{if(q==='rollback')rollbacks++;const r=await physical.query(q,p);if(q==='commit'){commits++;throw Error('synthetic lost acknowledgment');}return r;},release:d=>physical.release(d)};}});
+ const workspace=startDisputeAdminQueue({enabled:true,decisionEnabled:true,reconciliationEnabled:true,root:queueRoot,decisionRoot,document:{createElement:browserNode},origin,getSession:()=>browserSession,ensureSession:async()=>{},newId:()=>id(90),fetchImpl:async(url,opts)=>{const headers=new Headers(opts.headers);headers.set('origin',origin);const request=new Request(url,{method:opts.method,headers,body:opts.body,signal:opts.signal});if(url.includes('/queue?'))return adminHttp(request);if(url.endsWith('/decisions')){writes++;return lostDecisionHttp(request);}lookups++;return reconcileHttp(request);}});
+ await queueRoot.children[2].click();
+ const selected=queueRoot.children.at(-1).children.find(x=>x.textContent.includes(page[2].id));
+ assert.ok(selected);
+ selected.children[0].click();
+ decisionRoot.children[2].click();
+ await decisionRoot.children[3].click();
+ assert.match(decisionRoot.children[2].textContent,/unconfirmed/);
+ assert.equal(commits,1);assert.equal(rollbacks,0);assert.equal(writes,1);assert.equal(lookups,0);
+ assert.equal(sql("select status from private.recruitment_disputes where id='"+page[2].id+"'"),'in_review');
+ assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'4');
+ await decisionRoot.children[3].click();
+ assert.match(decisionRoot.children[2].textContent,/recorded/);
+ assert.equal(lookups,1);assert.equal(writes,1);
+ assert.equal(sql('select count(*) from private.recruitment_dispute_decisions'),'4');
+ await queueRoot.children[2].click();assert.equal(decisionRoot.children.length,0);
+ browserSession=null;workspace.sync();assert.equal(queueRoot.children.length,0);workspace.destroy();
+ console.log('PASS integrated browser queue and physical lost-commit receipt reconciliation without duplicate mutation');
+ }
  console.log('PASS privacy-safe read-only decision receipt reconciliation and capability separation');
    sql("delete from auth.sessions where id='"+adminSession+"'");
  assert.throws(()=>sql(decide(adminActor,adminSession,id(44))));
