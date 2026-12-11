@@ -251,6 +251,40 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'7');
  }
  console.log('PASS actual candidate duplicate reservation lost COMMIT acknowledgement: exact committed debit and existing reservation preserved, no subsequent SQL or retry');
+ // W06: preserve existing reservation and independently committed debit
+ // when reservation-stage postcommit readback acknowledgement stalls.
+ {
+  const seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  let checkouts=0,finish,terminalSql,reads=0;
+  const stalled=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
+   const actual=await options.connect(),n=++checkouts;
+   return {...actual,async query(sql,params){
+    queries.push([n,sql]);const result=await actual.query(sql,params);
+    if(n===2&&sql.includes(' as pool_clean,')&&++reads===2){
+     terminalSql=sql;
+     return new Promise((_,reject)=>{finish=()=>reject(Error('Synthetic late reservation readback'));});
+    }
+    return result;
+   }};
+  }});
+  try{
+   const response=await stalled(httpInput(token,competing));
+   assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});
+   assert.equal(response.headers.get('cache-control'),'no-store, private');
+   assert.equal(typeof finish,'function');assert.equal(checkouts,2);
+   assert.deepEqual(queries.at(-1),[2,terminalSql]);
+   assert.deepEqual(seen.filter(([k])=>k==='commit'),[['commit',true],['commit',true]]);
+   assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
+   assert.deepEqual(seen.filter(([k])=>k==='reservation'),[['reservation','not_reserved']]);
+   assert.ok(!seen.some(([k])=>k==='rollback'));
+   assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'8');
+  }finally{if(finish)finish();}
+  const count=queries.length;await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(queries.length,count);assert.equal(checkouts,2);
+  assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
+  assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'8');
+ }
+ console.log('PASS actual reservation postcommit readback deadline: existing reservation and exact debit preserved, late rejection isolated, no subsequent SQL or retry');
  seedQuota(9,false);const beforeQuotaRace=durableEvents.length;
  const quotaResponses=await Promise.all([durable(httpInput(token,request)),durable(httpInput(token,competing))]);assert.deepEqual(quotaResponses.map(r=>r.status).sort((a,b)=>a-b),[200,429]);
  for(const response of quotaResponses)assert.deepEqual(await response.json(),{status:response.status===429?'rate_limited':'not_reserved',deliveryAuthorized:false});
