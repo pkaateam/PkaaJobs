@@ -1,6 +1,7 @@
 // Disposable CI psql adapter only. Never use for production queries or credentials.
 // One physical connection per checkout; executes actual SQL, not mock rows.
 import assert from 'node:assert/strict';
+import {isUxR20DisposablePush} from './ux-r20-disposable-branch.mjs';
 import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 const literal=v=>{
@@ -17,7 +18,7 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
  const local=localMarker!==null;
  assert.match(container,local?/^[a-f0-9]{12}$/:/^[a-f0-9]{64}$/);
  if(local){
-  assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF),'Unapproved disposable CI branch');
+  assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
   assert.match(localMarker,/^[0-9a-f-]{36}$/);
   assert.equal(localMarker,process.env.PK_LOCAL_DB_MARKER);
  }
