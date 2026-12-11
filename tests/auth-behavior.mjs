@@ -1729,9 +1729,10 @@ const candidateDashboardContext={openApplicationHistory:(...args)=>candidateDash
 runInNewContext(source.slice(candidateDashboardStart,candidateDashboardEnd),candidateDashboardContext);
 await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,10);
 assert.equal(candidateDashboardOutput.children[0].children[0].textContent,'3');
-assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'In progress: 2');
-assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'Closed: 0');
-assert.match(candidateDashboardOutput.children[9].children[3].textContent,/browser-only records.*excluded/);
+assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'Drafts: 1');
+assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'In progress: 2');
+assert.equal(candidateDashboardOutput.children[9].children[3].textContent,'Closed: 0');
+assert.match(candidateDashboardOutput.children[9].children[4].textContent,/browser-only records.*excluded/);
 candidateDashboardOutput.children[0].children[2].onclick();
 candidateDashboardOutput.children[2].children[2].onclick();
 assert.deepEqual(candidateDashboardLinks,[['','mine'],['submitted','mine']]);
@@ -1772,7 +1773,9 @@ candidateDashboardContext.api=()=>new Promise(resolve=>{finishRevokedDashboard=r
 const revokedDashboardPending=candidateDashboardHandler();candidateDashboardAllowed=false;finishRevokedDashboard(candidateDashboardData);await revokedDashboardPending;
 assert.equal(candidateDashboardOutput.children.length,0);assert.equal(candidateDashboardOutput.textContent,'');candidateDashboardAllowed=true;
 candidateDashboardContext.api=async()=>({...candidateDashboardData,applications:0,draft:0,submitted:0,interview:0});
-await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'In progress: 0');assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'Closed: 0');
+await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'Drafts: 0');assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'In progress: 0');assert.equal(candidateDashboardOutput.children[9].children[3].textContent,'Closed: 0');
+assert.match(candidateDashboardOutput.children[9].children[4].textContent,/browser-only records.*excluded/);
+assert.equal(candidateDashboardOutput.children[9].children[5].textContent,'No cloud applications yet. Browse jobs to get started.');
 console.log('PASS candidate dashboard progress summary, empty counts and revoked access cleanup');
 
 const dashboardStart=source.indexOf('let employerDashboardRevision=0;');
