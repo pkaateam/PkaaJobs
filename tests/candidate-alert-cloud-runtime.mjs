@@ -308,7 +308,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
    // Use the already verified storage-other candidate and new, exact synthetic
    // vacancies. Keep existing alert rows and preference restoration unchanged.
    const reservationCompany=randomUUID(),reservationAlert=randomUUID(),alternateAlert=randomUUID();
-   const reservationJobs=Array.from({length:6},()=>randomUUID());
+   const reservationJobs=Array.from({length:7},()=>randomUUID());
    const qid=id=>{assert.match(id,uuid);return "'"+id+"'::uuid";};
    const jobSet=reservationJobs.map(qid).join(',');
    const alertSet=[reservationAlert,alternateAlert].map(qid).join(',');
@@ -473,7 +473,7 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
        assert.equal(peerQuota(),'0');assert.equal(employerQuota(),'0');assert.equal(peerReservation(),'0');
       }
      };
-     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,alternateAlertId:targetAlternateAlert,jobId:retainedId,freshJobId:reservationJobs[1],freshSnapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(reservationJobs[1])+";"),revision:targetRevision,quotaSnapshot,seedQuota,verifyQuotaIsolation,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
+     const verifyDeletedReservation=await verifyRealCandidateReservation({env,container,token,foreignToken:a.token,employerToken:employer.token,alertId:targetAlert,alternateAlertId:targetAlternateAlert,jobId:retainedId,freshJobId:reservationJobs[1],freshSnapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(reservationJobs[1])+";"),readbackJobId:reservationJobs[6],readbackSnapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(reservationJobs[6])+";"),revision:targetRevision,quotaSnapshot,seedQuota,verifyQuotaIsolation,snapshot:()=>raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";")});
      assert.equal(raceQuery("SELECT count(*) FROM "+reservationTable+" WHERE "+targetScope+" AND job_id="+qid(retainedId)+";"),'1');
      phase='reservation-account-signout';
      await adapter.signOut(token);

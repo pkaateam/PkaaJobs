@@ -121,7 +121,7 @@ export async function verifyRevokedCandidateConsent({env,container,revoked}){
  console.log('PASS actual candidate consent adapter authorization after real provider logout');
 }
 
-export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota,verifyQuotaIsolation,freshJobId,freshSnapshot}){
+export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota,verifyQuotaIsolation,freshJobId,freshSnapshot,readbackJobId,readbackSnapshot}){
  try{
  const events=[],api=localCandidateConsent({env,container,reservation:true,observe:(...x)=>events.push(x)});
  const request={action:'reserve',alertId,jobId,revision};
@@ -321,6 +321,45 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.equal(freshSnapshot(),'1');assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'3');
  }
  console.log('PASS actual newly inserted reservation lost COMMIT acknowledgement: exact physical reservation and debit retained, no late SQL, destructive disposal and duplicate replay');
+ // W07: a newly inserted reservation must remain durable when COMMIT is
+ // acknowledged but the subsequent physical pool readback times out.
+ {
+  assert.match(readbackJobId,uuid);assert.notEqual(readbackJobId,freshJobId);
+  assert.equal(readbackSnapshot(),'0');
+  const newlyReserved={...request,jobId:readbackJobId},seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  let checkouts=0,finish,terminalSql,reads=0;
+  const stalled=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
+   const actual=await options.connect(),n=++checkouts;
+   return {...actual,async query(sql,params){
+    queries.push([n,sql]);const result=await actual.query(sql,params);
+    if(n===2&&sql.includes(' as pool_clean,')&&++reads===2){
+     terminalSql=sql;
+     return new Promise((_,reject)=>{finish=()=>reject(Error('Synthetic late new-reservation readback'));});
+    }
+    return result;
+   }};
+  }});
+  try{
+   const response=await stalled(httpInput(token,newlyReserved));
+   assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});
+   assert.equal(response.headers.get('cache-control'),'no-store, private');
+   assert.equal(typeof finish,'function');assert.equal(checkouts,2);
+   assert.deepEqual(queries.at(-1),[2,terminalSql]);
+   assert.deepEqual(seen.filter(([k])=>k==='commit'),[['commit',true],['commit',true]]);
+   assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
+   assert.deepEqual(seen.filter(([k])=>k==='reservation'),[['reservation','reserved_for_review']]);
+   assert.ok(!seen.some(([k])=>k==='rollback'));
+   assert.equal(readbackSnapshot(),'1');assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'4');
+  }finally{if(finish)finish();}
+  const count=queries.length;await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(queries.length,count);assert.equal(checkouts,2);
+  assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
+  assert.equal(readbackSnapshot(),'1');assert.equal(quotaSnapshot(),'4');
+  const replay=await durable(httpInput(token,{...newlyReserved,alertId:alternateAlertId}));
+  assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});
+  assert.equal(readbackSnapshot(),'1');assert.equal(quotaSnapshot(),'5');
+ }
+ console.log('PASS actual newly inserted reservation postcommit readback timeout: confirmed row and debit retained, no late SQL, destructive disposal and duplicate replay');
  console.log('PASS durable reservation HTTP integration: committed quota before reservation, retained debit after rollback, concurrent final slot, confirmed 429, renewal and one durable reservation');
  console.log('PASS inactive reservation HTTP composition: actual provider admission fixture, foreign and employer denial, concurrent direct and HTTP transactions, minimal response and duplicate replay');
  console.log('PASS concurrent credential-bound reservation adapters across distinct alerts: independent commits, one durable admission, duplicate replay denial');
