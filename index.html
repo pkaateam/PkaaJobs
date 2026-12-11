@@ -6856,7 +6856,15 @@ commit;
      active.textContent=tr('In progress: ','កំពុងដំណើរការ៖ ','处理中：')+inProgress.toLocaleString(locale);
      terminal.textContent=tr('Closed: ','បានបិទ៖ ','已结束：')+(result.hired+result.rejected+result.withdrawn).toLocaleString(locale);
      note.textContent=tr('Current cloud application counts only; browser-only records and historical conversion rates are excluded.','រាប់តែពាក្យសុំអនឡាញបច្ចុប្បន្ន មិនរាប់កំណត់ត្រាក្នុងកម្មវិធីរុករក និងអត្រាបម្លែងប្រវត្តិសាស្ត្រ។','仅统计当前云端申请，不含浏览器本地记录及历史转化率。');
-     summary.append(heading,active,terminal,note);out.append(summary);
+     const drafts=document.createElement('p');
+     drafts.textContent=tr('Drafts: ','សេចក្ដីព្រាង៖ ','草稿：')+result.draft.toLocaleString(locale);
+     summary.append(heading,drafts,active,terminal,note);
+     if(result.applications===0){
+       const empty=document.createElement('small');
+       empty.textContent=tr('No cloud applications yet. Browse jobs to get started.','មិនទាន់មានពាក្យសុំអនឡាញទេ។ ស្វែងរកការងារដើម្បីចាប់ផ្ដើម។','暂无云端申请。浏览职位以开始。');
+       summary.append(empty);
+     }
+     out.append(summary);
    }catch(error){
      if(!same()){if(revision===candidateDashboardRevision)out.replaceChildren();return;}
      out.replaceChildren();
