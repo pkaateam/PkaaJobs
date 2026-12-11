@@ -26,6 +26,7 @@ HOST_TESTS=(
  'tests/candidate-career-preferences-ux.py',
  'tests/candidate-application-draft-ux.py',
  'tests/candidate-draft-action-guidance-ux.py',
+ 'tests/candidate-saved-draft-guidance-ux.py',
 )
 FILES=(
  'index.html',
@@ -56,12 +57,12 @@ def expected():
         +[f'UX-R10 {w}px {lang}' for w in (320,390,1440) for lang in LOCALES]
         +[f'UX-R{r} {lang}' for r in range(11,17) for lang in LOCALES]
         +[f'UX-R17 {lang} forced-colors={mode}' for lang in LOCALES for mode in ('False','True')]
-        +[f'UX-R{r} {lang}' for r in (22,23,24,26,28,29,30,31) for lang in LOCALES]
+        +[f'UX-R{r} {lang}' for r in (22,23,24,26,28,29,30,31,32) for lang in LOCALES]
     )
 
 def scenarios(component,host):
     return Counter(m.group(1) for line in (component+'\n'+host).splitlines()
-                   if (m:=re.fullmatch(r'PASS (UX-R(?:06|10|11|12|13|14|15|16|17|22|23|24|26|28|29|30|31) [^:]+): .+',line)))
+                   if (m:=re.fullmatch(r'PASS (UX-R(?:06|10|11|12|13|14|15|16|17|22|23|24|26|28|29|30|31|32) [^:]+): .+',line)))
 
 def verify(component,host,revision):
     require(re.fullmatch(r'[0-9a-f]{40}',revision) and git('rev-parse','HEAD')==revision,'Exact revision mismatch')
