@@ -109,7 +109,7 @@ const dock=(args,input)=>{
 const query=(database,statement)=>dock(['psql','-X','-U','postgres','-d',database,'-v','ON_ERROR_STOP=1','-Atqc',statement]).toString('utf8').trim();
 const table='private.admin_advisory_acknowledgments';
 const digest=database=>query(database,"select md5(coalesce(string_agg(row_to_json(t)::text,E'\\n' order by actor_id,scope,event_day),'')) from "+table+" t");
-const schema=database=>query(database,"select jsonb_build_object('rls',c.relrowsecurity,'acl',c.relacl,'constraints',(select jsonb_agg(pg_get_constraintdef(k.oid) order by k.conname) from pg_constraint k where k.conrelid=c.oid),'indexes',(select jsonb_agg(pg_get_indexdef(i.indexrelid) order by i.indexrelid::regclass::text) from pg_index i where i.indrelid=c.oid)) from pg_class c where c.oid='"+table+"'::regclass");
+const schema=database=>query(database,"select jsonb_build_object('rls',c.relrowsecurity,'owner',pg_get_userbyid(c.relowner),'acl',(select jsonb_agg(jsonb_build_array(x.grantor,x.grantee,x.privilege_type,x.is_grantable) order by x.grantor,x.grantee,x.privilege_type,x.is_grantable) from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) x),'constraints',(select jsonb_agg(pg_get_constraintdef(k.oid) order by k.conname) from pg_constraint k where k.conrelid=c.oid),'indexes',(select jsonb_agg(pg_get_indexdef(i.indexrelid) order by i.indexrelid::regclass::text) from pg_index i where i.indrelid=c.oid)) from pg_class c where c.oid='"+table+"'::regclass");
 const original=digest('postgres'),originalSchema=schema('postgres');
 assert.match(original,/^[a-f0-9]{32}$/);
 const archive=dock(['pg_dump','-U','postgres','-d','postgres','-Fc','-t',table]);
