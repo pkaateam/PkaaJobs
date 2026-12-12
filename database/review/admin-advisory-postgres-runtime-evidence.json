@@ -1,0 +1,11 @@
+{
+  "revision": "744c906c5059908780e28219695ad01a05c56450",
+  "runId": 48986363880,
+  "jobId": 150670652364,
+  "component": "standalone-postgres-service",
+  "serverVersionNum": 160016,
+  "serverVersion": "16.16",
+  "scope": "disposable-local-only",
+  "hostedCompatibility": "unverified",
+  "productionApproved": false
+}

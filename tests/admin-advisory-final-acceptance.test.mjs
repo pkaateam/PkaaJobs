@@ -98,3 +98,11 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.ok(workflow.includes('test "$((version / 10000))" -eq 16'));
  assert.ok(workflow.indexOf('Verify standalone PostgreSQL server major version')<workflow.indexOf('Isolated PostgreSQL authorization and privacy acceptance'));
  });
+
+ test('I05-E08 binds standalone PostgreSQL runtime to accepted exact server version',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-postgres-runtime-evidence.json'));
+ assert.deepEqual(e,{"revision":"744c906c5059908780e28219695ad01a05c56450","runId":48986363880,"jobId":150670652364,"component":"standalone-postgres-service","serverVersionNum":160016,"serverVersion":"16.16","scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
+ const workflow=read('.github/workflows/admin-advisor-regression.yml');
+ assert.ok(workflow.includes('test "$version" = '+e.serverVersionNum));
+ assert.ok(workflow.indexOf('test "$version" = '+e.serverVersionNum)<workflow.indexOf('Isolated PostgreSQL authorization and privacy acceptance'));
+ });

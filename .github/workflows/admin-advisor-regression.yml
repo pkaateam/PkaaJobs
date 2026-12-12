@@ -66,6 +66,7 @@ jobs:
           version="$(psql -X -h 127.0.0.1 -p 55432 -U postgres -d advisory_audit_test -Atc 'SHOW server_version_num')"
           [[ "$version" =~ ^[0-9]+$ ]]
           test "$((version / 10000))" -eq 16
+          test "$version" = 160016
           echo "Verified standalone PostgreSQL server version number: $version"
       - name: Isolated PostgreSQL authorization and privacy acceptance
         env:
