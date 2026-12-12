@@ -1,0 +1,21 @@
+{
+  "revision": "5df248205b1c0296a0ef7244f16ea914375a94c5",
+  "runId": 48975595553,
+  "jobs": {
+    "advisor": 150636199240,
+    "postgres": 150636198928,
+    "localAuth": 150636198521
+  },
+  "local": {
+    "nodeMajor": 22,
+    "postgresMajor": 16,
+    "supabaseCliSelector": "v2.stable",
+    "exactCliVersionRecordedInManifest": false,
+    "scope": "disposable-only"
+  },
+  "hosted": {
+    "status": "unverified",
+    "approved": false
+  },
+  "productionApproved": false
+}

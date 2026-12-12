@@ -55,3 +55,13 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.match(record,/not full-page accessibility certification/);
  assert.match(html,/const adminAdvisoryAuditReleased=false;/);
  });
+
+ test('I05-E02 local environment evidence distinguishes version selectors from hosted compatibility',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-environment-evidence.json'));
+ assert.deepEqual(e,{"revision":"5df248205b1c0296a0ef7244f16ea914375a94c5","runId":48975595553,"jobs":{"advisor":150636199240,"postgres":150636198928,"localAuth":150636198521},"local":{"nodeMajor":22,"postgresMajor":16,"supabaseCliSelector":"v2.stable","exactCliVersionRecordedInManifest":false,"scope":"disposable-only"},"hosted":{"status":"unverified","approved":false},"productionApproved":false});
+ const workflow=read('.github/workflows/admin-advisor-regression.yml');
+ assert.match(workflow,/node-version: '22'/);
+ assert.match(workflow,/image: postgres:16/);
+ assert.match(workflow,/version: v2\.stable/);
+ assert.equal(JSON.parse(read('database/review/admin-advisory-environment-readiness.json')).hostedCompatibility,'unverified');
+ });
