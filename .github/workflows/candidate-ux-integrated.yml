@@ -1,4 +1,4 @@
-name: UX-R36 Candidate CV editing acceptance
+name: UX-R37 Candidate draft lifecycle acceptance
 on:
   push:
     branches:
@@ -65,6 +65,7 @@ jobs:
           python tests/candidate-saved-draft-guidance-ux.py
           python tests/candidate-draft-restore-ux.py
           python tests/candidate-vacancy-switch-ux.py
+          python tests/candidate-draft-lifecycle-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
