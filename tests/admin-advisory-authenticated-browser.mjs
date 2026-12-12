@@ -196,6 +196,7 @@ async function verifyViewport({anonKey,admin,candidate},width){
      check(el.scrollWidth<=el.clientWidth+1,'spaced text horizontal containment');
      check(el.scrollHeight<=el.clientHeight+1,'spaced text vertical containment');
     }
+    await keyboardCheck(false);
     await activate(0);await activate(1);
     checkLayout();
     for(const el of root.querySelectorAll('button,p')){
