@@ -1,0 +1,13 @@
+{
+  "revision": "dff840755e8bbc50d47402e4d4c93f84d2c6de00",
+  "runId": 48995688970,
+  "jobId": 150700205961,
+  "regressionTests": 85,
+  "serverVersionNum": 170011,
+  "imageId": "sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2",
+  "repoDigest": "public.ecr.aws/supabase/postgres@sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2",
+  "imageDigestPinned": false,
+  "scope": "disposable-local-only",
+  "hostedCompatibility": "unverified",
+  "productionApproved": false
+}

@@ -11,3 +11,11 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
  if(digests.length>32||digests.some(d=>typeof d!=='string'||d.length>512||!/^([a-z0-9][a-z0-9./:_-]*)@sha256:[a-f0-9]{64}$/.test(d)||d.trim()!==d)) throw new Error('Invalid disposable repository digest');
  return {imageId,repoDigests:[...new Set(digests)].sort(),imageDigestPinned:false};
 }
+
+ // Verify observed identity against a previously accepted disposable image.
+ // This rejects drift; it does not control the CLI image pull or pin its selector.
+ export function requireAcceptedIntegratedImage(imageId,repoDigests,accepted) {
+  const observed=normalizeIntegratedImageEvidence(imageId,repoDigests);
+  if(observed.imageId!==accepted.imageId||!observed.repoDigests.includes(accepted.repoDigest))throw new Error('Unexpected disposable PostgreSQL image identity');
+  return observed;
+ }

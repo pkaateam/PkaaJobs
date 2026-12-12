@@ -157,3 +157,18 @@ test('I05-E13 observed image identity is validated but never represented as pinn
  assert.throws(()=>normalizeIntegratedImageEvidence(id,{}));
  assert.throws(()=>normalizeIntegratedImageEvidence(id,[digest+'\n']));
 });
+
+test('I05-E14 accepted disposable image evidence rejects image identity drift before fixtures',async()=>{
+ const {requireAcceptedIntegratedImage}=await import('./admin-advisory-environment-preflight.mjs');
+ const e=JSON.parse(read('database/review/admin-advisory-integrated-image-evidence.json'));
+ assert.deepEqual(e,{"revision":"dff840755e8bbc50d47402e4d4c93f84d2c6de00","runId":48995688970,"jobId":150700205961,"regressionTests":85,"serverVersionNum":170011,"imageId":"sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2","repoDigest":"public.ecr.aws/supabase/postgres@sha256:c141fd17ac6a76c4323e90b3aee8ff1a23d2e89e547c2b963cfadc309c079cc2","imageDigestPinned":false,"scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
+ assert.deepEqual(requireAcceptedIntegratedImage(e.imageId,[e.repoDigest],e),{imageId:e.imageId,repoDigests:[e.repoDigest],imageDigestPinned:false});
+ const different='sha256:'+'d'.repeat(64);
+ for(const [id,digests] of [[different,[e.repoDigest]],[e.imageId,[]],[e.imageId,null],[e.imageId,['public.ecr.aws/supabase/postgres@'+different]],[e.imageId,['example.invalid/postgres@'+e.imageId]]]){
+  assert.throws(()=>requireAcceptedIntegratedImage(id,digests,e),/Unexpected disposable PostgreSQL image identity/);
+ }
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ assert.ok(source.indexOf('const imageEvidence=requireAcceptedIntegratedImage(')>0);
+ assert.ok(source.indexOf('const imageEvidence=requireAcceptedIntegratedImage(')<source.indexOf('const marker=randomUUID()'));
+ assert.match(source,/OBSERVED integrated disposable PostgreSQL image identity \(not pinned\)/);
+});
