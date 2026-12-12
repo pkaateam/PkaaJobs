@@ -15,7 +15,7 @@ const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
 assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
 // I05-E13: check the actual disposable engine before creating any fixtures.
 // Inspect only the image identity fields, never container configuration or credentials.
-const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence,captureDisposableArchiveIntegrity,requireDisposableArchiveIntegrity,requireDisposableRecoverySchemaContinuity,requireDisposableRecoveryColumnContinuity}=await import('./admin-advisory-environment-preflight.mjs');
+const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence,captureDisposableArchiveIntegrity,requireDisposableArchiveIntegrity,requireDisposableRecoverySchemaContinuity,requireDisposableRecoveryColumnContinuity,clearDisposableArchiveBuffer}=await import('./admin-advisory-environment-preflight.mjs');
 function preflightDocker(args) {
  const result=spawnSync('docker',args,{encoding:'utf8',timeout:30000,maxBuffer:65536});
  if(result.status!==0||result.error||result.signal)throw new Error('Disposable environment preflight command failed');
@@ -160,6 +160,7 @@ function verifySourceSchemaContinuity(phase){
 verifySourceSchemaContinuity('before backup');
 assert.match(original,/^[a-f0-9]{32}$/);
 const archive=dock(['pg_dump','-U','postgres','-d','postgres','-Fc','-t',table]);
+try {
 assert.ok(archive.length>0&&archive.length<4*1024*1024);
 const archiveIntegrity=captureDisposableArchiveIntegrity(archive);
 function verifyArchiveIntegrityAndTools(phase){
@@ -178,9 +179,15 @@ try{
  query(recoveryDb,'create schema private; revoke all on schema private from public;');
  // I04-C: malformed archive must fail without creating a partial relation.
  const restoreArgs=['pg_restore','-U','postgres','-d',recoveryDb,'--exit-on-error','--single-transaction'];
- const invalid=Buffer.from(archive);invalid.fill(0,0,Math.min(16,invalid.length));
- const rejected=spawnSync('docker',['exec','-i',container,...restoreArgs],{input:invalid,timeout:60000,maxBuffer:4*1024*1024});
- assert.ok(Number.isInteger(rejected.status)&&rejected.status!==0&&!rejected.error&&!rejected.signal,'Invalid archive must be rejected by restore');
+ const invalid=Buffer.from(archive);
+ try {
+  invalid.fill(0,0,Math.min(16,invalid.length));
+  const rejected=spawnSync('docker',['exec','-i',container,...restoreArgs],{input:invalid,timeout:60000,maxBuffer:4*1024*1024});
+  assert.ok(Number.isInteger(rejected.status)&&rejected.status!==0&&!rejected.error&&!rejected.signal,'Invalid archive must be rejected by restore');
+ } finally {
+  clearDisposableArchiveBuffer(invalid);
+ }
+ console.log('PASS owned malformed disposable archive buffer cleared');
  assert.equal(query(recoveryDb,"select to_regclass('"+table+"') is null"),'t');
  assert.equal(digest('postgres'),original);
  verifySourceSchemaContinuity('after malformed archive rejection');
@@ -221,5 +228,9 @@ console.log('PASS exact synthetic identities, sessions, roles, access state and 
 verifyEnvironmentContinuity(query('postgres','SHOW server_version_num'),'after exact synthetic cleanup');
 verifyArchiveIntegrityAndTools('after exact synthetic cleanup');
 verifySourceSchemaContinuity('after exact synthetic cleanup');
+} finally {
+ clearDisposableArchiveBuffer(archive);
+}
+console.log('PASS owned original disposable archive buffer cleared');
 // The enclosing disposable stack is still destroyed by the mandatory workflow cleanup.
 

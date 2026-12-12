@@ -308,3 +308,26 @@ test('I05-E22 compares physical source and restored column metadata without chan
  assert.ok(source.includes("requireDisposableRecoveryColumnContinuity(originalColumnObservation,JSON.parse(columns('postgres')))"));
  assert.ok(source.indexOf('requireDisposableRecoveryColumnContinuity(originalColumnObservation,JSON.parse(columns(recoveryDb)))')>source.indexOf(' dock(restoreArgs,archive);'));
 });
+
+test('I05-E23 clears explicitly owned disposable archive buffers on success and failure',async()=>{
+ const {clearDisposableArchiveBuffer}=await import('./admin-advisory-environment-preflight.mjs');
+ const original=Buffer.from('synthetic archive bytes');
+ const alias=original.subarray(1,4);
+ const copy=Buffer.from(original);
+ clearDisposableArchiveBuffer(copy);
+ assert.ok(copy.every(byte=>byte===0));
+ assert.equal(original.toString(),'synthetic archive bytes');
+ clearDisposableArchiveBuffer(original);
+ assert.ok(original.every(byte=>byte===0)&&alias.every(byte=>byte===0));
+ assert.doesNotThrow(()=>clearDisposableArchiveBuffer(original));
+ assert.doesNotThrow(()=>clearDisposableArchiveBuffer(Buffer.alloc(0)));
+ for(const invalid of [null,'bytes',new Uint8Array(2)])assert.throws(()=>clearDisposableArchiveBuffer(invalid),/Invalid disposable archive buffer/);
+ const failure=Buffer.from('fixture');
+ assert.throws(()=>{try{throw new Error('synthetic failure');}finally{clearDisposableArchiveBuffer(failure);}},/synthetic failure/);
+ assert.ok(failure.every(byte=>byte===0));
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ assert.match(source,/finally\s*\{\s*clearDisposableArchiveBuffer\(invalid\);\s*\}/);
+ assert.match(source,/finally\s*\{\s*clearDisposableArchiveBuffer\(archive\);\s*\}/);
+ assert.ok(source.indexOf('clearDisposableArchiveBuffer(invalid)')<source.indexOf("verifyArchiveIntegrityAndTools('after malformed archive rejection, before valid restore')"));
+ assert.ok(source.indexOf('clearDisposableArchiveBuffer(archive)')>source.indexOf("verifySourceSchemaContinuity('after exact synthetic cleanup')"));
+});

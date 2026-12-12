@@ -109,3 +109,11 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   }
   if(!isDeepStrictEqual(baseline,current))throw new Error('Disposable recovery column metadata changed');
  }
+
+ // Clear the explicitly owned in-memory synthetic archive buffer, including aliased views.
+ // This does not claim erasure of child-process copies, allocator memory or hosted data.
+ export function clearDisposableArchiveBuffer(archive) {
+  if(!Buffer.isBuffer(archive))throw new Error('Invalid disposable archive buffer for cleanup');
+  archive.fill(0);
+  if(!archive.every(byte=>byte===0))throw new Error('Disposable archive buffer cleanup failed');
+ }
