@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
+      - name: Verify installed Node runtime version
+        run: test "$(node --version)" = v22.23.5
       - run: node --test tests/admin-advisor.test.mjs tests/admin-vacancy-advice.test.mjs tests/admin-company-advice.test.mjs tests/admin-vacancy-risk.test.mjs tests/admin-security-advice.test.mjs tests/admin-recruitment-snapshot.test.mjs tests/admin-report-advice.test.mjs tests/admin-advisory-oversight.test.mjs tests/admin-privacy-oversight.test.mjs tests/admin-advisory-audit.test.mjs tests/admin-advisory-ack-interface.test.mjs tests/admin-advisory-final-acceptance.test.mjs
       - name: Isolated administrator advisory Chromium acceptance
         run: |
@@ -76,6 +78,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
+      - name: Verify installed Node runtime version
+        run: test "$(node --version)" = v22.23.5
       - name: Validate local Auth and browser harness syntax
         run: |
           node --check tests/admin-advisory-local-auth.mjs
@@ -83,6 +87,8 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: '2.122.1'
+      - name: Verify installed disposable CLI version
+        run: test "$(supabase --version)" = 2.122.1
       - name: Start disposable loopback-only Auth stack
         shell: bash
         run: |

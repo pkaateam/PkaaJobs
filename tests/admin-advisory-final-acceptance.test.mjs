@@ -84,3 +84,10 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.deepEqual(e,{"revision":"2512a620edbed6294dc9301fd39422a2c1ce3033","runId":48981064817,"jobId":150653800232,"component":"standalone-postgres-service","previousSelector":"postgres:16","resolvedDigest":"sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a","scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
  assert.ok(read('.github/workflows/admin-advisor-regression.yml').includes('image: postgres:16@'+e.resolvedDigest+'\n'));
  });
+
+ test('I05-E06 verifies installed runtime versions before disposable execution',()=>{
+ const workflow=read('.github/workflows/admin-advisor-regression.yml');
+ assert.equal(workflow.split('run: test "$(node --version)" = v22.23.5').length-1,2);
+ assert.equal(workflow.split('run: test "$(supabase --version)" = 2.122.1').length-1,1);
+ assert.ok(workflow.indexOf('Verify installed disposable CLI version')<workflow.indexOf('Start disposable loopback-only Auth stack'));
+ });
