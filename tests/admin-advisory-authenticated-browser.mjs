@@ -73,6 +73,14 @@ async function verifyViewport({anonKey,admin,candidate},width){
   for(const index of [1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'locale mount');checkLayout();await activate(1);checkLayout();
    check(root.querySelectorAll('[role="status"]').length===2&&root.textContent.includes('(UTC)'),'localized live report');
+   const buttons=[...root.querySelectorAll('button')], statuses=[...root.querySelectorAll('[role="status"]')];
+   const scriptPattern=index===1?/[\u1780-\u17ff]/:/[\u4e00-\u9fff]/;
+   check(buttons.length===2&&buttons.every(b=>b.tabIndex===0&&scriptPattern.test(b.textContent)),'localized focusable names');
+   check(statuses.every(p=>scriptPattern.test(p.textContent)),'localized status text');
+   check(scriptPattern.test(root.querySelector('[data-admin-human-review]').textContent),'localized oversight disclosure');
+   for(const b of buttons){b.focus();check(document.activeElement===b,'localized focus target');}
+   check(document.documentElement.lang===['en','km','zh'][index],'document language');
+
   }
   localeIndex=0;check(mount(),'return English');const stale=root.querySelectorAll('button')[1],token=account.access_token,refresh=account.refresh_token;
   await api('/auth/v1/logout?scope=global','POST');clear();await stale.onclick();check(root.childElementCount===0,'logout stale DOM cleared');
