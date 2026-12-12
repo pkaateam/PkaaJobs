@@ -221,6 +221,17 @@ async function verifyViewport({anonKey,admin,candidate},width){
      checkLayout();await keyboardCheck(true);
     }
     document.head.append(spacing);
+    for(const index of [0,1,2]){
+     localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'combined preferences reapplied locale');
+     check(spacing.isConnected,'spacing reattached');
+     const css=getComputedStyle(root.querySelector('button'));
+     check(Math.abs(parseFloat(css.letterSpacing)/parseFloat(css.fontSize)-.12)<.01,'reapplied computed letter spacing');
+     checkLayout();await keyboardCheck(true);
+     for(const el of root.querySelectorAll('button,p')){
+      check(el.scrollWidth<=el.clientWidth+1,'reapplied spacing horizontal containment');
+      check(el.scrollHeight<=el.clientHeight+1,'reapplied spacing vertical containment');
+     }
+    }
    }finally{await setForced(false);}
    for(const index of [0,1,2]){
     localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'spacing retained after forced color restoration');
