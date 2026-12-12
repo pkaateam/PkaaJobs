@@ -222,3 +222,18 @@ test('I05-E17 requires accepted integrated environment continuity during recover
  assert.ok(source.indexOf(before)>0&&source.indexOf(before)<source.indexOf("const archive=dock("));
  assert.ok(source.indexOf(after)>source.indexOf("PASS exact synthetic identities, sessions, roles, access state and advisory rows removed"));
 });
+
+test('I05-E18 verifies measured archive tool compatibility before physical backup',async()=>{
+ const {requireArchiveToolCompatibility}=await import('./admin-advisory-environment-preflight.mjs');
+ const versions={pg_dump:'pg_dump (PostgreSQL) 17.11',pg_restore:'pg_restore (PostgreSQL) 17.11 (Debian 17.11-1)'};
+ assert.deepEqual(requireArchiveToolCompatibility('170011',versions),{serverMajor:17,pg_dump:'17.11',pg_restore:'17.11',clientVersionPinned:false});
+ for(const bad of [null,{}, {...versions,extra:'x'}, {...versions,pg_dump:'pg_dump (PostgreSQL) 16.16'}, {...versions,pg_restore:'pg_restore (PostgreSQL) 17.10'}, {...versions,pg_dump:'pg_restore (PostgreSQL) 17.11'}, {...versions,pg_dump:versions.pg_dump+'\n'}, {...versions,pg_dump:'17.11'}]){
+  assert.throws(()=>requireArchiveToolCompatibility('170011',bad),/disposable|Disposable/);
+ }
+ assert.throws(()=>requireArchiveToolCompatibility('160016',versions),/Unexpected disposable PostgreSQL server version/);
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ const check=source.indexOf('const archiveToolEvidence=requireArchiveToolCompatibility(');
+ assert.ok(check>0&&check<source.indexOf("const archive=dock("));
+ assert.ok(source.includes("dock(['pg_dump','--version'])"));
+ assert.ok(source.includes("dock(['pg_restore','--version'])"));
+});

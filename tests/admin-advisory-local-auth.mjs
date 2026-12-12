@@ -15,7 +15,7 @@ const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
 assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
 // I05-E13: check the actual disposable engine before creating any fixtures.
 // Inspect only the image identity fields, never container configuration or credentials.
-const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity}=await import('./admin-advisory-environment-preflight.mjs');
+const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility}=await import('./admin-advisory-environment-preflight.mjs');
 function preflightDocker(args) {
  const result=spawnSync('docker',args,{encoding:'utf8',timeout:30000,maxBuffer:65536});
  if(result.status!==0||result.error||result.signal)throw new Error('Disposable environment preflight command failed');
@@ -135,6 +135,11 @@ function verifyEnvironmentContinuity(version,phase){
  console.log('PASS integrated disposable PostgreSQL environment continuity: '+phase);
 }
 verifyEnvironmentContinuity(integratedServerVersion,'before physical archive recovery');
+const archiveToolEvidence=requireArchiveToolCompatibility(integratedServerVersion,{
+ pg_dump:dock(['pg_dump','--version']).toString('utf8').trim(),
+ pg_restore:dock(['pg_restore','--version']).toString('utf8').trim()
+});
+console.log('PASS integrated disposable PostgreSQL archive tool compatibility: '+JSON.stringify(archiveToolEvidence));
 
 const table='private.admin_advisory_acknowledgments';
 const digest=database=>query(database,"select md5(coalesce(string_agg(row_to_json(t)::text,E'\\n' order by actor_id,scope,event_day),'')) from "+table+" t");

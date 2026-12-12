@@ -42,3 +42,22 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   if(previousVersion!==currentVersion||previous.imageId!==observed.imageId||JSON.stringify(previous.repoDigests)!==JSON.stringify(observed.repoDigests))throw new Error('Disposable PostgreSQL environment observation changed');
   return {version:currentVersion,...observed};
  }
+
+ // Archive tool compatibility is measured in the existing disposable container.
+ // Exact client patch versions are observations, not independently accepted pins.
+ export function requireArchiveToolCompatibility(serverVersion,versions) {
+  const serverMajor=Number(requireIntegratedPostgresVersion(serverVersion).slice(0,2));
+  const tools=['pg_dump','pg_restore'];
+  if(versions===null||typeof versions!=='object'||Array.isArray(versions)||Object.keys(versions).length!==tools.length||!tools.every(tool=>Object.hasOwn(versions,tool)))throw new Error('Invalid disposable archive tool evidence');
+  const parsed={};
+  for(const tool of tools){
+   const raw=versions[tool];
+   if(typeof raw!=='string'||raw.length>256||raw.trim()!==raw||/[\r\n]/.test(raw))throw new Error('Invalid disposable archive tool version');
+   const match=raw.match(new RegExp('^'+tool+' \\(PostgreSQL\\) ([1-9][0-9]*)\\.(0|[1-9][0-9]*)(?: \\([^()]+\\))?$'));
+   if(!match||!Number.isSafeInteger(Number(match[1]))||!Number.isSafeInteger(Number(match[2])))throw new Error('Invalid disposable archive tool version');
+   if(Number(match[1])!==serverMajor)throw new Error('Unexpected disposable archive tool major version');
+   parsed[tool]=match[1]+'.'+match[2];
+  }
+  if(parsed.pg_dump!==parsed.pg_restore)throw new Error('Disposable archive tool versions disagree');
+  return Object.freeze({serverMajor,...parsed,clientVersionPinned:false});
+ }
