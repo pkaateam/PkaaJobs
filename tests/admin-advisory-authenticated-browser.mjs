@@ -58,6 +58,27 @@ async function verifyViewport({anonKey,admin,candidate},width){
   check(document.documentElement.scrollWidth<=innerWidth,'no horizontal overflow');
   for(const b of root.querySelectorAll('button'))check(b.type==='button'&&b.textContent.trim().length>0&&b.getBoundingClientRect().height>=44,'accessible control');
  }
+ async function keyboardCheck(){
+  const buttons=[...root.querySelectorAll('button')];
+  const waitKey=async(key,shift=false)=>{
+   window.keyboardRequest={key,shift};
+   for(let i=0;i<200&&window.keyboardRequest;i++)await new Promise(r=>setTimeout(r,25));
+   check(!window.keyboardRequest,'keyboard dispatch completion');
+  };
+  buttons[0].focus();
+  await waitKey('Tab');check(document.activeElement===buttons[1],'Tab forward');
+  await waitKey('Tab',true);check(document.activeElement===buttons[0],'Shift Tab reverse');
+  for(const [button,key] of [[buttons[0],'Enter'],[buttons[1],'Space']]){
+   button.focus();const status=button.nextElementSibling;let changed=false;
+   const observer=new MutationObserver(()=>{changed=true;});observer.observe(status,{childList:true,subtree:true,characterData:true});
+   try{
+    await waitKey(key);
+    for(let i=0;i<200&&(!changed||button.disabled);i++)await new Promise(r=>setTimeout(r,25));
+    check(changed&&!button.disabled,'keyboard activation completed');
+    check(document.activeElement===button,'async focus recovery');
+   }finally{observer.disconnect();}
+  }
+ }
  async function run(){
   checkLayout();
   await login(fixture.candidate,['candidate']);check(!mount()&&!root.childElementCount,'candidate UI denied');
@@ -70,6 +91,7 @@ async function verifyViewport({anonKey,admin,candidate},width){
   check(root.textContent.includes(fixture.width===1440?'Acknowledgment recorded; human review is not confirmed.':'already exists today'),'real acknowledgment or prior viewport deduplication');
   await activate(0);check(root.textContent.includes('already exists today'),'real deduplication');
   await activate(1);check(root.textContent.includes('Security: 1')&&root.textContent.includes('not proof of human review'),'real report');
+  await keyboardCheck();
   for(const index of [1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'locale mount');checkLayout();await activate(1);checkLayout();
    check(root.querySelectorAll('[role="status"]').length===2&&root.textContent.includes('(UTC)'),'localized live report');
@@ -80,9 +102,10 @@ async function verifyViewport({anonKey,admin,candidate},width){
    check(scriptPattern.test(root.querySelector('[data-admin-human-review]').textContent),'localized oversight disclosure');
    for(const b of buttons){b.focus();check(document.activeElement===b,'localized focus target');}
    check(document.documentElement.lang===['en','km','zh'][index],'document language');
+   await keyboardCheck();
 
   }
-  localeIndex=0;check(mount(),'return English');const stale=root.querySelectorAll('button')[1],token=account.access_token,refresh=account.refresh_token;
+  localeIndex=0;document.documentElement.lang='en';check(mount(),'return English');const stale=root.querySelectorAll('button')[1],token=account.access_token,refresh=account.refresh_token;
   await api('/auth/v1/logout?scope=global','POST');clear();await stale.onclick();check(root.childElementCount===0,'logout stale DOM cleared');
   let denied=false;try{await api('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:refresh});}catch{denied=true;}check(denied,'revoked refresh');
   const res=await fetch(project+'/rest/v1/rpc/admin_advisory_acknowledgment_summary',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'});
@@ -114,9 +137,45 @@ async function verifyViewport({anonKey,admin,candidate},width){
  let chrome,timer;
  try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1500,900','http://127.0.0.1:'+server.address().port+route],{stdio:'ignore',detached:true});
+  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--remote-debugging-pipe','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1500,900','http://127.0.0.1:'+server.address().port+route],{stdio:['ignore','ignore','ignore','pipe','pipe'],detached:true});
   chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited')));
   timer=setTimeout(()=>rejectResult(Error('Authenticated advisory browser timeout')),90000);
+  const pending=new Map();let seq=0,buffer='';
+  chrome.stdio[4].on('data',chunk=>{
+   buffer+=chunk.toString();let end;
+   while((end=buffer.indexOf('\u0000'))>=0){
+    const raw=buffer.slice(0,end);buffer=buffer.slice(end+1);if(!raw)continue;
+    const msg=JSON.parse(raw),p=pending.get(msg.id);if(p){pending.delete(msg.id);msg.error?p.reject(Error('Browser protocol error')):p.resolve(msg.result);}
+   }
+  });
+  const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{
+   const id=++seq;pending.set(id,{resolve,reject});chrome.stdio[3].write(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})})+'\u0000');
+  });
+  let finished=false;result.finally(()=>{finished=true;}).catch(()=>{});
+  const drive=async()=>{
+   let session;
+   while(!finished){
+    if(!session){
+     const targets=await send('Target.getTargets');
+     const page=targets.targetInfos.find(t=>t.type==='page'&&t.url.endsWith(route));
+     if(page)session=(await send('Target.attachToTarget',{targetId:page.targetId,flatten:true})).sessionId;
+    }else{
+     const evaluate=expression=>send('Runtime.evaluate',{expression,returnByValue:true},session);
+     const reply=await evaluate("document.querySelector('iframe')?.contentWindow?.keyboardRequest");
+     const request=reply.result?.value;
+     if(request){
+      const key=request.key==='Space'?' ':request.key,code=request.key==='Space'?'Space':request.key;
+      const modifiers=request.shift?8:0;
+      const vk=code==='Tab'?9:code==='Enter'?13:32;
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key,code,modifiers,windowsVirtualKeyCode:vk,nativeVirtualKeyCode:vk,...(code==='Space'||code==='Enter'?{text:code==='Space'?' ':'\r'}:{})},session);
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode:vk,nativeVirtualKeyCode:vk},session);
+      await evaluate("document.querySelector('iframe').contentWindow.keyboardRequest=null");
+     }
+    }
+    await new Promise(r=>setTimeout(r,25));
+   }
+  };
+  drive().catch(rejectResult);
   await result;console.log('PASS real local Auth + exact advisory components and transport in Chromium at '+width+'px; no production activation');
  }finally{
   clearTimeout(timer);

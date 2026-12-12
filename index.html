@@ -6675,6 +6675,7 @@ commit;
    let busy=false;
    button.onclick=async()=>{
      if(adminAdvisoryAuditReleased!==true||busy||button.disabled||!same()||!button.isConnected)return;
+     const restoreFocus=document.activeElement===button;
      busy=true;button.disabled=true;
      status.textContent=tr('Loading acknowledgment summary…','កំពុងផ្ទុកសេចក្តីសង្ខេប…','正在加载确认摘要…');
      try{
@@ -6686,7 +6687,7 @@ commit;
        const labels=[tr('Overview','ទិដ្ឋភាពទូទៅ','概览'),tr('Company','ក្រុមហ៊ុន','公司'),tr('Vacancy','ការងារ','职位'),tr('Security','សុវត្ថិភាព','安全')];
        status.textContent=report.start+' – '+report.end+' (UTC) · '+labels.map((label,i)=>label+': '+report.counts[i]).join(' · ')+'. '+caveat();
      }catch(e){if(same()&&button.isConnected)status.textContent=tr('Acknowledgment summary unavailable.','មិនអាចផ្ទុកសេចក្តីសង្ខេបការទទួលស្គាល់។','确认摘要不可用。')+' '+caveat();}
-     finally{busy=false;if(same()&&button.isConnected)button.disabled=adminAdvisoryAuditReleased!==true;}
+     finally{busy=false;if(same()&&button.isConnected){button.disabled=adminAdvisoryAuditReleased!==true;if(restoreFocus&&!button.disabled&&document.activeElement===document.body)button.focus();}}
    };
    if(!same())return false;
    parent.append(heading,button,status);return true;
@@ -6706,6 +6707,7 @@ commit;
    let busy=false;
    button.onclick=async()=>{
      if(adminAdvisoryAuditReleased!==true||busy||button.disabled||!same()||!button.isConnected)return;
+     const restoreFocus=document.activeElement===button;
      busy=true;button.disabled=true;
      try{
        await ensureSession();
@@ -6719,7 +6721,7 @@ commit;
      }catch(e){
        if(same()&&button.isConnected)status.textContent=tr('Recording not confirmed. Retry if needed; human review remains required.','មិនទាន់បញ្ជាក់ការកត់ត្រា។ សាកល្បងម្តងទៀតបើចាំបាច់។ នៅតែត្រូវពិនិត្យដោយមនុស្ស។','记录未确认。如有需要请重试；仍须人工审查。');
      }finally{
-       busy=false;if(same()&&button.isConnected)button.disabled=adminAdvisoryAuditReleased!==true;
+       busy=false;if(same()&&button.isConnected){button.disabled=adminAdvisoryAuditReleased!==true;if(restoreFocus&&!button.disabled&&document.activeElement===document.body)button.focus();}
      }
    };
    if(!same())return false;
