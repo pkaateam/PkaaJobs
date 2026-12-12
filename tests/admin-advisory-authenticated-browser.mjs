@@ -105,8 +105,17 @@ async function verifyViewport({anonKey,admin,candidate},width){
    await keyboardCheck();
 
   }
+  // A user who moves focus during a request must not have focus stolen.
+  for(const index of [0,1,2]){
+   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'focus isolation locale');
+   const [ack,report]=root.querySelectorAll('button');
+   report.focus();const pending=report.onclick();ack.focus();
+   await pending;check(document.activeElement===ack,'preserve intervening user focus');
+   report.focus();const detached=report.onclick();root.replaceChildren();
+   await detached;check(!report.isConnected&&document.activeElement!==report&&root.childElementCount===0,'detached focus isolation');
+  }
   localeIndex=0;document.documentElement.lang='en';check(mount(),'return English');const stale=root.querySelectorAll('button')[1],token=account.access_token,refresh=account.refresh_token;
-  await api('/auth/v1/logout?scope=global','POST');clear();await stale.onclick();check(root.childElementCount===0,'logout stale DOM cleared');
+  await api('/auth/v1/logout?scope=global','POST');clear();await stale.onclick();check(root.childElementCount===0,'logout stale DOM cleared');check(document.activeElement!==stale,'logout stale focus excluded');
   let denied=false;try{await api('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:refresh});}catch{denied=true;}check(denied,'revoked refresh');
   const res=await fetch(project+'/rest/v1/rpc/admin_advisory_acknowledgment_summary',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'});
   check([401,403].includes(res.status),'revoked access denied');await res.body?.cancel();
