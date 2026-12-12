@@ -52,6 +52,27 @@ def check(page, lang, prompt):
       reply([{cv,message:'Saved message'}]);
       await pending;
     }"""
+    dialogs=[]
+    def decide(dialog):
+        dialogs.append((dialog.type,dialog.message))
+        if len(dialogs)<=2:
+            dialog.dismiss()
+        else:
+            dialog.accept()
+    page.on('dialog',decide)
+    page.evaluate("el('smartDraftBox').hidden=false")
+    page.evaluate(restore, 'Different CV')
+    expect(page.locator('#smartResume')).to_be_focused()
+    expect(page.locator('#smartResume')).to_have_value('Original CV')
+    expect(page.locator('#smartDraft')).to_have_value('New edit')
+    expect(page.locator('#smartPreparationText')).to_be_visible()
+    expect(page.locator('#smartRecommendResults button')).to_be_visible()
+    cancelled={'en':'Restore cancelled','km':'បានបោះបង់ការស្ដារ','zh-Hans':'已取消恢复'}[lang]
+    expect(page.get_by_role('status')).to_contain_text(cancelled)
+    page.evaluate(restore, 'Original CV')
+    expect(page.locator('#smartDraft')).to_be_focused()
+    expect(page.locator('#smartDraft')).to_have_value('New edit')
+    expect(page.locator('#smartMatch')).to_have_text('Comparison')
     page.evaluate(restore, 'Original CV')
     expect(page.locator('#smartDraft')).to_have_value('Saved message')
     expect(page.locator('#smartMatch')).to_have_text('Comparison')
@@ -69,6 +90,22 @@ def check(page, lang, prompt):
     expect(page.locator('#smartCareerResults')).to_have_text('Account feed')
     expect(page.locator('#smartPreferLocation')).to_have_value('Kampot')
     expect(page.get_by_role('status')).to_contain_text(prompt)
+    warning={'en':'Unsaved changes','km':'មិនទាន់រក្សាទុក','zh-Hans':'未保存的更改'}[lang]
+    assert len(dialogs)==4
+    for kind,text in dialogs:
+        assert kind=='confirm' and warning in text
+        assert all(value not in text for value in ('New edit','Original CV','Saved message','Restored CV'))
+    # Identical content, an empty message and a fully empty editor need no consent.
+    page.evaluate(restore, 'Restored CV')
+    page.evaluate("el('smartDraft').value=''")
+    page.evaluate(restore, 'Restored CV')
+    expect(page.locator('#smartDraft')).to_have_value('Saved message')
+    page.evaluate("()=>{el('smartResume').value='';el('smartDraft').value='';}")
+    page.evaluate(restore, 'Fresh CV')
+    expect(page.locator('#smartResume')).to_have_value('Fresh CV')
+    expect(page.locator('#smartDraft')).to_have_value('Saved message')
+    assert len(dialogs)==4
+    print(f'PASS UX-R34 {lang}: localized overwrite confirmation, cancellation, editor focus and empty or identical content')
     print(f'PASS UX-R33 {lang}: stale restore ignored, message-only results retained, changed CV results cleared and preferences preserved')
 
 if __name__ == '__main__':

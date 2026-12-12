@@ -1,4 +1,4 @@
-name: UX-R33 Candidate draft restoration acceptance
+name: UX-R34 Candidate draft overwrite protection acceptance
 on:
   push:
     branches:

@@ -5993,7 +5993,7 @@ commit;
    if(same())status('Private draft saved.');
  }));
  handle('cloudLoad',serializeDraftOperation(async()=>{
-   const {j,owner,same}=draftContext();
+   const {j,owner,cv,message,same}=draftContext();
    let rows;
    try{rows=await api('/rest/v1/pk_drafts?job_id=eq.'+encodeURIComponent(j.cloudId)+'&owner_id=eq.'+encodeURIComponent(owner)+'&select=cv,message&limit=2');}
    catch(error){if(same())throw error;return;}
@@ -6002,7 +6002,21 @@ commit;
    if(!rows.length)throw Error('No saved draft for this vacancy.');
    if(typeof rows[0]?.cv!=='string'||typeof rows[0]?.message!=='string')throw Error('Invalid draft response.');
    // Programmatic CV changes do not fire the editor's input handler.
-   const changed=el('smartResume').value!==rows[0].cv;
+   const changed=cv!==rows[0].cv;
+   const replaceCV=changed&&cv.length>0;
+   const replaceMessage=message!==rows[0].message&&message.length>0;
+   if(replaceCV||replaceMessage){
+     const accepted=confirm(tr(
+       'Restore the saved draft? This will replace your current text. Unsaved changes will be lost.',
+       'ស្ដារសេចក្ដីព្រាងដែលបានរក្សាទុកឬ? អត្ថបទបច្ចុប្បន្ននឹងត្រូវបានជំនួស ហើយការកែប្រែដែលមិនទាន់រក្សាទុកនឹងបាត់បង់។',
+       '恢复已保存的草稿？当前文本将被替换，未保存的更改将丢失。'));
+     if(!same())return;
+     if(!accepted){
+       status(tr('Restore cancelled. Your text is unchanged.','បានបោះបង់ការស្ដារ។ អត្ថបទរបស់អ្នកនៅដដែល។','已取消恢复。当前文本未更改。'));
+       el(replaceCV||el('smartDraftBox').hidden?'smartResume':'smartDraft').focus();
+       return;
+     }
+   }
    if(changed){
      el('smartMatch').textContent='';
      const preparation=el('smartPreparation');

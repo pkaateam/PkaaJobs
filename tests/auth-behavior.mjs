@@ -737,7 +737,10 @@ const draftFields={smartResume:{value:'Original CV'},smartDraft:{value:'Original
 let draftJob={cloudId:'job-1'},draftHandlers={},draftCalls=[],draftStatuses=[],draftMutation=()=>{},draftRows=[{cv:'Restored CV',message:'Restored message'}];
 const draftCtx={tr:english=>english,selectedCloudJob:()=>draftJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>draftFields[id],handle:(id,fn)=>{draftHandlers[id]=fn;},status:m=>draftStatuses.push(m),api:async(...args)=>{draftCalls.push(args);draftMutation();return draftRows;}};
 runInNewContext(source.slice(draftStart,draftEnd),draftCtx);
+let restorePrompts=0;
+draftCtx.confirm=()=>{restorePrompts++;return true;};
 await draftHandlers.cloudLoad();
+assert.equal(restorePrompts,1);
 assert.equal(draftFields.smartResume.value,'Restored CV');
 assert.equal(draftFields.smartDraft.value,'Restored message');
 assert.match(draftCalls[0][0],/owner_id=eq.owner/);
@@ -746,6 +749,23 @@ assert.deepEqual(draftFields.smartPreparation,{hidden:true,open:false});
 assert.equal(draftFields.smartPreparationText.textContent,'');
 assert.equal(draftFields.smartRecommendResults.count,0);
 assert.equal(draftFields.smartRecommendStatus.textContent,'');
+for(const change of ['account','vacancy','edit']){
+ draftFields.smartResume.value='Working CV';draftFields.smartDraft.value='Working message';
+ draftFields.smartMatch.textContent='Keep comparison';draftStatuses=[];
+ draftCtx.confirm=()=>{
+   if(change==='account')draftCtx.sessionGeneration++;
+   if(change==='vacancy')draftJob={cloudId:'job-2'};
+   if(change==='edit')draftFields.smartResume.value='New edit';
+   return true;
+ };
+ await draftHandlers.cloudLoad();
+ assert.equal(draftFields.smartResume.value,change==='edit'?'New edit':'Working CV');
+ assert.equal(draftFields.smartDraft.value,'Working message');
+ assert.equal(draftFields.smartMatch.textContent,'Keep comparison');
+ assert.equal(draftStatuses.length,0);
+ draftJob={cloudId:'job-1'};
+}
+draftCtx.confirm=()=>assert.fail('Unexpected restore confirmation for stale or invalid data');
 for(const changed of ['account','vacancy','vacancy-details','edit','role']){
  draftFields.smartResume.value='Original CV';draftFields.smartDraft.value='Original message';draftFields.smartDraftBox.hidden=true;draftStatuses=[];
  draftFields.smartMatch.textContent='Current result';draftFields.smartRecommendResults.count=1;
