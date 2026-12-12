@@ -198,9 +198,18 @@ async function verifyViewport({anonKey,admin,candidate},width){
     }
     await activate(0);await activate(1);
     checkLayout();
+    for(const el of root.querySelectorAll('button,p')){
+     check(el.scrollWidth<=el.clientWidth+1,'updated spaced text horizontal containment');
+     check(el.scrollHeight<=el.clientHeight+1,'updated spaced text vertical containment');
+    }
    }
   }finally{spacing.remove();}
   check(!spacing.isConnected,'text spacing fixture removed');
+  for(const index of [0,1,2]){
+   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'post spacing locale');
+   checkLayout();await keyboardCheck(false);
+  }
+
   // Status updates must remain in the same live region without moving focus.
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'status locale');
