@@ -4,6 +4,11 @@ const applicationMessagingReview=readFileSync(new URL('../database/review/applic
 const communicationBarrierReview=readFileSync(new URL('../database/review/communication-direct-access-barrier.sql',import.meta.url),'utf8');
 const communicationCapabilitiesReview=readFileSync(new URL('../database/review/communication-server-capabilities.sql',import.meta.url),'utf8');
 const communicationLocksReview=readFileSync(new URL('../database/review/communication-scoped-locks.sql',import.meta.url),'utf8');
+// The legacy download must never create or change Foundation's candidate draft relation.
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const setup=html.match(/<script type="text\/plain" id="pkaaSetupSql">([\s\S]*?)<\/script>/);
+if(!setup||/\bpk_drafts\b/i.test(setup[1]))throw Error('Legacy setup must leave Foundation drafts untouched');
+const draftContract=readFileSync(new URL('./candidate-draft-contract-db.sql',import.meta.url),'utf8');
 // Assertions run after the actual recovered schema candidate has compiled.
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
@@ -448,6 +453,7 @@ select ('81000000-0000-4000-8000-00000000000'||g)::uuid,
  'Synthetic recruitment outcome','Disposable acceptance fixture','approved',now()+interval '7 days'
 from generate_series(1,3) g;
 update public.jobs set expires_at=now()-interval '1 day' where id='81000000-0000-4000-8000-000000000003';
+${draftContract}
 ${recruitmentNotificationReview}
 set local role authenticated;
 do $recruitment_outcomes$

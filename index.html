@@ -4603,8 +4603,8 @@ renderJobs();
 </style><dialog class="candidate-panel" id="pkaiTools" aria-labelledby="smartHeading">
 <header class="pj-alert-head"><h2 id="smartHeading">Smart Tools ✨</h2><button type="button" class="pj-alert-close" aria-label="Close Smart Tools" onclick="this.closest('dialog').close()">×</button></header>
 <details id="cloudSettings"><summary>Supabase account &amp; setup</summary>
-<p>Founder setup: download the SQL and run it once in your Supabase SQL Editor. The comments explain reviewer and employer access. Use your project’s publishable key here.</p>
-<button type="button" id="cloudSetup" class="btn btn-outline">Download setup SQL</button>
+<p>Use your project’s publishable key here. The legacy SQL download is for reference only. It does not configure Foundation or candidate drafts.</p>
+<button type="button" id="cloudSetup" class="btn btn-outline">Download legacy SQL reference</button>
 <fieldset id="cloudCredentials"><legend>Connect your account</legend>
 <label>Project URL <input type="url" id="cloudUrl" placeholder="https://your-project.supabase.co"></label>
 <label>Publishable key <input id="cloudKey" placeholder="sb_publishable_…"></label>
@@ -4669,7 +4669,8 @@ Site Engineer,Example Co,Phnom Penh,Company website</pre></details>
 #pkaiTools pre,#smartTranslation{white-space:pre-wrap;overflow-wrap:anywhere}
 #smartReview li{padding:4px 0}#smartReview details{border-top:1px solid #dedbee;padding:8px}
 </style>
-<script type="text/plain" id="pkaaSetupSql">-- Run in the Supabase SQL Editor as project owner.
+<script type="text/plain" id="pkaaSetupSql">-- Legacy reference only. Do not apply to Foundation.
+-- Candidate drafts are managed separately by Foundation and reference public.jobs.
 -- After registering your founder account, grant reviewer access by running:
 -- update auth.users set raw_app_meta_data = coalesce(raw_app_meta_data,'{}') || '{"pkaa_reviewer":true}'::jsonb where id = 'YOUR-FOUNDER-USER-UUID';
 -- Sign in again after granting access. Assign an employer's authenticated UUID
@@ -4685,10 +4686,6 @@ create table if not exists public.pk_sources(
  job_id uuid not null references public.pk_jobs(id), source text not null, decision text not null,
  primary key(job_id,source)
 );
-create table if not exists public.pk_drafts(
- owner_id uuid not null default auth.uid() references auth.users(id),job_id uuid not null references public.pk_jobs(id),
- cv text not null, message text not null, primary key(owner_id,job_id)
-);
 create table if not exists public.pk_applications(
  owner_id uuid not null default auth.uid() references auth.users(id),job_id uuid not null references public.pk_jobs(id),
  cv text not null,message text not null,submitted_at timestamptz not null default now(),primary key(owner_id,job_id)
@@ -4700,13 +4697,11 @@ create or replace function public.pk_reviewer() returns boolean language sql sta
 $$;
 alter table public.pk_jobs enable row level security;
 alter table public.pk_sources enable row level security;
-alter table public.pk_drafts enable row level security;
 alter table public.pk_applications enable row level security;
-revoke all on public.pk_jobs,public.pk_sources,public.pk_drafts,public.pk_applications from public,anon,authenticated;
+revoke all on public.pk_jobs,public.pk_sources,public.pk_applications from public,anon,authenticated;
 grant select on public.pk_jobs to anon,authenticated;
 grant insert,update on public.pk_jobs to authenticated;
 grant select,insert on public.pk_sources to authenticated;
-grant select,insert,update on public.pk_drafts to authenticated;
 grant select on public.pk_applications to authenticated;
 grant insert(owner_id,job_id,cv,message),update(status) on public.pk_applications to authenticated;
 drop policy if exists pk_read on public.pk_jobs;
@@ -4715,8 +4710,6 @@ drop policy if exists pk_manage on public.pk_jobs;
 create policy pk_manage on public.pk_jobs for all to authenticated using(public.pk_reviewer()) with check(public.pk_reviewer());
 drop policy if exists pk_source on public.pk_sources;
 create policy pk_source on public.pk_sources for all to authenticated using(public.pk_reviewer()) with check(public.pk_reviewer());
-drop policy if exists pk_private on public.pk_drafts;
-create policy pk_private on public.pk_drafts for all to authenticated using(owner_id=auth.uid()) with check(owner_id=auth.uid());
 drop policy if exists pk_send on public.pk_applications;
 create policy pk_send on public.pk_applications for insert to authenticated with check(owner_id=auth.uid() and exists(select 1 from public.pk_jobs j where j.id=job_id and j.approved and j.employer_id is not null));
 drop policy if exists pk_receipt on public.pk_applications;
@@ -8021,7 +8014,7 @@ if(sharedNotificationCenterReleased===true){
    catch(error){if(same())status(candidateCvError(error));}
    finally{releaseCandidateCvLock(lock);}
  });
- el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Supabase-Setup.sql');
+ el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Legacy-Reference.sql.txt');
  el('cloudUrl').value='https://oqpnpmlhmkrdrncczjgp.supabase.co';el('cloudKey').value='sb_publishable_2Sn2WF5avI9QO7lKWSapzQ_CRDaxjYn';el('cloudUrl').readOnly=true;el('cloudKey').readOnly=true;
 
  // Supabase implicit recovery callback: keep the token in memory only.
