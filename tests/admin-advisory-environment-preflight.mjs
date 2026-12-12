@@ -117,3 +117,18 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   archive.fill(0);
   if(!archive.every(byte=>byte===0))throw new Error('Disposable archive buffer cleanup failed');
  }
+
+ // Validate the historical local acceptance record; no operational authorization is derived.
+ export function validateDisposableLocalReadinessEvidence(record) {
+  const exactKeys=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+  const top=['revision','runId','jobs','regressionTests','scope','environment','checks','releaseGates'];
+  if(!exactKeys(record,top)||typeof record.revision!=='string'||record.revision.length!==40||!/^[a-f0-9]{40}$/.test(record.revision)||!Number.isSafeInteger(record.runId)||record.runId<=0||!Number.isSafeInteger(record.regressionTests)||record.regressionTests<=0||record.scope!=='disposable-local-only')throw new Error('Invalid disposable local readiness provenance or scope');
+  if(!exactKeys(record.jobs,['advisor','postgres','localAuth'])||!Object.values(record.jobs).every(n=>Number.isSafeInteger(n)&&n>0)||new Set(Object.values(record.jobs)).size!==3)throw new Error('Invalid disposable local readiness jobs');
+  const expectedEnvironment={"node":"22.23.5","supabaseCli":"2.122.1","standaloneServerVersionNum":160016,"integratedServerVersionNum":170011,"integratedImageDigestPinned":false,"pg_dump":"17.11","pg_restore":"17.11","clientVersionPinned":false};
+  if(!isDeepStrictEqual(record.environment,expectedEnvironment))throw new Error('Invalid disposable local readiness environment');
+  const checks=["physicalRestore","archiveIntegrity","sourceSchemaContinuity","sourceColumnContinuity","restoredColumnEquivalence","ownedArchiveBuffersCleared","exceptionalCleanupRegression","localAuthPrivacy","exactSyntheticCleanup","disposableStackRemoved"];
+  if(!exactKeys(record.checks,checks)||!checks.every(key=>record.checks[key]===true))throw new Error('Incomplete disposable local readiness checks');
+  const closedGates={"hostedCompatibility":"unverified","hostedRecoveryApproved":false,"retentionApproved":false,"backupErasureVerified":false,"mdmCertified":false,"productionApproved":false};
+  if(!isDeepStrictEqual(record.releaseGates,closedGates))throw new Error('Invalid disposable local readiness release gates');
+  return Object.freeze({...record,jobs:Object.freeze({...record.jobs}),environment:Object.freeze({...record.environment}),checks:Object.freeze({...record.checks}),releaseGates:Object.freeze({...record.releaseGates})});
+ }

@@ -331,3 +331,21 @@ test('I05-E23 clears explicitly owned disposable archive buffers on success and 
  assert.ok(source.indexOf('clearDisposableArchiveBuffer(invalid)')<source.indexOf("verifyArchiveIntegrityAndTools('after malformed archive rejection, before valid restore')"));
  assert.ok(source.indexOf('clearDisposableArchiveBuffer(archive)')>source.indexOf("verifySourceSchemaContinuity('after exact synthetic cleanup')"));
 });
+
+test('I05-E24 consolidates accepted disposable local evidence without conferring release authority',async()=>{
+ const {validateDisposableLocalReadinessEvidence}=await import('./admin-advisory-environment-preflight.mjs');
+ const evidence=JSON.parse(read('database/review/admin-advisory-local-readiness-evidence.json'));
+ assert.deepEqual(evidence,{"revision":"d1bacfa513e680d14885271fd1e3619cedc2e120","runId":49012603372,"jobs":{"advisor":150755208003,"postgres":150755208228,"localAuth":150755208299},"regressionTests":95,"scope":"disposable-local-only","environment":{"node":"22.23.5","supabaseCli":"2.122.1","standaloneServerVersionNum":160016,"integratedServerVersionNum":170011,"integratedImageDigestPinned":false,"pg_dump":"17.11","pg_restore":"17.11","clientVersionPinned":false},"checks":{"physicalRestore":true,"archiveIntegrity":true,"sourceSchemaContinuity":true,"sourceColumnContinuity":true,"restoredColumnEquivalence":true,"ownedArchiveBuffersCleared":true,"exceptionalCleanupRegression":true,"localAuthPrivacy":true,"exactSyntheticCleanup":true,"disposableStackRemoved":true},"releaseGates":{"hostedCompatibility":"unverified","hostedRecoveryApproved":false,"retentionApproved":false,"backupErasureVerified":false,"mdmCertified":false,"productionApproved":false}});
+ const validated=validateDisposableLocalReadinessEvidence(evidence);
+ assert.deepEqual(validated,evidence);
+ assert.ok([validated,validated.jobs,validated.environment,validated.checks,validated.releaseGates].every(Object.isFrozen));
+ for(const bad of [null,{...evidence,scope:'production'},{...evidence,runId:0},{...evidence,regressionTests:0},{...evidence,jobs:{...evidence.jobs,localAuth:evidence.jobs.advisor}},{...evidence,environment:{...evidence.environment,integratedImageDigestPinned:true}},{...evidence,checks:{...evidence.checks,physicalRestore:false}},{...evidence,checks:{...evidence.checks,extra:true}}]){
+  assert.throws(()=>validateDisposableLocalReadinessEvidence(bad),/disposable local readiness/);
+ }
+ for(const gate of Object.keys(evidence.releaseGates)){
+  const value=gate==='hostedCompatibility'?'verified':true;
+  assert.throws(()=>validateDisposableLocalReadinessEvidence({...evidence,releaseGates:{...evidence.releaseGates,[gate]:value}}),/Invalid disposable local readiness release gates/);
+ }
+ assert.match(html,/const adminAdvisoryAuditReleased=false;/);
+ assert.match(sql,/\nrollback;\s*$/);
+});

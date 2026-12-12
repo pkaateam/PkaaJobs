@@ -1,0 +1,41 @@
+{
+  "revision": "d1bacfa513e680d14885271fd1e3619cedc2e120",
+  "runId": 49012603372,
+  "jobs": {
+    "advisor": 150755208003,
+    "postgres": 150755208228,
+    "localAuth": 150755208299
+  },
+  "regressionTests": 95,
+  "scope": "disposable-local-only",
+  "environment": {
+    "node": "22.23.5",
+    "supabaseCli": "2.122.1",
+    "standaloneServerVersionNum": 160016,
+    "integratedServerVersionNum": 170011,
+    "integratedImageDigestPinned": false,
+    "pg_dump": "17.11",
+    "pg_restore": "17.11",
+    "clientVersionPinned": false
+  },
+  "checks": {
+    "physicalRestore": true,
+    "archiveIntegrity": true,
+    "sourceSchemaContinuity": true,
+    "sourceColumnContinuity": true,
+    "restoredColumnEquivalence": true,
+    "ownedArchiveBuffersCleared": true,
+    "exceptionalCleanupRegression": true,
+    "localAuthPrivacy": true,
+    "exactSyntheticCleanup": true,
+    "disposableStackRemoved": true
+  },
+  "releaseGates": {
+    "hostedCompatibility": "unverified",
+    "hostedRecoveryApproved": false,
+    "retentionApproved": false,
+    "backupErasureVerified": false,
+    "mdmCertified": false,
+    "productionApproved": false
+  }
+}
