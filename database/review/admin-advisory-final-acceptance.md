@@ -35,3 +35,28 @@ Advisory metadata is scoped to administrator acknowledgment, not decisions. Affe
 6. Record explicit Founder release authorization and final exact-revision acceptance. Until then recording, reporting and purge remain inactive in production.
 
 Disposition: prior scoped acceptance verified. This final reconciliation is a development record, not a certification of production, complete MDM compliance or legal compliance. New final regression CI must pass on its exact revision before scoped closure.
+
+## ADM-R06-I03/I04-E — Founder-approved baseline reconciliation (2026-12-12)
+
+The preceding H02 record is historical, not the current acceptance disposition. Founder approved the replacement scoped baseline in the development conversation on 12 December 2026. The original I03 revision remains historically unaccepted; later evidence is not a retroactive pass.
+
+```json
+{
+  "historicalRevision": "1446830dd4db37ca1f0872979a531b23dc808eca",
+  "historicalStatus": "unaccepted",
+  "acceptedRevision": "139007d55fa74c0c6a110640fadc066f099cf3e6",
+  "workflowId": 443736819,
+  "runId": 48699639257,
+  "jobs": {
+    "advisor": 149695685940,
+    "postgres": 149695686825,
+    "localAuth": 149695685524
+  },
+  "scope": "local-development-only",
+  "productionApproved": false,
+  "hostedRecoveryApproved": false,
+  "mdmCertified": false
+}
+```
+
+Evidence: https://github.com/pkaateam/PkaaJobs/actions/runs/48699639257 . All three mandatory jobs passed at the accepted revision. Local authenticated Chromium (desktop, mobile and narrow mobile), PostgreSQL, local Auth, physical archive restoration and exact synthetic cleanup passed as recorded in the I03-F03 review. Hosted roles and sessions, full keyboard and professional multilingual review, retention/erasure and backup operator policy, authoritative MDM certification and platform-wide release acceptance remain open. No release authorization. No hosted recovery authorization. Acknowledgment is not proof of human review. Production gate remains disabled; no new provider, paid infrastructure or Founder Bot changes. This historical evidence does not certify subsequent commits; each requires its own exact-revision CI.

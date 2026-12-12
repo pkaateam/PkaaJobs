@@ -22,3 +22,14 @@ test('integrated review package stays inactive and scoped',()=>{
  assert.match(record,/full MDM certification remains open/);
  assert.match(record,/No release authorization/);
 });
+
+test('I05-B reconciled evidence preserves historical and production boundaries',()=>{
+ const section=record.split('## ADM-R06-I03/I04-E — Founder-approved baseline reconciliation');
+ assert.equal(section.length,2);
+ const match=section[1].match(/\x60\x60\x60json\n([\s\S]*?)\n\x60\x60\x60/);
+ assert.ok(match);
+ assert.deepEqual(JSON.parse(match[1]),{"historicalRevision":"1446830dd4db37ca1f0872979a531b23dc808eca","historicalStatus":"unaccepted","acceptedRevision":"139007d55fa74c0c6a110640fadc066f099cf3e6","workflowId":443736819,"runId":48699639257,"jobs":{"advisor":149695685940,"postgres":149695686825,"localAuth":149695685524},"scope":"local-development-only","productionApproved":false,"hostedRecoveryApproved":false,"mdmCertified":false});
+ assert.match(section[1],/each requires its own exact-revision CI/);
+ assert.match(section[1],/Acknowledgment is not proof of human review/);
+ assert.match(section[1],/No hosted recovery authorization/);
+});
