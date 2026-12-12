@@ -16,6 +16,9 @@ async function verifyViewport({anonKey,admin,candidate},width){
  for(const a of [admin,candidate])assert.match(a.email,/^pkaa-advisory-(admin|candidate)-[a-f0-9-]+@example\.invalid$/);
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  const slice=(start,end)=>{const a=html.indexOf(start),b=html.indexOf(end,a+start.length);assert.ok(a>=0&&b>a);return html.slice(a,b);};
+ const productionRules=html.split('\n').filter(line=>line.startsWith(':root{--pkaa-ui-primary:')||line.startsWith('#adminControlCenter button{')||line.startsWith('#adminControlCenter :is(button,a,summary,input,select,textarea):focus-visible{')||line.startsWith('#adminControlCenter button[data-admin-advisory-control]:focus-visible{'));
+ assert.equal(productionRules.length,4);
+ const productionStyle=productionRules.join('\n');
  const components=slice('function validateAdminAdvisorySummary(data)','function administratorReportAdvice(d)');
  assert.equal(components.split('const adminAdvisoryAuditReleased=false;').length,2);
  const transport=slice('async function ensureSession(){','const cloudAuthTranslations=')+slice("async function api(path,method='GET'","async function readPrivateCandidateCv(){");
@@ -67,7 +70,13 @@ async function verifyViewport({anonKey,admin,candidate},width){
   };
   buttons[0].focus();
   await waitKey('Tab');check(document.activeElement===buttons[1],'Tab forward');
-  await waitKey('Tab',true);check(document.activeElement===buttons[0],'Shift Tab reverse');
+  const visibleFocus=button=>{
+   const css=getComputedStyle(button);
+   check(button.matches(':focus-visible')&&css.outlineStyle==='solid'&&parseFloat(css.outlineWidth)>=3&&parseFloat(css.outlineOffset)>=3,'production visible focus');
+   check(css.outlineColor==='rgb(52, 47, 128)'&&css.boxShadow.includes('rgb(255, 255, 255)'),'production dual color focus');
+  };
+  visibleFocus(buttons[1]);
+  await waitKey('Tab',true);check(document.activeElement===buttons[0],'Shift Tab reverse');visibleFocus(buttons[0]);
   for(const [button,key] of [[buttons[0],'Enter'],[buttons[1],'Space']]){
    button.focus();const status=button.nextElementSibling;let changed=false;
    const observer=new MutationObserver(()=>{changed=true;});observer.observe(status,{childList:true,subtree:true,characterData:true});
@@ -148,7 +157,7 @@ async function verifyViewport({anonKey,admin,candidate},width){
   }
   if(req.method==='GET'&&req.url===route+'/frame'){
    res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' http://127.0.0.1:54321; base-uri 'none'; form-action 'none'");
-   res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{font:16px system-ui;margin:8px}main{max-width:100%;overflow-wrap:anywhere}button{max-width:100%;min-height:44px;white-space:normal}button:focus-visible{outline:2px solid}</style><main></main><script src="'+route+'.js"></script></html>');return;
+   res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{font:16px system-ui;margin:8px}main{max-width:100%;overflow-wrap:anywhere}'+productionStyle+'</style><main id="adminControlCenter"></main><script src="'+route+'.js"></script></html>');return;
   }
   if(req.method==='GET'&&req.url===route+'.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(script.replaceAll("fetch('/result'",()=> "fetch('"+route+"/result'"));return;}
   if(req.method==='POST'&&req.url===route+'/result'){

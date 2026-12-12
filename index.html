@@ -1134,6 +1134,7 @@ footer>.container{position:relative;z-index:1}
 :is(#adminVerificationWorkspace,#adminVacancyWorkspace) :is(input,select,textarea){min-height:44px;max-width:100%;min-width:0}
 :is(#adminVerificationWorkspace,#adminVacancyWorkspace) :is(button,input,select,textarea):focus-visible{outline:3px solid var(--pkaa-ui-focus);outline-offset:2px}
 #adminControlCenter :is(button,a,summary,input,select,textarea):focus-visible{outline:3px solid var(--pkaa-ui-focus);outline-offset:2px}
+#adminControlCenter button[data-admin-advisory-control]:focus-visible{outline:3px solid #342f80;outline-offset:3px;box-shadow:0 0 0 3px #fff}
 #adminControlCenter :is(button,input,select,textarea):disabled{opacity:.65;cursor:not-allowed}
 #adminControlCenter [role=status]{overflow-wrap:anywhere}
 #adminControlCenter [aria-live]{min-width:0;overflow-wrap:anywhere}
@@ -6667,7 +6668,7 @@ commit;
    if(typeof same!=='function'||!same())return false;
    const heading=document.createElement('h4'),button=document.createElement('button'),status=document.createElement('p');
    heading.textContent=tr('Advisory acknowledgment activity','សកម្មភាពទទួលស្គាល់យោបល់','建议确认活动');
-   button.type='button';button.disabled=adminAdvisoryAuditReleased!==true;
+   button.type='button';button.setAttribute('data-admin-advisory-control','true');button.disabled=adminAdvisoryAuditReleased!==true;
    button.textContent=tr('Refresh acknowledgment summary','ផ្ទុកសេចក្តីសង្ខេបការទទួលស្គាល់ឡើងវិញ','刷新确认摘要');
    status.setAttribute('role','status');
    const caveat=()=>tr('Counts are acknowledgment requests, not proof of human review.','ចំនួននេះជាសំណើទទួលស្គាល់ មិនមែនជាភស្តុតាងនៃការពិនិត្យដោយមនុស្សទេ។','计数仅为确认请求，并非人工审查的证明。');
@@ -6697,7 +6698,7 @@ commit;
  function appendAdminAdvisoryAcknowledgment(parent,same,scope){
    if(typeof same!=='function'||!same()||!['overview','company','vacancy','security'].includes(scope))return false;
    const button=document.createElement('button'),status=document.createElement('p');
-   button.type='button';button.disabled=adminAdvisoryAuditReleased!==true;
+   button.type='button';button.setAttribute('data-admin-advisory-control','true');button.disabled=adminAdvisoryAuditReleased!==true;
    button.textContent=tr('Record advisory acknowledgment','កត់ត្រាការទទួលស្គាល់យោបល់','记录建议确认');
    status.setAttribute('role','status');
    status.setAttribute('data-admin-advisory-ack-status','true');
