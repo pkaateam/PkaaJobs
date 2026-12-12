@@ -184,6 +184,23 @@ async function verifyViewport({anonKey,admin,candidate},width){
    check([...root.querySelectorAll('button')].every(b=>b.style.fontSize===''),'temporary control font overrides removed');
    await keyboardCheck(false);
   }
+  // Scoped user text spacing override, independent of text enlargement.
+  const spacing=document.createElement('style');
+  spacing.textContent='#adminControlCenter, #adminControlCenter * {line-height:1.5 !important;letter-spacing:.12em !important;word-spacing:.16em !important} #adminControlCenter p {margin-bottom:2em !important}';
+  document.head.append(spacing);
+  try{
+   for(const index of [0,1,2]){
+    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'text spacing locale');
+    checkLayout();
+    for(const el of root.querySelectorAll('button,p')){
+     check(el.scrollWidth<=el.clientWidth+1,'spaced text horizontal containment');
+     check(el.scrollHeight<=el.clientHeight+1,'spaced text vertical containment');
+    }
+    await activate(0);await activate(1);
+    checkLayout();
+   }
+  }finally{spacing.remove();}
+  check(!spacing.isConnected,'text spacing fixture removed');
   // Status updates must remain in the same live region without moving focus.
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'status locale');
