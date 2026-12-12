@@ -82,7 +82,7 @@ jobs:
           node --check tests/admin-advisory-authenticated-browser.mjs
       - uses: supabase/setup-cli@v3
         with:
-          version: v2.stable
+          version: '2.122.1'
       - name: Start disposable loopback-only Auth stack
         shell: bash
         run: |

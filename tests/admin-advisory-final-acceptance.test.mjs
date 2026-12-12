@@ -62,6 +62,12 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  const workflow=read('.github/workflows/admin-advisor-regression.yml');
  assert.match(workflow,/node-version: '22'/);
  assert.match(workflow,/image: postgres:16/);
- assert.match(workflow,/version: v2\.stable/);
+ assert.match(workflow,/version: '2\.122\.1'/);
  assert.equal(JSON.parse(read('database/review/admin-advisory-environment-readiness.json')).hostedCompatibility,'unverified');
+ });
+
+ test('I05-E03 pins the disposable CLI to its previously accepted resolved version',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-environment-resolved-versions.json'));
+ assert.deepEqual(e,{"revision":"efb38f32383cf9ec5ede65e86f2c069eaf033dc7","runId":48979573541,"jobId":150648946066,"component":"supabase-cli","selector":"v2.stable","resolvedVersion":"2.122.1","scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
+ assert.match(read('.github/workflows/admin-advisor-regression.yml'),/version: '2\.122\.1'/);
  });

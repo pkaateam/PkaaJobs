@@ -1,0 +1,11 @@
+{
+  "revision": "efb38f32383cf9ec5ede65e86f2c069eaf033dc7",
+  "runId": 48979573541,
+  "jobId": 150648946066,
+  "component": "supabase-cli",
+  "selector": "v2.stable",
+  "resolvedVersion": "2.122.1",
+  "scope": "disposable-local-only",
+  "hostedCompatibility": "unverified",
+  "productionApproved": false
+}
