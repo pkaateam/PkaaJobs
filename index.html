@@ -5573,6 +5573,7 @@ commit;
      if(row.currency==='USD'&&(row.salary_min!=null||row.salary_max!=null)){const salary=document.createElement('p');const range=row.salary_min==null?tr('Under','ក្រោម','低于')+' $'+row.salary_max:row.salary_max==null?'$'+row.salary_min+'+':'$'+row.salary_min+' – $'+row.salary_max;salary.textContent=tr('Salary','ប្រាក់ខែ','薪资')+': '+range;detail.append(salary);}
      if(row.verified){const badge=document.createElement('span');badge.className='tag';badge.textContent=tr('Verified employer','និយោជកបានផ្ទៀងផ្ទាត់','已认证雇主');detail.append(badge);}
      const select=document.createElement('button');select.type='button';select.className='btn btn-outline';select.textContent=tr('Open application assistant','បើកជំនួយការដាក់ពាក្យ','打开申请助手');
+     const cardSnapshot=JSON.stringify(eligible.find(job=>job.id===row.id));
      select.onclick=()=>{
        if(!card.isConnected)return;
        const current=(serverRows||sharedJobs).find(j=>j.id===row.id&&j.status==='approved'&&(!j.expires_at||Date.parse(j.expires_at)>Date.now()));
@@ -5580,7 +5581,8 @@ commit;
        const i=catalog.findIndex(j=>j.cloudId===current.id);
        if(i<0)return;
        const dialog=el('pkaiTools');
-       el('smartJob').value=String(i);el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
+       if(!switchDraftVacancy(String(i),select,()=>card.isConnected&&
+         JSON.stringify(current)===cardSnapshot&&JSON.stringify({...current,cloudId:current.id,source:'Supabase'})===JSON.stringify(catalog[i])))return;
        choose('smartCV');
        if(!dialog.open)dialog.showModal();
        el('smartJob').focus();
@@ -8071,8 +8073,64 @@ if(sharedNotificationCenterReleased===true){
    catalog=approved.concat(catalog.filter(j=>!keys.has(vacancyKey(j))));
    el('smartJob').replaceChildren(...catalog.map((j,i)=>new Option((j.cloudId?'[Shared] ':'')+j.title+' — '+j.company+' · '+j.location,String(i))));
    const matches=snapshot===null?[]:catalog.map((job,index)=>JSON.stringify(job)===snapshot?index:-1).filter(index=>index>=0);
-   if(!ambiguous&&matches.length===1){el('smartJob').value=String(matches[0]);return;}
-   el('smartDraft').value='';el('smartDraftBox').hidden=true;el('smartMatch').textContent='';
+   const picker=el('smartJob');
+   if(!ambiguous&&matches.length===1&&availableVacancy(catalog[matches[0]])){
+     picker.value=String(matches[0]);
+   }else if(el('smartDraft').value){
+     // A browser selects option zero after replaceChildren. Never bind an orphaned message to it.
+     picker.value='';
+     el('smartDraftBox').hidden=false;
+     resetVacancyReview();
+     el('smartMatch').textContent=tr(
+       'The vacancy changed or is unavailable. Your draft is here without a selected vacancy. Copy it before choosing another vacancy.',
+       'ការងារបានផ្លាស់ប្ដូរ ឬលែងមាន។ សេចក្ដីព្រាងរបស់អ្នកនៅទីនេះដោយគ្មានការងារដែលបានជ្រើស។ សូមចម្លងវាមុនជ្រើសរើសការងារផ្សេង។',
+       '职位已变更或不可用。草稿已保留，当前未选择职位。请先复制草稿，再选择其他职位。');
+   }else{
+     el('smartDraftBox').hidden=true;
+     resetVacancyReview();
+     if(picker.value!==''&&!availableVacancy(catalog[picker.value]))picker.value='';
+   }
+   picker.previousVacancy=picker.value;
+ }
+ function resetVacancyReview(){
+   el('smartMatch').textContent='';
+   const prep=el('smartPreparation');
+   if(prep){prep.hidden=true;prep.open=false;el('smartPreparationText').textContent='';}
+ }
+ function availableVacancy(job){
+   if(!job)return false;
+   if(!job.cloudId)return !isExpired(job);
+   const id=job.cloudId;
+   const shared=sharedJobs.filter(row=>row.id===id);
+   const search=serverSearchRows.filter(row=>row.id===id);
+   const live=search[0]||shared[0];
+   return shared.length<=1&&search.length<=1&&catalog.filter(row=>row.cloudId===id).length===1&&
+     live?.approved===true&&live.status==='approved'&&currentVacancyExpiry(live.expires_at)&&
+     JSON.stringify({...live,cloudId:id,source:'Supabase'})===JSON.stringify(job);
+ }
+ function switchDraftVacancy(next,trigger,stillCurrent=()=>true){
+   const picker=el('smartJob'),previous=picker.previousVacancy??'';
+   const original=catalog,target=original[next],snapshot=JSON.stringify(target);
+   const draft=el('smartDraft').value,cv=el('smartResume').value,generation=sessionGeneration;
+   // Undo the browser's selection before prompting so cancellation is non-destructive.
+   picker.value=previous;
+   const valid=()=>catalog===original&&sessionGeneration===generation&&picker.value===previous&&
+     el('smartDraft').value===draft&&el('smartResume').value===cv&&stillCurrent()&&
+     JSON.stringify(catalog[next])===snapshot&&availableVacancy(target);
+   if(!valid()){trigger.focus();return false;}
+   if(next===previous)return true;
+   if(draft&&!confirm(tr(
+     'Switch vacancies and discard the current application message? Your CV will stay unchanged.',
+     'ប្ដូរការងារ ហើយបោះបង់សារដាក់ពាក្យបច្ចុប្បន្នឬ? CV របស់អ្នកនឹងនៅដដែល។',
+     '切换职位并放弃当前申请消息？你的简历将保持不变。'))){
+     trigger.focus();return false;
+   }
+   if(!valid()){trigger.focus();return false;}
+   picker.value=next;
+   if(picker.value!==next){picker.value=previous;trigger.focus();return false;}
+   picker.previousVacancy=next;
+   clearDraft();
+   return true;
  }
  function vacancyKey(job){
    return JSON.stringify(['title','company','location'].map(k=>String(job[k]).normalize('NFKC').toLowerCase().replace(/[\p{P}\s]+/gu,part=>part.includes('#')?part.replace(/[^#]+/gu,' '):' ').trim()));
@@ -8329,7 +8387,7 @@ if(sharedNotificationCenterReleased===true){
    return true;
  }
  el('smartDiscardDraft').onclick=discardCurrentApplicationDraft;
- el('smartResume').oninput=()=>{clearDraft();el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';};el('smartJob').onchange=clearDraft;
+ el('smartResume').oninput=()=>{clearDraft();el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';};el('smartJob').onchange=event=>switchDraftVacancy(event.currentTarget.value,event.currentTarget);
  function savedRecommendationSkills(user,owner,allowed){
    if(!allowed||!owner||user?.id!==owner||user.profileLoaded!==true||typeof user.skills!=='string'||user.skills.length>1000)return '';
    if(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(user.skills))return '';
@@ -8462,7 +8520,7 @@ if(sharedNotificationCenterReleased===true){
      if(!unchanged()||el('smartJob').value!==selectionAfterRefresh||JSON.stringify(catalog[selectionAfterRefresh]??null)!==selectionIdentity)return false;
      indices=find();
      if(indices.length!==1||JSON.stringify(catalog[indices[0]])!==snapshot)throw Error('Vacancy changed');
-     el('smartJob').value=String(indices[0]);clearDraft();el('smartCompare').focus();
+     el('smartJob').value=String(indices[0]);el('smartJob').previousVacancy=el('smartJob').value;clearDraft();el('smartCompare').focus();
      status.textContent=tr('Vacancy opened. Review your application before submitting.','បានបើកការងារ។ សូមពិនិត្យពាក្យសុំមុនដាក់។','已打开职位，请在提交前核对申请。');return true;
    }catch{if(unchanged())status.textContent=tr('Vacancy unavailable or not in the loaded catalog. Refresh published vacancies and try again.','ការងារមិនមាន ឬមិនបានផ្ទុក។ សូមធ្វើបច្ចុប្បន្នភាព ហើយព្យាយាមម្ដងទៀត។','职位不可用或未载入，请刷新已发布职位后重试。');return false;}
    finally{button.disabled=false;}
