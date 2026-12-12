@@ -214,6 +214,13 @@ async function verifyViewport({anonKey,admin,candidate},width){
       check(el.scrollHeight<=el.clientHeight+1,'combined override vertical containment');
      }
     }
+    spacing.remove();
+    for(const index of [0,1,2]){
+     localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'continuous forced color after spacing removal');
+     check(!spacing.isConnected,'spacing removed while forced colors active');
+     checkLayout();await keyboardCheck(true);
+    }
+    document.head.append(spacing);
    }finally{await setForced(false);}
    for(const index of [0,1,2]){
     localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'spacing retained after forced color restoration');
