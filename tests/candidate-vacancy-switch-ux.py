@@ -1,4 +1,4 @@
-"""UX-R35 exercises production vacancy selection handlers with offline synthetic listings."""
+"""Offline candidate vacancy and CV editing regressions with synthetic listings."""
 import os
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
@@ -39,6 +39,60 @@ const seed=()=>{
 };
 loadCatalog();seed();
 """
+def check_cv_edits(page,lang,notice):
+    page.set_content(fixture+"""
+      <div id="smartRecommendResults"></div><p id="smartRecommendStatus"></p>
+      <input id="smartPreferLocation" value="Kampot"><div id="smartCareerResults">Account feed</div>
+      <button id="smartCompare">Compare</button>""")
+    page.evaluate('lang=>window.language=lang',lang)
+    page.add_script_tag(content=setup+source)
+    page.evaluate("""()=>{
+      window.writes=0;
+      Storage.prototype.setItem=Storage.prototype.removeItem=window.fetch=()=>{writes++;throw Error('Unexpected write');};
+      el('smartRecommendResults').append(document.createElement('button'));
+      el('smartRecommendStatus').textContent='Old suggestions';
+    }""")
+    cv=page.locator('#smartResume')
+    draft=page.locator('#smartDraft')
+    picker=page.locator('#smartJob')
+    message={'en':'My application','km':'ពាក្យសុំការងារ','zh-Hans':'我的申请'}[lang]+'\\n  123  '
+    draft.fill(message)
+    cv.press('End')
+    cv.press('x')
+    expect(cv).to_have_value('Private CVx')
+    expect(page.locator('#smartMatch')).to_be_empty()
+    expect(page.locator('#smartPreparation')).to_be_hidden()
+    expect(page.locator('#smartPreparation')).to_have_js_property('open',False)
+    expect(page.locator('#smartPreparationText')).to_be_empty()
+    expect(page.locator('#smartRecommendResults')).to_be_empty()
+    expect(page.locator('#smartRecommendStatus')).to_be_empty()
+    for value in ('', 'New CV កម្ពុជា 简历'):
+        cv.fill(value)
+        expect(cv).to_be_focused()
+        expect(cv).to_have_value(value)
+        expect(draft).to_be_visible()
+        expect(draft).to_have_value(message)
+        expect(picker).to_have_value('0')
+    expect(page.locator('#smartPreferLocation')).to_have_value('Kampot')
+    expect(page.locator('#smartCareerResults')).to_have_text('Account feed')
+    page.evaluate('()=>{sharedJobs=[b];loadCatalog()}')
+    cv.fill('Revised CV')
+    expect(page.locator('#smartMatch')).to_contain_text(notice)
+    expect(picker).to_have_value('')
+    expect(draft).to_have_value(message)
+    with page.expect_event('dialog') as event:
+        page.once('dialog',lambda dialog:dialog.accept())
+        page.locator('#smartDiscardDraft').click()
+    assert event.value.type=='confirm'
+    expect(draft).to_have_value('')
+    expect(draft).to_be_hidden()
+    expect(page.locator('#smartCompare')).to_be_focused()
+    cv.fill('Post-discard CV')
+    expect(draft).to_be_hidden()
+    expect(draft).to_have_value('')
+    assert page.evaluate('writes')==0
+    print(f'PASS UX-R36 {lang}: keyboard edits, replacement and clearing preserve message, focus and vacancy while stale results clear; detached warning and discard retained')
+
 def check(page, lang, warning, notice):
     page.set_content(fixture+'<dialog id="pkaiTools" open></dialog>')
     page.evaluate('lang=>window.language=lang',lang)
@@ -111,6 +165,11 @@ if __name__=='__main__':
                 page=browser.new_page(offline=True,service_workers='block')
                 try:
                     check(page,*args)
+                finally:
+                    page.close()
+                page=browser.new_page(offline=True,service_workers='block')
+                try:
+                    check_cv_edits(page,args[0],args[2])
                 finally:
                     page.close()
         finally:

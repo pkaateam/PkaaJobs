@@ -656,15 +656,25 @@ assert.ok(clearDraftStart>=0&&clearDraftEnd>clearDraftStart);
 const clearDraftFields={smartDiscardDraft:{},smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
 const switchSource=source.slice(source.indexOf(' function switchDraftVacancy('),source.indexOf(' function vacancyKey(job){'));
 const switchCtx={el:id=>clearDraftFields[id],sessionGeneration:1,catalog:[{},{}],tr:x=>x,confirm:()=>true,availableVacancy:()=>true};
-runInNewContext(switchSource+source.slice(clearDraftStart,clearDraftEnd),switchCtx);
+const resetReviewSource=source.slice(source.indexOf(' function resetVacancyReview('),source.indexOf(' function availableVacancy('));
+runInNewContext(resetReviewSource+switchSource+source.slice(clearDraftStart,clearDraftEnd),switchCtx);
 assert.equal(typeof clearDraftFields.smartDiscardDraft.onclick,'function');
-for(const [field,event] of [['smartResume','oninput'],['smartJob','onchange']]){
- clearDraftFields.smartDraft.value='Previous message';clearDraftFields.smartDraftBox.hidden=false;clearDraftFields.smartMatch.textContent='Previous match';
- clearDraftFields.smartJob.previousVacancy='0';clearDraftFields.smartJob.value='1';
- clearDraftFields[field][event]({currentTarget:clearDraftFields[field]});
- assert.equal(clearDraftFields.smartDraft.value,'');assert.equal(clearDraftFields.smartDraftBox.hidden,true);assert.equal(clearDraftFields.smartMatch.textContent,'');
+clearDraftFields.smartJob.previousVacancy=clearDraftFields.smartJob.value='0';
+for(const cv of ['Updated CV','','CV កម្ពុជា','简历']){
+ clearDraftFields.smartResume.value=cv;
+ clearDraftFields.smartResume.oninput();
+ assert.equal(clearDraftFields.smartDraft.value,'Prior vacancy content');
+ assert.equal(clearDraftFields.smartDraftBox.hidden,false);
+ assert.equal(clearDraftFields.smartMatch.textContent,'');
+ assert.equal(clearDraftFields.smartJob.value,'0');
 }
-console.log('PASS stale application message cleanup when CV or vacancy changes');
+clearDraftFields.smartJob.value='1';
+clearDraftFields.smartMatch.textContent='Previous match';
+clearDraftFields.smartJob.onchange({currentTarget:clearDraftFields.smartJob});
+assert.equal(clearDraftFields.smartDraft.value,'');
+assert.equal(clearDraftFields.smartDraftBox.hidden,true);
+assert.equal(clearDraftFields.smartMatch.textContent,'');
+console.log('PASS CV edits preserve the application message and confirmed vacancy changes clear it');
 const translateStart=source.indexOf(' let revision=0;\n function updateTranslation()'),translateEnd=source.indexOf(' const buttons=[...el(\'smartOptions\')',translateStart);
 assert.ok(translateStart>=0&&translateEnd>translateStart);
 const translateFields={smartText:{value:'Private fixture',addEventListener(){}},smartFrom:{value:'en',addEventListener(){}},smartTo:{value:'km',addEventListener(){}},smartOnline:{},smartTranslation:{textContent:''},smartLocal:{}};

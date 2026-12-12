@@ -8081,10 +8081,6 @@ if(sharedNotificationCenterReleased===true){
      picker.value='';
      el('smartDraftBox').hidden=false;
      resetVacancyReview();
-     el('smartMatch').textContent=tr(
-       'The vacancy changed or is unavailable. Your draft is here without a selected vacancy. Copy it before choosing another vacancy.',
-       'ការងារបានផ្លាស់ប្ដូរ ឬលែងមាន។ សេចក្ដីព្រាងរបស់អ្នកនៅទីនេះដោយគ្មានការងារដែលបានជ្រើស។ សូមចម្លងវាមុនជ្រើសរើសការងារផ្សេង។',
-       '职位已变更或不可用。草稿已保留，当前未选择职位。请先复制草稿，再选择其他职位。');
    }else{
      el('smartDraftBox').hidden=true;
      resetVacancyReview();
@@ -8093,7 +8089,13 @@ if(sharedNotificationCenterReleased===true){
    picker.previousVacancy=picker.value;
  }
  function resetVacancyReview(){
-   el('smartMatch').textContent='';
+   const match=el('smartMatch');
+   const notice=el('smartJob').value===''&&el('smartDraft').value?tr(
+       'The vacancy changed or is unavailable. Your draft is here without a selected vacancy. Copy it before choosing another vacancy.',
+       'ការងារបានផ្លាស់ប្ដូរ ឬលែងមាន។ សេចក្ដីព្រាងរបស់អ្នកនៅទីនេះដោយគ្មានការងារដែលបានជ្រើស។ សូមចម្លងវាមុនជ្រើសរើសការងារផ្សេង។',
+       '职位已变更或不可用。草稿已保留，当前未选择职位。请先复制草稿，再选择其他职位。'):'';
+   // Avoid repeating the same live-region announcement on each keystroke.
+   if(match.textContent!==notice)match.textContent=notice;
    const prep=el('smartPreparation');
    if(prep){prep.hidden=true;prep.open=false;el('smartPreparationText').textContent='';}
  }
@@ -8387,7 +8389,13 @@ if(sharedNotificationCenterReleased===true){
    return true;
  }
  el('smartDiscardDraft').onclick=discardCurrentApplicationDraft;
- el('smartResume').oninput=()=>{clearDraft();el('smartRecommendResults')?.replaceChildren();if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';};el('smartJob').onchange=event=>switchDraftVacancy(event.currentTarget.value,event.currentTarget);
+ el('smartResume').oninput=()=>{
+   // A CV edit invalidates derived results, but the application message is independent.
+   resetVacancyReview();
+   el('smartRecommendResults')?.replaceChildren();
+   if(el('smartRecommendStatus'))el('smartRecommendStatus').textContent='';
+ };
+ el('smartJob').onchange=event=>switchDraftVacancy(event.currentTarget.value,event.currentTarget);
  function savedRecommendationSkills(user,owner,allowed){
    if(!allowed||!owner||user?.id!==owner||user.profileLoaded!==true||typeof user.skills!=='string'||user.skills.length>1000)return '';
    if(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u.test(user.skills))return '';

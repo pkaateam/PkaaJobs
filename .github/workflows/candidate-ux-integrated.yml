@@ -1,4 +1,4 @@
-name: UX-R35 Candidate vacancy switch acceptance
+name: UX-R36 Candidate CV editing acceptance
 on:
   push:
     branches:
