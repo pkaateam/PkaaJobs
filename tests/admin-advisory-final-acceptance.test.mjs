@@ -60,7 +60,7 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  const e=JSON.parse(read('database/review/admin-advisory-environment-evidence.json'));
  assert.deepEqual(e,{"revision":"5df248205b1c0296a0ef7244f16ea914375a94c5","runId":48975595553,"jobs":{"advisor":150636199240,"postgres":150636198928,"localAuth":150636198521},"local":{"nodeMajor":22,"postgresMajor":16,"supabaseCliSelector":"v2.stable","exactCliVersionRecordedInManifest":false,"scope":"disposable-only"},"hosted":{"status":"unverified","approved":false},"productionApproved":false});
  const workflow=read('.github/workflows/admin-advisor-regression.yml');
- assert.match(workflow,/node-version: '22'/);
+ assert.match(workflow,/node-version: '22\.23\.5'/);
  assert.match(workflow,/image: postgres:16/);
  assert.match(workflow,/version: '2\.122\.1'/);
  assert.equal(JSON.parse(read('database/review/admin-advisory-environment-readiness.json')).hostedCompatibility,'unverified');
@@ -70,4 +70,11 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  const e=JSON.parse(read('database/review/admin-advisory-environment-resolved-versions.json'));
  assert.deepEqual(e,{"revision":"efb38f32383cf9ec5ede65e86f2c069eaf033dc7","runId":48979573541,"jobId":150648946066,"component":"supabase-cli","selector":"v2.stable","resolvedVersion":"2.122.1","scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
  assert.match(read('.github/workflows/admin-advisor-regression.yml'),/version: '2\.122\.1'/);
+ });
+
+ test('I05-E04 pins both local Node jobs to the accepted observed version',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-node-version-evidence.json'));
+ assert.deepEqual(e,{"revision":"b2b9b7fea4ad7b07e790bd0c87645650be8864af","runId":48980177377,"jobs":[150650934994,150650934940],"component":"node","previousSelector":"22","resolvedVersion":"22.23.5","scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
+ const workflow=read('.github/workflows/admin-advisor-regression.yml');
+ assert.equal([...workflow.matchAll(/node-version: '22\.23\.5'/g)].length,2);
  });
