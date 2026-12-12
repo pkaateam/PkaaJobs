@@ -16,8 +16,8 @@ async function verifyViewport({anonKey,admin,candidate},width){
  for(const a of [admin,candidate])assert.match(a.email,/^pkaa-advisory-(admin|candidate)-[a-f0-9-]+@example\.invalid$/);
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  const slice=(start,end)=>{const a=html.indexOf(start),b=html.indexOf(end,a+start.length);assert.ok(a>=0&&b>a);return html.slice(a,b);};
- const productionRules=html.split('\n').filter(line=>line.startsWith(':root{--pkaa-ui-primary:')||line.startsWith('#adminControlCenter button{')||line.startsWith('#adminControlCenter :is(button,a,summary,input,select,textarea):focus-visible{')||line.startsWith('#adminControlCenter button[data-admin-advisory-control]:focus-visible{'));
- assert.equal(productionRules.length,4);
+ const productionRules=html.split('\n').filter(line=>line.startsWith(':root{--pkaa-ui-primary:')||line.startsWith('#adminControlCenter button{')||line.startsWith('#adminControlCenter :is(button,a,summary,input,select,textarea):focus-visible{')||line.startsWith('#adminControlCenter button[data-admin-advisory-control]:focus-visible{')||line.startsWith('@media(forced-colors:active){#adminControlCenter button[data-admin-advisory-control]:focus-visible{'));
+ assert.equal(productionRules.length,5);
  const productionStyle=productionRules.join('\n');
  const components=slice('function validateAdminAdvisorySummary(data)','function administratorReportAdvice(d)');
  assert.equal(components.split('const adminAdvisoryAuditReleased=false;').length,2);
@@ -61,7 +61,8 @@ async function verifyViewport({anonKey,admin,candidate},width){
   check(document.documentElement.scrollWidth<=innerWidth,'no horizontal overflow');
   for(const b of root.querySelectorAll('button'))check(b.type==='button'&&b.textContent.trim().length>0&&b.getBoundingClientRect().height>=44,'accessible control');
  }
- async function keyboardCheck(){
+ async function keyboardCheck(forced=false){
+  check(matchMedia('(forced-colors: active)').matches===forced,'forced color media state');
   const buttons=[...root.querySelectorAll('button')];
   const waitKey=async(key,shift=false)=>{
    window.keyboardRequest={key,shift};
@@ -73,7 +74,11 @@ async function verifyViewport({anonKey,admin,candidate},width){
   const visibleFocus=button=>{
    const css=getComputedStyle(button);
    check(button.matches(':focus-visible')&&css.outlineStyle==='solid'&&parseFloat(css.outlineWidth)>=3&&parseFloat(css.outlineOffset)>=3,'production visible focus');
-   check(css.outlineColor==='rgb(52, 47, 128)'&&css.boxShadow.includes('rgb(255, 255, 255)'),'production dual color focus');
+   if(forced){
+    const probe=document.createElement('span');probe.style.color='Highlight';root.append(probe);
+    const highlight=getComputedStyle(probe).color;probe.remove();
+    check(css.outlineColor===highlight&&css.boxShadow==='none'&&css.forcedColorAdjust==='auto','system color focus');
+   }else check(css.outlineColor==='rgb(52, 47, 128)'&&css.boxShadow.includes('rgb(255, 255, 255)'),'production dual color focus');
   };
   visibleFocus(buttons[1]);
   await waitKey('Tab',true);check(document.activeElement===buttons[0],'Shift Tab reverse');visibleFocus(buttons[0]);
@@ -114,6 +119,19 @@ async function verifyViewport({anonKey,admin,candidate},width){
    await keyboardCheck();
 
   }
+  const setForced=async(active)=>{
+   window.keyboardRequest={forcedColors:active};
+   for(let i=0;i<200&&window.keyboardRequest;i++)await new Promise(r=>setTimeout(r,25));
+   check(!window.keyboardRequest,'media emulation completion');
+   for(let i=0;i<200&&matchMedia('(forced-colors: active)').matches!==active;i++)await new Promise(r=>setTimeout(r,25));
+   check(matchMedia('(forced-colors: active)').matches===active,'media emulation state');
+  };
+  await setForced(true);
+  for(const index of [0,1,2]){
+   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'forced color locale');
+   await keyboardCheck(true);
+  }
+  await setForced(false);
   // Status updates must remain in the same live region without moving focus.
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'status locale');
@@ -194,7 +212,10 @@ async function verifyViewport({anonKey,admin,candidate},width){
      const evaluate=expression=>send('Runtime.evaluate',{expression,returnByValue:true},session);
      const reply=await evaluate("document.querySelector('iframe')?.contentWindow?.keyboardRequest");
      const request=reply.result?.value;
-     if(request){
+     if(request&&typeof request.forcedColors==='boolean'){
+      await send('Emulation.setEmulatedMedia',{features:[{name:'forced-colors',value:request.forcedColors?'active':'none'}]},session);
+      await evaluate("document.querySelector('iframe').contentWindow.keyboardRequest=null");
+     }else if(request){
       const key=request.key==='Space'?' ':request.key,code=request.key==='Space'?'Space':request.key;
       const modifiers=request.shift?8:0;
       const vk=code==='Tab'?9:code==='Enter'?13:32;

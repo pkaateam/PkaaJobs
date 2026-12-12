@@ -1135,6 +1135,7 @@ footer>.container{position:relative;z-index:1}
 :is(#adminVerificationWorkspace,#adminVacancyWorkspace) :is(button,input,select,textarea):focus-visible{outline:3px solid var(--pkaa-ui-focus);outline-offset:2px}
 #adminControlCenter :is(button,a,summary,input,select,textarea):focus-visible{outline:3px solid var(--pkaa-ui-focus);outline-offset:2px}
 #adminControlCenter button[data-admin-advisory-control]:focus-visible{outline:3px solid #342f80;outline-offset:3px;box-shadow:0 0 0 3px #fff}
+@media(forced-colors:active){#adminControlCenter button[data-admin-advisory-control]:focus-visible{outline:3px solid Highlight;outline-offset:3px;box-shadow:none;forced-color-adjust:auto}}
 #adminControlCenter :is(button,input,select,textarea):disabled{opacity:.65;cursor:not-allowed}
 #adminControlCenter [role=status]{overflow-wrap:anywhere}
 #adminControlCenter [aria-live]{min-width:0;overflow-wrap:anywhere}
