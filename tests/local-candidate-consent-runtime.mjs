@@ -234,6 +234,10 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   let checkouts=0;
   const uncertain=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
    const actual=await options.connect(),n=++checkouts;
+   if(n===2){
+    const identity=await actual.query('select pg_backend_pid() as pid');
+    assert.equal(identity.rows.length,1);assert.ok(Number.isSafeInteger(identity.rows[0].pid));backendPid=identity.rows[0].pid;
+   }
    return {...actual,async query(sql,params){
     queries.push([n,sql]);const result=await actual.query(sql,params);
     if(n===2&&sql==='commit'){assert.equal(result.command,'COMMIT');throw Error('Synthetic lost reservation commit acknowledgement');}
@@ -327,7 +331,7 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.match(readbackJobId,uuid);assert.notEqual(readbackJobId,freshJobId);
   assert.equal(readbackSnapshot(),'0');
   const newlyReserved={...request,jobId:readbackJobId},seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
-  let checkouts=0,finish,terminalSql,reads=0;
+  let checkouts=0,finish,terminalSql,reads=0,backendPid;
   const stalled=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
    const actual=await options.connect(),n=++checkouts;
    return {...actual,async query(sql,params){
@@ -355,6 +359,20 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.equal(queries.length,count);assert.equal(checkouts,2);
   assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
   assert.equal(readbackSnapshot(),'1');assert.equal(quotaSnapshot(),'4');
+  assert.ok(Number.isSafeInteger(backendPid));
+  const backendCount=async()=>{
+   const inspector=await connectOwner(container,env.PK_LOCAL_DB_MARKER);let inspected=false;
+   try{
+    const result=await inspector.query('select count(*)::text as count from pg_stat_activity where pid=$1::integer',[backendPid]);
+    assert.equal(result.rows.length,1);inspected=true;return result.rows[0].count;
+   }finally{await inspector.release(!inspected);}
+  };
+  let backendGone=false;
+  for(let i=0;i<40;i++){
+   if(await backendCount()==='0'){backendGone=true;break;}
+   await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  assert.equal(backendGone,true,'Timed-out physical PostgreSQL backend remained active after destructive release');
   const replay=await durable(httpInput(token,{...newlyReserved,alertId:alternateAlertId}));
   assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});
   assert.equal(readbackSnapshot(),'1');assert.equal(quotaSnapshot(),'5');
