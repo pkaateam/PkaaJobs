@@ -74,6 +74,11 @@ async function verifyViewport({anonKey,admin,candidate},width){
   const visibleFocus=button=>{
    const css=getComputedStyle(button);
    check(button.matches(':focus-visible')&&css.outlineStyle==='solid'&&parseFloat(css.outlineWidth)>=3&&parseFloat(css.outlineOffset)>=3,'production visible focus');
+   const rect=button.getBoundingClientRect(),extent=parseFloat(css.outlineWidth)+parseFloat(css.outlineOffset);
+   check(rect.left-extent>=0&&rect.right+extent<=innerWidth,'focus outline within horizontal viewport');
+   check(rect.top-extent>=0&&rect.bottom+extent<=innerHeight,'focus outline within vertical viewport');
+   const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+   check(hit===button||button.contains(hit),'focused control not obscured at center');
    if(forced){
     const probe=document.createElement('span');probe.style.color='Highlight';root.append(probe);
     const highlight=getComputedStyle(probe).color;probe.remove();
@@ -129,9 +134,13 @@ async function verifyViewport({anonKey,admin,candidate},width){
   await setForced(true);
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'forced color locale');
-   await keyboardCheck(true);
+   checkLayout();await keyboardCheck(true);
   }
   await setForced(false);
+  for(const index of [0,1,2]){
+   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'restored color locale');
+   checkLayout();await keyboardCheck(false);
+  }
   // Status updates must remain in the same live region without moving focus.
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'status locale');
