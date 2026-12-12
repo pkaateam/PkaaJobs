@@ -94,3 +94,18 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   }
   if(!isDeepStrictEqual(baseline,current))throw new Error('Disposable recovery schema changed');
  }
+
+ // Read-only comparison of physical column metadata from the disposable recovery harness.
+ export function requireDisposableRecoveryColumnContinuity(baseline,current) {
+  const keys=['position','name','type','notNull','identity','generated','defaultExpression'];
+  for(const columns of [baseline,current]){
+   if(!Array.isArray(columns)||columns.length===0||columns.length>1600)throw new Error('Invalid disposable recovery column observation');
+   let previous=0;
+   const names=new Set();
+   for(const column of columns){
+    if(!column||typeof column!=='object'||Array.isArray(column)||Object.keys(column).length!==keys.length||!keys.every(key=>Object.hasOwn(column,key))||!Number.isSafeInteger(column.position)||column.position<=previous||typeof column.name!=='string'||!column.name||names.has(column.name)||typeof column.type!=='string'||!column.type||typeof column.notNull!=='boolean'||!['','a','d'].includes(column.identity)||!['','s'].includes(column.generated)||(column.defaultExpression!==null&&typeof column.defaultExpression!=='string'))throw new Error('Invalid disposable recovery column observation');
+    previous=column.position;names.add(column.name);
+   }
+  }
+  if(!isDeepStrictEqual(baseline,current))throw new Error('Disposable recovery column metadata changed');
+ }

@@ -15,7 +15,7 @@ const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
 assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
 // I05-E13: check the actual disposable engine before creating any fixtures.
 // Inspect only the image identity fields, never container configuration or credentials.
-const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence,captureDisposableArchiveIntegrity,requireDisposableArchiveIntegrity,requireDisposableRecoverySchemaContinuity}=await import('./admin-advisory-environment-preflight.mjs');
+const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence,captureDisposableArchiveIntegrity,requireDisposableArchiveIntegrity,requireDisposableRecoverySchemaContinuity,requireDisposableRecoveryColumnContinuity}=await import('./admin-advisory-environment-preflight.mjs');
 function preflightDocker(args) {
  const result=spawnSync('docker',args,{encoding:'utf8',timeout:30000,maxBuffer:65536});
  if(result.status!==0||result.error||result.signal)throw new Error('Disposable environment preflight command failed');
@@ -148,9 +148,13 @@ const table='private.admin_advisory_acknowledgments';
 const digest=database=>query(database,"select md5(coalesce(string_agg(row_to_json(t)::text,E'\\n' order by actor_id,scope,event_day),'')) from "+table+" t");
 const schema=database=>query(database,"select jsonb_build_object('rls',c.relrowsecurity,'forceRls',c.relforcerowsecurity,'owner',pg_get_userbyid(c.relowner),'acl',(select jsonb_agg(jsonb_build_array(x.grantor,x.grantee,x.privilege_type,x.is_grantable) order by x.grantor,x.grantee,x.privilege_type,x.is_grantable) from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) x),'constraints',(select jsonb_agg(pg_get_constraintdef(k.oid) order by k.conname) from pg_constraint k where k.conrelid=c.oid),'indexes',(select jsonb_agg(pg_get_indexdef(i.indexrelid) order by i.indexrelid::regclass::text) from pg_index i where i.indrelid=c.oid)) from pg_class c where c.oid='"+table+"'::regclass");
 const original=digest('postgres'),originalSchema=schema('postgres');
+const columns=database=>query(database,"select coalesce(jsonb_agg(jsonb_build_object('position',a.attnum,'name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'notNull',a.attnotnull,'identity',a.attidentity,'generated',a.attgenerated,'defaultExpression',pg_get_expr(d.adbin,d.adrelid)) order by a.attnum),'[]'::jsonb) from pg_attribute a left join pg_attrdef d on d.adrelid=a.attrelid and d.adnum=a.attnum where a.attrelid='"+table+"'::regclass and a.attnum>0 and not a.attisdropped");
 const originalSchemaObservation=JSON.parse(originalSchema);
+const originalColumnObservation=JSON.parse(columns('postgres'));
 function verifySourceSchemaContinuity(phase){
  requireDisposableRecoverySchemaContinuity(originalSchemaObservation,JSON.parse(schema('postgres')));
+ requireDisposableRecoveryColumnContinuity(originalColumnObservation,JSON.parse(columns('postgres')));
+ console.log('PASS disposable source column metadata continuity: '+phase);
  console.log('PASS disposable source schema continuity including FORCE RLS: '+phase);
 }
 verifySourceSchemaContinuity('before backup');
@@ -186,6 +190,8 @@ try{
  verifyArchiveIntegrityAndTools('after valid restore');
  assert.equal(digest(recoveryDb),original);
  assert.deepEqual(JSON.parse(schema(recoveryDb)),JSON.parse(originalSchema));
+ requireDisposableRecoveryColumnContinuity(originalColumnObservation,JSON.parse(columns(recoveryDb)));
+ console.log('PASS disposable restored column metadata matches source');
  assert.equal(query(recoveryDb,"select count(*) from "+table),'2');
  for(const roleName of ['anon','authenticated','service_role']){
   assert.equal(query(recoveryDb,"select has_table_privilege('"+roleName+"','"+table+"','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')"),'f');

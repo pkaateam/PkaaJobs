@@ -291,3 +291,20 @@ test('I05-E21 compares disposable source schema and FORCE RLS continuity at reco
  assert.ok(source.indexOf(checkpoints[2])>source.indexOf(' dock(restoreArgs,archive);'));
  assert.ok(source.indexOf(checkpoints[3])>source.indexOf('PASS exact synthetic identities, sessions, roles, access state and advisory rows removed'));
 });
+
+test('I05-E22 compares physical source and restored column metadata without changing the schema',async()=>{
+ const {requireDisposableRecoveryColumnContinuity}=await import('./admin-advisory-environment-preflight.mjs');
+ const first={position:1,name:'synthetic_id',type:'uuid',notNull:true,identity:'',generated:'',defaultExpression:null};
+ const second={position:2,name:'synthetic_note',type:'text',notNull:false,identity:'',generated:'',defaultExpression:"'fixture'::text"};
+ const baseline=[first,second];
+ assert.doesNotThrow(()=>requireDisposableRecoveryColumnContinuity(baseline,structuredClone(baseline)));
+ for(const changed of [{...first,name:'other'},{...first,type:'text'},{...first,notNull:false},{...first,identity:'a'},{...first,generated:'s'},{...first,defaultExpression:'gen_random_uuid()'}])assert.throws(()=>requireDisposableRecoveryColumnContinuity(baseline,[changed,second]),/Disposable recovery column metadata changed/);
+ assert.throws(()=>requireDisposableRecoveryColumnContinuity(baseline,[first]),/Disposable recovery column metadata changed/);
+ for(const invalid of [null,[],[second,first],[first,{...second,name:first.name}],[{...first,extra:true}],[{...first,notNull:'true'}],[{...first,defaultExpression:3}]])assert.throws(()=>requireDisposableRecoveryColumnContinuity(baseline,invalid),/Invalid disposable recovery column observation/);
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ assert.ok(source.includes('from pg_attribute a left join pg_attrdef d'));
+ assert.ok(source.includes('pg_get_expr(d.adbin,d.adrelid)'));
+ assert.ok(source.indexOf("const originalColumnObservation=JSON.parse(columns('postgres'))")<source.indexOf('const archive=dock('));
+ assert.ok(source.includes("requireDisposableRecoveryColumnContinuity(originalColumnObservation,JSON.parse(columns('postgres')))"));
+ assert.ok(source.indexOf('requireDisposableRecoveryColumnContinuity(originalColumnObservation,JSON.parse(columns(recoveryDb)))')>source.indexOf(' dock(restoreArgs,archive);'));
+});
