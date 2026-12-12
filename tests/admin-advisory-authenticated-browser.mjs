@@ -177,6 +177,13 @@ async function verifyViewport({anonKey,admin,candidate},width){
     }
    }
   }finally{document.documentElement.style.fontSize=originalFontSize;}
+  check(document.documentElement.style.fontSize===originalFontSize,'original root font size restored');
+  for(const index of [0,1,2]){
+   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'post enlargement locale');
+   checkLayout();
+   check([...root.querySelectorAll('button')].every(b=>b.style.fontSize===''),'temporary control font overrides removed');
+   await keyboardCheck(false);
+  }
   // Status updates must remain in the same live region without moving focus.
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'status locale');
