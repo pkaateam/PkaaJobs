@@ -57,6 +57,16 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$GITHUB_REF" = refs/heads/develop/adm-r06-ai-advisor
+      - name: Verify standalone PostgreSQL server major version
+        env:
+          PGPASSWORD: advisory-fixture-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(psql -X -h 127.0.0.1 -p 55432 -U postgres -d advisory_audit_test -Atc 'SHOW server_version_num')"
+          [[ "$version" =~ ^[0-9]+$ ]]
+          test "$((version / 10000))" -eq 16
+          echo "Verified standalone PostgreSQL server version number: $version"
       - name: Isolated PostgreSQL authorization and privacy acceptance
         env:
           PGPASSWORD: advisory-fixture-only

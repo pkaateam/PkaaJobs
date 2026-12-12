@@ -91,3 +91,10 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.equal(workflow.split('run: test "$(supabase --version)" = 2.122.1').length-1,1);
  assert.ok(workflow.indexOf('Verify installed disposable CLI version')<workflow.indexOf('Start disposable loopback-only Auth stack'));
  });
+
+ test('I05-E07 verifies actual standalone PostgreSQL major version before runtime acceptance',()=>{
+ const workflow=read('.github/workflows/admin-advisor-regression.yml');
+ assert.ok(workflow.includes("SHOW server_version_num"));
+ assert.ok(workflow.includes('test "$((version / 10000))" -eq 16'));
+ assert.ok(workflow.indexOf('Verify standalone PostgreSQL server major version')<workflow.indexOf('Isolated PostgreSQL authorization and privacy acceptance'));
+ });
