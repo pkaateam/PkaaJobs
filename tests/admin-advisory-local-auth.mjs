@@ -13,6 +13,19 @@ assert.ok(['localhost','127.0.0.1'].includes(origin.hostname)&&origin.protocol==
 assert.ok(['localhost','127.0.0.1'].includes(db.hostname)&&db.protocol==='postgresql:'&&db.port==='54322'&&db.pathname==='/postgres'&&db.username==='postgres'&&!db.search&&!db.hash);
 const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
 assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
+// I05-E13: check the actual disposable engine before creating any fixtures.
+// Inspect only the image identity fields, never container configuration or credentials.
+const {requireIntegratedPostgresVersion,normalizeIntegratedImageEvidence}=await import('./admin-advisory-environment-preflight.mjs');
+function preflightDocker(args) {
+ const result=spawnSync('docker',args,{encoding:'utf8',timeout:30000,maxBuffer:65536});
+ if(result.status!==0||result.error||result.signal)throw new Error('Disposable environment preflight command failed');
+ return result.stdout.trim();
+}
+const preflightVersion=requireIntegratedPostgresVersion(preflightDocker(['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-Atqc','SHOW server_version_num']));
+const preflightImageId=preflightDocker(['inspect','--type','container','--format','{{.Image}}',container]);
+const imageEvidence=normalizeIntegratedImageEvidence(preflightImageId,JSON.parse(preflightDocker(['image','inspect','--format','{{json .RepoDigests}}',preflightImageId])));
+console.log('PASS integrated disposable PostgreSQL preflight server version: '+preflightVersion);
+console.log('OBSERVED integrated disposable PostgreSQL image identity (not pinned): '+JSON.stringify(imageEvidence));
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const helper=JSON.parse(read('database/reference/foundation-current-functions-private.json')).functions.find(f=>f.function_name==='is_admin'&&f.arguments==='');
 assert.equal(helper.fingerprint,'c8318d440878a2e56250d570fed0313e');

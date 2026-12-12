@@ -135,3 +135,25 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.equal(e.supabaseCli,standalone.supabaseCli);
  assert.match(read('database/review/admin-advisory-final-acceptance.md'),/I05-E12 — Scoped environment readiness consolidation/);
  });
+
+test('I05-E13 exact integrated version preflight rejects malformed and mismatched versions',async()=>{
+ const {requireIntegratedPostgresVersion}=await import('./admin-advisory-environment-preflight.mjs');
+ assert.equal(requireIntegratedPostgresVersion('170011'),'170011');
+ for(const bad of ['160016','170010','170012','180000','170011\n',' 170011','170011x','',null,170011]){
+  assert.throws(()=>requireIntegratedPostgresVersion(bad),/disposable PostgreSQL server version number/);
+ }
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ assert.ok(source.indexOf('const preflightVersion=requireIntegratedPostgresVersion(')>0);
+ assert.ok(source.indexOf('const preflightVersion=requireIntegratedPostgresVersion(')<source.indexOf('const marker=randomUUID()'));
+ assert.match(source,/if\(integratedServerVersion!=='170011'\)/);
+});
+test('I05-E13 observed image identity is validated but never represented as pinned',async()=>{
+ const {normalizeIntegratedImageEvidence}=await import('./admin-advisory-environment-preflight.mjs');
+ const id='sha256:'+'a'.repeat(64),digest='example.invalid/postgres@sha256:'+'b'.repeat(64);
+ assert.deepEqual(normalizeIntegratedImageEvidence(id,[digest,digest]),{imageId:id,repoDigests:[digest],imageDigestPinned:false});
+ assert.deepEqual(normalizeIntegratedImageEvidence(id,null),{imageId:id,repoDigests:[],imageDigestPinned:false});
+ assert.throws(()=>normalizeIntegratedImageEvidence('postgres:17',[]));
+ assert.throws(()=>normalizeIntegratedImageEvidence(id,['postgres:17']));
+ assert.throws(()=>normalizeIntegratedImageEvidence(id,{}));
+ assert.throws(()=>normalizeIntegratedImageEvidence(id,[digest+'\n']));
+});
