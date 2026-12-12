@@ -237,3 +237,18 @@ test('I05-E18 verifies measured archive tool compatibility before physical backu
  assert.ok(source.includes("dock(['pg_dump','--version'])"));
  assert.ok(source.includes("dock(['pg_restore','--version'])"));
 });
+
+test('I05-E19 enforces exact previously observed disposable archive tool versions before backup',async()=>{
+ const {requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence}=await import('./admin-advisory-environment-preflight.mjs');
+ const accepted=JSON.parse(read('database/review/admin-advisory-archive-tool-evidence.json'));
+ assert.deepEqual(accepted,{"revision":"46658edb78940ea7b16a820399f370ed7de5ca73","runId":48999753939,"jobId":150713391489,"regressionTests":90,"serverVersionNum":170011,"pg_dump":"17.11","pg_restore":"17.11","clientVersionPinned":false,"scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
+ const observed=version=>requireArchiveToolCompatibility('170011',{pg_dump:'pg_dump (PostgreSQL) '+version,pg_restore:'pg_restore (PostgreSQL) '+version});
+ assert.deepEqual(requireAcceptedArchiveToolEvidence(observed('17.11'),accepted),accepted);
+ for(const version of ['17.10','17.12'])assert.throws(()=>requireAcceptedArchiveToolEvidence(observed(version),accepted),/Unexpected disposable archive tool version/);
+ for(const bad of [null,{...accepted,extra:true},{...accepted,runId:0},{...accepted,pg_dump:'17.10'},{...accepted,serverVersionNum:160016},{...accepted,clientVersionPinned:true},{...accepted,scope:'hosted'},{...accepted,hostedCompatibility:'verified'},{...accepted,productionApproved:true}]){
+  assert.throws(()=>requireAcceptedArchiveToolEvidence(observed('17.11'),bad),/Invalid disposable archive evidence/);
+ }
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ const gate=source.indexOf('requireAcceptedArchiveToolEvidence(archiveToolEvidence,acceptedArchive)');
+ assert.ok(gate>source.indexOf('const archiveToolEvidence=requireArchiveToolCompatibility(')&&gate<source.indexOf('const archive=dock('));
+});

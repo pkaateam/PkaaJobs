@@ -1,0 +1,13 @@
+{
+  "revision": "46658edb78940ea7b16a820399f370ed7de5ca73",
+  "runId": 48999753939,
+  "jobId": 150713391489,
+  "regressionTests": 90,
+  "serverVersionNum": 170011,
+  "pg_dump": "17.11",
+  "pg_restore": "17.11",
+  "clientVersionPinned": false,
+  "scope": "disposable-local-only",
+  "hostedCompatibility": "unverified",
+  "productionApproved": false
+}

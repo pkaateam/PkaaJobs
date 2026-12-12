@@ -61,3 +61,13 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   if(parsed.pg_dump!==parsed.pg_restore)throw new Error('Disposable archive tool versions disagree');
   return Object.freeze({serverMajor,...parsed,clientVersionPinned:false});
  }
+
+ // An observed client version is enforced after startup, not independently installed or pinned.
+ export function requireAcceptedArchiveToolEvidence(observed,record) {
+  const keys=['revision','runId','jobId','regressionTests','serverVersionNum','pg_dump','pg_restore','clientVersionPinned','scope','hostedCompatibility','productionApproved'];
+  if(record===null||typeof record!=='object'||Array.isArray(record)||Object.keys(record).length!==keys.length||!keys.every(k=>Object.hasOwn(record,k)))throw new Error('Invalid disposable archive evidence record');
+  if(typeof record.revision!=='string'||record.revision.length!==40||!/^[a-f0-9]{40}$/.test(record.revision)||![record.runId,record.jobId,record.regressionTests].every(n=>Number.isSafeInteger(n)&&n>0))throw new Error('Invalid disposable archive evidence provenance');
+  if(record.serverVersionNum!==170011||record.pg_dump!=='17.11'||record.pg_restore!=='17.11'||record.clientVersionPinned!==false||record.scope!=='disposable-local-only'||record.hostedCompatibility!=='unverified'||record.productionApproved!==false)throw new Error('Invalid disposable archive evidence scope or version');
+  if(!observed||observed.serverMajor!==17||observed.pg_dump!==record.pg_dump||observed.pg_restore!==record.pg_restore||observed.clientVersionPinned!==false)throw new Error('Unexpected disposable archive tool version');
+  return Object.freeze({...record});
+ }
