@@ -79,6 +79,12 @@ async function verifyViewport({anonKey,admin,candidate},width){
    check(rect.top-extent>=0&&rect.bottom+extent<=innerHeight,'focus outline within vertical viewport');
    const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
    check(hit===button||button.contains(hit),'focused control not obscured at center');
+   for(const y of [rect.top+2,rect.bottom-2]){
+    for(const x of [rect.left+rect.width*.25,rect.left+rect.width*.5,rect.left+rect.width*.75]){
+     const target=document.elementFromPoint(x,y);
+     check(target===button||button.contains(target),'focused control top bottom sample not obscured');
+    }
+   }
    for(const x of [rect.left+2,rect.right-2]){
     for(const y of [rect.top+rect.height/2,rect.top+rect.height*.25,rect.top+rect.height*.75]){
      const target=document.elementFromPoint(x,y);
