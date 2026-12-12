@@ -274,3 +274,20 @@ test('I05-E20 validates disposable archive byte integrity and recovery tool cont
  assert.ok(source.indexOf(after)>source.indexOf(' dock(restoreArgs,archive);'));
  assert.ok(source.indexOf(cleanup)>source.indexOf('PASS exact synthetic identities, sessions, roles, access state and advisory rows removed'));
 });
+
+test('I05-E21 compares disposable source schema and FORCE RLS continuity at recovery checkpoints',async()=>{
+ const {requireDisposableRecoverySchemaContinuity}=await import('./admin-advisory-environment-preflight.mjs');
+ const baseline={rls:true,forceRls:true,owner:'postgres',acl:[],constraints:['PRIMARY KEY (id)'],indexes:['synthetic index']};
+ assert.doesNotThrow(()=>requireDisposableRecoverySchemaContinuity(baseline,structuredClone(baseline)));
+ for(const changed of [{...baseline,rls:false},{...baseline,forceRls:false},{...baseline,owner:'other'},{...baseline,acl:[['synthetic']]},{...baseline,constraints:[]},{...baseline,indexes:[]}])assert.throws(()=>requireDisposableRecoverySchemaContinuity(baseline,changed),/Disposable recovery schema changed/);
+ const {forceRls,...missing}=baseline;
+ for(const invalid of [null,missing,{...baseline,forceRls:'true'},{...baseline,extra:true},{...baseline,indexes:null}])assert.throws(()=>requireDisposableRecoverySchemaContinuity(baseline,invalid),/Invalid disposable recovery schema observation/);
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ assert.ok(source.includes("'forceRls',c.relforcerowsecurity"));
+ const checkpoints=["verifySourceSchemaContinuity('before backup')","verifySourceSchemaContinuity('after malformed archive rejection')","verifySourceSchemaContinuity('after valid restore')","verifySourceSchemaContinuity('after exact synthetic cleanup')"];
+ assert.ok(checkpoints.every(checkpoint=>source.indexOf(checkpoint)>0));
+ assert.ok(source.indexOf(checkpoints[0])<source.indexOf('const archive=dock('));
+ assert.ok(source.indexOf(checkpoints[1])>source.indexOf('const rejected=spawnSync(')&&source.indexOf(checkpoints[1])<source.indexOf(' dock(restoreArgs,archive);'));
+ assert.ok(source.indexOf(checkpoints[2])>source.indexOf(' dock(restoreArgs,archive);'));
+ assert.ok(source.indexOf(checkpoints[3])>source.indexOf('PASS exact synthetic identities, sessions, roles, access state and advisory rows removed'));
+});

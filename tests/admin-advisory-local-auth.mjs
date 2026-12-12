@@ -15,7 +15,7 @@ const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
 assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
 // I05-E13: check the actual disposable engine before creating any fixtures.
 // Inspect only the image identity fields, never container configuration or credentials.
-const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence,captureDisposableArchiveIntegrity,requireDisposableArchiveIntegrity}=await import('./admin-advisory-environment-preflight.mjs');
+const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence,captureDisposableArchiveIntegrity,requireDisposableArchiveIntegrity,requireDisposableRecoverySchemaContinuity}=await import('./admin-advisory-environment-preflight.mjs');
 function preflightDocker(args) {
  const result=spawnSync('docker',args,{encoding:'utf8',timeout:30000,maxBuffer:65536});
  if(result.status!==0||result.error||result.signal)throw new Error('Disposable environment preflight command failed');
@@ -146,8 +146,14 @@ console.log('PASS integrated disposable PostgreSQL exact accepted archive tool v
 
 const table='private.admin_advisory_acknowledgments';
 const digest=database=>query(database,"select md5(coalesce(string_agg(row_to_json(t)::text,E'\\n' order by actor_id,scope,event_day),'')) from "+table+" t");
-const schema=database=>query(database,"select jsonb_build_object('rls',c.relrowsecurity,'owner',pg_get_userbyid(c.relowner),'acl',(select jsonb_agg(jsonb_build_array(x.grantor,x.grantee,x.privilege_type,x.is_grantable) order by x.grantor,x.grantee,x.privilege_type,x.is_grantable) from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) x),'constraints',(select jsonb_agg(pg_get_constraintdef(k.oid) order by k.conname) from pg_constraint k where k.conrelid=c.oid),'indexes',(select jsonb_agg(pg_get_indexdef(i.indexrelid) order by i.indexrelid::regclass::text) from pg_index i where i.indrelid=c.oid)) from pg_class c where c.oid='"+table+"'::regclass");
+const schema=database=>query(database,"select jsonb_build_object('rls',c.relrowsecurity,'forceRls',c.relforcerowsecurity,'owner',pg_get_userbyid(c.relowner),'acl',(select jsonb_agg(jsonb_build_array(x.grantor,x.grantee,x.privilege_type,x.is_grantable) order by x.grantor,x.grantee,x.privilege_type,x.is_grantable) from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) x),'constraints',(select jsonb_agg(pg_get_constraintdef(k.oid) order by k.conname) from pg_constraint k where k.conrelid=c.oid),'indexes',(select jsonb_agg(pg_get_indexdef(i.indexrelid) order by i.indexrelid::regclass::text) from pg_index i where i.indrelid=c.oid)) from pg_class c where c.oid='"+table+"'::regclass");
 const original=digest('postgres'),originalSchema=schema('postgres');
+const originalSchemaObservation=JSON.parse(originalSchema);
+function verifySourceSchemaContinuity(phase){
+ requireDisposableRecoverySchemaContinuity(originalSchemaObservation,JSON.parse(schema('postgres')));
+ console.log('PASS disposable source schema continuity including FORCE RLS: '+phase);
+}
+verifySourceSchemaContinuity('before backup');
 assert.match(original,/^[a-f0-9]{32}$/);
 const archive=dock(['pg_dump','-U','postgres','-d','postgres','-Fc','-t',table]);
 assert.ok(archive.length>0&&archive.length<4*1024*1024);
@@ -173,6 +179,7 @@ try{
  assert.ok(Number.isInteger(rejected.status)&&rejected.status!==0&&!rejected.error&&!rejected.signal,'Invalid archive must be rejected by restore');
  assert.equal(query(recoveryDb,"select to_regclass('"+table+"') is null"),'t');
  assert.equal(digest('postgres'),original);
+ verifySourceSchemaContinuity('after malformed archive rejection');
  console.log('PASS malformed advisory archive rejected without partial relation or source change');
  verifyArchiveIntegrityAndTools('after malformed archive rejection, before valid restore');
  dock(restoreArgs,archive);
@@ -185,6 +192,7 @@ try{
   assert.equal(query(recoveryDb,"select has_any_column_privilege('"+roleName+"','"+table+"','SELECT,INSERT,UPDATE,REFERENCES')"),'f');
  }
  assert.equal(digest('postgres'),original);
+ verifySourceSchemaContinuity('after valid restore');
  console.log('PASS scoped advisory physical archive restore: exact rows, RLS, ACL, constraints, indexes and source integrity');
 }finally{
  if(created)dock(['dropdb','-U','postgres',recoveryDb]);
@@ -206,5 +214,6 @@ assert.equal(query('postgres',"select count(*) from "+table),'0');
 console.log('PASS exact synthetic identities, sessions, roles, access state and advisory rows removed');
 verifyEnvironmentContinuity(query('postgres','SHOW server_version_num'),'after exact synthetic cleanup');
 verifyArchiveIntegrityAndTools('after exact synthetic cleanup');
+verifySourceSchemaContinuity('after exact synthetic cleanup');
 // The enclosing disposable stack is still destroyed by the mandatory workflow cleanup.
 

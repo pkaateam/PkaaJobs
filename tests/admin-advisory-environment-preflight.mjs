@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 // Disposable environment evidence only. No hosted operation or release authority.
 export function requireIntegratedPostgresVersion(value) {
@@ -83,4 +84,13 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   const actual=captureDisposableArchiveIntegrity(archive);
   if(actual.bytes!==baseline.bytes||actual.sha256!==baseline.sha256)throw new Error('Disposable archive bytes changed');
   return actual;
+ }
+
+ // Compare synthetic source schema snapshots without emitting their contents.
+ export function requireDisposableRecoverySchemaContinuity(baseline,current) {
+  const keys=['rls','forceRls','owner','acl','constraints','indexes'];
+  for(const value of [baseline,current]){
+   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||!keys.every(key=>Object.hasOwn(value,key))||typeof value.rls!=='boolean'||typeof value.forceRls!=='boolean'||typeof value.owner!=='string'||!value.owner||!Array.isArray(value.acl)||!Array.isArray(value.constraints)||!Array.isArray(value.indexes))throw new Error('Invalid disposable recovery schema observation');
+  }
+  if(!isDeepStrictEqual(baseline,current))throw new Error('Disposable recovery schema changed');
  }
