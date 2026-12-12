@@ -105,6 +105,19 @@ async function verifyViewport({anonKey,admin,candidate},width){
    await keyboardCheck();
 
   }
+  // Status updates must remain in the same live region without moving focus.
+  for(const index of [0,1,2]){
+   localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'status locale');
+   const buttons=[...root.querySelectorAll('button')],regions=[...root.querySelectorAll('[role="status"]')];
+   check(regions.length===2,'two status regions');
+   for(let i=0;i<buttons.length;i++){
+    const button=buttons[i],region=regions[i];
+    check(button.nextElementSibling===region&&region.tabIndex===-1,'nonfocusable adjacent status');
+    await activate(i);
+    check(region.isConnected&&root.querySelectorAll('[role="status"]')[i]===region,'persistent status region');
+    check(region.textContent.trim().length>0&&document.activeElement!==region,'status without focus transfer');
+   }
+  }
   // A user who moves focus during a request must not have focus stolen.
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'focus isolation locale');
