@@ -5949,6 +5949,7 @@ commit;
    await syncOwnedCompanies();
    if(roleGeneration!==sessionGeneration||!account)return;
    status('Signed in as '+account.user.email);
+   if(dashboardRoutes.has(location.hash))await navigateDashboard(false);
    // Authentication must not depend on the legacy vacancy schema.
    const loginGeneration=sessionGeneration;
    try{await syncPublishedBookmarks();if(loginGeneration===sessionGeneration)await refreshShared();}catch{if(account&&loginGeneration===sessionGeneration)status('Signed in as '+account.user.email+' — shared vacancies unavailable.');}
@@ -7995,6 +7996,68 @@ if(sharedNotificationCenterReleased===true){
  el('cloudSetup').onclick=()=>downloadFile(new Blob([el('pkaaSetupSql').textContent],{type:'text/plain'}),'PkaaJobs-Supabase-Setup.sql');
  el('cloudUrl').value='https://oqpnpmlhmkrdrncczjgp.supabase.co';el('cloudKey').value='sb_publishable_2Sn2WF5avI9QO7lKWSapzQ_CRDaxjYn';el('cloudUrl').readOnly=true;el('cloudKey').readOnly=true;
 
+ // Static hosting: only these fragments can select a protected dashboard.
+ const dashboardRoutes=new Map([
+   ['#/candidate','candidate'],['#/employer','employer'],['#/admin','admin']
+ ]);
+ let routeRevision=0,routeActive=false;
+ function clearDashboardRoute(){
+   routeRevision++;
+   if(!routeActive)return;
+   routeActive=false;
+   for(const id of ['candidateDashboard','employerDashboard'])el(id).open=false;
+   if(dashboardRoutes.has(location.hash))history.replaceState(history.state,'',location.pathname+location.search);
+ }
+ async function navigateDashboard(refreshRoles=true){
+   const revision=++routeRevision,hash=location.hash,role=dashboardRoutes.get(hash);
+   const dialog=el('pkaiTools');
+   if(!role){
+     if(routeActive){clearDashboardRoute();dialog.close();}
+     return;
+   }
+   if(!el('cloudReset').hidden)return;
+   routeActive=true;
+   for(const id of ['candidateDashboard','employerDashboard'])el(id).open=false;
+   const current=()=>revision===routeRevision&&location.hash===hash;
+   const reveal=()=>{
+     el('cloudSettings').open=true;
+     if(!dialog.open)dialog.showModal();
+   };
+   if(!account){
+     reveal();
+     status(tr('Sign in to open this dashboard.','ចូលគណនីដើម្បីបើកផ្ទាំងគ្រប់គ្រងនេះ។','请登录以打开此控制面板。'));
+     el('cloudEmail').focus();
+     return;
+   }
+   const generation=sessionGeneration,owner=account.user?.id;
+   if(refreshRoles)await syncAccountRoles();
+   if(!current()||generation!==sessionGeneration)return;
+   const allowed=owner&&account?.user?.id===owner&&currentUser?.id===owner&&
+     !el('cloudAccount').hidden&&hasVerifiedRole(role)&&
+     (role==='admin'||(role==='candidate'?canApplyAsCandidate():canPostAsEmployer()));
+   if(allowed){
+     if(role==='admin'){
+       if(openAdministratorCenter())return;
+     }else{
+       const panel=el(role+'Dashboard');
+       if(!panel.hidden){
+         reveal();
+         panel.open=true;
+         panel.querySelector('summary').focus();
+         panel.scrollIntoView({block:'start'});
+         return;
+       }
+     }
+   }
+   clearDashboardRoute();
+   reveal();
+   status(tr('Access could not be verified for this dashboard.','មិនអាចផ្ទៀងផ្ទាត់សិទ្ធិចូលផ្ទាំងគ្រប់គ្រងនេះបានទេ។','无法验证此控制面板的访问权限。'));
+   el('cloudStatus').scrollIntoView({block:'center'});
+ }
+ el('pkaiTools').addEventListener('close',()=>{if(!el('pkaiTools').open)clearDashboardRoute();});
+ window.addEventListener('pkaa-business-auth-change',()=>{if(!account&&routeActive)clearDashboardRoute();});
+ window.addEventListener('hashchange',()=>{void navigateDashboard();});
+
  // Supabase implicit recovery callback: keep the token in memory only.
  const recoveryParams=new URLSearchParams(location.hash.slice(1));
  if(recoveryParams.get('type')==='recovery'||recoveryParams.has('error_code')||recoveryParams.get('type')==='signup'){
@@ -8013,7 +8076,7 @@ if(sharedNotificationCenterReleased===true){
      }
    }catch(e){recoveryToken='';status(e.message);}
  }
- if(!recoveryParams.has('type')&&!recoveryParams.has('error_code'))window.addEventListener('load',async()=>{await restoreSession();await refreshHomeShared();},{once:true});else if(recoveryParams.get('type')==='recovery'){account=null;persistSession();}
+ if(!recoveryParams.has('type')&&!recoveryParams.has('error_code'))window.addEventListener('load',async()=>{await restoreSession();if(dashboardRoutes.has(location.hash))await navigateDashboard(false);await refreshHomeShared();},{once:true});else if(recoveryParams.get('type')==='recovery'){account=null;persistSession();}
  function imported(strict=false){
    try{
      const raw=localStorage.getItem(storageKey)||'[]';

@@ -46,7 +46,7 @@ assert.ok(source.includes("if(!row.verified||!company?.owner_id||company.id!==ro
 assert.ok(source.includes("resetSharedVacancies=()=>{sharedRefreshRevision++;sharedJobs=[];resetServerVacancySearch();loadCatalog();renderSharedVacancyCards();renderSharedVacancyCards(el('homeSharedVacancyCards'));};"),'Both catalog views clear and in-flight requests invalidate on account reset');
 console.log('PASS homepage published vacancy static integration');
 
-assert.ok(source.includes('await restoreSession();await refreshHomeShared();'),'Automatic catalog load follows session restoration');
+assert.ok(source.includes('await restoreSession();if(dashboardRoutes.has(location.hash))await navigateDashboard(false);await refreshHomeShared();'),'Automatic catalog load follows session restoration');
 assert.ok(source.includes('revision!==sharedRefreshRevision||generation!==sessionGeneration||owner!==account?.user?.id'),'Catalog rejects stale account responses');
 assert.ok(source.includes("cutoff+')&order=id.asc&limit=250'+(cursor?'&id=gt.'+cursor:'')"),'Consistent pagination cutoff and keyset cursor');
 console.log('PASS automatic published catalog wiring');

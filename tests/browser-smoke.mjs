@@ -249,6 +249,13 @@ window.addEventListener('load',()=>{
    byId('productRoadmap').close();
    check(!byId('productRoadmap').open,'Roadmap dialog closes');
    check(window.__browserFailures.length===0,'Page exceptions: '+window.__browserFailures.join('; '));
+   history.replaceState(null,'','#/candidate');
+   window.dispatchEvent(new HashChangeEvent('hashchange'));
+   check(byId('pkaiTools').open&&byId('cloudSettings').open&&!byId('cloudCredentials').hidden,'Guest route requires sign-in');
+   check(byId('candidateDashboard').hidden&&byId('adminControlCenter').hidden,'No guest dashboard access');
+   history.replaceState(null,'',location.href.split('#')[0]);
+   window.dispatchEvent(new HashChangeEvent('hashchange'));
+   check(!byId('pkaiTools').open,'Back to public catalog closes sign-in');
    document.documentElement.dataset.browserSmoke='passed';
  }catch(error){
    document.documentElement.dataset.browserSmoke='failed';

@@ -1,0 +1,21 @@
+name: Foundation dashboard routes
+on:
+  push:
+    branches: [develop/foundation-protected-routes]
+permissions:
+  contents: read
+jobs:
+  auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/auth-static.mjs
+      - run: node tests/auth-behavior.mjs
+      - run: node tests/foundation-routes.mjs
+      - run: node tests/browser-smoke.mjs
