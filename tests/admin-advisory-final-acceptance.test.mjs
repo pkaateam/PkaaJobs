@@ -106,3 +106,13 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.ok(workflow.includes('test "$version" = '+e.serverVersionNum));
  assert.ok(workflow.indexOf('test "$version" = '+e.serverVersionNum)<workflow.indexOf('Isolated PostgreSQL authorization and privacy acceptance'));
  });
+
+ test('I05-E09 consolidates accepted disposable environment evidence without hosted approval',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-accepted-environment.json'));
+ assert.deepEqual(e,{"revision":"1ac9e22852639279704f205b3f3cbd2f3a2f2151","runId":48986996892,"jobs":{"advisor":150672657907,"postgres":150672658161,"localAuth":150672658139},"regressionTests":80,"node":"22.23.5","supabaseCli":"2.122.1","standalonePostgres":{"versionNum":160016,"imageDigest":"sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"},"scope":"disposable-local-only","integratedPostgresVersion":"unverified","hostedCompatibility":"unverified","productionApproved":false});
+ const workflow=read('.github/workflows/admin-advisor-regression.yml');
+ assert.equal(workflow.split("node-version: '"+e.node+"'").length-1,2);
+ assert.ok(workflow.includes("version: '"+e.supabaseCli+"'"));
+ assert.ok(workflow.includes('image: postgres:16@'+e.standalonePostgres.imageDigest));
+ assert.ok(workflow.includes('test "$version" = '+e.standalonePostgres.versionNum));
+ });
