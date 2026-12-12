@@ -1,0 +1,19 @@
+{
+  "status": "draft",
+  "scope": "local-development-only",
+  "acceptedRevision": "7c8cda822a4205d44b4222f486143aa70f1a9226",
+  "runId": 48975273500,
+  "localEvidence": "passed",
+  "hostedCompatibility": "unverified",
+  "nonProductionEnvironmentApproved": false,
+  "productionApproved": false,
+  "hostedRecoveryApproved": false,
+  "mdmCertified": false,
+  "requiredReview": [
+    "environment ownership and isolation",
+    "schema and role contract",
+    "session lifecycle compatibility",
+    "privacy and recovery policy",
+    "founder authorization"
+  ]
+}

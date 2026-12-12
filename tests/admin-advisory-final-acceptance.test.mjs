@@ -44,3 +44,14 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.match(governance,/Do not claim complete erasure from active-row removal/);
  assert.match(governance,/No operator is appointed, no deletion is enabled/);
 });
+
+ test('I05-E01 environment readiness does not authorize hosted operation',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-environment-readiness.json'));
+ assert.deepEqual(e,{"status":"draft","scope":"local-development-only","acceptedRevision":"7c8cda822a4205d44b4222f486143aa70f1a9226","runId":48975273500,"localEvidence":"passed","hostedCompatibility":"unverified","nonProductionEnvironmentApproved":false,"productionApproved":false,"hostedRecoveryApproved":false,"mdmCertified":false,"requiredReview":["environment ownership and isolation","schema and role contract","session lifecycle compatibility","privacy and recovery policy","founder authorization"]});
+ assert.match(record,/48972719589/);
+ assert.match(record,/150626998265/);
+ assert.match(record,/150626998008/);
+ assert.match(record,/150626998367/);
+ assert.match(record,/not full-page accessibility certification/);
+ assert.match(html,/const adminAdvisoryAuditReleased=false;/);
+ });
