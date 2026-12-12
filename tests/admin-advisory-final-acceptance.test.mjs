@@ -116,3 +116,10 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.ok(workflow.includes('image: postgres:16@'+e.standalonePostgres.imageDigest));
  assert.ok(workflow.includes('test "$version" = '+e.standalonePostgres.versionNum));
  });
+
+ test('I05-E11 enforces separately accepted integrated PostgreSQL runtime version',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-integrated-postgres-evidence.json'));
+ assert.deepEqual(e,{"revision":"b3e7a18ea2d06c2aaa8fa1aacbf4545e43ea4f38","runId":48989068592,"jobId":150679158589,"integratedServerVersionNum":170011,"standaloneServerVersionNum":160016,"scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
+ assert.ok(read('tests/admin-advisory-local-auth.mjs').includes("integratedServerVersion!=='"+e.integratedServerVersionNum+"'"));
+ assert.notEqual(e.integratedServerVersionNum,e.standaloneServerVersionNum);
+ });

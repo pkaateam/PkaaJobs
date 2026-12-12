@@ -109,6 +109,7 @@ const dock=(args,input)=>{
 const query=(database,statement)=>dock(['psql','-X','-U','postgres','-d',database,'-v','ON_ERROR_STOP=1','-Atqc',statement]).toString('utf8').trim();
 const integratedServerVersion=query('postgres','SHOW server_version_num');
 if(!/^[1-9][0-9]{5}$/.test(integratedServerVersion))throw new Error('Invalid disposable PostgreSQL server version number');
+if(integratedServerVersion!=='170011')throw new Error('Unexpected disposable PostgreSQL server version number');
 console.log('PASS integrated disposable PostgreSQL server version number: '+integratedServerVersion);
 
 const table='private.admin_advisory_acknowledgments';

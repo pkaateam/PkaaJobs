@@ -1,0 +1,10 @@
+{
+  "revision": "b3e7a18ea2d06c2aaa8fa1aacbf4545e43ea4f38",
+  "runId": 48989068592,
+  "jobId": 150679158589,
+  "integratedServerVersionNum": 170011,
+  "standaloneServerVersionNum": 160016,
+  "scope": "disposable-local-only",
+  "hostedCompatibility": "unverified",
+  "productionApproved": false
+}
