@@ -731,7 +731,9 @@ console.log('PASS explicit external translation consent, private text excluded f
 
 const draftStart=source.indexOf(' function draftContext()'),draftEnd=source.indexOf(" handle('cloudSubmit'",draftStart);
 assert.ok(draftStart>=0&&draftEnd>draftStart);
-const draftFields={smartResume:{value:'Original CV'},smartDraft:{value:'Original message'},smartDraftBox:{hidden:true}};
+const draftFields={smartResume:{value:'Original CV'},smartDraft:{value:'Original message'},smartDraftBox:{hidden:true},
+ smartMatch:{textContent:'Old result'},smartPreparation:{hidden:false,open:true},smartPreparationText:{textContent:'Old advice'},
+ smartRecommendResults:{count:1,replaceChildren(){this.count=0;}},smartRecommendStatus:{textContent:'Old suggestions'}};
 let draftJob={cloudId:'job-1'},draftHandlers={},draftCalls=[],draftStatuses=[],draftMutation=()=>{},draftRows=[{cv:'Restored CV',message:'Restored message'}];
 const draftCtx={tr:english=>english,selectedCloudJob:()=>draftJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>draftFields[id],handle:(id,fn)=>{draftHandlers[id]=fn;},status:m=>draftStatuses.push(m),api:async(...args)=>{draftCalls.push(args);draftMutation();return draftRows;}};
 runInNewContext(source.slice(draftStart,draftEnd),draftCtx);
@@ -739,10 +741,18 @@ await draftHandlers.cloudLoad();
 assert.equal(draftFields.smartResume.value,'Restored CV');
 assert.equal(draftFields.smartDraft.value,'Restored message');
 assert.match(draftCalls[0][0],/owner_id=eq.owner/);
+assert.equal(draftFields.smartMatch.textContent,'');
+assert.deepEqual(draftFields.smartPreparation,{hidden:true,open:false});
+assert.equal(draftFields.smartPreparationText.textContent,'');
+assert.equal(draftFields.smartRecommendResults.count,0);
+assert.equal(draftFields.smartRecommendStatus.textContent,'');
 for(const changed of ['account','vacancy','vacancy-details','edit','role']){
  draftFields.smartResume.value='Original CV';draftFields.smartDraft.value='Original message';draftFields.smartDraftBox.hidden=true;draftStatuses=[];
+ draftFields.smartMatch.textContent='Current result';draftFields.smartRecommendResults.count=1;
  draftMutation=()=>{if(changed==='account')draftCtx.sessionGeneration++;if(changed==='vacancy')draftJob={cloudId:'job-2'};if(changed==='vacancy-details')draftJob={cloudId:'job-1',title:'Changed vacancy'};if(changed==='edit')draftFields.smartDraft.value='New edit';if(changed==='role')draftCtx.canApplyAsCandidate=()=>false;};
  await draftHandlers.cloudLoad();
+ assert.equal(draftFields.smartMatch.textContent,'Current result');
+ assert.equal(draftFields.smartRecommendResults.count,1);
  assert.equal(draftFields.smartResume.value,'Original CV');
  assert.equal(draftFields.smartDraft.value,changed==='edit'?'New edit':'Original message');
  assert.equal(draftFields.smartDraftBox.hidden,true);assert.equal(draftStatuses.length,0);
