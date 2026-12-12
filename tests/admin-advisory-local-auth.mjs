@@ -15,7 +15,7 @@ const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
 assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
 // I05-E13: check the actual disposable engine before creating any fixtures.
 // Inspect only the image identity fields, never container configuration or credentials.
-const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord}=await import('./admin-advisory-environment-preflight.mjs');
+const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity}=await import('./admin-advisory-environment-preflight.mjs');
 function preflightDocker(args) {
  const result=spawnSync('docker',args,{encoding:'utf8',timeout:30000,maxBuffer:65536});
  if(result.status!==0||result.error||result.signal)throw new Error('Disposable environment preflight command failed');
@@ -127,6 +127,14 @@ const integratedServerVersion=query('postgres','SHOW server_version_num');
 if(!/^[1-9][0-9]{5}$/.test(integratedServerVersion))throw new Error('Invalid disposable PostgreSQL server version number');
 if(integratedServerVersion!=='170011')throw new Error('Unexpected disposable PostgreSQL server version number');
 console.log('PASS integrated disposable PostgreSQL server version number: '+integratedServerVersion);
+const initialEnvironment={version:preflightVersion,imageId:imageEvidence.imageId,repoDigests:imageEvidence.repoDigests};
+function verifyEnvironmentContinuity(version,phase){
+ const imageId=preflightDocker(['inspect','--type','container','--format','{{.Image}}',container]);
+ const repoDigests=JSON.parse(preflightDocker(['image','inspect','--format','{{json .RepoDigests}}',imageId]));
+ requireIntegratedEnvironmentContinuity(initialEnvironment,{version,imageId,repoDigests},acceptedImage);
+ console.log('PASS integrated disposable PostgreSQL environment continuity: '+phase);
+}
+verifyEnvironmentContinuity(integratedServerVersion,'before physical archive recovery');
 
 const table='private.admin_advisory_acknowledgments';
 const digest=database=>query(database,"select md5(coalesce(string_agg(row_to_json(t)::text,E'\\n' order by actor_id,scope,event_day),'')) from "+table+" t");
@@ -175,5 +183,6 @@ for(const [relation,column] of [['auth.users','id'],['auth.sessions','user_id'],
 }
 assert.equal(query('postgres',"select count(*) from "+table),'0');
 console.log('PASS exact synthetic identities, sessions, roles, access state and advisory rows removed');
+verifyEnvironmentContinuity(query('postgres','SHOW server_version_num'),'after exact synthetic cleanup');
 // The enclosing disposable stack is still destroyed by the mandatory workflow cleanup.
 

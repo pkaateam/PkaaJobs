@@ -30,3 +30,15 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   normalizeIntegratedImageEvidence(record.imageId,[record.repoDigest]);
   return Object.freeze({...record});
  }
+
+ // Compare two observations against the accepted baseline, without claiming pull pinning.
+ export function requireIntegratedEnvironmentContinuity(baseline,current,accepted) {
+  if(baseline===null||current===null||typeof baseline!=='object'||typeof current!=='object')throw new Error('Invalid disposable environment observation');
+  const evidence=validateIntegratedImageEvidenceRecord(accepted);
+  const previousVersion=requireIntegratedPostgresVersion(baseline.version);
+  const currentVersion=requireIntegratedPostgresVersion(current.version);
+  const previous=requireAcceptedIntegratedImage(baseline.imageId,baseline.repoDigests,evidence);
+  const observed=requireAcceptedIntegratedImage(current.imageId,current.repoDigests,evidence);
+  if(previousVersion!==currentVersion||previous.imageId!==observed.imageId||JSON.stringify(previous.repoDigests)!==JSON.stringify(observed.repoDigests))throw new Error('Disposable PostgreSQL environment observation changed');
+  return {version:currentVersion,...observed};
+ }

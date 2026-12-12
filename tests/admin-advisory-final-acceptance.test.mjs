@@ -206,3 +206,19 @@ test('I05-E16 measured standalone version is passed to the integrated mismatch a
  const unexpected=execute('170011');
  assert.ok(Number.isInteger(unexpected.status)&&unexpected.status!==0&&!unexpected.error&&!unexpected.signal);
 });
+
+test('I05-E17 requires accepted integrated environment continuity during recovery and after cleanup',async()=>{
+ const {requireIntegratedEnvironmentContinuity}=await import('./admin-advisory-environment-preflight.mjs');
+ const accepted=JSON.parse(read('database/review/admin-advisory-integrated-image-evidence.json'));
+ const baseline={version:'170011',imageId:accepted.imageId,repoDigests:[accepted.repoDigest]};
+ assert.deepEqual(requireIntegratedEnvironmentContinuity(baseline,baseline,accepted),{...baseline,imageDigestPinned:false});
+ assert.deepEqual(requireIntegratedEnvironmentContinuity(baseline,{...baseline,repoDigests:[accepted.repoDigest,accepted.repoDigest]},accepted),{...baseline,imageDigestPinned:false});
+ for(const current of [null,{...baseline,version:'160016'},{...baseline,imageId:'sha256:'+'d'.repeat(64)},{...baseline,repoDigests:[]},{...baseline,repoDigests:[accepted.repoDigest,'example.invalid/postgres@'+accepted.imageId]}]){
+  assert.throws(()=>requireIntegratedEnvironmentContinuity(baseline,current,accepted),/disposable|Disposable/);
+ }
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ const before="verifyEnvironmentContinuity(integratedServerVersion,'before physical archive recovery')";
+ const after="verifyEnvironmentContinuity(query('postgres','SHOW server_version_num'),'after exact synthetic cleanup')";
+ assert.ok(source.indexOf(before)>0&&source.indexOf(before)<source.indexOf("const archive=dock("));
+ assert.ok(source.indexOf(after)>source.indexOf("PASS exact synthetic identities, sessions, roles, access state and advisory rows removed"));
+});
