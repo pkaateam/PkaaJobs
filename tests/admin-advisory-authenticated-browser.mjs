@@ -162,6 +162,21 @@ async function verifyViewport({anonKey,admin,candidate},width){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'restored color locale');
    checkLayout();await keyboardCheck(false);
   }
+  // Text enlargement regression in the isolated component fixture.
+  const originalFontSize=document.documentElement.style.fontSize;
+  try{
+   document.documentElement.style.fontSize='200%';
+   for(const index of [0,1,2]){
+    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'enlarged text locale');
+    const controls=[...root.querySelectorAll('button')];
+    for(const control of controls)control.style.fontSize='2em';
+    checkLayout();
+    for(const control of controls){
+     check(control.scrollWidth<=control.clientWidth+1,'enlarged control text horizontal containment');
+     check(control.scrollHeight<=control.clientHeight+1,'enlarged control text vertical containment');
+    }
+   }
+  }finally{document.documentElement.style.fontSize=originalFontSize;}
   // Status updates must remain in the same live region without moving focus.
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'status locale');
