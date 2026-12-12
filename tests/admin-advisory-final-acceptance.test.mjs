@@ -61,7 +61,7 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.deepEqual(e,{"revision":"5df248205b1c0296a0ef7244f16ea914375a94c5","runId":48975595553,"jobs":{"advisor":150636199240,"postgres":150636198928,"localAuth":150636198521},"local":{"nodeMajor":22,"postgresMajor":16,"supabaseCliSelector":"v2.stable","exactCliVersionRecordedInManifest":false,"scope":"disposable-only"},"hosted":{"status":"unverified","approved":false},"productionApproved":false});
  const workflow=read('.github/workflows/admin-advisor-regression.yml');
  assert.match(workflow,/node-version: '22\.23\.5'/);
- assert.match(workflow,/image: postgres:16/);
+ assert.match(workflow,/image: postgres:16@sha256:[a-f0-9]{64}/);
  assert.match(workflow,/version: '2\.122\.1'/);
  assert.equal(JSON.parse(read('database/review/admin-advisory-environment-readiness.json')).hostedCompatibility,'unverified');
  });
@@ -77,4 +77,10 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.deepEqual(e,{"revision":"b2b9b7fea4ad7b07e790bd0c87645650be8864af","runId":48980177377,"jobs":[150650934994,150650934940],"component":"node","previousSelector":"22","resolvedVersion":"22.23.5","scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
  const workflow=read('.github/workflows/admin-advisor-regression.yml');
  assert.equal([...workflow.matchAll(/node-version: '22\.23\.5'/g)].length,2);
+ });
+
+ test('I05-E05 pins the standalone PostgreSQL service to the accepted image digest',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-postgres-image-evidence.json'));
+ assert.deepEqual(e,{"revision":"2512a620edbed6294dc9301fd39422a2c1ce3033","runId":48981064817,"jobId":150653800232,"component":"standalone-postgres-service","previousSelector":"postgres:16","resolvedDigest":"sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a","scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
+ assert.ok(read('.github/workflows/admin-advisor-regression.yml').includes('image: postgres:16@'+e.resolvedDigest+'\n'));
  });
