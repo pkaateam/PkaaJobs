@@ -172,3 +172,18 @@ test('I05-E14 accepted disposable image evidence rejects image identity drift be
  assert.ok(source.indexOf('const imageEvidence=requireAcceptedIntegratedImage(')<source.indexOf('const marker=randomUUID()'));
  assert.match(source,/OBSERVED integrated disposable PostgreSQL image identity \(not pinned\)/);
 });
+
+test('I05-E15 validates accepted image evidence schema, provenance and development-only scope',async()=>{
+ const {validateIntegratedImageEvidenceRecord}=await import('./admin-advisory-environment-preflight.mjs');
+ const e=JSON.parse(read('database/review/admin-advisory-integrated-image-evidence.json'));
+ const verified=validateIntegratedImageEvidenceRecord(e);
+ assert.deepEqual(verified,e);
+ assert.ok(Object.isFrozen(verified));
+ const {jobId,...missing}=e;
+ for(const bad of [null,[],missing,{...e,extra:true},{...e,revision:'invalid'},{...e,runId:0},{...e,jobId:'1'},{...e,regressionTests:0},{...e,serverVersionNum:160016},{...e,scope:'hosted'},{...e,hostedCompatibility:'verified'},{...e,productionApproved:true},{...e,imageDigestPinned:true},{...e,imageId:'invalid'},{...e,repoDigest:'example.invalid/postgres@'+e.imageId}]){
+  assert.throws(()=>validateIntegratedImageEvidenceRecord(bad),/Invalid disposable/);
+ }
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ assert.ok(source.indexOf('const acceptedImage=validateIntegratedImageEvidenceRecord(')>0);
+ assert.ok(source.indexOf('const acceptedImage=validateIntegratedImageEvidenceRecord(')<source.indexOf('const imageEvidence=requireAcceptedIntegratedImage('));
+});

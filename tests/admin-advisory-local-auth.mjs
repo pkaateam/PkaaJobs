@@ -15,7 +15,7 @@ const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
 assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
 // I05-E13: check the actual disposable engine before creating any fixtures.
 // Inspect only the image identity fields, never container configuration or credentials.
-const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage}=await import('./admin-advisory-environment-preflight.mjs');
+const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord}=await import('./admin-advisory-environment-preflight.mjs');
 function preflightDocker(args) {
  const result=spawnSync('docker',args,{encoding:'utf8',timeout:30000,maxBuffer:65536});
  if(result.status!==0||result.error||result.signal)throw new Error('Disposable environment preflight command failed');
@@ -23,7 +23,8 @@ function preflightDocker(args) {
 }
 const preflightVersion=requireIntegratedPostgresVersion(preflightDocker(['exec',container,'psql','-X','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-Atqc','SHOW server_version_num']));
 const preflightImageId=preflightDocker(['inspect','--type','container','--format','{{.Image}}',container]);
-const acceptedImage=JSON.parse(readFileSync(new URL('../database/review/admin-advisory-integrated-image-evidence.json',import.meta.url),'utf8'));
+const acceptedImage=validateIntegratedImageEvidenceRecord(JSON.parse(readFileSync(new URL('../database/review/admin-advisory-integrated-image-evidence.json',import.meta.url),'utf8')));
+console.log('PASS integrated disposable PostgreSQL evidence record validated (development-only)');
 const imageEvidence=requireAcceptedIntegratedImage(preflightImageId,JSON.parse(preflightDocker(['image','inspect','--format','{{json .RepoDigests}}',preflightImageId])),acceptedImage);
 console.log('PASS integrated disposable PostgreSQL accepted image identity (verification, not pinning)');
 console.log('PASS integrated disposable PostgreSQL preflight server version: '+preflightVersion);

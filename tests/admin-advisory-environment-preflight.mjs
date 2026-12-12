@@ -19,3 +19,14 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   if(observed.imageId!==accepted.imageId||!observed.repoDigests.includes(accepted.repoDigest))throw new Error('Unexpected disposable PostgreSQL image identity');
   return observed;
  }
+
+ // Evidence is an immutable historical observation, not an operational approval.
+ export function validateIntegratedImageEvidenceRecord(record) {
+  const fields=['revision','runId','jobId','regressionTests','serverVersionNum','imageId','repoDigest','imageDigestPinned','scope','hostedCompatibility','productionApproved'];
+  if(record===null||typeof record!=='object'||Array.isArray(record)||Object.keys(record).length!==fields.length||!fields.every(k=>Object.hasOwn(record,k)))throw new Error('Invalid disposable environment evidence record');
+  if(typeof record.revision!=='string'||record.revision.length!==40||!/^[a-f0-9]{40}$/.test(record.revision)||![record.runId,record.jobId,record.regressionTests].every(n=>Number.isSafeInteger(n)&&n>0))throw new Error('Invalid disposable environment evidence provenance');
+  if(record.serverVersionNum!==170011||record.scope!=='disposable-local-only'||record.hostedCompatibility!=='unverified'||record.imageDigestPinned!==false||record.productionApproved!==false)throw new Error('Invalid disposable environment evidence scope or version');
+  if(typeof record.repoDigest!=='string'||!/^public\.ecr\.aws\/supabase\/postgres@sha256:[a-f0-9]{64}$/.test(record.repoDigest))throw new Error('Invalid disposable environment evidence repository');
+  normalizeIntegratedImageEvidence(record.imageId,[record.repoDigest]);
+  return Object.freeze({...record});
+ }
