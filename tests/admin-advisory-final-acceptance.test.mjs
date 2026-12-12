@@ -123,3 +123,15 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  assert.ok(read('tests/admin-advisory-local-auth.mjs').includes("integratedServerVersion!=='"+e.integratedServerVersionNum+"'"));
  assert.notEqual(e.integratedServerVersionNum,e.standaloneServerVersionNum);
  });
+
+ test('I05-E12 consolidates both accepted database environments without release authorization',()=>{
+ const e=JSON.parse(read('database/review/admin-advisory-environment-consolidation.json'));
+ assert.deepEqual(e,{"revision":"2cacc9744ea85b68615867f54815a675dd5ff0cb","runId":48989621177,"jobs":{"advisor":150680919337,"postgres":150680919697,"localAuth":150680919638},"regressionTests":82,"scope":"disposable-local-only","node":"22.23.5","supabaseCli":"2.122.1","standalonePostgres":{"versionNum":160016,"imageDigest":"sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"},"integratedPostgres":{"versionNum":170011,"imageDigestPinned":false},"hostedCompatibility":"unverified","productionApproved":false,"hostedRecoveryApproved":false,"mdmCertified":false});
+ const standalone=JSON.parse(read('database/review/admin-advisory-accepted-environment.json'));
+ const integrated=JSON.parse(read('database/review/admin-advisory-integrated-postgres-evidence.json'));
+ assert.deepEqual(e.standalonePostgres,standalone.standalonePostgres);
+ assert.equal(e.integratedPostgres.versionNum,integrated.integratedServerVersionNum);
+ assert.equal(e.node,standalone.node);
+ assert.equal(e.supabaseCli,standalone.supabaseCli);
+ assert.match(read('database/review/admin-advisory-final-acceptance.md'),/I05-E12 — Scoped environment readiness consolidation/);
+ });
