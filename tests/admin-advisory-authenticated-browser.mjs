@@ -79,6 +79,15 @@ async function verifyViewport({anonKey,admin,candidate},width){
    check(rect.top-extent>=0&&rect.bottom+extent<=innerHeight,'focus outline within vertical viewport');
    const hit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
    check(hit===button||button.contains(hit),'focused control not obscured at center');
+   // Negative control: a temporary fixture overlay must be detected by hit testing.
+   const cover=document.createElement('div');
+   Object.assign(cover.style,{position:'fixed',left:(rect.left+rect.width/2-3)+'px',top:(rect.top+rect.height/2-3)+'px',width:'6px',height:'6px',zIndex:'2147483647',pointerEvents:'auto'});
+   document.body.append(cover);
+   try{check(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)===cover,'obstruction negative control detected');}
+   finally{cover.remove();}
+   const restoredHit=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+   check(restoredHit===button||button.contains(restoredHit),'obstruction fixture cleanup restores hit target');
+
    for(const y of [rect.top+2,rect.bottom-2]){
     for(const x of [rect.left+rect.width*.25,rect.left+rect.width*.5,rect.left+rect.width*.75]){
      const target=document.elementFromPoint(x,y);
