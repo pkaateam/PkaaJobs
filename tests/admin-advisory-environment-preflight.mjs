@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 // Disposable environment evidence only. No hosted operation or release authority.
 export function requireIntegratedPostgresVersion(value) {
  if(typeof value!=='string'||! /^(?:[1-9][0-9]{5})$/.test(value)||value.length!==6) throw new Error('Invalid disposable PostgreSQL server version number');
@@ -70,4 +71,16 @@ export function normalizeIntegratedImageEvidence(imageId,repoDigests) {
   if(record.serverVersionNum!==170011||record.pg_dump!=='17.11'||record.pg_restore!=='17.11'||record.clientVersionPinned!==false||record.scope!=='disposable-local-only'||record.hostedCompatibility!=='unverified'||record.productionApproved!==false)throw new Error('Invalid disposable archive evidence scope or version');
   if(!observed||observed.serverMajor!==17||observed.pg_dump!==record.pg_dump||observed.pg_restore!==record.pg_restore||observed.clientVersionPinned!==false)throw new Error('Unexpected disposable archive tool version');
   return Object.freeze({...record});
+ }
+
+ // Keep synthetic archive integrity evidence in memory; do not log or persist archive hashes.
+ export function captureDisposableArchiveIntegrity(archive) {
+  if(!Buffer.isBuffer(archive)||archive.length===0||archive.length>=4*1024*1024)throw new Error('Invalid disposable archive bytes');
+  return Object.freeze({bytes:archive.length,sha256:createHash('sha256').update(archive).digest('hex')});
+ }
+ export function requireDisposableArchiveIntegrity(archive,baseline) {
+  if(!baseline||!Number.isSafeInteger(baseline.bytes)||typeof baseline.sha256!=='string'||baseline.sha256.length!==64||!/^[a-f0-9]{64}$/.test(baseline.sha256))throw new Error('Invalid disposable archive integrity baseline');
+  const actual=captureDisposableArchiveIntegrity(archive);
+  if(actual.bytes!==baseline.bytes||actual.sha256!==baseline.sha256)throw new Error('Disposable archive bytes changed');
+  return actual;
  }

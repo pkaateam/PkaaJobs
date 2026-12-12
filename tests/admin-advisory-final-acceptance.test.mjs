@@ -252,3 +252,25 @@ test('I05-E19 enforces exact previously observed disposable archive tool version
  const gate=source.indexOf('requireAcceptedArchiveToolEvidence(archiveToolEvidence,acceptedArchive)');
  assert.ok(gate>source.indexOf('const archiveToolEvidence=requireArchiveToolCompatibility(')&&gate<source.indexOf('const archive=dock('));
 });
+
+test('I05-E20 validates disposable archive byte integrity and recovery tool continuity',async()=>{
+ const {captureDisposableArchiveIntegrity,requireDisposableArchiveIntegrity}=await import('./admin-advisory-environment-preflight.mjs');
+ const original=Buffer.from('synthetic archive bytes');
+ const baseline=captureDisposableArchiveIntegrity(original);
+ assert.ok(Object.isFrozen(baseline));
+ assert.equal(baseline.bytes,original.length);
+ assert.match(baseline.sha256,/^[a-f0-9]{64}$/);
+ assert.deepEqual(requireDisposableArchiveIntegrity(Buffer.from(original),baseline),baseline);
+ const changed=Buffer.from(original);changed[0]^=1;
+ for(const value of [changed,original.subarray(1),Buffer.concat([original,Buffer.from('x')])])assert.throws(()=>requireDisposableArchiveIntegrity(value,baseline),/Disposable archive bytes changed/);
+ for(const invalid of [null,'bytes',Buffer.alloc(0),Buffer.alloc(4*1024*1024)])assert.throws(()=>captureDisposableArchiveIntegrity(invalid),/Invalid disposable archive bytes/);
+ assert.throws(()=>requireDisposableArchiveIntegrity(original,{bytes:original.length,sha256:'invalid'}),/Invalid disposable archive integrity baseline/);
+ const source=read('tests/admin-advisory-local-auth.mjs');
+ const before="verifyArchiveIntegrityAndTools('after malformed archive rejection, before valid restore')";
+ const after="verifyArchiveIntegrityAndTools('after valid restore')";
+ const cleanup="verifyArchiveIntegrityAndTools('after exact synthetic cleanup')";
+ assert.ok(source.indexOf(before)>source.indexOf('PASS malformed advisory archive rejected'));
+ assert.ok(source.indexOf(before)<source.indexOf(' dock(restoreArgs,archive);'));
+ assert.ok(source.indexOf(after)>source.indexOf(' dock(restoreArgs,archive);'));
+ assert.ok(source.indexOf(cleanup)>source.indexOf('PASS exact synthetic identities, sessions, roles, access state and advisory rows removed'));
+});

@@ -15,7 +15,7 @@ const role=k=>JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;
 assert.equal(role(status.ANON_KEY),'anon');assert.equal(role(status.SERVICE_ROLE_KEY),'service_role');
 // I05-E13: check the actual disposable engine before creating any fixtures.
 // Inspect only the image identity fields, never container configuration or credentials.
-const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence}=await import('./admin-advisory-environment-preflight.mjs');
+const {requireIntegratedPostgresVersion,requireAcceptedIntegratedImage,validateIntegratedImageEvidenceRecord,requireIntegratedEnvironmentContinuity,requireArchiveToolCompatibility,requireAcceptedArchiveToolEvidence,captureDisposableArchiveIntegrity,requireDisposableArchiveIntegrity}=await import('./admin-advisory-environment-preflight.mjs');
 function preflightDocker(args) {
  const result=spawnSync('docker',args,{encoding:'utf8',timeout:30000,maxBuffer:65536});
  if(result.status!==0||result.error||result.signal)throw new Error('Disposable environment preflight command failed');
@@ -151,6 +151,17 @@ const original=digest('postgres'),originalSchema=schema('postgres');
 assert.match(original,/^[a-f0-9]{32}$/);
 const archive=dock(['pg_dump','-U','postgres','-d','postgres','-Fc','-t',table]);
 assert.ok(archive.length>0&&archive.length<4*1024*1024);
+const archiveIntegrity=captureDisposableArchiveIntegrity(archive);
+function verifyArchiveIntegrityAndTools(phase){
+ requireDisposableArchiveIntegrity(archive,archiveIntegrity);
+ const current=requireArchiveToolCompatibility(query('postgres','SHOW server_version_num'),{
+  pg_dump:dock(['pg_dump','--version']).toString('utf8').trim(),
+  pg_restore:dock(['pg_restore','--version']).toString('utf8').trim()
+ });
+ requireAcceptedArchiveToolEvidence(current,acceptedArchive);
+ console.log('PASS disposable archive byte integrity and exact archive tool versions: '+phase);
+}
+
 let created=false;
 try{
  dock(['createdb','-U','postgres',recoveryDb]);created=true;
@@ -163,7 +174,9 @@ try{
  assert.equal(query(recoveryDb,"select to_regclass('"+table+"') is null"),'t');
  assert.equal(digest('postgres'),original);
  console.log('PASS malformed advisory archive rejected without partial relation or source change');
+ verifyArchiveIntegrityAndTools('after malformed archive rejection, before valid restore');
  dock(restoreArgs,archive);
+ verifyArchiveIntegrityAndTools('after valid restore');
  assert.equal(digest(recoveryDb),original);
  assert.deepEqual(JSON.parse(schema(recoveryDb)),JSON.parse(originalSchema));
  assert.equal(query(recoveryDb,"select count(*) from "+table),'2');
@@ -192,5 +205,6 @@ for(const [relation,column] of [['auth.users','id'],['auth.sessions','user_id'],
 assert.equal(query('postgres',"select count(*) from "+table),'0');
 console.log('PASS exact synthetic identities, sessions, roles, access state and advisory rows removed');
 verifyEnvironmentContinuity(query('postgres','SHOW server_version_num'),'after exact synthetic cleanup');
+verifyArchiveIntegrityAndTools('after exact synthetic cleanup');
 // The enclosing disposable stack is still destroyed by the mandatory workflow cleanup.
 
