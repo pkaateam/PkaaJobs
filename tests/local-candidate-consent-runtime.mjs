@@ -234,10 +234,6 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   let checkouts=0;
   const uncertain=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
    const actual=await options.connect(),n=++checkouts;
-   if(n===2){
-    const identity=await actual.query('select pg_backend_pid() as pid');
-    assert.equal(identity.rows.length,1);assert.ok(Number.isSafeInteger(identity.rows[0].pid));backendPid=identity.rows[0].pid;
-   }
    return {...actual,async query(sql,params){
     queries.push([n,sql]);const result=await actual.query(sql,params);
     if(n===2&&sql==='commit'){assert.equal(result.command,'COMMIT');throw Error('Synthetic lost reservation commit acknowledgement');}
@@ -331,9 +327,30 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.match(readbackJobId,uuid);assert.notEqual(readbackJobId,freshJobId);
   assert.equal(readbackSnapshot(),'0');
   const newlyReserved={...request,jobId:readbackJobId},seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  // The transaction owns the connection only after connect returns.
+  async function identifyReservationBackend(client){
+   try{
+    const {rows}=await client.query('select pg_backend_pid() as pid');
+    assert.equal(rows.length,1);
+    const {pid}=rows[0];
+    assert.ok(Number.isSafeInteger(pid)&&pid>0);
+    return pid;
+   }catch(error){
+    await client.release(true);
+    throw error;
+   }
+  }
+  // A failed probe must discard exactly once before propagating the error.
+  const probeError=Error('Synthetic backend identification failure'),discards=[];
+  await assert.rejects(identifyReservationBackend({
+   async query(){throw probeError;},
+   async release(discard){discards.push(discard);}
+  }),error=>error===probeError);
+  assert.deepEqual(discards,[true]);
   let checkouts=0,finish,terminalSql,reads=0,backendPid;
   const stalled=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
    const actual=await options.connect(),n=++checkouts;
+   if(n===2)backendPid=await identifyReservationBackend(actual);
    return {...actual,async query(sql,params){
     queries.push([n,sql]);const result=await actual.query(sql,params);
     if(n===2&&sql.includes(' as pool_clean,')&&++reads===2){
