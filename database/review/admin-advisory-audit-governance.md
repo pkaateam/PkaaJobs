@@ -18,3 +18,7 @@ Before promotion, Founder must approve duration, deletion policy and authorized 
 
 ## Acceptance evidence
 The rollback-only SQL and disposable PostgreSQL fixture test denied API roles, exact date boundary, 500-row cap, remainder cleanup, repeat invocation, preserved current report, and rollback. Source tests cover the absence of a public purge endpoint. Record exact revision and CI results separately. MDM mapping: data minimization, restricted access, human oversight, evidence-driven acceptance, Founder-controlled release, and zero additional infrastructure cost. Final authoritative MDM reconciliation remains a release prerequisite.
+
+## I05-C — Privacy lifecycle readiness (review only)
+
+The advisory-specific draft is recorded in admin-advisory-lifecycle-readiness.json. The 30-day period and 500-row limit remain proposals, not approved policy. Account erasure requires manual review of identity-linked acknowledgment records, applicable holds and exceptions, authorization, and separate backup and log disposition. Do not claim complete erasure from active-row removal or disposable fixture cleanup. Restored copies require a separate approved reconciliation before any operational use. No operator is appointed, no deletion is enabled, and no hosted recovery is approved. Keep the existing production gate disabled. Do not alter business audit or Founder Bot records. The platform retention register remains a separate draft; this scoped record does not approve it.

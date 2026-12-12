@@ -1,0 +1,13 @@
+{
+  "status": "draft",
+  "retentionApproved": false,
+  "deletionEnabled": false,
+  "hostedRecoveryApproved": false,
+  "proposedRetentionDays": 30,
+  "proposedBatchLimit": 500,
+  "accountErasure": "manual-review-only",
+  "holdReviewRequired": true,
+  "backupErasureVerified": false,
+  "founderApprovalRef": null,
+  "legalReviewRef": null
+}

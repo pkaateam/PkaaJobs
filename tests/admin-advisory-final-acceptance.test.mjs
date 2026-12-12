@@ -33,3 +33,14 @@ test('I05-B reconciled evidence preserves historical and production boundaries',
  assert.match(section[1],/Acknowledgment is not proof of human review/);
  assert.match(section[1],/No hosted recovery authorization/);
 });
+
+test('I05-C advisory lifecycle remains a non-operational draft',()=>{
+ const p=JSON.parse(read('database/review/admin-advisory-lifecycle-readiness.json'));
+ assert.deepEqual(p,{"status":"draft","retentionApproved":false,"deletionEnabled":false,"hostedRecoveryApproved":false,"proposedRetentionDays":30,"proposedBatchLimit":500,"accountErasure":"manual-review-only","holdReviewRequired":true,"backupErasureVerified":false,"founderApprovalRef":null,"legalReviewRef":null});
+ const g=JSON.parse(read('docs/privacy-retention-governance.json'));
+ assert.equal(g.retentionApproved,false);
+ assert.equal(g.deletionEnabled,false);
+ const governance=read('database/review/admin-advisory-audit-governance.md');
+ assert.match(governance,/Do not claim complete erasure from active-row removal/);
+ assert.match(governance,/No operator is appointed, no deletion is enabled/);
+});
