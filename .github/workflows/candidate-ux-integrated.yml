@@ -1,4 +1,4 @@
-name: UX-R32 Candidate saved draft guidance acceptance
+name: UX-R33 Candidate draft restoration acceptance
 on:
   push:
     branches:
@@ -63,6 +63,7 @@ jobs:
           python tests/candidate-application-draft-ux.py
           python tests/candidate-draft-action-guidance-ux.py
           python tests/candidate-saved-draft-guidance-ux.py
+          python tests/candidate-draft-restore-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
