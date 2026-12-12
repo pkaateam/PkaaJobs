@@ -224,6 +224,14 @@ async function verifyViewport({anonKey,admin,candidate},width){
    }
   }finally{spacing.remove();}
   check(!spacing.isConnected,'text spacing fixture removed');
+  await setForced(true);
+  try{
+   for(const index of [0,1,2]){
+    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'forced color without spacing locale');
+    check(!spacing.isConnected,'spacing remains removed');
+    checkLayout();await keyboardCheck(true);
+   }
+  }finally{await setForced(false);}
   for(const index of [0,1,2]){
    localeIndex=index;document.documentElement.lang=['en','km','zh'][index];check(mount(),'post spacing locale');
    checkLayout();await keyboardCheck(false);
