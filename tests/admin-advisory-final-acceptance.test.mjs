@@ -76,7 +76,7 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  const e=JSON.parse(read('database/review/admin-advisory-node-version-evidence.json'));
  assert.deepEqual(e,{"revision":"b2b9b7fea4ad7b07e790bd0c87645650be8864af","runId":48980177377,"jobs":[150650934994,150650934940],"component":"node","previousSelector":"22","resolvedVersion":"22.23.5","scope":"disposable-local-only","hostedCompatibility":"unverified","productionApproved":false});
  const workflow=read('.github/workflows/admin-advisor-regression.yml');
- assert.equal([...workflow.matchAll(/node-version: '22\.23\.5'/g)].length,2);
+ assert.equal([...workflow.matchAll(/node-version: '22\.23\.5'/g)].length,3);
  });
 
  test('I05-E05 pins the standalone PostgreSQL service to the accepted image digest',()=>{
@@ -87,7 +87,7 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
 
  test('I05-E06 verifies installed runtime versions before disposable execution',()=>{
  const workflow=read('.github/workflows/admin-advisor-regression.yml');
- assert.equal(workflow.split('run: test "$(node --version)" = v22.23.5').length-1,2);
+ assert.equal(workflow.split('run: test "$(node --version)" = v22.23.5').length-1,3);
  assert.equal(workflow.split('run: test "$(supabase --version)" = 2.122.1').length-1,1);
  assert.ok(workflow.indexOf('Verify installed disposable CLI version')<workflow.indexOf('Start disposable loopback-only Auth stack'));
  });
@@ -111,7 +111,7 @@ test('I05-C advisory lifecycle remains a non-operational draft',()=>{
  const e=JSON.parse(read('database/review/admin-advisory-accepted-environment.json'));
  assert.deepEqual(e,{"revision":"1ac9e22852639279704f205b3f3cbd2f3a2f2151","runId":48986996892,"jobs":{"advisor":150672657907,"postgres":150672658161,"localAuth":150672658139},"regressionTests":80,"node":"22.23.5","supabaseCli":"2.122.1","standalonePostgres":{"versionNum":160016,"imageDigest":"sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a"},"scope":"disposable-local-only","integratedPostgresVersion":"unverified","hostedCompatibility":"unverified","productionApproved":false});
  const workflow=read('.github/workflows/admin-advisor-regression.yml');
- assert.equal(workflow.split("node-version: '"+e.node+"'").length-1,2);
+ assert.equal(workflow.split("node-version: '"+e.node+"'").length-1,3);
  assert.ok(workflow.includes("version: '"+e.supabaseCli+"'"));
  assert.ok(workflow.includes('image: postgres:16@'+e.standalonePostgres.imageDigest));
  assert.ok(workflow.includes('test "$version" = '+e.standalonePostgres.versionNum));
@@ -186,4 +186,23 @@ test('I05-E15 validates accepted image evidence schema, provenance and developme
  const source=read('tests/admin-advisory-local-auth.mjs');
  assert.ok(source.indexOf('const acceptedImage=validateIntegratedImageEvidenceRecord(')>0);
  assert.ok(source.indexOf('const acceptedImage=validateIntegratedImageEvidenceRecord(')<source.indexOf('const imageEvidence=requireAcceptedIntegratedImage('));
+});
+
+test('I05-E16 measured standalone version is passed to the integrated mismatch assertion before audit fixtures',async()=>{
+ const workflow=read('.github/workflows/admin-advisor-regression.yml');
+ const standalone=workflow.split('  advisory-audit-postgres:')[1].split('  advisory-local-auth:')[0];
+ const command='node tests/admin-advisory-physical-version-mismatch.mjs "$version"';
+ assert.ok(standalone.indexOf("SHOW server_version_num")<standalone.indexOf(command));
+ assert.ok(standalone.indexOf('test "$version" = 160016')<standalone.indexOf(command));
+ assert.ok(standalone.indexOf(command)>0&&standalone.indexOf(command)<standalone.indexOf('Isolated PostgreSQL authorization and privacy acceptance'));
+ assert.match(standalone,/node-version: '22\.23\.5'/);
+ const {spawnSync}=await import('node:child_process');
+ const path=new URL('./admin-advisory-physical-version-mismatch.mjs',import.meta.url);
+ const {fileURLToPath}=await import('node:url');
+ const execute=value=>spawnSync(process.execPath,[fileURLToPath(path),value],{encoding:'utf8',timeout:5000});
+ const expected=execute('160016');
+ assert.equal(expected.status,0);
+ assert.match(expected.stdout,/PASS standalone PostgreSQL server version rejected by integrated PostgreSQL version guard: 160016/);
+ const unexpected=execute('170011');
+ assert.ok(Number.isInteger(unexpected.status)&&unexpected.status!==0&&!unexpected.error&&!unexpected.signal);
 });

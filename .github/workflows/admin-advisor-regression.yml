@@ -57,6 +57,11 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$GITHUB_REF" = refs/heads/develop/adm-r06-ai-advisor
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Verify installed Node runtime version
+        run: test "$(node --version)" = v22.23.5
       - name: Verify standalone PostgreSQL server major version
         env:
           PGPASSWORD: advisory-fixture-only
@@ -68,6 +73,7 @@ jobs:
           test "$((version / 10000))" -eq 16
           test "$version" = 160016
           echo "Verified standalone PostgreSQL server version number: $version"
+          node tests/admin-advisory-physical-version-mismatch.mjs "$version"
       - name: Isolated PostgreSQL authorization and privacy acceptance
         env:
           PGPASSWORD: advisory-fixture-only
