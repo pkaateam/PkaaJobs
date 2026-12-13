@@ -89,7 +89,9 @@ begin
  on conflict(user_id) do update set
  window_start=case when old.window_start+interval '60 seconds'<=excluded.window_start then excluded.window_start else old.window_start end,
  request_count=case when old.window_start+interval '60 seconds'<=excluded.window_start then 1 else old.request_count+1 end
- where old.window_start<=excluded.window_start and
+ -- A concurrent insert or renewal can win with a later timestamp. Check
+ -- for a future window against the clock after locking the conflicting row.
+ where old.window_start<=pg_catalog.clock_timestamp() and
  (old.window_start+interval '60 seconds'<=excluded.window_start or old.request_count<10)
  returning true into accepted;
  if not coalesce(private.candidate_alert_lock_active_session(),false) then

@@ -4,6 +4,11 @@ const applicationMessagingReview=readFileSync(new URL('../database/review/applic
 const communicationBarrierReview=readFileSync(new URL('../database/review/communication-direct-access-barrier.sql',import.meta.url),'utf8');
 const communicationCapabilitiesReview=readFileSync(new URL('../database/review/communication-server-capabilities.sql',import.meta.url),'utf8');
 const communicationLocksReview=readFileSync(new URL('../database/review/communication-scoped-locks.sql',import.meta.url),'utf8');
+// Compile the actual counter and admission function inside the guarded rollback.
+const reservationReview=readFileSync(new URL('../database/review/candidate-alert-notification-reservation.sql',import.meta.url),'utf8');
+const admission=reservationReview.match(/^create table private\.candidate_alert_review_rate_limits \([\s\S]*?^revoke all on function private\.review_admit_candidate_alert\(\) from public,anon,authenticated,service_role;$/m);
+if(!admission)throw Error('Candidate admission review SQL missing');
+const quotaOrder=readFileSync(new URL('./candidate-alert-quota-order-db.sql',import.meta.url),'utf8');
 // Assertions run after the actual recovered schema candidate has compiled.
 process.stdout.write(String.raw`
 \set ON_ERROR_STOP on
@@ -41,6 +46,18 @@ do $signup$ begin
 end $signup$;
 update public.user_roles set role='admin' where user_id='10000000-0000-4000-8000-000000000001';
 update public.user_roles set role='employer' where user_id='10000000-0000-4000-8000-000000000003';
+savepoint quota_order;
+${admission[0]}
+${quotaOrder}
+rollback to savepoint quota_order;
+release savepoint quota_order;
+do $$ begin
+ if to_regclass('private.candidate_alert_review_rate_limits') is not null
+ or to_regprocedure('private.review_admit_candidate_alert()') is not null
+ or to_regprocedure('private.candidate_alert_lock_active_session()') is not null
+ then raise exception 'Candidate quota fixture cleanup failed';end if;
+end $$;
+select 'PASS candidate quota timestamp inversion, final slot, future window denial and rollback' as result;
 set local role authenticated;
 do $admin$ declare r jsonb;begin
  perform set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true);
