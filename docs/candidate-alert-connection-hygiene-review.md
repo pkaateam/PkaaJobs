@@ -4,3 +4,11 @@ B03-M accepted at 7a27e37d21a45868fbd216d2426c45c56a2d24b1 (5/5 mandatory jobs; 
 
 ## B03-N-F01 regression assertion correction
 Authentication static job 148115343057 failed at line 131 because an older assertion prohibited any SQL containing the claims setting name, including the new read-only hygiene query. Distinguish the actual claims installation statement from read-only inspection in both timeout and checkout expiry regressions. Preserve mandatory denial of claims installation and quota work, rollback and disposal assertions. No server changes or weakened security acceptance. New exact-revision CI required.
+
+## Build 006 — Uncertain COMMIT acknowledgement
+
+Ported the B03-T boundary from `8356ad9e9b91ced6e9bb35ca334919927bdbdde6` onto Build 006 baseline `5ff20c32e7f255e75848a5570a242d9f0bb90f1c`. Clear the explicit rollback flag before dispatching COMMIT. A thrown, missing or non-confirming acknowledgement now denies and requests destructive release without subsequent SQL, retry or refund. Success still requires COMMIT confirmation and pool hygiene. Precommit failures retain explicit rollback.
+
+The regression fails on the baseline because it issues ROLLBACK after a non-confirming COMMIT. Synthetic cases cover both admission and reservation stages, including thrown, missing and ROLLBACK responses. Disposable database cases suppress acknowledgements after a physically committed admission and duplicate reservation attempt, checking retained quota, unchanged reservation count, disposal and no further SQL. A lost acknowledgement after a newly inserted reservation is not physically injected here. A stalled COMMIT acknowledgement remains a separate deadline gap. Destructive release depends on the trusted dedicated connector; these tests do not certify a production connection pool.
+
+No route activation, live delivery, production migration, deployment, target-branch merge or infrastructure change. Exact-revision CI must pass before scoped acceptance.
