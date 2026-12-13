@@ -4399,19 +4399,20 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
 </script>
 <dialog class="candidate-panel" id="productRoadmap" aria-labelledby="roadmapTitle">
 <header class="pj-alert-head"><div><h2 id="roadmapTitle">PkaaJobs product roadmap</h2><p class="pj-alert-sub">Track delivery across ten stages. Check a feature after testing it.</p></div><button type="button" aria-label="Close roadmap" class="pj-alert-close" onclick="this.closest('dialog').close()">×</button></header>
+<div class="roadmap-progress" style="margin:12px 0 18px"><strong id="roadmapTotal" aria-live="polite"></strong><progress id="roadmapOverall" aria-label="Overall checklist completion"></progress></div>
 <div class="roadmap-layout"><nav aria-label="Roadmap stages" id="roadmapStages"></nav>
 <section id="roadmapDetail" aria-labelledby="roadmapStageTitle"><h3 id="roadmapStageTitle"></h3><p id="roadmapGoal"></p><div class="roadmap-progress"><span id="roadmapCount" aria-live="polite"></span><progress id="roadmapProgress" aria-label="Stage completion"></progress></div><div id="roadmapTasks"></div><p id="roadmapStorage" class="pj-alert-sub">Checklist saved in this browser.</p></section></div></dialog>
 <style>
 #productRoadmap{width:min(900px,calc(100% - 24px));color:#29264e}
 .roadmap-layout{display:grid;grid-template-columns:minmax(170px,1fr) 2fr;gap:18px;align-items:start}
 #roadmapStages{display:grid;gap:3px;background:#f6f5fc;border-radius:12px;padding:6px}
-#roadmapStages button{border:0;min-height:36px;border-radius:8px;padding:7px 10px;background:transparent;color:#423c65;text-align:left;font:inherit;font-size:14px;cursor:pointer}
+#roadmapStages button{display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;min-height:36px;border-radius:8px;padding:7px 10px;background:transparent;color:#423c65;text-align:left;font:inherit;font-size:14px;cursor:pointer}
 #roadmapStages button[aria-current="step"]{background:var(--blue);color:white;font-weight:700}
 #roadmapDetail{padding:14px;border:1px solid #dedbee;border-radius:12px}
 #roadmapDetail h3{margin:0;color:var(--blue)}
 #roadmapGoal{line-height:1.5;margin:6px 0 16px}
 .roadmap-progress{display:grid;gap:5px;font-size:13px;color:#514a70}
-#roadmapProgress{width:100%;accent-color:var(--blue)}
+#roadmapOverall,#roadmapProgress{width:100%;accent-color:var(--blue)}
 #roadmapTasks label{display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid #eeeaf6;font-size:14px;cursor:pointer}
 #roadmapTasks input{width:18px;height:18px;flex:none;accent-color:var(--blue)}
 @media(max-width:620px){.roadmap-layout{grid-template-columns:1fr;gap:10px}#roadmapStages{display:flex;overflow:auto}#roadmapStages button{flex:none}}
@@ -4423,12 +4424,23 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
  const panel=byId('productRoadmap'),nav=byId('roadmapStages'),tasks=byId('roadmapTasks');
  const key='pkaaJobsRoadmapChecklistV1';
  let selected=0,done=new Set();
+ const total=stages.reduce((sum,stage)=>sum+stage[2].length,0);
+ const percent=(n,size)=>Math.round(100*n/size)+'%';
  function count(){
+   let checked=0;
+   stages.forEach(([, ,list],i)=>{
+     const n=list.filter(item=>done.has(item)).length;
+     checked+=n;
+     nav.children[i].lastElementChild.textContent=percent(n,list.length);
+   });
+   byId('roadmapOverall').max=total;
+   byId('roadmapOverall').value=checked;
+   byId('roadmapTotal').textContent='Overall checklist · '+percent(checked,total)+' · '+checked+' of '+total+' checked';
    const items=stages[selected][2];
    const completed=items.filter(item=>done.has(item)).length;
    byId('roadmapProgress').max=items.length;
    byId('roadmapProgress').value=completed;
-   byId('roadmapCount').textContent=completed+' of '+items.length+' checked';
+   byId('roadmapCount').textContent=percent(completed,items.length)+' · '+completed+' of '+items.length+' checked';
  }
  function select(index){
    selected=index;
@@ -4446,6 +4458,7 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
  stages.forEach(([name],i)=>{
    const button=document.createElement('button');
    button.type='button';button.textContent=(i+1)+'. '+name;
+   button.append(document.createElement("strong"));
    button.onclick=()=>select(i);nav.append(button);
  });
  tasks.addEventListener('change',event=>{
