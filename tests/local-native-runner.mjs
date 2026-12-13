@@ -3561,6 +3561,14 @@ async function main(){
          const created=await call('/rest/v1/notifications','POST',{id:noticeId,user_id:candidate.id,title:'Application submitted',message:drafts[0].title+': your application was submitted.',type:'recruitment_submission'});
          assert.ok(created.ok,'Scoped candidate notification fixture creation failed');
         }});
+        const savedDrafts=await call('/rest/v1/pk_drafts?select=owner_id,job_id,cv,message&job_id=eq.'+drafts[0].id+'&owner_id=in.('+candidate.id+','+second.id+')','GET');
+        assert.ok(savedDrafts.ok,'Browser private draft readback failed');
+        assert.deepEqual(await savedDrafts.json(),[{
+         owner_id:candidate.id,job_id:drafts[0].id,
+         cv:'Synthetic UX-R38-B CV — ភាសាខ្មែរ — 中文',
+         message:'Synthetic UX-R38-B application message'
+        }],'Expected exactly the first candidate’s saved draft');
+        console.log('PASS UX-R38-B real candidate editor draft save, reload, restore, deletion and second-account isolation');
         const notices=await call('/rest/v1/notifications?select=id,user_id,type,read_at&user_id=in.('+candidate.id+','+second.id+')','GET');
         assert.ok(notices.ok);const noticeRows=await notices.json();assert.equal(noticeRows.length,1);assert.equal(noticeRows[0].id,noticeId);assert.equal(noticeRows[0].user_id,candidate.id);assert.equal(noticeRows[0].type,'recruitment_submission');assert.ok(Number.isFinite(Date.parse(noticeRows[0].read_at)));
         console.log('PASS candidate notice navigation to own real application, explicit read persistence and same-browser notification isolation');
@@ -3602,6 +3610,9 @@ async function main(){
          await adapter.deleteUser(candidate.id,candidateEmail);
          const remaining=await call('/rest/v1/saved_jobs?select=user_id,job_id&user_id=eq.'+candidate.id+'&job_id=eq.'+drafts[0].id,'GET');
          assert.ok(remaining.ok);assert.deepEqual(await remaining.json(),[],'Synthetic candidate bookmark cascade cleanup unconfirmed');
+         const remainingDraft=await call('/rest/v1/pk_drafts?select=owner_id,job_id&owner_id=eq.'+candidate.id+'&job_id=eq.'+drafts[0].id,'GET');
+         assert.ok(remainingDraft.ok);assert.deepEqual(await remainingDraft.json(),[],'Synthetic private draft cascade cleanup unconfirmed');
+         console.log('PASS UX-R38-B exact synthetic owner and vacancy draft cleanup');
         }
        }
       }
