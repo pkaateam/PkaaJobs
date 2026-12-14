@@ -93,20 +93,20 @@ export async function connectOwner(container,marker,signal=undefined){
    return {...rows[0],sqlState};
   }finally{await inspector.release(!inspected);}
  }
- let releasePromise;
- async function dispose(discard){
-  closed=true;
-  if(discard){
-   try{
-    if(pending)return await cancelPending(pending);
-   }finally{
-    child.kill();
-    await done;
-   }
-   return;
+ let releasePromise,discardPromise;
+ async function discardConnection(){
+  try{
+   if(pending)return await cancelPending(pending);
+  }finally{
+   child.kill();
+   await done;
   }
+ }
+ async function finishNormally(){
   child.stdin.end();
   const result=await done;
+  // Cancellation can close psql before the inspector reports its outcome.
+  if(discardPromise)return discardPromise;
   if(result.code!==0||result.signal!==null)throw Error('Local account fixture release unconfirmed');
  }
  return {
@@ -121,8 +121,13 @@ export async function connectOwner(container,marker,signal=undefined){
    const lines=await run(sql);assert.equal(lines.length,1);return {rows:[],command:lines[0]};
   },
   release(discard){
-   // Concurrent callers share the same cleanup and its final outcome.
-   releasePromise??=dispose(discard);
+   closed=true;
+   // A discard may interrupt a graceful close while the query is pending.
+   // All callers keep the first promise, including on cancellation failure.
+   if(discard&&(!releasePromise||pending)){
+    discardPromise??=discardConnection();
+   }
+   if(!releasePromise)releasePromise=discardPromise??finishNormally();
    return releasePromise;
   }
  };

@@ -120,7 +120,7 @@ async function assertBackendGone(env,container,backendPid){
 
 // Race two cleanup callers directly on a separate disposable checkout.
 // The transaction tests below still require a single release invocation.
-async function verifyConcurrentDiscard(env,container){
+async function verifyConcurrentDiscard(env,container,firstDiscard,secondDiscard){
  const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
  const pid=await identifyBackend(client);
  const work=client.query('select 1 from pg_sleep(15)').then(()=>false,()=>true);
@@ -141,8 +141,9 @@ async function verifyConcurrentDiscard(env,container){
    }
    assert.ok(inspected,'Expected a running statement before concurrent release');
   }finally{await observer.release(!inspected);}
-  first=client.release(true);
-  const second=client.release(true);
+  first=client.release(firstDiscard);
+  if(!firstDiscard)await new Promise(resolve=>setImmediate(resolve));
+  const second=client.release(secondDiscard);
   const [result,repeated,interrupted]=await Promise.all([first,second,work]);
   assert.equal(first,second);
   assert.equal(result,repeated);
@@ -154,7 +155,27 @@ async function verifyConcurrentDiscard(env,container){
   if(!first)await client.release(true);
  }
  await assertBackendGone(env,container,pid);
+}
+
+async function verifyConcurrentRelease(env,container){
+ for(const [first,second] of [[true,true],[true,false],[false,true]]){
+  await verifyConcurrentDiscard(env,container,first,second);
+ }
+ // A graceful close on its own must let the pending result reach its caller.
+ const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+ const pid=await identifyBackend(client);
+ const work=client.query('select 1 as completed from pg_sleep(0.1)');
+ const first=client.release(false);
+ const second=client.release(false);
+ const [result,cleanup]=await Promise.all([work,first,second]);
+ assert.equal(first,second);
+ assert.equal(cleanup,undefined);
+ assert.deepEqual(result.rows,[{completed:1}]);
+ assert.equal(client.release(true),first);
+ await assert.rejects(client.query('select 1'),{message:'Fixture connection unavailable'});
+ await assertBackendGone(env,container,pid);
  console.log('PASS concurrent disposable release shares one confirmed cancellation, rejects reuse and removes the active backend');
+ console.log('PASS mixed release orders cancel pending work, graceful releases finish the query and late discard reuses the settled outcome');
 }
 
 // Give the application deadline a head start over PostgreSQL's five-second
@@ -596,7 +617,7 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
  const events=[],api=localCandidateConsent({env,container,admission:true,observe:(...x)=>events.push(x)});
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
  assert.equal(snapshot(),'0');
- await verifyConcurrentDiscard(env,container);
+ await verifyConcurrentRelease(env,container);
  for(const fault of ['before','after']){
   const seen=[],faulted=localCandidateConsent({env,container,admission:true,contextFault:fault,observe:(...x)=>seen.push(x)});
   await denied(()=>faulted.admit(token));
