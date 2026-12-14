@@ -22,7 +22,7 @@ begin
  if exists(select 1 from private.account_access_state a where a.user_id=recipient and a.suspended) then return false;end if;
  return (select count(*) from public.user_roles r where r.user_id=recipient)=1
  and exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text=case
-  when category='recruitment_status' then 'candidate'
+  when category in ('recruitment_status','candidate_submission') then 'candidate'
   when category in ('recruitment_submission','vacancy_review','vacancy_expiry') then 'employer'
  end);
 end;

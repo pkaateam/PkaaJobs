@@ -32,6 +32,31 @@ begin
     where event_id=new.event_id and not delivery_authorized;
    if not found then return null; end if;
   end if;
+ elsif notice.kind='candidate_submission' then
+  perform 1 from private.telegram_candidate_submission_admissions m
+  join public.application_documents d on d.id=m.document_id and d.application_id=m.application_id
+  join public.applications a on a.id=m.application_id and a.applicant_id=d.owner_id
+  join public.jobs j on j.id=a.job_id and j.company_id=a.company_id
+  join public.companies c on c.id=j.company_id and c.owner_id=j.created_by
+  where m.event_id=new.event_id and not m.delivery_authorized
+   and d.created_at=notice.created_at and a.applicant_id=notice.user_id
+   and exists(select 1 from auth.users u where u.id=c.owner_id and not u.is_anonymous
+    and (u.banned_until is null or u.banned_until<=pg_catalog.clock_timestamp()))
+   and not exists(select 1 from private.account_access_state gate where gate.user_id=c.owner_id and gate.suspended)
+   and (select count(*) from public.user_roles r where r.user_id=c.owner_id)=1
+   and exists(select 1 from public.user_roles r where r.user_id=c.owner_id and r.role::text='employer')
+   and a.applicant_id<>c.owner_id and a.status='submitted'
+   and c.verification_status='verified' and j.status='approved'
+   and (j.expires_at is null or j.expires_at>pg_catalog.clock_timestamp())
+   and d.storage_path=a.applicant_id::text||'/'||a.id::text||'/cv.pdf'
+   and d.content_type='application/pdf'
+  for share of d,a,j,c;
+  if not found then return null; end if;
+  if tg_op='UPDATE' then
+   update private.telegram_candidate_submission_admissions set delivery_authorized=true
+    where event_id=new.event_id and not delivery_authorized;
+   if not found then return null; end if;
+  end if;
  elsif notice.kind='recruitment_status' then
   perform 1 from private.telegram_status_admissions m
   join public.application_status_history h on h.id=m.event_id

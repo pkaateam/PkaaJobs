@@ -150,12 +150,17 @@ console.log('PASS review notification transaction store: fixed bot scope, exact 
  // Exercise the actual dispatcher + actual transaction adapter with a
  // synthetic SQL connection. No production database or Telegram transport.
 {
- for(const role of ['user','founder']){
+ for(const [role,kind,locale,expectedText] of [
+  ['founder','ci_result','en'],['user','recruitment_status','en'],
+  ['user','candidate_submission','en','Your application was submitted.'],
+  ['user','candidate_submission','km','ពាក្យសុំការងាររបស់អ្នកត្រូវបានដាក់ស្នើរួចហើយ។'],
+  ['user','candidate_submission','zh','您的申请已提交。']
+ ]){
   for(const mode of ['success','claim-commit-lost','authorization-commit-lost','completion-commit-lost','expired','substituted-expiry','duplicate']){
    const founderId=99,login='fixture_'+role,cap='pkaa_telegram_'+role+'_notice';
    const identity={capability:cap,login,capability_login:false,login_enabled:true,member:true,extra_login_memberships:false,extra_capability_memberships:false,database_owner:false,clean_context:true};
    for(const prefix of ['capability_','login_'])for(const flag of ['super','bypass','createrole','createdb','replication','inherit'])identity[prefix+flag]=false;
-   const fixture={...claim,role,chatId:role==='founder'?founderId:42,kind:role==='founder'?'ci_result':'recruitment_status'};
+   const fixture={...claim,role,chatId:role==='founder'?founderId:42,kind,locale};
    const phases=[],discarded=[];let attempts=0;
    const connect=async()=>{
     let phase;
@@ -169,7 +174,7 @@ console.log('PASS review notification transaction store: fixed bot scope, exact 
     },release:async discard=>{discarded.push(discard);}};
    };
    const store=createTelegramNotificationTransactionStore({enabled:true,role,founderId,expectedLogin:login,connect});
-   const dispatch=create({enabled:true,role,founderId,store,deliver:async v=>{attempts++;assert.equal(v.chatId,fixture.chatId);return {status:'delivered'};}});
+   const dispatch=create({enabled:true,role,founderId,store,deliver:async v=>{attempts++;assert.equal(v.chatId,fixture.chatId);if(expectedText)assert.deepEqual(v,{chatId:42,text:expectedText});return {status:'delivered'};}});
    const expected=mode==='success'?'delivered':mode==='expired'?'not_sent':mode==='duplicate'?'skipped':'uncertain';
    assert.deepEqual(await dispatch({eventId}),{status:expected},role+':'+mode);
    assert.equal(attempts,['success','completion-commit-lost'].includes(mode)?1:0);

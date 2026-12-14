@@ -26,7 +26,7 @@ begin
  -- A missing or ambiguous Foundation role is not notification authorization.
  if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
  or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text=case
-  when category='recruitment_status' then 'candidate'
+  when category in ('recruitment_status','candidate_submission') then 'candidate'
   when category in ('recruitment_submission','vacancy_review','vacancy_expiry') then 'employer'
  end) then
  return jsonb_build_object('status','skipped');end if;

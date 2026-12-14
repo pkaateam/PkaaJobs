@@ -31,7 +31,7 @@ create table private.telegram_notification_queue (
  kind text not null,
  created_at timestamptz not null default statement_timestamp(),
  primary key(bot_role,event_id),
- check((bot_role='user' and user_id is not null and kind in ('recruitment_submission','recruitment_status','vacancy_review','vacancy_expiry'))
+ check((bot_role='user' and user_id is not null and kind in ('recruitment_submission','candidate_submission','recruitment_status','vacancy_review','vacancy_expiry'))
  or (bot_role='founder' and user_id is null and kind in ('ci_result','security_alert','infrastructure_alert','daily_report')))
 );
 -- Receipts deliberately do not retain Telegram chat IDs or message contents.

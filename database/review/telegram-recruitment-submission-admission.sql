@@ -62,6 +62,8 @@ revoke all on function private.telegram_admit_recruitment_submission(uuid) from 
 -- Candidate acknowledgment is independently admitted, never inferred from an
 -- employer's opt-in. Its queue ID is distinct from the employer's document ID.
 create table private.telegram_candidate_submission_admissions (
+ document_id uuid not null unique,
+ delivery_authorized boolean not null default false,
  application_id uuid primary key,
  event_id uuid not null unique,
  admitted_at timestamptz not null default statement_timestamp()
@@ -101,12 +103,12 @@ begin
  where l.user_id=recipient and l.linked_at<=source_time and p.enabled
  and p.consent_since<=source_time for update of l,p;
  if not found then return false;end if;
- insert into private.telegram_candidate_submission_admissions(application_id,event_id) values(source_application,queue_event)
+ insert into private.telegram_candidate_submission_admissions(application_id,document_id,event_id) values(source_application,p_document_id,queue_event)
  on conflict do nothing returning true into accepted;
  if not coalesce(accepted,false) then return false;end if;
  -- A collision aborts both writes rather than recording a false admission.
  insert into private.telegram_notification_queue(event_id,bot_role,user_id,kind,created_at)
- values(queue_event,'user',recipient,'recruitment_submission',source_time);
+ values(queue_event,'user',recipient,'candidate_submission',source_time);
  return true;
 end;
 $fn$;

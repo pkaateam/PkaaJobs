@@ -3,6 +3,7 @@
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const templates=Object.freeze({
  user:Object.freeze({
+ candidate_submission:['Your application was submitted.','ពាក្យសុំការងាររបស់អ្នកត្រូវបានដាក់ស្នើរួចហើយ។','您的申请已提交。'],
  recruitment_submission:['A recruitment update is available.','មានព័ត៌មានថ្មីអំពីការជ្រើសរើសបុគ្គលិក។','有新的招聘动态。'],
  recruitment_status:['Your application status has changed.','ស្ថានភាពពាក្យសុំការងាររបស់អ្នកបានផ្លាស់ប្តូរ។','您的申请状态已更新。'],
  vacancy_review:['A vacancy review update is available.','មានព័ត៌មានថ្មីអំពីការពិនិត្យការងារ។','有新的职位审核动态。'],

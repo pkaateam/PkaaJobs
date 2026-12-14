@@ -601,13 +601,13 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   [candidateConsent+"insert into private.account_access_state(user_id,suspended) values('"+candidate+"',true);",'f'],
   [candidateConsent+"update public.applications set status='draft';",'f']
  ]){
-  const result=sql(owner+submissionFixture+patch+acknowledge+"select count(*) from private.telegram_notification_queue where user_id='"+candidate+"' and kind='recruitment_submission';select count(*) from private.telegram_candidate_submission_admissions;rollback;").split('\n');
+  const result=sql(owner+submissionFixture+patch+acknowledge+"select count(*) from private.telegram_notification_queue where user_id='"+candidate+"' and kind='candidate_submission';select count(*) from private.telegram_candidate_submission_admissions;rollback;").split('\n');
   assert.deepEqual(result.slice(-3),[expected,expected==='t'?'1':'0',expected==='t'?'1':'0']);
  }
  const bothRecipients="do $ack$ begin "+
  "if private.telegram_admit_recruitment_submission('"+submissionEvent+"') is distinct from true or private.telegram_admit_candidate_submission('"+submissionEvent+"') is distinct from true then raise exception 'Independent recipient admission failed';end if;"+
- "if (select count(*) from private.telegram_notification_queue where kind='recruitment_submission')<>2 or (select count(distinct user_id) from private.telegram_notification_queue where kind='recruitment_submission')<>2 then raise exception 'Recipient isolation failed';end if;"+
- "delete from private.telegram_notification_queue where user_id='"+candidate+"' and kind='recruitment_submission';"+
+ "if (select count(*) from private.telegram_notification_queue where kind in ('recruitment_submission','candidate_submission'))<>2 or not exists(select 1 from private.telegram_notification_queue where user_id='"+employer+"' and kind='recruitment_submission' and event_id='"+submissionEvent+"') or not exists(select 1 from private.telegram_notification_queue where user_id='"+candidate+"' and kind='candidate_submission' and event_id<>'"+submissionEvent+"') then raise exception 'Recipient isolation failed';end if;"+
+ "delete from private.telegram_notification_queue where user_id='"+candidate+"' and kind='candidate_submission';"+
  "update public.application_documents set id='"+replacementDocument+"' where id='"+submissionEvent+"';"+
  "if private.telegram_admit_candidate_submission('"+replacementDocument+"') or private.telegram_admit_recruitment_submission('"+replacementDocument+"') then raise exception 'Replacement replay admitted';end if;"+
  "if (select count(*) from private.telegram_candidate_submission_admissions)<>1 or (select count(*) from private.telegram_submission_admissions)<>1 then raise exception 'Admission evidence mismatch';end if;end $ack$;";
@@ -669,17 +669,20 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
   'telegram-notification-delivery-authorization','telegram-notification-source-delivery']
   .map(n=>read('database/review/'+n+'.sql')).join('\n');
  for(const [fixture,admit,event,kind,ledger,chat,removeEvidence] of [
+  [submissionFixture+candidateConsent+"update private.telegram_notification_preferences set enabled=false where user_id='"+employer+"';",acknowledge,null,'candidate_submission','telegram_candidate_submission_admissions',72001,"update public.application_documents set id='"+replacementDocument+"';"],
   [submissionFixture,submitSource,submissionEvent,'recruitment_submission','telegram_submission_admissions',72002,'delete from public.application_documents;'],
   [sourceFixture,"select private.telegram_admit_recruitment_status('"+statusEvent+"');",statusEvent,'recruitment_status','telegram_status_admissions',72001,'delete from public.application_status_history;'],
   [vacancyFixture,vacancyAdmit,vacancyEvent,'vacancy_review','telegram_vacancy_admissions',72002,'delete from public.audit_evidence_register;'],
   [vacancyFixture+expiration,vacancyAdmit,vacancyEvent,'vacancy_expiry','telegram_vacancy_admissions',72002,'delete from public.audit_evidence_register;']
  ]){
-  const claim="private.telegram_user_notice_claim('"+event+"')";
-  const authorize="private.telegram_user_notice_authorize(reserved,'"+event+"',"+chat+",'"+kind+"','en')";
+  const claim="private.telegram_user_notice_claim(source_event)";
+  const authorize="private.telegram_user_notice_authorize(reserved,source_event,"+chat+",'"+kind+"','en')";
   const transfer="update public.companies set owner_id='"+admin+"' where id='"+company+"';";
   const checkDelivery=`
-   do $delivery$ declare reserved uuid; result jsonb; begin
-    if not exists(select 1 from private.${ledger} where event_id='${event}' and not delivery_authorized)
+   do $delivery$ declare reserved uuid; result jsonb; source_event uuid; begin
+    select event_id into strict source_event from private.${ledger};
+    if ${event===null?"source_event='"+submissionEvent+"'":"source_event<>'"+event+"'"} then raise exception 'Source event mismatch'; end if;
+    if not exists(select 1 from private.${ledger} where event_id=source_event and not delivery_authorized)
      then raise exception 'Missing source admission'; end if;
     ${transfer}
     if ${claim}->>'status' is distinct from 'skipped' then raise exception 'Stale owner claimed event'; end if;
@@ -698,14 +701,14 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
      raise exception 'Restore fixture' using errcode='PZ021';
     exception when sqlstate 'PZ021' then null; end;
     if not exists(select 1 from private.telegram_delivery_receipts where receipt_id=reserved and authorized_at is null)
-     or not exists(select 1 from private.${ledger} where event_id='${event}' and not delivery_authorized)
+     or not exists(select 1 from private.${ledger} where event_id=source_event and not delivery_authorized)
      then raise exception 'Denied write changed source state'; end if;
     if ${authorize}->>'status' is distinct from 'authorized' then raise exception 'Valid source authorization failed'; end if;
     if ${authorize}->>'status' is distinct from 'uncertain' then raise exception 'Repeated authorization'; end if;
-    if not exists(select 1 from private.${ledger} where event_id='${event}' and delivery_authorized)
+    if not exists(select 1 from private.${ledger} where event_id=source_event and delivery_authorized)
      then raise exception 'One-use evidence missing'; end if;
     delete from private.telegram_delivery_receipts where receipt_id=reserved;
-    if ${claim}->>'status' is distinct from 'skipped' or exists(select 1 from private.telegram_delivery_receipts where event_id='${event}')
+    if ${claim}->>'status' is distinct from 'skipped' or exists(select 1 from private.telegram_delivery_receipts where event_id=source_event)
      then raise exception 'Receipt removal reopened source'; end if;
    end $delivery$;`;
   sql(owner+fixture+'\n'+sourceDeliveryDdl+'\n'+admit+checkDelivery+'rollback;');

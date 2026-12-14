@@ -2,7 +2,7 @@
 // A lost commit acknowledgment is never success and must not trigger retry.
 import {guardTelegramUserNoticeConnection,guardTelegramFounderNoticeConnection} from './telegram-account-connection-guard.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
-const kinds={user:['recruitment_submission','recruitment_status','vacancy_review','vacancy_expiry'],founder:['ci_result','security_alert','infrastructure_alert','daily_report']};
+const kinds={user:['recruitment_submission','candidate_submission','recruitment_status','vacancy_review','vacancy_expiry'],founder:['ci_result','security_alert','infrastructure_alert','daily_report']};
 const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Reflect.ownKeys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const chat=v=>Number.isSafeInteger(v)&&v>0;
 const unknown=()=>({status:'uncertain'});
