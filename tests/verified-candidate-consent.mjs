@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {mock} from 'node:test';
 import {createCandidateReservationReviewHandler,createDurableCandidateReservationReview,createDurableCandidateReservationReviewTransaction} from '../server/proposals/candidate-reservation-review-http.mjs';
 import {createVerifiedCandidateConsent,createVerifiedCandidateReservation,createVerifiedCandidateAdmission} from '../server/proposals/verified-candidate-consent.mjs';
 const id=n=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
@@ -156,6 +157,37 @@ console.log('PASS bounded candidate transactions: confirmed local limits before 
 reset('expiredCheckout');await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.startsWith("select set_config('request.jwt.claims'")||c.sql.includes('review_admit_candidate_alert()')));
 reset('reservationTimeout');await httpResult(durable,httpRequest(),503,'outcome_unconfirmed');assert.equal(connections,2);assert.deepEqual(releases,[false,true]);assert.equal(calls.filter(c=>c.sql==='commit').length,1);assert.equal(calls.at(-1).sql,'rollback');assert.equal(calls.filter(c=>c.sql.includes('review_reserve_candidate_alert(')).length,1);
 console.log('PASS reservation timeout boundary: expired checkout rejected before claims, committed admission retained, failed reservation discarded without retry');
+
+// A busy event loop can deliver a promise rejection before its expired timer.
+// Move only the monotonic clock, so the timer callback cannot win this race.
+for(const stage of ['admission','reservation']){
+ const reserving=stage==='reservation';
+ const target=reserving?'review_reserve_candidate_alert(':'review_admit_candidate_alert()';
+ for(const elapsed of [4999,5000,5001]){
+  reset();
+  let tick=0;
+  const clock=mock.method(performance,'now',()=>tick);
+  try{
+   const handler=createDurableCandidateReservationReview({...config,enabled:true,origin:reviewOrigin,connect:async()=>{
+    const client=await config.connect();
+    return {...client,async query(sql,params){
+     const result=await client.query(sql,params);
+     if(!sql.includes(target))return result;
+     tick+=elapsed;
+     throw Error('Synthetic query rejection');
+    }};
+   }});
+   await httpResult(handler,httpRequest(),503,reserving?'outcome_unconfirmed':'unavailable');
+  }finally{clock.mock.restore();}
+  const index=calls.findIndex(call=>call.sql.includes(target));
+  assert.ok(index>=0);
+  assert.deepEqual(calls.slice(index+1).map(call=>call.sql),elapsed<5000?['rollback']:[]);
+  assert.equal(calls.filter(call=>call.sql==='commit').length,reserving?1:0);
+  assert.equal(connections,reserving?2:1);
+  assert.deepEqual(releases,reserving?[false,true]:[true]);
+ }
+}
+console.log('PASS admission and reservation rejection timing, rollback only before the deadline, no late SQL or retry, earlier commit retained');
 
 for(const m of ['contextMismatch','contextUnknown','contextMalformed']){
  reset(m);await httpResult(durable,httpRequest(),503,'unavailable');assert.equal(connections,1);assert.equal(bindings,1);assert.equal(gates,0);assert.deepEqual(releases,[true]);assert.equal(calls.at(-1).sql,'rollback');assert.ok(!calls.some(c=>c.sql.includes('review_admit_candidate_alert()')||c.sql.includes('review_reserve_candidate_alert(')));

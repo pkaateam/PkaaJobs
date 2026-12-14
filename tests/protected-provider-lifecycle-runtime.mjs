@@ -87,10 +87,27 @@ export async function connectOwner(container,marker,signal=undefined){
    if(!rows.length)return;
    assert.equal(rows.length,1);
    assert.equal(rows[0].sent,true);
-   // ON_ERROR_STOP closes psql after PostgreSQL acknowledges cancellation.
-   await Promise.race([done,delay(1000,undefined,{ref:false})]);
+   // Sending a signal alone does not establish that psql saw the cancellation.
+   const exit=await Promise.race([done,delay(1000,undefined,{ref:false})]);
+   if(!exit||sqlState!=='57014')throw Error('Local account fixture cancellation unconfirmed');
    return {...rows[0],sqlState};
   }finally{await inspector.release(!inspected);}
+ }
+ let releasePromise;
+ async function dispose(discard){
+  closed=true;
+  if(discard){
+   try{
+    if(pending)return await cancelPending(pending);
+   }finally{
+    child.kill();
+    await done;
+   }
+   return;
+  }
+  child.stdin.end();
+  const result=await done;
+  if(result.code!==0||result.signal!==null)throw Error('Local account fixture release unconfirmed');
  }
  return {
   async query(source,params=[]){
@@ -103,19 +120,10 @@ export async function connectOwner(container,marker,signal=undefined){
    }
    const lines=await run(sql);assert.equal(lines.length,1);return {rows:[],command:lines[0]};
   },
-  async release(discard){
-   closed=true;
-   if(discard){
-    try{
-     if(pending)return await cancelPending(pending);
-    }finally{
-     child.kill();
-     await done;
-    }
-    return;
-   }
-   child.stdin.end();const result=await done;
-   if(result.code!==0||result.signal!==null)throw Error('Local account fixture release unconfirmed');
+  release(discard){
+   // Concurrent callers share the same cleanup and its final outcome.
+   releasePromise??=dispose(discard);
+   return releasePromise;
   }
  };
 }

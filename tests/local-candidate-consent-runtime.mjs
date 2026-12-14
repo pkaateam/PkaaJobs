@@ -118,6 +118,45 @@ async function assertBackendGone(env,container,backendPid){
  assert.equal(backendGone,true,'Timed-out physical PostgreSQL backend remained active after destructive release');
 }
 
+// Race two cleanup callers directly on a separate disposable checkout.
+// The transaction tests below still require a single release invocation.
+async function verifyConcurrentDiscard(env,container){
+ const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+ const pid=await identifyBackend(client);
+ const work=client.query('select 1 from pg_sleep(15)').then(()=>false,()=>true);
+ let first;
+ try{
+  const observer=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+  let inspected=false;
+  try{
+   for(let attempt=0;attempt<40;attempt++){
+    const {rows}=await observer.query(
+     "select wait_event from pg_stat_activity where pid=$1::integer and state='active'",[pid]
+    );
+    if(rows[0]?.wait_event==='PgSleep'){
+     inspected=true;
+     break;
+    }
+    await new Promise(resolve=>setTimeout(resolve,25));
+   }
+   assert.ok(inspected,'Expected a running statement before concurrent release');
+  }finally{await observer.release(!inspected);}
+  first=client.release(true);
+  const second=client.release(true);
+  const [result,repeated,interrupted]=await Promise.all([first,second,work]);
+  assert.equal(first,second);
+  assert.equal(result,repeated);
+  assert.deepEqual(result,{pid,wait_event:'PgSleep',sent:true,sqlState:'57014'});
+  assert.equal(interrupted,true);
+  assert.equal(client.release(true),first);
+  await assert.rejects(client.query('select 1'),{message:'Fixture connection unavailable'});
+ }finally{
+  if(!first)await client.release(true);
+ }
+ await assertBackendGone(env,container,pid);
+ console.log('PASS concurrent disposable release shares one confirmed cancellation, rejects reuse and removes the active backend');
+}
+
 // Give the application deadline a head start over PostgreSQL's five-second
 // statement timeout. The second read must still be running when discarded.
 async function verifyActiveCancellation({env,container,token,snapshot,postcommit}){
@@ -557,6 +596,7 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
  const events=[],api=localCandidateConsent({env,container,admission:true,observe:(...x)=>events.push(x)});
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
  assert.equal(snapshot(),'0');
+ await verifyConcurrentDiscard(env,container);
  for(const fault of ['before','after']){
   const seen=[],faulted=localCandidateConsent({env,container,admission:true,contextFault:fault,observe:(...x)=>seen.push(x)});
   await denied(()=>faulted.admit(token));

@@ -115,10 +115,17 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
     const timeout=new Promise((_,reject)=>{
      timer=setTimeout(()=>reject(queryDeadline),5000);
     });
-    const pending=Promise.resolve().then(()=>client.query(statement,params));
+    const pending=Promise.resolve().then(()=>{
+     if(performance.now()>=deadline)throw queryDeadline;
+     return client.query(statement,params);
+    });
     const result=await Promise.race([pending,timeout]);
     if(performance.now()>=deadline)throw queryDeadline;
     return result;
+   }catch(error){
+    // A rejection can beat the timer callback even after its deadline.
+    if(performance.now()>=deadline)throw queryDeadline;
+    throw error;
    }finally{clearTimeout(timer);}
   }
   try{
