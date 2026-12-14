@@ -90,16 +90,16 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    if(performance.now()>=deadline)throw denied();
   }finally{clearTimeout(timer);}
  }
- // B03-W03: bound transaction control and pool readback acknowledgements.
+ // B03-W03: bound transaction control, timeout setup and pool readback acknowledgements.
  // Readback is used only before BEGIN or after confirmed COMMIT.
  // A failed BEGIN or COMMIT never permits follow-up SQL.
- async function controlBounded(client,statement){
+ async function controlBounded(client,statement,deadlineError=denied()){
   const deadline=performance.now()+5000;
   let timer;
   try{
-   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(denied()),5000);});
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(deadlineError),5000);});
    const result=await Promise.race([Promise.resolve().then(()=>client.query(statement)),timeout]);
-   if(performance.now()>=deadline)throw denied();
+   if(performance.now()>=deadline)throw deadlineError;
    return result;
   }finally{clearTimeout(timer);}
  }
@@ -139,7 +139,15 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // B03-I: fixed transaction-local bounds, never caller configurable.
    // Set before any claims or lifecycle locks. Fail closed if the client
    // cannot confirm the actual settings; timeout is not quota exhaustion.
-   await client.query("select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");
+   const setupDeadline=denied();
+   try{
+    await controlBounded(client,"select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)",setupDeadline);
+   }catch(error){
+    // A missing acknowledgement leaves the setup command in flight.
+    // Dispose the connection without sending ROLLBACK behind it.
+    if(error===setupDeadline)started=false;
+    throw error;
+   }
    const verifyBounds=async()=>{
     const bounds=single(await client.query("select current_setting('statement_timeout') as statement_limit,current_setting('lock_timeout') as lock_limit,current_setting('idle_in_transaction_session_timeout') as idle_limit"));
     if(bounds.statement_limit!=='5s'||bounds.lock_limit!=='3s'||bounds.idle_limit!=='20s')throw denied();
