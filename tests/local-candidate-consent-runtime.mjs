@@ -72,7 +72,11 @@ function localCandidateOptions({env,container,failPrecommit=false,failVerificati
    }
    if(sql.includes(' as pool_clean,'))observe('pool-clean',result.rows[0]?.pool_clean);
    return result;
-  },async release(discard){await client.release(discard);observe('release',discard);}};
+  },async release(discard){
+   const cancellation=await client.release(discard);
+   if(cancellation)observe('cancel',cancellation);
+   observe('release',discard);
+  }};
  };
  return {enabled:true,connect,verifyCredential:async token=>{
   const claims=await verify(token);
@@ -112,6 +116,62 @@ async function assertBackendGone(env,container,backendPid){
   await new Promise(resolve=>setTimeout(resolve,25));
  }
  assert.equal(backendGone,true,'Timed-out physical PostgreSQL backend remained active after destructive release');
+}
+
+// Give the application deadline a head start over PostgreSQL's five-second
+// statement timeout. The second read must still be running when discarded.
+async function verifyActiveCancellation({env,container,token,snapshot,postcommit}){
+ const baseline=Number(snapshot());
+ const seen=[],releases=[];
+ const options=localCandidateOptions({env,container,observe:(...event)=>seen.push(event)});
+ const target=postcommit?' as pool_clean,':' as context_ok';
+ let backendPid,startedAt,dispatchedAt,releasedAt,rejectedAt;
+ let reads=0,queries=0,atDispatch=0,checkouts=0;
+ const transaction=createCandidateAdmissionTransaction({...options,connect:async()=>{
+  checkouts++;
+  const client=await options.connect();
+  backendPid=await identifyBackend(client);
+  return {
+   async query(sql,params){
+    queries++;
+    if(!sql.includes(target))return client.query(sql,params);
+    reads++;
+    if(reads!==2)return client.query(sql,params);
+    startedAt=performance.now();
+    await new Promise(resolve=>setTimeout(resolve,2500));
+    if(releases.length)throw Error('Fixture connection already discarded');
+    atDispatch=queries;
+    dispatchedAt=performance.now();
+    try{
+     return await client.query(sql+' from pg_sleep(15)',params);
+    }catch(error){
+     rejectedAt=performance.now();
+     throw error;
+    }
+   },
+   async release(discard){
+    releases.push(discard);
+    releasedAt=performance.now();
+    await client.release(discard);
+   }
+  };
+ }});
+ await assert.rejects(()=>transaction.admit(token),{message:'Candidate consent authorization unavailable'});
+ assert.equal(reads,2);
+ assert.ok(releasedAt-startedAt>=4900,'Application deadline did not elapse');
+ assert.ok(rejectedAt>=releasedAt&&rejectedAt-dispatchedAt<5000,'Expected cancellation before the statement timeout');
+ assert.deepEqual(seen.filter(([name])=>name==='cancel'),[
+  ['cancel',{pid:backendPid,wait_event:'PgSleep',sent:true,sqlState:'57014'}]
+ ]);
+ await assertBackendGone(env,container,backendPid);
+ assert.deepEqual(releases,[true]);
+ assert.deepEqual(seen.filter(([name])=>name==='release'),[['release',true]]);
+ assert.deepEqual(seen.filter(([name])=>name==='admission'),[['admission',true]]);
+ assert.deepEqual(seen.filter(([name])=>name==='commit'),postcommit?[['commit',true]]:[]);
+ assert.ok(!seen.some(([name])=>name==='rollback'||name==='reservation'));
+ assert.equal(checkouts,1);
+ assert.equal(queries,atDispatch);
+ assert.equal(snapshot(),String(baseline+(postcommit?1:0)));
 }
 
 // Stall only the acknowledgement, after the real statement has completed.
@@ -618,6 +678,11 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.deepEqual(seen.filter(([k])=>k==='pool-clean').map(([,v])=>v),fault==='claims'?[true,false]:[true,true]);
  }
  console.log('PASS actual candidate connection hygiene: dirty checkout denied, postcommit claim and timeout contamination discarded, exact committed debit preserved');
+ await verifyActiveCancellation({env,container,token,snapshot,postcommit:false});
+ assert.equal(snapshot(),String(persisted));
+ await verifyActiveCancellation({env,container,token,snapshot,postcommit:true});
+ assert.equal(snapshot(),String(++persisted));
+ console.log('PASS active PostgreSQL query cancellation before and after commit, PgSleep and SQLSTATE 57014 confirmed, exact backend exit, single discard, exact quota and no further SQL or retry');
  // Complete actual physical disposal first, then stall only its trusted
  // acknowledgement. Prove the committed/rolled-back row count independently.
  for(const failPrecommit of [true,false]){

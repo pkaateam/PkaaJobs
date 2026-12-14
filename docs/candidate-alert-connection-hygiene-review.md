@@ -1,5 +1,11 @@
 # CAN-R07-C08-C03-B03-N — Candidate connection hygiene
 
+## Build 006 — Active statement cancellation, 14 December 2026
+
+The disposable psql connector records its PostgreSQL PID and backend start time at checkout. On destructive release with a statement pending, a second connection verifies the local fixture marker and requests cancellation only for the matching active client in the same database under the same role. The connector closes the original Docker client even if inspection fails.
+
+The regression extends `68d7874` with two active queries. Delayed dispatch lets the five-second application deadline expire while PostgreSQL is executing a synthetic sleep during the precommit context check or the postcommit pool readback. Require an observed `PgSleep` wait, a successful cancellation request, SQLSTATE `57014` before five seconds of database execution, and independent confirmation that the PID disappeared. Check one destructive release, zero follow-up SQL on the discarded connection, and zero retries. The uncommitted debit must disappear and the committed debit must persist exactly once. This evidence is scoped to the guarded disposable connector. Production pool certification remains open.
+
 ## Build 006 — Physical backend disposal, 14 December 2026
 
 Extends baseline `693fb3e4d55cc282dc686eab544ecd3659a3c35f` using the combined corrected changes from CAN-R07 `190f42c` and `dc66853`. Identify the reservation-stage PostgreSQL backend before transferring its connection to the transaction. If identification fails, discard exactly once and propagate failure. After the newly inserted reservation survives its postcommit readback timeout, independently inspect `pg_stat_activity` for that exact PID and require its disappearance. Each inspection connection is released, destructively on failed inspection. Existing retained reservation, quota, late rejection, no-follow-up-SQL and duplicate replay assertions remain intact. This proves disposal for the disposable psql connector, not cancellation of an actively executing query or production pool certification. Exact-revision runtime and cleanup evidence are required.
