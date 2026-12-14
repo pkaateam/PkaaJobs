@@ -1,5 +1,9 @@
 # CAN-R07-C08-C03-B03-N — Candidate connection hygiene
 
+## Build 006 — Physical backend disposal, 14 December 2026
+
+Extends baseline `693fb3e4d55cc282dc686eab544ecd3659a3c35f` using the combined corrected changes from CAN-R07 `190f42c` and `dc66853`. Identify the reservation-stage PostgreSQL backend before transferring its connection to the transaction. If identification fails, discard exactly once and propagate failure. After the newly inserted reservation survives its postcommit readback timeout, independently inspect `pg_stat_activity` for that exact PID and require its disappearance. Each inspection connection is released, destructively on failed inspection. Existing retained reservation, quota, late rejection, no-follow-up-SQL and duplicate replay assertions remain intact. This proves disposal for the disposable psql connector, not cancellation of an actively executing query or production pool certification. Exact-revision runtime and cleanup evidence are required.
+
 ## Build 006 — New reservation persistence coverage, 14 December 2026
 
 Extends the physical database regression from baseline `840f3fbc07e2ee128632798eddc642c08b9a611a`, using CAN-R07 `65228d97e98acc7e242ee219ba0db67a9d91d514` and the focused test changes in `9f865f1b7982ebd4f3e9f88ebb2de2b54df4e3bb`. The handler is unchanged. Two distinct synthetic vacancies prove that a newly inserted reservation survives either a lost COMMIT acknowledgement or a stalled postcommit pool-state readback. Each initial request must retain exactly one reservation and one admission debit, return sanitized `outcome_unconfirmed` with delivery disabled, request destructive disposal and issue no follow-up SQL or automatic retry. A separately initiated replay through the alternate alert consumes its own admission debit but cannot insert a duplicate reservation. Late readback rejection must not resume SQL or release twice.
