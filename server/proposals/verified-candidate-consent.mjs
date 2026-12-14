@@ -93,12 +93,12 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
  // B03-W03: bound transaction control, timeout setup and pool readback acknowledgements.
  // Readback is used only before BEGIN or after confirmed COMMIT.
  // A failed BEGIN or COMMIT never permits follow-up SQL.
- async function controlBounded(client,statement,deadlineError=denied()){
+ async function controlBounded(client,statement,deadlineError=denied(),params=undefined){
   const deadline=performance.now()+5000;
   let timer;
   try{
    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(deadlineError),5000);});
-   const result=await Promise.race([Promise.resolve().then(()=>client.query(statement)),timeout]);
+   const result=await Promise.race([Promise.resolve().then(()=>client.query(statement,params)),timeout]);
    if(performance.now()>=deadline)throw deadlineError;
    return result;
   }finally{clearTimeout(timer);}
@@ -139,19 +139,19 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // B03-I: fixed transaction-local bounds, never caller configurable.
    // Set before any claims or lifecycle locks. Fail closed if the client
    // cannot confirm the actual settings; timeout is not quota exhaustion.
-   const boundsDeadline=denied();
-   const queryBounds=async statement=>{
+   const setupDeadline=denied();
+   const querySetup=async (statement,params)=>{
     try{
-     return await controlBounded(client,statement,boundsDeadline);
+     return await controlBounded(client,statement,setupDeadline,params);
     }catch(error){
      // An unacknowledged command makes this connection unsafe for further SQL.
-     if(error===boundsDeadline)started=false;
+     if(error===setupDeadline)started=false;
      throw error;
     }
    };
-   await queryBounds("select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");
+   await querySetup("select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");
    const verifyBounds=async()=>{
-    const bounds=single(await queryBounds("select current_setting('statement_timeout') as statement_limit,current_setting('lock_timeout') as lock_limit,current_setting('idle_in_transaction_session_timeout') as idle_limit"));
+    const bounds=single(await querySetup("select current_setting('statement_timeout') as statement_limit,current_setting('lock_timeout') as lock_limit,current_setting('idle_in_transaction_session_timeout') as idle_limit"));
     if(bounds.statement_limit!=='5s'||bounds.lock_limit!=='3s'||bounds.idle_limit!=='20s')throw denied();
    };
    await verifyBounds();
@@ -159,7 +159,7 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // Never install a context already expired while obtaining the connection.
    if(!active())throw denied();
    const context=JSON.stringify({sub:actor,session_id:session,role:'authenticated',is_anonymous:false});
-   await client.query("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[context,actor,'authenticated']);
+   await querySetup("select set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true),set_config('request.jwt.claim.role',$3,true)",[context,actor,'authenticated']);
    // B03-O: reject even an equivalent legacy claims setting introduced
    // during a transaction; only the explicitly installed context is valid.
    // Confirm installed and effective minimal claims before work and commit.

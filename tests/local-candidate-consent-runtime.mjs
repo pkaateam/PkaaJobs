@@ -444,10 +444,10 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
  }
  console.log('PASS actual precommit timeout integrity: statement, lock and idle setting drift after quota mutation, fail-closed rollback, exact unchanged quota and connection disposal');
- // Execute timeout setup or readback on the disposable backend, then hold its acknowledgement.
- for(const phase of ['setup','before-claims','before-commit']){
+ // Execute the setup statement or timeout readback on the backend before holding its acknowledgement.
+ for(const phase of ['setup','before-claims','claims','before-commit']){
   const seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
-  let checkouts=0,readbacks=0,queriesAtStall,rejectBounds,watchdog;
+  let checkouts=0,readbacks=0,queriesAtStall,rejectSetup,watchdog;
   const stalled=createCandidateAdmissionTransaction({...options,connect:async()=>{
    checkouts++;
    const actual=await options.connect();
@@ -456,31 +456,33 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
     const result=await actual.query(sql,params);
     const setup=sql.startsWith("select set_config('statement_timeout'");
     const readback=sql.startsWith("select current_setting('statement_timeout'");
+    const claims=sql.startsWith("select set_config('request.jwt.claims'");
     if(readback)readbacks++;
-    if((phase==='setup'&&setup)||(readback&&readbacks===(phase==='before-claims'?1:2))){
+    if((phase==='setup'&&setup)||(phase==='claims'&&claims)||(readback&&readbacks===(phase==='before-claims'?1:2))){
      queriesAtStall=queries.length;
-     return new Promise((_,reject)=>{rejectBounds=reject;});
+     return new Promise((_,reject)=>{rejectSetup=reject;});
     }
     return result;
    }};
   }});
   const deadline=new Promise((_,reject)=>{
-   watchdog=setTimeout(()=>reject(Error('Timeout bounds acknowledgement did not fail closed')),10000);
+   watchdog=setTimeout(()=>reject(Error('Transaction setup acknowledgement did not fail closed')),10000);
   });
   try{
    await denied(()=>Promise.race([stalled.admit(token),deadline]));
-   assert.equal(typeof rejectBounds,'function');
+   assert.equal(typeof rejectSetup,'function');
    assert.equal(checkouts,1);
    assert.equal(queries.length,queriesAtStall);
-   assert.equal(readbacks,phase==='setup'?0:phase==='before-claims'?1:2);
-   assert.equal(queries.some(sql=>sql.includes("set_config('request.jwt.claims'")),phase==='before-commit');
+   assert.equal(readbacks,phase==='setup'?0:phase==='before-commit'?2:1);
+   assert.equal(queries.some(sql=>sql.includes("set_config('request.jwt.claims'")),phase==='claims'||phase==='before-commit');
+   assert.equal(queries.some(sql=>sql.includes(' as context_ok')),phase==='before-commit');
    assert.equal(seen.some(([k,v])=>k==='admission'&&v===true),phase==='before-commit');
    assert.ok(!queries.some(sql=>sql==='rollback'||sql==='commit'));
    assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',true]]);
    assert.equal(snapshot(),'0');
   }finally{
    clearTimeout(watchdog);
-   rejectBounds?.(Error('Synthetic late timeout bounds acknowledgement failure'));
+   rejectSetup?.(Error('Synthetic late transaction setup acknowledgement failure'));
   }
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(queries.length,queriesAtStall);
@@ -488,7 +490,7 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',true]]);
   assert.equal(snapshot(),'0');
  }
- console.log('PASS actual timeout bounds acknowledgement deadlines (setup, pre-claims readback, precommit readback): no follow-up SQL or retry, single destructive release, late rejection isolated and quota unchanged');
+ console.log('PASS actual transaction setup acknowledgement deadlines (timeout setup, pre-claims readback, claims installation, precommit readback): no follow-up SQL or retry, single destructive release, late rejection isolated and quota unchanged');
  // Real loopback Auth plus physical PostgreSQL; only the synthetic verifier
  // return is stalled after the provider has authenticated the same credential.
  for(const stallAt of [1,2]){
