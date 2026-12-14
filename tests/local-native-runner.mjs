@@ -1859,7 +1859,7 @@ function database(env){
      sync(guarded(scenario.seed));
      // Exercise both exact receipt/recipient pairs through the restricted
      // notice caller, then roll back the authorization markers.
-     const positive="BEGIN; SET LOCAL statement_timeout='15s'; SET LOCAL ROLE "+noticeCaller+"; SELECT private.telegram_user_notice_authorize('00000000-0000-4000-8000-000000002103','00000000-0000-4000-8000-000000002102',951,'recruitment_status','en')->>'status'; SELECT private.telegram_user_notice_authorize('00000000-0000-4000-8000-000000002105','00000000-0000-4000-8000-000000002104',952,'recruitment_status','en')->>'status'; ROLLBACK;";
+     const positive="BEGIN; SET LOCAL statement_timeout='15s'; SET LOCAL ROLE "+noticeCaller+"; SELECT private.telegram_user_notice_authorize('00000000-0000-4000-8000-000000002103','00000000-0000-4000-8000-000000002102',951,'recruitment_status','en')->>'status'; SELECT private.telegram_user_notice_authorize('00000000-0000-4000-8000-000000002105','00000000-0000-4000-8000-000000002104',952,'recruitment_submission','en')->>'status'; ROLLBACK;";
      assert.equal(await execute(positive),'authorized','Composed authorization positive control failed');
      // execute returns only the final result; independently require the
      // candidate's positive result rather than relying on employer success.
