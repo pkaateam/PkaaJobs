@@ -10,10 +10,10 @@ grant usage on schema private to pkaa_tg_user_notice_owner;
 create function private.telegram_lock_notice_recipient(p_event_id uuid)
 returns boolean language plpgsql security definer set search_path=''
 as $fn$
-declare recipient uuid;
+declare recipient uuid; category text;
 begin
  if p_event_id is null then return false;end if;
- select q.user_id into recipient from private.telegram_notification_queue q
+ select q.user_id,q.kind into recipient,category from private.telegram_notification_queue q
  where q.bot_role='user' and q.event_id=p_event_id and q.created_at between pg_catalog.clock_timestamp()-interval '24 hours' and pg_catalog.clock_timestamp();
  if recipient is null then return false;end if;
  perform 1 from auth.users u where u.id=recipient and not u.is_anonymous
@@ -21,7 +21,10 @@ begin
  if not found then return false;end if;
  if exists(select 1 from private.account_access_state a where a.user_id=recipient and a.suspended) then return false;end if;
  return (select count(*) from public.user_roles r where r.user_id=recipient)=1
- and exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text in ('candidate','employer'));
+ and exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text=case
+  when category='recruitment_status' then 'candidate'
+  when category in ('recruitment_submission','vacancy_review','vacancy_expiry') then 'employer'
+ end);
 end;
 $fn$;
 revoke all on function private.telegram_lock_notice_recipient(uuid) from public,anon,authenticated,service_role,pkaa_telegram_account,pkaa_telegram_user_bot,pkaa_telegram_founder_bot,pkaa_telegram_user_notice,pkaa_telegram_founder_notice,pkaa_telegram_user_ai,pkaa_telegram_founder_ai,pkaa_communication_participant,pkaa_communication_moderator;

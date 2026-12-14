@@ -124,6 +124,54 @@ export function telegramNotificationLifecycleSql({candidate}){
  DO $claim_state$ BEGIN
  IF EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1400)}) OR (SELECT count(*) FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1401)} AND outcome='claimed' AND authorized_at IS NULL)<>1 THEN RAISE EXCEPTION 'Consent-aware claim receipt mismatch';END IF;
  END $claim_state$;
+ -- Exercise a role change between reservation and delivery in this rollback-only fixture.
+ SAVEPOINT notice_role_change;
+ INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind) VALUES
+ (${id(1410)},'user','${candidate.sub}','recruitment_submission'),
+ (${id(1411)},'user','${candidate.sub}','vacancy_review'),
+ (${id(1412)},'user','${candidate.sub}','vacancy_expiry'),
+ (${id(1413)},'user','${candidate.sub}','recruitment_status');
+ SET LOCAL ROLE ${caller('user')};
+ DO $candidate_only$ DECLARE event_key uuid; BEGIN
+ FOREACH event_key IN ARRAY ARRAY[${id(1410)},${id(1411)},${id(1412)}] LOOP
+  IF private.telegram_user_notice_claim(event_key)->>'status' IS DISTINCT FROM 'skipped' THEN
+   RAISE EXCEPTION 'Candidate claimed employer notice';
+  END IF;
+ END LOOP;
+ END $candidate_only$;
+ RESET ROLE;
+ UPDATE public.user_roles SET role='employer' WHERE user_id='${candidate.sub}' AND role='candidate';
+ DO $changed_role$ DECLARE reserved uuid; BEGIN
+ IF private.telegram_claim_user_notification(${id(1413)})->>'status' IS DISTINCT FROM 'skipped' THEN RAISE EXCEPTION 'Employer reserved candidate update';END IF;
+ SELECT receipt_id INTO STRICT reserved FROM private.telegram_delivery_receipts WHERE event_id=${id(1401)} AND bot_role='user';
+ SET LOCAL ROLE ${caller('user')};
+ IF private.telegram_user_notice_authorize(reserved,${id(1401)},951,'recruitment_status','km')->>'status' IS DISTINCT FROM 'denied'
+ OR private.telegram_user_notice_claim(${id(1413)})->>'status' IS DISTINCT FROM 'skipped' THEN
+  RAISE EXCEPTION 'Employer eligible for candidate update';
+ END IF;
+ RESET ROLE;
+ END $changed_role$;
+ SET LOCAL ROLE ${caller('user')};
+ DO $employer_only$ DECLARE item record; result jsonb; BEGIN
+ FOR item IN SELECT * FROM (VALUES (${id(1410)},'recruitment_submission'),(${id(1411)},'vacancy_review'),(${id(1412)},'vacancy_expiry')) AS notices(event_key,kind) LOOP
+  result:=private.telegram_user_notice_claim(item.event_key);
+  IF result->>'status' IS DISTINCT FROM 'claimed' OR result->>'kind' IS DISTINCT FROM item.kind THEN
+   RAISE EXCEPTION 'Eligible employer claim failed';
+  END IF;
+  IF private.telegram_user_notice_authorize((result->>'receiptId')::uuid,item.event_key,951,item.kind,'km')->>'status' IS DISTINCT FROM 'authorized' THEN
+   RAISE EXCEPTION 'Eligible employer authorization failed';
+  END IF;
+ END LOOP;
+ END $employer_only$;
+ RESET ROLE;
+ DO $role_state$ BEGIN
+ IF EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1413)})
+ OR NOT EXISTS(SELECT 1 FROM private.telegram_delivery_receipts WHERE bot_role='user' AND event_id=${id(1401)} AND outcome='claimed' AND authorized_at IS NULL) THEN
+  RAISE EXCEPTION 'Role mismatch changed receipt state';
+ END IF;
+ END $role_state$;
+ ROLLBACK TO SAVEPOINT notice_role_change;
+ RELEASE SAVEPOINT notice_role_change;
  -- A fresh event with revoked consent must not consume a delivery receipt.
  INSERT INTO private.telegram_notification_queue(event_id,bot_role,user_id,kind)
  VALUES(${id(1402)},'user','${candidate.sub}','recruitment_status');

@@ -15,10 +15,6 @@ begin
  perform 1 from auth.users u where u.id=recipient and not u.is_anonymous
  and (u.banned_until is null or u.banned_until<=pg_catalog.clock_timestamp()) for update;
  if not found then return jsonb_build_object('status','skipped');end if;
- -- A missing or ambiguous Foundation role is not notification authorization.
- if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
- or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text in ('candidate','employer')) then
- return jsonb_build_object('status','skipped');end if;
  select l.telegram_user_id,p.locale into chat,lang
  from private.telegram_account_links l join private.telegram_notification_preferences p on p.user_id=l.user_id
  where l.user_id=recipient and p.enabled for update of l,p;
@@ -27,6 +23,13 @@ begin
  where q.bot_role='user' and q.event_id=p_event_id and q.user_id=recipient
  and q.created_at between statement_timestamp()-interval '24 hours' and statement_timestamp() for update;
  if not found then return jsonb_build_object('status','skipped');end if;
+ -- A missing or ambiguous Foundation role is not notification authorization.
+ if (select count(*) from public.user_roles r where r.user_id=recipient)<>1
+ or not exists(select 1 from public.user_roles r where r.user_id=recipient and r.role::text=case
+  when category='recruitment_status' then 'candidate'
+  when category in ('recruitment_submission','vacancy_review','vacancy_expiry') then 'employer'
+ end) then
+ return jsonb_build_object('status','skipped');end if;
  receipt:=pg_catalog.gen_random_uuid();
  insert into private.telegram_delivery_receipts(receipt_id,bot_role,event_id)
  values(receipt,'user',p_event_id) on conflict(bot_role,event_id) do nothing returning receipt_id into reserved;
