@@ -258,6 +258,40 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'7');
  }
  console.log('PASS actual candidate duplicate reservation lost COMMIT acknowledgement: exact committed debit and existing reservation preserved, no subsequent SQL or retry');
+ // W06: preserve existing reservation and independently committed debit
+ // when reservation-stage postcommit readback acknowledgement stalls.
+ {
+  const seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
+  let checkouts=0,finish,terminalSql,reads=0;
+  const stalled=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
+   const actual=await options.connect(),n=++checkouts;
+   return {...actual,async query(sql,params){
+    queries.push([n,sql]);const result=await actual.query(sql,params);
+    if(n===2&&sql.includes(' as pool_clean,')&&++reads===2){
+     terminalSql=sql;
+     return new Promise((_,reject)=>{finish=()=>reject(Error('Synthetic late reservation readback'));});
+    }
+    return result;
+   }};
+  }});
+  try{
+   const response=await stalled(httpInput(token,competing));
+   assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'outcome_unconfirmed',deliveryAuthorized:false});
+   assert.equal(response.headers.get('cache-control'),'no-store, private');
+   assert.equal(typeof finish,'function');assert.equal(checkouts,2);
+   assert.deepEqual(queries.at(-1),[2,terminalSql]);
+   assert.deepEqual(seen.filter(([k])=>k==='commit'),[['commit',true],['commit',true]]);
+   assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
+   assert.deepEqual(seen.filter(([k])=>k==='reservation'),[['reservation','not_reserved']]);
+   assert.ok(!seen.some(([k])=>k==='rollback'));
+   assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'8');
+  }finally{if(finish)finish();}
+  const count=queries.length;await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(queries.length,count);assert.equal(checkouts,2);
+  assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
+  assert.equal(snapshot(),'1');assert.equal(quotaSnapshot(),'8');
+ }
+ console.log('PASS actual reservation postcommit readback deadline: existing reservation and exact debit preserved, late rejection isolated, no subsequent SQL or retry');
  seedQuota(9,false);const beforeQuotaRace=durableEvents.length;
  const quotaResponses=await Promise.all([durable(httpInput(token,request)),durable(httpInput(token,competing))]);assert.deepEqual(quotaResponses.map(r=>r.status).sort((a,b)=>a-b),[200,429]);
  for(const response of quotaResponses)assert.deepEqual(await response.json(),{status:response.status===429?'rate_limited':'not_reserved',deliveryAuthorized:false});
@@ -437,6 +471,35 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.equal(queries.length,count);assert.equal(snapshot(),String(persisted));
  }
  console.log('PASS actual bounded COMMIT acknowledgement: committed debit retained, late rejection isolated, destructive disposal, no further SQL');
+ // W05: stall only acknowledgements after actual physical SQL completes.
+ for(const boundary of ['initial','begin','rollback','postcommit']){
+  const seen=[],queries=[],options=localCandidateOptions({env,container,failPrecommit:boundary==='rollback',observe:(...x)=>seen.push(x)});
+  let finish,terminalSql,reads=0;
+  const stalled=createCandidateAdmissionTransaction({...options,connect:async()=>{
+   const actual=await options.connect();
+   return {...actual,async query(sql,params){
+    queries.push(sql);const result=await actual.query(sql,params);
+    const pool=sql.includes(' as pool_clean,');if(pool)reads++;
+    const match=boundary==='initial'?pool&&reads===1:boundary==='postcommit'?pool&&reads===2:boundary==='begin'?sql.startsWith('begin'):sql==='rollback';
+    if(!match)return result;
+    terminalSql=sql;
+    return new Promise((resolve,reject)=>{finish=boundary==='begin'||boundary==='postcommit'?()=>reject(Error('Synthetic late control acknowledgement')):()=>resolve(result);});
+   }};
+  }});
+  try{
+   await denied(()=>stalled.admit(token));
+   assert.equal(typeof finish,'function');assert.equal(queries.at(-1),terminalSql);
+   assert.equal(seen.filter(([k])=>k==='connection').length,1);
+   assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',true]]);
+   assert.equal(queries.filter(q=>q==='commit').length,boundary==='postcommit'?1:0);
+   assert.equal(queries.filter(q=>q==='rollback').length,boundary==='rollback'?1:0);
+   assert.equal(snapshot(),String(boundary==='postcommit'?++persisted:persisted));
+  }finally{if(finish)finish();}
+  const count=queries.length;await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(queries.length,count);assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',true]]);
+  assert.equal(snapshot(),String(persisted));
+ }
+ console.log('PASS actual bounded transaction control: initial readback, BEGIN, ROLLBACK and postcommit readback, exact physical quota, single destructive release and no late SQL');
  seed(9,false);const before=events.length;
  const results=await Promise.all([api.admit(token),api.admit(token)]);assert.deepEqual(results.sort(),[false,true]);assert.equal(snapshot(),'10');
  assert.equal(events.slice(before).filter(([k])=>k==='connection').length,2);assert.equal(events.slice(before).filter(([k,v])=>k==='commit'&&v===true).length,2);
