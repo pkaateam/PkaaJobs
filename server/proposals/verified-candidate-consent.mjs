@@ -139,17 +139,19 @@ function createCandidateReviewTransaction({enabled=false,connect,verifyCredentia
    // B03-I: fixed transaction-local bounds, never caller configurable.
    // Set before any claims or lifecycle locks. Fail closed if the client
    // cannot confirm the actual settings; timeout is not quota exhaustion.
-   const setupDeadline=denied();
-   try{
-    await controlBounded(client,"select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)",setupDeadline);
-   }catch(error){
-    // A missing acknowledgement leaves the setup command in flight.
-    // Dispose the connection without sending ROLLBACK behind it.
-    if(error===setupDeadline)started=false;
-    throw error;
-   }
+   const boundsDeadline=denied();
+   const queryBounds=async statement=>{
+    try{
+     return await controlBounded(client,statement,boundsDeadline);
+    }catch(error){
+     // An unacknowledged command makes this connection unsafe for further SQL.
+     if(error===boundsDeadline)started=false;
+     throw error;
+    }
+   };
+   await queryBounds("select set_config('statement_timeout','5s',true),set_config('lock_timeout','3s',true),set_config('idle_in_transaction_session_timeout','20s',true)");
    const verifyBounds=async()=>{
-    const bounds=single(await client.query("select current_setting('statement_timeout') as statement_limit,current_setting('lock_timeout') as lock_limit,current_setting('idle_in_transaction_session_timeout') as idle_limit"));
+    const bounds=single(await queryBounds("select current_setting('statement_timeout') as statement_limit,current_setting('lock_timeout') as lock_limit,current_setting('idle_in_transaction_session_timeout') as idle_limit"));
     if(bounds.statement_limit!=='5s'||bounds.lock_limit!=='3s'||bounds.idle_limit!=='20s')throw denied();
    };
    await verifyBounds();
