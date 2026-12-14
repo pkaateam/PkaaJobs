@@ -663,8 +663,55 @@ console.log('PASS block-before-send and send-before-block serialized by shared t
  assert.equal(sql("select to_regclass('private.telegram_vacancy_admissions') is null and to_regclass('public.job_review_events') is null and to_regclass('public.audit_evidence_register') is null and to_regprocedure('private.telegram_admit_vacancy_event(uuid)') is null;"),'t');
  console.log('PASS vacancy notice source admission: review authority, expiration eligibility, consent, replay and rollback');
 
-
-
+ // Install the actual restricted wrappers with each independent source fixture.
+ // All DDL, role changes and simulated ownership transfers roll back together.
+ const sourceDeliveryDdl=['telegram-founder-notification-capability','telegram-user-notification-capability',
+  'telegram-notification-delivery-authorization','telegram-notification-source-delivery']
+  .map(n=>read('database/review/'+n+'.sql')).join('\n');
+ for(const [fixture,admit,event,kind,ledger,chat,removeEvidence] of [
+  [submissionFixture,submitSource,submissionEvent,'recruitment_submission','telegram_submission_admissions',72002,'delete from public.application_documents;'],
+  [sourceFixture,"select private.telegram_admit_recruitment_status('"+statusEvent+"');",statusEvent,'recruitment_status','telegram_status_admissions',72001,'delete from public.application_status_history;'],
+  [vacancyFixture,vacancyAdmit,vacancyEvent,'vacancy_review','telegram_vacancy_admissions',72002,'delete from public.audit_evidence_register;'],
+  [vacancyFixture+expiration,vacancyAdmit,vacancyEvent,'vacancy_expiry','telegram_vacancy_admissions',72002,'delete from public.audit_evidence_register;']
+ ]){
+  const claim="private.telegram_user_notice_claim('"+event+"')";
+  const authorize="private.telegram_user_notice_authorize(reserved,'"+event+"',"+chat+",'"+kind+"','en')";
+  const transfer="update public.companies set owner_id='"+admin+"' where id='"+company+"';";
+  const checkDelivery=`
+   do $delivery$ declare reserved uuid; result jsonb; begin
+    if not exists(select 1 from private.${ledger} where event_id='${event}' and not delivery_authorized)
+     then raise exception 'Missing source admission'; end if;
+    ${transfer}
+    if ${claim}->>'status' is distinct from 'skipped' then raise exception 'Stale owner claimed event'; end if;
+    update public.companies set owner_id='${employer}' where id='${company}';
+    result:=${claim};
+    if result->>'status' is distinct from 'claimed' or result->>'kind' is distinct from '${kind}'
+     then raise exception 'Valid source claim failed'; end if;
+    reserved:=(result->>'receiptId')::uuid;
+    if ${claim}->>'status' is distinct from 'skipped' then raise exception 'Duplicate reservation'; end if;
+    ${transfer}
+    if ${authorize}->>'status' is distinct from 'uncertain' then raise exception 'Transferred ownership accepted'; end if;
+    update public.companies set owner_id='${employer}' where id='${company}';
+    begin
+     ${removeEvidence}
+     if ${authorize}->>'status' is distinct from 'uncertain' then raise exception 'Missing evidence accepted'; end if;
+     raise exception 'Restore fixture' using errcode='PZ021';
+    exception when sqlstate 'PZ021' then null; end;
+    if not exists(select 1 from private.telegram_delivery_receipts where receipt_id=reserved and authorized_at is null)
+     or not exists(select 1 from private.${ledger} where event_id='${event}' and not delivery_authorized)
+     then raise exception 'Denied write changed source state'; end if;
+    if ${authorize}->>'status' is distinct from 'authorized' then raise exception 'Valid source authorization failed'; end if;
+    if ${authorize}->>'status' is distinct from 'uncertain' then raise exception 'Repeated authorization'; end if;
+    if not exists(select 1 from private.${ledger} where event_id='${event}' and delivery_authorized)
+     then raise exception 'One-use evidence missing'; end if;
+    delete from private.telegram_delivery_receipts where receipt_id=reserved;
+    if ${claim}->>'status' is distinct from 'skipped' or exists(select 1 from private.telegram_delivery_receipts where event_id='${event}')
+     then raise exception 'Receipt removal reopened source'; end if;
+   end $delivery$;`;
+  sql(owner+fixture+'\n'+sourceDeliveryDdl+'\n'+admit+checkDelivery+'rollback;');
+  assert.equal(sql("select to_regprocedure('private.telegram_check_notice_source()') is null and to_regrole('pkaa_tg_user_notice_owner') is null and to_regrole('pkaa_tg_founder_notice_owner') is null;"),'t');
+  console.log('PASS Telegram source delivery: '+kind+' ownership, evidence, single authorization, receipt replay and rollback');
+ }
 
  // Seed disposable claimed receipts to isolate the durable completion transition.
  const deliveryEvent=id('a',190),userReceipt=id('a',191),founderReceipt=id('a',192);

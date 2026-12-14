@@ -2,6 +2,7 @@
 -- No runtime grants, trigger, polling, backfill or hosted activation.
 create table private.telegram_vacancy_admissions (
  event_id uuid primary key,
+ delivery_authorized boolean not null default false,
  admitted_at timestamptz not null default statement_timestamp()
 );
 alter table private.telegram_vacancy_admissions enable row level security;

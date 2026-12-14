@@ -5,6 +5,7 @@
 create table private.telegram_submission_admissions (
  application_id uuid primary key,
  event_id uuid not null unique,
+ delivery_authorized boolean not null default false,
  admitted_at timestamptz not null default statement_timestamp()
 );
 alter table private.telegram_submission_admissions enable row level security;
