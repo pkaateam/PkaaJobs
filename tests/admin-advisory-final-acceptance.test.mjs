@@ -349,3 +349,14 @@ test('I05-E24 consolidates accepted disposable local evidence without conferring
  assert.match(html,/const adminAdvisoryAuditReleased=false;/);
  assert.match(sql,/\nrollback;\s*$/);
 });
+
+ test('I05-FINAL-R02-F01 records scoped E24 closure without release authority',()=>{
+ const record=read('database/review/admin-advisory-final-acceptance.md').split('## ADM-R06-I05-FINAL-R02-F01 — Scoped local closure')[1];
+ assert.ok(record);
+ const evidence=JSON.parse(record.split('\x60\x60\x60json\n')[1].split('\x60\x60\x60')[0]);
+ assert.deepEqual(evidence,{"revision":"38630cc3c224f0846d276720d9ba513c2f27818d","runId":49014017003,"jobs":{"advisor":150759754446,"postgres":150759754461,"localAuth":150759754424},"regressionTests":96,"scope":"disposable-local-only","mdmCertification":"unverified","productionApproved":false,"hostedRecoveryApproved":false,"retentionApproved":false});
+ assert.match(record,/Authoritative MDM certification remains unverified/);
+ assert.match(record,/No production activation is authorized/);
+ assert.match(record,/requires its own exact-revision CI/);
+ assert.equal(JSON.parse(read('database/review/admin-advisory-local-readiness-evidence.json')).regressionTests,95);
+ });
