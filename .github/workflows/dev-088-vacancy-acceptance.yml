@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - fix/dev-088-auth-harness-cloud-import-option
+      - feat/dev-089-foundation-reconciliation
   pull_request:
     branches:
       - main
@@ -31,8 +32,12 @@ jobs:
           node --check tests/dev-088-vacancy-db.mjs
           node --check tests/dev-088-capture-manifest.mjs
           node --check tests/dev-088-capture-manifest.test.mjs
+          node --check tests/dev-089-foundation-reconcile.mjs
+          node --check tests/dev-089-foundation-reconcile.test.mjs
       - name: Validate Foundation capture manifest acceptance rules
         run: node tests/dev-088-capture-manifest.test.mjs
+      - name: Validate DEV-089 reconciliation evidence rules
+        run: node --test tests/dev-089-foundation-reconcile.test.mjs
       - name: Verify read-only Foundation capture scripts
         run: node tests/dev-088-capture-safety.mjs
       - name: Start disposable PostgreSQL fixture
