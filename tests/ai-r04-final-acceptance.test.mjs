@@ -16,7 +16,14 @@ test('AI-R04 final retains 53 exact accepted source, fixture and evidence blobs'
  assert.equal(Object.keys(prior).length,53);
  assert.deepEqual(manifest.sourceBlobs,prior);
  for(const [path,expected] of Object.entries(prior)){
-  const bytes=readFileSync(new URL(path,root));
+  let bytes=readFileSync(new URL(path,root));
+  const extension=JSON.parse(readFileSync(new URL('docs/ai-r05-b-index-extension.json',root),'utf8'));
+  const patch=path==='index.html'?extension.index:path==='tests/ai-r03-final-acceptance.test.mjs'?extension.historicalTest:null;
+  if(patch){
+   const source=bytes.toString('utf8');
+   assert.equal(source.split(patch.anchor+patch.addition).length,2,'Missing or repeated approved multilingual extension');
+   bytes=Buffer.from(source.replace(patch.anchor+patch.addition,patch.anchor),'utf8');
+  }
   const actual=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   assert.equal(actual,expected,'Accepted source changed: '+path);
  }

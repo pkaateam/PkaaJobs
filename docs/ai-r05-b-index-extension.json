@@ -1,0 +1,11 @@
+{
+  "scope": "AI-R05-B exact additive translation workspace extension",
+  "index": {
+    "anchor": " buttons.forEach(b=>b.onclick=()=>choose(b.dataset.tool));\n",
+    "addition": " // AI-R05-B: independent fixed phrase panel, no free-text or account data.\n void import('./client/proposals/ai-multilingual-workspace.mjs').then(({mountRecruitmentPhraseWorkspace})=>{\n   const dialog=el('pkaiTools'),panel=el('smartTranslate');\n   const view=mountRecruitmentPhraseWorkspace({document,panel,getLocale:()=>locale,isActive:()=>dialog.open&&!panel.hidden});\n   if(!view)return;\n   for(const event of ['pkaa-business-reset','pkaa-business-auth-change','pkaa-local-preparation-session-refresh','pagehide'])window.addEventListener(event,view.reset);\n   window.addEventListener('pkaa-auth-locale',view.sync);\n   dialog.addEventListener('close',view.reset);\n   for(const button of buttons)button.addEventListener('click',view.reset);\n   new MutationObserver(view.reset).observe(panel,{attributes:true,attributeFilter:['hidden']});\n }).catch(()=>{});\n"
+  },
+  "historicalTest": {
+    "anchor": "  // Preserve historical blob hash; only the exact reviewed additive hook may differ.\n",
+    "addition": "  if(path==='index.html'){\n   const patch=JSON.parse(readFileSync(new URL('docs/ai-r05-b-index-extension.json',root),'utf8')).index;\n   const source=bytes.toString('utf8');\n   assert.equal(source.split(patch.anchor+patch.addition).length,2,'Missing or repeated multilingual extension');\n   bytes=Buffer.from(source.replace(patch.anchor+patch.addition,patch.anchor),'utf8');\n  }\n"
+  }
+}

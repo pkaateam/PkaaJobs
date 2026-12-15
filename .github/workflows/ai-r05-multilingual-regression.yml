@@ -25,4 +25,4 @@ jobs:
       - name: Verify multilingual foundation
         run: |
           test "$(node --version)" = v22.23.5
-          node --test tests/ai-multilingual-foundation.test.mjs
+          node --test tests/ai-multilingual-foundation.test.mjs tests/ai-multilingual-workspace.test.mjs

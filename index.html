@@ -8672,6 +8672,17 @@ async function loadAdminVacancyPage(term,cursors){
  }).catch(()=>{});
  function choose(id){if(id!=='smartCV')localPreparation?.reset();for(const b of buttons){const selected=b.dataset.tool===id;b.setAttribute('aria-pressed',String(selected));el(b.dataset.tool).hidden=!selected;}}
  buttons.forEach(b=>b.onclick=()=>choose(b.dataset.tool));
+ // AI-R05-B: independent fixed phrase panel, no free-text or account data.
+ void import('./client/proposals/ai-multilingual-workspace.mjs').then(({mountRecruitmentPhraseWorkspace})=>{
+   const dialog=el('pkaiTools'),panel=el('smartTranslate');
+   const view=mountRecruitmentPhraseWorkspace({document,panel,getLocale:()=>locale,isActive:()=>dialog.open&&!panel.hidden});
+   if(!view)return;
+   for(const event of ['pkaa-business-reset','pkaa-business-auth-change','pkaa-local-preparation-session-refresh','pagehide'])window.addEventListener(event,view.reset);
+   window.addEventListener('pkaa-auth-locale',view.sync);
+   dialog.addEventListener('close',view.reset);
+   for(const button of buttons)button.addEventListener('click',view.reset);
+   new MutationObserver(view.reset).observe(panel,{attributes:true,attributeFilter:['hidden']});
+ }).catch(()=>{});
  getPublishedQuickOptions=()=>{
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
    const counts=new Map();

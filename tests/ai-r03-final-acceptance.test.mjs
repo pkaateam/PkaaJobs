@@ -13,6 +13,12 @@ test('AI-R03 final source integrity retains 34 accepted source and fixture blobs
   let bytes=readFileSync(new URL(path,root));
   // Preserve historical blob hash; only the exact reviewed additive hook may differ.
   if(path==='index.html'){
+   const patch=JSON.parse(readFileSync(new URL('docs/ai-r05-b-index-extension.json',root),'utf8')).index;
+   const source=bytes.toString('utf8');
+   assert.equal(source.split(patch.anchor+patch.addition).length,2,'Missing or repeated multilingual extension');
+   bytes=Buffer.from(source.replace(patch.anchor+patch.addition,patch.anchor),'utf8');
+  }
+  if(path==='index.html'){
    const patch=JSON.parse(readFileSync(new URL('docs/ai-r04-b-index-extension.json',root),'utf8'));
    const source=bytes.toString('utf8'),addition=patch.addition+patch.anchor;
    assert.equal(source.split(addition).length,2,'Missing or repeated approved employer extension');
