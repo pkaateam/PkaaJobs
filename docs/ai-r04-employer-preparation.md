@@ -1,0 +1,7 @@
+# AI-R04-A — Scoped employer intelligence foundation
+
+Accepted AI-R03-FINAL revision 3846f5491351bff4abab72632f179723cd435c23; workflow 49487326162, jobs 152345149938, 152345149740, 152345149433 all successful. 59 unit tests, 34 source hashes, 27 Chromium cases, native candidate and administrator Auth, physical recovery and exact synthetic cleanup verified.
+
+Existing administrator vacancy completeness advice remains unchanged. Add independent local employer preparation guidance for three explicitly chosen goals: clear duties, transparent conditions, inclusive job-related wording. Fixed synthetic categorical likelihood model selects reviewed templates in English, Khmer and Chinese. Strict three-field input, explicit consent, immutable advisory result. No applicant data, scoring, ranking, screening, eligibility, publication, storage or network use. No independent quality validation; not a generative LLM or compliance certification. No UI mounting yet.
+
+Six employer unit regressions in a separate exact-revision workflow; retain the accepted AI-R03 workflow, source hashes and all three mandatory jobs exactly. AI-R04-A acceptance now requires the three inherited jobs plus the new employer job. Next scoped milestone only after all four pass: employer workspace integration with existing role and consent lifecycle. No production changes, migration, main merge, Founder Bot changes, external paid inference or additional paid infrastructure. Authoritative MDM unverified.
