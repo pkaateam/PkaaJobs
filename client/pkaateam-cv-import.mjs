@@ -10,6 +10,32 @@ const FIELD_MAP = Object.freeze({
   education: ['Education', 'ការអប់រំ', '教育经历', 'prof_education', 2000],
   employment_history: ['Employment history', 'ប្រវត្តិការងារ', '工作经历', 'prof_employment_history', 4000],
 });
+const WORKPLACE_REVIEW_TTL_MS = 5 * 60 * 1000;
+let workplaceBridge = null, activeWorkplaceView = null, workplaceLoading = false;
+
+function connectPrivateWorkplace(win) {
+  if (workplaceLoading || !win || win.parent === win || !['https:', 'http:'].includes(win.location.protocol)) return;
+  workplaceLoading = true;
+  // A fixed optional same-origin runtime is deployed only by the workplace.
+  // No parent account, access token or CV payload is persisted by this adapter.
+  const bridgePath = '/products/pkaateam-bridge.mjs';
+  import(bridgePath).then(({ createChildProductBridge }) => {
+    workplaceBridge = createChildProductBridge({ window: win, product: 'jobs',
+      validateText: (text, options) => validateCvHandoff(parseHandoff(text, options), options),
+      canReview: () => activeWorkplaceView?.canReview() === true,
+      onReview: (text, options) => activeWorkplaceView?.reviewText(text, options) === true,
+      onClear: () => activeWorkplaceView?.reset(),
+    });
+    // Remain registered when the native profile UI is closed or remounted.
+    // These events contain no identity data forwarded to the parent.
+    const reset = () => workplaceBridge?.contextReset();
+    for (const event of ['pkaa-business-reset', 'pkaa-business-auth-change', 'pkaa-auth-locale']) win.addEventListener(event, reset);
+    win.addEventListener('pagehide', () => {
+      for (const event of ['pkaa-business-reset', 'pkaa-business-auth-change', 'pkaa-auth-locale']) win.removeEventListener(event, reset);
+      workplaceBridge?.destroy(); workplaceBridge = null;
+    }, { once: true });
+  }).catch(() => { /* Standalone file import remains available. */ });
+}
 
 export function mapCvProfileToJobsDraft(profile) {
   const proposed = {
@@ -43,20 +69,23 @@ export function createCvImportController({ readIdentity, readFields, writeFields
     if (!identity || typeof identity.id !== 'string' || !identity.id) fail('SIGN_IN_REQUIRED');
     return identity;
   }
-  function prepare(text, identity, currentGeneration) {
+  function prepare(text, identity, currentGeneration, { expiresAt } = {}) {
     if (generation !== currentGeneration || readIdentity() !== identity) fail('ACCOUNT_CHANGED');
-    const envelope = validateCvHandoff(parseHandoff(text, { now: now() }), { now: now() });
+    const currentTime = now();
+    if (expiresAt !== undefined && (!Number.isSafeInteger(expiresAt) || expiresAt <= currentTime.getTime() || expiresAt > currentTime.getTime() + WORKPLACE_REVIEW_TTL_MS)) fail('INVALID_REVIEW_EXPIRY');
+    const envelope = validateCvHandoff(parseHandoff(text, { now: currentTime }), { now: currentTime });
+    if (expiresAt !== undefined && expiresAt > Date.parse(envelope.expiresAt)) fail('INVALID_REVIEW_EXPIRY');
     const mapped = mapCvProfileToJobsDraft(envelope.profile);
-    review = { envelope, identity, original: JSON.stringify(readFields()), ...mapped };
+    review = { envelope, identity, expiresAt: expiresAt ?? null, original: JSON.stringify(readFields()), ...mapped };
     return { fields: { ...mapped.fields }, warnings: mapped.warnings.map(row => ({ ...row })), id: envelope.id };
   }
   return {
     clear() { generation++; review = null; },
-    reviewText(text) {
+    reviewText(text, options = {}) {
       const identity = requireIdentity();
       const currentGeneration = ++generation;
       review = null;
-      return prepare(text, identity, currentGeneration);
+      return prepare(text, identity, currentGeneration, options);
     },
     async reviewFile(file) {
       const identity = requireIdentity();
@@ -69,7 +98,9 @@ export function createCvImportController({ readIdentity, readFields, writeFields
     apply({ confirmed, selectedFields }) {
       if (!review || confirmed !== true) fail('REVIEW_REQUIRED');
       if (readIdentity() !== review.identity) { review = null; fail('ACCOUNT_CHANGED'); }
-      validateCvHandoff(review.envelope, { now: now() });
+      const currentTime = now();
+      if (review.expiresAt !== null && review.expiresAt <= currentTime.getTime()) { review = null; fail('TRANSFER_EXPIRED'); }
+      validateCvHandoff(review.envelope, { now: currentTime });
       if (JSON.stringify(readFields()) !== review.original) { review = null; fail('FORM_CHANGED'); }
       if (!Array.isArray(selectedFields) || selectedFields.length === 0 || new Set(selectedFields).size !== selectedFields.length || selectedFields.some(key => !Object.hasOwn(review.fields, key))) fail('INVALID_SELECTION');
       const patch = Object.fromEntries(selectedFields.map(key => [key, review.fields[key]]));
@@ -116,16 +147,11 @@ export function mountPkaaCvImport({ root, document, readIdentity, translate = (e
   const clear = make('button', t('Clear import review', 'សម្អាតការពិនិត្យ', '清除导入预览')); clear.type = 'button';
   const controls = make('div'); controls.className = 'candidate-cv-actions'; controls.append(apply, clear);
   root.replaceChildren(heading, note, label, input, status, preview, approvalLabel, controls);
-  function reset() { uiGeneration++; controller.clear(); checkboxes = []; preview.replaceChildren(); input.value = ''; approval.checked = false; apply.disabled = true; status.textContent = ''; }
+  function reset() { uiGeneration++; controller.clear(); workplaceBridge?.forgetReview(); checkboxes = []; preview.replaceChildren(); input.value = ''; approval.checked = false; apply.disabled = true; status.textContent = ''; }
   const refresh = () => { apply.disabled = !(approval.checked && checkboxes.some(box => box.checked)); };
   approval.onchange = refresh;
   clear.onclick = reset;
-  input.onchange = async () => {
-    const generation = ++uiGeneration;
-    approval.checked = false; apply.disabled = true; preview.replaceChildren(); checkboxes = [];
-    try {
-      const result = await controller.reviewFile(input.files?.[0]);
-      if (generation !== uiGeneration) return;
+  function renderReview(result) {
       for (const [key, value] of Object.entries(result.fields)) {
         const row = make('div'), rowLabel = make('label'), check = make('input');
         check.type = 'checkbox'; check.value = key; check.checked = true; check.onchange = refresh;
@@ -136,6 +162,15 @@ export function mountPkaaCvImport({ root, document, readIdentity, translate = (e
       for (const warning of result.warnings) preview.append(make('p', t(...FIELD_MAP[warning.field].slice(0, 3)) + ': ' + t('not imported; shorten this field in PkaaCV. Maximum characters: ', 'មិនបាននាំចូល៖ សូមកាត់បន្ថយអត្ថបទក្នុង PkaaCV។ ចំនួនតួអក្សរអតិបរមា៖ ', '未导入，请先在 PkaaCV 中缩短此字段。字符上限：') + warning.limit));
       const identity = readIdentity();
       status.textContent = t('Review for account: ', 'ពិនិត្យសម្រាប់គណនី៖ ', '确认导入账户：') + (identity?.email || identity?.id || '') + '. ' + t('Account email, role, sign-in details and PDF are not changed. This file is user-provided; its source is not authenticated.', 'អ៊ីមែល តួនាទី ព័ត៌មានចូលគណនី និង PDF មិនផ្លាស់ប្តូរទេ។ ប្រភពឯកសារមិនបានផ្ទៀងផ្ទាត់។', '账户邮箱、角色、登录信息及 PDF 均保持不变。文件由用户提供，来源尚未经认证。');
+  }
+  input.onchange = async () => {
+    const generation = ++uiGeneration;
+    workplaceBridge?.forgetReview();
+    approval.checked = false; apply.disabled = true; preview.replaceChildren(); checkboxes = [];
+    try {
+      const result = await controller.reviewFile(input.files?.[0]);
+      if (generation !== uiGeneration) return;
+      renderReview(result);
     } catch {
       if (generation !== uiGeneration) return;
       controller.clear();
@@ -152,5 +187,22 @@ export function mountPkaaCvImport({ root, document, readIdentity, translate = (e
       status.textContent = t('Import was not applied. The account, form or file may have changed. Review the file again.', 'មិនបាននាំចូល។ គណនី ទម្រង់ ឬឯកសារអាចបានផ្លាស់ប្ដូរ។ សូមពិនិត្យម្តងទៀត។', '未应用导入。账户、表单或文件可能已变更，请重新预览。');
     }
   };
-  return { reset, destroy() { reset(); root.replaceChildren(); } };
+  const view = {
+    reset,
+    canReview() { const identity = readIdentity(); return Boolean(identity && typeof identity.id === 'string' && identity.id); },
+    reviewText(text, options = {}) {
+      reset();
+      try {
+        const result = controller.reviewText(text, options);
+        renderReview(result);
+        // Prepared means only an account-specific native preview. Applying
+        // selected fields and Save Profile still require separate human actions.
+        return true;
+      } catch { reset(); return false; }
+    },
+    destroy() { reset(); if (activeWorkplaceView === view) activeWorkplaceView = null; root.replaceChildren(); },
+  };
+  activeWorkplaceView = view;
+  connectPrivateWorkplace(document.defaultView);
+  return view;
 }

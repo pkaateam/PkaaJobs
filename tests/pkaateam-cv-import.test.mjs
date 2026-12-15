@@ -115,3 +115,42 @@ test('legacy raw backup and foreign product contracts are not implicitly importe
   const wrong = envelope(); wrong.audience = 'PkaaHR'; assert.throws(() => f.controller.reviewText(JSON.stringify(wrong)));
   assert.equal(f.writes(), 0);
 });
+
+test('direct workplace review expires at five minutes even if background timer never runs', () => {
+  const f = fixture(), text = JSON.stringify(envelope()), deadline = initialTime.getTime() + 300_000;
+  const review = f.controller.reviewText(text, { expiresAt: deadline });
+  assert.equal(review.fields.full_name, profile.fullName);
+  assert.equal(f.writes(), 0);
+  f.setTime(new Date(deadline));
+  assert.throws(() => f.controller.apply({ confirmed: true, selectedFields: ['full_name'] }), /TRANSFER_EXPIRED/);
+  assert.throws(() => f.controller.apply({ confirmed: true, selectedFields: ['full_name'] }), /REVIEW_REQUIRED/);
+  assert.equal(f.writes(), 0);
+  assert.equal(f.fields.full_name, 'Existing Name');
+});
+
+test('direct review rejects past, malformed or extended deadlines without weakening legacy file review', async () => {
+  const text = JSON.stringify(envelope()), base = initialTime.getTime();
+  for (const expiresAt of [base, base - 1, base + 300_001, Infinity, '2026-12-15T09:05:00.000Z', null]) {
+    const f = fixture();
+    assert.throws(() => f.controller.reviewText(text, { expiresAt }), /INVALID_REVIEW_EXPIRY/);
+    assert.throws(() => f.controller.apply({ confirmed: true, selectedFields: ['full_name'] }), /REVIEW_REQUIRED/);
+    assert.equal(f.writes(), 0);
+  }
+  const f = fixture();
+  await f.controller.reviewFile({ size: Buffer.byteLength(text), text: async () => text });
+  f.setTime(new Date(base + 3600_000));
+  f.controller.apply({ confirmed: true, selectedFields: ['full_name'] });
+  assert.equal(f.writes(), 1);
+});
+
+test('a fresh direct review still rechecks account, form and recipient confirmation before selected unsaved writes', () => {
+  const f = fixture(), expiresAt = initialTime.getTime() + 300_000;
+  f.controller.reviewText(JSON.stringify(envelope()), { expiresAt });
+  assert.throws(() => f.controller.apply({ confirmed: false, selectedFields: ['full_name'] }), /REVIEW_REQUIRED/);
+  f.setTime(new Date(expiresAt - 1));
+  f.controller.apply({ confirmed: true, selectedFields: ['full_name'] });
+  assert.equal(f.writes(), 1);
+  assert.equal(f.fields.phone, 'old');
+  assert.equal(f.fields.email, 'current@example.invalid');
+  assert.equal(f.fields.role, 'candidate');
+});
