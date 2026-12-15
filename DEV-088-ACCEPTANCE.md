@@ -80,3 +80,12 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Run `49501999930` (run 44) verified correction commit `eb946d3f6081be108c90a6198408245f3da983bb` successfully. All 11 reported job steps succeeded: native harness, both syntax checks, disposable PostgreSQL startup, reference-integrity/moderation/RLS/ACL acceptance and fixture cleanup.
 - Run `49502059833` (run 45) verified the subsequent acceptance-document commit `ea9fcd08f4c99d5624c37f810460c19abd1c34b3` successfully, with all 11 reported job steps successful.
 - This closes the CI regression in the disposable fixture and verifies the pending-visibility assertions against the captured reference snapshot. It still does not verify the live hosted Foundation project or a real signed-out browser session.
+
+
+## Native public-discovery behavior harness (pending CI)
+
+- Extended `tests/auth-behavior.mjs` to extract and execute the actual `searchServerVacancies()` function from `index.html` using synthetic Foundation responses and mocked browser nodes/transport.
+- Added positive coverage for a valid approved, verified-company, owner-matched, unexpired vacancy; query filter construction; visible result mapping; and bounded 50-row/next-page cursor behavior.
+- Added fail-closed cases for unverified companies, company-owner/creator mismatch, pending and rejected states, expired vacancies, missing company joins and malformed vacancy IDs. Added stale-response cancellation checks for both session-generation and account-identity changes.
+- This improves on the earlier source-string contract checks by executing the native search function. It remains a mocked transport harness: it does not prove a real signed-out browser session or hosted Foundation RLS/PostgREST behavior.
+- Code commit `34ccebb5f4effff58fd4c2cefbb1719bcdec297b` adds the behavior tests. CI has not yet reported a run for that commit; do not count this increment as verified until the native harness and disposable PostgreSQL job pass on the updated branch.
