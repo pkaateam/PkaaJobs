@@ -15,7 +15,7 @@ assert.equal(publicCatalog.status,'reference-only; fingerprint-matched definitio
 const fn=(catalog,name)=>{const item=catalog.functions.find(x=>x.function_name===name);assert.ok(item,'Missing captured function '+name);return item.definition;};
 const db='dev088_fixture';
 const psql=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'];
-const sql=input=>execFileSync('docker',psql,{input,encoding:'utf8',timeout:20000}).trim();
+const sql=input=>execFileSync('docker',psql,{input,encoding:'utf8',timeout:20000}).trim().split('\n').at(-1)||'';
 const actorAdmin='10000000-0000-4000-8000-000000000001';
 const actorCandidate='10000000-0000-4000-8000-000000000002';
 const owner='20000000-0000-4000-8000-000000000001';
@@ -60,6 +60,7 @@ const seed='insert into public.user_roles values (\''+actorAdmin+'\',\'admin\'),
 '(\''+selfJob+'\',\'30000000-0000-4000-8000-000000000003\',\''+actorAdmin+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Self review fixture\',\'Synthetic vacancy description\'),\n'+
 '(\''+mismatchJob+'\',\''+adminCompany+'\',\''+actorCandidate+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Mismatch fixture\',\'Synthetic vacancy description\');\n';
 sql(setup+functions+triggers+seed);
+sql('insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description) values (\\''+directJob+'\\',\\''+adminCompany+'\\',\\''+owner+'\\',\\'pending\\',now(),now()+interval \\'30 days\\',\\'Direct update fixture\\',\\'Synthetic vacancy description\\');');
 const stamp=id=>sql('select updated_at from public.jobs where id=\''+id+'\';');
 const status=id=>sql('select status from public.jobs where id=\''+id+'\';');
 const actorCall=(actor,id,expected,decision,notes='null')=>'begin;\nselect set_config(\'request.jwt.claim.sub\',\''+actor+'\',true);\nset role authenticated;\nselect public.review_pending_vacancy(\''+id+'\',\''+expected+'\'::timestamptz,\''+decision+'\','+notes+');\ncommit;\n';
