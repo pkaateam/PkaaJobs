@@ -9362,7 +9362,7 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
    ['expiry validation',"!currentVacancyExpiry(row.expires_at)"]
  ]) assert.ok(searchSource.includes(fragment),'Public search must enforce '+label);
  const refreshStart=source.indexOf('async function refreshShared(){');
- const refreshEnd=source.indexOf('function resetShared',refreshStart);
+ const refreshEnd=source.indexOf('async function recheckCachedVacancies',refreshStart);
  assert.ok(refreshStart>=0&&refreshEnd>refreshStart,'Native shared vacancy refresh must remain discoverable');
  const refreshSource=source.slice(refreshStart,refreshEnd);
  assert.ok(refreshSource.includes('companies.verification_status=eq.verified'));
