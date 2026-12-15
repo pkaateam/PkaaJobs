@@ -3770,7 +3770,29 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.throws(()=>ctx.requireSharedVacancyImport(),/not released/);
  assert.throws(()=>ctx.requireSharedVacancyImport(false),/not released/);
  assert.throws(()=>ctx.requireSharedVacancyImport('true'),/not released/);
- assert.ok(source.includes('<option value="cloud" disabled>Shared review queue (release verification pending)</option>'));
+ // Inspect the option attributes, not the pre-localization serialization.
+ function assertLocalImportOnly(markup) {
+  const select=markup.match(/<select id="cloudImportMode"[^>]*>([\s\S]*?)<\/select>/);
+  assert.ok(select);
+  const options=Array.from(select[1].matchAll(/<option\b((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)<\/option>/g),match=>{
+   const entries=Array.from(match[1].matchAll(/\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g),part=>[part[1].toLowerCase(),part[2]??part[3]??part[4]??'']);
+   const attrs=new Map(entries);
+   assert.equal(attrs.size,entries.length);
+   return {attrs,label:match[2]};
+  });
+  assert.equal(options.length,2);
+  const [local,cloud]=options;
+  assert.equal(local.attrs.get('value'),'local');
+  assert.ok(!local.attrs.has('disabled'));
+  assert.equal(cloud.attrs.get('value'),'cloud');
+  assert.ok(cloud.attrs.has('disabled'));
+  assert.ok(!cloud.attrs.has('selected'));
+  assert.equal(cloud.label,'Shared review queue (release verification pending)');
+ }
+ assertLocalImportOnly(source);
+ const importFixture="<select id=\"cloudImportMode\"><option value=\"local\">This browser</option><option value=\"cloud\" disabled data-profile-en=\"Shared review queue (release verification pending)\">Shared review queue (release verification pending)</option></select>";
+ assertLocalImportOnly(importFixture);
+ for(const mutation of [importFixture.replace(' disabled',''),importFixture.replace(' disabled',' data-disabled="true"'),importFixture.replace(' disabled',' disabled selected'),importFixture.replace('value="local"','value="local" disabled'),importFixture.replace('</select>','<option value="cloud">Duplicate</option></select>')])assert.throws(()=>assertLocalImportOnly(mutation));
  const gate=source.indexOf('requireSharedVacancyImport();'),rpc=source.indexOf("api('/rest/v1/rpc/pk_import'",gate);
  assert.ok(gate>0&&rpc>gate&&rpc-gate<300);
  console.log('PASS unreleased shared vacancy import fails closed before remote request');
