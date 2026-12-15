@@ -1,0 +1,17 @@
+name: PK-INT-010 recovery integrity
+on:
+  push:
+    branches: [review/pk-jobs-dev-118-runtime]
+    paths: ['.github/workflows/pk-int-010-recovery-integrity.yml']
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0909fa6d978ef2612808e49bfbef862f8d11b0a0
+          persist-credentials: false
+      - run: node --test tests/pk-int-010-recovery-integrity.test.mjs
