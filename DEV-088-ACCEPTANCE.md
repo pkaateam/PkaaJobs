@@ -10,7 +10,7 @@ Deliver the first PkaaJobs V1.0 employer-to-public-vacancy milestone defined by 
 - Review branch for this incremental harness work: `fix/dev-088-auth-harness-cloud-import-option`.
 - Native behavior harness revision: `c45adcf8eab3ec4892891d83f021f3fc42b1d03d`.
 - Disposable PostgreSQL acceptance test revision: `d98d8be9d4003aeece065193ae1789f8317988a2`.
-- CI workflow revision: `b306db808842fdc4f2160a98a5ad7745924b9a74`.
+- CI workflow: `.github/workflows/dev-088-vacancy-acceptance.yml` (PostgreSQL image pinned to the verified digest used in run `49497301410`).
 - PRs #4 and #5 remain draft and unmerged.
 - Production remains unchanged; the site retains `noindex`.
 
@@ -102,7 +102,8 @@ The public-discovery assertions inspect the exact native query and row-validatio
 - The Node UI tests use synthetic identities and a mocked Foundation transport; the disposable SQL fixture exercises the captured reference definitions. Neither establishes that the hosted Foundation environment currently matches the snapshot, nor proves live RLS, live grants, private storage authorization, actual employer account acceptance or signed-out browser discovery.
 
  delimiter. Trigger/policy setup follows only after all functions install.
-- The correction is committed; the resulting CI run must complete before this database fixture can again be reported as passing. This correction does not change the captured SQL definitions or contact Foundation.
+- - Corrected run `49497301410` completed **successfully**: all native behavior, syntax, disposable PostgreSQL startup, moderation/audit database acceptance and cleanup steps passed. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49497301410).
+- Removed the now-unused combined SQL assembly variable; each captured function remains installed separately. The workflow now pins the PostgreSQL 16 image to the digest actually pulled by the successful run, reducing mutable-tag drift.
 
 ## Remaining acceptance work
 
