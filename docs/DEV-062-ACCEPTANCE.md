@@ -19,5 +19,6 @@ Exercise the mounted PkaaCV import UI in the existing real Chrome + disposable l
 - Real-browser evidence requires the separate manually dispatched **Isolated Supabase runtime smoke** workflow on the exact DEV-060/DEV-062 branch.
 
 ## Acceptance status
-- Implemented in the DEV-062 branch; pending exact-head CI and manual real-browser execution.
+- Implemented in the DEV-062 branch. Exact-head integration run #35 (`49630454922`) passed: browser-harness syntax checks, handoff/import/hire contract suite 65/65, and vacancy submission retry regression.
+- Manual real-browser execution is still pending.
 - Do not mark verified until the actual Chrome + disposable Supabase run completes and its logs confirm the sign-out scenario and cleanup.
