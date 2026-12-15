@@ -32,7 +32,7 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   if(m.text.length>256)return reply(t.help);
   const command=m.text.trim();
   if(/^\/(?:start|menu)(?:@[^\s]+)?$/i.test(command))return menu();
-  if(command===t.menuJobs)return reply(t.empty+' Use /jobs to refresh public vacancies.');
+  if(command===t.menuJobs)m.text='/jobs';
   if(command===t.menuSearch)return reply(({en:'Send: /search <job title>. Example: /search Accountant in Phnom Penh',km:'ផ្ញើ៖ /search <មុខតំណែង>។ ឧទាហរណ៍៖ /search Accountant in Phnom Penh',zh:'发送：/search <职位名称>。例如：/search Accountant in Phnom Penh'})[locale(m.from.language_code)]);
   if(command===t.menuHelp)return reply(t.help);
   if(command===t.menuAccount)return reply(t.deferred);
