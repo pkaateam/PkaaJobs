@@ -66,3 +66,10 @@ Next acceptance sequence:
 5. Obtain a revision-bound preview and complete the live workflow checks.
 
 No production migrations/writes, deployment, public release, merge, payment activation, new dependencies or additional expenditure. Preserve existing branches and historical modules. Keep DEV-088 open until the full acceptance trace is reproducible and founder-approved.
+
+
+## CI run 43 regression and test-harness correction
+
+- Push run `49500686855` (run 43) on commit `b1d65fcd1081e435e9eef00d4a9d70aff244e451` completed with failure. The native authentication/vacancy harness, syntax checks, PostgreSQL fixture startup and cleanup passed; the disposable PostgreSQL acceptance step failed before the new pending-visibility assertions ran.
+- The failure was `psql: invalid command \\nselect`, caused by double-escaped newline sequences in the three newly added pending-visibility SQL strings. This is a test-harness formatting defect, not a hosted Foundation or production failure.
+- Corrected the SQL strings in commit `eb946d3f6081be108c90a6198408245f3da983bb` so `psql` receives actual statement separators. A fresh CI run on that correction is still required; do not treat the fix as verified until the workflow completes successfully.
