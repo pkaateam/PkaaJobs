@@ -1,14 +1,14 @@
-name: DEV-118 isolated native recovery acceptance
+name: DEV-122-D14 consolidated isolated acceptance
 on:
   workflow_dispatch:
   push:
     branches:
-      - review/pk-jobs-dev-118-runtime
+      - review/pk-jobs-dev-122-d14
 permissions:
   contents: read
 jobs:
   runtime:
-    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/review/pk-jobs-dev-118-runtime'
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/review/pk-jobs-dev-122-d14'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
