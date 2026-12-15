@@ -1,0 +1,17 @@
+name: Foundation contract acceptance
+on:
+  push:
+    branches: [pk-jobs-dev-120-foundation-auth-contract]
+    paths: ['.github/workflows/pk-int-010-foundation-contract.yml', 'src/services/foundation-auth.mjs', 'tests/foundation-auth.test.mjs']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute original offline contract tests
+        run: node --test tests/foundation-auth.test.mjs
