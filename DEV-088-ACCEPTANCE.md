@@ -105,6 +105,12 @@ The public-discovery assertions inspect the exact native query and row-validatio
 - - Corrected run `49497301410` completed **successfully**: all native behavior, syntax, disposable PostgreSQL startup, moderation/audit database acceptance and cleanup steps passed. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49497301410).
 - Removed the now-unused combined SQL assembly variable; each captured function remains installed separately. The workflow now pins the PostgreSQL 16 image to the digest actually pulled by the successful run, reducing mutable-tag drift.
 
+### Reproducibility hardening — 15 December 2026
+
+- Pinned the disposable PostgreSQL 16 container to the exact image digest observed in the successful isolated run (`sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a`). No application dependency or hosted service was added.
+- Removed the obsolete combined SQL-definition assembly variable; the fixture now installs each reference function in a separate `psql` invocation.
+- The first workflow attempt after the pin was cancelled by branch concurrency while the next commit arrived. A subsequent run is required to verify the pinned image and cleanup path together; the prior unpinned run `49497301410` remains the last completed green result.
+
 ## Remaining acceptance work
 
 1. Inspect the live Foundation schema, relevant triggers and RLS policies for `jobs`, `companies`, `user_roles`, and `review_pending_vacancy` before changing application or database code.
