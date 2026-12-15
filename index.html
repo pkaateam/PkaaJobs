@@ -904,6 +904,17 @@ footer>.container{position:relative;z-index:1}
   .hero-searchbox button { width: 100%; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
 }
 </style>
+<style id="pk-int-010-layout-fix">
+@media (max-width: 640px) {
+  #jobs .section-head { flex-direction: column; align-items: stretch; min-width: 0; }
+  #jobs .section-head > div { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+  #jobs .section-head > div > button { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; min-height: 44px; }
+}
+@media (min-width: 641px) and (max-width: 900px) {
+  #workspace .workspace-nav { grid-template-columns: minmax(0, 1fr); }
+  #workspace .workspace-nav .side-card { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+}
+</style>
 </head>
 <body>
 
