@@ -51,5 +51,12 @@ test('native multilingual fixture extension retains exact prior Auth and integri
   for(const {anchor,addition} of blocks){assert.equal(current.split(anchor+addition).length,2);current=current.replace(anchor+addition,anchor);}
   assert.equal(current,prior(path));
  }
- for(const path of ['index.html','client/proposals/ai-multilingual-foundation.mjs','client/proposals/ai-multilingual-workspace.mjs','tests/ai-multilingual-browser-acceptance.mjs','docs/ai-r03-final-acceptance.json','docs/ai-r04-final-acceptance.json','.github/workflows/ai-r01-core-regression.yml','.github/workflows/ai-r04-employer-regression.yml','.github/workflows/ai-r05-multilingual-regression.yml'])assert.equal(read(path),prior(path));
+ for(const path of ['index.html','client/proposals/ai-multilingual-foundation.mjs','client/proposals/ai-multilingual-workspace.mjs','tests/ai-multilingual-browser-acceptance.mjs','docs/ai-r03-final-acceptance.json','docs/ai-r04-final-acceptance.json','.github/workflows/ai-r01-core-regression.yml','.github/workflows/ai-r04-employer-regression.yml','.github/workflows/ai-r05-multilingual-regression.yml']){
+  const before=prior(path);
+  if(path==='.github/workflows/ai-r05-multilingual-regression.yml'){
+   const anchor='node --test tests/ai-multilingual-foundation.test.mjs tests/ai-multilingual-workspace.test.mjs';
+   assert.equal(before.split(anchor).length,2);
+   assert.equal(read(path),before.replace(anchor,anchor+' tests/ai-r05-final-acceptance.test.mjs'));
+  }else assert.equal(read(path),before);
+ }
 });
