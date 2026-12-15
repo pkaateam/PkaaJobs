@@ -26,3 +26,7 @@ jobs:
         run: |
           test "$(node --version)" = v22.23.5
           node --test tests/ai-employer-preparation.test.mjs tests/ai-employer-workspace.test.mjs
+      - name: Employer local preparation Chromium acceptance
+        env:
+          PK_AI_EMPLOYER_BROWSER_OPT_IN: disposable-employer-component-only
+        run: node tests/ai-employer-browser-acceptance.mjs
