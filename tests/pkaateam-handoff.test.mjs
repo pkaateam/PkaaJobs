@@ -406,6 +406,6 @@ test('duplicate-key scanning bounds nesting depth before recursive stack exhaust
 test('duplicate-key scanning accepts escaped strings, nested arrays and ordinary whitespace', () => {
   const input = cv();
   input.profile.summary = 'Quoted "text", braces { } and brackets [ ] with a backslash \\ and escaped newline';
-  const text = JSON.stringify(input).replaceAll(',', ', ' + String.fromCharCode(10) + '  ');
+  const text = JSON.stringify(input, null, 2);
   assert.deepEqual(parseHandoff(text, clock), input);
 });
