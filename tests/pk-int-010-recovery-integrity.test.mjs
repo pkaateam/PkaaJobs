@@ -75,3 +75,20 @@ test('original dependency validator preserves synthetic review and history recor
  assert.deepEqual(result.history,history);
  assert.equal(result.audit.length,4);
 });
+
+import {writeFile as writeFixtureFile} from 'node:fs/promises';
+test('recovery rejects a mismatched manifest checksum',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'pk-int-010-manifest-'));
+ const dir=join(root,'bundle');
+ await writeRecoveryBundle(dir,graph,bytes);
+ await assert.rejects(readRecoveryBundle(dir,'0'.repeat(64)),/Manifest integrity mismatch/);
+});
+test('recovery rejects accidental synthetic document corruption',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'pk-int-010-corrupt-'));
+ const dir=join(root,'bundle');
+ const seal=await writeRecoveryBundle(dir,graph,bytes);
+ const damaged=Buffer.from(bytes);
+ damaged[damaged.length-2]^=1;
+ await writeFixtureFile(join(dir,'object.bin'),damaged);
+ await assert.rejects(readRecoveryBundle(dir,seal.manifestSha256),/File integrity mismatch/);
+});
