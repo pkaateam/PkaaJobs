@@ -9305,7 +9305,7 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
    return {out,calls,ctx};
  }
  let result=await runQueue(fresh());
- assert.match(result.calls[0].path,/status=eq\\.pending/);
+ assert.match(result.calls[0].path,/status=eq\.pending/);
  assert.equal(result.out.children.length,1);
  let card=result.out.children[0],approve=card.children[5],reject=card.children[6],notice=card.children[7];
  assert.equal(approve.disabled,false,'Verified, unexpired, independently owned vacancy can be approved');
