@@ -21,6 +21,7 @@ const sql=input=>execFileSync('docker',psql,{input,encoding:'utf8',timeout:20000
 const actorAdmin='10000000-0000-4000-8000-000000000001';
 const actorCandidate='10000000-0000-4000-8000-000000000002';
 const actorUnrelatedEmployer='10000000-0000-4000-8000-000000000003';
+const actorUnrelatedCandidate='10000000-0000-4000-8000-000000000004';
 const owner='20000000-0000-4000-8000-000000000001';
 const adminCompany='30000000-0000-4000-8000-000000000001';
 const unverifiedCompany='30000000-0000-4000-8000-000000000002';
@@ -41,14 +42,15 @@ const functions=[
  fn(privateCatalog,'review_pending_vacancy_atomic'),
  fn(publicCatalog,'review_pending_vacancy')
 ].map(definition=>definition.trimEnd()+';').join('\n');
-const selectedPolicies=new Set(['companies_read_owner','companies_read_verified','jobs_read_current_public','jobs_read_owner','jobs_insert_owner']);
+const selectedPolicies=new Set(['companies_admin_all','companies_read_owner','companies_read_verified','jobs_admin_all','jobs_read_current_public','jobs_read_owner','jobs_insert_owner']);
 const rlsPolicies=policyCatalog.policies.filter(p=>['jobs','companies'].includes(p.tablename)&&selectedPolicies.has(p.policyname)).map(p=>{
  const roles=p.roles.replace(/[{}]/g,'').split(',').join(', ');
  if(p.cmd==='SELECT')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for select to '+roles+' using '+p.qual+';';
  if(p.cmd==='INSERT')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for insert to '+roles+' with check '+p.with_check+';';
+ if(p.cmd==='ALL')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for all to '+roles+' using '+p.qual+' with check '+p.with_check+';';
  throw Error('Unexpected policy command '+p.cmd);
 }).join('\n');
-assert.equal(rlsPolicies.split('create policy').length-1,5,'All five selected reference policies must be present');
+assert.equal(rlsPolicies.split('create policy').length-1,7,'All five selected reference policies must be present');
 const triggers='create trigger jobs_guard_vacancy_review_revision before insert or update on public.jobs for each row execute function private.guard_vacancy_review_revision();\n'+
 'create trigger jobs_require_atomic_vacancy_decision before insert or update on public.jobs for each row execute function private.require_atomic_vacancy_decision();\n'+
 'create trigger capture_vacancy_audit_evidence after insert on public.job_review_events for each row execute function private.capture_audit_evidence();\n'+
@@ -81,7 +83,7 @@ const seed='insert into public.user_roles values (\''+actorAdmin+'\',\'admin\'),
 '(\''+selfJob+'\',\'30000000-0000-4000-8000-000000000003\',\''+actorAdmin+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Self review fixture\',\'Synthetic vacancy description\'),\n'+
 '(\''+mismatchJob+'\',\''+adminCompany+'\',\''+actorCandidate+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Mismatch fixture\',\'Synthetic vacancy description\');\n';
 sql(setup+functions+triggers+seed);
-sql('insert into public.user_roles values (\\''+owner+'\\',\\'employer\\'),(\\''+actorUnrelatedEmployer+'\\',\\'employer\\');');
+sql('insert into public.user_roles values (\\''+owner+'\\',\\'employer\\'),(\\''+actorUnrelatedEmployer+'\\',\\'employer\\'),(\\''+actorUnrelatedCandidate+'\\',\\'candidate\\');');
 sql('insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description) values (\''+directJob+'\',\''+adminCompany+'\',\''+owner+'\',\'pending\',now(),now()+interval \'30 days\',\'Direct update fixture\',\'Synthetic vacancy description\');');
 const stamp=id=>sql('select updated_at from public.jobs where id=\''+id+'\';');
 const status=id=>sql('select status from public.jobs where id=\''+id+'\';');
