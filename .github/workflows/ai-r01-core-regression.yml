@@ -24,7 +24,7 @@ jobs:
       - name: Verify Node version
         run: test "$(node --version)" = v22.23.5
       - name: Run existing advisory and scoped AI core tests
-        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs tests/ai-durable-admission.test.mjs tests/ai-verified-runtime.test.mjs tests/ai-supabase-runtime.test.mjs
+        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs tests/ai-durable-admission.test.mjs tests/ai-verified-runtime.test.mjs tests/ai-supabase-runtime.test.mjs tests/ai-candidate-preparation.test.mjs
       - name: Preserve Telegram and Founder Bot source isolation
         run: |
           git diff --exit-code 842c199e6e34507c42b1eb7684ec6e662f6c6f5c -- server/founder-telegram.mjs server/proposals/telegram-ai-orchestrator.mjs server/proposals/telegram-founder-bot.mjs
