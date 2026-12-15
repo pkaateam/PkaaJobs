@@ -1,0 +1,18 @@
+name: Foundation client contract acceptance
+on:
+  push:
+    branches: [pk-jobs-dev-120-2-client-config-gate]
+    paths: ['.github/workflows/pk-int-010-client-contract.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8206506dc4f13c1189a421ca127a00532464c532
+          persist-credentials: false
+      - name: Execute original offline client tests
+        run: node --test tests/foundation-client.test.mjs
