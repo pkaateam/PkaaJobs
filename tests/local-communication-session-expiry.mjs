@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 export async function verifyCommunicationSessionExpiry({db,employer,applicationId,requestId,messageId,comm,verifyCredential}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/review/pk-jobs-dev-122-d14');
  const claims=await verifyCredential(employer.token);
  assert.equal(claims.sub,employer.id);
  assert.match(claims.session_id,/^[0-9a-f-]{36}$/i);
