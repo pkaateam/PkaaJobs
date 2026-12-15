@@ -50,7 +50,7 @@ const rlsPolicies=policyCatalog.policies.filter(p=>['jobs','companies'].includes
  if(p.cmd==='ALL')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for all to '+roles+' using ('+p.qual+') with check ('+p.with_check+');';
  throw Error('Unexpected policy command '+p.cmd);
 }).join('\n');
-assert.equal(rlsPolicies.split('create policy').length-1,7,'All five selected reference policies must be present');
+assert.equal(rlsPolicies.split('create policy').length-1,7,'All seven selected reference policies must be present');
 const triggers='create trigger jobs_guard_vacancy_review_revision before insert or update on public.jobs for each row execute function private.guard_vacancy_review_revision();\n'+
 'create trigger jobs_require_atomic_vacancy_decision before insert or update on public.jobs for each row execute function private.require_atomic_vacancy_decision();\n'+
 'create trigger capture_vacancy_audit_evidence after insert on public.job_review_events for each row execute function private.capture_audit_evidence();\n'+
