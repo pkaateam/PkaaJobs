@@ -6446,6 +6446,7 @@ commit;
      filterNotice.hidden=!outside;
      filterNotice.textContent=outside?tr('This application no longer matches the active status filter. Refresh applications to update the results.','ពាក្យសុំនេះលែងត្រូវនឹងតម្រងស្ថានភាពបច្ចុប្បន្ន។ សូមធ្វើបច្ចុប្បន្នភាពពាក្យសុំ ដើម្បីធ្វើបច្ចុប្បន្នភាពលទ្ធផល។','此申请已不符合当前状态筛选条件。请刷新申请以更新结果。'):'';
    }
+   const pendingStageMessage=tr('Saving hiring stage…','កំពុងរក្សាទុកដំណាក់កាលជ្រើសរើស…','正在保存招聘阶段…');
    const reportStage=message=>{stageNotice.textContent=message;status(message);};
    stage.onchange=()=>{if(authorized()&&card.isConnected&&!save.disabled)stageNotice.textContent='';};
    for(const value of hiringStages)stage.add(new Option(applicationStageLabel(value),value));
@@ -6459,12 +6460,13 @@ commit;
        if(target===row.status){reportStage(tr('Hiring stage unchanged.','ដំណាក់កាលជ្រើសរើសមិនផ្លាស់ប្ដូរ។','招聘阶段未变更。'));return;}
        const where=new URLSearchParams({id:'eq.'+row.id,status:'eq.'+row.status,select:'id,status'});
        if(row.company_id)where.set('company_id','eq.'+row.company_id);
+       stageNotice.textContent=pendingStageMessage;
        const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:target},'return=representation');
        if(!same()||!card.isConnected)return;
        if(!canPostAsEmployer()||!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].status!==target)throw Error('The application changed or access expired. Refresh the tracker.');
        row.status=changed[0].status;showStatus();showReceivedFilterNotice();if(historyPanel.open)void refreshStatusHistory();refreshApplicationDashboards();reportStage(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
      }catch(error){if(same()&&card.isConnected){stage.value=row.status;reportStage(tr('Could not update hiring stage. Refresh and retry.','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។','无法更新招聘阶段，请刷新并重试。'));}}
-     finally{save.disabled=stage.disabled=false;}
+     finally{if(stageNotice.textContent===pendingStageMessage)stageNotice.textContent='';save.disabled=stage.disabled=false;}
    };
    card.append(stage,save,stageNotice);if(filterNotice)card.append(filterNotice);return card;
  }

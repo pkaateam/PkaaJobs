@@ -1,4 +1,4 @@
-name: UX-R56 Employer received filter reconciliation acceptance
+name: UX-R57 Employer hiring stage pending feedback acceptance
 on:
   push:
     branches:
@@ -84,6 +84,7 @@ jobs:
           python tests/employer-job-posting-feedback-ux.py
           python tests/employer-application-stage-feedback-ux.py
           python tests/employer-received-filter-feedback-ux.py
+          python tests/employer-stage-pending-feedback-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
