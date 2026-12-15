@@ -1050,10 +1050,11 @@ console.log('PASS application handoff blocks concurrent CV access and duplicate 
 
 const stageStart=source.indexOf(' const hiringStages='),stageEnd=source.indexOf(' async function reviewUnlinkedCvAttachments',stageStart);
 assert.ok(stageStart>=0&&stageEnd>stageStart);
-function stageNode(tag){return {tag,children:[],isConnected:true,disabled:false,textContent:'',append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;this.textContent='';},add(node){this.children.push(node);},setAttribute(){}};}
+function stageNode(tag){return {tag,children:[],isConnected:true,disabled:false,textContent:'',append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;this.textContent='';},add(node){this.children.push(node);},remove(){this.isConnected=false;},setAttribute(){}};}
+let stageReadResponse=[];
 let stageRequests=[],stageNotices=[],stageAllowed=true,stageResponse=[{id:'app-1',status:'reviewing'}];
 let applicationDashboardRefreshes=0;
-const stageCtx={refreshApplicationDashboards:()=>{applicationDashboardRefreshes++;},document:{createElement:stageNode},Option:function(label,value){this.label=label;this.value=value;},URLSearchParams,locale:'en',tr:x=>x,sessionGeneration:1,account:{user:{id:'employer'}},currentUser:{id:'employer'},canPostAsEmployer:()=>stageAllowed,status:x=>stageNotices.push(x),api:async(...args)=>{stageRequests.push(args);return stageResponse;}};
+const stageCtx={refreshApplicationDashboards:()=>{applicationDashboardRefreshes++;},document:{createElement:stageNode},Option:function(label,value){this.label=label;this.value=value;},URLSearchParams,locale:'en',tr:x=>x,sessionGeneration:1,account:{user:{id:'employer'}},currentUser:{id:'employer'},canPostAsEmployer:()=>stageAllowed,status:x=>stageNotices.push(x),api:async(...args)=>{stageRequests.push(args);return args[1]==='GET'&&stageCtx.currentUser.id==='employer'?stageReadResponse:stageResponse;}};
 runInNewContext(source.slice(stageStart,stageEnd),stageCtx);
 const stageRow=()=>({id:'app-1',status:'submitted',applied_at:'2026-12-01T00:00:00Z',jobs:{title:'QA vacancy',companies:{name:'QA',owner_id:'employer'}},application_documents:[]});
 stageAllowed=false;
@@ -1062,11 +1063,23 @@ stageAllowed=true;
 for(const response of [[{id:'app-1',status:'hired'}],[{id:'other',status:'reviewing'}],[],[{id:'app-1',status:'reviewing'}]]){
  const row=stageRow(),card=stageCtx.displayApplication(row,'employer',1);
  const select=card.children.find(x=>x.tag==='select'),save=card.children.find(x=>x.tag==='button');
- select.value='reviewing';stageResponse=response;stageNotices=[];
+ select.value='reviewing';stageResponse=response;stageReadResponse=[];stageNotices=[];
+ const before=stageRequests.length;
  await save.onclick();
  const valid=response.length===1&&response[0].id==='app-1'&&response[0].status==='reviewing';
  assert.equal(row.status,valid?'reviewing':'submitted');
- assert.match(stageNotices.at(-1),valid?/Hiring stage saved/:/Could not update hiring stage/);
+ assert.match(stageNotices.at(-1),valid?/Hiring stage saved/:/Could not confirm the hiring stage. Refresh it before making another change/);
+ assert.equal(stageRequests.length-before,valid?1:2);
+ assert.equal(stageRequests[before][1],'PATCH');
+ assert.equal(save.disabled,!valid);
+ assert.equal(select.disabled,!valid);
+ if(!valid){
+   assert.equal(stageRequests[before+1][1],'GET');
+   assert.match(stageRequests[before+1][0],/jobs.companies.owner_id=eq.employer/);
+   assert.equal(select.value,'submitted');
+   await save.onclick();
+   assert.equal(stageRequests.length,before+2);
+ }
 }
 const revokedCard=stageCtx.displayApplication(stageRow(),'employer',1);
 stageAllowed=false;const beforeStage=stageRequests.length;
