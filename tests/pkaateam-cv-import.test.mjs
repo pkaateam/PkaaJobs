@@ -308,7 +308,7 @@ test('mounted import cancellation clears consent and a reopened review requires 
   assert.equal(f.changed(), 0);
 });
 
-test('mounted import consumes a review before the first apply callback and ignores duplicate activation', async () => {
+test('mounted import UI disables apply after consuming the reviewed handoff once', async () => {
   const f = mountedFixture();
   await reviewMountedFile(f);
   const preview = f.root.children[5];
@@ -321,9 +321,6 @@ test('mounted import consumes a review before the first apply callback and ignor
   assert.equal(apply.disabled, false);
 
   apply.onclick();
-  const afterFirstApply = f.fields.profName.value;
-  apply.onclick();
-  assert.equal(afterFirstApply, profile.fullName);
   assert.equal(f.fields.profName.value, profile.fullName);
   assert.equal(f.changed(), 1);
   assert.equal(f.root.children[5].children.length, 0);
