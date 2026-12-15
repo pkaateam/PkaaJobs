@@ -10,6 +10,7 @@ import {withLocalFixtures} from './local-fixture-provisioning.mjs';
 import {runFixtureHarnesses} from './local-acceptance-runner.mjs';
 import {runAuthenticatedBrowser} from './local-authenticated-browser.mjs';
 import {verifyCandidateAlertCloudRuntime} from './candidate-alert-cloud-runtime.mjs';
+import {captureNativeRecovery} from './v1-069-native-capture.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emails=/^pkaajobs-(?:admin-test-(?:admin|candidate|employer)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 function database(env){
@@ -2643,6 +2644,21 @@ async function verifyRecruitment(env,fixtures,db,lifecycle,adapter){
   console.log('PASS real missing CV, stale company identity and same-ID and fresh-ID duplicate application denial, unlinked CV privacy and original application preservation');
   await denied(await call(other,appPath));
   assert.ok([400,401,403,404].includes((await call(other,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status),'Unrelated CV exposed');
+  stage='v1-069-recovery-capture';
+  const recoveryCapture=await captureNativeRecovery({origin:origin.origin,ci:process.env.GITHUB_ACTIONS,branch:process.env.GITHUB_REF,marker:env.PK_LOCAL_DB_MARKER,
+   ids:{company,job,application,employer:employer.id,candidate:candidate.id,other:other.id,admin:admin.id},
+   readGraph:async()=>{
+    const key=env.PK_LOCAL_SERVICE_ROLE_KEY;
+    const bucketResponse=await call({token:key},'/storage/v1/bucket/application-documents','GET',undefined,{},key);
+    assert.equal(bucketResponse.status,200,'Recovery bucket metadata unavailable');
+    const bucket=await bucketResponse.json();
+    return {scope:'disposable-synthetic-only',company:await row(employer,companyPath),job:await row(employer,jobPath),application:await row(candidate,appPath),document:await row(candidate,'/rest/v1/application_documents?application_id=eq.'+application),bucket:{id:bucket.id,public:bucket.public,file_size_limit:bucket.file_size_limit,allowed_mime_types:bucket.allowed_mime_types}};
+   },
+   readFile:async role=>{const actor={candidate,employer,admin}[role];assert.ok(actor);const r=await call(actor,'/storage/v1/object/authenticated/application-documents/'+cvPath);assert.equal(r.status,200);return Buffer.from(await r.arrayBuffer());},
+   readAnonymous:async()=> (await call(null,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status,
+   readUnrelated:async()=> (await call(other,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status});
+  assert.deepEqual(recoveryCapture,{captureVerified:true,baselinePermissionProbesPassed:true,restorationExecuted:false,restoredProviderPermissionsVerified:false});
+  console.log('PASS V1-069 native recruitment capture and baseline private object access; provider restoration not executed');
   stage='review-only-messaging';
   const thread='/rest/v1/application_messages?application_id=eq.'+application+'&select=id,sender_id,body';
   const messagePath='/rest/v1/application_messages';
