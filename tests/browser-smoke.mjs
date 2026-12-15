@@ -33,6 +33,40 @@ window.addEventListener('load',()=>{
      check(location.top>=keyword.bottom,'Mobile hero search stacks controls');
    }
    check(byId('employerDashboard').hidden&&byId('companyWorkspace').hidden,'Guest employer controls hidden');
+   const promotionControls=['employerEntitlementControls','employerEntitlementRequest','employerEntitlementTarget','employerEntitlementLoad'];
+   const verifyClosedPromotion=label=>{
+     for(const id of promotionControls)check(byId(id)&&byId(id).matches(':disabled'),label+' Closed employer promotion controls '+id);
+     check(byId('employerEntitlementStatus').textContent.trim()==='',label+' No historical promotion evidence');
+   };
+   verifyClosedPromotion('Guest');
+   const historicalInputs=['Controls','Start','End','Period','Load','Compare','Export','ComparisonExport'];
+   const historicalOutputs=['Status','Summary','Comparison','Intelligence','Chart','Table'];
+   const historical=suffix=>byId('adminQuotationTrends'+suffix);
+   const verifyClosedHistoricalReporting=label=>{
+     for(const suffix of historicalInputs){
+       const node=historical(suffix);
+       check(node&&node.disabled&&node.matches(':disabled'),label+' Historical reporting remains closed '+suffix);
+     }
+     for(const suffix of historicalOutputs)check(historical(suffix)&&historical(suffix).textContent.trim()==='',label+' No historical report evidence '+suffix);
+     for(const suffix of ['Load','Compare','Export','ComparisonExport']){
+       const action=historical(suffix);
+       check(!action.onclick&&!action.hasAttribute('onclick'),label+' No inline reporting handler '+suffix);
+       action.click();
+     }
+     for(const suffix of historicalOutputs)check(historical(suffix).textContent.trim()==='',label+' Disabled actions disclose no report '+suffix);
+   };
+   verifyClosedHistoricalReporting('Guest');
+   check(historical('Preview').getAttribute('aria-labelledby')==='adminQuotationTrendsHeading','Historical section accessible name');
+   for(const suffix of ['Start','End','Period'])check(Boolean(document.querySelector('label[for="adminQuotationTrends'+suffix+'"]')),suffix+' historical filter accessible label');
+   for(const suffix of ['Start','End'])check(historical(suffix).type==='date'&&historical(suffix).min==='2000-01-01'&&historical(suffix).max==='2099-12-31',suffix+' canonical calendar control');
+   check(Array.from(historical('Period').options).map(n=>n.value).join(',')==='day,week,month,year','Historical period inventory');
+   for(const suffix of ['Status','Comparison','Intelligence'])check(historical(suffix).getAttribute('aria-live')==='polite',suffix+' reporting announcement');
+   for(const suffix of ['Comparison','Table'])check(historical(suffix).tabIndex===0&&historical(suffix).getAttribute('role')==='region',suffix+' keyboard-accessible report region');
+
+   for(const id of ['employerEntitlementRequest','employerEntitlementTarget'])check(Boolean(document.querySelector('label[for="'+id+'"]')),id+' accessible label');
+   check(byId('employerEntitlementStatus').getAttribute('aria-live')==='polite','Employer promotion status announcement');
+   check(byId('employerEntitlementTarget').maxLength===36,'Employer promotion target ID length');
+
    check(byId('adminVerificationWorkspace').hidden&&byId('adminVacancyWorkspace').hidden,'Guest administrator controls hidden');
    check(byId('adminMenuEntry').hidden&&getComputedStyle(byId('adminMenuEntry')).display==='none','Guest administrator menu hidden');
    check(openAdministratorCenter()===false&&!byId('pkaiTools').open,'Guest direct administrator navigation denied');
@@ -44,6 +78,19 @@ window.addEventListener('load',()=>{
      check(JSON.parse(localStorage.getItem('pkaajobs_locale'))===lang,'Locale switch '+lang);
    }
    check(document.documentElement.lang==='en','Document language follows selection');
+   for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
+     setLocale(lang);
+     const button=byId('employerEntitlementLoad');
+     check(Boolean(button.dataset[key])&&button.textContent===button.dataset[key],'Employer promotion action localized '+lang);
+     verifyClosedPromotion(lang);
+     verifyClosedHistoricalReporting(lang);
+     for(const suffix of ['Heading','Load','Compare','Export','ComparisonExport']){
+       const el=historical(suffix);check(Boolean(el.dataset[key])&&el.textContent===el.dataset[key],suffix+' historical reporting localization '+lang);
+     }
+     for(const option of historical('Period').options)check(Boolean(option.dataset[key])&&option.textContent===option.dataset[key],'Historical period localized '+lang);
+
+   }
+
    const careerControls=['smartUseProfileSkills','smartCompare','smartPreferLocation','smartPreferType','smartPreferMode','smartSavePreferences','smartRestorePreferences','smartDeletePreferences','smartCareerAlerts','smartCloudPrefSave','smartCloudPrefRestore','smartCloudPrefDelete','smartCareerRefresh','smartRecommend'];
    for(const id of careerControls)check(Boolean(byId(id)),id+' exists');
    for(const [lang,key] of [['km','profileKm'],['zh-Hans','profileZh'],['en','profileEn']]){
@@ -89,6 +136,8 @@ window.addEventListener('load',()=>{
      ]){
        currentUser={id:'browser-fixture',name:'Offline Test',email:'test@example.invalid',verifiedRoles:roles,rolesVerified:verified};
        updateAuthUI();
+       verifyClosedPromotion(name);
+       verifyClosedHistoricalReporting(name);
        for(const id of ['employerDashboard','companyWorkspace','employerVacancies'])check(byId(id).hidden===!employer,name+' employer visibility '+id);
        for(const id of ['adminControlCenter','adminVerificationWorkspace','adminVacancyWorkspace'])check(byId(id).hidden===!admin,name+' administrator visibility '+id);
        check(byId('adminMenuEntry').hidden===!admin,name+' administrator shortcut visibility');
@@ -192,6 +241,7 @@ window.addEventListener('load',()=>{
      check(byId('postOwnedCompany').options.length===1&&byId('postOwnedCompany').onchange===null,'Previous employer selection and handler cleared');
      check(byId('cloudRecords').textContent==='','Previous application records cleared');
    }finally{closeModal('applyModal');closeModal('postModal');currentUser=originalUser;updateAuthUI();}
+   verifyClosedHistoricalReporting('Guest restored');
    check(byId('employerDashboard').hidden&&byId('adminVerificationWorkspace').hidden,'Guest controls restored after role fixture');
    byId('openProductRoadmap').click();
    check(byId('productRoadmap').open,'Roadmap dialog opens');

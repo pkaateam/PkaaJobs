@@ -38,6 +38,8 @@ const httpConfig={origin,now:()=>time,verifyCredential:async token=>{assert.equa
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[actor]);return {rows:[{id:actor}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[id(9),actor]);return {rows:[{id:id(9)}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  if(sql.startsWith('select request_id')){if(mode==='database')throw Error('private database error');return {rows:params[2]?[second]:[first,second]};}
  throw Error('Unexpected query');

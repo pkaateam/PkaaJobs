@@ -54,6 +54,8 @@ const httpConfig={origin,now:()=>time,verifyCredential:async token=>{assert.equa
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config')||sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()')){checkCount++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checkCount===2)}]};}
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[actor]);return {rows:[{id:actor}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[id(4),actor]);return {rows:[{id:id(4)}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  if(sql.startsWith('select request_id'))return {rows:[]};
  if(sql.startsWith('insert into private.business_financial_review_events'))return {rows:[{request_id:params[0],payment_id:params[1],actor_id:params[2]}]};

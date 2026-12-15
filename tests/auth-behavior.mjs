@@ -183,6 +183,24 @@ assert.equal(cloudElements.cloudCredentials.hidden,false);
 assert.deepEqual(cleanupCalls,['clearAccountApplications','lockLocalAdmin','closeUserDropdown','pending','updateAuthUI','renderJobs']);
 console.log('PASS account-isolated token refresh, definitive rejection cleanup and transient failure recovery');
 
+ // CAN-R05-I-C01: authentication must clear private workspace before loading the new owner.
+ const privacyAuthStart=source.indexOf(' function showAuthenticated(){');
+ const privacyAuthEnd=source.indexOf(' let restorePending=',privacyAuthStart);
+ assert.ok(privacyAuthStart>=0&&privacyAuthEnd>privacyAuthStart);
+ const privacyFields={cloudCredentials:{hidden:false},cloudAccount:{hidden:true},cloudAdmin:{hidden:false}};
+ const privacyState={cv:'Previous CV',draft:'Previous draft',recommendations:['Previous match'],translation:'Private translation'};
+ const privacyEvents=[];
+ const privacyAuthCtx={account:{user:{id:'new-owner',email:'new@example.invalid'}},currentUser:{id:'old-owner'},el:id=>privacyFields[id],
+   clearAccountApplications:()=>{privacyEvents.push('clear');privacyState.cv=privacyState.draft=privacyState.translation='';privacyState.recommendations=[];},
+   loadAccountApplications:()=>{privacyEvents.push('load');assert.equal(privacyAuthCtx.currentUser.id,'new-owner');assert.equal(privacyState.cv,'');assert.equal(privacyState.draft,'');assert.equal(privacyState.translation,'');assert.equal(privacyState.recommendations.length,0);},
+   updateAuthUI:()=>privacyEvents.push('auth'),renderJobs:()=>privacyEvents.push('render')};
+ runInNewContext(source.slice(privacyAuthStart,privacyAuthEnd),privacyAuthCtx);
+ privacyAuthCtx.showAuthenticated();
+ assert.deepEqual(privacyEvents,['clear','load','auth','render']);
+ assert.equal(privacyFields.cloudAccount.hidden,false);
+ console.log('PASS new authenticated owner receives a cleared private AI workspace');
+
+
 const roleStart=source.indexOf('let roleSyncRevision=0;');
 const roleEnd=source.indexOf('persistAccountProfile=async function(fields)',roleStart);
 assert.ok(roleStart>=0&&roleEnd>roleStart);
@@ -261,6 +279,23 @@ assert.equal(profileContext.currentUser.name,'Updated');assert.equal(profileCont
 loading=profileContext.syncAccountProfile();profileContext.sessionGeneration++;profileReply([{id:'a',full_name:'Stale'}]);await loading;
 assert.equal(profileContext.currentUser.name,'Updated');
 console.log('PASS profile ownership and stale response guards');
+let oldProfile=profileContext.syncAccountProfile(),finishOldProfile=profileReply;
+let newProfile=profileContext.syncAccountProfile(),finishNewProfile=profileReply;
+finishNewProfile([{id:'a',full_name:'Newest'}]);await newProfile;
+finishOldProfile([{id:'a',full_name:'Outdated'}]);await oldProfile;
+assert.equal(profileContext.currentUser.name,'Newest');
+oldProfile=profileContext.syncAccountProfile();finishOldProfile=profileReply;
+newProfile=profileContext.syncAccountProfile();finishNewProfile=profileReply;
+finishNewProfile([{id:'a',full_name:'Confirmed'}]);await newProfile;
+finishOldProfile(null);await oldProfile;
+assert.equal(profileContext.currentUser.profileLoaded,true);
+assert.equal(profileContext.currentUser.name,'Confirmed');
+oldProfile=profileContext.syncAccountProfile();finishOldProfile=profileReply;
+profileContext.syncAccountProfile.revision++;
+finishOldProfile([{id:'a',full_name:'Before save'}]);await oldProfile;
+assert.equal(profileContext.currentUser.name,'Confirmed');
+console.log('PASS overlapping profile refresh and invalidated read protection');
+
 const storageContext={currentUser:{id:'a'},myApplications:[],savedJobIds:[],showingOnlySaved:false,readLocal:(key)=>key.includes('saved_jobs')?[1,1,2,'bad',0,-1,1.5,Number.MAX_SAFE_INTEGER+1,null,'cloud:00000000-0000-4000-8000-000000000123','cloud:00000000-0000-4000-8000-000000000123','cloud:bad']:[{applicantId:'a'},{applicantId:'b'},{}]};
 for(const name of ['applicationStorageKey','loadAccountApplications']){
  const line=source.split('\n').find(x=>x.startsWith('function '+name+'('));assert.ok(line);runInNewContext(line,storageContext);
@@ -433,7 +468,7 @@ const handlerStart=source.indexOf('function handle(id,fn){');
 const handlerEnd=source.indexOf('function requireUser()',handlerStart);
 assert.ok(handlerStart>=0&&handlerEnd>handlerStart);
 const actionButton={disabled:false};let actionNotice='',actionCount=0,finishAction;
-const actionContext={el:()=>actionButton,status:message=>{actionNotice=message}};
+const actionContext={sessionGeneration:0,account:null,currentUser:null,el:()=>actionButton,status:message=>{actionNotice=message}};
 runInNewContext(source.slice(handlerStart,handlerEnd),actionContext);
 actionContext.handle('test',()=>{actionCount++;return new Promise(resolve=>{finishAction=resolve})});
 const pendingAction=actionButton.onclick();
@@ -451,6 +486,26 @@ await actionButton.onclick();
 assert.equal(actionNotice,'Expected error');
 assert.equal(actionButton.disabled,false);
 console.log('PASS duplicate cloud action guard and failure recovery');
+
+ // CAN-R05-I-C02: delayed failures must not publish private errors into another session.
+ actionContext.account={user:{id:'old-owner'}};
+ actionContext.currentUser={id:'old-owner'};
+ let rejectPrivateAction;
+ actionContext.handle('cloudLoad',()=>new Promise((resolve,reject)=>{rejectPrivateAction=reject;}));
+ const pendingPrivateAction=actionButton.onclick();
+ actionContext.sessionGeneration++;
+ actionContext.account={user:{id:'new-owner'}};
+ actionContext.currentUser={id:'new-owner'};
+ actionNotice='New account ready';
+ rejectPrivateAction('Old account private error');
+ await pendingPrivateAction;
+ assert.equal(actionNotice,'New account ready');
+ assert.equal(actionButton.disabled,false);
+ actionContext.handle('cloudLoad',async()=>{throw 'same-session failure';});
+ await actionButton.onclick();
+ assert.equal(actionNotice,'Request failed. Please try again.');
+ console.log('PASS stale asynchronous cloud failure suppressed across account transitions');
+
 
 
 const concurrentButtons={cloudLogin:{disabled:false},cloudLogout:{disabled:false},cloudRefresh:{disabled:false}};
@@ -517,7 +572,7 @@ assert.equal(submittedProfile.qualifications,'Certificate');
 assert.equal(submittedProfile.job_preferences,'Full-time');
 console.log('PASS extended candidate profile save payload');
 
-const completenessStart=source.indexOf('function updateProfileCompleteness(){');
+const completenessStart=source.indexOf('function profileCompletenessPercent(values){');
 const completenessEnd=source.indexOf('function openProfileModal()',completenessStart);
 assert.ok(completenessStart>=0&&completenessEnd>completenessStart);
 const completenessIds=['profName','profPhone','profLocation','profBio','profDiscipline','profExp','prof_education','prof_employment_history','prof_skills','prof_qualifications','prof_job_preferences'];
@@ -539,7 +594,7 @@ assert.match(completenessFields.profileCompletenessText.textContent,/Optional fi
 console.log('PASS profile completeness empty, partial, whitespace and full states');
 
 const cvStart=source.indexOf('async function readPrivateCandidateCv(){');
-const cvEnd=source.indexOf('let candidateCvBusy=false;',cvStart);
+const cvEnd=source.indexOf('let candidateCvBusy=null;',cvStart);
 assert.ok(cvStart>=0&&cvEnd>cvStart);
 const goodCv=new Blob(['%PDF-1.7\nfixture'],{type:'application/pdf'});
 const badCv=new Blob(['not a PDF'],{type:'application/pdf'});
@@ -606,7 +661,7 @@ const translateStart=source.indexOf(' let revision=0;\n function updateTranslati
 assert.ok(translateStart>=0&&translateEnd>translateStart);
 const translateFields={smartText:{value:'Private fixture',addEventListener(){}},smartFrom:{value:'en',addEventListener(){}},smartTo:{value:'km',addEventListener(){}},smartOnline:{},smartTranslation:{textContent:''},smartLocal:{}};
 let translateRelease,translateDestroyed=0;
-const translateContext={URL,URLSearchParams,el:id=>translateFields[id],sessionGeneration:1,applyFormRevision:1,Translator:{availability:async()=> 'available',create:async()=>({translate:()=>new Promise(resolve=>{translateRelease=resolve;}),destroy:()=>{translateDestroyed++;}})}};
+const translateContext={URL,URLSearchParams,el:id=>translateFields[id],sessionGeneration:1,applyFormRevision:1,account:null,currentUser:null,Translator:{availability:async()=> 'available',create:async()=>({translate:()=>new Promise(resolve=>{translateRelease=resolve;}),destroy:()=>{translateDestroyed++;}})}};
 runInNewContext(source.slice(translateStart,translateEnd),translateContext);
 for(const change of ['account','reset','text','language','none']){
  translateFields.smartText.value='Private fixture';translateFields.smartTo.value='km';translateFields.smartTranslation.textContent='';translateRelease=null;
@@ -647,6 +702,28 @@ for(const invalid of [{text:'',from:'en',to:'km'},{text:'x'.repeat(10001),from:'
  translateContext.updateTranslation();assert.equal(translateFields.smartOnline.hidden,true);externalClick();
 }
 assert.equal(externalTranslations.length,1);assert.equal(externalPrompts,2);
+const mutations=[
+ ()=>translateContext.sessionGeneration++,
+ ()=>translateContext.applyFormRevision++,
+ ()=>{translateContext.account={user:{id:'candidate-b'}};},
+ ()=>{translateContext.currentUser={id:'candidate-b'};},
+ ()=>{translateFields.smartText.value='Different text';},
+ ()=>{translateFields.smartFrom.value='zh-CN';},
+ ()=>{translateFields.smartTo.value='zh-CN';},
+ ()=>{translateFields.smartOnline.hidden=true;},
+ ()=>translateContext.updateTranslation()
+];
+for(const mutate of mutations){
+ translateContext.account={user:{id:'candidate-a'}};translateContext.currentUser={id:'candidate-a'};
+ translateFields.smartText.value='Synthetic consent fixture';translateFields.smartFrom.value='en';translateFields.smartTo.value='km';translateContext.updateTranslation();
+ translateContext.confirm=()=>{mutate();return true;};
+ externalClick();assert.equal(externalTranslations.length,1,'Changed context must invalidate consent');
+}
+translateContext.account={user:{id:'candidate-b'}};translateContext.currentUser={id:'candidate-b'};
+translateFields.smartText.value='Synthetic new candidate text';translateFields.smartFrom.value='en';translateFields.smartTo.value='km';translateContext.updateTranslation();
+translateContext.confirm=()=>true;externalClick();
+assert.equal(externalTranslations.length,2);assert.equal(new URL(externalTranslations[1][0]).searchParams.get('text'),'Synthetic new candidate text');
+console.log('PASS external translation consent revalidation, cross-account rejection and fresh consent positive control');
 translateFields.smartText.value='x'.repeat(10001);translateFields.smartFrom.value='en';translateFields.smartTo.value='km';
 await translateFields.smartLocal.onclick();assert.match(translateFields.smartTranslation.textContent,/10,000 characters/);
 console.log('PASS explicit external translation consent, private text excluded from link, input limits and supported languages');
@@ -761,7 +838,10 @@ const liveCheckStart=source.indexOf('async function verifyApplicationVacancy('),
 assert.ok(liveCheckStart>=0&&liveCheckEnd>liveCheckStart);
 const liveExpiryStart=source.indexOf(' function vacancyPublicationKey('),liveExpiryEnd=source.indexOf(' function vacancyAfter(',liveExpiryStart);
 assert.ok(liveExpiryStart>=0&&liveExpiryEnd>liveExpiryStart);
-runInNewContext(source.slice(liveExpiryStart,liveExpiryEnd)+'\n'+source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),cloudCvContext);
+const handoffLockStart=source.indexOf('let candidateCvBusy=null;'),handoffLockEnd=source.indexOf('async function candidateCvAction(',handoffLockStart);
+assert.ok(handoffLockStart>=0&&handoffLockEnd>handoffLockStart);
+cloudCvContext.candidateCvError=error=>error.message;
+runInNewContext(source.slice(handoffLockStart,handoffLockEnd)+'\n'+source.slice(liveExpiryStart,liveExpiryEnd)+'\n'+source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),cloudCvContext);
 cloudCvConsent=false;await cloudCvHandler();assert.equal(cloudCvCalls.length,0);assert.equal(cloudCvReadCount,0);
 
 for(const unfinished of ['[Add truthful, relevant experience and skills]','[Your name]','[សូមបន្ថែមបទពិសោធន៍ និងជំនាញពិតដែលពាក់ព័ន្ធ]','[ឈ្មោះរបស់អ្នក]','[请填写真实且相关的工作经历和技能]','[您的姓名]','［YOUR  NAME］']){
@@ -891,6 +971,34 @@ cloudCvCalls=[];cloudCvMessages=[];
 cloudCvContext.readPrivateCandidateCv=async()=>{cloudCvContext.sessionGeneration++;return goodCv;};
 await cloudCvHandler();assert.equal(cloudCvCalls.length,2);assert.equal(cloudCvMessages.length,0);
 console.log('PASS cloud CV submission consent, duplicates, independent attachment, uncertain response and stale account protection');
+cloudCvRpcFailure=false;cloudCvCommitted=false;cloudCvCalls=[];cloudCvMessages=[];
+const externalCvLock=cloudCvContext.acquireCandidateCvLock();
+assert.ok(externalCvLock);
+await assert.rejects(cloudCvHandler(),/Another CV operation is in progress/);
+assert.equal(cloudCvCalls.length,0);
+cloudCvContext.releaseCandidateCvLock(externalCvLock);
+let finishHandoffRead,signalHandoffRead;
+const handoffReadStarted=new Promise(resolve=>{signalHandoffRead=resolve;});
+cloudCvContext.readPrivateCandidateCv=()=>new Promise(resolve=>{finishHandoffRead=resolve;signalHandoffRead();});
+const pendingHandoff=cloudCvHandler();
+await handoffReadStarted;
+assert.equal(cloudCvContext.acquireCandidateCvLock(),null);
+const pendingCalls=cloudCvCalls.length;
+await assert.rejects(cloudCvHandler(),/Another CV operation is in progress/);
+assert.equal(cloudCvCalls.length,pendingCalls);
+cloudCvContext.sessionGeneration++;
+const newerHandoffLock=cloudCvContext.acquireCandidateCvLock();
+assert.ok(newerHandoffLock);
+finishHandoffRead(goodCv);await pendingHandoff;
+assert.equal(cloudCvContext.acquireCandidateCvLock(),null);
+assert.equal(cloudCvCalls.some(call=>call.path.startsWith('/storage/')||call.path.includes('/rpc/')),false);
+cloudCvContext.releaseCandidateCvLock(newerHandoffLock);
+cloudCvContext.readPrivateCandidateCv=async()=>{throw Error('fixture read failed');};
+await assert.rejects(cloudCvHandler(),/fixture read failed/);
+const recoveredHandoffLock=cloudCvContext.acquireCandidateCvLock();
+assert.ok(recoveredHandoffLock);cloudCvContext.releaseCandidateCvLock(recoveredHandoffLock);
+console.log('PASS application handoff blocks concurrent CV access and duplicate submission, preserves newer session lock and recovers after failure');
+
 
 const stageStart=source.indexOf(' const hiringStages='),stageEnd=source.indexOf(' async function reviewUnlinkedCvAttachments',stageStart);
 assert.ok(stageStart>=0&&stageEnd>stageStart);
@@ -974,6 +1082,20 @@ let finishHistory;stageCtx.api=()=>new Promise(resolve=>{finishHistory=resolve;}
 const pendingHistory=historyPanel.ontoggle();historyPanel.open=false;await historyPanel.ontoggle();finishHistory([event]);await pendingHistory;
 assert.equal(historyOutput.children.length,0);assert.equal(historyOutput.textContent,'');
 console.log('PASS application status history scoped query, response validation and close cancellation');
+historyPanel.open=true;withdrawalRole=false;
+const historyCallsBefore=stageRequests.length;
+await historyPanel.ontoggle();
+assert.equal(stageRequests.length,historyCallsBefore);
+assert.equal(historyOutput.children.length,0);
+withdrawalRole=true;
+let resolveRoleHistory;
+stageCtx.api=()=>new Promise(resolve=>{resolveRoleHistory=resolve;});
+const roleHistoryPending=historyPanel.ontoggle();
+withdrawalRole=false;resolveRoleHistory([event]);await roleHistoryPending;
+assert.equal(historyOutput.children.length,0);
+withdrawalRole=true;
+console.log('PASS application status history role revocation before and during retrieval');
+
 
 stageCtx.api=async(url,method)=>{
  if(method==='PATCH')return [{id:'app-1',applicant_id:'candidate',status:'withdrawn'}];
@@ -1003,7 +1125,11 @@ function trackerNode(tag){const n=stageNode(tag);n.contains=function(node){retur
 const trackerOutput=trackerNode('div');
 let trackerHandler,trackerResponse,trackerQuery,trackerRendered=[];
 const trackerCtx={canPostAsEmployer:()=>true,canApplyAsCandidate:()=>true,handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:trackerNode},applicationStageLabel:value=>value,hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return trackerNode('article');}};
-runInNewContext(source.slice(trackerStart,trackerEnd),trackerCtx);
+const trackerOrderStart=source.indexOf(' function candidateApplicationPageOrdered('),trackerOrderEnd=source.indexOf(' function candidateApplicationHistorySnapshot(',trackerOrderStart);
+const trackerClockStart=source.indexOf(' function vacancyPublicationKey('),trackerClockEnd=source.indexOf(' function currentVacancyExpiry(',trackerClockStart);
+assert.ok(trackerOrderStart>=0&&trackerOrderEnd>trackerOrderStart&&trackerClockStart>=0&&trackerClockEnd>trackerClockStart);
+const trackerOrderSource=source.slice(trackerClockStart,trackerClockEnd)+source.slice(trackerOrderStart,trackerOrderEnd);
+runInNewContext(trackerOrderSource+source.slice(trackerStart,trackerEnd),trackerCtx);
 const trackerId=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const trackerRow={id:trackerId(101),applicant_id:'candidate',status:'submitted',applied_at:'2026-12-01T00:00:00.123456+00:00'};
 const trackerRoot=()=>trackerOutput.children[0];
@@ -1093,6 +1219,29 @@ assert.ok(!trackerQuery.includes('!inner'));assert.ok(!trackerQuery.includes('il
 assert.equal(trackerSearches()[0].value,'');
 assert.equal(trackerSearches()[1].value,'');
 console.log('PASS application title and company searches, multilingual input, wildcard rejection and reset');
+const trackerReferenceInput=()=>trackerRoot().children.at(-1).children.filter(n=>n.tag==='label').map(n=>n.children[0]).find(n=>n.type==='text');
+const beforeReferenceQuery=trackerQuery;
+trackerReferenceInput().value='invalid,reference';await trackerButton('Apply filter').onclick();
+assert.equal(trackerQuery,beforeReferenceQuery);
+trackerReferenceInput().value=trackerRow.id;
+trackerResponse=[trackerRow];await trackerButton('Apply filter').onclick();
+assert.ok(trackerQuery.includes('&id=eq.'+trackerRow.id));assert.equal(trackerReferenceInput().value,trackerRow.id);
+trackerResponse=[{...trackerRow,id:trackerId(999)}];
+await trackerButton('Refresh applications').onclick();
+assert.match(trackerRoot().children[0].textContent,/Application history unavailable/);
+trackerResponse=[trackerRow];await trackerRoot().children.find(n=>n.textContent==='Retry').onclick();
+assert.equal(trackerReferenceInput().value,trackerRow.id);
+await trackerButton('Clear filters').onclick();
+assert.ok(!trackerQuery.includes('&id=eq.'));assert.equal(trackerReferenceInput().value,'');
+await trackerCtx.openApplicationHistory('submitted','mine');
+trackerReferenceInput().value=trackerRow.id;
+await trackerButton('Apply filter').onclick();
+assert.ok(trackerQuery.includes('&applicant_id=eq.candidate'));assert.ok(trackerQuery.includes('&id=eq.'+trackerRow.id));
+const staleReferenceRefresh=trackerButton('Refresh applications');
+await trackerCtx.openApplicationHistory('','mine');
+const refreshedOwnerQuery=trackerQuery;await staleReferenceRefresh.onclick();assert.equal(trackerQuery,refreshedOwnerQuery);
+console.log('PASS exact application reference filter, refresh, response identity and stale action protection');
+
 
 
 
@@ -1124,12 +1273,63 @@ rejectTracker(Error('old request'));await pendingTracker;
 assert.equal(trackerRoot().textContent,'New account');
 console.log('PASS application tracker validation, cursor pagination and stale error suppression');
 
+{
+ // CAN-R06-P: role loss clears rendered private records and invalidates pending requests.
+ trackerCtx.api=async()=>[trackerRow];
+ trackerCtx.canApplyAsCandidate=()=>true;
+ await trackerCtx.openApplicationHistory('','mine');
+ assert.ok(trackerOutput.children.length===1);
+ const oldCandidateRefresh=trackerButton('Refresh applications');
+ trackerCtx.canApplyAsCandidate=()=>false;
+ trackerCtx.clearCandidateHistoryIfRevoked();
+ assert.equal(trackerOutput.children.length,0);
+ trackerCtx.canApplyAsCandidate=()=>true;
+ let staleRequests=0;
+ trackerCtx.api=async()=>{staleRequests++;return [trackerRow];};
+ await oldCandidateRefresh.onclick();
+ assert.equal(staleRequests,0);
+ let resolvePrivatePage;
+ trackerCtx.api=()=>new Promise(resolve=>{resolvePrivatePage=resolve;});
+ const privatePagePending=trackerCtx.openApplicationHistory('','mine');
+ trackerCtx.canApplyAsCandidate=()=>false;
+ trackerCtx.clearCandidateHistoryIfRevoked();
+ trackerCtx.canApplyAsCandidate=()=>true;
+ resolvePrivatePage([trackerRow]);await privatePagePending;
+ assert.equal(trackerOutput.children.length,0);
+ trackerCtx.api=async()=>[trackerRow];
+ await trackerCtx.openApplicationHistory('','all');
+ trackerCtx.canApplyAsCandidate=()=>false;
+ trackerCtx.clearCandidateHistoryIfRevoked();
+ assert.equal(trackerOutput.children.length,0);
+ trackerCtx.canApplyAsCandidate=()=>true;
+ await trackerCtx.openApplicationHistory('','mine');
+ const otherWorkspace=trackerNode('div');otherWorkspace.textContent='Replacement workspace';
+ trackerOutput.replaceChildren(otherWorkspace);
+ trackerCtx.clearCandidateHistoryIfRevoked(true);
+ assert.equal(trackerOutput.children[0],otherWorkspace);
+ trackerCtx.api=async()=>[receivedRow];
+ await trackerCtx.openApplicationHistory('','received');
+ const employerWorkspace=trackerRoot();
+ trackerCtx.canApplyAsCandidate=()=>false;
+ trackerCtx.clearCandidateHistoryIfRevoked();
+ assert.equal(trackerRoot(),employerWorkspace);
+ trackerCtx.canApplyAsCandidate=()=>true;
+ trackerCtx.api=async()=>[trackerRow];
+ await trackerCtx.openApplicationHistory('','mine');
+ trackerCtx.clearCandidateHistoryIfRevoked(true);
+ assert.equal(trackerOutput.children.length,0);
+ assert.ok(source.includes("window.addEventListener('pkaa-business-reset',()=>clearCandidateHistoryIfRevoked(true));"));
+ assert.ok(source.includes("window.addEventListener('pkaa-business-auth-change',()=>clearCandidateHistoryIfRevoked());"));
+ console.log('PASS candidate private history cleanup on role loss, reset, delayed response, stale action and workspace replacement');
+}
+
+
 
 console.log('PASS hiring stage role and exact response validation');
 
 const previewStart=source.indexOf('let candidateCvPreviewUrl=null');
 const previewEnd=source.indexOf('function toast(msg)',previewStart);
-const previewActionStart=source.indexOf('async function candidateCvAction(action)');
+const previewActionStart=source.indexOf('let candidateCvBusy=null;');
 const previewActionEnd=source.indexOf("el('candidateCvUpload').onclick",previewActionStart);
 assert.ok(previewStart>=0&&previewEnd>previewStart&&previewActionStart>=0&&previewActionEnd>previewActionStart);
 let previewOpen=true,previewCreated=0,previewRevoked=[],previewDownloaded=0;
@@ -1180,6 +1380,135 @@ const backdropPending=previewContext.candidateCvAction('preview');
 backdropHandler({target:backdrop});previewOpen=true;finishPreview(goodCv);await backdropPending;
 assert.equal(previewCreated,2);assert.equal(previewFields.candidateCvPreviewPanel.hidden,true);
 console.log('PASS private CV backdrop dismissal revokes preview and rejects pending stale reads');
+let finishOldCvOperation,finishNewCvOperation;
+previewContext.readPrivateCandidateCv=()=>new Promise(resolve=>{finishOldCvOperation=resolve;});
+const oldCvOperation=previewContext.candidateCvAction('download');
+previewContext.account={user:{id:'new-owner'}};previewContext.currentUser={id:'new-owner'};previewContext.sessionGeneration++;
+previewContext.resetStaleCandidateCvLock();
+assert.equal(previewFields.candidateCvDownload.disabled,false);
+previewContext.readPrivateCandidateCv=()=>new Promise(resolve=>{finishNewCvOperation=resolve;});
+const newCvOperation=previewContext.candidateCvAction('download');
+assert.equal(previewFields.candidateCvDownload.disabled,true);
+finishOldCvOperation(goodCv);await oldCvOperation;
+assert.equal(previewDownloaded,1);assert.equal(previewFields.candidateCvDownload.disabled,true);
+finishNewCvOperation(goodCv);await newCvOperation;
+assert.equal(previewDownloaded,2);assert.equal(previewFields.candidateCvDownload.disabled,false);
+console.log('PASS private CV stale operation cannot unlock or download into a new account');
+
+const cloudCvStart=source.indexOf(" handle('cloudUpload',async()=>{");
+const cloudCvEnd=source.indexOf(" el('cloudSetup').onclick",cloudCvStart);
+assert.ok(cloudCvStart>=0&&cloudCvEnd>cloudCvStart);
+const cloudCvHandlers={},cloudCvStatuses=[];
+previewFields.cloudPdf={files:[goodCv],value:'fixture.pdf'};
+previewContext.handle=(id,fn)=>{cloudCvHandlers[id]=fn;};
+previewContext.status=message=>cloudCvStatuses.push(message);
+previewContext.tr=x=>x;
+let finishCloudRead,finishCloudWrite,cloudWrites=0,cloudReads=0;
+previewContext.readPrivateCandidateCv=()=>{cloudReads++;return new Promise(resolve=>{finishCloudRead=resolve;});};
+previewContext.savePrivateCandidateCv=()=>{cloudWrites++;return new Promise(resolve=>{finishCloudWrite=resolve;});};
+runInNewContext(source.slice(cloudCvStart,cloudCvEnd),previewContext);
+const pendingCloudDownload=cloudCvHandlers.cloudGetPdf();
+assert.equal(previewFields.candidateCvUpload.disabled,true);
+await cloudCvHandlers.cloudUpload();
+await previewContext.candidateCvAction('download');
+assert.equal(cloudWrites,0);assert.equal(cloudReads,1);
+assert.equal(cloudCvStatuses.at(-1),'Another CV operation is in progress.');
+finishCloudRead(goodCv);await pendingCloudDownload;
+assert.equal(previewDownloaded,3);assert.equal(previewFields.candidateCvUpload.disabled,false);
+const pendingCloudUpload=cloudCvHandlers.cloudUpload();
+await cloudCvHandlers.cloudGetPdf();
+assert.equal(cloudReads,1);assert.equal(cloudWrites,1);
+previewContext.account={user:{id:'third-owner'}};previewContext.currentUser={id:'third-owner'};previewContext.sessionGeneration++;
+previewContext.resetStaleCandidateCvLock();
+const nextCloudDownload=cloudCvHandlers.cloudGetPdf();
+finishCloudWrite();await pendingCloudUpload;
+assert.equal(previewFields.cloudPdf.value,'fixture.pdf');
+assert.equal(previewFields.candidateCvDownload.disabled,true);
+finishCloudRead(goodCv);await nextCloudDownload;
+assert.equal(previewDownloaded,4);assert.equal(previewFields.candidateCvDownload.disabled,false);
+previewContext.readPrivateCandidateCv=async()=>{throw Error('fixture failure');};
+await cloudCvHandlers.cloudGetPdf();
+assert.equal(previewFields.candidateCvDownload.disabled,false);
+assert.equal(cloudCvStatuses.at(-1),'fixture failure');
+console.log('PASS shared cloud and profile CV lock, stale upload isolation and error recovery');
+
+const formLifecycleStart=source.indexOf('let applyFormRevision=0;'),formLifecycleEnd=source.indexOf('// Show Details',formLifecycleStart);
+const formSubmitStart=source.indexOf("$('applyForm').addEventListener('submit', async event => {"),formSubmitEnd=source.indexOf('const engineeringRoles',formSubmitStart);
+assert.ok(formLifecycleStart>=0&&formLifecycleEnd>formLifecycleStart&&formSubmitStart>=0&&formSubmitEnd>formSubmitStart);
+const formFields=Object.fromEntries(['applyJob','candidateCV','candidateCertificates','applySavedCvStatus','applyJobTitleHeader','candidateEmail','candidateName','candidatePhone','candidateExp','candidateMessage','applyAutofillNotice','applySavedCv','applyModal'].map(id=>[id,{value:'',textContent:'',style:{},files:[],disabled:false}]));
+const formSubmitButton={disabled:false};let formSubmitHandler,formOpen=false,formWrites=[],formDocuments=[],formNotices=[];
+formFields.applyModal.classList={contains:()=>formOpen};
+formFields.applyForm={reset(){for(const id of ['candidateName','candidateEmail','candidatePhone','candidateMessage','candidateCV','candidateCertificates','applyJob']){formFields[id].value='';formFields[id].files=[];}formFields.candidateExp.value='Fresh graduate';},querySelector:()=>formSubmitButton,addEventListener:(type,fn)=>{assert.equal(type,'submit');formSubmitHandler=fn;}};
+const formUser={id:'owner-a',name:'Candidate A',email:'a@example.invalid',phone:'123'};
+let formReferenceCounter=0,formStored=new Map(),formWriteFails=false;
+const formCtx={crypto:{randomUUID:()=>('00000000-0000-4000-8000-'+String(++formReferenceCounter).padStart(12,'0'))},$:id=>formFields[id],jobs:[{id:1,title:'First',company:'A'},{id:2,title:'Second',company:'B'}],currentUser:formUser,canApplyAsCandidate:()=>true,isExpired:()=>false,jobTitle:j=>j.title,openModal:()=>{formOpen=true;},closeModal:()=>{formOpen=false;formCtx.resetApplicationForm();},toast:x=>formNotices.push(x),notify:x=>formNotices.push(x),checkSubmission:()=>true,recordSubmission:()=>{},myApplications:[],localStorage:{getItem:key=>formStored.get(key)??null,setItem:(key,value)=>{if(formWriteFails)throw Error('quota');formWrites.push([key,value]);formStored.set(key,value);}},applicationStorageKey:id=>'applications:'+id,documentStore:async(...args)=>{formDocuments.push(args);},updateAuthUI:()=>{},renderJobs:()=>{}};
+runInNewContext(source.slice(formLifecycleStart,formLifecycleEnd)+'\n'+source.slice(formSubmitStart,formSubmitEnd),formCtx);
+formCtx.openApply(1);formFields.candidateMessage.value='old message';formFields.candidateExp.value='10+ years';formFields.applySavedCv.disabled=true;
+formCtx.openApply(2);assert.equal(formFields.candidateMessage.value,'');assert.equal(formFields.candidateExp.value,'Fresh graduate');assert.equal(formFields.applySavedCv.disabled,false);assert.equal(formFields.applyJob.value,2);
+let finishFormHeader;
+formFields.candidateCV.files=[{name:'cv.pdf',size:10,slice:()=>({text:()=>new Promise(resolve=>{finishFormHeader=resolve;})})}];
+const submitEvent={preventDefault(){},currentTarget:formFields.applyForm};
+const pendingForm=formSubmitHandler(submitEvent);assert.equal(formSubmitButton.disabled,true);
+await formSubmitHandler(submitEvent);assert.equal(formWrites.length,0);
+formCtx.closeModal();formCtx.openApply(1);finishFormHeader('%PDF-');await pendingForm;
+assert.equal(formWrites.length,0);assert.equal(formDocuments.length,0);assert.equal(formFields.applyJob.value,1);
+let finishFormStore,signalFormStore;
+const formStoreStarted=new Promise(resolve=>{signalFormStore=resolve;});
+formFields.candidateCV.files=[{name:'cv.pdf',size:10,slice:()=>({text:async()=>'%PDF-'})}];
+formCtx.documentStore=async(...args)=>{formDocuments.push(args);if(args[0]==='add'){signalFormStore();await new Promise(resolve=>{finishFormStore=resolve;});}};
+const staleStore=formSubmitHandler(submitEvent);await formStoreStarted;
+formCtx.currentUser={id:'owner-b',name:'Candidate B',email:'b@example.invalid'};formCtx.openApply(2);
+finishFormStore();await staleStore;
+assert.equal(formWrites.length,0);assert.equal(formDocuments.at(-1)[0],'delete');assert.equal(formFields.candidateName.value,'Candidate B');assert.equal(formFields.applyJob.value,2);
+assert.equal(formSubmitButton.disabled,false);assert.equal(formNotices.length,0);
+await formSubmitHandler(submitEvent);assert.equal(formWrites.length,1);assert.equal(formWrites[0][0],'applications:owner-b');assert.equal(formOpen,false);
+console.log('PASS application form reset, duplicate action prevention, stale header and storage completion isolation');
+const firstLocalReference=JSON.parse(formWrites[0][1])[0].reference;
+assert.match(firstLocalReference,/^PJ-[0-9A-F-]{36}$/);
+formCtx.openApply(2);formCtx.myApplications=[];
+const duplicateWrites=formWrites.length;
+await formSubmitHandler(submitEvent);assert.equal(formWrites.length,duplicateWrites);
+formCtx.openApply(1);
+formFields.candidateCV.files=[{name:'cv.pdf',size:10,slice:()=>({text:async()=>'%PDF-'})}];
+formCtx.documentStore=async(...args)=>{formDocuments.push(args);};
+formWriteFails=true;await formSubmitHandler(submitEvent);
+assert.equal(formWrites.length,duplicateWrites);
+assert.equal(formDocuments.at(-2)[0],'add');assert.equal(formDocuments.at(-1)[0],'delete');
+assert.equal(formDocuments.at(-2)[1],formDocuments.at(-1)[1]);assert.notEqual(formDocuments.at(-1)[1],firstLocalReference);
+formWriteFails=false;
+formCtx.recordSubmission=()=>{throw Error('rate tracking unavailable');};
+const beforeRecovery=formDocuments.length;
+await formSubmitHandler(submitEvent);
+assert.equal(formWrites.length,duplicateWrites+1);
+assert.equal(formDocuments.length,beforeRecovery+1);assert.equal(formDocuments.at(-1)[0],'add');
+assert.equal(JSON.parse(formStored.get('applications:owner-b')).length,2);
+assert.equal(formOpen,false);
+console.log('PASS collision-resistant references, persisted duplicate checks, owned document rollback and post-commit recovery');
+
+
+const localWithdrawStart=source.indexOf('const localWithdrawalOperations=new Set();'),localWithdrawEnd=source.indexOf('// User Profile Modal',localWithdrawStart);
+assert.ok(localWithdrawStart>=0&&localWithdrawEnd>localWithdrawStart);
+const localWithdrawRow={applicantId:'owner',reference:'PJ-LOCAL',documents:['cv.pdf']};
+let localWithdrawRaw=JSON.stringify([localWithdrawRow]),localWithdrawFail=false,localWithdrawDocs=[],localWithdrawNotices=[],localWithdrawRefresh=0,localWithdrawConsent=true;
+const localWithdrawCtx={currentUser:{id:'owner'},applyFormRevision:1,myApplications:[localWithdrawRow],canApplyAsCandidate:()=>true,confirm:()=>localWithdrawConsent,applicationStorageKey:id=>'applications:'+id,localStorage:{getItem:()=>localWithdrawRaw,setItem:(key,value)=>{if(localWithdrawFail)throw Error('quota');localWithdrawRaw=value;}},documentStore:async(...args)=>{localWithdrawDocs.push(args);},toast:x=>localWithdrawNotices.push(x),updateAuthUI:()=>localWithdrawRefresh++,renderJobs:()=>{},openApplicationsModal:()=>{}};
+runInNewContext(source.slice(localWithdrawStart,localWithdrawEnd),localWithdrawCtx);
+localWithdrawConsent=false;await localWithdrawCtx.withdrawApplication(0);assert.equal(localWithdrawDocs.length,0);
+localWithdrawConsent=true;localWithdrawFail=true;await localWithdrawCtx.withdrawApplication(0);
+assert.equal(JSON.parse(localWithdrawRaw).length,1);assert.equal(localWithdrawDocs.length,0);
+localWithdrawFail=false;localWithdrawCtx.documentStore=async(...args)=>{localWithdrawDocs.push(args);throw Error('cleanup failed');};
+await localWithdrawCtx.withdrawApplication(0);assert.equal(JSON.parse(localWithdrawRaw).length,0);assert.equal(localWithdrawDocs.length,1);
+assert.match(localWithdrawNotices.at(-1),/cleanup could not be confirmed/);assert.equal(localWithdrawRefresh,1);
+localWithdrawRaw=JSON.stringify([localWithdrawRow]);localWithdrawCtx.myApplications=[localWithdrawRow];
+let finishLocalWithdraw,signalLocalWithdraw;
+const localWithdrawStarted=new Promise(resolve=>{signalLocalWithdraw=resolve;});
+localWithdrawCtx.documentStore=async(...args)=>{localWithdrawDocs.push(args);signalLocalWithdraw();await new Promise(resolve=>{finishLocalWithdraw=resolve;});};
+const pendingLocalWithdraw=localWithdrawCtx.withdrawApplication(0);await localWithdrawStarted;
+localWithdrawCtx.myApplications=[localWithdrawRow];await localWithdrawCtx.withdrawApplication(0);
+assert.equal(localWithdrawDocs.length,2);
+localWithdrawCtx.applyFormRevision++;localWithdrawCtx.currentUser={id:'other'};localWithdrawCtx.myApplications=[];
+finishLocalWithdraw();await pendingLocalWithdraw;assert.equal(localWithdrawRefresh,1);assert.equal(localWithdrawCtx.myApplications.length,0);
+console.log('PASS local withdrawal persistence before document cleanup, failure reporting, duplicate guard and stale account isolation');
+
 const inboxStart=source.indexOf('function localInboxKey(){'),inboxEnd=source.indexOf('function documentStore(',inboxStart);
 assert.ok(inboxStart>=0&&inboxEnd>inboxStart);
 const inboxOwnerA='00000000-0000-4000-8000-000000000071',inboxOwnerB='00000000-0000-4000-8000-000000000072';
@@ -1352,6 +1681,42 @@ runInNewContext(source.slice(companyLabelStart,companyLabelEnd),companyLabelCont
 for(const [key,expected] of [['unverified',['Unverified','មិនទាន់ផ្ទៀងផ្ទាត់','未认证']],['pending',['Pending','កំពុងរង់ចាំ','待审核']],['verified',['Verified','បានផ្ទៀងផ្ទាត់','已认证']],['rejected',['Rejected','បានបដិសេធ','已拒绝']],['unexpected',['Unknown','មិនស្គាល់','未知']]]){
  for(companyLanguage=0;companyLanguage<3;companyLanguage++)assert.equal(companyLabelContext.companyVerificationLabel(key),expected[companyLanguage]);
 }
+const savedDashboardCompletenessStart=source.indexOf('function profileCompletenessPercent(values){');
+const savedDashboardCompletenessEnd=source.indexOf('function updateProfileCompleteness(){',savedDashboardCompletenessStart);
+assert.ok(savedDashboardCompletenessStart>=0&&savedDashboardCompletenessEnd>savedDashboardCompletenessStart);
+const savedDashboardCompletenessOut=stageNode('div');
+let savedDashboardCompletenessOpened=0;
+const savedDashboardCompletenessContext={$:()=>savedDashboardCompletenessOut,canApplyAsCandidate:()=>true,currentUser:{id:'candidate',profileLoaded:true,name:'Fallback',skills:'Engineering'},document:{createElement:stageNode},tr:x=>x,openProfileModal:()=>savedDashboardCompletenessOpened++};
+runInNewContext(source.slice(savedDashboardCompletenessStart,savedDashboardCompletenessEnd),savedDashboardCompletenessContext);
+assert.equal(savedDashboardCompletenessContext.profileCompletenessPercent(Array(11).fill(' ')),0);
+assert.equal(savedDashboardCompletenessContext.profileCompletenessPercent(Array(11).fill('yes')),100);
+savedDashboardCompletenessContext.renderCandidateProfileCompleteness();
+assert.match(savedDashboardCompletenessOut.children[0].textContent,/9%$/);
+const savedDashboardCompletenessButton=savedDashboardCompletenessOut.children[1];
+savedDashboardCompletenessButton.onclick();assert.equal(savedDashboardCompletenessOpened,1);
+savedDashboardCompletenessContext.currentUser={id:'other',profileLoaded:false};
+savedDashboardCompletenessButton.onclick();assert.equal(savedDashboardCompletenessOpened,1);
+savedDashboardCompletenessContext.renderCandidateProfileCompleteness();assert.equal(savedDashboardCompletenessOut.children.length,0);
+console.log('PASS saved profile completeness and stale navigation');
+const dashboardBookmarkFixtureStart=source.indexOf('function renderCandidateSavedJobsSummary(){');
+const dashboardBookmarkFixtureEnd=source.indexOf('function profileCompletenessPercent(values){',dashboardBookmarkFixtureStart);
+assert.ok(dashboardBookmarkFixtureStart>=0&&dashboardBookmarkFixtureEnd>dashboardBookmarkFixtureStart);
+const dashboardBookmarkOutput=stageNode('div');
+let dashboardBookmarkOpened=0;
+const dashboardBookmarkFixture={$:()=>dashboardBookmarkOutput,canApplyAsCandidate:()=>true,currentUser:{id:'owner'},savedJobIds:[1,1,'cloud:123'],document:{createElement:stageNode},tr:x=>x,showSavedJobsOnly:()=>dashboardBookmarkOpened++};
+runInNewContext(source.slice(dashboardBookmarkFixtureStart,dashboardBookmarkFixtureEnd),dashboardBookmarkFixture);
+dashboardBookmarkFixture.renderCandidateSavedJobsSummary();
+assert.match(dashboardBookmarkOutput.children[0].textContent,/2$/);
+const dashboardBookmarkButton=dashboardBookmarkOutput.children[1];
+dashboardBookmarkButton.onclick();assert.equal(dashboardBookmarkOpened,1);
+dashboardBookmarkFixture.savedJobIds=[1];
+dashboardBookmarkFixture.renderCandidateSavedJobsSummary();
+assert.match(dashboardBookmarkOutput.children[0].textContent,/1$/);
+dashboardBookmarkFixture.currentUser={id:'other'};
+dashboardBookmarkButton.onclick();assert.equal(dashboardBookmarkOpened,1);
+dashboardBookmarkFixture.currentUser=null;
+dashboardBookmarkFixture.renderCandidateSavedJobsSummary();assert.equal(dashboardBookmarkOutput.children.length,0);
+console.log('PASS candidate saved bookmark summary and account isolation');
 const candidateDashboardStart=source.indexOf('let candidateDashboardRevision=0;');
 const candidateDashboardEnd=source.indexOf('let candidateNotificationRevision=0;',candidateDashboardStart);
 assert.ok(candidateDashboardStart>=0&&candidateDashboardEnd>candidateDashboardStart);
@@ -1362,19 +1727,35 @@ let candidateDashboardResponse={...candidateDashboardData};
 const candidateDashboardLinks=[];
 const candidateDashboardContext={openApplicationHistory:(...args)=>candidateDashboardLinks.push(args),account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,canApplyAsCandidate:()=>candidateDashboardAllowed,el:()=>candidateDashboardOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},handle:(id,fn)=>{assert.equal(id,'candidateDashboardRefresh');candidateDashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_candidate_dashboard');assert.equal(method,'POST');candidateDashboardCalls++;return candidateDashboardResponse;}};
 runInNewContext(source.slice(candidateDashboardStart,candidateDashboardEnd),candidateDashboardContext);
-await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,9);
+await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,10);
 assert.equal(candidateDashboardOutput.children[0].children[0].textContent,'3');
+assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'In progress: 2');
+assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'Closed: 0');
+assert.match(candidateDashboardOutput.children[9].children[3].textContent,/browser-only records.*excluded/);
 candidateDashboardOutput.children[0].children[2].onclick();
 candidateDashboardOutput.children[2].children[2].onclick();
 assert.deepEqual(candidateDashboardLinks,[['','mine'],['submitted','mine']]);
 candidateDashboardOutput.children[2].isConnected=false;
 candidateDashboardOutput.children[2].children[2].onclick();assert.equal(candidateDashboardLinks.length,2);
-candidateDashboardAllowed=false;await candidateDashboardHandler();assert.equal(candidateDashboardCalls,1);
+candidateDashboardAllowed=false;await candidateDashboardHandler();assert.equal(candidateDashboardCalls,1);assert.equal(candidateDashboardOutput.children.length,0);
 candidateDashboardAllowed=true;
 for(const bad of [null,{...candidateDashboardData,draft:-1},{...candidateDashboardData,applications:4},{...candidateDashboardData,interview:'1'}]){
  candidateDashboardOutput.replaceChildren();candidateDashboardResponse=bad;await candidateDashboardHandler();
- assert.equal(candidateDashboardOutput.children.length,0);assert.match(candidateDashboardOutput.textContent,/Statistics unavailable/);
+ assert.equal(candidateDashboardOutput.children.length,1);assert.match(candidateDashboardOutput.textContent,/Statistics unavailable/);assert.equal(candidateDashboardOutput.children[0].textContent,'Retry');
 }
+const candidateRetry=candidateDashboardOutput.children[0];
+candidateDashboardResponse=candidateDashboardData;
+await candidateRetry.onclick();
+assert.equal(candidateDashboardOutput.children.length,10);
+const callsAfterRetry=candidateDashboardCalls;
+await candidateRetry.onclick();
+assert.equal(candidateDashboardCalls,callsAfterRetry,'Stale retry must not issue another request');
+candidateDashboardResponse=null;await candidateDashboardHandler();
+const revokedRetry=candidateDashboardOutput.children[0];
+candidateDashboardContext.sessionGeneration++;
+await revokedRetry.onclick();
+assert.equal(candidateDashboardCalls,callsAfterRetry+1,'Retry must not cross session generations');
+console.log('PASS candidate dashboard retry recovery and stale session rejection');
 let firstCandidateRefresh,secondCandidateRefresh;
 candidateDashboardContext.api=()=>new Promise(resolve=>{if(!firstCandidateRefresh)firstCandidateRefresh=resolve;else secondCandidateRefresh=resolve;});
 const oldCandidateRefresh=candidateDashboardHandler(),newCandidateRefresh=candidateDashboardHandler();
@@ -1386,6 +1767,13 @@ candidateDashboardContext.api=()=>new Promise(resolve=>{completeCandidateDashboa
 const pendingCandidateDashboard=candidateDashboardHandler();candidateDashboardContext.sessionGeneration++;candidateDashboardOutput.replaceChildren();completeCandidateDashboard(candidateDashboardData);await pendingCandidateDashboard;
 assert.equal(candidateDashboardOutput.children.length,0);
 console.log('PASS candidate dashboard role, totals, malformed response and account isolation');
+let finishRevokedDashboard;
+candidateDashboardContext.api=()=>new Promise(resolve=>{finishRevokedDashboard=resolve;});
+const revokedDashboardPending=candidateDashboardHandler();candidateDashboardAllowed=false;finishRevokedDashboard(candidateDashboardData);await revokedDashboardPending;
+assert.equal(candidateDashboardOutput.children.length,0);assert.equal(candidateDashboardOutput.textContent,'');candidateDashboardAllowed=true;
+candidateDashboardContext.api=async()=>({...candidateDashboardData,applications:0,draft:0,submitted:0,interview:0});
+await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'In progress: 0');assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'Closed: 0');
+console.log('PASS candidate dashboard progress summary, empty counts and revoked access cleanup');
 
 const dashboardStart=source.indexOf('let employerDashboardRevision=0;');
 const dashboardEnd=source.indexOf("function recruitmentWeeklyTotals(",dashboardStart);
@@ -1511,15 +1899,15 @@ console.log('PASS combined recruitment refresh and export, partial failure and a
 const refreshDashStart=source.indexOf('function refreshApplicationDashboards()');
 const refreshDashEnd=source.indexOf("el('candidateDashboard').addEventListener('toggle'",refreshDashStart);
 assert.ok(refreshDashStart>=0&&refreshDashEnd>refreshDashStart);
-let candidateRefreshes=0,employerRefreshes=0,employerRoleAllowed=true;
+let candidateRefreshes=0,notificationRefreshes=0,employerRefreshes=0,employerRoleAllowed=true;
 const refreshPanels={candidateDashboard:{hidden:false,open:true},employerDashboard:{hidden:false,open:false},candidateDashboardMetrics:stageNode('div'),employerDashboardMetrics:stageNode('div')};
 refreshPanels.employerDashboardMetrics.append(stageNode('article'));
-const refreshDashCtx={el:id=>refreshPanels[id],canApplyAsCandidate:()=>true,canPostAsEmployer:()=>employerRoleAllowed,refreshCandidateDashboard:async()=>{candidateRefreshes++;},refreshRecruitmentWorkspace:async()=>{employerRefreshes++;},candidateDashboardRevision:0,employerDashboardRevision:0,recruitmentActivityRevision:0,recruitmentConversionRevision:0,recruitmentWorkspaceRevision:0};
+const refreshDashCtx={el:id=>refreshPanels[id],canApplyAsCandidate:()=>true,canPostAsEmployer:()=>employerRoleAllowed,refreshCandidateDashboard:async()=>{candidateRefreshes++;},refreshCandidateNotifications:async()=>{notificationRefreshes++;},refreshRecruitmentWorkspace:async()=>{employerRefreshes++;},candidateDashboardRevision:0,employerDashboardRevision:0,recruitmentActivityRevision:0,recruitmentConversionRevision:0,recruitmentWorkspaceRevision:0};
 runInNewContext(source.slice(refreshDashStart,refreshDashEnd),refreshDashCtx);
 refreshDashCtx.refreshApplicationDashboards();
-assert.equal(candidateRefreshes,1);assert.equal(employerRefreshes,0);assert.equal(refreshPanels.employerDashboardMetrics.children.length,0);assert.equal(refreshDashCtx.employerDashboardRevision,1);
+assert.equal(candidateRefreshes,1);assert.equal(notificationRefreshes,1);assert.equal(employerRefreshes,0);assert.equal(refreshPanels.employerDashboardMetrics.children.length,0);assert.equal(refreshDashCtx.employerDashboardRevision,1);
 refreshPanels.employerDashboard.open=true;refreshPanels.candidateDashboard.hidden=true;
-refreshDashCtx.refreshApplicationDashboards();assert.equal(candidateRefreshes,1);assert.equal(employerRefreshes,1);
+refreshDashCtx.refreshApplicationDashboards();assert.equal(candidateRefreshes,1);assert.equal(notificationRefreshes,1);assert.equal(employerRefreshes,1);
 employerRoleAllowed=false;refreshDashCtx.refreshApplicationDashboards();assert.equal(employerRefreshes,1);
 assert.ok(applicationDashboardRefreshes>0);
 console.log('PASS dashboard refresh, stale response protection and role-gated invalidation');
@@ -1557,15 +1945,29 @@ sharedLoadCtx.api=async()=>[sharedFixture(2),sharedFixture(2)];await assert.reje
 sharedLoadCtx.api=async()=>[{...sharedFixture(2),status:'pending'}];await sharedLoadCtx.refreshHomeShared();assert.equal(sharedLoadCtx.sharedJobs.length,0);assert.match(sharedElements.homeSharedStatus.textContent,/Published vacancies unavailable/);
 let completeShared;sharedLoadCtx.api=()=>new Promise(resolve=>{completeShared=resolve;});
 const oldShared=sharedLoadCtx.refreshShared();sharedLoadCtx.resetSharedVacancies();completeShared([sharedFixture(3)]);await oldShared;assert.equal(sharedLoadCtx.sharedJobs.length,0);
-for(const available of [10000,10001]){
- let requests=0;
- sharedLoadCtx.api=async()=>{const first=requests++*250+1;return Array.from({length:Math.max(0,Math.min(250,available-first+1))},(_,i)=>sharedFixture(first+i));};
+for(const available of [10000,10001,50000]){
+ let requests=0,transferred=0;
+ sharedLoadCtx.api=async path=>{
+  const params=new URLSearchParams(path.split('?')[1]);
+  assert.equal(params.get('limit'),'250');
+  assert.equal(params.get('order'),'id.asc');
+  assert.equal(params.has('offset'),false);
+  assert.equal(params.get('id'),requests?'gt.'+sharedId(requests*250):null);
+  assert.equal(params.get('status'),'eq.approved');
+  assert.equal(params.get('companies.verification_status'),'eq.verified');
+  const first=requests++*250+1;
+  const rows=Array.from({length:Math.max(0,Math.min(250,available-first+1))},(_,i)=>sharedFixture(first+i));
+  transferred+=rows.length;return rows;
+ };
  await sharedLoadCtx.refreshShared();
  assert.equal(sharedLoadCtx.sharedJobs.length,10000);
  assert.equal(requests,41);
+ assert.equal(transferred,Math.min(available,10250));
+ assert.equal(new Set(Array.from(sharedLoadCtx.sharedJobs,j=>j.id)).size,10000);
  assert.equal(sharedLoadCtx.sharedJobs[9999].id,sharedId(10000));
  assert.equal(sharedElements.homeSharedStatus.textContent,available===10000?'':'Showing up to 10,000 published vacancies. Search covers loaded vacancies only.');
 }
+console.log('PASS 50,000-record synthetic catalog boundary: at most 41 requests and 10,250 returned rows; no offset pagination');
 console.log('PASS published vacancy keyset pagination, response validation, failure cleanup and stale request rejection');
 console.log('PASS exact catalog limit and disclosed truncation without discarding vacancies');
 
@@ -1892,6 +2294,16 @@ assert.equal(coverageCtx.explicitSkillCoverage('Autodesk Robot','Revit').percent
 assert.equal(coverageCtx.explicitSkillCoverage('客户服务','Customer service').percent,100);
 assert.equal(coverageCtx.explicitSkillCoverage('Unknown skill','Unknown skill').percent,100);
 console.log('PASS curated skill aliases, cross-language mentions, equivalent requirement deduplication and unrelated skill exclusion');
+const multilingualSkills=coverageCtx.explicitSkillCoverage('品質管制、記帳、ការគ្រប់គ្រងសារពើភ័ណ្ឌ、結構分析','Quality control, 质量控制, Bookkeeping, Inventory management, Structural analysis');
+assert.equal(multilingualSkills.total,4);assert.equal(multilingualSkills.percent,100);
+for(const [cv,required] of [['專案管理','ការគ្រប់គ្រងគម្រោង'],['客戶服務','Customer service'],['資料輸入','数据录入'],['ការត្រួតពិនិត្យការដ្ឋាន','施工现场监督'],['財務報告','របាយការណ៍ហិរញ្ញវត្ថុ'],['ការគ្រប់គ្រងធនធានមនុស្ស','人力资源管理'],['ＡＵＴＯＣＡＤ','AutoCAD']]){
+ assert.equal(coverageCtx.explicitSkillCoverage(cv,required).percent,100);
+}
+assert.equal(coverageCtx.explicitSkillCoverage('結構分析','Site supervision').percent,0);
+assert.equal(coverageCtx.explicitSkillCoverage('財務報告','Bookkeeping').percent,0);
+assert.equal(coverageCtx.explicitSkillCoverage('AutoCADx','ＡＵＴＯＣＡＤ').percent,0);
+console.log('PASS Khmer, simplified and traditional Chinese equivalence, fullwidth normalization and unrelated skill exclusion');
+
 
 
 const rankingStart=source.indexOf(' function explicitSkillCoverage('),rankingEnd=source.indexOf(' function clearDraft()',rankingStart);
@@ -1905,6 +2317,14 @@ assert.equal(rankingCtx.rankPublishedSkills('a'.repeat(10001),[]).invalid,true);
 const largeRanking=rankingCtx.rankPublishedSkills('Excel',Array.from({length:1001},(_,i)=>published(String(i).padStart(4,'0'),'Excel')));
 assert.equal(largeRanking.scanned,1000);assert.equal(largeRanking.truncated,true);assert.equal(largeRanking.items.length,10);
 console.log('PASS local vacancy recommendation ranking, eligibility, duplicate exclusion and bounded results');
+const reverseBounded=rankingCtx.rankPublishedSkills('Excel',Array.from({length:1001},(_,i)=>published(String(1000-i).padStart(4,'0'),'Excel')));
+assert.equal(reverseBounded.scanned,1000);assert.equal(reverseBounded.truncated,true);
+assert.deepEqual(Array.from(reverseBounded.items,x=>x.job.cloudId),Array.from(largeRanking.items,x=>x.job.cloudId));
+const deterministicTie=rankingCtx.rankPublishedSkills('Excel',[published('z','Excel'),published('a','Excel'),published('B','Excel')]);
+assert.deepEqual(Array.from(deterministicTie.items,x=>x.job.cloudId),['B','a','z']);
+assert.equal(rankingCtx.rankPublishedSkills('Excel\u202e',[published('valid','Excel')]).invalid,true);
+console.log('PASS deterministic relevance ties, scan boundary and unsafe CV rejection');
+
 const exactSkillMentions=Array.from({length:67},(_,i)=>'Skill '+(i+1));
 const exactMissingSkills=Array.from({length:33},(_,i)=>'Unlisted '+(i+1));
 const exactRanking=rankingCtx.rankPublishedSkills(exactSkillMentions.join(', '),[
@@ -1945,6 +2365,20 @@ assert.equal(rankingCtx.rankPublishedSkills('Excel',[
  published('one','Excel'),published('one','Excel',{approved:false})
 ],careerExpiryClock).items.length,0);
 console.log('PASS recommendation conflict exclusion across publication states and malformed identities');
+for(const unsafe of ['\u0000','\u202e','\u2066','\u0085']){
+ assert.equal(rankingCtx.explicitSkillCoverage('Excel'+unsafe,'Excel'),null);
+ assert.equal(rankingCtx.explicitSkillCoverage('Excel','Excel'+unsafe),null);
+ assert.equal(rankingCtx.rankPublishedSkills('Excel',[],careerExpiryClock,{location:'Phnom'+unsafe}).invalidPreferences,true);
+}
+assert.equal(rankingCtx.explicitSkillCoverage('Excel\nAutoCAD\tRevit','Excel; AutoCAD; Revit').percent,100);
+const canonicalConflicts=rankingCtx.rankPublishedSkills('Excel',[
+ published('case-copy','Excel'),published('CASE-COPY','Excel',{approved:false,status:'rejected'}),
+ published('space-copy','Excel'),published(' space-copy ','Excel'),
+ published('bad\u202eid','Excel'),published('x'.repeat(129),'Excel'),published('valid-id','Excel')
+],careerExpiryClock);
+assert.deepEqual(Array.from(canonicalConflicts.items,x=>x.job.cloudId),['valid-id']);
+console.log('PASS matching control-character rejection and canonical vacancy conflict exclusion');
+
 const salaryEntry=(salary_min,salary_max,currency='USD')=>({job:{salary_min,salary_max,currency}});
 const summary=rankingCtx.recommendationSalarySummary([salaryEntry(300,500),salaryEntry('400.50','800'),salaryEntry(null,200),salaryEntry(900,100),salaryEntry(100,200,'KHR'),salaryEntry(-1,100),salaryEntry('1e3',2000),salaryEntry(500,null)]);
 assert.equal(summary.count,2);assert.equal(summary.total,8);assert.equal(summary.min,300);assert.equal(summary.max,800);
@@ -1973,6 +2407,22 @@ assert.equal(rankingCtx.careerRequirementReview({experience:'x'.repeat(501),qual
 assert.equal(rankingCtx.careerRequirementReview({},null).qualification,null);
 assert.equal(rankingCtx.careerRequirementReview(null,null),null);
 rankingCtx.tr=(en)=>en;
+const rankExplanation=rankingCtx.recommendationRankExplanation(exactRanking.items[0].coverage,1);
+assert.match(rankExplanation,/Recommendation rank 1 · 65\/97/);
+assert.match(rankExplanation,/exact skill mention coverage/);
+assert.match(rankExplanation,/not an eligibility decision/);
+assert.equal(rankingCtx.recommendationRankExplanation(null,1),'');
+assert.equal(rankingCtx.recommendationRankExplanation({matched:['excel'],missing:[],total:2},1),'');
+assert.equal(rankingCtx.recommendationRankExplanation(exactRanking.items[0].coverage,11),'');
+assert.match(source,/explanation\.textContent=recommendationRankExplanation\(coverage,rankIndex\+1\)/);
+for(const languageIndex of [1,2]){
+ rankingCtx.tr=(...labels)=>labels[languageIndex];
+ assert.ok(rankingCtx.recommendationRankExplanation(exactRanking.items[0].coverage,1).includes('65/97'));
+ assert.ok(!rankingCtx.recommendationRankExplanation(exactRanking.items[0].coverage,1).includes('Recommendation rank'));
+}
+rankingCtx.tr=(en)=>en;
+console.log('PASS localized ranking explanation, exact evidence counts and invalid input guards');
+
 const requirementText=rankingCtx.careerRequirementSummary(requirementReview);
 assert.match(requirementText,/3 – 5 Years/);
 assert.match(requirementText,/Bachelor degree/);
@@ -2028,7 +2478,9 @@ assert.ok(!compareNodes.smartPreparationText.textContent.includes('PRIVATE CV SE
 assert.match(compareNodes.smartMatch.textContent,/Experience stated by employer/);
 assert.match(compareNodes.smartMatch.textContent,/not verified/);
 assert.ok(!compareNodes.smartMatch.textContent.includes('PRIVATE CV SENTINEL'));
-compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
+compareNodes.smartDraft.value='My edited application';compareNodes.smartCompare.onclick();
+assert.equal(compareNodes.smartDraft.value,'My edited application');assert.match(compareNodes.smartMatch.textContent,/existing application draft/);
+compareNodes.smartDraft.value='';compareNodes.smartResume.value='x'.repeat(10001);compareNodes.smartCompare.onclick();
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
 assert.equal(compareNodes.smartPreparation.hidden,true);assert.equal(compareNodes.smartPreparationText.textContent,'');
 // Exercise the real no-recorded-skills fallback, not just the scored path.
@@ -2045,10 +2497,20 @@ assert.ok(!compareNodes.smartDraft.value.includes('PRIVATE CV SENTINEL'));
 assert.doesNotMatch(compareNodes.smartMatch.textContent,/\d+%/);
 assert.match(compareNodes.smartPreparationText.textContent,/No recorded skill list/);
 assert.ok(!compareNodes.smartPreparationText.textContent.includes('PRIVATE CV SENTINEL'));
-compareNodes.smartJob.value='999';compareNodes.smartCompare.onclick();
+compareNodes.smartDraft.value='';compareNodes.smartJob.value='999';compareNodes.smartCompare.onclick();
 assert.equal(compareNodes.smartDraftBox.hidden,true);assert.equal(compareNodes.smartDraft.value,'');
 console.log('PASS unscored CV comparison, truthful employer requirements, private CV minimization and invalid vacancy reset');
 console.log('PASS multilingual application message templates, CV data minimization, input limit and compare integration');
+compareNodes.smartJob.value='0';
+for(const unsafe of ['\u0000','\u202e','\u2066','\u0085']){
+ compareNodes.smartResume.value='Excel'+unsafe;compareNodes.smartCompare.onclick();
+ assert.equal(compareNodes.smartDraft.value,'');assert.equal(compareNodes.smartPreparation.hidden,true);
+ assert.match(compareNodes.smartMatch.textContent,/Choose a valid vacancy/);
+ assert.equal(rankingCtx.applicationMessageTemplate({title:'Engineer'+unsafe}),'');
+ assert.match(rankingCtx.applicationMessageTemplate({title:'Engineer',company:'Company'+unsafe}),/^Dear hiring team,/);
+}
+console.log('PASS assistant edited draft preservation and unsafe input rejection before fallback');
+
 
 const profileSkillStart=source.indexOf(' function savedRecommendationSkills('),profileSkillEnd=source.indexOf(" el('smartCompare').onclick=",profileSkillStart);
 assert.ok(profileSkillStart>=0&&profileSkillEnd>profileSkillStart);
@@ -2065,6 +2527,24 @@ profileSkillCtx.account={user:{id:'owner'}};profileSkillCtx.canApplyAsCandidate=
 assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:false,skills:'Excel'},'owner',true),'');
 assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:true,skills:'x'.repeat(1001)},'owner',true),'');
 console.log('PASS explicit profile skill reuse, ownership, verified role, loaded profile and existing CV protection');
+profileSkillCtx.canApplyAsCandidate=()=>true;
+profileSkillNodes.smartDraft={value:'Unsaved application message'};
+profileSkillNodes.smartResume.value='';
+profileSkillNodes.smartUseProfileSkills.onclick();
+assert.equal(profileSkillNodes.smartResume.value,'');assert.equal(inputs,1);
+assert.match(profileSkillNodes.smartRecommendStatus.textContent,/existing application draft/);
+profileSkillNodes.smartDraft.value='';
+profileSkillNodes.smartUseProfileSkills.onclick();assert.equal(inputs,2);
+profileSkillNodes.smartDraft.value='Keep this draft';
+profileSkillNodes.smartUseProfileSkills.onclick();assert.equal(inputs,2);
+assert.equal(profileSkillNodes.smartDraft.value,'Keep this draft');
+assert.match(profileSkillNodes.smartRecommendStatus.textContent,/already loaded/);
+for(const skills of ['---','Excel\u202e','Excel\u0000','\u2066Excel']){
+ assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:true,skills},'owner',true),'');
+}
+assert.equal(profileSkillCtx.savedRecommendationSkills({id:'owner',profileLoaded:true,skills:'  គ្រប់គ្រងគម្រោង\n项目管理  '},'owner',true),'គ្រប់គ្រងគម្រោង\n项目管理');
+console.log('PASS safe multilingual saved skills, idempotent import and unsaved draft protection');
+
 
 const preferenceRows=[
  published('a','Excel',{location:'Phnom Penh',employment_type:'Full-time',work_mode:'Hybrid'}),
@@ -2081,6 +2561,25 @@ assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{l
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'x'.repeat(81)}).invalidPreferences,true);
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows,Date.now(),{location:'',mode:'Remote'}).items.length,1);
 assert.equal(rankingCtx.rankPublishedSkills('Excel',preferenceRows).items.length,5);
+const scopedRows=[
+ published('scope-a','Excel',{industry:'Construction',career_level:'Entry Level'}),
+ published('scope-b','Excel',{industry:'Construction',career_level:'Senior'}),
+ published('scope-c','Excel',{industry:'Finance',career_level:'Entry Level'}),
+ published('scope-d','Excel',{industry:'Construction Services',career_level:'Entry Level'}),
+ published('scope-e','Excel',{industry:'Construction'})
+];
+const scopedIds=(scope)=>Array.from(rankingCtx.rankPublishedSkills('Excel',scopedRows,careerExpiryClock,{location:''},scope).items,x=>x.job.cloudId);
+assert.deepEqual(scopedIds({industry:' CONSTRUCTION ',level:'entry   level'}),['scope-a']);
+assert.deepEqual(scopedIds({industry:'Construction'}),['scope-a','scope-b','scope-e']);
+assert.deepEqual(scopedIds({level:'Entry Level'}),['scope-a','scope-c','scope-d']);
+assert.deepEqual(scopedIds({}),['scope-a','scope-b','scope-c','scope-d','scope-e']);
+assert.equal(rankingCtx.rankPublishedSkills('Excel',scopedRows,careerExpiryClock,{location:''},{industry:'x\u202e'}).invalidPreferences,true);
+assert.equal(rankingCtx.recommendationCareerScope({level:'x'.repeat(81)}),null);
+assert.equal(rankingCtx.recommendationCareerScope({industry:42}),null);
+assert.match(source,/JSON\.stringify\(currentRecommendationScope\(\)\)!==JSON\.stringify\(scope\)/);
+assert.match(source,/'smartPreferIndustry','smartPreferLevel','pkaiQuickName'/);
+console.log('PASS session-only industry and career-level filters, exact matching, unsafe input and stale-result guards');
+
 console.log('PASS optional career preferences, multilingual location, strict employment filters and missing work mode');
 
 const prefStoreStart=source.indexOf(' function preferenceStorageKey('),prefStoreEnd=source.indexOf(' let careerCloudLock=null;',prefStoreStart);
@@ -2117,6 +2616,21 @@ finishCareer([careerRecord]);assert.equal(await oldCareer,false);assert.equal(ca
 assert.throws(()=>careerCtx.validateCareerFeed([{id:'bad',title:'Engineer',published_at:'2026-12-02T00:00:00Z'}]),/Invalid recent vacancy response/);
 careerCtx.api=async()=>[];assert.equal(await careerCtx.manageCloudCareer('delete'),true);
 console.log('PASS cloud career preference synchronization, feed validation and stale account response protection');
+careerCtx.account={user:{id:careerOwner}};careerCtx.currentUser={id:careerOwner};
+let finishFeed;careerCtx.api=()=>new Promise(resolve=>finishFeed=resolve);
+const pendingFeed=careerCtx.manageCloudCareer('refresh');careerNodes.smartPreferLocation.value='Siem Reap';
+finishFeed([{id:sharedId(1),title:'Engineer',published_at:'2026-12-02T00:00:00Z'}]);
+assert.equal(await pendingFeed,false);assert.equal(careerNodes.smartCareerResults.children.length,0);assert.match(careerNodes.smartCareerStatus.textContent,/Inputs changed/);
+careerCtx.api=async()=>[{id:sharedId(1),title:'Engineer',published_at:'2026-12-02T00:00:00Z'}];
+assert.equal(await careerCtx.manageCloudCareer('refresh'),true);
+const staleFeedButton=careerNodes.smartCareerResults.children[0].children[1];
+let feedOpenCalls=0;careerCtx.openCareerMatch=()=>{feedOpenCalls++;return true;};
+careerNodes.smartCareerAlerts.checked=!careerNodes.smartCareerAlerts.checked;
+assert.equal(staleFeedButton.onclick(),undefined);assert.equal(feedOpenCalls,0);
+careerNodes.smartCareerAlerts.checked=!careerNodes.smartCareerAlerts.checked;
+assert.equal(staleFeedButton.onclick(),true);assert.equal(feedOpenCalls,1);
+console.log('PASS personalized feed stale input and selection guard');
+
 
 const careerOpenNodes={smartCareerStatus:{textContent:''},smartDraft:{value:''},smartResume:{value:'Excel'},smartJob:{value:'0'},smartCompare:{focus(){this.focused=true;}}};
 const openOwner=sharedId(900),openJob={cloudId:sharedId(1),status:'approved',approved:true,expires_at:null,title:'Engineer'};
@@ -2129,6 +2643,7 @@ const feedButton={isConnected:true,disabled:false},feedJob={id:openJob.cloudId};
 assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),true);assert.equal(careerOpenNodes.smartJob.value,'1');assert.equal(verifies,1);assert.equal(clears,1);
 careerOpenNodes.smartDraft.value='Unsaved draft';assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),false);assert.equal(verifies,1);assert.equal(careerOpenNodes.smartDraft.value,'Unsaved draft');
 careerOpenNodes.smartDraft.value='';openCtx.catalog=[openJob,openJob];assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),false);assert.equal(verifies,1);
+for(const conflict of [{...openJob,approved:false,status:'rejected'},{...openJob,cloudId:' '+openJob.cloudId+' '},{...openJob,cloudId:openJob.cloudId.toUpperCase(),approved:false}]){openCtx.catalog=[openJob,conflict];assert.equal(await openCtx.openCareerMatch(feedJob,feedButton),false);assert.equal(verifies,1);}
 openCtx.catalog=[openJob];let finishOpen;openCtx.verifyApplicationVacancy=()=>new Promise(resolve=>finishOpen=resolve);
 const pendingOpen=openCtx.openCareerMatch(feedJob,feedButton);openCtx.sessionGeneration++;finishOpen();assert.equal(await pendingOpen,false);assert.equal(clears,1);
 console.log('PASS recent vacancy opening, duplicate protection, unsaved draft preservation and stale account guard');
@@ -2148,6 +2663,89 @@ openCtx.refreshShared=()=>new Promise(resolve=>finishRefresh=()=>{openCtx.catalo
 const refreshOpen=openCtx.openCareerMatch({id:thirdOpenJob.cloudId},{isConnected:true,disabled:false});
 careerOpenNodes.smartJob.value='0';finishRefresh();assert.equal(await refreshOpen,false);assert.equal(careerOpenNodes.smartJob.value,'0');
 console.log('PASS latest career vacancy selection wins and refresh preserves user-selected vacancy');
+
+ // CAN-R05-I-B: a catalog refresh can change the vacancy behind an unchanged select index.
+ careerOpenNodes.smartJob.value='0';
+ openCtx.catalog=[openJob,secondOpenJob];
+ let finishReorder;
+ openCtx.verifyApplicationVacancy=()=>new Promise(resolve=>finishReorder=resolve);
+ const clearsBeforeReorder=clears;
+ const pendingReorder=openCtx.openCareerMatch({id:secondOpenJob.cloudId},{isConnected:true,disabled:false});
+ openCtx.catalog=[secondOpenJob,openJob];
+ finishReorder();
+ assert.equal(await pendingReorder,false);
+ assert.equal(careerOpenNodes.smartJob.value,'0');
+ assert.equal(clears,clearsBeforeReorder);
+ console.log('PASS career handoff rejects changed vacancy identity at unchanged selection index');
+ 
+// CAN-R05-I-A: exercise the production recommendation handler and secure opening helper together.
+const aiJourneyNodes={smartRecommend:{},smartResume:{value:'项目管理'},smartRecommendResults:stageNode('div'),smartRecommendStatus:{textContent:''},smartDraft:{value:''},smartJob:{value:'0'},smartCompare:{focus(){this.focused=true;}}};
+const aiJourneyJob=published(sharedId(72),'Project Management',{title:'Project Engineer',company:'Fixture Employer',industry:'Construction',career_level:'Entry Level'});
+let aiJourneyScope={industry:'Construction',level:'Entry Level'},aiJourneyChecks=0,aiJourneyClears=0,aiJourneyFinish;
+const aiJourneyCtx={...rankingCtx,locale:'en',tr:x=>x,document:{createElement:stageNode},el:id=>aiJourneyNodes[id],account:{user:{id:openOwner}},currentUser:{id:openOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,catalog:[{cloudId:sharedId(73)},aiJourneyJob],currentRecommendationPreferences:()=>({location:''}),currentRecommendationScope:()=>aiJourneyScope,verifyApplicationVacancy:async()=>{aiJourneyChecks++;},refreshShared:async()=>{},clearDraft:()=>{aiJourneyClears++;}};
+runInNewContext(source.slice(careerOpenStart,careerOpenEnd),aiJourneyCtx);
+const aiJourneyStart=source.indexOf(" el('smartRecommend').onclick="),aiJourneyEnd=source.indexOf(" el('smartDownload').onclick=",aiJourneyStart);
+assert.ok(aiJourneyStart>=0&&aiJourneyEnd>aiJourneyStart);
+runInNewContext(source.slice(aiJourneyStart,aiJourneyEnd),aiJourneyCtx);
+const aiJourneySearch=()=>{aiJourneyNodes.smartRecommend.onclick();const card=aiJourneyNodes.smartRecommendResults.children.find(x=>x.tag==='article');assert.ok(card);return card.children[0];};
+let aiJourneyButton=aiJourneySearch();
+assert.match(aiJourneyButton.textContent,/1\/1/);
+assert.equal(await aiJourneyButton.onclick(),true);
+assert.equal(aiJourneyNodes.smartJob.value,'1');assert.equal(aiJourneyChecks,1);assert.equal(aiJourneyClears,1);
+aiJourneyNodes.smartJob.value='0';aiJourneyButton=aiJourneySearch();aiJourneyCtx.sessionGeneration++;
+await aiJourneyButton.onclick();assert.equal(aiJourneyChecks,1);assert.equal(aiJourneyNodes.smartJob.value,'0');
+aiJourneyButton=aiJourneySearch();
+aiJourneyCtx.verifyApplicationVacancy=()=>new Promise(resolve=>{aiJourneyChecks++;aiJourneyFinish=resolve;});
+const aiJourneyPending=aiJourneyButton.onclick();aiJourneyScope={industry:'Finance',level:'Entry Level'};aiJourneyFinish();
+assert.equal(await aiJourneyPending,false);assert.equal(aiJourneyNodes.smartJob.value,'0');assert.equal(aiJourneyClears,1);
+aiJourneyScope={industry:'Construction',level:'Entry Level'};aiJourneyButton=aiJourneySearch();
+aiJourneyCtx.verifyApplicationVacancy=async()=>{throw Error('Vacancy rejected by server');};
+assert.equal(await aiJourneyButton.onclick(),false);assert.equal(aiJourneyNodes.smartJob.value,'0');
+aiJourneyButton=aiJourneySearch();aiJourneyNodes.smartDraft.value='Private edited draft';
+await aiJourneyButton.onclick();assert.equal(aiJourneyNodes.smartDraft.value,'Private edited draft');assert.equal(aiJourneyClears,1);
+console.log('PASS integrated multilingual recommendation handoff, server verification, stale session and scope rejection, and draft protection');
+ 
+// CAN-R05-I-B: connect actual recommendation, comparison and submission handlers.
+aiJourneyNodes.smartDraft.value='';
+aiJourneyNodes.smartResume.value='项目管理';
+aiJourneyNodes.smartJob.value='0';
+aiJourneyCtx.verifyApplicationVacancy=async()=>{};
+Object.assign(aiJourneyJob,{company_id:'company-1',created_by:'employer-1',company:'QA Company',companies:{name:'QA Company'}});
+aiJourneyButton=aiJourneySearch();
+assert.equal(await aiJourneyButton.onclick(),true);
+Object.assign(aiJourneyNodes,{smartMatch:{textContent:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true,open:false},smartPreparationText:{textContent:''}});
+runInNewContext(source.slice(compareStart,compareEnd),aiJourneyCtx);
+aiJourneyNodes.smartCompare.onclick();
+assert.match(aiJourneyNodes.smartDraft.value,/Project Engineer/);
+assert.equal(aiJourneyNodes.smartDraftBox.hidden,false);
+assert.ok(!aiJourneyNodes.smartDraft.value.includes('项目管理'));
+const integratedOwner=aiJourneyCtx.account.user.id,integratedJobId=aiJourneyJob.cloudId;
+let integratedSubmit,integratedConsent=false,integratedReads=0;
+const integratedCalls=[],integratedMessages=[];
+const integratedSubmissionId=sharedId(74);
+const integratedLive={id:integratedJobId,status:'approved',expires_at:null,company_id:'company-1',created_by:'employer-1',companies:{id:'company-1',name:'QA Company',owner_id:'employer-1',verification_status:'verified'}};
+const integratedCtx={refreshApplicationDashboards:()=>{},tr:x=>x,handle:(id,fn)=>{assert.equal(id,'cloudSubmit');integratedSubmit=fn;},selectedCloudJob:()=>aiJourneyCtx.catalog[Number(aiJourneyNodes.smartJob.value)],account:{user:{id:integratedOwner}},currentUser:{id:integratedOwner},sessionGeneration:1,canApplyAsCandidate:()=>true,el:()=>aiJourneyNodes.smartDraft,confirm:()=>integratedConsent,readPrivateCandidateCv:async()=>{integratedReads++;return goodCv;},crypto:{randomUUID:()=>integratedSubmissionId},status:x=>integratedMessages.push(x),candidateCvError:e=>e.message,api:async(path,method,data)=>{integratedCalls.push({path,method,data});if(path.startsWith('/rest/v1/jobs?'))return [integratedLive];if(path.includes('job_id=eq.'))return [];if(path.includes('/rpc/'))return integratedSubmissionId;return {};}};
+runInNewContext(source.slice(handoffLockStart,handoffLockEnd)+'\n'+source.slice(liveExpiryStart,liveExpiryEnd)+'\n'+source.slice(liveCheckStart,liveCheckEnd)+'\n'+source.slice(cloudCvSubmitStart,cloudCvSubmitEnd),integratedCtx);
+await assert.rejects(integratedSubmit(),/Replace the application message placeholders/);
+assert.equal(integratedReads,0);assert.equal(integratedCalls.length,0);
+aiJourneyNodes.smartDraft.value='I am applying for Project Engineer. I have project management experience.';
+await integratedSubmit();assert.equal(integratedReads,0);assert.equal(integratedCalls.length,0);
+integratedConsent=true;await integratedSubmit();
+assert.equal(integratedReads,1);
+const integratedRpc=integratedCalls.find(c=>c.path.endsWith('/submit_application_with_cv_verified'));
+assert.equal(integratedRpc.data.p_job_id,integratedJobId);
+assert.equal(integratedRpc.data.p_application_id,integratedSubmissionId);
+assert.ok(integratedCalls.some(c=>c.path==='/storage/v1/object/application-documents/'+integratedOwner+'/'+integratedSubmissionId+'/cv.pdf'&&c.data===goodCv));
+assert.match(integratedMessages.at(-1),/Application submitted/);
+const integratedTrackerOut=trackerNode('div'),integratedTracked=[];
+let integratedHistory;
+const integratedTrackerCtx={...trackerCtx,canPostAsEmployer:()=>false,canApplyAsCandidate:()=>true,account:{user:{id:integratedOwner}},currentUser:{id:integratedOwner},el:()=>integratedTrackerOut,handle:(id,fn)=>{integratedHistory=fn;},api:async()=>[{...trackerRow,id:integratedSubmissionId,applicant_id:integratedOwner}],displayApplication:(row,owner)=>{integratedTracked.push([row.id,owner]);return trackerNode('article');}};
+runInNewContext(trackerOrderSource+source.slice(trackerStart,trackerEnd),integratedTrackerCtx);
+await integratedHistory();
+assert.deepEqual(integratedTracked,[[integratedSubmissionId,integratedOwner]]);
+console.log('PASS integrated AI recommendation, draft, consent, private CV submission and owner history journey');
+
+
 
 const transportStart=source.indexOf(" async function api(path,method='GET',data,prefer,upsert=false){"),transportEnd=source.indexOf(' async function readPrivateCandidateCv(){',transportStart);
 assert.ok(transportStart>=0&&transportEnd>transportStart);
@@ -2250,7 +2848,8 @@ const adminId=sharedId(901),adminCompany=sharedId(902),adminEmployer=sharedId(90
 const adminVerifyRow={id:adminRequest,company_id:adminCompany,employer_id:adminEmployer,document_path:adminEmployer+'/'+adminCompany+'/'+adminRequest+'.pdf',status:'pending',created_at:'2026-12-01T00:00:00Z',companies:{name:'Fixture Employer'}};
 const adminVacancyRow={id:adminJob,created_at:'2026-12-01T00:00:00Z',title:'Fixture Vacancy',description:'Synthetic data',status:'pending',updated_at:'2026-12-01T00:00:00Z',expires_at:null,company_id:adminCompany,created_by:adminEmployer,companies:{id:adminCompany,name:'Fixture Employer',owner_id:adminEmployer,verification_status:'verified'}};
 let adminRole=true,adminDownloads=0,verifyQueue=[adminVerifyRow],vacancyQueue=[adminVacancyRow],adminPdf=goodCv;
-const adminSearch={value:''};const adminVerificationCompany={value:''};
+let changeVerificationCompany;
+const adminSearch={value:''};const adminVerificationCompany={value:'',addEventListener:(type,fn)=>{assert.equal(type,'input');changeVerificationCompany=fn;}};
 const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&adminRole,el:id=>id==='adminVerificationCompany'?adminVerificationCompany:id==='adminVacancySearch'?adminSearch:id==='adminVerificationRecords'?adminVerifyOutput:adminVacancyOutput,document:{createElement:tag=>({...stageNode(tag),style:{},value:''})},handle:(id,fn)=>adminHandlers[id]=fn,status:x=>adminNotices.push(x),confirm:()=>true,downloadFile:()=>{adminDownloads++;},api:async(path,method,body)=>{
  adminRequests.push({path,method,body});
  if(path.startsWith('/rest/v1/employer_verifications?'))return verifyQueue;
@@ -2297,7 +2896,19 @@ assert.ok(decodeURIComponent(adminRequests.at(-1).path).includes('id.gt.'+shared
 await adminVerifyOutput.children.at(-1).children.find(x=>x.textContent==='Previous page').onclick();assert.ok(!adminRequests.at(-1).path.includes('&or='));
 adminVerificationCompany.value='invalid';const beforeInvalidVerification=adminRequests.length;await assert.rejects(adminHandlers.adminVerificationRefresh(),/valid company ID/);assert.equal(adminRequests.length,beforeInvalidVerification);
 adminVerificationCompany.value='';verifyQueue=[adminVerifyRow];
-console.log('PASS company verification queue pagination, company filter and invalid-filter protection');
+await adminHandlers.adminVerificationRefresh();
+const staleVerificationCard=adminVerifyOutput.children[0],staleVerificationDownload=staleVerificationCard.children.find(x=>x.textContent==='Download private verification PDF'),staleVerificationReject=staleVerificationCard.children.find(x=>x.textContent==='Reject');
+staleVerificationCard.children.find(x=>x.tag==='textarea').value='Synthetic stale review';
+adminVerificationCompany.value=adminCompany;changeVerificationCompany();assert.equal(adminVerifyOutput.children.length,0);
+adminVerificationCompany.value='';changeVerificationCompany();
+const staleVerificationCount=adminRequests.length;await staleVerificationDownload.onclick();await staleVerificationReject.onclick();assert.equal(adminRequests.length,staleVerificationCount);
+let resolveFilteredVerification;
+adminCtx.api=(path,method,body)=>path.startsWith('/rest/v1/employer_verifications?')?new Promise(resolve=>{resolveFilteredVerification=resolve;}):originalVerifyApi(path,method,body);
+const pendingFilteredVerification=adminHandlers.adminVerificationRefresh();
+adminVerificationCompany.value=adminCompany;changeVerificationCompany();adminVerificationCompany.value='';changeVerificationCompany();
+resolveFilteredVerification([adminVerifyRow]);await pendingFilteredVerification;assert.equal(adminVerifyOutput.children.length,0);
+adminCtx.api=originalVerifyApi;await adminHandlers.adminVerificationRefresh();assert.equal(adminVerifyOutput.children.length,1);
+console.log('PASS company verification queue pagination, company filter, invalid-filter protection and stale review invalidation');
 
 await adminHandlers.adminVacancyRefresh();
 const vacancyCard=adminVacancyOutput.children[0],vacancyApprove=vacancyCard.children.find(x=>x.textContent==='Approve and publish'),vacancyReject=vacancyCard.children.find(x=>x.textContent==='Reject');
@@ -2530,7 +3141,7 @@ isSummaryReply={...isSummaryReply,active_high:3};await isSummaryHandlers.adminIn
 isSummaryAllowed=false;await assert.rejects(isSummaryHandlers.adminIncidentSummaryRefresh(),/Administrator required/);
 console.log('PASS incident summary totals, severity alerts, and role guard');
 
-const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let candidateDashboardRevision',revocationStart);
+const revocationStart=source.indexOf(' function adminRevocationSession('),revocationEnd=source.indexOf(' let adminOverviewRevision=0;',revocationStart);
 assert.ok(revocationStart>=0&&revocationEnd>revocationStart);
 const revOwner=sharedId(950),revCompany=sharedId(951),revAdmin=sharedId(952),revEvent=sharedId(953);
 const revCompanyRow={id:revCompany,owner_id:revOwner,name:'Fixture Company',verification_status:'verified'};
@@ -2686,6 +3297,8 @@ const rtNodes=Object.fromEntries(['adminRoleTarget','adminRoleTargetRecords','ad
 const rtHandlers={},rtRequests=[];let rtAllowed=true,rtRows=[],rtEvents=[],rtConsent=true,rtFail=false;
 const rtActor=sharedId(5000),rtTarget=sharedId(5001),rtEvent=sharedId(5002);
 rtNodes.adminRoleTarget.value=rtTarget;
+let rtTargetInput;
+rtNodes.adminRoleTarget.addEventListener=(type,fn)=>{assert.equal(type,'input');rtTargetInput=fn;};
 const rtCtx={locale:'en',tr:x=>x,account:{user:{id:rtActor}},currentUser:{id:rtActor},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&rtAllowed,el:id=>rtNodes[id],document:{createElement:tag=>({...stageNode(tag),value:''})},handle:(id,fn)=>rtHandlers[id]=fn,confirm:()=>rtConsent,api:async(path,method,body)=>{rtRequests.push({path,method,body});if(path.includes('/rpc/')){if(rtFail)throw Error('Uncertain network result');return rtEvent;}if(path.includes('/account_role_events?'))return rtEvents;return rtRows;}};
 runInNewContext(source.slice(rtStart,rtEnd),rtCtx);
 rtRows=[{user_id:rtTarget,role:'candidate'}];await rtHandlers.adminRoleTargetLoad();
@@ -2695,7 +3308,7 @@ rtReason.value='Approved role request';rtConsent=false;await rtGrant.onclick();a
 rtConsent=true;await rtGrant.onclick();assert.equal(rtRequests.at(-1).body.p_expected_present,false);assert.equal(rtRequests.at(-1).body.p_grant,true);assert.equal(rtRequests.at(-1).body.p_target,rtTarget);assert.equal(rtGrant.disabled,true);await rtGrant.onclick();assert.equal(rtRequests.length,rtBefore+1);
 rtRows=[{user_id:rtTarget,role:'candidate'},{user_id:rtTarget,role:'employer'}];await rtHandlers.adminRoleTargetLoad();const rtUncertain=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Revoke Employer');rtNodes.adminRoleTargetRecords.children.find(x=>x.tag==='textarea').value='Fixture';rtFail=true;await rtUncertain.onclick();const rtAfter=rtRequests.length;await rtUncertain.onclick();assert.equal(rtRequests.length,rtAfter);assert.equal(rtUncertain.disabled,true);rtFail=false;
 rtRows=[{user_id:rtTarget,role:'admin'}];await rtHandlers.adminRoleTargetLoad();assert.ok(!rtNodes.adminRoleTargetRecords.children.some(x=>x.tag==='button'));
-rtRows=[{user_id:rtTarget,role:'candidate'}];await rtHandlers.adminRoleTargetLoad();const rtStale=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Grant Employer');rtNodes.adminRoleTarget.value=sharedId(5003);const rtStaleCount=rtRequests.length;await rtStale.onclick();assert.equal(rtRequests.length,rtStaleCount);rtNodes.adminRoleTarget.value=rtTarget;
+rtRows=[{user_id:rtTarget,role:'candidate'}];await rtHandlers.adminRoleTargetLoad();const rtStale=rtNodes.adminRoleTargetRecords.children.find(x=>x.textContent==='Grant Employer');rtNodes.adminRoleTargetRecords.children.find(x=>x.tag==='textarea').value='Synthetic stale reason';rtNodes.adminRoleTarget.value=sharedId(5003);rtTargetInput();assert.equal(rtNodes.adminRoleTargetRecords.children.length,0);const rtStaleCount=rtRequests.length;await rtStale.onclick();assert.equal(rtRequests.length,rtStaleCount);rtNodes.adminRoleTarget.value=rtTarget;rtTargetInput();await rtStale.onclick();assert.equal(rtRequests.length,rtStaleCount);
 rtEvents=[{id:rtEvent,target_user_id:rtTarget,actor_id:rtActor,role:'employer',action:'granted',reason:'Approved role request',created_at:'2026-12-02T00:00:00Z'}];await rtHandlers.adminRoleEventsRefresh();assert.equal(rtNodes.adminRoleEvents.children.length,1);
 rtAllowed=false;await assert.rejects(rtHandlers.adminRoleTargetLoad(),/Administrator required/);await assert.rejects(rtHandlers.adminRoleEventsRefresh(),/Administrator required/);
 console.log('PASS audited role controls, expected state, protected roles, required reasons and retry locks');
@@ -2728,6 +3341,64 @@ healthAllowed=false;await assert.rejects(healthHandler(),/Administrator required
 healthAllowed=true;let finishHealth;healthCtx.api=()=>new Promise(resolve=>finishHealth=resolve);
 const pendingHealth=healthHandler();healthCtx.sessionGeneration++;finishHealth({...healthResponse,due_expiration:1});await pendingHealth;assert.equal(healthNodes.adminVacancyHealthMetrics.children.length,0);
 console.log('PASS administrator vacancy health metrics, invalid response handling and stale account guards');
+
+// CAN-R07-A exact source regression: private device alert CRUD and lifecycle.
+{
+ const begin=source.indexOf('const alertFields='),end=source.indexOf("document.querySelectorAll('.candidate-shortcuts",begin);
+ assert.ok(begin>=0&&end>begin);
+ const ownerA='11111111-1111-4111-8111-111111111111',ownerB='22222222-2222-4222-8222-222222222222';
+ const keyA='pkaajobs_job_alerts:v2:'+ownerA,keyB='pkaajobs_job_alerts:v2:'+ownerB,legacy='pkaaJobsSavedAlertsV1';
+ const storage=new Map([[legacy,'[{"keyword":"old unowned secret"}]']]),reads=[],writes=[],events={},nodes={};
+ function node(tag='div'){
+   return {tag,children:[],options:[],value:'',dataset:{},hidden:false,disabled:false,open:false,textContent:'',
+     append(...args){this.children.push(...args);},replaceChildren(...args){this.children=args;this.textContent='';},
+     contains(target){return this===target||this.children.some(x=>x.contains?.(target));},
+     add(option){option.remove=()=>{this.options=this.options.filter(x=>x!==option);};this.options.push(option);},
+     focus(){},addEventListener(name,fn){this[name]=fn;},close(){this.open=false;this.closeEvent?.();}
+   };
+ }
+ const get=id=>nodes[id]??=node();const fields=['Keyword','Industry','Location','Experience','Frequency'];
+ for(const f of fields)get('pjAlert'+f);
+ get('pjAlertForm').reset=()=>{for(const f of fields)get('pjAlert'+f).value=f==='Frequency'?'instant':'';};
+ get('pkaiJobAlerts').addEventListener=(name,fn)=>{if(name==='close')get('pkaiJobAlerts').closeEvent=fn;};
+ let candidate=true,consent=true,sequence=0;
+ const ctx={$:get,currentUser:{id:ownerA},canApplyAsCandidate:()=>candidate,
+   active:()=>[{title:'Site Engineer',company:'Example',location:'Phnom Penh',industry:'Engineering',experience:'Entry level'},{title:'Accountant',company:'Example',location:'Kandal'}],
+   title:j=>j.title,place:j=>j.location,industryLabel:x=>x,legacyAlertStore:legacy,
+   localStorage:{getItem(k){reads.push(k);return storage.get(k)??null;},setItem(k,v){writes.push(k);storage.set(k,v);},removeItem(k){storage.delete(k);}},
+   crypto:{randomUUID:()=>('00000000-0000-4000-8000-'+String(++sequence).padStart(12,'0'))},
+   document:{createElement:node},Option:function(text,value){this.text=text;this.value=value;this.dataset={};},
+   confirm:()=>consent,window:{addEventListener:(name,fn)=>{events[name]=fn;}}};
+ runInNewContext(source.slice(begin,end),ctx);
+ const open=()=>{get('pkaiJobAlerts').open=true;ctx.openAlertWorkspace();};
+ const save=()=>ctx.saveAlertForm({preventDefault(){}});
+ const rows=key=>JSON.parse(storage.get(key)||'[]');
+ const allButtons=n=>[...(n.tag==='button'?[n]:[]),...n.children.flatMap(allButtons)];
+ const click=(label)=>allButtons(get('pjAlertList')).find(b=>b.textContent===label).onclick();
+ open();get('pjAlertKeyword').value='Site Engineer';get('pjAlertIndustry').value='Engineering';assert.equal(save(),true);
+ assert.equal(rows(keyA).length,1);assert.equal(rows(keyA)[0].keyword,'Site Engineer');assert.equal(rows(keyA)[0].frequency,'instant');
+ assert.equal(ctx.matches(rows(keyA)[0]).length,1);assert.ok(!reads.includes(legacy));assert.deepEqual(writes,[keyA]);
+ get('pjAlertKeyword').value='Site Engineer';get('pjAlertIndustry').value='Engineering';assert.equal(save(),false);assert.equal(rows(keyA).length,1);
+ click('Edit');assert.equal(get('pjAlertKeyword').value,'Site Engineer');assert.equal(get('pjAlertIndustry').options.length,1);
+ get('pjAlertKeyword').value='Senior Engineer';get('pjAlertFrequency').value='weekly';assert.equal(save(),true);
+ assert.equal(rows(keyA).length,1);assert.equal(rows(keyA)[0].keyword,'Senior Engineer');assert.equal(get('pjAlertIndustry').options.length,0);
+ click('Pause');assert.equal(rows(keyA)[0].paused,true);click('Resume');assert.equal(rows(keyA)[0].paused,false);
+ consent=false;click('Delete');assert.equal(rows(keyA).length,1);consent=true;
+ const stale=allButtons(get('pjAlertList')).find(b=>b.textContent==='Delete');
+ click('Edit');ctx.currentUser={id:ownerB};events['pkaa-business-auth-change']();
+ assert.equal(get('pjAlertList').children.length,0);assert.equal(get('pjAlertKeyword').value,'');assert.equal(get('pjAlertIndustry').options.length,0);
+ open();assert.equal(rows(keyB).length,0);stale.onclick();assert.equal(rows(keyA).length,1);assert.equal(rows(keyB).length,0);
+ get('pjAlertKeyword').value='Accountant';assert.equal(save(),true);assert.equal(rows(keyB).length,1);
+ candidate=false;events['pkaa-business-auth-change']();assert.equal(get('pkaiJobAlerts').open,false);assert.equal(save(),false);
+ open();assert.equal(get('pjAlertSave').disabled,true);assert.equal(save(),false);candidate=true;
+ ctx.currentUser={id:ownerA};open();click('Delete');assert.equal(rows(keyA).length,0);assert.equal(rows(keyB).length,1);
+ storage.set(keyA,'{malformed');open();get('pjAlertKeyword').value='Valid';assert.equal(save(),false);assert.equal(storage.get(keyA),'{malformed');
+ storage.set(keyA,JSON.stringify([{...rows(keyB)[0],extra:'unapproved'}]));assert.throws(()=>ctx.readAlertRows(ctx.localStorage,keyA));
+ storage.set(keyA,JSON.stringify(Array.from({length:31},()=>rows(keyB)[0])));assert.throws(()=>ctx.readAlertRows(ctx.localStorage,keyA));
+ events['pkaa-business-reset']();assert.equal(get('pjAlertList').children.length,0);
+ assert.ok(storage.has(legacy));assert.ok(!reads.includes(legacy));assert.ok(writes.every(k=>[keyA,keyB].includes(k)));
+ console.log('PASS candidate device alerts owner isolation, bounded validation, edit, duplicate rejection, pause/resume, delete, stale action and reset');
+}
 
 const engagementStart=source.indexOf('function safeEngagementPhone('),engagementEnd=source.indexOf("fill();document.addEventListener('DOMContentLoaded',fill);",engagementStart);
 assert.ok(engagementStart>=0&&engagementEnd>engagementStart);
@@ -2796,6 +3467,7 @@ const notificationCtx={URLSearchParams,account:{user:{id:notificationOwner}},cur
 runInNewContext(source.slice(notificationStart,notificationEnd),notificationCtx);
 assert.equal(await notificationHandler(),true);
 assert.equal(notificationFields.candidateNotificationRecords.children.length,1);
+assert.match(notificationFields.candidateNotificationStatus.textContent,/Unread in displayed notifications: 1 \/ 1/);
 assert.equal(notificationFields.candidateNotificationRecords.children[0].children[1].textContent,noticeRow.message);
 assert.equal(new URLSearchParams(notificationCalls[0].path.split('?')[1]).get('user_id'),'eq.'+notificationOwner);
 const notificationReadButton=notificationFields.candidateNotificationRecords.children[0].children[3];
@@ -2804,15 +3476,38 @@ const patchCall=notificationCalls.find(call=>call.method==='PATCH');
 assert.ok(patchCall);assert.deepEqual(Object.keys(patchCall.body),['read_at']);assert.equal(patchCall.prefer,'return=representation');
 const patchQuery=new URLSearchParams(patchCall.path.split('?')[1]);assert.equal(patchQuery.get('user_id'),'eq.'+notificationOwner);assert.equal(patchQuery.get('id'),'eq.'+notificationId);assert.equal(patchQuery.get('read_at'),'is.null');
 assert.equal(notificationFields.candidateNotificationRecords.children[0].children.length,3);
+assert.match(notificationFields.candidateNotificationStatus.textContent,/Unread in displayed notifications: 0 \/ 1/);
 notificationAllowed=false;const noticeCount=notificationCalls.length;assert.equal(await notificationHandler(),false);assert.equal(notificationCalls.length,noticeCount);notificationAllowed=true;
 for(const bad of [[{...noticeRow,user_id:sharedId(7302)}],[noticeRow,noticeRow],[{...noticeRow,created_at:'2026-02-30T00:00:00Z'}],[{...noticeRow,read_at:'invalid'}],[{...noticeRow,message:null}]]){
- notificationRows=bad;assert.equal(await notificationHandler(),false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
+ notificationRows=bad;assert.equal(await notificationHandler(),false);assert.equal(notificationFields.candidateNotificationRecords.children.length,1);assert.equal(notificationFields.candidateNotificationRecords.children[0].textContent,'Retry');
 }
+const notificationRetry=notificationFields.candidateNotificationRecords.children[0];
+notificationRows=[noticeRow];await notificationRetry.onclick();
+assert.equal(notificationFields.candidateNotificationRecords.children[0].children[0].textContent,noticeRow.title);
+const notificationRetryCalls=notificationCalls.length;await notificationRetry.onclick();assert.equal(notificationCalls.length,notificationRetryCalls);
+notificationRows=null;await notificationHandler();
+const revokedNotificationRetry=notificationFields.candidateNotificationRecords.children[0];
+const revokedNotificationCalls=notificationCalls.length;notificationCtx.sessionGeneration++;await revokedNotificationRetry.onclick();assert.equal(notificationCalls.length,revokedNotificationCalls);
 notificationRows=Array.from({length:51},(_,i)=>({...noticeRow,id:sharedId(7400+i)}));
 assert.equal(await notificationHandler(),true);assert.equal(notificationFields.candidateNotificationRecords.children.length,50);assert.match(notificationFields.candidateNotificationStatus.textContent,/latest 50/);
+assert.match(notificationFields.candidateNotificationStatus.textContent,/50 \/ 50/);
 let finishNotification;notificationCtx.api=()=>new Promise(resolve=>finishNotification=resolve);
 const pendingNotification=notificationHandler();notificationCtx.sessionGeneration++;finishNotification([noticeRow]);assert.equal(await pendingNotification,false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);
 console.log('PASS private candidate notifications, owner-scoped read confirmation, malformed response and stale session protection');
+notificationCtx.api=async(path,method)=>method==='PATCH'?[]:[noticeRow];
+assert.equal(await notificationHandler(),true);
+const failedRead=notificationFields.candidateNotificationRecords.children[0].children[3];
+await failedRead.onclick();assert.equal(failedRead.disabled,false);assert.match(notificationFields.candidateNotificationStatus.textContent,/Read status not confirmed/);
+notificationCtx.api=async(path,method)=>method==='PATCH'?notificationPatch:notificationPatch;
+await failedRead.onclick();assert.match(notificationFields.candidateNotificationStatus.textContent,/0 \/ 1/);
+notificationCtx.api=async()=>[noticeRow];await notificationHandler();
+notificationAllowed=false;assert.equal(await notificationHandler(),false);assert.equal(notificationFields.candidateNotificationRecords.children.length,0);assert.equal(notificationFields.candidateNotificationStatus.textContent,'');
+notificationAllowed=true;let finishRevokedNotice;
+notificationCtx.api=()=>new Promise(resolve=>{finishRevokedNotice=resolve;});
+const revokedNoticePending=notificationHandler();notificationAllowed=false;finishRevokedNotice([noticeRow]);assert.equal(await revokedNoticePending,false);assert.equal(notificationFields.candidateNotificationStatus.textContent,'');
+notificationAllowed=true;
+console.log('PASS candidate notification read retry and revoked access cleanup');
+
 
 const notificationPrefsStart=source.indexOf(' let notificationPreferenceRevision=0,'),notificationPrefsEnd=source.indexOf(' let employerDashboardRevision=0;',notificationPrefsStart);
 assert.ok(notificationPrefsStart>=0&&notificationPrefsEnd>notificationPrefsStart);
@@ -2834,6 +3529,53 @@ notificationPrefsAllowed=false;const prefsCallsBefore=notificationPrefsCalls.len
 notificationPrefsAllowed=true;let finishNotificationPrefs;notificationPrefsCtx.api=()=>new Promise(resolve=>finishNotificationPrefs=resolve);
 const pendingPrefs=notificationPrefsHandlers.candidateNotificationPrefsLoad();notificationPrefsCtx.sessionGeneration++;finishNotificationPrefs([notificationPrefsRow]);assert.equal(await pendingPrefs,false);assert.equal(notificationPrefsNodes.candidateNotificationPreferences.disabled,true);
 console.log('PASS private notification preferences, owner-scoped compare-and-set, malformed response and stale session protection');
+
+const notificationCleanupStart=source.indexOf(' let notificationCleanupOwner=null,');
+const notificationCleanupEnd=source.indexOf(" document.querySelector('a[href=\"#pkaiTools\"]')",notificationCleanupStart);
+assert.ok(notificationCleanupStart>=0&&notificationCleanupEnd>notificationCleanupStart);
+const notificationCleanupNodes=Object.fromEntries(['candidateNotificationRecords','candidateNotificationStatus','candidateNotificationPreferenceStatus','candidateNotificationPreferences','candidateNotifyEmail','candidateNotifyPush','candidateNotifyInApp'].map(id=>[id,{...stageNode(id),checked:false}]));
+const notificationCleanupEvents={},notificationCleanupHandlers={};
+let notificationCleanupAllowed=true,notificationCleanupApi=async path=>path.includes('/notification_preferences?')?[notificationPrefsRow]:[{...noticeRow,user_id:notificationPrefsOwner}];
+const notificationCleanupCtx={URLSearchParams,account:{user:{id:notificationPrefsOwner}},currentUser:{id:notificationPrefsOwner},sessionGeneration:1,canApplyAsCandidate:()=>notificationCleanupAllowed,el:id=>notificationCleanupNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},tr:x=>x,locale:'en',vacancyPublicationKey:sharedLoadCtx.vacancyPublicationKey,vacancyAfter:sharedLoadCtx.vacancyAfter,handle:(id,fn)=>notificationCleanupHandlers[id]=fn,window:{addEventListener:(id,fn)=>{(notificationCleanupEvents[id]??=[]).push(fn);}},api:(...args)=>notificationCleanupApi(...args)};
+runInNewContext(source.slice(notificationStart,notificationPrefsEnd)+'\n'+source.slice(previewActionStart,previewActionEnd)+'\n'+trackerOrderSource+'\n'+source.slice(trackerStart,trackerEnd)+'\n'+source.slice(notificationCleanupStart,notificationCleanupEnd),notificationCleanupCtx);
+assert.equal(notificationCleanupEvents['pkaa-business-reset'].length,3);
+assert.equal(notificationCleanupEvents['pkaa-business-auth-change'].length,3);
+notificationCleanupEvents['pkaa-business-auth-change'].forEach(fn=>fn());
+assert.equal(await notificationCleanupHandlers.candidateNotificationRefresh(),true);
+assert.equal(await notificationCleanupHandlers.candidateNotificationPrefsLoad(),true);
+notificationCleanupEvents['pkaa-business-auth-change'].forEach(fn=>fn());
+assert.equal(notificationCleanupNodes.candidateNotificationRecords.children.length,1);
+assert.equal(notificationCleanupNodes.candidateNotifyEmail.checked,true);
+const cleanupReadButton=notificationCleanupNodes.candidateNotificationRecords.children[0].children[3];
+notificationCleanupEvents['pkaa-business-reset'].forEach(fn=>fn());
+assert.equal(notificationCleanupNodes.candidateNotificationRecords.children.length,0);
+assert.equal(notificationCleanupNodes.candidateNotificationStatus.textContent,'');
+assert.equal(notificationCleanupNodes.candidateNotificationPreferenceStatus.textContent,'');
+assert.equal(notificationCleanupNodes.candidateNotificationPreferences.disabled,true);
+assert.equal(notificationCleanupNodes.candidateNotifyEmail.checked,false);
+let cleanupApiCalls=0;
+notificationCleanupApi=async()=>{cleanupApiCalls++;return [];};
+await cleanupReadButton.onclick();
+assert.equal(await notificationCleanupHandlers.candidateNotificationPrefsSave(),false);
+assert.equal(cleanupApiCalls,0);
+notificationCleanupEvents['pkaa-business-auth-change'].forEach(fn=>fn());
+let finishCleanupInbox,finishCleanupPrefs;
+notificationCleanupApi=path=>new Promise(resolve=>{if(path.includes('/notification_preferences?'))finishCleanupPrefs=resolve;else finishCleanupInbox=resolve;});
+const cleanupInboxPending=notificationCleanupHandlers.candidateNotificationRefresh();
+const cleanupPrefsPending=notificationCleanupHandlers.candidateNotificationPrefsLoad();
+notificationCleanupEvents['pkaa-business-reset'].forEach(fn=>fn());
+finishCleanupInbox([{...noticeRow,user_id:notificationPrefsOwner}]);finishCleanupPrefs([notificationPrefsRow]);
+assert.equal(await cleanupInboxPending,false);assert.equal(await cleanupPrefsPending,false);
+assert.equal(notificationCleanupNodes.candidateNotificationRecords.children.length,0);
+assert.equal(notificationCleanupNodes.candidateNotificationPreferences.disabled,true);
+notificationCleanupEvents['pkaa-business-auth-change'].forEach(fn=>fn());
+notificationCleanupApi=async()=>[{...noticeRow,user_id:notificationPrefsOwner}];
+assert.equal(await notificationCleanupHandlers.candidateNotificationRefresh(),true);
+notificationCleanupCtx.account={user:{id:notificationOwner}};notificationCleanupCtx.currentUser={id:notificationOwner};notificationCleanupCtx.sessionGeneration++;
+notificationCleanupEvents['pkaa-business-auth-change'].forEach(fn=>fn());
+assert.equal(notificationCleanupNodes.candidateNotificationRecords.children.length,0);
+assert.equal(notificationCleanupNodes.candidateNotificationStatus.textContent,'');
+console.log('PASS candidate notification explicit reset, stale completion and account transition isolation');
 
 const conversationStart=source.indexOf(' const applicationMessagingReleased=false;'),conversationEnd=source.indexOf(' function displayApplication(',conversationStart);
 assert.ok(conversationStart>=0&&conversationEnd>conversationStart);

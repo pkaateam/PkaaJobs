@@ -111,4 +111,33 @@ begin
  raise notice 'PASS independent read quotas, owner isolation, rollover, rollback and private grants';
  raise notice 'PASS private privacy schema, owner-bound identity, constrained states/events, no direct client permissions';
 end $$;
+
+do $$
+declare
+ a uuid := '92000000-0000-4000-8000-000000000001';
+ b uuid := '92000000-0000-4000-8000-000000000002';
+ reviewer uuid := '92000000-0000-4000-8000-000000000003';
+ req uuid := '92000000-0000-4000-8000-000000000004';
+ req2 uuid := '92000000-0000-4000-8000-000000000005';
+ evt2 uuid := '92000000-0000-4000-8000-000000000007';
+ bucket timestamptz := date_trunc('hour',statement_timestamp(),'UTC');
+ inventory jsonb;
+begin
+ update private.privacy_review_requests set state='under_review' where owner_id=a and request_id=req2;
+ update private.privacy_review_requests set state='closed_without_action' where owner_id=b and request_id=req;
+ insert into private.privacy_review_events(event_id,owner_id,request_id,reviewer_id,prior_state,next_state,reason_code)
+ values(evt2,b,req,reviewer,'pending_review','closed_without_action','duplicate_request');
+ update private.privacy_intake_quota set window_start=bucket;
+ update private.privacy_read_quota set window_start=bucket;
+ update private.privacy_intake_quota set window_start=bucket-interval '1 hour' where owner_id=b;
+ update private.privacy_read_quota set window_start=bucket-interval '1 hour' where owner_id=b and operation='profile-export';
+ inventory:=private.privacy_retention_inventory();
+ if inventory is distinct from '{"scope":"privacy-review-metadata-only","retentionApproved":false,"deletionEnabled":false,"pendingRequests":1,"underReviewRequests":1,"closedRequests":1,"reviewEvents":2,"previousIntakeBuckets":1,"previousReadBuckets":1}'::jsonb then
+  raise exception 'Retention inventory count or projection mismatch';
+ end if;
+ if (select count(*) from private.privacy_review_requests)<>3 or (select count(*) from private.privacy_review_events)<>2 or (select count(*) from private.privacy_intake_quota)<>2 or (select count(*) from private.privacy_read_quota)<>3 then raise exception 'Retention inventory mutated records';end if;
+ if has_function_privilege('anon','private.privacy_retention_inventory()','EXECUTE') or has_function_privilege('authenticated','private.privacy_retention_inventory()','EXECUTE') or has_function_privilege('service_role','private.privacy_retention_inventory()','EXECUTE') then raise exception 'Unexpected retention inventory grant';end if;
+ if not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='private' and p.proname='privacy_retention_inventory' and p.provolatile='s' and not p.prosecdef) then raise exception 'Retention inventory privilege or volatility mismatch';end if;
+ raise notice 'PASS aggregate retention inventory, no deletion, no client grants';
+end $$;
 rollback;

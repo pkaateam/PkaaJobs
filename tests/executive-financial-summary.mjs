@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {buildExecutiveFinancialSummary} from '../server/proposals/executive-financial-summary.mjs';
+const id=n=>'92000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const fixture={complete:true,capturedAt:'2026-12-05T03:38:00.000Z',quotes:[{requestId:id(1),companyId:id(2),planId:'featured-weekly',status:'quote_review'},{requestId:id(3),companyId:id(2),planId:'sponsorship-monthly',status:'cancelled'}],reviewHeads:[{requestId:id(1),companyId:id(2),planId:'featured-weekly',decision:'eligible_for_review'}],payments:[{id:id(4),provider:'fixture',reference:'PRIVATE-REF-1',currency:'USD',amount:'12.34',status:'paid'},{id:id(5),provider:'fixture',reference:'PRIVATE-REF-2',currency:'KHR',amount:'40000',status:'pending'}],auditEvents:[{requestId:id(6),paymentId:id(4),decision:'acknowledged',disposition:'recorded_paid_match',reason:'PRIVATE-REASON'},{requestId:id(7),paymentId:id(4),decision:'investigate',disposition:'refund_review'}]};
+const result=buildExecutiveFinancialSummary(fixture);
+assert.equal(result.pipeline.requestCount,2);assert.equal(result.pipeline.recurring.currentReview.eligible_for_review,1);
+assert.equal(result.recordedPayments.recordCount,2);assert.equal(result.recordedPayments.currencies.find(c=>c.currency==='USD').statuses.paid.recordedAmount,'12.34');
+assert.equal(result.recordedPayments.currencies.find(c=>c.currency==='KHR').statuses.pending.recordedAmount,'40000.00');
+assert.equal(result.audit.eventCount,2);assert.equal(result.audit.distinctPaymentsWithReviewEvents,1);
+assert.equal(result.reconciliation.status,'evidence-unavailable');assert.equal(result.reconciliation.matchedRecords,null);
+assert.equal(result.recognizedRevenue,null);
+for(const key of ['paymentActionsEnabled','subscriptionActivationEnabled','entitlementActivationEnabled','productionApproved'])assert.equal(result[key],false);
+const evidence=[{provider:'fixture',reference:'PRIVATE-REF-1',currency:'USD',amount:'12.34',status:'settled'}];
+const matched=buildExecutiveFinancialSummary({...fixture,statements:evidence});
+assert.equal(matched.reconciliation.matchedRecords,1);assert.equal(matched.reconciliation.recordsRequiringReview,1);
+assert.equal(matched.reconciliation.status,'manual-review-required');assert.equal(matched.recognizedRevenue,null);
+assert.equal(buildExecutiveFinancialSummary({...fixture,statements:[]}).reconciliation.recordsRequiringReview,2);
+assert.ok(!JSON.stringify(matched).includes('PRIVATE-'));assert.ok(!JSON.stringify(matched).includes(id(4)));
+for(const mutate of [x=>x.complete=false,x=>x.capturedAt='2026-02-30T03:38:00.000Z',x=>x.quotes.push(x.quotes[0]),x=>x.payments.push(x.payments[0]),x=>x.auditEvents.push(x.auditEvents[0]),x=>x.auditEvents[0].paymentId=id(99),x=>x.auditEvents[0].disposition='missing_statement',x=>x.auditEvents[0].decision='paid',x=>x.statements={}]){const x=structuredClone(fixture);mutate(x);assert.throws(()=>buildExecutiveFinancialSummary(x));}
+console.log('PASS executive financial summary: exact currency totals, audit identity, separate populations, unavailable evidence, no revenue inference or activation');

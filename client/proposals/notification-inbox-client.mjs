@@ -12,10 +12,10 @@ function checkedRow(row,owner){
 }
 export function createNotificationInbox({enabled=false,getSession,request,now=()=>new Date().toISOString()}={}){
  if([getSession,request,now].some(f=>typeof f!=='function'))throw Error('Trusted dependencies required');
- let identity=null,revision=0,visible=new Map(),busy=false,uncertain=false;
+ let identity=null,revision=0,visible=new Map(),busy=false,uncertain=false,preferenceSnapshot=null;
  function sync(){
   const s=getSession(),key=enabled===true&&active(s)?s.owner+':'+s.generation+':'+s.role:null;
-  if(key!==identity){identity=key;revision++;visible.clear();busy=false;uncertain=false;}
+  if(key!==identity){identity=key;revision++;visible.clear();busy=false;uncertain=false;preferenceSnapshot=null;}
   return key? s:null;
  }
  function begin(){
@@ -53,6 +53,77 @@ export function createNotificationInbox({enabled=false,getSession,request,now=()
    visible.set(id,row);uncertain=false;return row;
   }finally{op.finish();}
  }
- function clear(){revision++;visible.clear();busy=false;uncertain=true;identity=null;}
- return Object.freeze({list,markRead,clear});
+ // Account-wide unread count is bounded to a 100+ badge, not an exact total above 100.
+ async function unreadCount(){
+  const op=begin();
+  try{
+   const q=new URLSearchParams({select:'id,user_id,read_at',user_id:'eq.'+op.owner,read_at:'is.null',order:'id.asc',limit:'101'});
+   const rows=await request('/rest/v1/notifications?'+q.toString(),'GET');op.guard();
+   if(!Array.isArray(rows)||rows.length>101||rows.some(r=>!uuid(r?.id)||r.user_id!==op.owner||r.read_at!==null)||new Set(rows.map(r=>r.id)).size!==rows.length)throw Error('Invalid unread count response');
+   return Object.freeze({count:Math.min(rows.length,100),hasMore:rows.length>100});
+  }finally{op.finish();}
+ }
+ // Explicitly mark only the currently loaded unread rows; never mutate unseen records.
+ async function markVisibleRead({confirmed=false}={}){
+  if(confirmed!==true)throw Error('Explicit confirmation required');
+  const op=begin();
+  try{
+   if(uncertain)throw Error('Refresh notification inbox first');
+   const pending=[...visible.values()].filter(r=>r.read_at===null);
+   if(!pending.length)return Object.freeze({marked:0});
+   if(pending.length>50)throw Error('Invalid notification batch');
+   const readAt=now();if(!stamp(readAt))throw Error('Invalid read time');
+   const ids=pending.map(r=>r.id);
+   const q=new URLSearchParams({id:'in.('+ids.join(',')+')',user_id:'eq.'+op.owner,read_at:'is.null',select:fields});
+   uncertain=true;
+   const rows=await request('/rest/v1/notifications?'+q.toString(),'PATCH',{read_at:readAt},'return=representation');op.guard();
+   if(!Array.isArray(rows)||rows.length!==ids.length)throw Error('Read batch not confirmed');
+   const checked=rows.map(r=>checkedRow(r,op.owner));
+   if(new Set(checked.map(r=>r.id)).size!==ids.length||checked.some(row=>{
+    const prior=visible.get(row.id);
+    return !ids.includes(row.id)||!prior||row.read_at===null||row.title!==prior.title||row.message!==prior.message||row.type!==prior.type||row.created_at!==prior.created_at;
+   }))throw Error('Read batch not confirmed');
+   for(const row of checked)visible.set(row.id,row);
+   uncertain=false;return Object.freeze({marked:checked.length});
+  }finally{op.finish();}
+ }
+ // Preserve existing email/push preferences without promising or activating those channels.
+ const preferenceKeys=['in_app_enabled','email_enabled','push_enabled'];
+ const preferenceFields='user_id,'+preferenceKeys.join(',');
+ const checkedPreferences=(row,owner)=>{
+  if(row?.user_id!==owner||preferenceKeys.some(key=>typeof row[key]!=='boolean'))throw Error('Invalid notification preferences');
+  return Object.freeze(Object.fromEntries(preferenceKeys.map(key=>[key,row[key]])));
+ };
+ async function loadPreferences(){
+  const op=begin();preferenceSnapshot=null;
+  try{
+   const q=new URLSearchParams({user_id:'eq.'+op.owner,select:preferenceFields,limit:'2'});
+   const rows=await request('/rest/v1/notification_preferences?'+q.toString(),'GET');op.guard();
+   if(!Array.isArray(rows)||rows.length!==1)throw Error('Preferences not confirmed');
+   const values=checkedPreferences(rows[0],op.owner);
+   preferenceSnapshot=values;return values;
+  }finally{op.finish();}
+ }
+ // Compare-and-set the loaded state. A conflict or ambiguous response invalidates
+ // the snapshot and requires an explicit reload rather than another write.
+ async function savePreferences({confirmed=false,values}={}){
+  if(confirmed!==true||!values||typeof values!=='object'||Array.isArray(values)||Object.keys(values).length!==3||preferenceKeys.some(key=>!Object.hasOwn(values,key)||typeof values[key]!=='boolean'))throw Error('Explicit confirmed preferences required');
+  const desired=Object.fromEntries(preferenceKeys.map(key=>[key,values[key]]));
+  const op=begin();
+  try{
+   const prior=preferenceSnapshot;
+   if(!prior)throw Error('Load saved preferences first');
+   if(preferenceKeys.every(key=>prior[key]===desired[key]))return prior;
+   preferenceSnapshot=null;
+   const q=new URLSearchParams({user_id:'eq.'+op.owner,select:preferenceFields});
+   for(const key of preferenceKeys)q.set(key,'eq.'+prior[key]);
+   const rows=await request('/rest/v1/notification_preferences?'+q.toString(),'PATCH',desired,'return=representation');op.guard();
+   if(!Array.isArray(rows)||rows.length!==1)throw Error('Preferences not confirmed');
+   const saved=checkedPreferences(rows[0],op.owner);
+   if(preferenceKeys.some(key=>saved[key]!==desired[key]))throw Error('Preferences not confirmed');
+   preferenceSnapshot=saved;return saved;
+  }finally{op.finish();}
+ }
+ function clear(){revision++;visible.clear();busy=false;uncertain=true;identity=null;preferenceSnapshot=null;}
+ return Object.freeze({list,markRead,unreadCount,markVisibleRead,loadPreferences,savePreferences,clear});
 }

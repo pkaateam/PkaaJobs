@@ -99,4 +99,24 @@ begin
  return coalesce(accepted,false);
 end $quota$;
 revoke all on function private.consume_privacy_read_quota(uuid,text) from public,anon,authenticated,service_role;
+
+-- Read-only retention inventory. Counts are NOT eligibility or deletion decisions.
+-- A previous-hour quota is inactive for current admission, but not approved for deletion.
+-- No policy duration is inferred for requests, events, identity or audit evidence.
+create function private.privacy_retention_inventory()
+returns jsonb language sql stable security invoker set search_path='' as $inventory$
+ select pg_catalog.jsonb_build_object(
+  'scope','privacy-review-metadata-only',
+  'retentionApproved',false,
+  'deletionEnabled',false,
+  'pendingRequests',(select count(*) from private.privacy_review_requests where state='pending_review'),
+  'underReviewRequests',(select count(*) from private.privacy_review_requests where state='under_review'),
+  'closedRequests',(select count(*) from private.privacy_review_requests where state='closed_without_action'),
+  'reviewEvents',(select count(*) from private.privacy_review_events),
+  'previousIntakeBuckets',(select count(*) from private.privacy_intake_quota where window_start<pg_catalog.date_trunc('hour',pg_catalog.statement_timestamp(),'UTC')),
+  'previousReadBuckets',(select count(*) from private.privacy_read_quota where window_start<pg_catalog.date_trunc('hour',pg_catalog.statement_timestamp(),'UTC'))
+ )
+$inventory$;
+revoke all on function private.privacy_retention_inventory() from public,anon,authenticated,service_role;
+-- No API wrapper, scheduler, cleanup command, identifiers or caller-supplied retention cutoff.
 commit;

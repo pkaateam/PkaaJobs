@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {createVacancySyncHistory,projectSyncHistory,validateSyncHistoryFilter} from '../server/proposals/vacancy-sync-history.mjs';
+import {createVacancySyncHistoryHandler} from '../server/proposals/vacancy-sync-history-http.mjs';
+import {createRecruitmentAdminRouter} from '../server/proposals/recruitment-admin-router.mjs';
+const actor='94000000-0000-4000-8000-000000000001',session='94000000-0000-4000-8000-000000000002',batch='94000000-0000-4000-8000-000000000003',older='94000000-0000-4000-8000-000000000002';
+const filter={sourceId:'fixture',from:'2026-12-01',through:'2026-12-04',limit:1},now=()=>Date.parse('2026-12-04T00:00:00Z');
+const row={source_id:'fixture',batch_id:batch,review_date:'2026-12-04',expected_rows:2,row_count:'2',min_index:0,max_index:1,invalid_source:'0','pending-review':'1',duplicate:'0','conflict-review':'0','possible-duplicate-review':'0',rejected:'1',actor_id:'PRIVATE'};
+const rows=[row,{...row,batch_id:older,review_date:'2026-12-03'}];
+const p=projectSyncHistory(rows,filter);
+assert.deepEqual(p.nextCursor,{day:row.review_date,batchId:batch});assert.equal(p.pageCounts.rejected,1);assert.equal(p.attemptHistoryAvailable,false);assert.ok(!JSON.stringify(p).includes('PRIVATE'));
+for(const bad of [{...row,invalid_source:1},{...row,row_count:1},{...row,max_index:2},{...row,rejected:2}])assert.throws(()=>projectSyncHistory([bad],filter));
+assert.throws(()=>projectSyncHistory(rows.slice().reverse(),filter));assert.throws(()=>validateSyncHistoryFilter({...filter,from:'2024-01-01'}));
+let calls=[];const client={release:async()=>{},query:async(q,args)=>{
+ calls.push(q);if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};if(q.includes('from auth.users'))return {rows:[{id:actor}]};if(q.includes('from auth.sessions'))return {rows:[{id:session}]};if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};if(q.startsWith('select set_config'))return {rows:[]};if(q.startsWith('with page as')){assert.deepEqual(args,['fixture',filter.from,filter.through,null,null,2]);return {rows};}throw Error('Unexpected SQL');
+}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancySyncHistory(deps)('token',actor,filter));assert.deepEqual(await createVacancySyncHistory({...deps,enabled:true})('token',actor,filter),p);
+assert.ok(calls.every(q=>!/^(insert|update|delete)/i.test(q)));
+const origin='https://fixture.invalid',req=(v=filter)=>new Request(origin+'/vacancy-import/sync-history',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(v)});
+const run=createVacancySyncHistoryHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),history:async()=>({...p,private:'PRIVATE'})});
+const response=await run(req());assert.equal(response.status,200);assert.deepEqual(await response.json(),{status:'ok',page:p});assert.equal((await run(req({...filter,limit:51}))).status,400);
+assert.equal((await createRecruitmentAdminRouter({origin,features:{feedHistory:true}})(req())).status,503);
+console.log('PASS committed feed history: bounded pagination, contiguous outcome counts, safe page metrics, no attempt or retry claim');

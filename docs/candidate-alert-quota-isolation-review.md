@@ -1,0 +1,6 @@
+# CAN-R07-C08-C03-B03-L — Durable HTTP cross-account quota isolation
+
+B03-K accepted at 526c18e2b7a3f9023ddaa6898057565ff9534a28 (5/5; runtime 148098698049). Existing durable factory previously exercised the target account only; the foreign and employer cases used the provider-only fixture. Extend mandatory actual provider/PostgreSQL acceptance through the durable factory. Reject hidden owner input without checkout or debit, deny employer without quota mutation, verify concurrent foreign-candidate requests debit only their own quota twice and return generic not_reserved against the target alerts. Verify target quota and reservation remain unchanged, minimal non-delivery responses, and exact guarded peer counter cleanup. Existing production guards, no grants, no scheduler, no live delivery, no deployment. No quota policy changes or hosted activity. Exact revision CI required.
+
+## B03-L-F01 syntax correction
+Runtime 148103399937 failed before stack initialization because replacement-string interpolation expanded the literal regex end anchor and duplicated the remaining source. Reconstruct the intended guarded peer callback on the accepted B03-K file, using a literal replacement callback. No tests, checks or safeguards removed; new exact-revision CI required.

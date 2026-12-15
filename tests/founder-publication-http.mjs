@@ -13,6 +13,8 @@ const config={origin,founderId:founder,now,authorizeRequest:async()=>{admissions
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config')||sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(p,[actor]);return {rows:[{id:actor}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(p,[session,actor]);return {rows:[{id:session}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
  if(sql.startsWith('select plan_id,revision'))return {rows:[{plan_id:planId,revision:'v1',amount:'12.50',currency:'USD'}]};
  if(sql.includes('from private.business_price_publication_heads h'))return {rows:head?[head]:[]};

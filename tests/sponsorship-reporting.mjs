@@ -75,13 +75,15 @@ let flow=[],disposals=[],connections=0,scenario='success';
 const integrationConfig={origin,now:()=>now,verifyCredential:async supplied=>{
  assert.equal(supplied,token);if(scenario==='invalidToken')throw Error('Invalid credential');
  return {sub:actor,session_id:rows[0].id,role:'authenticated',is_anonymous:false,exp:now/1000+60};
-},connect:async()=>{const connection=++connections;return {query:async(sql)=>{
+},connect:async()=>{const connection=++connections;return {query:async(sql,params=[])=>{
  flow.push({connection,sql});
  if(sql==='begin'||sql==='commit'||sql==='rollback')return {command:sql.toUpperCase()};
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:scenario!=='nonAdmin'&&!(scenario==='revoked'&&connection===2)}]};
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[actor]);return {rows:[{id:actor}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[rows[0].id,actor]);return {rows:[{id:rows[0].id}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:scenario!=='limited'}]};
  if(sql.startsWith('select id, amount::text'))return {rows:rows.map(r=>({...r,payer_id:'PRIVATE-PAYER'}))};
  throw Error('Unexpected query');
@@ -134,13 +136,15 @@ console.log('PASS UTC period reporting, exact decimals, year boundaries, currenc
 import {createIntegratedSponsorshipPeriods} from '../server/proposals/integrated-sponsorship-report.mjs';
 import {createBusinessAdministrationRouter} from '../server/proposals/business-administration-router.mjs';
 let periodConnections=0,periodQueries=[],periodMode='ok';
-const periodConfig={...integrationConfig,connect:async()=>{periodConnections++;return {query:async(sql)=>{
+const periodConfig={...integrationConfig,connect:async()=>{periodConnections++;return {query:async(sql,params=[])=>{
  periodQueries.push(sql);
  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[actor]);return {rows:[{id:actor}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[rows[0].id,actor]);return {rows:[{id:rows[0].id}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
  if(sql.startsWith('select id, amount::text')){
   assert.match(sql,/created_at at time zone 'UTC'/);

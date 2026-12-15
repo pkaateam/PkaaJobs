@@ -45,6 +45,12 @@ f.setIsolation(false);await assert.rejects(a.assertIsolated(env.PK_TEST_SUPABASE
 assert.equal(f.calls.length,0);
 f.setIsolation(true);await a.assertIsolated(env.PK_TEST_SUPABASE_URL);
 await assert.rejects(a.createUser({email:'real@example.com',password,email_confirm:true}),/Synthetic identity required/);
+
+// Reject invalid byte lengths locally, before any provider request.
+for(const invalidPassword of ['a'.repeat(31),'a'.repeat(73),'é'.repeat(37)]){
+ await assert.rejects(a.createUser({email,password:invalidPassword,email_confirm:true}),/Synthetic identity required/);
+}
+assert.equal(f.calls.length,0);
 await assert.rejects(a.deleteUser(randomUUID(),email),/Unrecognized fixture identity/);
 assert.equal(f.calls.length,0);
 const guard=f.guard();
@@ -57,7 +63,15 @@ await a.assignRole(user.id,'admin',email);
 const session=await a.signIn({email,password});
 f.setWrongIdentity(true);await assert.rejects(a.getUser(session.access_token),/session mismatch/);f.setWrongIdentity(false);
 assert.deepEqual(await a.readRoles(user.id,session.access_token),['admin']);
-await a.signOut(session.access_token);
+const second=await a.signIn({email,password});
+const otherEmail='pkaajobs-admin-test-employer-'+randomUUID()+'@example.invalid';
+const other=await a.createUser({email:otherEmail,password,email_confirm:true});
+const independent=await a.signIn({email:otherEmail,password});
+await a.signOut(second.access_token);
+await assert.rejects(a.getUser(second.access_token),/Unknown fixture session/);
+assert.equal((await a.getUser(independent.access_token)).id,other.id);
+await a.deleteUser(other.id,otherEmail);
+await assert.rejects(a.getUser(independent.access_token),/Unknown fixture session/);
 await assert.rejects(a.getUser(session.access_token),/Unknown fixture session/);
 await a.deleteUser(user.id,email);
 assert.equal(f.users.size,0);

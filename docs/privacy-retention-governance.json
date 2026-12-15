@@ -1,0 +1,107 @@
+{
+  "schema": "pkaajobs-retention-governance-v1",
+  "version": 1,
+  "status": "draft",
+  "retentionApproved": false,
+  "deletionEnabled": false,
+  "founderApprovalRef": null,
+  "legalReviewRef": null,
+  "categories": [
+    {
+      "category": "auth-sessions",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "candidate-profiles-saved-jobs",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "applications-cv-documents",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "company-verification-documents",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "published-vacancies-public-assets",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "messages-notifications",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "audit-security-incidents",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "financial-records",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "privacy-requests-review-events",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "rate-limit-metadata",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "telegram-identity-delivery",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    },
+    {
+      "category": "backups-downstream-copies",
+      "retentionDays": null,
+      "triggerRef": null,
+      "legalBasisRef": null,
+      "holdReviewRequired": true,
+      "disposition": "manual-review-only"
+    }
+  ]
+}

@@ -41,6 +41,8 @@ const routerConfig={origin,enabled:true,now:()=>time,verifyCredential:async cred
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[actor]);return {rows:[{id:actor}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[id(9),actor]);return {rows:[{id:id(9)}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
  if(sql.startsWith('select e.event_id')||sql.startsWith('select request_id')||sql.startsWith('select r.id,r.company_id')||sql.startsWith('select id, amount::text')){readQueries.push({sql,params});return {rows:[]};}
  throw Error('Unexpected query');

@@ -13,8 +13,15 @@ export function nativeAuthClient(env){
   assert.ok(key===publicKey||key===secret);
   let session=null;
   async function request(path,method='GET',body,token=key){
-   const res=await fetch(acceptanceURL(origin,path),{method,headers:{apikey:key,Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
-   if(!res.ok)return {error:{status:res.status}};
+   const target=acceptanceURL(origin,path);
+   const res=await fetch(target,{method,headers:{apikey:key,Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(20000)});
+   // Only the explicitly supplied synthetic bearer credential is used.
+   // Do not retain provider error bodies or accept redirected Auth responses.
+   if(res.redirected||(res.url&&res.url!==String(target))){
+    await res.body?.cancel();
+    throw Error('Unexpected local Auth response origin');
+   }
+   if(!res.ok){await res.body?.cancel();return {error:{status:res.status}};}
    return {data:res.status===204?{}:await res.json()};
   }
   const user=async(...args)=>{const r=await request(...args);return r.error?r:{data:{user:r.data.user??r.data}};};

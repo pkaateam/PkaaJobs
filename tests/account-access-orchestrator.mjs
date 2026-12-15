@@ -243,10 +243,12 @@ authCalls=[];await assert.rejects(verifier('not-a-token'),/Invalid credential/);
 console.log('PASS project-pinned credential verification, claims, Auth identity, ban and redaction (mock provider only)');
 
 const {createAccountAccessService}=await import('../server/proposals/account-access-service.mjs');
-function integratedServiceFixture({permitBan=true,revocationWorks=true,uncertainWrite=false,initialBan=false}={}){
- let op=null,closed=false,banned=initialBan,remaining=2,revision=0,provenance=null;
+function integratedServiceFixture({permitBan=true,revocationWorks=true,uncertainWrite=false,initialBan=false,revokerAvailable=true,initialSessions=2}={}){
+ let op=null,closed=false,banned=initialBan,remaining=initialSessions,revision=0,provenance=null;
  const calls=[],releases=[];
  const db={query:async(sql,p=[])=>{
+  if(sql.startsWith('select id from auth.users where')){assert.deepEqual(p,[actor]);return {rows:[{id:actor}]};}
+  if(sql.startsWith('select id from auth.sessions where')){assert.deepEqual(p,[sessionId,actor]);return {rows:[{id:sessionId}]};}
   if(sql.includes('try_advisory_lock'))return {rows:[{acquired:true}]};
   if(sql.includes('advisory_unlock'))return {rows:[{released:true}]};
   if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
@@ -277,7 +279,7 @@ function integratedServiceFixture({permitBan=true,revocationWorks=true,uncertain
  },release:async destroy=>releases.push(destroy)};
  const service=createAccountAccessService({connect:async()=>db,verifyCredential:async()=>({sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600}),now:()=>clock,
  admin:{getUserById:async id=>({data:{user:{id,banned_until:banned?'2126-12-03T00:00:00Z':null}}}),updateUserById:async(id,attrs)=>{assert.equal(id,target);banned=attrs.ban_duration!=='none';calls.push(banned?'provider-ban':'provider-unban');if(uncertainWrite)throw Error('fixture transport failure');return {data:{user:{id}}};}},
- authorizeBanOwnership:async()=>permitBan,revokeSessions:async id=>{assert.equal(id,target);calls.push('provider-revoke');if(revocationWorks)remaining=0;}
+ authorizeBanOwnership:async()=>permitBan,...(revokerAvailable?{revokeSessions:async id=>{assert.equal(id,target);calls.push('provider-revoke');if(revocationWorks)remaining=0;}}:{})
  });
  return {service,calls,releases,state:()=>({closed,banned,remaining,revision,phase:op?.phase})};
 }
@@ -303,6 +305,17 @@ assert.equal((await integrated.service('fixture',request)).status,'unconfirmed')
 assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
 assert.equal(integrated.calls.filter(x=>x==='provider-ban').length,1);
 assert.equal(integrated.state().closed,true);
+integrated=integratedServiceFixture({revokerAvailable:false});
+assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
+assert.equal((await integrated.service('fixture',request)).status,'unconfirmed');
+assert.deepEqual(integrated.state(),{closed:true,banned:true,remaining:2,revision:1,phase:'auth_banned'});
+assert.equal(integrated.calls.filter(x=>x==='provider-ban').length,1);
+assert.ok(!integrated.calls.includes('provider-revoke'));
+integrated=integratedServiceFixture({revokerAvailable:false,initialSessions:0});
+assert.equal((await integrated.service('fixture',request)).status,'complete');
+assert.equal((await integrated.service('fixture',restoreIntegrated)).status,'complete');
+assert.deepEqual(integrated.state(),{closed:false,banned:false,remaining:0,revision:2,phase:'complete'});
+assert.ok(!integrated.calls.includes('provider-revoke'));
 assert.throws(()=>createAccountAccessService({}),/dependencies incomplete/);
 console.log('PASS composed account access service, provider guard, suspension/restoration and fail-closed dependency contract (mock only)');
 
@@ -341,13 +354,15 @@ apiError=true;apiResponse=await enabledApi(makeApiRequest());assert.equal(apiRes
 console.log('PASS disabled-by-default HTTP boundary, origin, credential, rate limit, strict input and confidential result handling (mock only)');
 
 const {createAdministratorRequestAuthorizer}=await import('../server/proposals/administrator-request-authorizer.mjs');
-let admissionAllowed=true,admissionActive=true,admissionCalls=[],admissionReleased=[];
+let admissionAllowed=true,admissionActive=true,admissionSession=true,admissionLostAfterDebit=false,admissionCalls=[],admissionReleased=[];
 const admissionClient={query:async(sql,p)=>{
  admissionCalls.push({sql,p});
+ if(sql.startsWith('select id from auth.users where')){assert.deepEqual(p,[actor]);return {rows:[{id:actor}]};}
+ if(sql.startsWith('select id from auth.sessions where')){assert.deepEqual(p,[sessionId,actor]);return {rows:admissionSession?[{id:sessionId}]:[]};}
  if(sql.includes('try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.includes('advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:admissionActive,administrator:true}]};
- if(sql.includes('consume_account_access_rate_limit'))return {rows:[{allowed:admissionAllowed}]};
+ if(sql.includes('consume_account_access_rate_limit')){if(admissionLostAfterDebit)admissionSession=false;return {rows:[{allowed:admissionAllowed}]};}
  return {command:sql.toUpperCase(),rows:[{}]};
 },release:async destroy=>admissionReleased.push(destroy)};
 const admission=createAdministratorRequestAuthorizer({connect:async()=>admissionClient,verifyCredential:async t=>{assert.equal(t,apiToken);return {sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600};},now:()=>clock});
@@ -359,6 +374,15 @@ admissionActive=false;
 await assert.rejects(admission(apiToken),/unconfirmed/);
 assert.equal(admissionCalls.filter(c=>c.sql.includes('consume_account_access_rate_limit')).length,2);
 assert.deepEqual(admissionReleased,[false,false,false]);
+admissionActive=true;admissionSession=false;
+await assert.rejects(admission(apiToken),/unconfirmed/);
+assert.equal(admissionCalls.filter(c=>c.sql.includes('consume_account_access_rate_limit')).length,2);
+admissionSession=true;admissionAllowed=true;admissionLostAfterDebit=true;
+await assert.rejects(admission(apiToken),/unconfirmed/);
+assert.ok(admissionCalls.some(c=>c.sql==='rollback'));
+assert.equal(admissionCalls.filter(c=>c.sql.includes('consume_account_access_rate_limit')).length,3);
+assert.equal(admissionCalls.filter(c=>c.sql==='commit').length,2);
+console.log('PASS strict admission denies missing session and rolls back debit on lost session (mock only)');
 assert.equal((await createAccountAccessHandler({...apiConfig,enabled:'true'})(makeApiRequest())).status,503);
 console.log('PASS credential-bound API admission, durable limiter contract and strict activation flag (mock only)');
 
@@ -409,13 +433,15 @@ console.log('PASS durable provenance adapter, external ban protection and ambigu
 const {createReconciliationService}=await import('../server/proposals/account-access-reconciliation-service.mjs');
 const baselineSnapshot={requestId:request.requestId,action:'suspend',phase:'gate_closed',status:'ban_reconciliation_required',gateClosed:true,revision:1,provenanceState:'pending',providerBanActive:false,remainingSessions:2,observedAt:'2026-12-03T00:00:00Z'};
 let reconciliationSnapshot={...baselineSnapshot,reason:'private reason',targetId:target,token:'private'};
-let reconciliationActive=true,reconciliationCalls=[],reconciliationReleased=[];
+let reconciliationActive=true,reconciliationSession=true,reconciliationLostAfterRead=false,reconciliationCalls=[],reconciliationReleased=[];
 const reconciliationClient={query:async(sql,p)=>{
  reconciliationCalls.push({sql,p});
+ if(sql.startsWith('select id from auth.users where')){assert.deepEqual(p,[actor]);return {rows:[{id:actor}]};}
+ if(sql.startsWith('select id from auth.sessions where')){assert.deepEqual(p,[sessionId,actor]);return {rows:reconciliationSession?[{id:sessionId}]:[]};}
  if(sql.includes('try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.includes('advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:reconciliationActive,administrator:true}]};
- if(sql.includes('account_access_reconciliation_status'))return {rows:[{snapshot:reconciliationSnapshot}]};
+ if(sql.includes('account_access_reconciliation_status')){if(reconciliationLostAfterRead)reconciliationSession=false;return {rows:[{snapshot:reconciliationSnapshot}]};}
  return {command:sql.toUpperCase(),rows:[{}]};
 },release:async destroy=>reconciliationReleased.push(destroy)};
 const reconciliationService=createReconciliationService({connect:async()=>reconciliationClient,verifyCredential:async t=>{assert.equal(t,apiToken);return {sub:actor,session_id:sessionId,role:'authenticated',is_anonymous:false,exp:clock/1000+3600};},now:()=>clock});
@@ -433,7 +459,19 @@ await assert.rejects(reconciliationService(apiToken,request.requestId),/unconfir
 assert.equal(reconciliationCalls.filter(c=>c.sql.includes('account_access_reconciliation_status')).length,beforeDenied);
 await assert.rejects(reconciliationService(apiToken,'invalid'),/Invalid request identifier/);
 assert.ok(reconciliationReleased.every(x=>x===false));
-assert.ok(!reconciliationCalls.some(c=>/\b(update|delete|insert)\b/i.test(c.sql)));
+assert.ok(!reconciliationCalls.some(c=>/\b(update|delete|insert)\b/i.test(c.sql.replace(/\bfor update\b/ig,''))));
+reconciliationActive=true;reconciliationSnapshot=baselineSnapshot;reconciliationSession=false;
+const statusReads=()=>reconciliationCalls.filter(c=>c.sql.includes('account_access_reconciliation_status')).length;
+const readsBefore=statusReads();
+await assert.rejects(reconciliationService(apiToken,request.requestId),/unconfirmed/);
+assert.equal(statusReads(),readsBefore);
+reconciliationSession=true;reconciliationLostAfterRead=true;
+const committedBefore=reconciliationCalls.filter(c=>c.sql==='commit').length;
+await assert.rejects(reconciliationService(apiToken,request.requestId),/unconfirmed/);
+assert.equal(statusReads(),readsBefore+1);
+assert.equal(reconciliationCalls.filter(c=>c.sql==='commit').length,committedBefore);
+assert.ok(reconciliationReleased.every(x=>x===false));
+console.log('PASS strict reconciliation withholds snapshot if live session is absent or lost (mock only)');
 console.log('PASS reconciliation service response validation, identity, redaction and read-only contract (mock only)');
 
 const {createReconciliationHandler}=await import('../server/proposals/account-access-reconciliation-http.mjs');
@@ -466,3 +504,11 @@ assert.deepEqual(await reconciliationHttpResponse.json(),{status:'not_found'});
 reconciliationHttpSnapshot={...baselineSnapshot,requestId:target};
 assert.equal((await reconciliationHttp(makeReconciliationRequest())).status,503);
 console.log('PASS read-only reconciliation HTTP boundary, admission, input limits, privacy and snapshot validation (mock only)');
+
+const {createAccountAccessRecoveryHandlers}=await import('../server/proposals/account-access-recovery-handlers.mjs');
+assert.throws(()=>createAccountAccessRecoveryHandlers({}),/dependencies/);
+assert.throws(()=>createAccountAccessRecoveryHandlers({enabled:'true'}),/Invalid recovery configuration/);
+const disabledRecovery=createAccountAccessRecoveryHandlers({origin:apiOrigin,connect:async()=>assert.fail('Disabled composition connected'),verifyCredential:async()=>assert.fail('Disabled composition verified credential'),admin:{getUserById:async()=>assert.fail('Disabled composition provider read'),updateUserById:async()=>assert.fail('Disabled composition provider write')},authorizeBanOwnership:async()=>assert.fail('Disabled composition ownership')});
+assert.equal((await disabledRecovery.reconciliation(makeReconciliationRequest())).status,503);
+assert.equal((await disabledRecovery.mutation(makeApiRequest())).status,503);
+console.log('PASS inactive account access recovery composition default denial (mock only)');

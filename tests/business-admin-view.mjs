@@ -48,6 +48,8 @@ const router=createBusinessAdministrationRouter({enabled:true,origin:fixtureOrig
   if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
   if(sql.startsWith('select set_config'))return {rows:[{}]};
   if(sql.startsWith('select auth.uid()'))return {rows:[{actor:owner,active:true,administrator:databaseAdmin}]};
+ if(sql==='select id from auth.users where id=$1::uuid for update'){assert.deepEqual(params,[owner]);return {rows:[{id:owner}]};}
+ if(sql==='select id from auth.sessions where id=$1::uuid and user_id=$2::uuid for share'){assert.deepEqual(params,[fixtureId(99),owner]);return {rows:[{id:fixtureId(99)}]};}
   if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
   if(sql.startsWith('select r.id,r.company_id'))return {rows:[{id:fixtureId(3),company_id:owner,plan_id:'free-employer',price_revision:null,status:'quote_review',created_at:'2026-12-03T11:00:00.000000Z',amount:null,currency:null,private:'PRIVATE-SERVICE'}]};
   if(sql.startsWith('select e.event_id'))return {rows:[{event_id:fixtureId(6),request_id:fixtureId(7),company_id:owner,plan_id:'free-employer',status:'cancelled',created_at:'2026-12-03T11:00:00.000000Z',reason:'PRIVATE-CANCEL'}]};
