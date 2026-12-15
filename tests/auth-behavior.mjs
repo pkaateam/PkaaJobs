@@ -4151,6 +4151,33 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.equal(ranges.getAll('published_at')[1],'lt.2026-12-15T17:00:00.000Z');
  assert.equal(ranges.get('currency'),'eq.USD');
  assert.match(ranges.get('and'),/salary_min/);
+ // The production search applies date/salary ranges before skill matching; verify
+ // that the any-skill OR clause composes with, rather than replaces, salary predicates.
+ const combined=new URLSearchParams();
+ addRanges(combined,{postedFrom:'2026-12-01',salary:'$500 - $1,000'});
+ addSkills(combined,'AutoCAD, Revit','any');
+ assert.match(combined.get('and'),/salary_min/);
+ assert.match(combined.get('and'),/skills\\.ilike/);
+ assert.match(combined.get('and'),/autocad/);
+ assert.match(combined.get('and'),/revit/);
+ assert.equal(combined.getAll('published_at').length,1);
+ const salaryBands=[
+   ['Under $300','salary_max.gt.0','salary_min.lt.300'],
+   ['$300 - $500','salary_max.gte.300','salary_min.lt.500'],
+   ['$500 - $1,000','salary_max.gte.500','salary_min.lt.1000'],
+   ['$1,000 - $2,000','salary_max.gte.1000','salary_min.lt.2000'],
+   ['$2,000+','salary_max.gte.2000',null]
+ ];
+ for(const [label,lower,upper] of salaryBands){
+   const p=new URLSearchParams();addRanges(p,{salary:label});
+   assert.equal(p.get('currency'),'eq.USD');
+   assert.ok(p.get('and').includes(lower),label+' lower-bound overlap condition');
+   if(upper)assert.ok(p.get('and').includes(upper),label+' upper-bound overlap condition');
+ }
+ const fromOnly=new URLSearchParams();addRanges(fromOnly,{postedFrom:'2026-12-01'});
+ assert.equal(fromOnly.get('published_at'),'gte.2026-11-30T17:00:00.000Z');
+ const toOnly=new URLSearchParams();addRanges(toOnly,{postedTo:'2026-12-15'});
+ assert.equal(toOnly.get('published_at'),'lt.2026-12-15T17:00:00.000Z');
  assert.throws(()=>addRanges(new URLSearchParams(),{postedFrom:'2026-02-30'}),/Invalid publication date/);
  assert.throws(()=>addRanges(new URLSearchParams(),{postedFrom:'2026-12-16',postedTo:'2026-12-15'}),/Invalid publication range/);
  assert.throws(()=>addRanges(new URLSearchParams(),{salary:'Negotiable'}),/Negotiable salary/);
