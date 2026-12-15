@@ -223,7 +223,10 @@ test('mounted import UI previews a JSON file, applies only checked fields, and l
   assert.equal(f.fields.role.value, 'candidate');
   assert.equal(f.changed(), 1);
   assert.match(f.root.children[4].textContent, /use Save Profile to save them/i);
-  assert.equal(findElements(f.root, node => node.type === 'checkbox').length, 0);
+  const remainingChecks = findElements(f.root, node => node.type === 'checkbox');
+  assert.equal(remainingChecks.length, 1);
+  assert.equal(remainingChecks[0].id, 'pkaateamCvConfirm');
+  assert.equal(remainingChecks[0].checked, false);
 });
 
 test('mounted import UI clears review and rejects apply after authenticated identity changes', async () => {
