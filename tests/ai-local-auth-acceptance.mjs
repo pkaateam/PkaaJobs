@@ -5,6 +5,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {createHash,randomUUID,randomBytes} from 'node:crypto';
 import {createDisposableSupabaseCredentialVerifier} from '../server/proposals/supabase-credential-verifier.mjs';
 import {createVerifiedLocalAdvisory} from '../server/proposals/ai-verified-runtime.mjs';
+import {runCandidateAuthBrowser} from './ai-candidate-auth-browser.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.PK_AI_AUTH_OPT_IN,'disposable-ai-auth-only');
 const [statusPath,container]=process.argv.slice(2);
@@ -144,6 +145,38 @@ try{
  assert.equal(sql("select count(*) from auth.sessions where user_id='"+admin.id+"'"),'0');
  assert.equal(acquisitions,disposed);
  console.log('PASS actual role removal, suspension, restoration cutoff, fresh login, refresh, logout and physical disposal');
+ phase='candidate browser Auth transitions';
+ // Reuse the first actual candidate, terminate the earlier fixture session,
+ // and provision a second candidate under the same exact-cleanup registry.
+ const priorLogout=await request('/auth/v1/logout?scope=global',{method:'POST',token:c.access_token});
+ assert.ok([200,204].includes(priorLogout.status));
+ const second=await account('candidate-second');
+ sql("insert into public.user_roles(user_id,role) values ('"+second.id+"','candidate');");
+ let live=null,owner=null;
+ const confirm=async(a,token)=>{
+  const claims=await credentialVerifier(token);assert.equal(claims.sub,a.id);
+  assert.equal(sql("select count(*) from auth.sessions where id="+literal(uuid(claims.session_id))+"::uuid and user_id="+literal(a.id)+"::uuid"),'1');
+  assert.equal(sql("select role from public.user_roles where user_id="+literal(a.id)+"::uuid"),'candidate');
+ };
+ await runCandidateAuthBrowser(async stage=>{
+  if(stage==='first-login'||stage==='second-login'){
+   assert.equal(live,null);owner=stage==='first-login'?candidate:second;live=await login(owner);await confirm(owner,live.access_token);return;
+  }
+  assert.ok(live&&owner);
+  if(stage==='second-refresh'){
+   assert.equal(owner.id,second.id);
+   const refreshed=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:live.refresh_token}});
+   assert.equal(refreshed.status,200);live=refreshed.data;await confirm(owner,live.access_token);return;
+  }
+  assert.equal(stage,owner.id===candidate.id?'first-logout':'second-logout');
+  const loggedOut=await request('/auth/v1/logout?scope=global',{method:'POST',token:live.access_token});
+  assert.ok([200,204].includes(loggedOut.status));
+  assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(owner.id)+"::uuid"),'0');
+  live=null;owner=null;
+ });
+ assert.equal(live,null);assert.equal(owner,null);assert.equal(used(),3);
+ console.log('PASS two actual candidate accounts logged out, local guidance did not consume server quota');
+
 }catch{
  primaryFailed=true;console.error('FAIL integrated Auth acceptance phase: '+phase);
 }finally{
