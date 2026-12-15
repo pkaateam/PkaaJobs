@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCvHandoff, MAX_HANDOFF_BYTES } from '../integrations/pkaateam/handoff-v1.mjs';
-import { createCvImportController, mapCvProfileToJobsDraft } from '../client/pkaateam-cv-import.mjs';
+import { createCvImportController, mapCvProfileToJobsDraft, mountPkaaCvImport } from '../client/pkaateam-cv-import.mjs';
 
 const initialTime = new Date('2026-12-15T09:00:00.000Z');
 const profile = {
@@ -153,4 +153,95 @@ test('a fresh direct review still rechecks account, form and recipient confirmat
   assert.equal(f.fields.phone, 'old');
   assert.equal(f.fields.email, 'current@example.invalid');
   assert.equal(f.fields.role, 'candidate');
+});
+
+
+class FakeElement {
+  constructor(tag, document) { this.tagName = tag; this.document = document; this.children = []; this.style = {}; this.attributes = {}; this.value = ''; this.checked = false; this.disabled = false; this.files = []; }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = nodes; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  set id(value) { this._id = value; }
+  get id() { return this._id; }
+}
+class FakeDocument {
+  constructor(fields) { this.fields = fields; this.defaultView = null; }
+  createElement(tag) { return new FakeElement(tag, this); }
+  getElementById(id) {
+    if (Object.hasOwn(this.fields, id)) return this.fields[id];
+    const visit = node => { if (node?.id === id) return node; for (const child of node?.children ?? []) { const found = visit(child); if (found) return found; } return null; };
+    return visit(this.root);
+  }
+}
+function findElements(root, predicate, found = []) {
+  if (predicate(root)) found.push(root);
+  for (const child of root.children ?? []) findElements(child, predicate, found);
+  return found;
+}
+function mountedFixture() {
+  const fields = Object.fromEntries([
+    ['profName', 'Existing Name'], ['profPhone', 'old phone'], ['profLocation', 'Old location'],
+    ['profBio', 'Old bio'], ['prof_skills', 'Old skills'], ['prof_education', 'Old education'],
+    ['prof_employment_history', 'Old employment'], ['email', 'current@example.invalid'], ['role', 'candidate'],
+  ]);
+  const documentFields = Object.fromEntries(Object.entries(fields).map(([id, value]) => {
+    const node = new FakeElement('input', null); node.id = id; node.value = value; return [id, node];
+  }));
+  const document = new FakeDocument(documentFields), root = new FakeElement('section', document);
+  document.root = root;
+  let identity = { id: '11111111-1111-4111-8111-111111111111', email: 'current@example.invalid' };
+  let changed = 0;
+  const view = mountPkaaCvImport({ root, document, readIdentity: () => identity, onChanged: () => { changed++; } });
+  return { root, document, fields: documentFields, view, changed: () => changed, setIdentity: value => { identity = value; } };
+}
+async function reviewMountedFile(f) {
+  const input = f.document.getElementById('pkaateamCvFile');
+  input.files = [{ size: Buffer.byteLength(JSON.stringify(envelope())), text: async () => JSON.stringify(envelope()) }];
+  await input.onchange();
+  return input;
+}
+
+
+test('mounted import UI previews a JSON file, applies only checked fields, and leaves native save separate', async () => {
+  const f = mountedFixture();
+  await reviewMountedFile(f);
+  const input = f.document.getElementById('pkaateamCvFile');
+  assert.equal(input.accept, '.json,application/json');
+  const preview = f.root.children[5];
+  const fieldChecks = findElements(preview, node => node.type === 'checkbox');
+  assert.ok(fieldChecks.length >= 3);
+  for (const check of fieldChecks) check.checked = check.value === 'full_name';
+  const approval = f.document.getElementById('pkaateamCvConfirm');
+  approval.checked = true; approval.onchange();
+  const controls = f.root.children[7], apply = controls.children[0];
+  assert.equal(apply.disabled, false);
+  apply.onclick();
+  assert.equal(f.fields.profName.value, profile.fullName);
+  assert.equal(f.fields.profPhone.value, 'old phone');
+  assert.equal(f.fields.prof_skills.value, 'Old skills');
+  assert.equal(f.fields.email.value, 'current@example.invalid');
+  assert.equal(f.fields.role.value, 'candidate');
+  assert.equal(f.changed(), 1);
+  assert.match(f.root.children[4].textContent, /use Save Profile to save them/i);
+  const remainingChecks = findElements(f.root, node => node.type === 'checkbox');
+  assert.equal(remainingChecks.length, 1);
+  assert.equal(remainingChecks[0].id, 'pkaateamCvConfirm');
+  assert.equal(remainingChecks[0].checked, false);
+});
+
+test('mounted import UI clears review and rejects apply after authenticated identity changes', async () => {
+  const f = mountedFixture();
+  await reviewMountedFile(f);
+  const preview = f.root.children[5];
+  assert.ok(findElements(preview, node => node.type === 'checkbox').length > 0);
+  f.setIdentity({ id: '22222222-2222-4222-8222-222222222222', email: 'other@example.invalid' });
+  f.document.getElementById('pkaateamCvConfirm').checked = true;
+  f.document.getElementById('pkaateamCvConfirm').onchange();
+  f.root.children[7].children[0].onclick();
+  assert.equal(f.fields.profName.value, 'Existing Name');
+  assert.equal(f.fields.profPhone.value, 'old phone');
+  assert.equal(f.changed(), 0);
+  assert.equal(f.document.getElementById('pkaateamCvFile').value, '');
+  assert.equal(f.root.children[5].children.length, 0);
+  assert.match(f.root.children[4].textContent, /Import was not applied/i);
 });
