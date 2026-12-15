@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { reconcileMigrationInventory } from '../scripts/reconcile-migration-inventory.mjs';
 
 const sqlA = 'select 1;\n';
@@ -90,4 +95,26 @@ test('rejects malformed ledger and source input', () => {
   assert.throws(() => reconcileMigrationInventory({ ledger: {}, sourceFiles: [] }), /arrays/);
   assert.throws(() => reconcileMigrationInventory({ ledger: [{ version: 1, name: 'x' }], sourceFiles: [] }), /string version and name/);
   assert.throws(() => reconcileMigrationInventory({ ledger: [], sourceFiles: [{ path: 'x.sql' }] }), /content/);
+});
+
+test('CLI accepts the committed snapshot envelope and reports absent source files', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'pkaajobs-ledger-'));
+  try {
+    const ledgerPath = path.join(root, 'ledger.json');
+    const migrationsDir = path.join(root, 'migrations');
+    await mkdir(migrationsDir);
+    await writeFile(ledgerPath, JSON.stringify({
+      captured_at: '2026-12-15T15:21:00+07:00',
+      migrations: [{ version: '20261201000000', name: 'first' }],
+    }));
+    const scriptPath = fileURLToPath(new URL('../scripts/reconcile-migration-inventory.mjs', import.meta.url));
+    const run = spawnSync(process.execPath, [scriptPath, ledgerPath, migrationsDir], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    const output = JSON.parse(run.stdout);
+    assert.equal(output.summary.ledgerEntries, 1);
+    assert.equal(output.summary.missingSourceCount, 1);
+    assert.equal(output.summary.sourceSqlFiles, 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
