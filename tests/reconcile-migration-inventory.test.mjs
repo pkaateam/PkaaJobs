@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { reconcileMigrationInventory } from '../scripts/reconcile-migration-inventory.mjs';
 
-const sqlA = 'select 1;\\n';
-const sqlB = 'select 2;\\n';
+const sqlA = 'select 1;\n';
+const sqlB = 'select 2;\n';
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 
 test('matches ledger entries to exact versioned source filenames', () => {
