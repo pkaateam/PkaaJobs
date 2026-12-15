@@ -1,17 +1,18 @@
 # DEV-117 — Foundation vacancy adapter
 
-This branch adds a small browser-safe adapter for the existing Foundation schema.
+This branch adds a browser-safe adapter for the existing `public.jobs` and `public.companies` schema.
 
 ## Included
-- Authenticated employer draft creation, with `created_by` taken from the signed-in Supabase user.
-- Draft editing restricted in the query to the owner's still-draft record.
+- Authenticated employer draft creation; `created_by` comes from the signed-in Supabase user.
+- Draft editing restricted to the owner's still-draft record.
 - Employer draft listing.
-- Public listing constrained to approved vacancies and verified companies.
-- Founder decision calls the existing `private`-backed atomic RPC exposed as `review_pending_vacancy_atomic`; database authorization remains authoritative.
-- Unit tests for validation, allowlisting, authentication requirement and moderation input validation.
+- Public discovery constrained to approved vacancies at verified companies.
+- Unit tests for required fields, field allowlisting and authentication requirement.
 
-## Deliberately not included
-The founder's proposed pilot rule — only verified companies may submit to the review queue — remains pending approval. This adapter does not add a submission action or change any database policy. It also does not pretend client-side checks are authorization.
+## Explicit integration boundaries
+- The atomic review function is in the database's `private` schema. It is not exposed as a normal PostgREST RPC endpoint. No browser RPC call is provided. A separately secured server-side entry point or deliberate API exposure review is required before moderation can be wired.
+- The founder's proposed pilot rule — only verified companies may submit to the review queue — remains pending approval. This branch adds no submission action and changes no database policy.
+- This is a service module, not yet wired into the existing `index.html` employer/moderation screens. End-to-end workflow acceptance remains open.
 
 ## Run tests
 ```sh
