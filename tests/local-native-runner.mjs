@@ -10,7 +10,7 @@ import {withLocalFixtures} from './local-fixture-provisioning.mjs';
 import {runFixtureHarnesses} from './local-acceptance-runner.mjs';
 import {runAuthenticatedBrowser} from './local-authenticated-browser.mjs';
 import {verifyCandidateAlertCloudRuntime} from './candidate-alert-cloud-runtime.mjs';
-import {captureNativeRecovery} from './v1-069-native-capture.mjs';
+import {captureNativeRecoveryWithDependencies} from './v1-069-recovery-dependencies.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emails=/^pkaajobs-(?:admin-test-(?:admin|candidate|employer)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 function database(env){
@@ -2645,8 +2645,23 @@ async function verifyRecruitment(env,fixtures,db,lifecycle,adapter){
   await denied(await call(other,appPath));
   assert.ok([400,401,403,404].includes((await call(other,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status),'Unrelated CV exposed');
   stage='v1-069-recovery-capture';
-  const recoveryCapture=await captureNativeRecovery({origin:origin.origin,ci:process.env.GITHUB_ACTIONS,branch:process.env.GITHUB_REF,marker:env.PK_LOCAL_DB_MARKER,
+  const recoveryCapture=await captureNativeRecoveryWithDependencies({origin:origin.origin,ci:process.env.GITHUB_ACTIONS,branch:process.env.GITHUB_REF,marker:env.PK_LOCAL_DB_MARKER,
    ids:{company,job,application,employer:employer.id,candidate:candidate.id,other:other.id,admin:admin.id},
+   verificationIds:{approved:request,rejected:rejectedRequest},
+   readDependencyRows:async()=>{
+    const readRows=async(actor,path)=>{const r=await call(actor,path);assert.equal(r.status,200,'Recovery dependency read failed');const result=await r.json();assert.ok(Array.isArray(result));return result;};
+    const verifications=await readRows(employer,'/rest/v1/employer_verifications?id=in.('+request+','+rejectedRequest+')&order=id.asc');
+    const reviews=await readRows(admin,'/rest/v1/job_review_events?job_id=eq.'+job+'&order=id.asc');
+    const history=await readRows(candidate,'/rest/v1/application_status_history?application_id=eq.'+application+'&order=id.asc');
+    const eventIds=[...verifications,...reviews].map(r=>{assert.match(r.id,uuid);return r.id;});
+    assert.equal(eventIds.length,4);assert.equal(new Set(eventIds).size,4);
+    const audit=await readRows(admin,'/rest/v1/audit_evidence_register?event_id=in.('+eventIds.join(',')+')&order=source.asc,event_id.asc');
+    const key=env.PK_LOCAL_SERVICE_ROLE_KEY;
+    const response=await call({token:key},'/storage/v1/bucket/employer-verification','GET',undefined,{},key);
+    assert.equal(response.status,200,'Verification bucket metadata unavailable');const bucket=await response.json();
+    return {verifications,reviews,history,audit,verificationBucket:{id:bucket.id,public:bucket.public,file_size_limit:bucket.file_size_limit,allowed_mime_types:bucket.allowed_mime_types}};
+   },
+   readVerificationFile:async(role,path)=>{assert.ok([verificationPath,rejectedVerificationPath].includes(path));const actor={employer,admin}[role];assert.ok(actor);const r=await call(actor,'/storage/v1/object/authenticated/employer-verification/'+path);assert.equal(r.status,200);return Buffer.from(await r.arrayBuffer());},
    readGraph:async()=>{
     const key=env.PK_LOCAL_SERVICE_ROLE_KEY;
     const bucketResponse=await call({token:key},'/storage/v1/bucket/application-documents','GET',undefined,{},key);
@@ -2658,7 +2673,7 @@ async function verifyRecruitment(env,fixtures,db,lifecycle,adapter){
    readAnonymous:async()=> (await call(null,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status,
    readUnrelated:async()=> (await call(other,'/storage/v1/object/authenticated/application-documents/'+cvPath)).status});
   assert.deepEqual(recoveryCapture,{captureVerified:true,baselinePermissionProbesPassed:true,restorationExecuted:false,restoredProviderPermissionsVerified:false});
-  console.log('PASS V1-069 native recruitment capture and baseline private object access; provider restoration not executed');
+  console.log('PASS V1-069 native recruitment dependency capture and baseline private object access; provider restoration not executed');
   stage='review-only-messaging';
   const thread='/rest/v1/application_messages?application_id=eq.'+application+'&select=id,sender_id,body';
   const messagePath='/rest/v1/application_messages';
