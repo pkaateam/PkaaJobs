@@ -10,6 +10,7 @@ import {withLocalFixtures} from './local-fixture-provisioning.mjs';
 import {runFixtureHarnesses} from './local-acceptance-runner.mjs';
 import {runAuthenticatedBrowser} from './local-authenticated-browser.mjs';
 import {verifyCandidateAlertCloudRuntime} from './candidate-alert-cloud-runtime.mjs';
+const approvedRuntimeRef=()=>process.env.GITHUB_REF==='refs/heads/develop/build-006-authentication'||(process.env.GITHUB_EVENT_NAME==='workflow_dispatch'&&process.env.GITHUB_REF==='refs/heads/develop/pkaateam-cv-real-browser-acceptance-20261216');
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emails=/^pkaajobs-(?:admin-test-(?:admin|candidate|employer)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 function database(env){
@@ -3429,7 +3430,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.ok(approvedRuntimeRef());
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
@@ -3439,11 +3440,17 @@ async function main(){
  const adapter=createLocalSupabaseAuthAdapter({env,createClient:nativeAuthClient(env),database:dbAdapter});
  const browserWork=process.env.PK_LOCAL_BROWSER_OPT_IN==='real-disposable-browser-only'?async identity=>{
   const browserEnv={PK_TEST_TARGET_MODE:env.PK_TEST_TARGET_MODE,PK_LOCAL_TEST_OPT_IN:env.PK_LOCAL_TEST_OPT_IN,PK_TEST_SUPABASE_URL:env.PK_TEST_SUPABASE_URL,PK_TEST_PUBLISHABLE_KEY:env.PK_TEST_PUBLISHABLE_KEY};
+  let profileOverride=null;
   // Preserve the desktop empty-inbox baseline. Seed only the mobile disposable
   // candidate/employer browser, and delete exact fixture IDs even on failure.
   for(const viewport of ['1440,900','390,844']){
    const populated=viewport==='390,844'&&['candidate','employer'].includes(identity.role);
-   if(!populated){await runAuthenticatedBrowser({env:browserEnv,identity,viewport});continue;}
+   if(!populated){
+    const pkaaCvImport=identity.role==='candidate'&&viewport==='1440,900';
+    await runAuthenticatedBrowser({env:browserEnv,identity,viewport,pkaaCvImport,profileOverride});
+    if(pkaaCvImport)profileOverride={profName:'Synthetic PkaaCV Candidate '+identity.id.slice(-8),profLocation:'Phnom Penh',prof_skills:'Synthetic PkaaCV skills '+identity.id.slice(-8)};
+    continue;
+   }
    assert.equal(acceptanceOrigin(env).origin,'http://127.0.0.1:54321');
    assert.match(identity.id,uuid);assert.match(identity.email,emails);
    const key=env.PK_LOCAL_SERVICE_ROLE_KEY,origin=acceptanceOrigin(env);
@@ -3461,7 +3468,7 @@ async function main(){
    try{
     const inserted=await call('/rest/v1/notifications','POST',rows);assert.ok(inserted.ok,'Browser notification fixture insert failed');
     const records=await inserted.json();assert.equal(records.length,3);assert.ok(records.every(record=>rows.some(row=>row.id===record.id&&row.user_id===record.user_id)&&record.read_at===null));
-    await runAuthenticatedBrowser({env:browserEnv,identity,viewport,populated:true});
+    await runAuthenticatedBrowser({env:browserEnv,identity,viewport,populated:true,profileOverride});
     const result=await call(path,'GET');assert.ok(result.ok);const read=await result.json();assert.equal(read.length,3);assert.ok(read.every(record=>record.user_id===identity.id&&Number.isFinite(Date.parse(record.read_at))));
     console.log('PASS browser-created read state confirmed by disposable fixture verification');
     if(identity.role==='employer'){
