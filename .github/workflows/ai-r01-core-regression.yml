@@ -24,7 +24,7 @@ jobs:
       - name: Verify Node version
         run: test "$(node --version)" = v22.23.5
       - name: Run existing advisory and scoped AI core tests
-        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs tests/ai-durable-admission.test.mjs tests/ai-verified-runtime.test.mjs
+        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs tests/ai-durable-admission.test.mjs tests/ai-verified-runtime.test.mjs tests/ai-supabase-runtime.test.mjs
       - name: Preserve Telegram and Founder Bot source isolation
         run: |
           git diff --exit-code 842c199e6e34507c42b1eb7684ec6e662f6c6f5c -- server/founder-telegram.mjs server/proposals/telegram-ai-orchestrator.mjs server/proposals/telegram-founder-bot.mjs
@@ -68,3 +68,90 @@ jobs:
           PK_AI_DB_OPT_IN: disposable-ai-admission-only
           PK_AI_PG_CONTAINER: ${{ job.services.postgres.id }}
         run: node tests/ai-runtime-recovery-postgres.mjs
+  ai-local-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact advisory revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/develop/ai-r01-unified-core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Verify installed Node runtime version
+        run: test "$(node --version)" = v22.23.5
+      - name: Validate local AI Auth harness syntax
+        run: |
+          node --check tests/ai-local-auth-acceptance.mjs
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.122.1'
+      - name: Verify installed disposable CLI version
+        run: test "$(supabase --version)" = 2.122.1
+      - name: Start disposable loopback-only Auth stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          mkdir -p "$RUNNER_TEMP/ai-auth"
+          cd "$RUNNER_TEMP/ai-auth"
+          supabase --version
+          supabase init --help >/dev/null
+          supabase start --help >/dev/null
+          supabase stop --help >/dev/null
+          supabase init >/dev/null
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 pkaa-ai-auth > "$RUNNER_TEMP/ai-auth-network-id"
+          grep -Eq '^[a-f0-9]{64}$' "$RUNNER_TEMP/ai-auth-network-id"
+          if ! supabase start --network-id pkaa-ai-auth > "$RUNNER_TEMP/ai-auth-start.log" 2>&1; then
+            echo 'Disposable stack startup failed; raw logs withheld.'
+            if grep -Eqi 'toomanyrequests|rate limit|429 Too Many Requests' "$RUNNER_TEMP/ai-auth-start.log"; then echo 'Category: image-rate-limit'; fi
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
+      - name: Real local Auth and AI provider acceptance
+        env:
+          PK_AI_AUTH_OPT_IN: disposable-ai-auth-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          (cd "$RUNNER_TEMP/ai-auth" && supabase status -o json > "$status_file" 2>/dev/null)
+          container="$(docker ps --filter network=pkaa-ai-auth --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node tests/ai-local-auth-acceptance.mjs "$status_file" "$container"
+      - name: Destroy disposable stack
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          marker="$RUNNER_TEMP/ai-auth-network-id"
+          trap 'rm -f "$RUNNER_TEMP/ai-auth-start.log" "$marker"' EXIT
+          if [ ! -s "$marker" ]; then
+            echo 'No owned disposable network was recorded.'
+            exit 0
+          fi
+          network_id="$(cat "$marker")"
+          [[ "$network_id" =~ ^[a-f0-9]{64}$ ]]
+          cd "$RUNNER_TEMP/ai-auth"
+          stop_status=0
+          supabase stop --no-backup >/dev/null 2>&1 || stop_status=$?
+          remaining="$(docker network ls --no-trunc --filter "id=$network_id" --format '{{.ID}}')"
+          if [ -n "$remaining" ]; then
+            test "$remaining" = "$network_id"
+            test -z "$(docker ps -aq --filter "network=$network_id")"
+            docker network rm "$network_id" >/dev/null
+          fi
+          test -z "$(docker network ls --no-trunc --filter "id=$network_id" --format '{{.ID}}')"
+          test "$stop_status" -eq 0
+          echo 'PASS owned disposable advisory network removed and stack stop confirmed'
