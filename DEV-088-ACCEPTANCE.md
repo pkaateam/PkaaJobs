@@ -107,3 +107,12 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Test implementation: `23b17a1f10ac866ad308d1d0dee77aca493a6f39`.
 - CI has not yet reported a workflow run for this commit. These new assertions remain unverified until the repository's Actions workflow executes.
 - This is synthetic native-function coverage, not evidence of hosted Foundation or production behavior.
+
+
+## Search input and filter-builder execution coverage (CI pending)
+
+- The harness now executes the actual native search-term validators, structured-filter validator, skill parser, skill-mode builder, Cambodia-local date-range builder, and salary-band builder extracted from `index.html`.
+- Assertions cover Khmer and Unicode NFC normalization, maximum input lengths, malformed terms, skill de-duplication and limits, all/any skill modes, Cambodia UTC+7 date boundaries, invalid date ordering, USD salary bounds, and unsupported salary selections.
+- Test implementation: `4fe6bd2e5ad0275fdbf8e2a4bb509515271b070d`.
+- CI has not reported a run for this new test commit. Do not treat these assertions as passing until GitHub Actions executes them.
+- The tests remain synthetic function/transport tests; no hosted Foundation or production behavior is verified.
