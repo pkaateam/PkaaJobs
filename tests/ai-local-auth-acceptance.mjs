@@ -8,6 +8,7 @@ import {createVerifiedLocalAdvisory} from '../server/proposals/ai-verified-runti
 import {runCandidateAuthBrowser} from './ai-candidate-auth-browser.mjs';
 import {runNativeCandidateBrowser} from './ai-candidate-native-browser.mjs';
 import {runEmployerAuthBrowser} from './ai-employer-auth-browser.mjs';
+import {runNativeEmployerBrowser} from './ai-employer-native-browser.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.PK_AI_AUTH_OPT_IN,'disposable-ai-auth-only');
 const [statusPath,container]=process.argv.slice(2);
@@ -245,6 +246,12 @@ try{
  for(const a of [employerFirst,employerSecond,candidate])assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(a.id)+"::uuid"),'0');
  assert.equal(used(),3);
  console.log('PASS employer fixture sessions removed, own-role isolation confirmed and administrator quota unchanged');
+ phase='native employer full-page browser';
+ await runNativeEmployerBrowser({key:status.ANON_KEY,first:employerFirst,second:employerSecond,candidate});
+ phase='native employer session and quota confirmation';
+ for(const a of [employerFirst,employerSecond,candidate])assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(a.id)+"::uuid"),'0');
+ assert.equal(used(),3);
+ console.log('PASS native employer sessions removed and administrator quota unchanged');
 
 
 }catch{

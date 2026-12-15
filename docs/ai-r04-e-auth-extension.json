@@ -1,0 +1,13 @@
+{
+  "scope": "AI-R04-E additive native employer disposable fixture",
+  "extensions": [
+    {
+      "anchor": "import {runEmployerAuthBrowser} from './ai-employer-auth-browser.mjs';\n",
+      "addition": "import {runNativeEmployerBrowser} from './ai-employer-native-browser.mjs';\n"
+    },
+    {
+      "anchor": " console.log('PASS employer fixture sessions removed, own-role isolation confirmed and administrator quota unchanged');\n",
+      "addition": " phase='native employer full-page browser';\n await runNativeEmployerBrowser({key:status.ANON_KEY,first:employerFirst,second:employerSecond,candidate});\n phase='native employer session and quota confirmation';\n for(const a of [employerFirst,employerSecond,candidate])assert.equal(sql(\"select count(*) from auth.sessions where user_id=\"+literal(a.id)+\"::uuid\"),'0');\n assert.equal(used(),3);\n console.log('PASS native employer sessions removed and administrator quota unchanged');\n"
+    }
+  ]
+}
