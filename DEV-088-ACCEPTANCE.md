@@ -73,3 +73,10 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Push run `49500686855` (run 43) on commit `b1d65fcd1081e435e9eef00d4a9d70aff244e451` completed with failure. The native authentication/vacancy harness, syntax checks, PostgreSQL fixture startup and cleanup passed; the disposable PostgreSQL acceptance step failed before the new pending-visibility assertions ran.
 - The failure was `psql: invalid command \\nselect`, caused by double-escaped newline sequences in the three newly added pending-visibility SQL strings. This is a test-harness formatting defect, not a hosted Foundation or production failure.
 - Corrected the SQL strings in commit `eb946d3f6081be108c90a6198408245f3da983bb` so `psql` receives actual statement separators. A fresh CI run on that correction is still required; do not treat the fix as verified until the workflow completes successfully.
+
+
+## CI verification after newline correction
+
+- Run `49501999930` (run 44) verified correction commit `eb946d3f6081be108c90a6198408245f3da983bb` successfully. All 11 reported job steps succeeded: native harness, both syntax checks, disposable PostgreSQL startup, reference-integrity/moderation/RLS/ACL acceptance and fixture cleanup.
+- Run `49502059833` (run 45) verified the subsequent acceptance-document commit `ea9fcd08f4c99d5624c37f810460c19abd1c34b3` successfully, with all 11 reported job steps successful.
+- This closes the CI regression in the disposable fixture and verifies the pending-visibility assertions against the captured reference snapshot. It still does not verify the live hosted Foundation project or a real signed-out browser session.
