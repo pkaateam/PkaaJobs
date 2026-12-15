@@ -11,7 +11,7 @@ function localVerifier(env){
  const origin=acceptanceOrigin(env);
  assert.equal(origin.origin,'http://127.0.0.1:54321');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/review/pk-jobs-dev-118-runtime');
  assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
  assert.match(env.PK_LOCAL_DB_MARKER,uuid);
