@@ -1540,8 +1540,8 @@ footer>.container{position:relative;z-index:1}
   <div class="modalbox" style="width:min(620px,100%);">
     <div class="modalhead">
       <div>
-        <h2>My Job Applications</h2>
-        <p style="margin:3px 0 0;font-size:13px;color:var(--muted);">Track your application statuses and submitted details</p>
+        <h2 id="localApplicationHistoryHeading">Browser-only applications</h2>
+        <p id="localApplicationHistoryScope" style="margin:3px 0 0;font-size:13px;color:var(--muted);">Records saved on this device, not proof of employer submission.</p>
       </div>
       <button class="close" onclick="closeModal('applicationsModal')">×</button>
     </div>
@@ -2849,39 +2849,43 @@ function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-busines
   resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminOverviewMetrics')?.replaceChildren();$('adminOverviewStatus')?.replaceChildren();$('adminRoleTargetRecords')?.replaceChildren();$('adminRoleEvents')?.replaceChildren();$('adminIncidentSummaryMetrics')?.replaceChildren();$('adminIncidentSummaryStatus')?.replaceChildren();$('adminIncidentRecords')?.replaceChildren();$('adminIncidentStatus')?.replaceChildren();for(const id of ['adminIncidentTitle','adminIncidentReason','adminIncidentFilter','adminIncidentSeverityFilter','adminIncidentCategoryFilter','adminIncidentIdFilter'])if($(id))$(id).value='';$('adminActivityMetrics')?.replaceChildren();$('adminActivityStatus')?.replaceChildren();$('adminEvidenceRecords')?.replaceChildren();for(const id of ['adminEvidenceSource','adminEvidenceState','adminEvidenceEvent'])if($(id))$(id).value='';$('adminIntegrityMetrics')?.replaceChildren();$('adminIntegrityStatus')?.replaceChildren();$('adminIntegratedRecords')?.replaceChildren();for(const id of ["adminIntegratedSource","adminIntegratedAction","adminIntegratedActor","adminIntegratedSubject","adminIntegratedFrom","adminIntegratedTo"])if($(id))$(id).value='';if($('adminRoleTarget'))$('adminRoleTarget').value='';$('adminRoleRecords')?.replaceChildren();for(const id of ['adminRoleFilter','adminRoleUser'])if($(id))$(id).value='';$('adminVerificationRecords')?.replaceChildren();if($('adminVerificationCompany'))$('adminVerificationCompany').value='';$('adminCompanyHistoryRecords')?.replaceChildren();if($('adminCompanyHistoryStatus'))$('adminCompanyHistoryStatus').value='';for(const id of ['adminRevocationCompanies','adminRevocationEvents','adminRevocationStatus'])$(id)?.replaceChildren();$('adminVacancyRecords')?.replaceChildren();if($('adminVacancySearch'))$('adminVacancySearch').value='';$('adminVacancyHealthMetrics')?.replaceChildren();$('adminVacancyHealthStatus')?.replaceChildren();$('adminAuditRecords')?.replaceChildren();for(const id of ['adminAuditAction','adminAuditJob','adminAuditFrom','adminAuditTo'])if($(id))$(id).value='';if($('adminControlCenter'))$('adminControlCenter').hidden=true;if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=true;$('employerVacanciesRecords')?.replaceChildren();if($('employerVacancies'))$('employerVacancies').hidden=true;if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=true;if($('companyWorkspace'))$('companyWorkspace').hidden=true;$('candidateDashboardMetrics')?.replaceChildren();if($('candidateDashboard'))$('candidateDashboard').hidden=true;$('recruitmentWorkspaceStatus')?.replaceChildren();$('recruitmentConversionMetrics')?.replaceChildren();$('recruitmentActivityMetrics')?.replaceChildren();$('employerDashboardMetrics')?.replaceChildren();if($('employerDashboard'))$('employerDashboard').hidden=true;$('sharedVacancyCards')?.replaceChildren();resetSharedVacancies?.();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
-  if(!currentUser?.id){toast('Sign in to view your applications.');return;}
-  const listEl = $('applicationsList');
-  
+  const owner=currentUser?.id;
+  if(!owner){toast(tr('Sign in to view your applications.','សូមចូលគណនីដើម្បីមើលពាក្យសុំរបស់អ្នក។','请登录以查看您的申请。'));return;}
+  const listEl=$('applicationsList');
+  $('localApplicationHistoryHeading').textContent=tr('Browser-only applications','ពាក្យសុំដែលរក្សាទុកក្នុងកម្មវិធីរុករក','仅浏览器本地申请');
+  $('localApplicationHistoryScope').textContent=tr('Records saved on this device, not proof of employer submission. Cloud applications are separate.','កំណត់ត្រាដែលរក្សាទុកលើឧបករណ៍នេះ មិនមែនជាភស្តុតាងនៃការដាក់ពាក្យទៅនិយោជកទេ។ ពាក្យសុំអនឡាញគឺដាច់ដោយឡែក។','此设备上的保存记录并非已向雇主提交的证明。云端申请另行管理。');
   if (!myApplications.length) {
-    listEl.innerHTML = `
-      <div class="empty">
-        <span style="font-size:32px;display:block;margin-bottom:8px;">📄</span>
-        <strong>No applications submitted yet.</strong>
-        <p style="margin:4px 0 14px;font-size:13px;color:var(--muted);">Explore open vacancies below and apply with 1-click!</p>
-        <button class="btn btn-primary btn-sm" onclick="closeModal('applicationsModal');$('jobs').scrollIntoView({behavior:'smooth'});">Find Jobs</button>
-      </div>
-    `;
+    const empty=document.createElement('div');empty.className='empty';
+    const heading=document.createElement('strong');
+    heading.textContent=tr('No browser-only applications saved yet.','មិនទាន់មានពាក្យសុំដែលរក្សាទុកក្នុងកម្មវិធីរុករកទេ។','尚无浏览器本地申请记录。');
+    const note=document.createElement('p');
+    note.textContent=tr('Browse vacancies to get started.','ស្វែងរកឱកាសការងារដើម្បីចាប់ផ្ដើម។','浏览职位以开始。');
+    const browse=document.createElement('button');browse.type='button';browse.className='btn btn-primary btn-sm';
+    browse.textContent=tr('Browse all jobs','មើលការងារទាំងអស់','浏览全部职位');
+    browse.onclick=()=>{
+      if(currentUser?.id!==owner||!listEl.contains(browse)||!$('applicationsModal').classList.contains('open'))return;
+      closeModal('applicationsModal');resetJobs();$('jobsSectionHeading')?.focus();
+    };
+    empty.append(heading,note,browse);listEl.replaceChildren(empty);
   } else {
     listEl.innerHTML = myApplications.map((app, index) => {
-      let statusClass = "status-submitted";
-      if (app.status === "Saved locally") statusClass = "status-review";
-      if (app.status === "Shortlisted") statusClass = "status-shortlisted";
-
+      const statusClass='status-review';
+      const status=tr('Browser-only record','កំណត់ត្រាក្នុងកម្មវិធីរុករក','浏览器本地记录');
       return `
         <div class="app-item">
           <div class="app-item-info">
             <h4>${esc(app.jobTitle)}</h4>
             <div style="font-size:13px;color:#4f6477;font-weight:600;">${esc(app.company)}</div>
             <div class="app-item-meta">
-              <span>📅 Applied: ${esc(app.date)}</span>
-              <span>📍 ${esc(app.location || "Phnom Penh")}</span>
-              <span>👤 Applicant: ${esc(app.candidateName)}</span>
-              ${app.reference ? '<span>Reference ' + esc(app.reference) + '</span>' : ''}
+              <span>${tr('Recorded:','បានកត់ត្រា៖','记录日期：')} ${esc(app.date)}</span>
+              ${app.location ? '<span>'+esc(app.location)+'</span>' : ''}
+              <span>${tr('Applicant:','អ្នកដាក់ពាក្យ៖','申请人：')} ${esc(app.candidateName)}</span>
+              ${app.reference ? '<span>' + tr('Reference','លេខយោង','参考编号') + ' ' + esc(app.reference) + '</span>' : ''}
             </div>
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
-            <span class="status-pill ${statusClass}">● ${esc(app.status)}</span>
-            <button class="btn btn-outline btn-sm" onclick="withdrawApplication(${index})">Withdraw</button>
+            <span class="status-pill ${statusClass}">● ${status}</span>
+            <button type="button" class="btn btn-outline btn-sm" onclick="withdrawApplication(${index})">${tr('Remove local record','លុបកំណត់ត្រាក្នុងឧបករណ៍','删除本地记录')}</button>
           </div>
         </div>
       `;
