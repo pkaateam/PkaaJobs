@@ -7460,31 +7460,38 @@ if(sharedNotificationCenterReleased===true){
    const rows=await api('/rest/v1/jobs?select=id,company_id,created_by,title,description,location,employment_type,salary_min,salary_max,currency,status,expires_at,updated_at,companies(name,owner_id,verification_status)&created_by=eq.'+encodeURIComponent(owner)+'&order=updated_at.desc&limit=100');
    if(!same())return;
    if(!Array.isArray(rows)||rows.some(row=>row.created_by!==owner||row.companies?.owner_id!==owner))throw Error('Invalid owned vacancy response.');
+   const statusLabel=value=>{
+     const labels={draft:['Draft','សេចក្ដីព្រាង','草稿'],pending:['Awaiting approval','រង់ចាំការអនុម័ត','待审核'],approved:['Approved','បានអនុម័ត','已批准'],rejected:['Rejected','បានបដិសេធ','已拒绝'],closed:['Closed','បានបិទ','已关闭'],expired:['Expired','ផុតកំណត់','已过期']};
+     return Object.hasOwn(labels,value)?tr(...labels[value]):tr('Unknown status','ស្ថានភាពមិនស្គាល់','未知状态');
+   };
+   const metadata=(row,location=row.location)=>[row.companies.name,statusLabel(row.status),location].filter(Boolean).join(' · ');
    for(const row of rows){
      const card=document.createElement('article'),title=document.createElement('strong'),meta=document.createElement('p');
-     title.textContent=row.title;meta.textContent=[row.companies.name,row.status,row.location].filter(Boolean).join(' · ');card.append(title,meta);
+     title.textContent=row.title;meta.textContent=metadata(row);card.append(title,meta);
      if(['draft','pending','rejected'].includes(row.status)){
        const fields={};
-       for(const [key,label,value] of [['title','Job title',row.title],['description','Job description and requirements',row.description],['location','Location',row.location],['employment_type','Employment type',row.employment_type]]){
+       for(const [key,label,value] of [['title',tr('Job title','ចំណងជើងការងារ','职位名称'),row.title],['description',tr('Job description and requirements','ការពិពណ៌នា និងលក្ខខណ្ឌការងារ','职位描述与要求'),row.description],['location',tr('Location','ទីតាំង','地点'),row.location],['employment_type',tr('Employment type','ប្រភេទការងារ','雇佣类型'),row.employment_type]]){
          const wrapper=document.createElement('label'),field=document.createElement(key==='description'?'textarea':'input');wrapper.textContent=label;field.value=value||'';field.maxLength=key==='description'?16000:key==='title'?180:240;wrapper.append(field);card.append(wrapper);fields[key]=field;
        }
-       const draft=document.createElement('button'),pending=document.createElement('button'),notice=document.createElement('p');
+       const draft=document.createElement('button'),pending=document.createElement('button'),notice=document.createElement('p');notice.setAttribute('role','status');
        for(const [button,destination] of [[draft,'draft'],[pending,'pending']]){
          button.type='button';button.className='btn btn-outline';button.textContent=destination==='draft'?tr('Save draft','រក្សាទុកសេចក្ដីព្រាង','保存草稿'):tr('Submit for approval','ដាក់ស្នើសុំការអនុម័ត','提交审核');
          button.onclick=async()=>{
            if(!same()||!card.isConnected||draft.disabled||pending.disabled)return;
            const data=Object.fromEntries(Object.entries(fields).map(([key,field])=>[key,field.value.trim()]));
-           if(!data.title||data.title.length>180||!data.description||data.description.length>16000||data.location.length>240||data.employment_type.length>240){notice.textContent='Enter valid vacancy details.';return;}
-           if(destination==='pending'&&!confirm('Submit the updated vacancy for approval?'))return;
+           if(!data.title||data.title.length>180||!data.description||data.description.length>16000||data.location.length>240||data.employment_type.length>240){notice.textContent=tr('Enter valid vacancy details.','បញ្ចូលព័ត៌មានការងារត្រឹមត្រូវ។','请输入有效的职位信息。');return;}
+           if(destination==='pending'&&!confirm(tr('Submit the updated vacancy for approval?','ដាក់ស្នើការងារដែលបានកែប្រែសម្រាប់ការអនុម័ត?','提交更新后的职位以供审核？')))return;
            draft.disabled=pending.disabled=true;
            try{
              const where=new URLSearchParams({id:'eq.'+row.id,created_by:'eq.'+owner,status:'eq.'+row.status,updated_at:'eq.'+row.updated_at,select:'id,status,updated_at'});
              const changed=await api('/rest/v1/jobs?'+where,'PATCH',{...data,status:destination},'return=representation');
              if(!same()||!card.isConnected)return;
              if(!Array.isArray(changed)||changed.length!==1||changed[0].id!==row.id||changed[0].status!==destination)throw Error('Update not confirmed');
-             row.status=changed[0].status;row.updated_at=changed[0].updated_at;title.textContent=data.title;meta.textContent=[row.companies.name,row.status,data.location].filter(Boolean).join(' · ');
-             notice.textContent=tr('Vacancy saved.','បានរក្សាទុកការងារ។','职位已保存。');
-           }catch(error){if(same()&&card.isConnected)notice.textContent='Update not confirmed. Refresh vacancies before retrying.';}
+             row.status=changed[0].status;row.updated_at=changed[0].updated_at;title.textContent=data.title;meta.textContent=metadata(row,data.location);
+             notice.textContent=destination==='draft'
+               ?tr('Vacancy saved as draft.','បានរក្សាទុកការងារជាសេចក្ដីព្រាង។','职位已保存为草稿。')
+               :tr('Vacancy submitted for review. Publication requires approval.','បានដាក់ស្នើការងារសម្រាប់ការពិនិត្យ។ ការផ្សព្វផ្សាយត្រូវការការអនុម័ត។','职位已提交审核，发布需要批准。');
+           }catch(error){if(same()&&card.isConnected)notice.textContent=tr('Update not confirmed. Refresh vacancies before retrying.','មិនទាន់បញ្ជាក់ការកែប្រែ។ សូមផ្ទុកការងារឡើងវិញមុនសាកល្បងម្ដងទៀត។','更新尚未确认，请刷新职位后重试。');}
            finally{draft.disabled=pending.disabled=false;}
          };
        }
@@ -7505,7 +7512,7 @@ if(sharedNotificationCenterReleased===true){
            const result=await api('/rest/v1/rpc/resubmit_closed_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Resubmission not confirmed.');
-           row.status='pending';meta.textContent=[row.companies.name,row.status,row.location].filter(Boolean).join(' · ');
+           row.status='pending';meta.textContent=metadata(row);
            notice.textContent=tr('Resubmitted for review. Reload vacancies to view or edit.','បានដាក់ស្នើសម្រាប់ការពិនិត្យ។ ផ្ទុកការងារឡើងវិញដើម្បីមើល ឬកែ។','已重新提交审核，请重新加载职位以查看或编辑。');
          }catch{if(same()&&card.isConnected)notice.textContent=tr('Resubmission not confirmed. Reload vacancies before retrying.','មិនទាន់បញ្ជាក់ការដាក់ស្នើឡើងវិញ។ សូមផ្ទុកការងារមុនសាកល្បងម្ដងទៀត។','重新提交尚未确认，重试前请重新加载职位。');}
        };
@@ -7530,7 +7537,7 @@ if(sharedNotificationCenterReleased===true){
            const result=await api('/rest/v1/rpc/renew_expired_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at,p_new_expires_at:new Date(timestamp).toISOString()});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Renewal not confirmed.');
-           row.status='pending';meta.textContent=[row.companies.name,row.status,row.location].filter(Boolean).join(' · ');
+           row.status='pending';meta.textContent=metadata(row);
            notice.textContent=tr('Renewal submitted for review. Reload vacancies to view updates.','បានដាក់ស្នើបន្តសុពលភាព។ ផ្ទុកការងារឡើងវិញ។','续期已提交审核，请重新加载职位。');
          }catch{if(same()&&card.isConnected)notice.textContent=tr('Renewal not confirmed. Reload vacancies before retrying.','មិនទាន់បញ្ជាក់ការបន្តសុពលភាព។ ផ្ទុកការងារមុនសាកល្បងម្ដងទៀត។','续期尚未确认，重试前请重新加载职位。');}
        };
