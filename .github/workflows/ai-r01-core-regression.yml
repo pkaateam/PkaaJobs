@@ -1,0 +1,30 @@
+name: AI-R01 scoped core regression
+on:
+  push:
+    branches: [develop/ai-r01-unified-core]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/develop/ai-r01-unified-core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Verify Node version
+        run: test "$(node --version)" = v22.23.5
+      - name: Run existing advisory and scoped AI core tests
+        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs
+      - name: Preserve Telegram and Founder Bot source isolation
+        run: |
+          git diff --exit-code 842c199e6e34507c42b1eb7684ec6e662f6c6f5c -- server/founder-telegram.mjs server/proposals/telegram-ai-orchestrator.mjs server/proposals/telegram-founder-bot.mjs
