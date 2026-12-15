@@ -299,33 +299,49 @@ export async function verifyRealCandidateConsent({env,container,a,b,employer,ena
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
  const revisionRequest={action:'revision'};
  const confirmation=(revision,granted=true)=>({action:'confirm',revision,granted,locale:'en',confirmed:true});
+ console.log('CONSENT CHECKPOINT setup-start');
  disablePreference();enablePreference();
+ console.log('CONSENT CHECKPOINT preferences-ready');
  const ready=await api.execute(b.token,revisionRequest);
+ console.log('CONSENT CHECKPOINT revision-request-complete status='+String(ready?.status));
  assert.equal(ready.status,'confirmation_required');assert.equal(ready.deliveryAuthorized,false);assert.match(ready.revision,uuid);
  const baseline=snapshot();
+ console.log('CONSENT CHECKPOINT revision-deadline-start');
  const revisionStall=await verifyQueryDeadline({
   env,container,snapshot,statement:'review_candidate_alert_consent_revision()',lateSuccess:true,
   run:options=>createCandidateConsentTransaction(options).execute(b.token,revisionRequest)
  });
  assert.ok(revisionStall.rows[0].revision===ready.revision);
+ console.log('CONSENT CHECKPOINT revision-deadline-complete');
+ console.log('CONSENT CHECKPOINT confirmation-deadline-start');
  const confirmationStall=await verifyQueryDeadline({
   env,container,snapshot,statement:'review_set_candidate_alert_consent(',
   run:options=>createCandidateConsentTransaction(options).execute(b.token,confirmation(ready.revision))
  });
  assert.equal(confirmationStall.rows[0].accepted,true);
+ console.log('CONSENT CHECKPOINT confirmation-deadline-complete');
  assert.ok(snapshot()===baseline,'Consent changed after acknowledgement timeout');
  console.log('PASS consent revision and confirmation deadlines, exact state preserved and both backends terminated');
+ console.log('CONSENT CHECKPOINT foreign-revision-start');
  assert.deepEqual(await api.execute(a.token,confirmation(ready.revision)),{status:'not_confirmed',deliveryAuthorized:false});
+ console.log('CONSENT CHECKPOINT foreign-revision-complete');
  assert.ok(snapshot()===baseline,'Foreign revision changed state');
  const before=events.length,parts=b.token.split('.');
  const forged=[parts[0],parts[1],(parts[2][0]==='A'?'B':'A')+parts[2].slice(1)].join('.');
+ console.log('CONSENT CHECKPOINT forged-token-start');
  await denied(()=>api.execute(forged,revisionRequest));
+ console.log('CONSENT CHECKPOINT forged-token-complete');
  await denied(()=>api.execute(b.token,{...confirmation(ready.revision),ownerId:a.id}));
  assert.equal(events.length,before,'Unverified request opened database connection');
+ console.log('CONSENT CHECKPOINT employer-denial-start');
  await denied(()=>api.execute(employer.token,revisionRequest));
+ console.log('CONSENT CHECKPOINT employer-denial-complete');
  assert.ok(snapshot()===baseline,'Denied requests changed state');
+ console.log('CONSENT CHECKPOINT confirm-start');
  assert.deepEqual(await api.execute(b.token,confirmation(ready.revision)),{status:'confirmed',deliveryAuthorized:false});
+ console.log('CONSENT CHECKPOINT confirm-complete');
  const next=await api.execute(b.token,revisionRequest);
+ console.log('CONSENT CHECKPOINT next-revision-complete status='+String(next?.status));
  assert.equal(next.status,'confirmation_required');assert.notEqual(next.revision,ready.revision);
  const confirmed=snapshot();
  assert.deepEqual(await api.execute(b.token,confirmation(ready.revision)),{status:'not_confirmed',deliveryAuthorized:false});
