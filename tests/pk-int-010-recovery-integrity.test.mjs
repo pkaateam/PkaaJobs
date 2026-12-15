@@ -25,3 +25,20 @@ test('separate local destination preserves manifest and content',async()=>{
  assert.deepEqual(restored,seal);
  assert.deepEqual(await readRecoveryBundle(target,restored.manifestSha256),backup);
 });
+
+import {createHash} from 'node:crypto';
+import {writeSealedRecovery,readSealedRecovery,restoreSealedRecovery} from './v1-069-sealed-recovery.mjs';
+test('sealed three-document recovery preserves original bytes',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'pk-int-010-sealed-'));
+ const g=structuredClone(graph);
+ g.company.name='Synthetic release employer';
+ g.job.title='Synthetic release vacancy';
+ const objects={approved:Buffer.from('%PDF-1.4\nApproved synthetic\n'),rejected:Buffer.from('%PDF-1.4\nRejected synthetic\n')};
+ g.dependencies={verifications:Object.keys(objects).map((status,i)=>({id:id(10+i),status,document_path:'synthetic/'+status+'.pdf'}))};
+ g.verificationObjects=g.dependencies.verifications.map(v=>({verification_id:v.id,bucket:'employer-verification',path:v.document_path,size:objects[v.status].length,sha256:createHash('sha256').update(objects[v.status]).digest('hex')}));
+ const source=join(root,'source'),target=join(root,'target');
+ const seal=await writeSealedRecovery(source,g,bytes,objects);
+ const result=await restoreSealedRecovery(source,target,seal);
+ assert.deepEqual(result,{localArchiveRoundTripVerified:true,privateFilesRestored:3,providerRestorationExecuted:false});
+ assert.deepEqual(await readSealedRecovery(target,seal),await readSealedRecovery(source,seal));
+});
