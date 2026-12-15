@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>PkaaJobs | Telegram Mini App Preview</title>
 <style>
-:root{color-scheme:light;--primary:#342f80;--line:#dddbea;--muted:#5b6072}
-*{box-sizing:border-box}body{margin:0;background:#f6f5fb;color:#22243b;font:16px/1.55 system-ui,sans-serif}
+:root{color-scheme:light;--primary:#353078;--line:#dddbea;--muted:#50566d;--surface:#ffffff;--canvas:#f6f7fb;--ink:#191c30;--focus:#5749ac;--gold:#e8bf54}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
 main{max-width:640px;margin:auto;padding:16px 16px max(24px,env(safe-area-inset-bottom))}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px}.brand{display:flex;align-items:center;gap:8px;min-width:0}.brand img{width:40px;height:40px;flex:none}.brand h1{white-space:nowrap;font-size:clamp(18px,4vw,24px)}.language-control{min-width:0;max-width:100%}.language-control label{margin:0;font-size:14px}.language-control select{width:100%;max-width:160px}@media(max-width:400px){header{grid-template-columns:minmax(0,1fr)}.language-control select{max-width:none}}
 h1{font-size:24px;margin:0;color:var(--primary)}h2{font-size:18px;margin:0 0 8px}
 label{display:block;font-weight:650;margin-top:12px}
 input,select,button{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:9px;padding:9px;color:#22243b;background:#fff;max-width:100%}
 input,form select,form button{width:100%}button{cursor:pointer;background:var(--primary);color:white;font-weight:650;margin-top:12px}
-:focus-visible{outline:3px solid #5143c7;outline-offset:3px}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 .notice,form,article{background:white;border:1px solid var(--line);border-radius:12px;padding:14px;margin-block:12px}
 .notice{border-left:4px solid #8a6500}.notice p,article p{margin:4px 0;color:var(--muted)}
 article{overflow-wrap:anywhere}article h3{font-size:17px;margin:0;color:var(--primary)}
@@ -24,7 +24,7 @@ article{overflow-wrap:anywhere}article h3{font-size:17px;margin:0;color:var(--pr
 <script type="module" src="./telegram-mini-app-preview.mjs"></script>
 </head>
 <body><main>
-<header><h1>PkaaJobs</h1><div><label for="language" id="languageLabel">Language</label><select id="language"><option value="km" lang="km">ខ្មែរ</option><option value="en" selected>English</option><option value="zh-Hans" lang="zh-Hans">简体中文</option></select></div></header>
+<header><div class="brand"><img src="../pkaajobs-app-icon.svg" alt="" width="40" height="40"><h1>PkaaJobs</h1></div><div class="language-control"><label for="language" id="languageLabel">Language</label><select id="language"><option value="km" lang="km">ខ្មែរ</option><option value="en" selected>English</option><option value="zh-Hans" lang="zh-Hans">简体中文</option></select></div></header>
 <section class="notice" aria-labelledby="previewHeading"><h2 id="previewHeading">Offline preview</h2><p id="previewNotice">Example vacancies only. No live jobs, Telegram connection or account access.</p></section>
 <form id="searchForm" role="search"><h2 id="searchHeading">Find jobs</h2><label for="query" id="queryLabel">Job title or keyword</label><input id="query" type="search" maxlength="80" autocomplete="off"><label for="location" id="locationLabel">Location</label><select id="location"><option value="" id="allLocations">All locations</option><option>Phnom Penh</option><option>Siem Reap</option><option>Battambang</option></select><button id="searchButton" type="submit">Search jobs</button></form>
 <section aria-labelledby="resultsHeading"><h2 id="resultsHeading">Example vacancies</h2><p id="resultsStatus" role="status" aria-live="polite"></p><div id="results"></div></section>
