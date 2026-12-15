@@ -28,7 +28,7 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   try{if(await admitUpdate({updateId:update.update_id,chatId:m.chat.id})!==true)return response(200);}catch{return response(503);}
   const t=copy[locale(m.from.language_code)];
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
-  const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:'/jobs'},{text:'/search'}],[{text:'/help'},{text:'/account'}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
+  const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:t.menuJobs},{text:t.menuSearch}],[{text:t.menuHelp},{text:t.menuAccount}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
   if(m.text.length>256)return reply(t.help);
   if(/^\/(?:start|menu)(?:@[^\\s]+)?$/i.test(m.text.trim()))return menu();
   const {intent,query='',location='',employmentType=''}=recognizeTelegramIntent({role:'user',text:m.text});
