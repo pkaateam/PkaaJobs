@@ -98,3 +98,12 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Commits `c6962c6cdc2d24d80f3d2484bb4b8c9184c1097a` and `055786a934876a5c8e84774eb66e3d2640041613` contain the cursor-helper coverage and its source-separator correction.
 - GitHub currently reports no workflow run for commit `055786a934876a5c8e84774eb66e3d2640041613`. The new behavior tests and cursor checks remain unverified until CI executes on this branch. Existing earlier successful runs do not cover these additions.
 - These are mocked transport tests. Hosted Foundation RLS/PostgREST behavior and a real signed-out browser acceptance remain open.
+
+
+## Publication-time precision and newest-first pagination coverage (CI pending)
+
+- The native public-search harness now separately executes the actual publication timestamp, expiry and cursor helpers extracted from `index.html`.
+- Added checks for equivalent timezone offsets, microsecond ordering, malformed calendar/time values, exact expiry boundaries, newest-first timestamp ordering, UUID tie-breaking, null publication timestamps, and malformed cursors.
+- Test implementation: `23b17a1f10ac866ad308d1d0dee77aca493a6f39`.
+- CI has not yet reported a workflow run for this commit. These new assertions remain unverified until the repository's Actions workflow executes.
+- This is synthetic native-function coverage, not evidence of hosted Foundation or production behavior.
