@@ -74,6 +74,33 @@ jobs:
                     assert.equal(await page.locator('#searchKeyword').inputValue(),'PKINT010 synthetic query');
                   });
                 }
+                await check('synthetic vacancy filtering '+width, async () => {
+                  const results = await page.evaluate(() => {
+                    const original = jobs;
+                    try {
+                      jobs = [
+                        {id:900001,title:'Orchid Engineer',company:'Synthetic A',category:'Engineering',location:'Phnom Penh',type:'Full-time'},
+                        {id:900002,title:'Orchid Engineer',company:'Synthetic B',category:'Engineering',location:'Siem Reap',type:'Full-time'},
+                        {id:900003,title:'Lotus Analyst',company:'Synthetic C',category:'Analysis',location:'Phnom Penh',type:'Full-time'}
+                      ];
+                      resetJobs();
+                      const count = () => Number(document.getElementById('jobCount').textContent);
+                      const all = count();
+                      document.getElementById('searchKeyword').value='Orchid';
+                      searchJobs(null,false);
+                      const keyword = count();
+                      document.getElementById('searchLocation').value='Phnom Penh';
+                      searchJobs(null,false);
+                      const combined = count();
+                      document.getElementById('searchKeyword').value='NoSuchSyntheticVacancy';
+                      searchJobs(null,false);
+                      const empty = count();
+                      resetJobs();
+                      return {all,keyword,combined,empty,reset:count()};
+                    } finally { jobs=original; resetJobs(); }
+                  });
+                  assert.deepEqual(results,{all:3,keyword:2,combined:1,empty:0,reset:3});
+                });
                 await context.close();
               }
             } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }
