@@ -282,3 +282,49 @@ test('mounted import UI preserves candidate edits made after preview instead of 
   assert.match(f.root.children[4].textContent, /Import was not applied/i);
   assert.equal(f.root.children[5].children.length, 0);
 });
+
+
+test('mounted import cancellation clears consent and a reopened review requires fresh approval', async () => {
+  const f = mountedFixture();
+  await reviewMountedFile(f);
+  const input = f.document.getElementById('pkaateamCvFile');
+  const approval = f.document.getElementById('pkaateamCvConfirm');
+  const preview = f.root.children[5];
+  assert.ok(preview.children.length > 0);
+  approval.checked = true; approval.onchange();
+  assert.equal(f.root.children[7].children[0].disabled, false);
+
+  f.root.children[7].children[1].onclick();
+  assert.equal(input.value, '');
+  assert.equal(preview.children.length, 0);
+  assert.equal(approval.checked, false);
+  assert.equal(f.root.children[7].children[0].disabled, true);
+  assert.equal(f.changed(), 0);
+
+  await reviewMountedFile(f);
+  assert.ok(preview.children.length > 0);
+  assert.equal(approval.checked, false);
+  assert.equal(f.root.children[7].children[0].disabled, true);
+  assert.equal(f.changed(), 0);
+});
+
+test('mounted import UI disables apply after consuming the reviewed handoff once', async () => {
+  const f = mountedFixture();
+  await reviewMountedFile(f);
+  const preview = f.root.children[5];
+  for (const check of findElements(preview, node => node.type === 'checkbox')) {
+    check.checked = check.value === 'full_name';
+  }
+  const approval = f.document.getElementById('pkaateamCvConfirm');
+  approval.checked = true; approval.onchange();
+  const apply = f.root.children[7].children[0];
+  assert.equal(apply.disabled, false);
+
+  apply.onclick();
+  assert.equal(f.fields.profName.value, profile.fullName);
+  assert.equal(f.changed(), 1);
+  assert.equal(f.root.children[5].children.length, 0);
+  assert.equal(approval.checked, false);
+  assert.equal(apply.disabled, true);
+  assert.match(f.root.children[4].textContent, /use Save Profile to save them/i);
+});
