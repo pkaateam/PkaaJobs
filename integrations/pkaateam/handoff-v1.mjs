@@ -283,6 +283,72 @@ export function buildHireHandoff({ application, principal, candidateConsent, app
   }, { now: time });
 }
 
+/**
+ * Reject duplicate object keys in the original JSON text before accepting the
+ * parsed object. JSON.parse otherwise silently keeps the last occurrence.
+ * Keys are compared after JSON string escape decoding.
+ */
+function rejectDuplicateJsonKeys(source) {
+  let index = 0;
+  const whitespace = () => {
+    while (index < source.length && /[\t\n\r ]/.test(source[index])) index++;
+  };
+  const stringToken = () => {
+    const start = index++;
+    while (index < source.length) {
+      const character = source[index++];
+      if (character === '"') return JSON.parse(source.slice(start, index));
+      if (character === '\\') {
+        if (index < source.length) {
+          const escaped = source[index++];
+          if (escaped === 'u') index += 4;
+        }
+      }
+    }
+    return '';
+  };
+  const value = (depth = 0) => {
+    if (depth > 64) fail('INVALID_JSON', 'JSON nesting exceeds the supported limit.');
+    whitespace();
+    const character = source[index];
+    if (character === '{') {
+      index++;
+      whitespace();
+      const keys = new Set();
+      if (source[index] === '}') { index++; return; }
+      while (index < source.length) {
+        whitespace();
+        if (source[index] !== '"') return;
+        const key = stringToken();
+        if (keys.has(key)) fail('DUPLICATE_FIELD', 'JSON contains a duplicate object field.');
+        keys.add(key);
+        whitespace();
+        if (source[index++] !== ':') return;
+        value(depth + 1);
+        whitespace();
+        if (source[index] === '}') { index++; return; }
+        if (source[index++] !== ',') return;
+      }
+      return;
+    }
+    if (character === '[') {
+      index++;
+      whitespace();
+      if (source[index] === ']') { index++; return; }
+      while (index < source.length) {
+        value(depth + 1);
+        whitespace();
+        if (source[index] === ']') { index++; return; }
+        if (source[index++] !== ',') return;
+      }
+      return;
+    }
+    if (character === '"') { stringToken(); return; }
+    while (index < source.length && !/[\s,}\]]/.test(source[index])) index++;
+  };
+  value();
+}
+
 /** Parse bounded UTF-8 JSON; no fallback to legacy or unknown schemas. */
 export function parseHandoff(text, options = {}) {
   if (typeof text !== 'string') fail('INVALID_JSON', 'Handoff input must be JSON text.');
@@ -291,6 +357,7 @@ export function parseHandoff(text, options = {}) {
   }
   let value;
   try { value = JSON.parse(text); } catch { fail('INVALID_JSON', 'Handoff is not valid JSON.'); }
+  rejectDuplicateJsonKeys(text);
   // Inspect the parsed value without reading properties from an unknown prototype.
   record(value, [], 'handoff', { allowExtra: true, required: [] });
   if (value.schema === CV_SCHEMA) return validateCvHandoff(value, options);
