@@ -145,6 +145,24 @@ jobs:
                   await page.reload();
                   assert.ok(await page.evaluate(ref => myApplications.some(a => a.reference===ref),record.reference));
                 });
+                await check('duplicate application and status '+width, async () => {
+                  const record = await page.evaluate(() => myApplications.find(a => a.candidateEmail==='candidate@example.invalid'));
+                  assert.ok(record);
+                  await page.evaluate(() => openApplicationsModal());
+                  assert.ok((await page.locator('#applicationsList').textContent()).includes(record.reference));
+                  assert.ok((await page.locator('#applicationsList .status-pill').first().textContent()).includes('Received'));
+                  await page.evaluate(() => closeModal('applicationsModal'));
+                  await page.waitForFunction(() => Date.now()-Number(JSON.parse(localStorage.getItem('pkaajobs_rate_applyForm')||'0'))>=15000,{},{timeout:20000});
+                  await page.evaluate(id => openApply(id),record.jobId);
+                  await page.locator('#candidateName').fill('Synthetic Candidate');
+                  await page.locator('#candidateEmail').fill('CANDIDATE@example.invalid');
+                  await page.locator('#candidatePhone').fill('000000000');
+                  await page.locator('#applyForm button[type=submit]').click();
+                  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('already applied'));
+                  assert.equal(await page.evaluate(() => myApplications.filter(a => a.candidateEmail==='candidate@example.invalid').length),1);
+                  await page.reload();
+                  assert.equal(await page.evaluate(() => myApplications.filter(a => a.candidateEmail==='candidate@example.invalid').length),1);
+                });
                 await context.close();
               }
             } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }
