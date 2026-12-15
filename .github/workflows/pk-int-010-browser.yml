@@ -45,7 +45,9 @@ jobs:
                 const page = await context.newPage();
                 await page.goto(origin);
                 await check('viewport '+width, async () => {
-                  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
+                  const layout = await page.evaluate(() => ({width:innerWidth, scrollWidth:document.documentElement.scrollWidth, offenders:[...document.querySelectorAll('body *')].filter(e=>{const b=e.getBoundingClientRect();return b.width>0 && b.right>innerWidth+1 && getComputedStyle(e).position!=='fixed';}).map(e=>({tag:e.tagName,id:e.id,cls:typeof e.className==='string'?e.className:'',right:Math.round(e.getBoundingClientRect().right),width:Math.round(e.getBoundingClientRect().width)})).sort((a,b)=>b.right-a.right).slice(0,15)}));
+                  console.log('LAYOUT '+JSON.stringify(layout));
+                  assert.ok(layout.scrollWidth <= layout.width+1, 'Horizontal overflow: '+layout.scrollWidth+' > '+layout.width);
                 });
                 await check('search controls '+width, async () => {
                   const form = page.locator('#heroSearchForm');
