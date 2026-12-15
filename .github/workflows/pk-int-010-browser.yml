@@ -1,0 +1,80 @@
+name: PK-INT-010 isolated browser acceptance
+on:
+  push:
+    branches: [development/pk-int-010]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install browser test dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Test offline frontend
+        run: |
+          node <<'JS'
+          const { chromium } = require('playwright');
+          const assert = require('node:assert/strict');
+          const http = require('node:http');
+          const fs = require('node:fs');
+          (async () => {
+            const server = http.createServer((req,res) => {
+              if (req.url !== '/') { res.writeHead(404); return res.end(); }
+              res.setHeader('Content-Type','text/html; charset=utf-8');
+              res.end(fs.readFileSync('index.html'));
+            });
+            await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+            const origin = 'http://127.0.0.1:' + server.address().port;
+            let browser;
+            const failures = [];
+            async function check(name, fn) {
+              try { await fn(); console.log('PASS '+name); }
+              catch(e) { failures.push(name); console.error('FAIL '+name+': '+e.message); }
+            }
+            try {
+              browser = await chromium.launch();
+              for (const width of [320,390,768,1440]) {
+                const context = await browser.newContext({viewport:{width,height:900},serviceWorkers:'block'});
+                await context.route('**/*', route => route.request().url().startsWith(origin+'/') ? route.continue() : route.abort());
+                const page = await context.newPage();
+                await page.goto(origin);
+                await check('viewport '+width, async () => {
+                  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
+                });
+                await check('search controls '+width, async () => {
+                  const form = page.locator('#heroSearchForm');
+                  assert.equal(await form.getAttribute('role'),'search');
+                  assert.ok(await form.getAttribute('aria-label'));
+                  assert.ok(await page.locator('#heroSearchKeyword').isVisible());
+                  if(width<=640) assert.ok((await form.locator('button[type=submit]').boundingBox()).height>=44);
+                });
+                await check('keyboard '+width, async () => {
+                  await page.locator('#heroSearchKeyword').focus();
+                  await page.keyboard.press('Tab');
+                  assert.ok(await page.evaluate(() => document.activeElement.id==='heroSearchLocation'));
+                });
+                await check('search transfer '+width, async () => {
+                  await page.locator('#heroSearchKeyword').fill('PKINT010 synthetic query');
+                  await page.locator('#heroSearchForm button[type=submit]').click();
+                  assert.equal(await page.locator('#searchKeyword').inputValue(),'PKINT010 synthetic query');
+                  assert.equal(await page.locator('#jobResultsSummary').getAttribute('aria-live'),'polite');
+                });
+                for(const locale of ['km','en','zh-Hans']) {
+                  await check('locale '+locale+' '+width, async () => {
+                    await page.locator('#localeSelect').selectOption(locale);
+                    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pkaajobs_locale'))),locale);
+                    assert.equal(await page.locator('#searchKeyword').inputValue(),'PKINT010 synthetic query');
+                  });
+                }
+                await context.close();
+              }
+            } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }
+            assert.equal(failures.length,0,failures.join(', '));
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
