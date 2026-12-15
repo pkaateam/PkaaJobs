@@ -1588,6 +1588,7 @@ footer>.container{position:relative;z-index:1}
           </select>
         </div>
       </div>
+      <section class="field full" id="pkaateamCvImport" aria-label="PkaaCV profile import"></section>
       <section class="field full" aria-label="Private CV">
         <label for="candidateCvFile" data-profile-en="Private CV (PDF, max 10 MiB)" data-profile-km="ប្រវត្តិរូបឯកជន (PDF អតិបរមា 10 MiB)" data-profile-zh="私人简历（PDF，最大 10 MiB）">Private CV (PDF, max 10 MiB)</label>
         <input type="file" id="candidateCvFile" accept=".pdf,application/pdf">
@@ -2729,7 +2730,7 @@ function clearCandidateCvPreview(){
   if(candidateCvPreviewUrl){URL.revokeObjectURL(candidateCvPreviewUrl);candidateCvPreviewUrl=null;}
 }
 function closeModal(id) {
-  if(id==='profileModal')clearCandidateCvPreview();
+  if(id==='profileModal'){clearCandidateCvPreview();clearPkaaCvImport();}
   if(id==='applyModal')resetApplicationForm();
   const el = $(id);
   if (el) el.classList.remove('open');
@@ -2888,6 +2889,31 @@ async function withdrawApplication(idx) {
   toast(cleanupFailed?'Application removed, but document cleanup could not be confirmed. Reference '+application.reference:'Browser-only application removed.');
 }
 
+// PKAATEAM user-controlled CV handoff. Saving remains in the native profile flow.
+let pkaaCvImportView=null,pkaaCvImportLoading=null,pkaaCvImportEpoch=0;
+function clearPkaaCvImport(){pkaaCvImportEpoch++;pkaaCvImportView?.reset();}
+window.addEventListener('pkaa-business-reset',clearPkaaCvImport);
+window.addEventListener('pkaa-business-auth-change',clearPkaaCvImport);
+window.addEventListener('pkaa-auth-locale',()=>{
+  clearPkaaCvImport();pkaaCvImportView?.destroy();pkaaCvImportView=null;
+  if($('profileModal')?.classList.contains('open'))resetPkaaCvImport();
+});
+function resetPkaaCvImport(){
+  if(pkaaCvImportView){pkaaCvImportView.reset();return;}
+  if(pkaaCvImportLoading)return;
+  const epoch=pkaaCvImportEpoch;
+  pkaaCvImportLoading=import('./client/pkaateam-cv-import.mjs').then(({mountPkaaCvImport})=>{
+    if(epoch!==pkaaCvImportEpoch||!$('profileModal')?.classList.contains('open'))return;
+    const root=$('pkaateamCvImport');if(!root)return;
+    pkaaCvImportView=mountPkaaCvImport({root,document,translate:tr,
+      readIdentity:()=>$('profileModal')?.classList.contains('open')&&canApplyAsCandidate()&&currentUser?.profileLoaded===true?currentUser:null,
+      onChanged:updateProfileCompleteness});
+  }).catch(()=>{
+    if(epoch!==pkaaCvImportEpoch||!$('profileModal')?.classList.contains('open'))return;
+    const root=$('pkaateamCvImport');if(root)root.textContent=tr('PkaaCV import is unavailable. Reopen your profile to retry.','មិនអាចនាំចូលពី PkaaCV។ សូមបើកប្រវត្តិរូបម្តងទៀត។','PkaaCV 导入暂不可用，请重新打开个人资料重试。');
+  }).finally(()=>{pkaaCvImportLoading=null;if(epoch!==pkaaCvImportEpoch&&!pkaaCvImportView&&$('profileModal')?.classList.contains('open'))resetPkaaCvImport();});
+}
+
 // User Profile Modal
 function renderCandidateSavedJobsSummary(){
   const out=$('candidateSavedJobsSummary');
@@ -2959,6 +2985,7 @@ function openProfileModal() {
   }
   $('candidateCvFile').value='';
   $('candidateCvStatus').textContent='';
+  resetPkaaCvImport();
   updateProfileCompleteness();
   $('profileForm').oninput=updateProfileCompleteness;
   openModal('profileModal');
@@ -9108,3 +9135,4 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
 </script>
 </body>
 </html>
+

@@ -1,0 +1,24 @@
+name: PKAATEAM integration contracts
+
+on:
+  push:
+    branches: [develop/pkaateam-ai-native-20261215]
+  pull_request:
+    branches: [develop/build-006-authentication, develop/integration]
+
+permissions:
+  contents: read
+
+jobs:
+  integration-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify handoff, candidate import and reviewed hire export
+        run: node --test tests/pkaateam-handoff.test.mjs tests/pkaateam-cv-import.test.mjs tests/pkaateam-hire-export.test.mjs
+      - name: Verify existing vacancy submission retry behavior
+        run: node tests/vacancy-submission-idempotency.mjs
+

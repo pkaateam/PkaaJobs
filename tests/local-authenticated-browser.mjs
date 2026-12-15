@@ -1592,6 +1592,13 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
    res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(new URL('..'+req.url,import.meta.url),'utf8'));return;
   }
   // Serve only exact reviewed modules, not arbitrary repository paths.
+  // The posting form imports this module when saving a real vacancy draft.
+  if(req.method==='GET'&&req.url==='/client/vacancy-submission-idempotency.mjs'){
+   res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(new URL('../client/vacancy-submission-idempotency.mjs',import.meta.url),'utf8'));return;
+  }
+  if(req.method==='GET'&&['/client/pkaateam-cv-import.mjs','/integrations/pkaateam/handoff-v1.mjs'].includes(req.url)){
+   res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(new URL('..'+req.url,import.meta.url),'utf8'));return;
+  }
   if(req.method==='GET'&&['/client/proposals/notification-dashboard.mjs','/client/proposals/notification-inbox-client.mjs','/client/proposals/notification-inbox-view.mjs','/client/proposals/notification-localization.mjs'].includes(req.url)){
    res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(new URL('..'+req.url,import.meta.url),'utf8'));return;
   }
@@ -1616,6 +1623,22 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
  const malformed=await fetch(localOrigin+route,{method:'POST',headers:{origin:localOrigin,'content-type':'text/plain'},body:'{}',redirect:'error'});
  assert.equal(malformed.status,400);await malformed.body?.cancel();
  console.log('PASS authenticated browser fixture origin boundary and report content-type refusal');
+
+ // Check the actual module routes before authenticated forms need them.
+ const requiredModulePaths=['/client/vacancy-submission-idempotency.mjs','/client/pkaateam-cv-import.mjs','/integrations/pkaateam/handoff-v1.mjs'];
+ for(const path of requiredModulePaths){
+  const module=await fetch(localOrigin+path,{redirect:'error'});
+  assert.equal(module.status,200,'Required module must be available to the browser');
+  assert.equal(module.headers.get('content-type'),'text/javascript; charset=utf-8');
+  assert.equal(await module.text(),readFileSync(new URL('..'+path,import.meta.url),'utf8'));
+  for(const [method,rejectedPath] of [['POST',path],['GET',path+'?raw=1']]){
+   const rejected=await fetch(localOrigin+rejectedPath,{method,redirect:'error'});
+   assert.equal(rejected.status,404,'Fixture module route must stay exact and read-only');await rejected.body?.cancel();
+  }
+ }
+ const unreviewedModule=await fetch(localOrigin+'/tests/local-authenticated-browser.mjs',{redirect:'error'});
+ assert.equal(unreviewedModule.status,404);await unreviewedModule.body?.cancel();
+ console.log('PASS authenticated browser module content and exact route boundary');
 
  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-proxy-server','--no-sandbox','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size='+viewport,'http://127.0.0.1:'+server.address().port+'/'],{detached:true,stdio:'ignore',env:{PATH:process.env.PATH,HOME:process.env.HOME}});
  chromeClosed=new Promise(resolve=>chrome.once('close',resolve));
