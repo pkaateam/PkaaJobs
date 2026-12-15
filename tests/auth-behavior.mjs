@@ -3858,8 +3858,8 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.equal(await ctx.submitCloudVacancy(data,'pending'),retryId);
  assert.equal(calls.length,2,'ambiguous insert must perform one owner-scoped read-after-write');
  assert.equal(calls[1].method,undefined);
- assert.match(calls[1].path,/id=eq\\.30000000-0000-4000-8000-000000000004/);
- assert.match(calls[1].path,/created_by=eq\\.10000000-0000-4000-8000-000000000001/);
+ assert.match(calls[1].path,/id=eq\.30000000-0000-4000-8000-000000000004/);
+ assert.match(calls[1].path,/created_by=eq\.10000000-0000-4000-8000-000000000001/);
  console.log('PASS DEV-088 ambiguous insert recovery is scoped to the generated UUID and authenticated owner');
 
  ctx.crypto.randomUUID=()=>retryId;
