@@ -89,3 +89,12 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Added fail-closed cases for unverified companies, company-owner/creator mismatch, pending and rejected states, expired vacancies, missing company joins and malformed vacancy IDs. Added stale-response cancellation checks for both session-generation and account-identity changes.
 - This improves on the earlier source-string contract checks by executing the native search function. It remains a mocked transport harness: it does not prove a real signed-out browser session or hosted Foundation RLS/PostgREST behavior.
 - Code commit `34ccebb5f4effff58fd4c2cefbb1719bcdec297b` adds the behavior tests. CI has not yet reported a run for that commit; do not count this increment as verified until the native harness and disposable PostgreSQL job pass on the updated branch.
+
+
+## Native public-search and cursor execution coverage (CI pending)
+
+- Public-search behavior coverage now extracts the native `vacancyPublicationKey()`, `currentVacancyExpiry()`, `vacancyAfter()` and `addVacancyCursor()` helpers from `index.html` and executes them with the actual `searchServerVacancies()` function in the synthetic harness.
+- Pagination assertions now check the exact 50th-row cursor and reject out-of-order vacancy IDs instead of replacing the native cursor helpers with permissive mocks.
+- Commits `c6962c6cdc2d24d80f3d2484bb4b8c9184c1097a` and `055786a934876a5c8e84774eb66e3d2640041613` contain the cursor-helper coverage and its source-separator correction.
+- GitHub currently reports no workflow run for commit `055786a934876a5c8e84774eb66e3d2640041613`. The new behavior tests and cursor checks remain unverified until CI executes on this branch. Existing earlier successful runs do not cover these additions.
+- These are mocked transport tests. Hosted Foundation RLS/PostgREST behavior and a real signed-out browser acceptance remain open.
