@@ -14,6 +14,8 @@ The live ledger returned **63 entries**. The snapshot is stored at `docs/evidenc
 - Latest entry: `20261202092103_build_009_idempotent_security_incident_creation`
 - Entries with SQL source recovered by this work: **0**
 - Disposable database branches: **0** (only default `main` is available)
+- Reconciliation CLI: **PASS** against the 63-entry snapshot and an empty recovered-SQL directory; output reported 63 missing SQL sources, 0 recovered SQL files, 0 untracked files, 0 duplicate versions, 0 name mismatches, and no ordering mismatch.
+- Node unit tests: **10 passed, 0 failed** on the local Node.js v22.16.0 test run. The suite includes CLI envelope integration coverage using synthetic data.
 - RLS acceptance: **not run**
 
 ## Safe use
