@@ -10,7 +10,7 @@ import {withLocalFixtures} from './local-fixture-provisioning.mjs';
 import {runFixtureHarnesses} from './local-acceptance-runner.mjs';
 import {runAuthenticatedBrowser} from './local-authenticated-browser.mjs';
 import {verifyCandidateAlertCloudRuntime} from './candidate-alert-cloud-runtime.mjs';
-const approvedRuntimeRef=()=>process.env.GITHUB_REF==='refs/heads/develop/build-006-authentication'||(process.env.GITHUB_EVENT_NAME==='workflow_dispatch'&&process.env.GITHUB_REF==='refs/heads/develop/pkaateam-cv-real-browser-acceptance-20261216');
+const approvedRuntimeRef=()=>process.env.GITHUB_REF==='refs/heads/develop/build-006-authentication'||(process.env.GITHUB_EVENT_NAME==='workflow_dispatch'&&['refs/heads/develop/pkaateam-cv-real-browser-acceptance-20261216','refs/heads/develop/pkaateam-cv-signout-read-acceptance-20261216'].includes(process.env.GITHUB_REF));
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emails=/^pkaajobs-(?:admin-test-(?:admin|candidate|employer)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 function database(env){

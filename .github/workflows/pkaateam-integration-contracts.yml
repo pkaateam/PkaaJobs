@@ -2,9 +2,9 @@ name: PKAATEAM integration contracts
 
 on:
   push:
-    branches: [develop/pkaateam-ai-native-20261215, develop/pkaateam-cv-duplicate-json-hardening-20261216, develop/pkaateam-cv-import-ui-acceptance-20261216, develop/pkaateam-cv-import-stale-review-20261216, develop/pkaateam-cv-transfer-lifecycle-20261216, develop/pkaateam-cv-mounted-expiry-20261216, develop/pkaateam-cv-real-browser-acceptance-20261216]
+    branches: [develop/pkaateam-ai-native-20261215, develop/pkaateam-cv-duplicate-json-hardening-20261216, develop/pkaateam-cv-import-ui-acceptance-20261216, develop/pkaateam-cv-import-stale-review-20261216, develop/pkaateam-cv-transfer-lifecycle-20261216, develop/pkaateam-cv-mounted-expiry-20261216, develop/pkaateam-cv-real-browser-acceptance-20261216, develop/pkaateam-cv-signout-read-acceptance-20261216]
   pull_request:
-    branches: [develop/build-006-authentication, develop/integration, develop/pkaateam-ai-native-20261215, develop/pkaateam-cv-duplicate-json-hardening-20261216, develop/pkaateam-cv-mounted-expiry-20261216]
+    branches: [develop/build-006-authentication, develop/integration, develop/pkaateam-ai-native-20261215, develop/pkaateam-cv-duplicate-json-hardening-20261216, develop/pkaateam-cv-mounted-expiry-20261216, develop/pkaateam-cv-real-browser-acceptance-20261216]
 
 permissions:
   contents: read
