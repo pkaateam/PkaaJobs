@@ -184,3 +184,10 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - The guard also checks the core capture scope (`jobs`, `companies`, `user_roles`) and confirms that the optional Storage capture documents its `storage.buckets` / `storage.objects` preflight.
 - Added the guard to the DEV-088 Actions workflow. The new test and workflow change are committed in `cf8ea41ffb726f229d0228ec180f775b76789ec9` and `317311af1c1af0cac2ff9fd2412ecec8fb3db3e8` respectively.
 - This is a static safety guard, not execution against Foundation. An authorized operator must still run the scripts in the intended project, export all result sets, identify the environment and capture time, and review/redact function definitions before sharing. The optional Storage script must only be run after confirming both managed relations exist.
+
+## Read-only capture guard expansion (CI re-verification pending)
+
+- Expanded the static capture guard from line-start keyword checks to a statement allowlist: after stripping SQL line comments, every semicolon-delimited statement must begin with `BEGIN READ ONLY`, `SELECT` or `COMMIT`. Added explicit rejection checks for write, DDL, privilege, session/maintenance and control-flow keywords, plus password-catalog references.
+- GitHub Actions run `49508510437` (run 75) failed at the new guard. The full native vacancy harness and syntax checks passed; the allowlist assertion incorrectly escaped whitespace tokens in its regular expression. The disposable PostgreSQL stages were correctly skipped after the guard failure.
+- Corrected the statement matcher and password-catalog matcher in commits `c080d1f220eddb7806f8c43c4af8a657b8d3b9c9` and `6f822962e3a257d57946007ea8072275ed21f9ba`. CI for the corrected head has not yet been confirmed; do not treat this expansion as verified until a subsequent run passes.
+- The prior complete run `49507918970` (run 74) remains green for the earlier capture guard, native harness and disposable PostgreSQL acceptance.
