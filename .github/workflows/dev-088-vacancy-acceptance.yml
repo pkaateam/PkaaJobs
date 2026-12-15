@@ -26,8 +26,13 @@ jobs:
         run: node --check tests/auth-behavior.mjs
       - name: Execute native authentication and vacancy acceptance harness
         run: node tests/auth-behavior.mjs
-      - name: Verify disposable database test syntax
-        run: node --check tests/dev-088-vacancy-db.mjs
+      - name: Verify disposable database and capture manifest test syntax
+        run: |
+          node --check tests/dev-088-vacancy-db.mjs
+          node --check tests/dev-088-capture-manifest.mjs
+          node --check tests/dev-088-capture-manifest.test.mjs
+      - name: Validate Foundation capture manifest acceptance rules
+        run: node tests/dev-088-capture-manifest.test.mjs
       - name: Verify read-only Foundation capture scripts
         run: node tests/dev-088-capture-safety.mjs
       - name: Start disposable PostgreSQL fixture
