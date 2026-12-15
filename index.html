@@ -3573,6 +3573,12 @@ async function companyImage(file, background=false) {
   } finally { URL.revokeObjectURL(source); }
 }
 
+let vacancySubmissionIdentityPromise=null;
+async function acquireVacancySubmissionIdentity(owner,generation,destination,payload){
+  vacancySubmissionIdentityPromise??=import('./client/vacancy-submission-idempotency.mjs').then(({createVacancySubmissionIdentity})=>createVacancySubmissionIdentity());
+  const identity=await vacancySubmissionIdentityPromise;
+  return {identity,id:identity.acquire({owner,generation,destination,payload})};
+}
 let submitCloudVacancy=null;
 $('postForm').addEventListener('submit', async event => {
   event.preventDefault();
@@ -7318,13 +7324,20 @@ if(sharedNotificationCenterReleased===true){
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
    if(!same()||!currentUser.ownedCompanies?.some(c=>c.id===data.company_id&&c.owner_id===owner))throw Error('An owned company and employer account are required.');
-   const id=crypto.randomUUID();
-   const payload={id,company_id:data.company_id,created_by:owner,title:data.title,description:data.description,location:data.location,employment_type:data.employment_type,salary_min:data.salary_min,salary_max:data.salary_max,currency:'USD',expires_at:data.expires_at,status:destination,job_category:data.job_category,industry:data.industry,discipline:data.discipline,career_level:data.career_level,experience:data.experience,work_mode:data.work_mode,qualification:data.qualification,skills:data.skills};
-   let rows;
-   try{rows=await api('/rest/v1/jobs','POST',payload,'return=representation');}
-   catch(error){if(!same())return null;rows=await api('/rest/v1/jobs?select=id,created_by,company_id,status&id=eq.'+encodeURIComponent(id)+'&created_by=eq.'+encodeURIComponent(owner)).catch(()=>null);}
+   const payload={company_id:data.company_id,created_by:owner,title:data.title,description:data.description,location:data.location,employment_type:data.employment_type,salary_min:data.salary_min,salary_max:data.salary_max,currency:'USD',expires_at:data.expires_at,status:destination,job_category:data.job_category,industry:data.industry,discipline:data.discipline,career_level:data.career_level,experience:data.experience,work_mode:data.work_mode,qualification:data.qualification,skills:data.skills};
+   const {identity,id}=await acquireVacancySubmissionIdentity(owner,generation,destination,payload);
    if(!same())return null;
-   if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==id||rows[0].created_by!==owner||rows[0].company_id!==data.company_id||rows[0].status!==destination)throw Error('Submission not confirmed. Check your company vacancies before retrying. Reference: '+id);
+   const request={...payload,id};
+   let rows;
+   try{rows=await api('/rest/v1/jobs','POST',request,'return=representation');}
+   catch(error){
+     if(!same())return null;
+     try{rows=await api('/rest/v1/jobs?select=id,created_by,company_id,status&id=eq.'+encodeURIComponent(id)+'&created_by=eq.'+encodeURIComponent(owner));}
+     catch{if(!same())return null;throw Error('Submission status could not be confirmed. Retry this form unchanged to reuse the same reference.');}
+   }
+   if(!same())return null;
+   if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==id||rows[0].created_by!==owner||rows[0].company_id!==data.company_id||rows[0].status!==destination)throw Error('Submission not confirmed. Refresh your company vacancies or retry this form unchanged. Reference: '+id);
+   identity.confirm({owner,generation,id});
    return id;
  };
  handle('employerVacanciesRefresh',async()=>{
