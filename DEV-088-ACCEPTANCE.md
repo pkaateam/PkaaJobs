@@ -37,14 +37,15 @@ The public-discovery assertions inspect the exact native query and row-validatio
 
 ## Verification status
 
-- Latest test harness revision: `136ab9971e2725458675d9db962bd946ea6430dd`.
+- Native behavior harness revision: `c45adcf8eab3ec4892891d83f021f3fc42b1d03d`.
 - Added `.github/workflows/dev-088-vacancy-acceptance.yml`, scoped to this review branch and pull requests targeting `main`; it runs Node 22 syntax and behavior checks without secrets or database writes.
 - GitHub Actions run `49494194573` completed **successfully** on 15 December 2026. The exact run includes the four DEV-088 submission assertions, four founder moderation assertions, and the public discovery source-contract assertion. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49494194573).
 - The first CI attempt exposed incorrect synthetic DOM child indexes; corrected in harness revision `c45adcf8eab3ec4892891d83f021f3fc42b1d03d`, then reran successfully.
+- An earlier database-fixture attempt exposed missing SQL statement separators between captured function definitions; the fixture was corrected before acceptance.
 - GitHub Actions run `49495368014` completed **successfully**. It ran the behavior harness and a disposable PostgreSQL fixture that loads the exact captured `review_pending_vacancy_atomic`, wrapper, revision guard, atomic-decision guard, audit-capture trigger and `is_admin` definitions from the 3 December 2026 Foundation reference snapshot. [Database acceptance run](https://github.com/pkaateam/PkaaJobs/actions/runs/49495368014).
 - The disposable database checks approval, rejection reason retention, compare-and-set replay rejection, non-admin denial, self-review denial, unverified/expired/company-owner-mismatch rejection, direct authenticated status-update denial, revision advancement and exact audit-evidence reconciliation.
 - This fixture is **not a live Foundation connection**. The source catalog is explicitly marked reference-only and not approved executable restoration. The fixture does not prove that the currently hosted project has these exact definitions, current RLS policies, grants, triggers or data.
-- These tests use synthetic identities and a mocked Foundation transport. They do not prove live RLS, trigger behavior, private storage authorization, actual employer account acceptance, founder RPC authorization, or signed-out public discovery.
+- The Node UI tests use synthetic identities and a mocked Foundation transport; the disposable SQL fixture exercises the captured reference definitions. Neither establishes that the hosted Foundation environment currently matches the snapshot, nor proves live RLS, live grants, private storage authorization, actual employer account acceptance or signed-out browser discovery.
 
 ## Remaining acceptance work
 
