@@ -27,10 +27,23 @@ export async function runTelegramAdapterFixture({claims,credential,verifyCredent
   return proofId;
  }
  console.log('Telegram adapter fixture: seed signed link');
- const link={operation:'link',credential,initData,proofId:proof('link',{authDate,telegramUserId,replayKey})};
- await verifySession(credential);
- const probe=await connect();
- try{await probe.query('select 1');}finally{await probe.release(false);}
+ let phase='proof-setup',link;
+ try {
+  link={operation:'link',credential,initData,proofId:proof('link',{authDate,telegramUserId,replayKey})};
+  console.log('Telegram adapter fixture: link proof seeded');
+  phase='session-verification';
+  await verifySession(credential);
+  console.log('Telegram adapter fixture: provider session verified');
+  phase='database-checkout';
+  const probe=await connect();
+  let probePassed=false;
+  try{phase='database-probe';await probe.query('select 1');probePassed=true;}
+  finally{if(probePassed)phase='database-release';await probe.release(false);}
+ }catch(error){
+  // Fixed phase names only; never print credentials, SQL, or raw errors.
+  console.error('Telegram adapter fixture: initial check failed phase='+phase);
+  throw error;
+ }
  console.log('Telegram adapter fixture: verified provider and database checkout');
  assert.equal((await store(link)).status,'linked');
  console.log('Telegram adapter fixture: link committed');
