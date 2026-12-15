@@ -13,7 +13,7 @@ Provide a safe way to compare a read-only Supabase migration-ledger export with 
 
 The authorized GitHub account exposed three PkaaTeam repositories in the current repository inventory: PkaaJobs (public and code-search indexed), PkaaCV (private and not code-search indexed), and PkaaHR (private and not code-search indexed). Searches of the indexed organization scope for the exact initial migration filename, exact atomic vacancy-review migration filename, `review_pending_vacancy_atomic`, `supabase/migrations`, and the PkaaJobs historical archive terms returned no matches.
 
-This is a bounded search result, not proof that no founder archive, local archive, unindexed private repository content, or external backup exists. The exact original SQL package remains unrecovered in the sources inspected.
+This is a bounded search result, not proof that no founder archive, local archive, unindexed private repository content, or external backup exists. The exact initial and atomic vacancy-review migration paths were also probed directly on the accessible PkaaCV and PkaaHR default branches; all four content requests returned GitHub 404. This establishes only that those exact paths were not available there, not that the repositories contain no other archive paths. The exact original SQL package remains unrecovered in the sources inspected.
 
 ## Utility
 
