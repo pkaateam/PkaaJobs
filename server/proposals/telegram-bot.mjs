@@ -13,8 +13,9 @@ function authorized(expected,received){
 }
 function field(value,max=120){return typeof value==='string'?Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,' ').trim()).slice(0,max).join(''):'';}
 function locale(value){return typeof value==='string'&&/^km(?:-|$)/i.test(value)?'km':typeof value==='string'&&/^zh(?:-|$)/i.test(value)?'zh':'en';}
+const languageLabels={en:{language:'Language',choose:'Choose your language:',saved:'Language preference saved.',failed:'Could not save your language preference. Please try again.',en:'English',km:'ភាសាខ្មែរ',zh:'中文'},km:{language:'ភាសា',choose:'សូមជ្រើសរើសភាសា៖',saved:'បានរក្សាទុកចំណូលចិត្តភាសា។',failed:'មិនអាចរក្សាទុកភាសាបានទេ។ សូមព្យាយាមម្ដងទៀត។',en:'English',km:'ភាសាខ្មែរ',zh:'中文'},zh:{language:'语言',choose:'请选择您的语言：',saved:'语言偏好已保存。',failed:'无法保存语言偏好，请重试。',en:'English',km:'ភាសាខ្មែរ',zh:'中文'}};
 function response(status,body=null){return {status,body};}
-export function createTelegramBotProposal({enabled=false,webhookSecret,readPublicJobs,admitUpdate,now=()=>Date.now()}={}){
+export function createTelegramBotProposal({enabled=false,webhookSecret,readPublicJobs,admitUpdate,getLanguagePreference,saveLanguagePreference,now=()=>Date.now()}={}){
  return async function handle({method,secretHeader,body}={}){
   if(!enabled)return response(503);
   if(method!=='POST')return response(405);
@@ -26,12 +27,17 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   if(!m||m.chat?.type!=='private'||!Number.isSafeInteger(m.chat.id)||m.chat.id<=0||m.from?.id!==m.chat.id||m.from?.is_bot!==false||typeof m.text!=='string')return response(200);
   if(typeof admitUpdate!=='function')return response(503);
   try{if(await admitUpdate({updateId:update.update_id,chatId:m.chat.id})!==true)return response(200);}catch{return response(503);}
-  const t=copy[locale(m.from.language_code)];
+  let selected=locale(m.from.language_code);
+  if(typeof getLanguagePreference==='function'){try{const saved=await getLanguagePreference({telegramUserId:m.from.id});if(['en','km','zh'].includes(saved))selected=saved;}catch{}}
+  const t=copy[selected],labels=languageLabels[selected];
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
-  const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:t.menuJobs},{text:t.menuSearch}],[{text:t.menuHelp},{text:t.menuAccount}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
+  const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:t.menuJobs},{text:t.menuSearch}],[{text:t.menuHelp},{text:t.menuAccount}],[{text:labels.language}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
   if(m.text.length>256)return reply(t.help);
   const command=m.text.trim();
   if(/^\/(?:start|menu)(?:@[^\s]+)?$/i.test(command))return menu();
+  if(command==='/language'||command===labels.language)return response(200,{method:'sendMessage',chat_id:m.chat.id,text:labels.choose,reply_markup:{keyboard:[[{text:labels.en},{text:labels.km},{text:labels.zh}]],resize_keyboard:true,one_time_keyboard:true}});
+  const chosenLanguage=command===labels.en?'en':command===labels.km?'km':command===labels.zh?'zh':null;
+  if(chosenLanguage){if(typeof saveLanguagePreference!=='function')return reply(labels.failed);try{const saved=await saveLanguagePreference({telegramUserId:m.from.id,language:chosenLanguage,explicitUserChoice:true});return reply(saved===true?languageLabels[chosenLanguage].saved:labels.failed);}catch{return reply(labels.failed);}}
   if(command===t.menuJobs)m.text='/jobs';
   if(command===t.menuSearch)return reply(({en:'Send: /search <job title>. Example: /search Accountant in Phnom Penh',km:'ផ្ញើ៖ /search <មុខតំណែង>។ ឧទាហរណ៍៖ /search Accountant in Phnom Penh',zh:'发送：/search <职位名称>。例如：/search Accountant in Phnom Penh'})[locale(m.from.language_code)]);
   if(command===t.menuHelp)return reply(t.help);
