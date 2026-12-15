@@ -3800,3 +3800,84 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  confirmClear=true;handlers.click();assert.equal(stored,null);
  console.log('PASS bounded local advertising draft storage, explicit no-send status, malformed storage, quota and confirmed deletion');
 }
+
+
+// DEV-088: exercise the native employer vacancy insert adapter with synthetic identities and a mocked Foundation transport.
+{
+ const begin=source.indexOf('submitCloudVacancy=async function(data,destination=');
+ const end=source.indexOf("handle('employerVacanciesRefresh'",begin);
+ assert.ok(begin>=0&&end>begin,'native vacancy submission adapter must remain present');
+ const owner='10000000-0000-4000-8000-000000000001';
+ const company='20000000-0000-4000-8000-000000000002';
+ const rowId='30000000-0000-4000-8000-000000000003';
+ const data={company_id:company,title:'Synthetic Site Engineer',description:'Synthetic vacancy only',location:'Phnom Penh',employment_type:'Full-time',salary_min:300,salary_max:500,expires_at:'2027-01-31T16:59:59.000Z',job_category:'Engineering',industry:'Construction',discipline:'Civil',career_level:'Mid',experience:'3 years',work_mode:'On-site',qualification:'Degree',skills:'AutoCAD'};
+ let allowed=true,calls=[];
+ const ctx={
+  account:{user:{id:owner}},
+  currentUser:{id:owner,ownedCompanies:[{id:company,owner_id:owner}]},
+  sessionGeneration:7,
+  canPostAsEmployer:()=>allowed,
+  crypto:{randomUUID:()=>rowId},
+  api:async(path,method,body,prefer)=>{
+   calls.push({path,method,body,prefer});
+   return [{id:rowId,created_by:owner,company_id:company,status:'draft'}];
+  },
+  submitCloudVacancy:null
+ };
+ runInNewContext(source.slice(begin,end),ctx);
+ assert.equal(await ctx.submitCloudVacancy(data,'draft'),rowId);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].path,'/rest/v1/jobs');
+ assert.equal(calls[0].method,'POST');
+ assert.equal(calls[0].prefer,'return=representation');
+ assert.deepEqual(JSON.parse(JSON.stringify(calls[0].body)),{
+  id:rowId,company_id:company,created_by:owner,title:data.title,description:data.description,
+  location:data.location,employment_type:data.employment_type,salary_min:300,salary_max:500,
+  currency:'USD',expires_at:data.expires_at,status:'draft',job_category:'Engineering',
+  industry:'Construction',discipline:'Civil',career_level:'Mid',experience:'3 years',
+  work_mode:'On-site',qualification:'Degree',skills:'AutoCAD'
+ });
+ allowed=false;
+ await assert.rejects(ctx.submitCloudVacancy(data,'pending'),/owned company and employer account/);
+ assert.equal(calls.length,1,'unauthorized employer must not reach Foundation');
+ allowed=true;
+ const otherCompany='20000000-0000-4000-8000-000000000099';
+ await assert.rejects(ctx.submitCloudVacancy({...data,company_id:otherCompany},'pending'),/owned company and employer account/);
+ await assert.rejects(ctx.submitCloudVacancy(data,'approved'),/Invalid vacancy status/);
+ assert.equal(calls.length,1,'invalid ownership and status must not reach Foundation');
+ console.log('PASS DEV-088 native employer insert payload, owner/company gate and draft/pending-only status boundary');
+
+ const retryId='30000000-0000-4000-8000-000000000004';
+ ctx.crypto.randomUUID=()=>retryId;
+ calls=[];
+ ctx.api=async(path,method,body,prefer)=>{
+  calls.push({path,method,body,prefer});
+  if(method==='POST')throw Error('synthetic connection reset after request');
+  return [{id:retryId,created_by:owner,company_id:company,status:'pending'}];
+ };
+ assert.equal(await ctx.submitCloudVacancy(data,'pending'),retryId);
+ assert.equal(calls.length,2,'ambiguous insert must perform one owner-scoped read-after-write');
+ assert.equal(calls[1].method,undefined);
+ assert.match(calls[1].path,/id=eq\\.30000000-0000-4000-8000-000000000004/);
+ assert.match(calls[1].path,/created_by=eq\\.10000000-0000-4000-8000-000000000001/);
+ console.log('PASS DEV-088 ambiguous insert recovery is scoped to the generated UUID and authenticated owner');
+
+ ctx.crypto.randomUUID=()=>retryId;
+ ctx.api=async(path,method)=>{
+  if(method==='POST')throw Error('synthetic connection reset');
+  return [];
+ };
+ await assert.rejects(ctx.submitCloudVacancy(data,'pending'),new RegExp('Submission not confirmed.*'+retryId));
+ console.log('PASS DEV-088 missing read-after-write confirmation fails closed with the vacancy reference');
+
+ let finishInsert;
+ calls=[];
+ ctx.api=()=>new Promise(resolve=>{finishInsert=resolve;});
+ const pending=ctx.submitCloudVacancy(data,'draft');
+ assert.equal(typeof finishInsert,'function');
+ ctx.sessionGeneration++;
+ finishInsert([{id:retryId,created_by:owner,company_id:company,status:'draft'}]);
+ assert.equal(await pending,null);
+ assert.equal(calls.length,0);
+ console.log('PASS DEV-088 stale session completion is discarded after the authenticated generation changes');
+}
