@@ -1,0 +1,28 @@
+name: AI-R06 scoped integrated platform regression
+on:
+  push:
+    branches: [develop/ai-r01-unified-core]
+permissions:
+  contents: read
+jobs:
+  integrated-ai-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact revision and accepted multilingual ancestry
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/develop/ai-r01-unified-core
+          git merge-base --is-ancestor 9215b4510f978b53b1603429955e13aa8cf43e1c HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Verify scoped cross-module AI composition
+        run: |
+          test "$(node --version)" = v22.23.5
+          node --test tests/ai-r06-integrated-platform.test.mjs
