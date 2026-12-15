@@ -24,10 +24,10 @@ assert.equal(identity.confirm({owner,generation:7,id:first}),true,'Only the matc
 
 const next=identity.acquire({...request,payload:{...payload,title:'Different vacancy'}});
 assert.equal(next,ids[1],'A changed submission can start after the prior one is confirmed');
+assert.equal(identity.confirm({owner,generation:7,id:next}),true);
 assert.equal(identity.acquire({...request,owner:'10000000-0000-4000-8000-000000000002'}),ids[2],'A different account receives a separate identity');
 assert.equal(identity.acquire({...request,generation:8}),ids[3],'A new authenticated session receives a separate identity');
 assert.throws(()=>identity.acquire({...request,generation:-1}),/Invalid vacancy submission identity/);
 assert.throws(()=>identity.acquire({...request,destination:'approved'}),/Invalid vacancy submission identity/);
-assert.equal(identity.confirm({owner,generation:7,id:next}),true);
 identity.reset();
 console.log('PASS vacancy submission retry identity: stable UUID, immutable uncertain payload, owner/session isolation and explicit confirmation');
