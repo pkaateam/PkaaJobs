@@ -27,6 +27,7 @@ const unverifiedJob='40000000-0000-4000-8000-000000000003';
 const expiredJob='40000000-0000-4000-8000-000000000004';
 const selfJob='40000000-0000-4000-8000-000000000005';
 const mismatchJob='40000000-0000-4000-8000-000000000006';
+const directJob='40000000-0000-4000-8000-000000000007';
 const setup='create role authenticated nologin;\ncreate schema auth;\ncreate schema private;\ncreate function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting(\'request.jwt.claim.sub\',true),\'\')::uuid $$;\ncreate table public.user_roles(user_id uuid not null,role text not null,primary key(user_id,role));\ncreate table public.companies(id uuid primary key,owner_id uuid not null,verification_status text not null);\ncreate table public.jobs(id uuid primary key,company_id uuid not null,created_by uuid not null,status text not null,updated_at timestamptz not null default now(),expires_at timestamptz,title text not null,description text not null);\ncreate table public.job_review_events(id uuid primary key default gen_random_uuid(),job_id uuid not null references public.jobs(id),reviewer_id uuid not null,action text not null,notes text,created_at timestamptz not null default now());\ncreate table public.audit_evidence_register(source text not null,event_id uuid not null,action text not null,event_at timestamptz not null,captured_at timestamptz not null default now(),primary key(source,event_id));\n';
 const functions=[
  fn(privateCatalog,'is_admin'),
