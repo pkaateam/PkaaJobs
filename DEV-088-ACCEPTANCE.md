@@ -34,7 +34,7 @@ The SQL installation regression was fixed by installing each captured function i
 
 ## CI concurrency hardening
 
-The workflow previously used `cancel-in-progress: true`, which cancelled a run when another commit arrived during rapid iteration. On 15 December 2026, the setting was changed to `false` in commit `766ae1a3b17060fafbb10039289247ee33f71c5b`, so each queued acceptance run can complete rather than being superseded by a newer push. A new run for this workflow-only change must be checked before treating that exact revision as CI-verified.
+The workflow previously used `cancel-in-progress: true`, which cancelled a run when another commit arrived during rapid iteration. On 15 December 2026, the setting was changed to `false` in commit `766ae1a3b17060fafbb10039289247ee33f71c5b`, so each queued acceptance run can complete rather than being superseded by a newer push. Workflow-only revision `766ae1a3b17060fafbb10039289247ee33f71c5b` was verified by run `49498098177`, which completed successfully with all 11 job steps (including cleanup) successful. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49498098177).
 
 ## Important limits / remaining acceptance
 
