@@ -71,3 +71,7 @@ for(const required of [
 }
 assert.ok(runbook.includes('No credentials') || runbook.includes('credentials'),'Operator runbook must explicitly govern credentials');
 console.log('PASS authorized capture runbook controls and handoff checklist');
+
+assert.ok(runbook.includes('node tests/dev-088-capture-manifest.mjs'),'Runbook must document the manifest validator command');
+assert.ok(runbook.includes('does not inspect export file contents'),'Runbook must state manifest validator limitations');
+console.log('PASS manifest validator handoff and evidence limitations are documented');
