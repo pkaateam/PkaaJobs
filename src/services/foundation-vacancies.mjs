@@ -12,25 +12,21 @@ export function mapEmployerFormToFoundationDraft(form,companyId){
  const district=typeof form.postDistrict==="string"?form.postDistrict.trim():"";
  const skills=typeof form.preferred==="string"?form.preferred.split(",").map(v=>v.trim()).filter(Boolean):[];
  const value=(key)=>typeof form[key]==="string"?form[key].trim():"";
- const mapped={
-  company_id:companyId,
-  title:value("newJobTitle"),
-  description:value("newJobDescription"),
-  employment_type:value("newJobType")||null,
-  location:district?district+", "+base:base,
-  job_category:value("postingGroup")||null,
-  industry:value("postIndustry")||null,
-  discipline:value("newJobCategory")||null,
-  career_level:value("newJobLevel")||null,
-  experience:value("newJobExperience")||null,
-  work_mode:value("newJobMode")||null,
-  qualification:value("newJobQualification")||null,
-  skills
- };
+ const mapped={company_id:companyId,title:value("newJobTitle"),description:value("newJobDescription"),employment_type:value("newJobType")||null,location:district?district+", "+base:base,job_category:value("postingGroup")||null,industry:value("postIndustry")||null,discipline:value("newJobCategory")||null,career_level:value("newJobLevel")||null,experience:value("newJobExperience")||null,work_mode:value("newJobMode")||null,qualification:value("newJobQualification")||null,skills};
  return {...mapped,...validateVacancyDraft(mapped)};
 }
 export function pickDraftFields(input){if(!input||typeof input!=="object"||Array.isArray(input))throw new TypeError("Vacancy changes must be an object");const result={};for(const [key,value] of Object.entries(input))if(DRAFT_FIELDS.has(key))result[key]=value;if(!Object.keys(result).length)throw new TypeError("No editable vacancy fields supplied");return result;}
 async function requireSignedInUser(client){if(!client?.auth?.getUser)throw new TypeError("A configured Supabase client is required");const{data,error}=await client.auth.getUser();if(error)throw error;if(!data?.user?.id)throw new Error("Sign-in is required");return data.user;}
+/** List only companies owned by the authenticated employer. The companies RLS policy is authoritative. */
+export async function listEmployerCompanies(client){
+ const user=await requireSignedInUser(client);
+ const{data:role,error:roleError}=await client.from("user_roles").select("id").eq("user_id",user.id).eq("role","employer").limit(1).maybeSingle();
+ if(roleError)throw roleError;
+ if(!role)throw new Error("Employer role is required");
+ const{data,error}=await client.from("companies").select("id,name,verification_status").eq("owner_id",user.id).order("name",{ascending:true});
+ if(error)throw error;
+ return data??[];
+}
 /** Create a private draft. Foundation RLS enforces company ownership and authorization. */
 export async function createEmployerDraft(client,input){const user=await requireSignedInUser(client);const validated=validateVacancyDraft(input);const payload={...pickDraftFields(input),...validated,created_by:user.id,status:"draft"};const{data,error}=await client.from("jobs").insert(payload).select("*").single();if(error)throw error;return data;}
 /** Update only a still-private draft owned by the signed-in employer. */
