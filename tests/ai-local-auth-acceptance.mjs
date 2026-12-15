@@ -64,10 +64,11 @@ const auth={
  async getClaims(token){const r=await request('/auth/v1/user',{token});return r.status===200?{data:{claims:decode(token)}}:{error:true};},
  async getUser(token){const r=await request('/auth/v1/user',{token});return r.status===200?{data:{user:r.data}}:{error:true};}
 };
+const runtimePassword=randomBytes(32).toString('hex');
 let acquisitions=0;
 let disposed=0;
 async function connect(){ acquisitions++;
- const child=spawn('docker',['exec','-i',container,'psql',...args],{stdio:['pipe','pipe','pipe']});
+ const child=spawn('psql',['-X','-qAt','-h','127.0.0.1','-p','54322','-U','pkaa_ai_runtime','-d','postgres','-v','ON_ERROR_STOP=1'],{env:{PATH:process.env.PATH,PGPASSWORD:runtimePassword,PGCONNECT_TIMEOUT:'3',PGOPTIONS:'-c statement_timeout=1500 -c lock_timeout=800'},stdio:['pipe','pipe','pipe']});
  let pending,buffer='',closed=false,pid;
  const done=new Promise(resolve=>child.once('close',resolve));
  const fail=()=>{closed=true;if(pending){const p=pending;pending=null;clearTimeout(p.timer);p.reject(Error('Fixture connection unavailable'));}};
@@ -76,7 +77,7 @@ async function connect(){ acquisitions++;
  function run(q){if(closed||pending)throw Error('Fixture connection unavailable');return new Promise((resolve,reject)=>{const marker='DONE_'+randomUUID().replaceAll('-','');const timer=setTimeout(()=>{fail();child.kill();},5000);pending={marker,lines:[],resolve,reject,timer};child.stdin.write(q+';\n\\echo '+marker+'\n');});}
  try{
   pid=Number((await run('select pg_backend_pid()'))[0]);assert.ok(Number.isSafeInteger(pid)&&pid>0);
-  await run("set statement_timeout='1500ms'");await run("set lock_timeout='800ms'");await run('set session authorization pkaa_ai_runtime');
+  assert.equal((await run('select current_user,session_user'))[0],'pkaa_ai_runtime|pkaa_ai_runtime');
  }catch(e){child.stdin.end();await done;throw e;}
  return {async query(source,params=[]){
   assert.ok(!source.includes(';'));const q=source.replace(/\$(\d+)/g,(_,n)=>{assert.ok(Number(n)<=params.length);return literal(params[Number(n)-1]);});
@@ -84,30 +85,38 @@ async function connect(){ acquisitions++;
   if(/^select /i.test(q)){const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+q+") q");assert.equal(lines.length,1);return {rows:JSON.parse(lines[0])};}
   assert.match(q,/^(begin|commit|rollback|set local|reset role)/i);await run(q);return {rows:[],command:q.toUpperCase()};
  },async release(discard){assert.equal(discard,true); // Dedicated fixture backend, never pooled.
-  if(!closed){sql('select pg_terminate_backend('+pid+')');child.stdin.end();}
-  await done;
-  assert.equal(sql('select count(*) from pg_stat_activity where pid='+pid),'0');disposed++;return true;
+  if(!closed)child.stdin.end();
+  const kill=setTimeout(()=>child.kill('SIGKILL'),1000);
+  try{await done;}finally{clearTimeout(kill);}
+  for(let i=0;i<20;i++){if(sql('select count(*) from pg_stat_activity where pid='+pid)==='0'){disposed++;return true;}await new Promise(r=>setTimeout(r,50));}
+  return false;
  }};
 }
 
 const snapshot={overview:{pending_verifications:2,vacancy_health:{pending:3},notes:'PRIVATE_NOTE'},incidents:{open:4,active_critical:1}};
 const used=()=>Number(sql('select used from pkaa_ai_review.daily_budget'));
+let phase='fixture setup',primaryFailed=false;
 try{
- sql("create role pkaa_ai_admission nologin;create role pkaa_ai_runtime nologin noinherit;grant pkaa_ai_admission to pkaa_ai_runtime;create schema if not exists private;create table public.user_roles(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users(id) on delete cascade,role text not null check(role in ('candidate','employer','admin','moderator')),unique(user_id,role));alter table public.user_roles enable row level security;revoke all on public.user_roles from public,anon,authenticated,service_role;"+helper.definition.trim()+";revoke all on function private.is_admin() from public,anon,authenticated,service_role;"+gate+"grant usage on schema auth,private to pkaa_ai_runtime;grant execute on function auth.uid(),private.is_admin(),private.account_access_allowed() to pkaa_ai_runtime;grant select(id) on auth.users to pkaa_ai_runtime;grant select(id,user_id) on auth.sessions to pkaa_ai_runtime;grant update(updated_at) on auth.users,auth.sessions to pkaa_ai_runtime;");
+ sql("create role pkaa_ai_admission nologin;create role pkaa_ai_runtime login noinherit password '"+runtimePassword+"';grant pkaa_ai_admission to pkaa_ai_runtime;create schema if not exists private;create table public.user_roles(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users(id) on delete cascade,role text not null check(role in ('candidate','employer','admin','moderator')),unique(user_id,role));alter table public.user_roles enable row level security;revoke all on public.user_roles from public,anon,authenticated,service_role;"+helper.definition.trim()+";revoke all on function private.is_admin() from public,anon,authenticated,service_role;"+gate+"grant usage on schema auth,private to pkaa_ai_runtime;grant execute on function auth.uid(),private.is_admin(),private.account_access_allowed() to pkaa_ai_runtime;grant select(id) on auth.users to pkaa_ai_runtime;grant select(id,user_id) on auth.sessions to pkaa_ai_runtime;grant update(updated_at) on auth.users,auth.sessions to pkaa_ai_runtime;");
  sql(read('database/review/ai-local-admission.sql'));
  assert.equal(sql("select not has_column_privilege('pkaa_ai_runtime','auth.users','email','SELECT') and not has_column_privilege('pkaa_ai_runtime','auth.users','encrypted_password','SELECT') and not has_column_privilege('pkaa_ai_runtime','auth.users','id','UPDATE') and not has_table_privilege('pkaa_ai_admission','pkaa_ai_review.daily_budget','SELECT,UPDATE')"),'t');
  for(const role of ['anon','authenticated','service_role'])assert.equal(sql("select not has_schema_privilege('"+role+"','pkaa_ai_review','USAGE') and not has_function_privilege('"+role+"','pkaa_ai_review.reserve_local_guidance()','EXECUTE')"),'t');
+ phase='synthetic account creation';
  const admin=await account('admin'),candidate=await account('candidate');
  sql("insert into public.user_roles(user_id,role) values ('"+admin.id+"','admin'),('"+candidate.id+"','candidate');");
+ phase='synthetic sign-in';
  const a=await login(admin),c=await login(candidate);
  const issuer=decode(a.access_token).iss;
  const verify=createDisposableSupabaseCredentialVerifier({auth,issuer});
  const advise=createVerifiedLocalAdvisory({enabled:true,connect,verifyCredential:verify,deadlineMs:5000});
  const deny=async token=>assert.deepEqual(await advise(token,snapshot),{status:'unavailable',advice:null});
  const positive=async(token,locale='en')=>{const r=await advise(token,snapshot,locale);assert.equal(r.status,'advisory');assert.equal(r.advice.guidance.source,'model-selection');assert.equal(r.advice.humanReviewRequired,true);assert.doesNotMatch(JSON.stringify(r),/PRIVATE_NOTE|access_token|refresh_token/);};
+ phase='initial authorized local inference';
  await positive(a.access_token);assert.equal(used(),1);
+ phase='non-administrator and non-user denial';
  await deny(c.access_token);await deny(status.ANON_KEY);await deny(status.SERVICE_ROLE_KEY);assert.equal(used(),1);
  console.log('PASS actual local Auth credential validation, metadata-independent authorization, quota and local inference');
+ phase='administrator lifecycle';
  sql("delete from public.user_roles where user_id='"+admin.id+"'");await deny(a.access_token);assert.equal(used(),1);
  sql("insert into public.user_roles(user_id,role) values ('"+admin.id+"','admin');insert into private.account_access_state(user_id,suspended) values ('"+admin.id+"',true);");
  await deny(a.access_token);assert.equal(used(),1);
@@ -121,10 +130,13 @@ try{
  assert.equal(sql("select count(*) from auth.sessions where user_id='"+admin.id+"'"),'0');
  assert.equal(acquisitions,disposed);
  console.log('PASS actual role removal, suspension, restoration cutoff, fresh login, refresh, logout and physical disposal');
+}catch{
+ primaryFailed=true;console.error('FAIL integrated Auth acceptance phase: '+phase);
 }finally{
  for(const a of accounts){const r=await request('/auth/v1/admin/users/'+uuid(a.id),{method:'DELETE',key:status.SERVICE_ROLE_KEY});assert.ok([200,204].includes(r.status),'Synthetic account cleanup failed');}
  for(const a of accounts)for(const [table,col] of [['auth.users','id'],['auth.sessions','user_id'],['public.user_roles','user_id'],['private.account_access_state','user_id']])assert.equal(sql("select count(*) from "+table+" where "+col+"='"+a.id+"'"),'0');
- sql('drop schema if exists pkaa_ai_review cascade;drop function if exists private.account_access_allowed();drop function if exists private.is_admin();drop table if exists private.account_access_state;drop table if exists public.user_roles;drop owned by pkaa_ai_runtime;drop role pkaa_ai_runtime;drop role pkaa_ai_admission;'+(hadPrivate?'':'drop schema private;'));
+ sql('drop schema if exists pkaa_ai_review cascade;drop function if exists private.account_access_allowed();drop function if exists private.is_admin();drop table if exists private.account_access_state;drop table if exists public.user_roles;revoke execute on function auth.uid() from pkaa_ai_runtime;revoke select(id) on auth.users from pkaa_ai_runtime;revoke select(id,user_id) on auth.sessions from pkaa_ai_runtime;revoke update(updated_at) on auth.users,auth.sessions from pkaa_ai_runtime;revoke usage on schema auth,private from pkaa_ai_runtime;drop role pkaa_ai_runtime;drop role pkaa_ai_admission;'+(hadPrivate?'':'drop schema private;'));
  assert.equal(sql("select to_regnamespace('pkaa_ai_review') is null and to_regclass('public.user_roles') is null and to_regclass('private.account_access_state') is null and not exists(select 1 from pg_roles where rolname in ('pkaa_ai_runtime','pkaa_ai_admission'))"),'t');
  console.log('PASS exact synthetic identities, sessions, roles and AI schema cleanup');
 }
+if(primaryFailed)throw Error('Integrated Auth acceptance failed; see sanitized phase above');
