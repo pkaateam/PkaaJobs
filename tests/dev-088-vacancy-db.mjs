@@ -45,9 +45,9 @@ const functions=[
 const selectedPolicies=new Set(['companies_admin_all','companies_read_owner','companies_read_verified','jobs_admin_all','jobs_read_current_public','jobs_read_owner','jobs_insert_owner']);
 const rlsPolicies=policyCatalog.policies.filter(p=>['jobs','companies'].includes(p.tablename)&&selectedPolicies.has(p.policyname)).map(p=>{
  const roles=p.roles.replace(/[{}]/g,'').split(',').join(', ');
- if(p.cmd==='SELECT')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for select to '+roles+' using '+p.qual+';';
- if(p.cmd==='INSERT')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for insert to '+roles+' with check '+p.with_check+';';
- if(p.cmd==='ALL')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for all to '+roles+' using '+p.qual+' with check '+p.with_check+';';
+ if(p.cmd==='SELECT')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for select to '+roles+' using ('+p.qual+');';
+ if(p.cmd==='INSERT')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for insert to '+roles+' with check ('+p.with_check+');';
+ if(p.cmd==='ALL')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for all to '+roles+' using ('+p.qual+') with check ('+p.with_check+');';
  throw Error('Unexpected policy command '+p.cmd);
 }).join('\n');
 assert.equal(rlsPolicies.split('create policy').length-1,7,'All five selected reference policies must be present');
