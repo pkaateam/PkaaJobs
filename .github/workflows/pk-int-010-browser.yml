@@ -101,6 +101,27 @@ jobs:
                   });
                   assert.deepEqual(results,{all:3,keyword:2,combined:1,empty:0,reset:3});
                 });
+                await check('saved vacancy persistence '+width, async () => {
+                  const id = await page.evaluate(() => {
+                    resetJobs();
+                    const job = jobs.find(j => !isExpired(j));
+                    if (!job) throw Error('No active demo vacancy');
+                    const id = Number(job.id);
+                    if (savedJobIds.includes(id)) toggleBookmark(id);
+                    toggleBookmark(id);
+                    if (!savedJobIds.includes(id)) throw Error('Bookmark not added');
+                    return id;
+                  });
+                  assert.ok(await page.evaluate(id => JSON.parse(localStorage.getItem('pkaajobs_saved_jobs')).includes(id),id));
+                  await page.reload();
+                  assert.ok(await page.evaluate(id => savedJobIds.includes(id),id));
+                  await page.evaluate(() => showSavedJobsOnly());
+                  assert.equal(await page.locator('#jobCount').textContent(),'1');
+                  await page.evaluate(id => toggleBookmark(id),id);
+                  assert.equal(await page.locator('#jobCount').textContent(),'0');
+                  await page.reload();
+                  assert.equal(await page.evaluate(id => savedJobIds.includes(id),id),false);
+                });
                 await context.close();
               }
             } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }
