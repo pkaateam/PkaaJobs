@@ -1769,11 +1769,20 @@ const candidateDashboardStart=source.indexOf('let candidateDashboardRevision=0;'
 const candidateDashboardEnd=source.indexOf('let candidateNotificationRevision=0;',candidateDashboardStart);
 assert.ok(candidateDashboardStart>=0&&candidateDashboardEnd>candidateDashboardStart);
 const candidateDashboardOutput=stageNode('div');
+// Model the actual DOM containment and focus contract for this dashboard fixture.
+const candidateDashboardDocument={createElement:stageNode,activeElement:null};
+const dashboardContains=(root,node)=>root===node||root.children.some(child=>dashboardContains(child,node));
+candidateDashboardOutput.contains=node=>node!=null&&dashboardContains(candidateDashboardOutput,node);
+const candidateDashboardRefresh=stageNode('button'),candidateDashboardHeading=stageNode('h2'),candidateDashboardOutside=stageNode('button');
+for(const node of [candidateDashboardRefresh,candidateDashboardHeading,candidateDashboardOutside])node.focus=()=>{candidateDashboardDocument.activeElement=node;};
+const candidateDashboardDialog={open:true,close(){this.open=false;}};
+let candidateDashboardBrowseCalls=0;
+const candidateDashboardElements={candidateDashboardMetrics:candidateDashboardOutput,candidateDashboardRefresh,pkaiTools:candidateDashboardDialog,jobsSectionHeading:candidateDashboardHeading};
 let candidateDashboardHandler,candidateDashboardAllowed=true,candidateDashboardCalls=0;
 const candidateDashboardData={applications:3,draft:1,submitted:1,reviewing:0,shortlisted:0,interview:1,hired:0,rejected:0,withdrawn:0};
 let candidateDashboardResponse={...candidateDashboardData};
 const candidateDashboardLinks=[];
-const candidateDashboardContext={openApplicationHistory:(...args)=>candidateDashboardLinks.push(args),account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,canApplyAsCandidate:()=>candidateDashboardAllowed,el:()=>candidateDashboardOutput,locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:{createElement:stageNode},handle:(id,fn)=>{assert.equal(id,'candidateDashboardRefresh');candidateDashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_candidate_dashboard');assert.equal(method,'POST');candidateDashboardCalls++;return candidateDashboardResponse;}};
+const candidateDashboardContext={openApplicationHistory:(...args)=>candidateDashboardLinks.push(args),account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,canApplyAsCandidate:()=>candidateDashboardAllowed,el:id=>candidateDashboardElements[id],locale:'en',tr:x=>x,applicationStageLabel:x=>x,document:candidateDashboardDocument,resetJobs:()=>{candidateDashboardBrowseCalls++;},handle:(id,fn)=>{assert.equal(id,'candidateDashboardRefresh');candidateDashboardHandler=fn;},api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/my_candidate_dashboard');assert.equal(method,'POST');candidateDashboardCalls++;return candidateDashboardResponse;}};
 runInNewContext(source.slice(candidateDashboardStart,candidateDashboardEnd),candidateDashboardContext);
 await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,10);
 assert.equal(candidateDashboardOutput.children[0].children[0].textContent,'3');
@@ -1825,6 +1834,22 @@ await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children
 assert.match(candidateDashboardOutput.children[9].children[4].textContent,/browser-only records.*excluded/);
 assert.equal(candidateDashboardOutput.children[9].children[5].textContent,'No cloud applications yet. Browse jobs to get started.');
 console.log('PASS candidate dashboard progress summary, empty counts and revoked access cleanup');
+const emptyBrowse=candidateDashboardOutput.children[9].children[6];
+assert.equal(emptyBrowse.tag,'button');assert.equal(emptyBrowse.textContent,'Browse all jobs');
+candidateDashboardDocument.activeElement=emptyBrowse;
+await candidateDashboardHandler();
+assert.equal(candidateDashboardDocument.activeElement,candidateDashboardRefresh,'Refresh must recover focus from replaced dashboard controls');
+emptyBrowse.onclick();assert.equal(candidateDashboardBrowseCalls,0,'Stale browse must not navigate');
+candidateDashboardOutside.focus();await candidateDashboardHandler();
+assert.equal(candidateDashboardDocument.activeElement,candidateDashboardOutside,'Refresh must preserve external focus');
+const currentBrowse=candidateDashboardOutput.children[9].children[6];
+candidateDashboardAllowed=false;currentBrowse.onclick();assert.equal(candidateDashboardBrowseCalls,0);
+candidateDashboardAllowed=true;
+currentBrowse.isConnected=false;currentBrowse.onclick();assert.equal(candidateDashboardBrowseCalls,0);
+currentBrowse.isConnected=true;currentBrowse.onclick();
+assert.equal(candidateDashboardBrowseCalls,1);assert.equal(candidateDashboardDialog.open,false);assert.equal(candidateDashboardDocument.activeElement,candidateDashboardHeading);
+candidateDashboardContext.sessionGeneration++;currentBrowse.onclick();assert.equal(candidateDashboardBrowseCalls,1,'Browse must not cross session generations');
+console.log('PASS candidate dashboard focus containment, browse handoff and stale navigation guards');
 
 const dashboardStart=source.indexOf('let employerDashboardRevision=0;');
 const dashboardEnd=source.indexOf("function recruitmentWeeklyTotals(",dashboardStart);
