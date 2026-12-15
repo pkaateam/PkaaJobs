@@ -163,6 +163,45 @@ jobs:
                   await page.reload();
                   assert.equal(await page.evaluate(() => myApplications.filter(a => a.candidateEmail==='candidate@example.invalid').length),1);
                 });
+                await check('PDF attachment lifecycle '+width, async () => {
+                  const id = await page.evaluate(() => {
+                    const job = jobs.find(j => !isExpired(j));
+                    if (!job) throw Error('No active demo vacancy');
+                    openApply(job.id);
+                    return job.id;
+                  });
+                  await page.locator('#candidateName').fill('Synthetic PDF Candidate');
+                  await page.locator('#candidateEmail').fill('pdf@example.invalid');
+                  await page.locator('#candidatePhone').fill('000000000');
+                  const submit = page.locator('#applyForm button[type=submit]');
+                  const cv = page.locator('#candidateCV');
+                  const before = await page.evaluate(() => localStorage.getItem('pkaajobs_applications'));
+                  await cv.setInputFiles({name:'invalid.txt',mimeType:'text/plain',buffer:Buffer.from('synthetic')});
+                  await submit.click();
+                  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('5 MB'));
+                  assert.equal(await page.evaluate(() => localStorage.getItem('pkaajobs_applications')),before);
+                  await cv.setInputFiles({name:'oversize.pdf',mimeType:'application/pdf',buffer:Buffer.alloc(5*1024*1024+1)});
+                  await submit.click();
+                  assert.equal(await page.evaluate(() => localStorage.getItem('pkaajobs_applications')),before);
+                  await cv.setInputFiles({name:'invalid.pdf',mimeType:'application/pdf',buffer:Buffer.from('not a PDF')});
+                  await submit.click();
+                  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('must be a PDF'));
+                  assert.equal(await page.evaluate(() => localStorage.getItem('pkaajobs_applications')),before);
+                  const fixture = Buffer.from('%PDF-1.4\\n% Synthetic signature fixture\\n%%EOF\\n');
+                  await cv.setInputFiles({name:'cv.pdf',mimeType:'application/pdf',buffer:fixture});
+                  await page.locator('#candidateCertificates').setInputFiles({name:'certificate.pdf',mimeType:'application/pdf',buffer:fixture});
+                  await submit.click();
+                  await page.waitForFunction(() => myApplications.some(a => a.candidateEmail==='pdf@example.invalid'));
+                  const record = await page.evaluate(() => myApplications.find(a => a.candidateEmail==='pdf@example.invalid'));
+                  assert.equal(record.jobId,id);
+                  assert.deepEqual(record.documents,['cv.pdf','certificate.pdf']);
+                  await page.reload();
+                  const stored = await page.evaluate(async ref => {
+                    const files = await documentStore('get',ref);
+                    return Promise.all(files.map(async f => ({name:f.name,text:await f.text()})));
+                  },record.reference);
+                  assert.deepEqual(stored,[{name:'cv.pdf',text:fixture.toString()},{name:'certificate.pdf',text:fixture.toString()}]);
+                });
                 await context.close();
               }
             } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }
