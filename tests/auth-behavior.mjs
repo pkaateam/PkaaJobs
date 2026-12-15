@@ -3989,7 +3989,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  const searchEnd=source.indexOf("el('serverVacancyRetry').onclick",searchStart);
  assert.ok(searchStart>=0&&searchEnd>searchStart,'Native public vacancy search must remain discoverable');
  const searchSource=source.slice(searchStart,searchEnd);
- const helperStart=source.indexOf('function vacancyPublicationKey(value){');
+ const helperStart=source.indexOf('function serverVacancyTerm(value){');
  const helperEnd=source.indexOf('async function searchServerVacancies(criteria,page=0){',helperStart);
  assert.ok(helperStart>=0&&helperEnd>helperStart,'Native public vacancy cursor and expiry helpers must remain discoverable');
  const helperSource=source.slice(helperStart,helperEnd);
@@ -4017,9 +4017,6 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
    const ctx={
      serverSearchRevision:0,sessionGeneration:12,account:{user:{id:'candidate-a'}},
      serverSearchCursors:[null],serverSearchRows:[],serverSearchNext:'',serverSearchRetry:null,
-     serverVacancyTerm:value=>String(value||'').trim(),
-     serverVacancyStructuredTerm:value=>String(value||'').trim(),
-     addServerVacancyRangeFilters:()=>{},addServerVacancySkills:()=>{},
      URLSearchParams,Date,Math,Array,Object,String,Number,Boolean,Error,BigInt,
      el:id=>nodes[id],tr:english=>english,configure:()=>{},loadCatalog:()=>{catalogLoads++;},
      renderSharedVacancyCards:(node,rows)=>{rendered=rows;node.replaceChildren(...rows);},
@@ -4119,5 +4116,43 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.equal(nullParams.get('published_at'),'is.null');
  assert.equal(nullParams.get('id'),'gt.'+later.id);
  assert.throws(()=>helperContext.addVacancyCursor(new URLSearchParams(),{id:'bad',published_at:later.published_at},true),/Invalid vacancy cursor/);
+
  console.log('PASS DEV-088 native publication-time precision, expiry boundaries and newest-first cursor ordering');
+
+ // Native search input validators and filter builders execute without permissive mocks.
+ const term=helperContext.serverVacancyTerm,structured=helperContext.serverVacancyStructuredTerm;
+ const skillTerms=helperContext.serverVacancySkillTerms,addSkills=helperContext.addServerVacancySkills;
+ const addRanges=helperContext.addServerVacancyRangeFilters;
+ assert.equal(term('  Civil Engineer  '),'Civil Engineer');
+ assert.equal(term('ខ្មែរ'),'ខ្មែរ');
+ assert.equal(term('e\\u0301'),'é','Search terms normalize Unicode to NFC');
+ for(const invalid of [42,'a'.repeat(81),'***','   ']){
+   assert.throws(()=>term(invalid),/Invalid search term/);
+ }
+ assert.equal(structured(' Mid-level '),'Mid-level');
+ for(const invalid of [42,'x'.repeat(101),'<>']){
+   assert.throws(()=>structured(invalid),/Invalid structured filter/);
+ }
+ assert.deepEqual(Array.from(skillTerms('AutoCAD, Revit; AUTOCAD\\nCivil 3D')),['autocad','revit','civil 3d']);
+ for(const invalid of [42,'x'.repeat(481),'skill1,skill2,skill3,skill4,skill5,skill6,skill7,skill8,skill9','skill\\\\bad']){
+   assert.throws(()=>skillTerms(invalid),/Invalid skills filter/);
+ }
+ assert.throws(()=>addSkills(new URLSearchParams(),'AutoCAD','sometimes'),/Invalid skill matching mode/);
+ const allSkills=new URLSearchParams();addSkills(allSkills,'AutoCAD, Revit','all');
+ assert.deepEqual(allSkills.getAll('skills'),['ilike.*autocad*','ilike.*revit*']);
+ const anySkills=new URLSearchParams();addSkills(anySkills,'AutoCAD, Revit','any');
+ assert.match(anySkills.get('and'),/skills\.ilike/);
+ assert.match(anySkills.get('and'),/autocad/);
+ assert.match(anySkills.get('and'),/revit/);
+ const ranges=new URLSearchParams();
+ addRanges(ranges,{postedFrom:'2026-12-01',postedTo:'2026-12-15',salary:'$300 - $500'});
+ assert.equal(ranges.get('published_at'),'gte.2026-11-30T17:00:00.000Z');
+ assert.equal(ranges.getAll('published_at')[1],'lt.2026-12-15T17:00:00.000Z');
+ assert.equal(ranges.get('currency'),'eq.USD');
+ assert.match(ranges.get('and'),/salary_min/);
+ assert.throws(()=>addRanges(new URLSearchParams(),{postedFrom:'2026-02-30'}),/Invalid publication date/);
+ assert.throws(()=>addRanges(new URLSearchParams(),{postedFrom:'2026-12-16',postedTo:'2026-12-15'}),/Invalid publication range/);
+ assert.throws(()=>addRanges(new URLSearchParams(),{salary:'Negotiable'}),/Negotiable salary/);
+ assert.throws(()=>addRanges(new URLSearchParams(),{salary:'$999'}),/Invalid salary filter/);
+ console.log('PASS DEV-088 native multilingual search validation, skill modes, Cambodia date ranges and salary filters');
 }
