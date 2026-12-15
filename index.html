@@ -6501,7 +6501,10 @@ commit;
    el('companyVerificationStatus').textContent=row?tr('Verification: ','ការផ្ទៀងផ្ទាត់៖ ','认证：')+companyVerificationLabel(row.verification_status):'';
    renderCompanyLogo(row);
  }
- el('companySelect').onchange=companyWorkspaceFill;
+ el('companySelect').onchange=()=>{
+   companyWorkspaceFill();
+   el('companyWorkspaceStatus').textContent='';
+ };
  async function loadCompanyWorkspace(){
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
@@ -6509,9 +6512,17 @@ commit;
    const rows=await api('/rest/v1/companies?select=id,owner_id,name,description,industry,address,website,logo_url,verification_status&owner_id=eq.'+encodeURIComponent(owner)+'&order=name');
    if(!same())return;
    if(!Array.isArray(rows)||rows.some(row=>!row||row.owner_id!==owner||typeof row.id!=='string'||typeof row.name!=='string'))throw Error(tr('Invalid company response.','ទិន្នន័យក្រុមហ៊ុនមិនត្រឹមត្រូវ។','公司响应无效。'));
+   const select=el('companySelect'),previous=select.value;
    companyWorkspaceRows=rows;
-   el('companySelect').replaceChildren(new Option(tr('New company','ក្រុមហ៊ុនថ្មី','新公司'),''),...rows.map(row=>new Option(row.name,row.id)));
+   select.replaceChildren(new Option(tr('New company','ក្រុមហ៊ុនថ្មី','新公司'),''),...rows.map(row=>new Option(row.name,row.id)));
+   const retained=previous!==''&&rows.some(row=>row.id===previous);
+   select.value=retained?previous:'';
    companyWorkspaceFill();
+   el('companyWorkspaceStatus').textContent=previous&&!retained
+     ?tr('The selected company is no longer in the loaded list. Choose a company or create a new one.','ក្រុមហ៊ុនដែលបានជ្រើសរើសលែងមានក្នុងបញ្ជី។ សូមជ្រើសរើសក្រុមហ៊ុន ឬបង្កើតថ្មី។','所选公司已不在加载列表中。请选择公司或新建公司。')
+     :rows.length
+       ?tr('Companies loaded. Select a company to view or edit its profile.','បានផ្ទុកក្រុមហ៊ុន។ ជ្រើសរើសក្រុមហ៊ុនដើម្បីមើល ឬកែព័ត៌មាន។','已加载公司。请选择公司以查看或编辑资料。')
+       :tr('No companies saved yet. Enter a company profile to get started.','មិនទាន់មានក្រុមហ៊ុនដែលបានរក្សាទុកទេ។ បញ្ចូលព័ត៌មានក្រុមហ៊ុនដើម្បីចាប់ផ្ដើម។','尚无已保存公司。请输入公司资料以开始。');
  }
  function renderCompanyLogo(row){
    const image=el('companyLogoPreview'),initials=el('companyLogoInitials');
