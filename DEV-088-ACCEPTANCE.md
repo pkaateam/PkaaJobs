@@ -170,3 +170,10 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Test commit: `a54fd6be5485c7ae330b811e58c8deca889a18a6`. Runs `49506803091` and `49506902117` exposed an over-escaped regular-expression assertion in the new test. The test pattern was corrected in commit `941b6e29a0862fe9581885533ab4adc321b06251`; no application runtime code was changed for this correction.
 - GitHub Actions run `49507010624` (run 69) on the correction commit completed successfully. All 11 reported job steps passed, including the full native harness, syntax checks, disposable PostgreSQL reference-integrity/moderation/RLS/ACL acceptance and fixture cleanup.
 - This is native-source execution with synthetic criteria and mocked Foundation transport plus a disposable database loaded from captured reference definitions/policies. It does not verify live hosted Foundation schema, grants, RLS, PostgREST behavior, storage authorization or a real signed-out browser session. The read-only Foundation capture and controlled operator/browser acceptance remain open.
+
+## CI run 69 follow-up reconciliation
+
+- GitHub Actions run `49507010624` (run 69) completed successfully on correction commit `941b6e29a0862fe9581885533ab4adc321b06251`.
+- All 11 reported job steps passed, including native authentication/vacancy harness, syntax checks, disposable PostgreSQL startup, reference-integrity/moderation/audit/RLS/ACL acceptance and fixture cleanup.
+- The passing native harness includes the composed `searchServerVacancies()` request test for multilingual title/location/industry/experience filters, USD salary, Cambodia publication-date bounds and any-skill predicates containing `C++`, `C#` and Khmer. URL serialization/decoding preserves the combined PostgREST expression.
+- This remains synthetic native-source execution with mocked Foundation transport and a disposable database based on captured reference definitions/policies. Live hosted Foundation schema, grants, RLS, PostgREST behavior, storage authorization and signed-out browser acceptance remain open.
