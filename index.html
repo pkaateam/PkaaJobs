@@ -6332,7 +6332,7 @@ commit;
    }
    return events.length===0?'unrecorded':events[0].new_status===status?'consistent':'changed';
  }
- function displayApplication(row,userId,generation,refreshCandidateHistory=null){
+ function displayApplication(row,userId,generation,refreshCandidateHistory=null,receivedStatusFilter=''){
    const same=()=>generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId;
    const authorized=()=>same()&&(row.applicant_id===userId?canApplyAsCandidate():row.jobs?.companies?.owner_id===userId&&canPostAsEmployer());
    const card=document.createElement('article');
@@ -6438,6 +6438,14 @@ commit;
    const stage=document.createElement('select'),save=document.createElement('button'),stageNotice=document.createElement('p');
    stage.setAttribute('aria-label',tr('Hiring stage for ','ដំណាក់កាលជ្រើសរើសសម្រាប់ ','招聘阶段：')+heading.textContent);
    stageNotice.setAttribute('role','status');
+   const filterNotice=receivedStatusFilter?document.createElement('p'):null;
+   if(filterNotice){filterNotice.setAttribute('role','status');filterNotice.setAttribute('data-received-filter-notice','');filterNotice.hidden=true;}
+   function showReceivedFilterNotice(){
+     if(!filterNotice)return;
+     const outside=row.status!==receivedStatusFilter;
+     filterNotice.hidden=!outside;
+     filterNotice.textContent=outside?tr('This application no longer matches the active status filter. Refresh applications to update the results.','ពាក្យសុំនេះលែងត្រូវនឹងតម្រងស្ថានភាពបច្ចុប្បន្ន។ សូមធ្វើបច្ចុប្បន្នភាពពាក្យសុំ ដើម្បីធ្វើបច្ចុប្បន្នភាពលទ្ធផល។','此申请已不符合当前状态筛选条件。请刷新申请以更新结果。'):'';
+   }
    const reportStage=message=>{stageNotice.textContent=message;status(message);};
    stage.onchange=()=>{if(authorized()&&card.isConnected&&!save.disabled)stageNotice.textContent='';};
    for(const value of hiringStages)stage.add(new Option(applicationStageLabel(value),value));
@@ -6454,11 +6462,11 @@ commit;
        const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:target},'return=representation');
        if(!same()||!card.isConnected)return;
        if(!canPostAsEmployer()||!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].status!==target)throw Error('The application changed or access expired. Refresh the tracker.');
-       row.status=changed[0].status;showStatus();if(historyPanel.open)void refreshStatusHistory();refreshApplicationDashboards();reportStage(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
+       row.status=changed[0].status;showStatus();showReceivedFilterNotice();if(historyPanel.open)void refreshStatusHistory();refreshApplicationDashboards();reportStage(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
      }catch(error){if(same()&&card.isConnected){stage.value=row.status;reportStage(tr('Could not update hiring stage. Refresh and retry.','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។','无法更新招聘阶段，请刷新并重试。'));}}
      finally{save.disabled=stage.disabled=false;}
    };
-   card.append(stage,save,stageNotice);return card;
+   card.append(stage,save,stageNotice);if(filterNotice)card.append(filterNotice);return card;
  }
  async function reviewUnlinkedCvAttachments(){
    const owner=account?.user?.id,generation=sessionGeneration,output=el('cloudOrphanResults');
@@ -8001,7 +8009,7 @@ if(sharedNotificationCenterReleased===true){
        if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||(scope==='mine'&&row.applicant_id!==owner)||(scope==='received'&&(row.jobs?.companies?.owner_id!==owner||row.status==='draft'))||!validStatus(row.status)||(referenceSearch&&row.id.toLowerCase()!==referenceSearch.toLowerCase())||(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
        if(scope==='mine'&&!candidateApplicationPageOrdered(rows,cursor))throw Error('Invalid candidate application page order.');
        cursors[page]=cursor;cursors.length=page+1;
-       root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation,scope==='mine'?()=>loadPage(page,cursor):null)));
+       root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation,scope==='mine'?()=>loadPage(page,cursor):null,scope==='received'?selectedStatus:'')));
        if(!rows.length){const empty=document.createElement('p');empty.textContent=tr('No applications on this page.','មិនមានពាក្យសុំនៅទំព័រនេះទេ។','本页暂无申请。');root.append(empty);}
        const nav=document.createElement('div'),label=document.createElement('p');
        label.textContent=tr('Page ','ទំព័រ ','第 ')+(page+1)+tr(' · Up to 100 applications',' · រហូតដល់ ១០០ ពាក្យសុំ',' 页 · 最多 100 份申请');
