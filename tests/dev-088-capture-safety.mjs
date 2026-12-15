@@ -62,7 +62,7 @@ for(const required of [
   'BEGIN READ ONLY;',
   'to_regclass(\'storage.buckets\')',
   'to_regclass(\'storage.objects\')',
-  'do not execute the optional Storage file',
+  'either relation is absent',
   'Do not commit raw exports',
   'Capture manifest template',
   'does not prove PostgREST behavior'
