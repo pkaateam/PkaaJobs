@@ -30,7 +30,12 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
   const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:t.menuJobs},{text:t.menuSearch}],[{text:t.menuHelp},{text:t.menuAccount}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
   if(m.text.length>256)return reply(t.help);
-  if(/^\/(?:start|menu)(?:@[^\\s]+)?$/i.test(m.text.trim()))return menu();
+  const command=m.text.trim();
+  if(/^\\/(?:start|menu)(?:@[^\\s]+)?$/i.test(command))return menu();
+  if(command===t.menuJobs)return reply(t.empty+' Use /jobs to refresh public vacancies.');
+  if(command===t.menuSearch)return reply(({en:'Send: /search <job title>. Example: /search Accountant in Phnom Penh',km:'ផ្ញើ៖ /search <មុខតំណែង>។ ឧទាហរណ៍៖ /search Accountant in Phnom Penh',zh:'发送：/search <职位名称>。例如：/search Accountant in Phnom Penh'})[locale(m.from.language_code)]);
+  if(command===t.menuHelp)return reply(t.help);
+  if(command===t.menuAccount)return reply(t.deferred);
   const {intent,query='',location='',employmentType=''}=recognizeTelegramIntent({role:'user',text:m.text});
   if(intent==='unknown'||intent==='help')return reply(t.help);
   if(intent==='deferred')return reply(t.deferred);
