@@ -5,6 +5,7 @@ import {mkdtemp,writeFile,readFile,lstat,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {captureNativeRecovery} from './v1-069-native-capture.mjs';
+import {writeSealedRecovery,restoreSealedRecovery} from './v1-069-sealed-recovery.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const sorted=rows=>[...rows].sort((a,b)=>a.id.localeCompare(b.id));
@@ -28,9 +29,9 @@ export function verifyDependencyRows(graph,ids,verificationIds,d){
 }
 export async function captureNativeRecoveryWithDependencies({readGraph,readDependencyRows,readVerificationFile,verificationIds,...input}){
   const root=await mkdtemp(join(tmpdir(),'pkaa-recovery-dependencies-'));
-  let first=true;
+  let first=true,capturedGraph,capturedCV;
   try{
-    return await captureNativeRecovery({...input,readGraph:async()=>{
+    const result=await captureNativeRecovery({...input,readFile:async role=>{const bytes=await input.readFile(role);if(role==='candidate'&&capturedCV===undefined)capturedCV=Buffer.from(bytes);return bytes;},readGraph:async()=>{
       const graph=await readGraph();
       const dependencies=verifyDependencyRows(graph,input.ids,verificationIds,await readDependencyRows());
       const verificationObjects=[];
@@ -43,8 +44,18 @@ export async function captureNativeRecoveryWithDependencies({readGraph,readDepen
         const saved=await readFile(path);assert.deepEqual(saved,owner,'Verification backup content changed');
         verificationObjects.push({verification_id:v.id,bucket:'employer-verification',path:v.document_path,size:saved.length,sha256:sha(saved)});
       }
+      const complete={...graph,dependencies,verificationObjects};
+      if(first)capturedGraph=structuredClone(complete);
       first=false;
-      return {...graph,dependencies,verificationObjects};
+      return complete;
     }});
+    const objects={approved:await readFile(join(root,'approved.bin')),rejected:await readFile(join(root,'rejected.bin'))};
+    const source=join(root,'sealed-backup'),target=join(root,'separate-restore');
+    const seal=await writeSealedRecovery(source,capturedGraph,capturedCV,objects);
+    const restored=await restoreSealedRecovery(source,target,seal);
+    assert.deepEqual(restored,{localArchiveRoundTripVerified:true,privateFilesRestored:3,providerRestorationExecuted:false});
+    // Keep the prior runner return contract and provider acceptance gate unchanged.
+    console.log('PASS V1-069 sealed synthetic archive restored to separate private filesystem target; three files; no provider restore');
+    return result;
   } finally {await rm(root,{recursive:true,force:true});}
 }
