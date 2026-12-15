@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true');
-assert.equal(process.env.GITHUB_REF,'refs/heads/review/pk-jobs-dev-118-runtime');
+assert.equal(process.env.GITHUB_REF,'refs/heads/review/pk-jobs-dev-122-d14');
 const route='/result/'+randomUUID();
 const actor=randomUUID(),invocation=randomUUID(),reviewA=randomUUID(),reviewB=randomUUID();
 const config=JSON.stringify({route,actor,invocation,reviewA,reviewB});
@@ -60,7 +60,6 @@ try{
  await until(()=>a.fixture&&b.fixture);
  await mark('tabs-mounted');
  const A=a.fixture,B=b.fixture;
- // A third context holds the actual exclusive lock while both tabs attempt review.
  let acquired=false;
  const held=navigator.locks.request(key,{mode:'exclusive'},async()=>{acquired=true;await new Promise(r=>{release=r;});});
  await until(()=>acquired);
@@ -80,7 +79,6 @@ try{
  winner.finish();await until(()=>winner.settled()&&loser.settled());
  check(winner.recorded()&&A.calls()+B.calls()===1&&localStorage.getItem(key)!==null);
  await mark('review-settled');
- // Reopen the losing tab against the shared reservation and recover only that exact receipt.
  loser.mount();check(loser.blocked());loser.lookup();
  await until(()=>loser.evidence()&&localStorage.getItem(key)===null);
  check(loser.receiptCalls()===1&&A.calls()+B.calls()===1);
