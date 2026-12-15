@@ -15,7 +15,7 @@ The live ledger returned **63 entries**. The snapshot is stored at `docs/evidenc
 - Entries with SQL source recovered by this work: **0**
 - Disposable database branches: **0** (only default `main` is available)
 - Reconciliation CLI: **PASS** against the 63-entry snapshot and an empty recovered-SQL directory; output reported 63 missing SQL sources, 0 recovered SQL files, 0 untracked files, 0 duplicate versions, 0 name mismatches, and no ordering mismatch.
-- Node unit tests: **10 passed, 0 failed** on the local Node.js v22.16.0 test run. The suite includes CLI envelope integration coverage using synthetic data.
+- Local Node.js v22.16.0 verification: **10 passed, 0 failed** using a local mirror of the committed reconciliation logic and equivalent test cases, including CLI envelope integration with synthetic data. This was not a byte-for-byte checkout test and no GitHub Actions run was available for the commit.
 - RLS acceptance: **not run**
 
 ## Safe use
