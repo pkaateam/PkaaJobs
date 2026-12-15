@@ -1,0 +1,448 @@
+{
+  "capturedOn": "2026-12-03",
+  "purpose": "Read-only migration metadata inventory; not a replayable migration bundle",
+  "fingerprintAlgorithm": "md5 of statements joined with newline",
+  "migrations": [
+    {
+      "version": "20261128234722",
+      "name": "pkaajobs_initial_backend",
+      "statements_count": 1,
+      "statement_bytes": 24493,
+      "fingerprint": "b26181d004106bcd743850f62952e1b5"
+    },
+    {
+      "version": "20261129002059",
+      "name": "consolidate_auth_signup_trigger",
+      "statements_count": 1,
+      "statement_bytes": 826,
+      "fingerprint": "05e6b031757af07050252788afc818fb"
+    },
+    {
+      "version": "20261201074858",
+      "name": "correct_employer_application_status_check",
+      "statements_count": 1,
+      "statement_bytes": 355,
+      "fingerprint": "52e833b3b9e0e6bc97906e824efb6d32"
+    },
+    {
+      "version": "20261202002146",
+      "name": "fix_application_document_participant_read",
+      "statements_count": 1,
+      "statement_bytes": 548,
+      "fingerprint": "48628e326ec2f2951f65f7564330ee12"
+    },
+    {
+      "version": "20261202003326",
+      "name": "build_007_profile_professional_fields",
+      "statements_count": 1,
+      "statement_bytes": 258,
+      "fingerprint": "77a4b7272d10a02e5f92a5254b7ab57f"
+    },
+    {
+      "version": "20261202003651",
+      "name": "build_007_extended_profile_fields",
+      "statements_count": 1,
+      "statement_bytes": 824,
+      "fingerprint": "ac109a8f98f5a980ca916884228b591e"
+    },
+    {
+      "version": "20261202004148",
+      "name": "build_008_private_candidate_cv_storage",
+      "statements_count": 1,
+      "statement_bytes": 1072,
+      "fingerprint": "f82045570f1303ed53843070557216ca"
+    },
+    {
+      "version": "20261202004608",
+      "name": "build_008_atomic_cv_application_submission",
+      "statements_count": 1,
+      "statement_bytes": 1635,
+      "fingerprint": "22be54e35e017169bc81e149eb80e936"
+    },
+    {
+      "version": "20261202005440",
+      "name": "build_008_protect_linked_application_documents",
+      "statements_count": 1,
+      "statement_bytes": 706,
+      "fingerprint": "c12433d043c22a88f7ebe24791fa294a"
+    },
+    {
+      "version": "20261202005549",
+      "name": "build_008_readonly_orphan_cv_audit",
+      "statements_count": 1,
+      "statement_bytes": 963,
+      "fingerprint": "c76a14cd955203bd28b1b15da20f858d"
+    },
+    {
+      "version": "20261202020644",
+      "name": "build_009_enforce_employer_company_writes",
+      "statements_count": 1,
+      "statement_bytes": 583,
+      "fingerprint": "cdc04c31748fde5f89db3ff9f6128d87"
+    },
+    {
+      "version": "20261202020714",
+      "name": "build_009_fix_review_guard_table_dispatch",
+      "statements_count": 1,
+      "statement_bytes": 1293,
+      "fingerprint": "14712de281d05690ee575ef491fe2411"
+    },
+    {
+      "version": "20261202021318",
+      "name": "build_009_secure_employer_verification_submission",
+      "statements_count": 1,
+      "statement_bytes": 1506,
+      "fingerprint": "3765817a7078f757075e3605c944c7ac"
+    },
+    {
+      "version": "20261202021341",
+      "name": "build_009_fix_verification_storage_path_scope",
+      "statements_count": 1,
+      "statement_bytes": 583,
+      "fingerprint": "8ee7d0e118b63dd893a4358d09598f52"
+    },
+    {
+      "version": "20261202021751",
+      "name": "build_009_atomic_admin_verification_review",
+      "statements_count": 1,
+      "statement_bytes": 2166,
+      "fingerprint": "211869bc19faa74fa1100ebecc4b8a5d"
+    },
+    {
+      "version": "20261202022204",
+      "name": "build_009_employer_dashboard_statistics",
+      "statements_count": 1,
+      "statement_bytes": 1803,
+      "fingerprint": "0cd86d0c516481ebc66808f0919a7f43"
+    },
+    {
+      "version": "20261202022422",
+      "name": "build_009_company_logo_owner_role_and_path",
+      "statements_count": 1,
+      "statement_bytes": 719,
+      "fingerprint": "c2a33be7b03616c2393ce77770190fa2"
+    },
+    {
+      "version": "20261202022451",
+      "name": "build_009_validate_company_logo_reference",
+      "statements_count": 1,
+      "statement_bytes": 1291,
+      "fingerprint": "f145e0b42aaeef3abb29b96bc5c7a76d"
+    },
+    {
+      "version": "20261202023114",
+      "name": "build_010_employer_vacancy_insert_guard",
+      "statements_count": 1,
+      "statement_bytes": 530,
+      "fingerprint": "423492f65b57d10843f909f4d1559904"
+    },
+    {
+      "version": "20261202023409",
+      "name": "build_010_owner_vacancy_edit_guard",
+      "statements_count": 1,
+      "statement_bytes": 871,
+      "fingerprint": "4a3f32101e613373dd5d6d86052b98b6"
+    },
+    {
+      "version": "20261202023709",
+      "name": "build_010_atomic_vacancy_review",
+      "statements_count": 1,
+      "statement_bytes": 2068,
+      "fingerprint": "ba82d82aaa6f233dc98e346da841bcdd"
+    },
+    {
+      "version": "20261202030255",
+      "name": "build_009_job_publication_timestamp",
+      "statements_count": 1,
+      "statement_bytes": 752,
+      "fingerprint": "f6ec8eff6dab33f2e223ed92e5a3edfa"
+    },
+    {
+      "version": "20261202031244",
+      "name": "build_009_structured_vacancy_metadata",
+      "statements_count": 1,
+      "statement_bytes": 854,
+      "fingerprint": "39006d8c97a56627e5aca30f00eacda9"
+    },
+    {
+      "version": "20261202034256",
+      "name": "build_009_harden_candidate_application_insert",
+      "statements_count": 1,
+      "statement_bytes": 504,
+      "fingerprint": "fa22abd3160378f34db536a955521464"
+    },
+    {
+      "version": "20261202034600",
+      "name": "build_009_harden_application_status_roles",
+      "statements_count": 1,
+      "statement_bytes": 1194,
+      "fingerprint": "ac0a56c8667945cae2685e2fcd277c41"
+    },
+    {
+      "version": "20261202035010",
+      "name": "build_009_enforce_application_cv_link",
+      "statements_count": 1,
+      "statement_bytes": 815,
+      "fingerprint": "877e76f42ff4abb4dbd9c9e780c1c97e"
+    },
+    {
+      "version": "20261202035043",
+      "name": "build_009_fix_cv_link_policy_recursion",
+      "statements_count": 1,
+      "statement_bytes": 366,
+      "fingerprint": "ab0f50a71c0fda0a1036595cf6b677d7"
+    },
+    {
+      "version": "20261202035125",
+      "name": "build_009_validate_cv_object_trigger",
+      "statements_count": 1,
+      "statement_bytes": 658,
+      "fingerprint": "474aebd6d9aeacc07bcd9706b62f97a8"
+    },
+    {
+      "version": "20261202035846",
+      "name": "build_009_verify_submission_employer_identity",
+      "statements_count": 1,
+      "statement_bytes": 1381,
+      "fingerprint": "235bfc84db01f2597323d84266fd2bd1"
+    },
+    {
+      "version": "20261202041101",
+      "name": "build_009_private_candidate_drafts",
+      "statements_count": 1,
+      "statement_bytes": 1881,
+      "fingerprint": "24ec26cba4c7ceaef5f1af81506210b2"
+    },
+    {
+      "version": "20261202042639",
+      "name": "build_009_restrict_candidate_withdrawal_stages",
+      "statements_count": 1,
+      "statement_bytes": 1296,
+      "fingerprint": "51fdab235e62472259670bf3e68f0c4c"
+    },
+    {
+      "version": "20261202044146",
+      "name": "build_009_candidate_dashboard_statistics",
+      "statements_count": 1,
+      "statement_bytes": 1034,
+      "fingerprint": "c4c139144206ee20dc439dc8d1f991a4"
+    },
+    {
+      "version": "20261202053956",
+      "name": "build_009_employer_recruitment_activity",
+      "statements_count": 1,
+      "statement_bytes": 1427,
+      "fingerprint": "6e5d04a752d213257679bf0bc0da0571"
+    },
+    {
+      "version": "20261202054304",
+      "name": "build_009_recruitment_daily_activity",
+      "statements_count": 1,
+      "statement_bytes": 1866,
+      "fingerprint": "8a3ab43456cbde8d535cfb1aa02a4e54"
+    },
+    {
+      "version": "20261202054704",
+      "name": "build_009_record_initial_application_submission",
+      "statements_count": 1,
+      "statement_bytes": 643,
+      "fingerprint": "0b996f6cce136eb537cb038a6b844d62"
+    },
+    {
+      "version": "20261202054832",
+      "name": "build_009_recruitment_cohort_conversion",
+      "statements_count": 1,
+      "statement_bytes": 2015,
+      "fingerprint": "cac191653f2416bdfefe72649b669b69"
+    },
+    {
+      "version": "20261202055125",
+      "name": "build_009_recruitment_time_to_stage",
+      "statements_count": 1,
+      "statement_bytes": 2364,
+      "fingerprint": "27377dc0fbaed8f9ae50ea2d346a369c"
+    },
+    {
+      "version": "20261202055418",
+      "name": "build_009_integrated_recruitment_performance",
+      "statements_count": 1,
+      "statement_bytes": 2853,
+      "fingerprint": "051d3702cd1c834dc1e53b5a0929518c"
+    },
+    {
+      "version": "20261202060756",
+      "name": "build_009_saved_jobs_owner_sync",
+      "statements_count": 1,
+      "statement_bytes": 1568,
+      "fingerprint": "12bbcdebce7bc206cabbdc6d23adaebc"
+    },
+    {
+      "version": "20261202063719",
+      "name": "build_009_published_vacancy_order_index",
+      "statements_count": 1,
+      "statement_bytes": 188,
+      "fingerprint": "e4d4edbb227fe3f2e20750f86c05b803"
+    },
+    {
+      "version": "20261202065328",
+      "name": "build_009_cloud_career_preferences_recent_matches",
+      "statements_count": 1,
+      "statement_bytes": 2834,
+      "fingerprint": "2d58d1a191e1eba9d959f988ce7b4c13"
+    },
+    {
+      "version": "20261202073603",
+      "name": "build_009_guard_vacancy_review_revision",
+      "statements_count": 1,
+      "statement_bytes": 1585,
+      "fingerprint": "011ada9fadddad234e5eb31dcbf55200"
+    },
+    {
+      "version": "20261202073855",
+      "name": "build_009_atomic_vacancy_review_audit",
+      "statements_count": 1,
+      "statement_bytes": 3656,
+      "fingerprint": "6eefc13215500841204d7f907b4bd3ee"
+    },
+    {
+      "version": "20261202074144",
+      "name": "build_009_atomic_employer_verification",
+      "statements_count": 1,
+      "statement_bytes": 4471,
+      "fingerprint": "a03d7c4dbf45f4afd7524fec3c425969"
+    },
+    {
+      "version": "20261202074427",
+      "name": "build_009_verified_company_identity_lock",
+      "statements_count": 1,
+      "statement_bytes": 1654,
+      "fingerprint": "cafcead20fe360f363962817ed2bef70"
+    },
+    {
+      "version": "20261202074711",
+      "name": "build_009_audited_company_verification_revocation",
+      "statements_count": 1,
+      "statement_bytes": 3507,
+      "fingerprint": "42f31a8cc7075482a1c8525050c82133"
+    },
+    {
+      "version": "20261202075135",
+      "name": "build_009_reverification_and_closed_vacancy_resubmission",
+      "statements_count": 1,
+      "statement_bytes": 5318,
+      "fingerprint": "e7e81cb8797fd2c0ce5921318a8ec7d3"
+    },
+    {
+      "version": "20261202075527",
+      "name": "build_009_expired_vacancy_renewal",
+      "statements_count": 1,
+      "statement_bytes": 2722,
+      "fingerprint": "31b8e3c5c7b552d463d26893e36752d3"
+    },
+    {
+      "version": "20261202075949",
+      "name": "build_009_current_public_vacancy_visibility",
+      "statements_count": 1,
+      "statement_bytes": 2000,
+      "fingerprint": "c8e3402a28eccb02648951b3e64da165"
+    },
+    {
+      "version": "20261202080441",
+      "name": "build_009_audited_vacancy_expiration_and_feed_eligibility",
+      "statements_count": 1,
+      "statement_bytes": 2115,
+      "fingerprint": "77513c2192d02f160cfa26777d205466"
+    },
+    {
+      "version": "20261202080531",
+      "name": "build_009_allow_trusted_due_expiration_transition",
+      "statements_count": 1,
+      "statement_bytes": 1579,
+      "fingerprint": "553124c60eab6139ea160bc3a7323f13"
+    },
+    {
+      "version": "20261202080549",
+      "name": "build_009_schedule_audited_expiration",
+      "statements_count": 1,
+      "statement_bytes": 150,
+      "fingerprint": "ea45a2f7ad260b39dac1760e37e3b127"
+    },
+    {
+      "version": "20261202081656",
+      "name": "build_009_admin_vacancy_health_snapshot",
+      "statements_count": 1,
+      "statement_bytes": 1435,
+      "fingerprint": "e542f94c4e8cccbbcb29a3a8e00cbd8b"
+    },
+    {
+      "version": "20261202083841",
+      "name": "build_009_admin_control_overview",
+      "statements_count": 1,
+      "statement_bytes": 1322,
+      "fingerprint": "7479bc4a9e9ac8fa28e0449cc41a360f"
+    },
+    {
+      "version": "20261202084704",
+      "name": "build_009_audited_ordinary_account_roles",
+      "statements_count": 1,
+      "statement_bytes": 4358,
+      "fingerprint": "bc222ade20d87c0f76f2a43188658551"
+    },
+    {
+      "version": "20261202085140",
+      "name": "build_009_integrated_administrator_audit",
+      "statements_count": 1,
+      "statement_bytes": 3201,
+      "fingerprint": "1b3aa1f35a47b73d19332fa164f05c03"
+    },
+    {
+      "version": "20261202085705",
+      "name": "build_009_consistent_integrated_audit_export",
+      "statements_count": 1,
+      "statement_bytes": 3204,
+      "fingerprint": "13d6c519b59df9780cd94613ccd8e617"
+    },
+    {
+      "version": "20261202090113",
+      "name": "build_009_minimal_audit_evidence_register",
+      "statements_count": 1,
+      "statement_bytes": 5258,
+      "fingerprint": "21652112da643870abaf62117ad5bbed"
+    },
+    {
+      "version": "20261202090434",
+      "name": "build_009_audit_evidence_record_browser",
+      "statements_count": 1,
+      "statement_bytes": 2843,
+      "fingerprint": "156960de214a3c12a7c40c39b0f15ea2"
+    },
+    {
+      "version": "20261202090712",
+      "name": "build_009_retained_audit_activity_summary",
+      "statements_count": 1,
+      "statement_bytes": 1368,
+      "fingerprint": "a7a0612b32a747b7be2e03e3cde9afed"
+    },
+    {
+      "version": "20261202091129",
+      "name": "build_009_security_incident_register",
+      "statements_count": 1,
+      "statement_bytes": 5185,
+      "fingerprint": "3ee38d016e6dac5f6d492c4fc4382ef5"
+    },
+    {
+      "version": "20261202091802",
+      "name": "build_009_security_incident_summary",
+      "statements_count": 1,
+      "statement_bytes": 1085,
+      "fingerprint": "bdefe24f36bc51412ddfedf34c57cc84"
+    },
+    {
+      "version": "20261202092103",
+      "name": "build_009_idempotent_security_incident_creation",
+      "statements_count": 1,
+      "statement_bytes": 2608,
+      "fingerprint": "9847366ad965269f2500e453a417bc1a"
+    }
+  ]
+}

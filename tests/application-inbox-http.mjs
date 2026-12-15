@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {createApplicationInboxHandler as make} from '../server/proposals/application-inbox-http.mjs';
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const origin='https://review.example.invalid',ownerId=id(1),sessionId=id(2),applicationId=id(3);
+const session={verified:true,anonymous:false,ownerId,sessionId,role:'candidate'};
+const created_at='2026-12-03T00:00:00.123456Z';
+const row=(n,a=n)=>({application_id:id(a),last_message_id:id(n),last_message_at:created_at,unread_count:2,body:'private'});
+const page={ownerId,rows:[row(7),row(6),row(5)]};
+let reads=0,writes=0;
+const config={enabled:true,origin,verifySession:async()=>session,admit:async()=>true,
+ readInbox:async args=>{reads++;assert.equal(args.ownerId,ownerId);assert.equal(args.sessionId,sessionId);assert.equal(args.limit,3);return page;},
+ markRead:async args=>{writes++;assert.equal(args.ownerId,ownerId);assert.equal(args.sessionId,sessionId);return {status:'recorded',ownerId,applicationId:args.applicationId,marked:args.messageIds.length};}};
+const request=(path,body)=>new Request(origin+'/communication/'+path,{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(body)});
+const input={before:null,limit:2},batch={applicationId,messageIds:[id(7),id(8)]};
+const invoke=(over={},body=input,path='application-inbox')=>make({...config,...over})(request(path,body));
+let r=await invoke();assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);
+const data=await r.json();assert.equal(data.hasMore,true);assert.deepEqual(data.rows.map(x=>x.last_message_id),[id(7),id(6)]);assert.deepEqual(data.nextCursor,{id:id(6),created_at});assert.equal('body' in data.rows[0],false);
+r=await invoke({readInbox:async args=>{assert.deepEqual(args.before,data.nextCursor);return {ownerId,rows:[row(5)]};}},{...input,before:data.nextCursor});assert.equal(r.status,200);assert.equal((await r.json()).hasMore,false);
+r=await invoke({},batch,'application-read');assert.equal(r.status,200);assert.deepEqual(await r.json(),{status:'recorded',applicationId,marked:2});
+assert.equal((await invoke({enabled:false})).status,503);
+assert.equal((await invoke({verifySession:async()=>({...session,role:'admin'})})).status,403);
+assert.equal((await invoke({admit:async()=>false})).status,429);
+for(const body of [{...input,limit:50},{...input,ownerId},{...input,before:{id:id(9),created_at:'bad'}}])assert.equal((await invoke({},body)).status,400);
+for(const body of [{...batch,messageIds:[]},{...batch,messageIds:[id(7),id(7)]},{...batch,ownerId},{...batch,messageIds:Array(51).fill(id(7))}])assert.equal((await invoke({},body,'application-read')).status,400);
+for(const rows of [[row(6),row(7)],[row(7),row(6,7)],[{...row(7),unread_count:-1}],[{...row(7),unread_count:'2'}]])assert.equal((await invoke({readInbox:async()=>({ownerId,rows})})).status,503);
+assert.equal((await invoke({readInbox:async()=>({...page,ownerId:id(9)})})).status,503);
+assert.equal((await invoke({markRead:async()=>({status:'denied'})},batch,'application-read')).status,403);
+r=await invoke({markRead:async()=>{throw Error('Private provider failure');}},batch,'application-read');assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'outcome_unconfirmed'});
+r=await invoke({markRead:async()=>({status:'recorded',ownerId,applicationId,marked:3})},batch,'application-read');assert.equal(r.status,503);
+let checks=0;r=await invoke({verifySession:async()=>++checks<3?session:{...session,sessionId:id(9)}},batch,'application-read');assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'outcome_unconfirmed'});
+assert.equal(reads,1);assert.equal(writes,2);
+console.log('PASS review inbox and read marking, bounded pagination, privacy, session boundaries and uncertain write handling');

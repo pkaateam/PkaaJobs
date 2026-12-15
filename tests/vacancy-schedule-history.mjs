@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {createVacancyScheduleHistory,projectScheduleHistory,validateScheduleHistoryFilter} from '../server/proposals/vacancy-schedule-history.mjs';
+import {createVacancyScheduleHistoryHandler} from '../server/proposals/vacancy-schedule-history-http.mjs';
+import {createRecruitmentAdminRouter} from '../server/proposals/recruitment-admin-router.mjs';
+const actor='94000000-0000-4000-8000-000000000001',session='94000000-0000-4000-8000-000000000002',eventId='94000000-0000-4000-8000-000000000003',now=()=>Date.parse('2026-12-04T00:00:00Z');
+const f={sourceId:'fixture',limit:1},r={sourceId:'fixture',eventId,expectedRevision:null,enabled:false,utcMinute:600,priorEnabled:null,priorUtcMinute:null,createdAt:'2026-12-04T00:00:00.123456Z',private:'SECRET',actorId:actor};
+const older={...r,eventId:session,createdAt:'2026-12-04T00:00:00.123455Z'},page=projectScheduleHistory([r,older],f);
+assert.deepEqual(page.nextCursor,{eventId,createdAt:r.createdAt});assert.equal(page.executionAuthorized,false);assert.ok(!JSON.stringify(page).includes('SECRET'));assert.throws(()=>projectScheduleHistory([older,r],f));assert.throws(()=>projectScheduleHistory([{...r,priorEnabled:true}],f));assert.throws(()=>validateScheduleHistoryFilter({...f,actorId:actor}));
+const calls=[],client={release:async()=>{},query:async(q,p)=>{calls.push(q);if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};if(q.includes('from auth.users'))return {rows:[{id:actor}]};if(q.includes('from auth.sessions'))return {rows:[{id:session}]};if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};if(q.startsWith('select set_config'))return {rows:[]};if(q.includes('from private.vacancy_sync_schedule_events')){assert.ok(q.includes('actor_id=$1::uuid'));assert.deepEqual(p,[actor,'fixture',null,null,2]);return {rows:[r,older]};}throw Error('Unexpected SQL');}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancyScheduleHistory(deps)('token',actor,f));assert.deepEqual(await createVacancyScheduleHistory({...deps,enabled:true})('token',actor,f),page);assert.ok(calls.every(q=>!/^(insert|update|delete)/i.test(q)));
+const origin='https://fixture.invalid',req=v=>new Request(origin+'/vacancy-import/schedule-history',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(v)});
+const handler=createVacancyScheduleHistoryHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),history:async()=>({...page,private:'SECRET'})});
+assert.deepEqual(await (await handler(req(f))).json(),{status:'ok',page});assert.equal((await handler(req({...f,actorId:actor}))).status,400);assert.equal((await createRecruitmentAdminRouter({origin,features:{scheduleHistory:true}})(req(f))).status,503);
+console.log('PASS schedule history: owner scope, validated before/after configuration, bounded cursor, historical only');

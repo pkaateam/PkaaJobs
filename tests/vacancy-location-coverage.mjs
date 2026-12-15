@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {provinceCatalog,supportedCapitalDistricts,classifyImportLocation,summarizeImportCoverage} from '../server/proposals/vacancy-location-coverage.mjs';
+import {createVacancyCoverageReport} from '../server/proposals/vacancy-coverage-report.mjs';
+assert.equal(new Set(provinceCatalog).size,25);assert.equal(supportedCapitalDistricts.length,5);
+for(const p of provinceCatalog)assert.equal(classifyImportLocation(p).province,p);
+for(const p of ['ភ្នំពេញ','金边','Sen Sok, Phnom Penh','Phnom Penh，森速','សែនសុខ, កម្ពុជា'])assert.equal(classifyImportLocation(p).province,'Phnom Penh');
+assert.equal(classifyImportLocation('Banteay Meanchey').district,null);
+assert.equal(classifyImportLocation('Sen Sok, Siem Reap').status,'ambiguous');
+assert.equal(classifyImportLocation('Remote').province,null);
+assert.equal(classifyImportLocation('unknown, Phnom Penh').province,null);
+const groups=[{location:'Sen Sok, Phnom Penh',total:'2'},{location:'金边',total:1},{location:'Siem Reap',total:3},{location:'Remote',total:1},{location:'Kandal, Kampot',total:1}];
+const r=summarizeImportCoverage(groups);assert.equal(r.total,8);assert.equal(r.classified,6);assert.equal(r.unclassified,2);assert.equal(r.ambiguous,1);assert.equal(r.provincesWithRecords,2);assert.equal(r.capitalDistricts['Sen Sok'],2);assert.equal(r.capitalDistrictUnknown,1);assert.equal(r.provinces.Kep,0);
+assert.throws(()=>summarizeImportCoverage([groups[0],groups[0]]));assert.throws(()=>summarizeImportCoverage(Array(10001).fill(groups[0])));
+const actor='94000000-0000-4000-8000-000000000001',session='94000000-0000-4000-8000-000000000002',now=()=>Date.parse('2026-12-04T00:00:00Z');
+let calls=[];
+const client={release:async()=>{},query:async(q,p)=>{
+ calls.push([q,p]);if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};
+ if(q.includes('from auth.users'))return {rows:[{id:actor}]};if(q.includes('from auth.sessions'))return {rows:[{id:session}]};if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};if(q.startsWith('select set_config'))return {rows:[]};if(q.startsWith('select r.location'))return {rows:groups};throw Error('Unexpected SQL');
+}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancyCoverageReport(deps)('token',actor));const report=createVacancyCoverageReport({...deps,enabled:true});
+const result=await report('token',actor,{from:'2026-12-01'});assert.equal(result.total,8);assert.equal(result.mutated,false);assert.equal(result.publicationEnabled,false);
+assert.deepEqual(calls.find(([q])=>q.startsWith('select r.location'))[1],['2026-12-01',null]);
+console.log('PASS 25 province catalog, five existing capital district aliases, ambiguous/unclassified labels and private coverage report fixture');

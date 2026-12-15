@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {createUserPrivacyClient} from '../client/proposals/user-privacy-client.mjs';
+const owner='12345678-1234-1234-1234-123456789abc',requestId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',token='abc.def.ghi',origin='https://example.test',time='2026-12-03T12:00:00.000Z';
+let session={owner,generation:1,verifiedAccount:true,accessToken:token},mode='',calls=[];
+const profile=Object.fromEntries(['full_name','phone','location','bio','discipline','experience','education','employment_history','skills','qualifications','job_preferences'].map(k=>[k,null]));
+profile.full_name='Synthetic User';
+const payloads={'/privacy/profile-export':{status:'ok',schema:'pkaajobs-profile-export-v1',scope:'selected-profile-fields-only',exportedAt:time,profile:{...profile,private_field:'must not escape'}},'/privacy/requests':{status:'pending_review',requestId,type:'data-access-review',accountDeleted:false},'/privacy/request-status':{status:'ok',requestId,type:'data-access-review',reviewState:'under_review',createdAt:time,updatedAt:time,scope:'review-status-only'}};
+const client=createUserPrivacyClient({enabled:true,origin,getSession:()=>session,ensureSession:async()=>{if(mode==='refresh-switch')session={...session,generation:2};},fetchImpl:async(url,init)=>{
+ const path=new URL(url).pathname;calls.push({path,init});assert.equal(new URL(url).origin,origin);assert.equal(init.method,'POST');assert.equal(init.headers.Authorization,'Bearer '+token);assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');
+ if(mode==='fetch-switch')session={...session,generation:2};
+ let data=payloads[path];if(mode==='bad-receipt')data={...data,accountDeleted:true};if(mode==='bad-status')data={...data,requestId:owner};
+ return new Response(mode==='oversize'?'x'.repeat(65537):JSON.stringify(data),{status:path==='/privacy/requests'?202:200,headers:{'Content-Type':'application/json'}});
+}});
+const result=await client('export');assert.deepEqual(result.profile,profile);assert.equal(calls.at(-1).init.body,undefined);
+const input={requestId,type:'data-access-review',confirmation:true};assert.equal((await client('submit',input)).accountDeleted,false);assert.deepEqual(JSON.parse(calls.at(-1).init.body),input);assert.equal((await client('status',{requestId})).reviewState,'under_review');
+let count=calls.length;await assert.rejects(client('submit',{...input,confirmation:false}));await assert.rejects(client('delete',input));await assert.rejects(client('export',{}));assert.equal(calls.length,count);
+mode='bad-receipt';await assert.rejects(client('submit',input));mode='bad-status';await assert.rejects(client('status',{requestId}));mode='oversize';await assert.rejects(client('export'));
+mode='refresh-switch';count=calls.length;await assert.rejects(client('export'));assert.equal(calls.length,count);session={...session,generation:1};
+mode='fetch-switch';await assert.rejects(client('export'));session={...session,generation:1,verifiedAccount:false};count=calls.length;await assert.rejects(client('export'));assert.equal(calls.length,count);
+const disabled=createUserPrivacyClient({origin,getSession:()=>session,ensureSession:async()=>{},fetchImpl:async()=>{throw Error('unexpected fetch');}});await assert.rejects(disabled('export'));
+console.log('PASS user privacy client: owner-bound export, confirmed review requests, status and fail-closed session changes');

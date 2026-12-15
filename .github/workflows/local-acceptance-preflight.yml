@@ -1,0 +1,50 @@
+name: Isolated acceptance environment preflight
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - develop/build-006-authentication
+    paths:
+      - '.github/workflows/local-acceptance-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  runtime-preflight:
+    if: github.ref == 'refs/heads/develop/build-006-authentication'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify disposable runner capabilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          docker version
+          docker info --format '{{.ServerVersion}}'
+          test -z "${SUPABASE_ACCESS_TOKEN:-}"
+          test -z "${SUPABASE_DB_PASSWORD:-}"
+      - name: Generate schema review candidate without applying it
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$(mktemp)"
+          trap 'rm -f "$candidate"' EXIT
+          node tests/foundation-schema-reference.mjs --emit-review-sql > "$candidate"
+          test -s "$candidate"
+          echo "Schema review candidate generated; no database connection made."
+      - name: Verify local harness contracts
+        run: |
+          node tests/local-schema-preflight.mjs --self-test
+          node tests/local-fixture-provisioning.mjs --self-test
+          node tests/local-acceptance-runner.mjs --self-test
+      - name: Record scope
+        if: always()
+        run: |
+          echo '## Isolated environment preflight' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Docker capability and offline preparation only. No Supabase stack, hosted credentials, schema application or live acceptance.' >> "$GITHUB_STEP_SUMMARY"

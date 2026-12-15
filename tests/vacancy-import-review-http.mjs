@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {createVacancyImportReviewHandler} from '../server/proposals/vacancy-import-review-http.mjs';
+const origin='https://admin.example',actorId='11111111-1111-4111-8111-111111111111';
+const row={sourceId:'a',externalId:'1',sourceUrl:'https://jobs.example/1?private=secret',title:'工程师',company:'Example',location:'Phnom Penh',closingDate:'2026-12-10'};
+let loads=0;
+const context={complete:true,asOf:'2026-12-03',existing:[],sources:new Map([['a',{importAllowed:true,permissionThrough:'2026-12-31',origins:['https://jobs.example']} ]])};
+const deps={origin,authorizeRequest:async token=>{if(token!=='good.token.sig')throw Error('denied');return {actorId,allowed:true};},loadContext:async(token,actor)=>{assert.equal(token,'good.token.sig');assert.equal(actor,actorId);loads++;return context;}};
+const handler=createVacancyImportReviewHandler({...deps,enabled:true});
+function req({payload={rows:[row]},token='good.token.sig',requestOrigin=origin,url=origin+'/vacancy-import/review-plan',method='POST',type='application/json'}={}){
+ return new Request(url,{method,headers:{origin:requestOrigin,authorization:'Bearer '+token,'content-type':type},...(method==='POST'?{body:JSON.stringify(payload)}:{})});
+}
+assert.equal((await createVacancyImportReviewHandler(deps)(req())).status,503);
+assert.equal((await handler(req({method:'GET'}))).status,405);
+assert.equal((await handler(req({requestOrigin:'https://evil.example'}))).status,403);
+assert.equal((await handler(req({url:origin+'/vacancy-import/review-plan?x=1'}))).status,400);
+assert.equal((await handler(req({token:'bad.token.sig'}))).status,403);
+assert.equal((await handler(req({token:'bad'}))).status,401);
+assert.equal((await handler(req({type:'text/plain'}))).status,400);
+assert.equal((await handler(req({payload:{rows:[row],sources:[]}}))).status,400);
+assert.equal((await handler(req({payload:{rows:[{...row,title:'x'.repeat(66000)}]}}))).status,400);
+assert.equal((await handler(req({payload:{rows:[]}}))).status,400);
+assert.equal((await createVacancyImportReviewHandler({...deps,enabled:true,authorizeRequest:async()=>({actorId,allowed:false})})(req())).status,429);
+assert.equal(loads,0);
+const res=await handler(req({payload:{rows:[row,row,{...row,sourceId:'unapproved'}]}}));
+assert.equal(res.status,200);
+assert.equal(res.headers.get('cache-control'),'no-store, private');
+const value=await res.json();
+assert.deepEqual(value.counts,{'pending-review':1,duplicate:1,rejected:1});
+assert.equal(value.publicationEnabled,false);assert.equal(value.persisted,false);
+assert.ok(!JSON.stringify(value).includes('secret'));assert.ok(!JSON.stringify(value).includes(actorId));
+context.complete=false;
+assert.equal((await handler(req())).status,503);
+assert.equal(loads,2);
+console.log('PASS protected vacancy import review HTTP proposal; disabled by default, no publication or persistence');

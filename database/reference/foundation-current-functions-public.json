@@ -1,0 +1,231 @@
+{
+  "capturedOn": "2026-12-03",
+  "status": "reference-only; fingerprint-matched definitions; not approved executable restoration",
+  "schema": "public",
+  "flags": [
+    {
+      "function": "guard_company_logo_reference",
+      "flags": [
+        "external-reference"
+      ]
+    },
+    {
+      "function": "rls_auto_enable",
+      "flags": [
+        "provider-event-trigger-review"
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "schema_name": "public",
+      "function_name": "admin_audit_activity_summary",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_audit_activity_summary()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\ndeclare result jsonb; snapshot_at timestamptz:=statement_timestamp();\nbegin\n if auth.uid() is null or not coalesce((select private.is_admin()),false) then raise exception 'Administrator required' using errcode='42501';end if;\n with sources(src) as (values ('vacancy'),('company_review'),('company_revocation'),('account_role')),\n counts as (\n select s.src,count(e.event_id) filter(where e.event_at>=snapshot_at-interval '24 hours') as last_24h,\n count(e.event_id) filter(where e.event_at>=snapshot_at-interval '7 days') as last_7d,\n count(e.event_id) as last_30d\n from sources s left join public.audit_evidence_register e on e.source=s.src and e.event_at>=snapshot_at-interval '30 days' and e.event_at<=snapshot_at\n group by s.src\n )\n select jsonb_build_object('as_of',snapshot_at,'sources',jsonb_object_agg(c.src,jsonb_build_object('last_24h',c.last_24h,'last_7d',c.last_7d,'last_30d',c.last_30d)),\n 'total',jsonb_build_object('last_24h',sum(c.last_24h),'last_7d',sum(c.last_7d),'last_30d',sum(c.last_30d))) into result from counts c;\n return result;\nend $function$\n",
+      "fingerprint": "9042f50353644bf6ede8459f46c35da5"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_audit_evidence_page",
+      "arguments": "p_source text, p_state text, p_event uuid, p_after_source text, p_after_id uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_audit_evidence_page(p_source text DEFAULT NULL::text, p_state text DEFAULT NULL::text, p_event uuid DEFAULT NULL::uuid, p_after_source text DEFAULT NULL::text, p_after_id uuid DEFAULT NULL::uuid)\n RETURNS TABLE(source text, event_id uuid, integrity_state text, live_action text, retained_action text, live_at timestamp with time zone, retained_at timestamp with time zone, captured_at timestamp with time zone)\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\nbegin\n if auth.uid() is null or not coalesce((select private.is_admin()),false) then raise exception 'Administrator required' using errcode='42501';end if;\n if (p_source is not null and p_source not in ('vacancy','company_review','company_revocation','account_role')) or (p_state is not null and p_state not in ('matched','missing','source_absent','mismatch')) or num_nonnulls(p_after_source,p_after_id) not in (0,2) or (p_after_source is not null and p_after_source not in ('vacancy','company_review','company_revocation','account_role')) then raise exception 'Invalid evidence filter or cursor' using errcode='22023';end if;\n return query with live as (\n select 'vacancy'::text as src,e.id as eid,e.action as act,e.created_at as at from public.job_review_events e where p_source is null or p_source='vacancy'\n union all select 'company_review',e.id,e.status,e.reviewed_at from public.employer_verifications e where e.status in ('approved','rejected') and e.reviewed_at is not null and (p_source is null or p_source='company_review')\n union all select 'company_revocation',e.id,e.action,e.created_at from public.company_verification_events e where p_source is null or p_source='company_revocation'\n union all select 'account_role',e.id,e.action,e.created_at from public.account_role_events e where p_source is null or p_source='account_role'\n ), retained as (\n select r.* from public.audit_evidence_register r where p_source is null or r.source=p_source\n ), compared as (\n select coalesce(l.src,r.source) as src,coalesce(l.eid,r.event_id) as eid,\n case when l.eid is null then 'source_absent' when r.event_id is null then 'missing' when l.act is distinct from r.action or l.at is distinct from r.event_at then 'mismatch' else 'matched' end as state,\n l.act as la,r.action as ra,l.at as lt,r.event_at as rt,r.captured_at as ct\n from live l full join retained r on r.source=l.src and r.event_id=l.eid\n )\n select c.src,c.eid,c.state,c.la,c.ra,c.lt,c.rt,c.ct from compared c\n where (p_state is null or c.state=p_state) and (p_event is null or c.eid=p_event)\n and (p_after_id is null or (c.src collate \"C\",c.eid)>(p_after_source collate \"C\",p_after_id))\n order by c.src collate \"C\",c.eid limit 26;\nend $function$\n",
+      "fingerprint": "3180864b279cdf1100beafc3825d4184"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_audit_integrity_health",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_audit_integrity_health()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\ndeclare result jsonb;\nbegin\n if auth.uid() is null or not coalesce((select private.is_admin()),false) then raise exception 'Administrator required' using errcode='42501';end if;\n with live as (\n select 'vacancy'::text as source,id as event_id,action,created_at as event_at from public.job_review_events\n union all select 'company_review',id,status,reviewed_at from public.employer_verifications where status in ('approved','rejected') and reviewed_at is not null\n union all select 'company_revocation',id,action,created_at from public.company_verification_events\n union all select 'account_role',id,action,created_at from public.account_role_events\n ), comparison as (\n select l.event_id as live_id,r.event_id as retained_id,l.action as live_action,r.action as retained_action,l.event_at as live_at,r.event_at as retained_at from live l full join public.audit_evidence_register r on r.source=l.source and r.event_id=l.event_id\n )\n select jsonb_build_object('as_of',statement_timestamp(),'live_events',count(live_id),'retained_events',count(retained_id),'missing_evidence',count(*) filter(where live_id is not null and retained_id is null),'retained_without_source',count(*) filter(where live_id is null and retained_id is not null),'metadata_mismatch',count(*) filter(where live_id is not null and retained_id is not null and (live_action is distinct from retained_action or live_at is distinct from retained_at))) into result from comparison;\n return result;\nend $function$\n",
+      "fingerprint": "fa6deec0a7932d9b753ad6e406784bf5"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_change_ordinary_account_role",
+      "arguments": "p_target uuid, p_role text, p_expected_present boolean, p_grant boolean, p_reason text",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_change_ordinary_account_role(p_target uuid, p_role text, p_expected_present boolean, p_grant boolean, p_reason text)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO ''\nAS $function$\n select private.change_ordinary_account_role(p_target,p_role,p_expected_present,p_grant,p_reason)\n$function$\n",
+      "fingerprint": "3e63bb032e7b4c482ccf4eb8bc867270"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_control_overview",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_control_overview()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\ndeclare result jsonb;\nbegin\n if auth.uid() is null or not coalesce((select private.is_admin()),false) then raise exception 'Administrator required' using errcode='42501';end if;\n select jsonb_build_object('as_of',statement_timestamp(),\n 'accounts_with_roles',(select count(distinct user_id) from public.user_roles),\n 'candidates',(select count(*) from public.user_roles where role='candidate'),\n 'employers',(select count(*) from public.user_roles where role='employer'),\n 'administrators',(select count(*) from public.user_roles where role='admin'),\n 'moderators',(select count(*) from public.user_roles where role='moderator'),\n 'companies',(select count(*) from public.companies),\n 'verified_companies',(select count(*) from public.companies where verification_status='verified'),\n 'pending_verifications',(select count(*) from public.employer_verifications where status='pending'),\n 'applications',(select count(*) from public.applications),\n 'vacancy_health',public.admin_vacancy_health()) into result;\n return result;\nend $function$\n",
+      "fingerprint": "f190b8de9728e61482468c08675475a5"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_create_security_incident_once",
+      "arguments": "p_request_id uuid, p_category text, p_severity text, p_title text, p_reason text",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_create_security_incident_once(p_request_id uuid, p_category text, p_severity text, p_title text, p_reason text)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO ''\nAS $function$ select private.create_security_incident_once(p_request_id,p_category,p_severity,p_title,p_reason) $function$\n",
+      "fingerprint": "4613e1d6bed2205fb98d247333093698"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_integrated_audit",
+      "arguments": "p_source text, p_action text, p_actor uuid, p_subject uuid, p_from timestamp with time zone, p_to timestamp with time zone, p_before_time timestamp with time zone, p_before_source text, p_before_id uuid",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_integrated_audit(p_source text DEFAULT NULL::text, p_action text DEFAULT NULL::text, p_actor uuid DEFAULT NULL::uuid, p_subject uuid DEFAULT NULL::uuid, p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_before_time timestamp with time zone DEFAULT NULL::timestamp with time zone, p_before_source text DEFAULT NULL::text, p_before_id uuid DEFAULT NULL::uuid)\n RETURNS TABLE(source text, event_id uuid, subject_id uuid, actor_id uuid, action text, detail text, notes text, event_at timestamp with time zone)\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\nbegin\n if auth.uid() is null or not coalesce((select private.is_admin()),false) then raise exception 'Administrator required' using errcode='42501';end if;\n if (p_source is not null and p_source not in ('vacancy','company_review','company_revocation','account_role')) or (p_action is not null and p_action not in ('approved','rejected','returned','closed','reopened','expired','revoked','granted')) or (p_from is not null and not pg_catalog.isfinite(p_from)) or (p_to is not null and not pg_catalog.isfinite(p_to)) or (p_from is not null and p_to is not null and p_from>=p_to) or (num_nonnulls(p_before_time,p_before_source,p_before_id) not in (0,3)) or (p_before_time is not null and (not pg_catalog.isfinite(p_before_time) or p_before_source not in ('vacancy','company_review','company_revocation','account_role'))) then raise exception 'Invalid audit filters or cursor' using errcode='22023';end if;\n return query\n with events as (\n select 'vacancy'::text as src,e.id as eid,e.job_id as sid,e.reviewer_id as aid,e.action as act,null::text as det,e.notes as memo,e.created_at as at from public.job_review_events e where p_source is null or p_source='vacancy'\n union all\n select 'company_review',e.id,e.company_id,e.reviewed_by,e.status,'Request: '||e.id::text,e.notes,e.reviewed_at from public.employer_verifications e where e.status in ('approved','rejected') and e.reviewed_at is not null and (p_source is null or p_source='company_review')\n union all\n select 'company_revocation',e.id,e.company_id,e.reviewer_id,e.action,'Closed vacancies: '||e.closed_vacancies::text,e.reason,e.created_at from public.company_verification_events e where p_source is null or p_source='company_revocation'\n union all\n select 'account_role',e.id,e.target_user_id,e.actor_id,e.action,e.role,e.reason,e.created_at from public.account_role_events e where p_source is null or p_source='account_role'\n )\n select e.src,e.eid,e.sid,e.aid,e.act,e.det,e.memo,e.at from events e\n where e.at is not null and pg_catalog.isfinite(e.at)\n and (p_action is null or e.act=p_action)\n and (p_actor is null or e.aid=p_actor)\n and (p_subject is null or e.sid=p_subject)\n and (p_from is null or e.at>=p_from) and (p_to is null or e.at<p_to)\n and (p_before_time is null or (e.at,e.src collate \"C\",e.eid)<(p_before_time,p_before_source collate \"C\",p_before_id))\n order by e.at desc,e.src collate \"C\" desc,e.eid desc limit 26;\nend $function$\n",
+      "fingerprint": "2218bc1ebb9134459270c841bed96898"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_integrated_audit_export",
+      "arguments": "p_source text, p_action text, p_actor uuid, p_subject uuid, p_from timestamp with time zone, p_to timestamp with time zone",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_integrated_audit_export(p_source text DEFAULT NULL::text, p_action text DEFAULT NULL::text, p_actor uuid DEFAULT NULL::uuid, p_subject uuid DEFAULT NULL::uuid, p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\ndeclare payload jsonb; n integer; snapshot_at timestamptz:=statement_timestamp();\nbegin\n if auth.uid() is null or not coalesce((select private.is_admin()),false) then raise exception 'Administrator required' using errcode='42501';end if;\n if (p_source is not null and p_source not in ('vacancy','company_review','company_revocation','account_role')) or (p_action is not null and p_action not in ('approved','rejected','returned','closed','reopened','expired','revoked','granted')) or (p_from is not null and not pg_catalog.isfinite(p_from)) or (p_to is not null and not pg_catalog.isfinite(p_to)) or (p_from is not null and p_to is not null and p_from>=p_to) then raise exception 'Invalid audit filters' using errcode='22023';end if;\n with events as (\n select 'vacancy'::text as source,e.id as event_id,e.job_id as subject_id,e.reviewer_id as actor_id,e.action,null::text as detail,e.notes,e.created_at as event_at from public.job_review_events e where p_source is null or p_source='vacancy'\n union all\n select 'company_review',e.id,e.company_id,e.reviewed_by,e.status,'Request: '||e.id::text,e.notes,e.reviewed_at from public.employer_verifications e where e.status in ('approved','rejected') and e.reviewed_at is not null and (p_source is null or p_source='company_review')\n union all\n select 'company_revocation',e.id,e.company_id,e.reviewer_id,e.action,'Closed vacancies: '||e.closed_vacancies::text,e.reason,e.created_at from public.company_verification_events e where p_source is null or p_source='company_revocation'\n union all\n select 'account_role',e.id,e.target_user_id,e.actor_id,e.action,e.role,e.reason,e.created_at from public.account_role_events e where p_source is null or p_source='account_role'\n ), bounded as (\n select e.* from events e where e.event_at is not null and pg_catalog.isfinite(e.event_at)\n and (p_action is null or e.action=p_action) and (p_actor is null or e.actor_id=p_actor) and (p_subject is null or e.subject_id=p_subject)\n and (p_from is null or e.event_at>=p_from) and (p_to is null or e.event_at<p_to)\n order by e.event_at desc,e.source collate \"C\" desc,e.event_id desc limit 501\n )\n select count(*)::integer,coalesce(jsonb_agg(to_jsonb(b) order by b.event_at desc,b.source collate \"C\" desc,b.event_id desc),'[]'::jsonb) into n,payload from bounded b;\n if n>500 then return jsonb_build_object('as_of',snapshot_at,'status','record_limit','rows','[]'::jsonb);end if;\n if octet_length(payload::text)>8388608 then return jsonb_build_object('as_of',snapshot_at,'status','size_limit','rows','[]'::jsonb);end if;\n return jsonb_build_object('as_of',snapshot_at,'status','complete','rows',payload);\nend $function$\n",
+      "fingerprint": "a75ca60995a8dae091c46f1c412d2f00"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_manage_security_incident",
+      "arguments": "p_id uuid, p_expected_status text, p_action text, p_category text, p_severity text, p_title text, p_reason text",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_manage_security_incident(p_id uuid, p_expected_status text, p_action text, p_category text, p_severity text, p_title text, p_reason text)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO ''\nAS $function$ select private.manage_security_incident(p_id,p_expected_status,p_action,p_category,p_severity,p_title,p_reason) $function$\n",
+      "fingerprint": "cf64d7f88ea8216aac9b513ebec23c08"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_security_incident_summary",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_security_incident_summary()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\ndeclare result jsonb;\nbegin\n if auth.uid() is null or not coalesce((select private.is_admin()),false) then raise exception 'Administrator required' using errcode='42501';end if;\n select jsonb_build_object('as_of',statement_timestamp(),'total',count(*),'open',count(*) filter(where status='open'),'investigating',count(*) filter(where status='investigating'),'resolved',count(*) filter(where status='resolved'),'active_critical',count(*) filter(where status<>'resolved' and severity='critical'),'active_high',count(*) filter(where status<>'resolved' and severity='high'),'created_24h',count(*) filter(where created_at>=statement_timestamp()-interval '24 hours' and created_at<=statement_timestamp())) into result from public.security_incidents;\n return result;\nend $function$\n",
+      "fingerprint": "75535722c91e1761642d6dd872c8c3cf"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "admin_vacancy_health",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.admin_vacancy_health()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\ndeclare result jsonb;\nbegin\n if auth.uid() is null or not coalesce((select private.is_admin()),false) then raise exception 'Administrator required' using errcode='42501';end if;\n select jsonb_build_object('as_of',statement_timestamp(),\n 'total',count(*),\n 'current_public',count(*) filter(where j.status='approved' and (j.expires_at is null or j.expires_at>statement_timestamp()) and c.verification_status='verified' and c.owner_id=j.created_by),\n 'due_expiration',count(*) filter(where j.status='approved' and j.expires_at<=statement_timestamp()),\n 'invalid_company',count(*) filter(where j.status='approved' and (c.id is null or c.verification_status is distinct from 'verified' or c.owner_id is distinct from j.created_by)),\n 'pending',count(*) filter(where j.status='pending'),\n 'expired',count(*) filter(where j.status='expired'),\n 'closed',count(*) filter(where j.status='closed'),\n 'expired_last_24h',(select count(*) from public.job_review_events e where e.action='expired' and e.created_at>=statement_timestamp()-interval '24 hours'))\n into result from public.jobs j left join public.companies c on c.id=j.company_id;\n return result;\nend $function$\n",
+      "fingerprint": "808a2cfa3ef4babebe351dffdbba1162"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "audit_my_unlinked_application_cvs",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.audit_my_unlinked_application_cvs()\n RETURNS TABLE(storage_path text, last_modified timestamp with time zone)\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$\n select o.name, greatest(o.created_at,o.updated_at)\n from storage.objects o\n where auth.uid() is not null\n and o.bucket_id='application-documents'\n and o.name ~ ('^'||auth.uid()::text||'/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/cv[.]pdf$')\n and greatest(o.created_at,o.updated_at)<now()-interval '24 hours'\n and not exists(select 1 from public.application_documents d where d.storage_path=o.name)\n and not exists(select 1 from public.applications a where a.applicant_id=auth.uid() and a.id::text=split_part(o.name,'/',2))\n order by greatest(o.created_at,o.updated_at),o.name\n limit 100;\n$function$\n",
+      "fingerprint": "99ffa10d1c649b3a0939b4f8514b1a5d"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "guard_company_logo_reference",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_company_logo_reference()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\ndeclare prefix text; suffix text;\nbegin\n if tg_op='UPDATE' then\n   if new.logo_url is not distinct from old.logo_url and new.owner_id is not distinct from old.owner_id then return new; end if;\n end if;\n if new.logo_url is null then return new; end if;\n prefix:='https://oqpnpmlhmkrdrncczjgp.supabase.co/storage/v1/object/public/company-logos/';\n if left(new.logo_url,length(prefix))<>prefix then raise exception 'Invalid company logo reference'; end if;\n suffix:=substring(new.logo_url from length(prefix)+1);\n if suffix !~ ('^'||new.owner_id::text||'/'||new.id::text||'/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]png$') then raise exception 'Invalid company logo ownership path'; end if;\n if not exists(select 1 from storage.objects o where o.bucket_id='company-logos' and o.name=suffix) then raise exception 'Company logo object not found'; end if;\n return new;\nend $function$\n",
+      "fingerprint": "8a8d53fff2108ab541b231f240758883"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "guard_review_fields",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.guard_review_fields()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nbegin\n if tg_table_name='jobs' and current_user='postgres' and auth.uid() is null then\n   if old.status='approved' and new.status='expired' and old.expires_at<=statement_timestamp() and new.expires_at is not distinct from old.expires_at then return new;end if;\n end if;\n if not (select private.is_admin()) then\n   case tg_table_name\n   when 'companies' then\n     if new.verification_status is distinct from old.verification_status then raise exception 'Only administrators may change company verification status'; end if;\n   when 'jobs' then\n     if new.status is distinct from old.status and new.status not in ('draft','pending','rejected') then raise exception 'Job owners cannot approve or close jobs'; end if;\n   when 'advertisements' then\n     if new.status is distinct from old.status then raise exception 'Only administrators may change advertisement status'; end if;\n   when 'employer_verifications' then\n     if new.status is distinct from old.status or new.reviewed_by is distinct from old.reviewed_by or new.reviewed_at is distinct from old.reviewed_at or new.notes is distinct from old.notes then raise exception 'Only administrators may review verification submissions'; end if;\n   when 'sponsor_payments' then\n     if new.status is distinct from old.status then raise exception 'Only administrators may change payment status'; end if;\n   else raise exception 'Unsupported review table';\n   end case;\n end if;\n return new;\nend $function$\n",
+      "fingerprint": "553124c60eab6139ea160bc3a7323f13"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_candidate_dashboard",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.my_candidate_dashboard()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\nbegin\n if auth.uid() is null or not exists(select 1 from public.user_roles r where r.user_id=auth.uid() and r.role='candidate') then raise exception 'Candidate required' using errcode='42501'; end if;\n return (select jsonb_build_object('applications',count(*),'draft',count(*) filter(where status='draft'),'submitted',count(*) filter(where status='submitted'),'reviewing',count(*) filter(where status='reviewing'),'shortlisted',count(*) filter(where status='shortlisted'),'interview',count(*) filter(where status='interview'),'hired',count(*) filter(where status='hired'),'rejected',count(*) filter(where status='rejected'),'withdrawn',count(*) filter(where status='withdrawn')) from public.applications where applicant_id=auth.uid());\nend $function$\n",
+      "fingerprint": "aca62066e2231d2aec90b9223bb1d2eb"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_employer_dashboard",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.my_employer_dashboard()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\nbegin\n if auth.uid() is null or not exists(select 1 from public.user_roles r where r.user_id=auth.uid() and r.role='employer') then raise exception 'Employer required' using errcode='42501'; end if;\n return (\n with owned as (select id,verification_status from public.companies where owner_id=auth.uid()),\n vacancies as (select j.id,j.status,j.expires_at from public.jobs j join owned c on c.id=j.company_id),\n candidates as (select a.status from public.applications a join vacancies j on j.id=a.job_id where a.status<>'draft')\n select jsonb_build_object(\n 'companies',(select count(*) from owned),\n 'verified_companies',(select count(*) from owned where verification_status='verified'),\n 'active_vacancies',(select count(*) from vacancies where status='approved' and (expires_at is null or expires_at>now())),\n 'pending_vacancies',(select count(*) from vacancies where status='pending'),\n 'draft_vacancies',(select count(*) from vacancies where status='draft'),\n 'applications',(select count(*) from candidates),\n 'submitted',(select count(*) from candidates where status='submitted'),\n 'reviewing',(select count(*) from candidates where status='reviewing'),\n 'shortlisted',(select count(*) from candidates where status='shortlisted'),\n 'interview',(select count(*) from candidates where status='interview'),\n 'hired',(select count(*) from candidates where status='hired'),\n 'rejected',(select count(*) from candidates where status='rejected'),\n 'withdrawn',(select count(*) from candidates where status='withdrawn')\n ));\nend $function$\n",
+      "fingerprint": "4b345829fd7954dd6f1254dc20ae6853"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_employer_recruitment_activity",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.my_employer_recruitment_activity()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\nbegin\n if auth.uid() is null or not exists(select 1 from public.user_roles r where r.user_id=auth.uid() and r.role='employer') then raise exception 'Employer required' using errcode='42501'; end if;\n return (\n with events as (\n select h.new_status,(h.created_at at time zone 'Asia/Phnom_Penh')::date as day\n from public.application_status_history h join public.applications a on a.id=h.application_id join public.jobs j on j.id=a.job_id join public.companies c on c.id=j.company_id\n where c.owner_id=auth.uid() and h.created_at>=now()-interval '720 hours' and h.created_at<=now()\n and h.new_status in ('submitted','reviewing','shortlisted','interview','hired','rejected','withdrawn') and h.old_status is distinct from h.new_status\n ), dates as (\n select ((now() at time zone 'Asia/Phnom_Penh')::date-i) as day from generate_series(0,30) i\n ), daily as (\n select d.day,count(e.day) as events from dates d left join events e on d.day=e.day group by d.day\n )\n select jsonb_build_object('days',30,'events',count(*),'submitted',count(*) filter(where new_status='submitted'),'reviewing',count(*) filter(where new_status='reviewing'),'shortlisted',count(*) filter(where new_status='shortlisted'),'interview',count(*) filter(where new_status='interview'),'hired',count(*) filter(where new_status='hired'),'rejected',count(*) filter(where new_status='rejected'),'withdrawn',count(*) filter(where new_status='withdrawn'),'daily',(select jsonb_agg(jsonb_build_object('date',day,'events',events) order by day) from daily)) from events\n );\nend $function$\n",
+      "fingerprint": "c7d9e67802b00dd7bd0507a9ccaf9b6a"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_employer_recruitment_conversion",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.my_employer_recruitment_conversion()\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE\n SET search_path TO ''\nAS $function$\nbegin\n if auth.uid() is null or not exists(select 1 from public.user_roles r where r.user_id=auth.uid() and r.role='employer') then raise exception 'Employer required' using errcode='42501'; end if;\n return (\n with owned as (select a.id from public.applications a join public.jobs j on j.id=a.job_id join public.companies c on c.id=j.company_id where c.owner_id=auth.uid()),\n cohort as (select h.application_id,min(h.created_at) as submitted_at from public.application_status_history h join owned o on o.id=h.application_id where h.new_status='submitted' and h.old_status is distinct from h.new_status and h.created_at<=now() group by h.application_id having min(h.created_at)>=now()-interval '720 hours'),\n reached as (select c.application_id,coalesce(bool_or(h.new_status='reviewing'),false) as reviewing,coalesce(bool_or(h.new_status='shortlisted'),false) as shortlisted,coalesce(bool_or(h.new_status='interview'),false) as interview,coalesce(bool_or(h.new_status='hired'),false) as hired,coalesce(bool_or(h.new_status='rejected'),false) as rejected,coalesce(bool_or(h.new_status='withdrawn'),false) as withdrawn,\n extract(epoch from (min(h.created_at) filter(where h.new_status='shortlisted')-c.submitted_at))/3600 as shortlist_hours,\n extract(epoch from (min(h.created_at) filter(where h.new_status='interview')-c.submitted_at))/3600 as interview_hours,\n extract(epoch from (min(h.created_at) filter(where h.new_status='hired')-c.submitted_at))/3600 as hire_hours\n from cohort c left join public.application_status_history h on h.application_id=c.application_id and h.created_at>=c.submitted_at and h.created_at<=now() and h.old_status is distinct from h.new_status group by c.application_id,c.submitted_at)\n select jsonb_build_object('days',30,'cohort',count(*),'reviewing',count(*) filter(where reviewing),'shortlisted',count(*) filter(where shortlisted),'interview',count(*) filter(where interview),'hired',count(*) filter(where hired),'rejected',count(*) filter(where rejected),'withdrawn',count(*) filter(where withdrawn),\n 'mean_shortlist_hours',round(avg(shortlist_hours),2),'mean_interview_hours',round(avg(interview_hours),2),'mean_hire_hours',round(avg(hire_hours),2),\n 'median_shortlist_hours',round((percentile_cont(0.5) within group(order by shortlist_hours))::numeric,2),'median_interview_hours',round((percentile_cont(0.5) within group(order by interview_hours))::numeric,2),'median_hire_hours',round((percentile_cont(0.5) within group(order by hire_hours))::numeric,2)) from reached\n );\nend $function$\n",
+      "fingerprint": "cc1b8f3dda6f827d9670a4e6bda6d3e8"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "my_recent_career_matches",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.my_recent_career_matches()\n RETURNS TABLE(id uuid, title text, location text, employment_type text, work_mode text, published_at timestamp with time zone)\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$\n select j.id,j.title,j.location,j.employment_type,j.work_mode,j.published_at\n from public.candidate_career_preferences p join public.jobs j on\n (p.location='' or strpos(lower(j.location),lower(p.location))>0)\n and (p.employment_type='' or j.employment_type=p.employment_type)\n and (p.work_mode='' or j.work_mode=p.work_mode)\n join public.companies c on c.id=j.company_id and c.owner_id=j.created_by and c.verification_status='verified'\n where p.user_id=(select auth.uid()) and p.alerts_enabled\n and j.status='approved' and (j.expires_at is null or j.expires_at>now())\n and j.published_at>=now()-interval '7 days' and j.published_at<=now()\n order by j.published_at desc,j.id asc limit 50\n$function$\n",
+      "fingerprint": "fce57a423c5e6b97cbc72fe449fd9185"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "record_application_status_change",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.record_application_status_change()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nbegin\n  if old.status is distinct from new.status then\n    insert into public.application_status_history(application_id,changed_by,old_status,new_status)\n    values(new.id,(select auth.uid()),old.status,new.status);\n  end if;\n  return new;\nend;\n$function$\n",
+      "fingerprint": "d2ac8e4ac5f018eba2d9d007ee8ca219"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "renew_expired_vacancy",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone, p_new_expires_at timestamp with time zone",
+      "definition": "CREATE OR REPLACE FUNCTION public.renew_expired_vacancy(p_job_id uuid, p_expected_updated_at timestamp with time zone, p_new_expires_at timestamp with time zone)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO ''\nAS $function$ select private.renew_expired_vacancy_atomic(p_job_id,p_expected_updated_at,p_new_expires_at) $function$\n",
+      "fingerprint": "fc06f71943368d825fe271f968a8bebd"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "resubmit_closed_vacancy",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone",
+      "definition": "CREATE OR REPLACE FUNCTION public.resubmit_closed_vacancy(p_job_id uuid, p_expected_updated_at timestamp with time zone)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO ''\nAS $function$ select private.resubmit_closed_vacancy_atomic(p_job_id,p_expected_updated_at) $function$\n",
+      "fingerprint": "fd48a2c1cbc1f6df8a9c4769ce910be7"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "review_employer_verification",
+      "arguments": "p_request_id uuid, p_decision text, p_notes text",
+      "definition": "CREATE OR REPLACE FUNCTION public.review_employer_verification(p_request_id uuid, p_decision text, p_notes text DEFAULT NULL::text)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO ''\nAS $function$\n select private.review_employer_verification_atomic(p_request_id,p_decision,p_notes)\n$function$\n",
+      "fingerprint": "b562d85a43d90dc965de9fab1b1627b9"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "review_pending_vacancy",
+      "arguments": "p_job_id uuid, p_expected_updated_at timestamp with time zone, p_decision text, p_notes text",
+      "definition": "CREATE OR REPLACE FUNCTION public.review_pending_vacancy(p_job_id uuid, p_expected_updated_at timestamp with time zone, p_decision text, p_notes text DEFAULT NULL::text)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO ''\nAS $function$\n select private.review_pending_vacancy_atomic(p_job_id,p_expected_updated_at,p_decision,p_notes)\n$function$\n",
+      "fingerprint": "c43bad2a309acdac75748a7496ff57f4"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "revoke_company_verification",
+      "arguments": "p_company_id uuid, p_expected_name text, p_reason text",
+      "definition": "CREATE OR REPLACE FUNCTION public.revoke_company_verification(p_company_id uuid, p_expected_name text, p_reason text)\n RETURNS uuid\n LANGUAGE sql\n SET search_path TO ''\nAS $function$\n select private.revoke_company_verification_atomic(p_company_id,p_expected_name,p_reason)\n$function$\n",
+      "fingerprint": "29e8621fdae80492f101e890a4d61536"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "rls_auto_enable",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.rls_auto_enable()\n RETURNS event_trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE\n  cmd record;\n  tbl name;\nBEGIN\n  FOR cmd IN\n    SELECT *\n    FROM pg_event_trigger_ddl_commands()\n    WHERE command_tag IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')\n      AND object_type IN ('table','partitioned table')\n  LOOP\n     IF cmd.schema_name IS NOT NULL AND cmd.schema_name IN ('public') AND cmd.schema_name NOT IN ('pg_catalog','information_schema') AND cmd.schema_name NOT LIKE 'pg_toast%' AND cmd.schema_name NOT LIKE 'pg_temp%' THEN\n      BEGIN\n        SELECT c.relname INTO tbl FROM pg_catalog.pg_class c WHERE c.oid = cmd.objid;\n        EXECUTE format('alter table if exists %I.%I enable row level security', cmd.schema_name, tbl);\n        RAISE LOG 'rls_auto_enable: enabled RLS on %', cmd.object_identity;\n      EXCEPTION\n        WHEN OTHERS THEN\n          RAISE LOG 'rls_auto_enable: failed to enable RLS on %', cmd.object_identity;\n      END;\n     ELSE\n        RAISE LOG 'rls_auto_enable: skip % (either system schema or not in enforced list: %.)', cmd.object_identity, cmd.schema_name;\n     END IF;\n  END LOOP;\nEND;\n$function$\n",
+      "fingerprint": "846ec2fbff751d24b890656d63c3a9bf"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "set_application_company",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.set_application_company()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nbegin\n  select j.company_id into new.company_id from public.jobs j where j.id=new.job_id;\n  return new;\nend;\n$function$\n",
+      "fingerprint": "4dc93708dd13870017ca67fcb2f46e7f"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "set_my_saved_job",
+      "arguments": "p_job_id uuid, p_saved boolean",
+      "definition": "CREATE OR REPLACE FUNCTION public.set_my_saved_job(p_job_id uuid, p_saved boolean)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nbegin\n if auth.uid() is null or p_job_id is null or p_saved is null then raise exception 'Account and bookmark required' using errcode='42501'; end if;\n if p_saved then\n   insert into public.saved_jobs(user_id,job_id) values(auth.uid(),p_job_id) on conflict(user_id,job_id) do nothing;\n else\n   delete from public.saved_jobs where user_id=auth.uid() and job_id=p_job_id;\n end if;\n return exists(select 1 from public.saved_jobs where user_id=auth.uid() and job_id=p_job_id);\nend $function$\n",
+      "fingerprint": "bd86899023e95b343647ca15f890a9d6"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "submit_application_with_cv",
+      "arguments": "p_job_id uuid, p_application_id uuid, p_cover_letter text",
+      "definition": "CREATE OR REPLACE FUNCTION public.submit_application_with_cv(p_job_id uuid, p_application_id uuid, p_cover_letter text)\n RETURNS uuid\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\ndeclare v_owner uuid := auth.uid(); v_path text;\nbegin\n if v_owner is null or not exists(select 1 from public.user_roles where user_id=v_owner and role='candidate') then raise exception 'Candidate account required' using errcode='42501'; end if;\n if p_application_id is null or p_job_id is null or char_length(coalesce(p_cover_letter,''))>10000 then raise exception 'Invalid application' using errcode='22023'; end if;\n if not exists(select 1 from public.jobs where id=p_job_id and status='approved' and company_id is not null and (expires_at is null or expires_at>now())) then raise exception 'Vacancy unavailable' using errcode='22023'; end if;\n v_path:=v_owner::text||'/'||p_application_id::text||'/cv.pdf';\n if not exists(select 1 from storage.objects where bucket_id='application-documents' and name=v_path) then raise exception 'CV attachment missing' using errcode='22023'; end if;\n insert into public.applications(id,job_id,applicant_id,cover_letter,status) values(p_application_id,p_job_id,v_owner,p_cover_letter,'submitted');\n insert into public.application_documents(application_id,owner_id,storage_path,original_filename,content_type) values(p_application_id,v_owner,v_path,'PkaaJobs-CV.pdf','application/pdf');\n return p_application_id;\nend; $function$\n",
+      "fingerprint": "3f460af26b35407528e4c392ba91fdfa"
+    },
+    {
+      "schema_name": "public",
+      "function_name": "submit_application_with_cv_verified",
+      "arguments": "p_job_id uuid, p_application_id uuid, p_cover_letter text, p_company_id uuid, p_company_name text",
+      "definition": "CREATE OR REPLACE FUNCTION public.submit_application_with_cv_verified(p_job_id uuid, p_application_id uuid, p_cover_letter text, p_company_id uuid, p_company_name text)\n RETURNS uuid\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\ndeclare v_id uuid;\nbegin\n if p_company_id is null or p_company_name is null or not exists(select 1 from public.jobs j join public.companies c on c.id=j.company_id where j.id=p_job_id and j.company_id=p_company_id and c.name=p_company_name and j.status='approved' and (j.expires_at is null or j.expires_at>now())) then raise exception 'Vacancy identity changed' using errcode='22023'; end if;\n v_id:=public.submit_application_with_cv(p_job_id,p_application_id,p_cover_letter);\n if not exists(select 1 from public.applications a join public.jobs j on j.id=a.job_id join public.companies c on c.id=j.company_id where a.id=v_id and a.applicant_id=auth.uid() and a.company_id=p_company_id and j.company_id=p_company_id and c.name=p_company_name and j.status='approved' and (j.expires_at is null or j.expires_at>now())) then raise exception 'Vacancy identity changed' using errcode='22023'; end if;\n return v_id;\nend;\n$function$\n",
+      "fingerprint": "554e12217f1a8ca39b3e94c692de1fa6"
+    }
+  ]
+}

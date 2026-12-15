@@ -1,0 +1,70 @@
+{
+  "capturedOn": "2026-12-03",
+  "status": "reference-only; replay blocked by missing policy prerequisites",
+  "reviewScope": "Nine additional recorded migrations, individually inspected and matched to inventory. No migration applied.",
+  "migrations": [
+    {
+      "version": "20261129002059",
+      "name": "consolidate_auth_signup_trigger",
+      "sql": "begin;\ndrop trigger if exists on_pkaajobs_auth_user_created on auth.users;\ndrop function if exists public.handle_new_pkaajobs_user();\ncreate or replace function private.handle_new_user()\nreturns trigger\nlanguage plpgsql\nsecurity definer\nset search_path = ''\nas $function$\nbegin\n  insert into public.profiles (id, full_name, avatar_url)\n  values (\n    new.id,\n    coalesce(nullif(new.raw_user_meta_data->>'full_name',''), nullif(new.raw_user_meta_data->>'name','')),\n    nullif(new.raw_user_meta_data->>'avatar_url','')\n  )\n  on conflict (id) do nothing;\n\n  insert into public.user_roles (user_id, role)\n  values (new.id, 'candidate')\n  on conflict (user_id, role) do nothing;\n\n  insert into public.notification_preferences (user_id)\n  values (new.id)\n  on conflict (user_id) do nothing;\n\n  return new;\nend;\n$function$;\ncommit;",
+      "fingerprint": "05e6b031757af07050252788afc818fb",
+      "review": "Signup trigger consolidates profiles, candidate role and notification preferences. Explicit transaction wrapper; preserve for review, do not nest blindly."
+    },
+    {
+      "version": "20261201074858",
+      "name": "correct_employer_application_status_check",
+      "sql": "alter policy applications_employer_status_update on public.applications with check (\n  applications.status in ('submitted','reviewing','shortlisted','interview','rejected','hired')\n  and exists (\n    select 1 from public.jobs j join public.companies c on c.id = j.company_id\n    where j.id = applications.job_id and c.owner_id = (select auth.uid())\n  )\n);",
+      "fingerprint": "52e833b3b9e0e6bc97906e824efb6d32",
+      "review": "BLOCKED: alters applications_employer_status_update, which is not created by recorded initial backend. Recover actual schema baseline instead of inventing a policy."
+    },
+    {
+      "version": "20261202002146",
+      "name": "fix_application_document_participant_read",
+      "sql": "alter policy appdocs_participant_read on storage.objects using (bucket_id = 'application-documents' and ((storage.foldername(name))[1] = (select auth.uid())::text or exists (select 1 from public.application_documents d join public.applications a on a.id=d.application_id join public.jobs j on j.id=a.job_id join public.companies c on c.id=j.company_id where d.storage_path=objects.name and d.owner_id=a.applicant_id and (storage.foldername(objects.name))[1]=a.applicant_id::text and c.owner_id=(select auth.uid())) or (select private.is_admin())));",
+      "fingerprint": "48628e326ec2f2951f65f7564330ee12",
+      "review": "BLOCKED: alters appdocs_participant_read, absent from recorded initial backend. Recover actual Storage policy baseline."
+    },
+    {
+      "version": "20261202003326",
+      "name": "build_007_profile_professional_fields",
+      "sql": "alter table public.profiles add column discipline text not null default '' check (char_length(discipline)<=70), add column experience text not null default '' check (experience in ('','Fresh graduate','1–2 years','3–5 years','6–10 years','10+ years'));",
+      "fingerprint": "77a4b7272d10a02e5f92a5254b7ab57f",
+      "review": "Profile discipline and experience constraints; candidate for local schema comparison."
+    },
+    {
+      "version": "20261202003651",
+      "name": "build_007_extended_profile_fields",
+      "sql": "alter table public.profiles add column if not exists education text not null default '' check (char_length(education)<=2000), add column if not exists employment_history text not null default '' check (char_length(employment_history)<=4000), add column if not exists skills text not null default '' check (char_length(skills)<=1000), add column if not exists qualifications text not null default '' check (char_length(qualifications)<=2000), add column if not exists job_preferences text not null default '' check (char_length(job_preferences)<=1000); grant select (education,employment_history,skills,qualifications,job_preferences), insert (education,employment_history,skills,qualifications,job_preferences), update (education,employment_history,skills,qualifications,job_preferences) on public.profiles to authenticated;",
+      "fingerprint": "ac109a8f98f5a980ca916884228b591e",
+      "review": "Professional profile fields and explicit column privileges; candidate for local comparison."
+    },
+    {
+      "version": "20261202004148",
+      "name": "build_008_private_candidate_cv_storage",
+      "sql": "insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types) values ('candidate-cvs','candidate-cvs',false,10485760,array['application/pdf']); create policy candidate_cv_owner_read on storage.objects for select to authenticated using (bucket_id='candidate-cvs' and (storage.foldername(name))[1]=(select auth.uid())::text); create policy candidate_cv_owner_insert on storage.objects for insert to authenticated with check (bucket_id='candidate-cvs' and (storage.foldername(name))[1]=(select auth.uid())::text and lower(storage.extension(name))='pdf'); create policy candidate_cv_owner_update on storage.objects for update to authenticated using (bucket_id='candidate-cvs' and (storage.foldername(name))[1]=(select auth.uid())::text) with check (bucket_id='candidate-cvs' and (storage.foldername(name))[1]=(select auth.uid())::text and lower(storage.extension(name))='pdf'); create policy candidate_cv_owner_delete on storage.objects for delete to authenticated using (bucket_id='candidate-cvs' and (storage.foldername(name))[1]=(select auth.uid())::text);",
+      "fingerprint": "f82045570f1303ed53843070557216ca",
+      "review": "Creates private candidate-cvs bucket and owner-scoped policies; requires managed local Storage schema."
+    },
+    {
+      "version": "20261202004608",
+      "name": "build_008_atomic_cv_application_submission",
+      "sql": "create or replace function public.submit_application_with_cv(p_job_id uuid,p_application_id uuid,p_cover_letter text)\nreturns uuid language plpgsql security invoker set search_path = '' as $$\ndeclare v_owner uuid := auth.uid(); v_path text;\nbegin\n if v_owner is null or not exists(select 1 from public.user_roles where user_id=v_owner and role='candidate') then raise exception 'Candidate account required' using errcode='42501'; end if;\n if p_application_id is null or p_job_id is null or char_length(coalesce(p_cover_letter,''))>10000 then raise exception 'Invalid application' using errcode='22023'; end if;\n if not exists(select 1 from public.jobs where id=p_job_id and status='approved' and company_id is not null and (expires_at is null or expires_at>now())) then raise exception 'Vacancy unavailable' using errcode='22023'; end if;\n v_path:=v_owner::text||'/'||p_application_id::text||'/cv.pdf';\n if not exists(select 1 from storage.objects where bucket_id='application-documents' and name=v_path) then raise exception 'CV attachment missing' using errcode='22023'; end if;\n insert into public.applications(id,job_id,applicant_id,cover_letter,status) values(p_application_id,p_job_id,v_owner,p_cover_letter,'submitted');\n insert into public.application_documents(application_id,owner_id,storage_path,original_filename,content_type) values(p_application_id,v_owner,v_path,'PkaaJobs-CV.pdf','application/pdf');\n return p_application_id;\nend; $$;\nrevoke all on function public.submit_application_with_cv(uuid,uuid,text) from public,anon;\ngrant execute on function public.submit_application_with_cv(uuid,uuid,text) to authenticated;",
+      "fingerprint": "22be54e35e017169bc81e149eb80e936",
+      "review": "Historical atomic application RPC uses application-documents rather than candidate-cvs; subsequent revisions must be considered, not standalone deployment."
+    },
+    {
+      "version": "20261202005440",
+      "name": "build_008_protect_linked_application_documents",
+      "sql": "alter policy appdocs_owner_update on storage.objects using (bucket_id='application-documents' and (storage.foldername(name))[1]=(select auth.uid())::text and not exists (select 1 from public.application_documents d where d.storage_path=objects.name)) with check (bucket_id='application-documents' and (storage.foldername(name))[1]=(select auth.uid())::text and not exists (select 1 from public.application_documents d where d.storage_path=objects.name)); alter policy appdocs_owner_delete on storage.objects using (bucket_id='application-documents' and (storage.foldername(name))[1]=(select auth.uid())::text and not exists (select 1 from public.application_documents d where d.storage_path=objects.name));",
+      "fingerprint": "c12433d043c22a88f7ebe24791fa294a",
+      "review": "BLOCKED: appdocs_owner_update/delete policy names absent from recorded initial backend; recover actual policy history or current schema."
+    },
+    {
+      "version": "20261202005549",
+      "name": "build_008_readonly_orphan_cv_audit",
+      "sql": "create function public.audit_my_unlinked_application_cvs()\nreturns table(storage_path text,last_modified timestamptz)\nlanguage sql stable security invoker set search_path = '' as $$\n select o.name, greatest(o.created_at,o.updated_at)\n from storage.objects o\n where auth.uid() is not null\n and o.bucket_id='application-documents'\n and o.name ~ ('^'||auth.uid()::text||'/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/cv[.]pdf$')\n and greatest(o.created_at,o.updated_at)<now()-interval '24 hours'\n and not exists(select 1 from public.application_documents d where d.storage_path=o.name)\n and not exists(select 1 from public.applications a where a.applicant_id=auth.uid() and a.id::text=split_part(o.name,'/',2))\n order by greatest(o.created_at,o.updated_at),o.name\n limit 100;\n$$;\nrevoke all on function public.audit_my_unlinked_application_cvs() from public,anon;\ngrant execute on function public.audit_my_unlinked_application_cvs() to authenticated;",
+      "fingerprint": "c76a14cd955203bd28b1b15da20f858d",
+      "review": "Read-only owner-scoped orphan CV audit; compare against final schema."
+    }
+  ]
+}

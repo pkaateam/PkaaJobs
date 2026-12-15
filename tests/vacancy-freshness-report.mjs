@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {createVacancyFreshnessReport} from '../server/proposals/vacancy-freshness-report.mjs';
+const actor='94000000-0000-4000-8000-000000000001',session='94000000-0000-4000-8000-000000000002',now=()=>Date.parse('2026-12-04T00:00:00Z');
+let results=[{state:'expired',total:'2'},{state:'permission-blocked',total:'1'},{state:'closing-soon',total:'3'},{state:'open-date',total:'4'}],calls=[],releases=[];
+const client={release:async v=>releases.push(v),query:async(q,p)=>{
+ calls.push([q,p]);
+ if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};
+ if(q.includes('from auth.users'))return {rows:[{id:actor}]};
+ if(q.includes('from auth.sessions'))return {rows:[{id:session}]};
+ if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};
+ if(q.startsWith('select set_config'))return {rows:[]};
+ if(q.startsWith('with classified'))return {rows:results};
+ throw Error('Unexpected SQL');
+}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancyFreshnessReport(deps)('token',actor));
+const report=createVacancyFreshnessReport({...deps,enabled:true});
+await assert.rejects(report('token',actor,{from:'2026-02-30'}));
+await assert.rejects(report('token',actor,{through:'2026-12-01',from:'2026-12-04'}));
+assert.equal(calls.length,0);
+const r=await report('token',actor,{sourceId:'fixture',from:'2026-12-01'});
+assert.equal(r.asOf,'2026-12-04');assert.equal(r.total,10);assert.equal(r.counts['review-rejected'],0);assert.equal(r.publicationEnabled,false);assert.equal(r.mutated,false);
+const query=calls.find(([q])=>q.startsWith('with classified'));assert.deepEqual(query[1],['2026-12-04','fixture','2026-12-01',null]);assert.match(query[0],/r\.closing_date < \$1::date/);assert.match(query[0],/r\.closing_date <= \$1::date\+7/);
+results=[{state:'expired',total:'1'},{state:'expired',total:'2'}];await assert.rejects(report('token',actor));assert.equal(calls.at(-1)[0],'rollback');
+assert.deepEqual(releases,[false,true]);assert.ok(calls.every(([q])=>!/^(insert|update|delete)/i.test(q)));
+console.log('PASS private freshness report contract: scoped date counts, disabled boundary, read only and invalid aggregate rollback');

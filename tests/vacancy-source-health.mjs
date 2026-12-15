@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createVacancySourceHealth,projectSourceHealth,validateSourceHealthFilter} from '../server/proposals/vacancy-source-health.mjs';
+import {createVacancySourceHealthHandler} from '../server/proposals/vacancy-source-health-http.mjs';
+import {createRecruitmentAdminRouter} from '../server/proposals/recruitment-admin-router.mjs';
+const actor='94000000-0000-4000-8000-000000000001',session='94000000-0000-4000-8000-000000000002',now=()=>Date.parse('2026-12-04T00:00:00Z'),f={sourceId:'fixture',from:'2026-12-01',through:'2026-12-04'};
+const r={source_id:'fixture',permission_through:'2026-12-31',import_allowed:true,feed_configured:true,retrieval_allowed:true,attempt_reserved:'1',attempt_uncertain:0,attempt_recorded:1,attempt_empty:1,batch_total:1,expected_rows:3,invalid_batches:0,'row_pending-review':1,row_duplicate:1,'row_conflict-review':0,'row_possible-duplicate-review':0,row_rejected:1,fresh_expired:1,'fresh_closing-soon':1,'fresh_open-date':0,private:'SECRET'};
+const p=projectSourceHealth(r,f,'2026-12-04');assert.equal(p.attemptTotal,3);assert.equal(p.terminalAttempts,2);assert.equal(p.rowTotal,3);assert.equal(p.permissionStatus,'expiring-soon');assert.ok(!JSON.stringify(p).includes('SECRET'));
+for(const bad of [{...r,invalid_batches:1},{...r,expected_rows:4},{...r,fresh_expired:2},{...r,attempt_reserved:-1},{...r,feed_configured:false}])assert.throws(()=>projectSourceHealth(bad,f,'2026-12-04'));
+assert.throws(()=>validateSourceHealthFilter({...f,from:'2024-01-01'}));assert.throws(()=>validateSourceHealthFilter({...f,actorId:actor}));
+const calls=[],client={release:async()=>{},query:async(q,args)=>{calls.push(q);if(['begin','commit','rollback'].includes(q))return {command:q.toUpperCase()};if(q.includes('from auth.users'))return {rows:[{id:actor}]};if(q.includes('from auth.sessions'))return {rows:[{id:session}]};if(q.includes('private.is_admin()'))return {rows:[{actor,active:true,administrator:true}]};if(q.startsWith('select set_config'))return {rows:[]};if(q.startsWith('with a as')){assert.equal(q.match(/actor_id=\$1::uuid/g)?.length,2);assert.deepEqual(args,[actor,f.sourceId,f.from,f.through,'2026-12-04']);return {rows:[r]};}throw Error('Unexpected SQL');}};
+const deps={connect:async()=>client,now,verifyCredential:async()=>({sub:actor,session_id:session,role:'authenticated',is_anonymous:false,exp:now()/1000+3600})};
+await assert.rejects(createVacancySourceHealth(deps)('token',actor,f));assert.deepEqual(await createVacancySourceHealth({...deps,enabled:true})('token',actor,f),p);
+const origin='https://fixture.invalid',req=v=>new Request(origin+'/vacancy-import/source-health',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(v)});
+const handler=createVacancySourceHealthHandler({enabled:true,origin,authorizeRequest:async()=>({actorId:actor,allowed:true}),report:async()=>({...p,private:'SECRET'})});
+assert.deepEqual(await (await handler(req(f))).json(),{status:'ok',report:p});assert.equal((await handler(req({...f,actorId:actor}))).status,400);
+assert.equal((await createRecruitmentAdminRouter({origin,features:{sourceHealth:true}})(req(f))).status,503);
+console.log('PASS source health: separate owner cohorts, current permission status, complete batch quality, closing-date counts and safe API');

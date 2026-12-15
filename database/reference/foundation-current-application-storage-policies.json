@@ -1,0 +1,217 @@
+{
+  "capturedOn": "2026-12-03",
+  "source": "Foundation read-only pg_policies catalog",
+  "status": "current final-state definitions; not historical prerequisite definitions; not an executable migration",
+  "policies": [
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_candidate_withdraw",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((applicant_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (status = ANY (ARRAY['submitted'::text, 'reviewing'::text, 'shortlisted'::text, 'interview'::text])))",
+      "with_check": "((applicant_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (status = 'withdrawn'::text))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_employer_status_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((applicant_id <> ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (EXISTS ( SELECT 1\n   FROM (jobs j\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((j.id = applications.job_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (status = ANY (ARRAY['submitted'::text, 'reviewing'::text, 'shortlisted'::text, 'interview'::text, 'rejected'::text, 'hired'::text])))",
+      "with_check": "((applicant_id <> ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (EXISTS ( SELECT 1\n   FROM (jobs j\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((j.id = applications.job_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (status = ANY (ARRAY['submitted'::text, 'reviewing'::text, 'shortlisted'::text, 'interview'::text, 'rejected'::text, 'hired'::text])))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_insert_candidate",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((applicant_id = ( SELECT auth.uid() AS uid)) AND (status = ANY (ARRAY['draft'::text, 'submitted'::text])) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (EXISTS ( SELECT 1\n   FROM (jobs j\n     JOIN companies c ON (((c.id = j.company_id) AND (c.owner_id = j.created_by))))\n  WHERE ((j.id = applications.job_id) AND (j.status = 'approved'::text) AND ((j.expires_at IS NULL) OR (j.expires_at > now())) AND (c.verification_status = 'verified'::text)))) AND (char_length(COALESCE(cover_letter, ''::text)) <= 10000))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_read_participants_admin",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((applicant_id = ( SELECT auth.uid() AS uid)) OR (EXISTS ( SELECT 1\n   FROM (jobs j\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((j.id = applications.job_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "appdocs_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "((bucket_id = 'application-documents'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (NOT (EXISTS ( SELECT 1\n   FROM application_documents d\n  WHERE (d.storage_path = objects.name)))))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "appdocs_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((bucket_id = 'application-documents'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (NOT (EXISTS ( SELECT 1\n   FROM application_documents d\n  WHERE (d.storage_path = objects.name)))))",
+      "with_check": "((bucket_id = 'application-documents'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (NOT (EXISTS ( SELECT 1\n   FROM application_documents d\n  WHERE (d.storage_path = objects.name)))))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "appdocs_owner_upload",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((bucket_id = 'application-documents'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "appdocs_participant_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((bucket_id = 'application-documents'::text) AND (((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) OR (EXISTS ( SELECT 1\n   FROM (((application_documents d\n     JOIN applications a ON ((a.id = d.application_id)))\n     JOIN jobs j ON ((j.id = a.job_id)))\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((d.storage_path = objects.name) AND (d.owner_id = a.applicant_id) AND ((storage.foldername(objects.name))[1] = (a.applicant_id)::text) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT private.is_admin() AS is_admin)))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "candidate_cv_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "candidate_cv_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (lower(storage.extension(name)) = 'pdf'::text))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "candidate_cv_owner_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "candidate_cv_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))",
+      "with_check": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (lower(storage.extension(name)) = 'pdf'::text))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "logos_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "false",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "logos_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "false",
+      "with_check": "false"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "logos_owner_upload",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((bucket_id = 'company-logos'::text) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (array_length(storage.foldername(name), 1) = 2) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE (((c.id)::text = (storage.foldername(objects.name))[2]) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (storage.filename(name) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]png$'::text))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "logos_public_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{anon,authenticated}",
+      "cmd": "SELECT",
+      "qual": "(bucket_id = 'company-logos'::text)",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "verification_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "false",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "verification_owner_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((bucket_id = 'employer-verification'::text) AND (((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) OR ( SELECT private.is_admin() AS is_admin)))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "verification_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "false",
+      "with_check": "false"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "verification_owner_upload",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((bucket_id = 'employer-verification'::text) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (array_length(storage.foldername(name), 1) = 2) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE (((c.id)::text = (storage.foldername(objects.name))[2]) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (storage.filename(name) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]pdf$'::text))"
+    }
+  ]
+}

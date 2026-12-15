@@ -1,0 +1,776 @@
+{
+  "capturedOn": "2026-12-03",
+  "status": "current application policy catalog only; not executable DDL",
+  "policies": [
+    {
+      "schemaname": "public",
+      "tablename": "account_role_events",
+      "policyname": "account_role_events_admin_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "advertisements",
+      "policyname": "ads_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "advertisements",
+      "policyname": "ads_owner_insert_pending",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((status = 'pending'::text) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE ((c.id = advertisements.company_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "advertisements",
+      "policyname": "ads_public_active_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{anon,authenticated}",
+      "cmd": "SELECT",
+      "qual": "((status = 'active'::text) OR (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE ((c.id = advertisements.company_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "application_documents",
+      "policyname": "app_docs_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((owner_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (EXISTS ( SELECT 1\n   FROM applications a\n  WHERE ((a.id = application_documents.application_id) AND (a.applicant_id = ( SELECT auth.uid() AS uid))))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "application_documents",
+      "policyname": "app_docs_participant_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((owner_id = ( SELECT auth.uid() AS uid)) OR (EXISTS ( SELECT 1\n   FROM ((applications a\n     JOIN jobs j ON ((j.id = a.job_id)))\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((a.id = application_documents.application_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "application_status_history",
+      "policyname": "status_history_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "application_status_history",
+      "policyname": "status_history_participant_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((EXISTS ( SELECT 1\n   FROM applications a\n  WHERE ((a.id = application_status_history.application_id) AND ((a.applicant_id = ( SELECT auth.uid() AS uid)) OR (EXISTS ( SELECT 1\n           FROM (jobs j\n             JOIN companies c ON ((c.id = j.company_id)))\n          WHERE ((j.id = a.job_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))))))) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_candidate_withdraw",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((applicant_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (status = ANY (ARRAY['submitted'::text, 'reviewing'::text, 'shortlisted'::text, 'interview'::text])))",
+      "with_check": "((applicant_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (status = 'withdrawn'::text))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_employer_status_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((applicant_id <> ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (EXISTS ( SELECT 1\n   FROM (jobs j\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((j.id = applications.job_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (status = ANY (ARRAY['submitted'::text, 'reviewing'::text, 'shortlisted'::text, 'interview'::text, 'rejected'::text, 'hired'::text])))",
+      "with_check": "((applicant_id <> ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (EXISTS ( SELECT 1\n   FROM (jobs j\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((j.id = applications.job_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (status = ANY (ARRAY['submitted'::text, 'reviewing'::text, 'shortlisted'::text, 'interview'::text, 'rejected'::text, 'hired'::text])))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_insert_candidate",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((applicant_id = ( SELECT auth.uid() AS uid)) AND (status = ANY (ARRAY['draft'::text, 'submitted'::text])) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (EXISTS ( SELECT 1\n   FROM (jobs j\n     JOIN companies c ON (((c.id = j.company_id) AND (c.owner_id = j.created_by))))\n  WHERE ((j.id = applications.job_id) AND (j.status = 'approved'::text) AND ((j.expires_at IS NULL) OR (j.expires_at > now())) AND (c.verification_status = 'verified'::text)))) AND (char_length(COALESCE(cover_letter, ''::text)) <= 10000))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "applications",
+      "policyname": "applications_read_participants_admin",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((applicant_id = ( SELECT auth.uid() AS uid)) OR (EXISTS ( SELECT 1\n   FROM (jobs j\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((j.id = applications.job_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "audit_evidence_register",
+      "policyname": "audit_evidence_admin_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "candidate_career_preferences",
+      "policyname": "career_preferences_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "(user_id = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "candidate_career_preferences",
+      "policyname": "career_preferences_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((user_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "candidate_career_preferences",
+      "policyname": "career_preferences_owner_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((user_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "candidate_career_preferences",
+      "policyname": "career_preferences_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((user_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))))",
+      "with_check": "((user_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "companies",
+      "policyname": "companies_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "companies",
+      "policyname": "companies_insert_owner",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((owner_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (verification_status = 'unverified'::text))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "companies",
+      "policyname": "companies_read_owner",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "companies",
+      "policyname": "companies_read_verified",
+      "permissive": "PERMISSIVE",
+      "roles": "{anon,authenticated}",
+      "cmd": "SELECT",
+      "qual": "(verification_status = 'verified'::text)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "companies",
+      "policyname": "companies_update_owner",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((owner_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))))",
+      "with_check": "((owner_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "company_verification_events",
+      "policyname": "company_verification_events_admin_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "devices",
+      "policyname": "devices_own_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "(user_id = ( SELECT auth.uid() AS uid))",
+      "with_check": "(user_id = ( SELECT auth.uid() AS uid))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "employer_verifications",
+      "policyname": "verification_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "employer_verifications",
+      "policyname": "verification_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((employer_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (status = 'pending'::text) AND (reviewed_by IS NULL) AND (reviewed_at IS NULL) AND (notes IS NULL) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE ((c.id = employer_verifications.company_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (document_path = ((((((employer_id)::text || '/'::text) || (company_id)::text) || '/'::text) || (id)::text) || '.pdf'::text)) AND (EXISTS ( SELECT 1\n   FROM storage.objects o\n  WHERE ((o.bucket_id = 'employer-verification'::text) AND (o.name = employer_verifications.document_path)))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "employer_verifications",
+      "policyname": "verification_owner_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((employer_id = ( SELECT auth.uid() AS uid)) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "enquiries",
+      "policyname": "enquiries_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "enquiries",
+      "policyname": "enquiries_insert_sender",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(user_id = ( SELECT auth.uid() AS uid))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "enquiries",
+      "policyname": "enquiries_read_participants",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((user_id = ( SELECT auth.uid() AS uid)) OR (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE ((c.id = enquiries.company_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "job_duplicates",
+      "policyname": "job_duplicates_admin_only",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "job_imports",
+      "policyname": "job_imports_own_insert",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(imported_by = ( SELECT auth.uid() AS uid))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "job_imports",
+      "policyname": "job_imports_own_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(imported_by = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "job_review_events",
+      "policyname": "job_review_admin_only",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "jobs",
+      "policyname": "jobs_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "jobs",
+      "policyname": "jobs_insert_owner",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((created_by = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (status = ANY (ARRAY['draft'::text, 'pending'::text])) AND (NOT is_sponsored) AND (company_id IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE ((c.id = jobs.company_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND ((length(TRIM(BOTH FROM title)) >= 1) AND (length(TRIM(BOTH FROM title)) <= 180)) AND ((length(TRIM(BOTH FROM description)) >= 1) AND (length(TRIM(BOTH FROM description)) <= 16000)) AND ((expires_at IS NULL) OR (expires_at > now())))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "jobs",
+      "policyname": "jobs_read_current_public",
+      "permissive": "PERMISSIVE",
+      "roles": "{anon,authenticated}",
+      "cmd": "SELECT",
+      "qual": "((status = 'approved'::text) AND ((expires_at IS NULL) OR (expires_at > now())) AND (company_id IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE ((c.id = jobs.company_id) AND (c.owner_id = jobs.created_by) AND (c.verification_status = 'verified'::text)))))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "jobs",
+      "policyname": "jobs_read_own_application_history",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "private.has_own_application_for_job(id)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "jobs",
+      "policyname": "jobs_read_owner",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(created_by = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "jobs",
+      "policyname": "jobs_update_owner_unapproved",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((created_by = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (status = ANY (ARRAY['draft'::text, 'pending'::text, 'rejected'::text])) AND (company_id IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE ((c.id = jobs.company_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))))",
+      "with_check": "((created_by = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND (status = ANY (ARRAY['draft'::text, 'pending'::text])) AND (NOT is_sponsored) AND (company_id IS NOT NULL) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE ((c.id = jobs.company_id) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND ((length(TRIM(BOTH FROM title)) >= 1) AND (length(TRIM(BOTH FROM title)) <= 180)) AND ((length(TRIM(BOTH FROM description)) >= 1) AND (length(TRIM(BOTH FROM description)) <= 16000)) AND ((expires_at IS NULL) OR (expires_at > now())))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "notification_preferences",
+      "policyname": "notification_preferences_own_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "(user_id = ( SELECT auth.uid() AS uid))",
+      "with_check": "(user_id = ( SELECT auth.uid() AS uid))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "notifications",
+      "policyname": "notifications_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "notifications",
+      "policyname": "notifications_own_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(user_id = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "notifications",
+      "policyname": "notifications_own_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "(user_id = ( SELECT auth.uid() AS uid))",
+      "with_check": "(user_id = ( SELECT auth.uid() AS uid))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "pk_drafts",
+      "policyname": "draft_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "(owner_id = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "pk_drafts",
+      "policyname": "draft_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((owner_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (EXISTS ( SELECT 1\n   FROM jobs j\n  WHERE ((j.id = pk_drafts.job_id) AND (j.status = 'approved'::text) AND (j.company_id IS NOT NULL) AND ((j.expires_at IS NULL) OR (j.expires_at > now()))))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "pk_drafts",
+      "policyname": "draft_owner_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((owner_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "pk_drafts",
+      "policyname": "draft_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((owner_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))))",
+      "with_check": "((owner_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'candidate'::text)))) AND (EXISTS ( SELECT 1\n   FROM jobs j\n  WHERE ((j.id = pk_drafts.job_id) AND (j.status = 'approved'::text) AND (j.company_id IS NOT NULL) AND ((j.expires_at IS NULL) OR (j.expires_at > now()))))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "profiles",
+      "policyname": "profiles_insert_self",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "(id = ( SELECT auth.uid() AS uid))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "profiles",
+      "policyname": "profiles_read_self",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(id = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "profiles",
+      "policyname": "profiles_update_self",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "(id = ( SELECT auth.uid() AS uid))",
+      "with_check": "(id = ( SELECT auth.uid() AS uid))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "saved_jobs",
+      "policyname": "saved_jobs_own_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "(user_id = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "saved_jobs",
+      "policyname": "saved_jobs_own_insert",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((user_id = ( SELECT auth.uid() AS uid)) AND (EXISTS ( SELECT 1\n   FROM jobs j\n  WHERE ((j.id = saved_jobs.job_id) AND (j.status = 'approved'::text) AND (j.company_id IS NOT NULL) AND ((j.expires_at IS NULL) OR (j.expires_at > now()))))))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "saved_jobs",
+      "policyname": "saved_jobs_own_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "(user_id = ( SELECT auth.uid() AS uid))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "security_incident_events",
+      "policyname": "security_incident_events_admin_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "security_incidents",
+      "policyname": "security_incidents_admin_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "sponsor_payments",
+      "policyname": "payments_admin_all",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "ALL",
+      "qual": "( SELECT private.is_admin() AS is_admin)",
+      "with_check": "( SELECT private.is_admin() AS is_admin)"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "sponsor_payments",
+      "policyname": "payments_payer_insert_pending",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((payer_id = ( SELECT auth.uid() AS uid)) AND (status = 'pending'::text))"
+    },
+    {
+      "schemaname": "public",
+      "tablename": "sponsor_payments",
+      "policyname": "payments_payer_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((payer_id = ( SELECT auth.uid() AS uid)) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "public",
+      "tablename": "user_roles",
+      "policyname": "roles_read_self_admin",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((user_id = ( SELECT auth.uid() AS uid)) OR ( SELECT private.is_admin() AS is_admin))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "appdocs_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "((bucket_id = 'application-documents'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (NOT (EXISTS ( SELECT 1\n   FROM application_documents d\n  WHERE (d.storage_path = objects.name)))))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "appdocs_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((bucket_id = 'application-documents'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (NOT (EXISTS ( SELECT 1\n   FROM application_documents d\n  WHERE (d.storage_path = objects.name)))))",
+      "with_check": "((bucket_id = 'application-documents'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (NOT (EXISTS ( SELECT 1\n   FROM application_documents d\n  WHERE (d.storage_path = objects.name)))))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "appdocs_owner_upload",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((bucket_id = 'application-documents'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "appdocs_participant_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((bucket_id = 'application-documents'::text) AND (((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) OR (EXISTS ( SELECT 1\n   FROM (((application_documents d\n     JOIN applications a ON ((a.id = d.application_id)))\n     JOIN jobs j ON ((j.id = a.job_id)))\n     JOIN companies c ON ((c.id = j.company_id)))\n  WHERE ((d.storage_path = objects.name) AND (d.owner_id = a.applicant_id) AND ((storage.foldername(objects.name))[1] = (a.applicant_id)::text) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT private.is_admin() AS is_admin)))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "candidate_cv_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "candidate_cv_owner_insert",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (lower(storage.extension(name)) = 'pdf'::text))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "candidate_cv_owner_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "candidate_cv_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text))",
+      "with_check": "((bucket_id = 'candidate-cvs'::text) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (lower(storage.extension(name)) = 'pdf'::text))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "logos_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "false",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "logos_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "false",
+      "with_check": "false"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "logos_owner_upload",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((bucket_id = 'company-logos'::text) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (array_length(storage.foldername(name), 1) = 2) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE (((c.id)::text = (storage.foldername(objects.name))[2]) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (storage.filename(name) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]png$'::text))"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "logos_public_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{anon,authenticated}",
+      "cmd": "SELECT",
+      "qual": "(bucket_id = 'company-logos'::text)",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "verification_owner_delete",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "DELETE",
+      "qual": "false",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "verification_owner_read",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "SELECT",
+      "qual": "((bucket_id = 'employer-verification'::text) AND (((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) OR ( SELECT private.is_admin() AS is_admin)))",
+      "with_check": null
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "verification_owner_update",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "UPDATE",
+      "qual": "false",
+      "with_check": "false"
+    },
+    {
+      "schemaname": "storage",
+      "tablename": "objects",
+      "policyname": "verification_owner_upload",
+      "permissive": "PERMISSIVE",
+      "roles": "{authenticated}",
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((bucket_id = 'employer-verification'::text) AND (EXISTS ( SELECT 1\n   FROM user_roles r\n  WHERE ((r.user_id = ( SELECT auth.uid() AS uid)) AND (r.role = 'employer'::text)))) AND ((storage.foldername(name))[1] = (( SELECT auth.uid() AS uid))::text) AND (array_length(storage.foldername(name), 1) = 2) AND (EXISTS ( SELECT 1\n   FROM companies c\n  WHERE (((c.id)::text = (storage.foldername(objects.name))[2]) AND (c.owner_id = ( SELECT auth.uid() AS uid))))) AND (storage.filename(name) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]pdf$'::text))"
+    }
+  ]
+}

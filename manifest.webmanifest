@@ -1,0 +1,30 @@
+{
+  "id": "./",
+  "name": "PkaaJobs — Recruitment & Job Platform",
+  "short_name": "PkaaJobs",
+  "description": "Discover jobs by industry, skills and location across Cambodia.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6fb",
+  "theme_color": "#342f80",
+  "icons": [
+    {
+      "src": "./pkaajobs-app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./pkaajobs-maskable-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "categories": [
+    "business",
+    "productivity"
+  ]
+}

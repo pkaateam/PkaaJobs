@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {createApplicationSafetyHandler} from '../server/proposals/application-safety-http.mjs';
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const origin='https://review.example.invalid',ownerId=id(1),sessionId=id(2),applicationId=id(3),messageId=id(4),reportId=id(5);
+const session={verified:true,anonymous:false,ownerId,sessionId,role:'candidate'};
+let ownBlocked=false,reported=false,calls=0;
+const config={enabled:true,origin,verifySession:async()=>session,admit:async()=>true,applySafety:async a=>{
+ calls++;assert.equal(a.ownerId,ownerId);assert.equal(a.sessionId,sessionId);assert.equal(a.applicationId,applicationId);
+ if(a.action==='report'){assert.equal(a.messageId,messageId);if(reported)return {status:'conflict'};reported=true;return {status:'recorded',ownerId,applicationId,messageId,reportId,reason:a.reason};}
+ if(a.action==='block')ownBlocked=true;if(a.action==='unblock')ownBlocked=false;
+ return {status:'ok',ownerId,applicationId,ownBlocked,counterpartyBlocked:true};
+}};
+const block={action:'block',applicationId},report={action:'report',applicationId,messageId,category:'harassment',reason:'Synthetic review reason'};
+const invoke=(body=block,over={},requestOver={})=>createApplicationSafetyHandler({...config,...over})(new Request(origin+'/communication/application-safety',{method:'POST',headers:{origin,authorization:'Bearer a.b.c','content-type':'application/json'},body:JSON.stringify(body),...requestOver}));
+let r=await invoke();assert.equal(r.status,200);assert.match(r.headers.get('cache-control'),/no-store/);assert.deepEqual(await r.json(),{status:'ok',applicationId,ownBlocked:true});
+r=await invoke({action:'status',applicationId});assert.equal((await r.json()).ownBlocked,true);
+r=await invoke({action:'unblock',applicationId});assert.equal((await r.json()).ownBlocked,false);
+r=await invoke(report);assert.equal(r.status,200);assert.deepEqual(await r.json(),{status:'recorded',applicationId,reportId,messageId});
+r=await invoke(report);assert.equal(r.status,409);assert.deepEqual(await r.json(),{status:'report_exists'});
+assert.equal((await invoke(block,{enabled:false})).status,503);
+assert.equal((await invoke(block,{verifySession:async()=>({...session,role:'admin'})})).status,403);
+assert.equal((await invoke(block,{verifySession:async()=>({...session,anonymous:true})})).status,403);
+assert.equal((await invoke(block,{admit:async()=>false})).status,429);
+assert.equal((await invoke(block,{}, {headers:{origin:'https://other.invalid',authorization:'Bearer a.b.c','content-type':'application/json'}})).status,403);
+for(const body of [{...block,ownerId},{...block,action:'toggle'},{...report,category:'unknown'},{...report,reason:' '},{...report,reason:'x'.repeat(1001)},{...report,messageId:'invalid'},{...report,reason:'bad\u0000'}])assert.equal((await invoke(body)).status,400);
+assert.equal((await invoke(block,{applySafety:async()=>({status:'denied'})})).status,403);
+assert.equal((await invoke(block,{applySafety:async()=>({status:'ok',ownerId,applicationId,ownBlocked:false})})).status,503);
+r=await invoke(report,{applySafety:async()=>{throw Error('Private provider error');}});assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'outcome_unconfirmed'});
+let checks=0;r=await invoke(block,{verifySession:async()=>++checks<3?session:{...session,sessionId:id(9)}});assert.equal(r.status,503);assert.deepEqual(await r.json(),{status:'outcome_unconfirmed'});
+assert.equal(calls,6);
+console.log('PASS review safety service: desired block state, report deduplication contract, scoped response, authorization and uncertainty');

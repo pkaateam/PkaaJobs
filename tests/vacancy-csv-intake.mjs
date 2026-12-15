@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {parseVacancyCsv,prepareVacancyCsvBatch,readVacancyCsvFile,vacancyCsvHeader} from '../client/proposals/vacancy-csv-intake.mjs';
+import {planVacancyImport} from '../server/proposals/vacancy-import-plan.mjs';
+const head=vacancyCsvHeader.join(','),line='fixture,one,https://jobs.example/1,"Site Engineer, Civil","Example ""Co""",ភ្នំពេញ,2026-12-31',text=head+'\r\n'+line+'\r\n';
+const batchId='94000000-0000-4000-8000-000000000001';
+const rows=parseVacancyCsv('\uFEFF'+text);
+assert.equal(rows.length,1);assert.equal(rows[0].title,'Site Engineer, Civil');assert.equal(rows[0].company,'Example "Co"');assert.equal(rows[0].location,'ភ្នំពេញ');
+assert.deepEqual(prepareVacancyCsvBatch(text,batchId),{batchId,rows});
+assert.deepEqual(await readVacancyCsvFile(new Blob([text]),batchId),{batchId,rows});
+await assert.rejects(readVacancyCsvFile(new Blob([new Uint8Array([255])]),batchId));
+for(const invalid of [head,head+'\n'+line+'\n\n',head+'\n'+line+',extra',head+'\n'+line.replace('fixture,','"fixture"x,'),head+'\n'+line.replace('Civil','Civil\nEngineer'),head+'\n'+line.replace('2026-12-31',''),head+'\n'+line.replace('fixture','bad\u0000source'),head+'\n'+Array(201).fill(line).join('\n'),head+'\n'+line.replace('Site Engineer','x'.repeat(250)),head.replace('sourceId','unknown')+'\n'+line])assert.throws(()=>parseVacancyCsv(invalid));
+assert.throws(()=>prepareVacancyCsvBatch(text,'invalid'));
+const sources=new Map([['fixture',{importAllowed:true,permissionThrough:'2026-12-31',origins:['https://jobs.example']}]]);
+const result=planVacancyImport({rows:parseVacancyCsv(head+'\n'+line+'\n'+line),sources,asOf:'2026-12-04'});
+assert.deepEqual(result.map(r=>r.status),['pending-review','duplicate']);
+assert.equal(planVacancyImport({rows,sources:new Map(),asOf:'2026-12-04'})[0].status,'rejected');
+assert.equal(planVacancyImport({rows:parseVacancyCsv(head+'\n'+line.replace('2026-12-31','2026-11-30')),sources,asOf:'2026-12-04'})[0].reason,'expired');
+console.log('PASS bounded UTF-8 CSV parsing, exact headers, quotes, multilingual fields, batch limits and authoritative planner compatibility');
