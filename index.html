@@ -2477,7 +2477,7 @@ let vacanciesPerPage = 6;
 
 function vacancyPagination(pageCount) {
   const first = Math.max(1, Math.min(vacancyPage - 2, pageCount - 4));
-  const pageLabel = tr('Page','ទំព័រ');
+  const pageLabel = tr('Page','ទំព័រ','页');
   const button = (page, text, label) => {
     const state = page === vacancyPage ? 'aria-current="page"' : '';
     const disabled = page < 1 || page > pageCount ? 'disabled' : '';
@@ -2487,9 +2487,9 @@ function vacancyPagination(pageCount) {
     const page = first + i;
     return button(page, page, pageLabel + ' ' + page);
   });
-  return `<nav class="vacancy-pages" aria-label="${tr('Vacancy pages','ទំព័រការងារ')}">
-    <div>${button(vacancyPage-1,'‹',tr('Previous page','ទំព័រមុន'))}${numbers.join('')}${button(vacancyPage+1,'›',tr('Next page','ទំព័របន្ទាប់'))}</div>
-    <label>${tr('Jobs per page','ការងារក្នុងមួយទំព័រ')} <select data-page-size>${[1,3,6,12].map(n => `<option ${n===vacanciesPerPage?'selected':''}>${n}</option>`).join('')}</select></label>
+  return `<nav class="vacancy-pages" aria-label="${tr('Vacancy pages','ទំព័រការងារ','职位分页')}">
+    <div>${button(vacancyPage-1,'‹',tr('Previous page','ទំព័រមុន','上一页'))}${numbers.join('')}${button(vacancyPage+1,'›',tr('Next page','ទំព័របន្ទាប់','下一页'))}</div>
+    <label>${tr('Jobs per page','ការងារក្នុងមួយទំព័រ','每页职位数')} <select data-page-size>${[1,3,6,12].map(n => `<option ${n===vacanciesPerPage?'selected':''}>${n}</option>`).join('')}</select></label>
   </nav>`;
 }
 
@@ -2507,10 +2507,12 @@ $('jobList').addEventListener('click', event => {
 });
 $('jobList').addEventListener('change', event => {
   if (!event.target.matches('[data-page-size]')) return;
-  vacanciesPerPage = Number(event.target.value);
+  const size = Number(event.target.value);
+  if (![1,3,6,12].includes(size)) return;
+  vacanciesPerPage = size;
   vacancyPage = 1;
   renderJobs();
-  $('jobList').querySelector('[data-page-size]').focus();
+  ($('jobList').querySelector('[data-page-size]') || $('jobsSectionHeading')).focus();
 });
 
 function renderJobs(list = showingOnlySaved
@@ -2543,16 +2545,18 @@ function renderJobs(list = showingOnlySaved
     summary.textContent = showingOnlySaved
       ? tr('Saved sample vacancies','ការងារគំរូដែលបានរក្សាទុក','已收藏示例职位')+': '+list.length
       : hasFilters
-        ? `${list.length} of ${totalActive} vacancies match${criteria ? ` · ${criteria}` : ''}`
-        : `Showing all ${list.length} available vacancies`;
+        ? tr(`${list.length} of ${totalActive} vacancies match`, `ការងារត្រូវគ្នា ${list.length} ក្នុងចំណោម ${totalActive}`, `${totalActive} 个职位中有 ${list.length} 个匹配`) + (criteria ? ` · ${criteria}` : '')
+        : tr(`Showing all ${list.length} available vacancies`, `បង្ហាញការងារដែលមានទាំងអស់ ${list.length}`, `显示全部 ${list.length} 个可用职位`);
   }
   const container = $('jobList');
 
   if (!showingOnlySaved && from && to && from > to) {
-    container.textContent = tr('Choose an end date on or after the start date.','សូមជ្រើសរើសថ្ងៃបញ្ចប់នៅថ្ងៃចាប់ផ្តើម ឬក្រោយថ្ងៃចាប់ផ្តើម។');
+    vacancyPage = 1;
+    container.textContent = tr('Choose an end date on or after the start date.','សូមជ្រើសរើសថ្ងៃបញ្ចប់នៅថ្ងៃចាប់ផ្តើម ឬក្រោយថ្ងៃចាប់ផ្តើម។','请选择不早于开始日期的结束日期。');
     return;
   }
   if (!list.length) {
+    vacancyPage = 1;
     const message = showingOnlySaved && savedJobIds.some(id=>typeof id==='string'&&id.startsWith('cloud:'))
       ? tr('Saved published vacancies appear below.','ការងារដែលបានផ្សាយ និងរក្សាទុកបង្ហាញខាងក្រោម។','已收藏的发布职位显示在下方。')
       : showingOnlySaved && !savedJobIds.length
@@ -2564,11 +2568,11 @@ function renderJobs(list = showingOnlySaved
   }
 
   const pageCount = Math.ceil(list.length / vacanciesPerPage);
-  vacancyPage = Math.min(vacancyPage, pageCount);
+  vacancyPage = Math.max(1, Math.min(Number.isSafeInteger(vacancyPage) ? vacancyPage : 1, pageCount));
   const start = (vacancyPage - 1) * vacanciesPerPage;
   const end = Math.min(start + vacanciesPerPage, list.length);
   if (summary) summary.textContent += ' · ' + (start + 1) + '–' + end + ' / ' + list.length;
-  if (summary && pageCount > 1) summary.textContent += ' · ' + tr('Page','ទំព័រ') + ' ' + vacancyPage + ' / ' + pageCount;
+  if (summary && pageCount > 1) summary.textContent += ' · ' + tr('Page','ទំព័រ','页') + ' ' + vacancyPage + ' / ' + pageCount;
   container.innerHTML = list.slice(start, end).map(j => {
     const d=jobInfo(j);
     const isSaved = savedJobIds.includes(Number(j.id));
