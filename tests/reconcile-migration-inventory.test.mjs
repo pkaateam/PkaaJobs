@@ -70,6 +70,22 @@ test('compares hashes only when an independent expected checksum is supplied', (
   });
   assert.equal(result.summary.checksumMismatchCount, 1);
 });
+test('reports ledger and source ordering differences', () => {
+  const result = reconcileMigrationInventory({
+    ledger: [
+      { version: '20261202000000', name: 'second' },
+      { version: '20261201000000', name: 'first' },
+    ],
+    sourceFiles: [
+      { path: '20261202000000_second.sql', content: sqlB },
+      { path: '20261201000000_first.sql', content: sqlA },
+    ],
+  });
+  assert.equal(result.summary.ledgerOrderMismatch, true);
+  assert.equal(result.summary.sourceOrderMismatch, true);
+  assert.deepEqual(result.orderMismatches.ledger.expected, ['20261201000000', '20261202000000']);
+  assert.deepEqual(result.orderMismatches.source.expected, ['20261201000000', '20261202000000']);
+});
 test('rejects malformed ledger and source input', () => {
   assert.throws(() => reconcileMigrationInventory({ ledger: {}, sourceFiles: [] }), /arrays/);
   assert.throws(() => reconcileMigrationInventory({ ledger: [{ version: 1, name: 'x' }], sourceFiles: [] }), /string version and name/);
