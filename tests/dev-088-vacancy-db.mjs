@@ -82,7 +82,22 @@ const seed='insert into public.user_roles values (\''+actorAdmin+'\',\'admin\'),
 '(\''+expiredJob+'\',\''+adminCompany+'\',\''+owner+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()-interval \'1 day\',\'Expired fixture\',\'Synthetic vacancy description\'),\n'+
 '(\''+selfJob+'\',\'30000000-0000-4000-8000-000000000003\',\''+actorAdmin+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Self review fixture\',\'Synthetic vacancy description\'),\n'+
 '(\''+mismatchJob+'\',\''+adminCompany+'\',\''+actorCandidate+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Mismatch fixture\',\'Synthetic vacancy description\');\n';
-sql(setup+functions+triggers+seed);
+sql(setup);
+// Install each captured function in its own psql invocation. This keeps the
+// dollar-quoted function boundary explicit and makes failures attributable.
+for (const definition of [
+ fn(privateCatalog,'is_admin'),
+ fn(privateCatalog,'guard_vacancy_review_revision'),
+ fn(privateCatalog,'require_atomic_vacancy_decision'),
+ fn(privateCatalog,'capture_audit_evidence'),
+ fn(privateCatalog,'review_pending_vacancy_atomic'),
+ fn(publicCatalog,'review_pending_vacancy')
+]) {
+ const normalized=definition.trimEnd();
+ assert.match(normalized,/\$function\$/,'Captured function must end at its dollar-quote delimiter');
+ sql(normalized+';');
+}
+sql(triggers+seed);
 sql('insert into public.user_roles values (\''+owner+'\',\'employer\'),(\''+actorUnrelatedEmployer+'\',\'employer\'),(\''+actorUnrelatedCandidate+'\',\'candidate\');');
 sql('insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description) values (\''+directJob+'\',\''+adminCompany+'\',\''+owner+'\',\'pending\',now(),now()+interval \'30 days\',\'Direct update fixture\',\'Synthetic vacancy description\');');
 const stamp=id=>sql('select updated_at from public.jobs where id=\''+id+'\';');
