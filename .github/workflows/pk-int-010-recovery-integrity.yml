@@ -12,6 +12,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 998e14851b4b9bb62e2b990938c2c8b65e264565
+          ref: 2a1863b015fdf21a869cf0ae1c9e00228cc51396
           persist-credentials: false
       - run: node --test tests/pk-int-010-recovery-integrity.test.mjs
