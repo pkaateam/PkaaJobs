@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {Script} from 'node:vm';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.PK_AI_AUTH_OPT_IN,'disposable-ai-auth-only');
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
@@ -17,9 +18,10 @@ const stages=['boot','guest guidance','first login','first guidance','first logo
 export async function runNativeCandidateBrowser({key,first,second}){
  assert.equal(JSON.parse(Buffer.from(key.split('.')[1],'base64url')).role,'anon');
  for(const a of [first,second]){
-  assert.match(a.id,/^[0-9a-f-]{36}$/i);assert.match(a.email,/^pkaa-ai-candidate(?:-second)?-[0-9a-f-]{36}@example\\.invalid$/);assert.ok(a.password.length>=32);
+  assert.match(a.id,/^[0-9a-f-]{36}$/i);assert.match(a.email,/^pkaa-ai-candidate(?:-second)?-[0-9a-f-]{36}@example\.invalid$/);assert.ok(a.password.length>=32);
  }
  assert.notEqual(first.id,second.id);
+ console.log('PASS native browser synthetic identity preflight');
  const route='/native-candidate-result/'+randomUUID();
  let page=read('index.html');
  page=once(page,"if(url.protocol!=='https:'||!/^[-a-z0-9]+\\.supabase\\.co$/.test(url.host))","if(url.origin!=='http://127.0.0.1:54321')");
@@ -31,6 +33,7 @@ export async function runNativeCandidateBrowser({key,first,second}){
  const bridge="window.__pkaaNativeFixtureRefresh=async()=>{if(!account?.user?.id||account.user.id!==currentUser?.id)throw Error('Fixture session unavailable');account.expires_at=0;await ensureSession();};window.__pkaaNativeFixtureCaptcha=()=>{captchaToken='disposable-browser-fixture-only';};";
  const actualAnchor=" document.querySelector('a[href=\"#pkaiTools\"]').onclick=e=>{";
  page=once(page,actualAnchor,bridge+'\n'+actualAnchor);
+ console.log('PASS native browser fixture source anchors');
  const scenario=String.raw`
 window.addEventListener('load',async()=>{
  const el=id=>document.getElementById(id);
@@ -68,6 +71,8 @@ window.addEventListener('load',async()=>{
 });
 `;
  const script=scenario.replace('__REPORT__',()=>literal(route)).replace('__FIRST__',()=>literal(first)).replace('__SECOND__',()=>literal(second));
+ new Script(script,{filename:'native-candidate-scenario.js'});
+ console.log('PASS native browser generated scenario syntax');
  assert.match(page,/<\/body>\s*<\/html>\s*$/i);
  page=page.replace(/<\/body>\s*<\/html>\s*$/i,m=>'<script>'+script+'</script>'+m);
  const dir=mkdtempSync(join(tmpdir(),'pkaa-native-candidate-'));
@@ -80,7 +85,7 @@ window.addEventListener('load',async()=>{
   if(req.method==='GET'&&req.url==='/'){
    res.setHeader('Content-Type','text/html; charset=utf-8');
    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:54321; base-uri 'none'; form-action 'none'");
-   res.end(page);return;
+   console.log('TRACE native candidate fixture page served');res.end(page);return;
   }
   if(req.method==='GET'&&modules.has(req.url)){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(modules.get(req.url));return;}
   if(req.method!=='POST'||req.url!==route){res.statusCode=404;res.end();return;}
@@ -88,7 +93,7 @@ window.addEventListener('load',async()=>{
   try{
    let body='';for await(const chunk of req){body+=chunk;if(body.length>256)throw Error('Oversized fixture report');}
    const data=JSON.parse(body);res.end('ok');
-   if(data.ok===true&&data.stage==='complete')resolveResult();else rejectResult(Error('Native browser assertion at '+(stages.includes(data.stage)?data.stage:'unknown')));
+   if(data.ok===true&&data.stage==='complete')resolveResult();else{const stage=stages.includes(data.stage)?data.stage:'unknown';console.error('FAIL native browser assertion stage: '+stage);rejectResult(Error('Native browser assertion failed'));}
   }catch{if(!res.headersSent)res.statusCode=500;res.end();rejectResult(Error('Native browser report rejected'));}
  });
  let chrome,timer,closed;

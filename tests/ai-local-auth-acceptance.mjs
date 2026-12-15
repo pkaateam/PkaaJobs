@@ -177,17 +177,26 @@ try{
  });
  assert.equal(live,null);assert.equal(owner,null);assert.equal(used(),3);
  console.log('PASS two actual candidate accounts logged out, local guidance did not consume server quota');
- phase='native candidate browser';
+ phase='native candidate role fixture setup';
  // Disposable-only own-role lookup required by the native client.
  sql("grant select(user_id,role) on public.user_roles to authenticated;create policy ai_native_candidate_own_role on public.user_roles for select to authenticated using ((select auth.uid())=user_id);notify pgrst,'reload schema';");
+ phase='native candidate role control login';
  const control=await login(candidate);
+ phase='native candidate own role control';
  const own=await request('/rest/v1/user_roles?select=role&user_id=eq.'+candidate.id,{token:control.access_token});
+ console.log('TRACE native own role response status '+own.status);
  assert.equal(own.status,200);assert.deepEqual(own.data,[{role:'candidate'}]);
+ phase='native candidate cross-account role control';
  const foreign=await request('/rest/v1/user_roles?select=role&user_id=eq.'+second.id,{token:control.access_token});
+ console.log('TRACE native foreign role response status '+foreign.status);
  assert.equal(foreign.status,200);assert.deepEqual(foreign.data,[]);
+ phase='native candidate role control logout';
  const controlLogout=await request('/auth/v1/logout?scope=global',{method:'POST',token:control.access_token});
  assert.ok([200,204].includes(controlLogout.status));
+ console.log('PASS native candidate own-role and cross-account denial controls');
+ phase='native candidate full-page browser';
  await runNativeCandidateBrowser({key:status.ANON_KEY,first:candidate,second});
+ phase='native candidate session and quota confirmation';
  for(const a of [candidate,second])assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(a.id)+"::uuid"),'0');
  assert.equal(used(),3);
  console.log('PASS native candidate sessions removed and quota unchanged');
