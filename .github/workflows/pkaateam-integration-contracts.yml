@@ -2,9 +2,9 @@ name: PKAATEAM integration contracts
 
 on:
   push:
-    branches: [develop/pkaateam-ai-native-20261215]
+    branches: [develop/pkaateam-ai-native-20261215, develop/pkaateam-cv-duplicate-json-hardening-20261216]
   pull_request:
-    branches: [develop/build-006-authentication, develop/integration]
+    branches: [develop/build-006-authentication, develop/integration, develop/pkaateam-ai-native-20261215]
 
 permissions:
   contents: read

@@ -377,3 +377,35 @@ test('display text remains literal data; validation never interprets embedded ma
   assert.equal(result.profile.summary, input.profile.summary);
   // Receiving UIs must use textContent/form values, never innerHTML for these strings.
 });
+
+test('JSON parsing rejects duplicate keys at every object depth, including escaped-equivalent keys', () => {
+  const topLevel = JSON.stringify(cv()).replace(
+    '"schema":"pkaateam.cv-handoff"',
+    '"schema":"pkaateam.cv-handoff","schema":"pkaateam.hire-handoff"',
+  );
+  rejects(() => parseHandoff(topLevel, clock), 'DUPLICATE_FIELD');
+
+  const escapedEquivalent = JSON.stringify(cv()).replace(
+    '"fullName":"សុខា Dara"',
+    '"fullName":"សុខា Dara","\\u0066ullName":"Changed identity"',
+  );
+  rejects(() => parseHandoff(escapedEquivalent, clock), 'DUPLICATE_FIELD');
+
+  const nested = JSON.stringify(cv()).replace(
+    '"title":"Engineer"',
+    '"title":"Engineer","title":"Different title"',
+  );
+  rejects(() => parseHandoff(nested, clock), 'DUPLICATE_FIELD');
+});
+
+test('duplicate-key scanning bounds nesting depth before recursive stack exhaustion', () => {
+  const deeplyNested = '{"schema":"unknown","nested":' + '['.repeat(70) + '0' + ']'.repeat(70) + '}';
+  rejects(() => parseHandoff(deeplyNested, clock), 'INVALID_JSON');
+});
+
+test('duplicate-key scanning accepts escaped strings, nested arrays and ordinary whitespace', () => {
+  const input = cv();
+  input.profile.summary = 'Quoted "text", braces { } and brackets [ ] with a backslash \\ and escaped newline';
+  const text = JSON.stringify(input, null, 2);
+  assert.deepEqual(parseHandoff(text, clock), input);
+});

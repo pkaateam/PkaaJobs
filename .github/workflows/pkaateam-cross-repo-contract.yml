@@ -1,0 +1,24 @@
+name: PKAATEAM pinned cross-product contract fixture
+
+on:
+  push:
+    branches: [develop/pkaateam-cv-duplicate-json-hardening-20261216]
+  pull_request:
+    branches: [develop/pkaateam-ai-native-20261215]
+
+permissions:
+  contents: read
+
+jobs:
+  cross-product-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PkaaJobs review head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify receiver against pinned PkaaCV v1 synthetic wire fixture
+        run: node --test tests/pkaateam-cross-repo-contract.test.mjs
