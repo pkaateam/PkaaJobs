@@ -9344,3 +9344,31 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
  assert.equal(notice.textContent,'Review not confirmed. Refresh the queue before retrying.');
  console.log('PASS DEV-088 moderation fails closed when RPC does not confirm the same vacancy UUID');
 }
+
+
+// DEV-088 public discovery contract: native database search and shared refresh must fail closed.
+{
+ const searchStart=source.indexOf('async function searchServerVacancies(criteria,page=0){');
+ const searchEnd=source.indexOf("el('serverVacancyRetry').onclick",searchStart);
+ assert.ok(searchStart>=0&&searchEnd>searchStart,'Native public vacancy search must remain discoverable');
+ const searchSource=source.slice(searchStart,searchEnd);
+ for(const [label,fragment] of [
+   ['verified-company inner join',"companies!inner(id,owner_id,name,logo_url,verification_status)"],
+   ['verified company filter',"'companies.verification_status':'eq.verified'"],
+   ['approved-only filter',"status:'eq.approved'"],
+   ['unexpired-or-no-expiry filter',"'(expires_at.is.null,expires_at.gt.'+cutoff+')'"],
+   ['company ownership consistency',"row.companies.owner_id!==row.created_by"],
+   ['approved row validation',"row.status!=='approved'"],
+   ['expiry validation',"!currentVacancyExpiry(row.expires_at)"]
+ ]) assert.ok(searchSource.includes(fragment),'Public search must enforce '+label);
+ const refreshStart=source.indexOf('async function refreshShared(){');
+ const refreshEnd=source.indexOf('function resetShared',refreshStart);
+ assert.ok(refreshStart>=0&&refreshEnd>refreshStart,'Native shared vacancy refresh must remain discoverable');
+ const refreshSource=source.slice(refreshStart,refreshEnd);
+ assert.ok(refreshSource.includes('companies.verification_status=eq.verified'));
+ assert.ok(refreshSource.includes('status=eq.approved'));
+ assert.ok(refreshSource.includes('row.companies.owner_id===row.created_by'));
+ assert.ok(refreshSource.includes("row.status==='approved'"));
+ assert.ok(refreshSource.includes('currentVacancyExpiry(row.expires_at)'));
+ console.log('PASS DEV-088 public database search and shared refresh enforce approved, verified-owner and expiry boundaries');
+}
