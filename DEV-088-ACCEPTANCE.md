@@ -40,7 +40,7 @@ The workflow previously used `cancel-in-progress: true`, which cancelled a run w
 
 - Added a pre-install validation in `tests/dev-088-vacancy-db.mjs` for the three captured reference catalogs: all capture dates must match the reviewed 3 December 2026 baseline; function signatures and policy identities must be unique; function metadata and policy commands/modes must be structurally valid; and every captured function definition must match its recorded MD5 fingerprint.
 - This detects accidental catalog edits, mixed capture dates and definition/fingerprint drift before the disposable fixture installs any captured SQL. It does not establish that the reference snapshot matches the currently hosted Foundation project.
-- CI verification for this new guard is pending; do not treat this increment as verified until the workflow completes successfully.
+- Verified on 15 December 2026 by GitHub Actions run `49498743589` against branch commit `e17f8334f3efad57637f58beac4ae3e4e17c32f6`: native harness, syntax checks, reference snapshot provenance/uniqueness/fingerprint guard, disposable PostgreSQL moderation/RLS/ACL acceptance and fixture cleanup all completed successfully. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49498743589). This confirms the captured-reference fixture only; it does not verify the hosted Foundation project.
 
 ## Important limits / remaining acceptance
 
