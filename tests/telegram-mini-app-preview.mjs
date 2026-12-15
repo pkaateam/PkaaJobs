@@ -11,9 +11,9 @@ for(const locale of ['km','en','zh-Hans'])assert.equal(previewLocale(locale),loc
 assert.equal(previewLocale('unknown'),'en');
 const html=readFileSync(new URL('../previews/telegram-mini-app.html',import.meta.url),'utf8');
 const js=readFileSync(new URL('../previews/telegram-mini-app-preview.mjs',import.meta.url),'utf8');
-assert.match(html,/noindex,nofollow/);assert.match(html,/form-action 'none'/);assert.match(html,/Offline preview/);
+assert.match(html,/noindex,nofollow/);assert.match(html,/form-action 'none'/);assert.match(html,/Preview only/);
 assert.match(html,/role="status" aria-live="polite"/);
-assert.match(html,/min-height:44px/);
+assert.match(html,/min-height:46px/);\nassert.match(html,/--brand:#30266f/);\nassert.match(html,/class=\"hero\"/);\nassert.match(html,/field-grid/);\nfor(const phrase of ['Find work that moves you forward.','Your next opportunity starts here','寻找让您不断成长的工作机会。','ស្វែងរកការងារដែលជួយអ្នកឈានទៅមុខ។'])assert.ok(js.includes(phrase));
 assert.doesNotMatch(html,/<input[^>]+type="(?:password|file)"/);
 assert.doesNotMatch(js,/\b(?:fetch|localStorage|sessionStorage|innerHTML|Telegram\.WebApp)\b/);
 assert.match(js,/textContent/);
