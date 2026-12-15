@@ -228,3 +228,13 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - GitHub Actions run `49510698500` (run 90) completed successfully on that correction commit. All workflow steps passed: native vacancy harness, syntax checks, SQL capture-script safety and negative-case tests, runbook-control assertions, disposable PostgreSQL moderation/audit/RLS/ACL acceptance, and fixture cleanup.
 - Run 90 verifies the runbook's required controls as text assertions and the database reference fixture. It does not execute the capture against hosted Foundation or prove production behavior.
 - The runbook and its guard are now CI-verified. The actual authorized live metadata capture remains the next external acceptance gate.
+
+
+## Capture manifest validation development
+
+- Runbook CI verification: run `49510818059` (run 91) passed all 11 workflow steps on commit `e5ef9f180b057d9a2b96f2528a142cdda1ffb0db`, including the native harness, capture-script guard, runbook assertions, disposable PostgreSQL moderation/audit/RLS/ACL acceptance and cleanup.
+- Added `tests/dev-088-capture-manifest.mjs`, a dependency-free validator for completed operator manifests. It requires a valid capture ID, environment, project reference, UTC capture timestamp, read-only confirmation, reviewed capture-file revision, exported core result files, redaction record and restricted raw-export reference.
+- The validator enforces conditional Storage consistency: if both managed relations exist, the Storage capture and result files must be recorded; if either relation is absent, the optional capture must not run and its result-file list must be empty. Failed preflight, missing exports, recorded omissions, public raw-export URLs and credential-like field names are rejected.
+- Added `tests/dev-088-capture-manifest.test.mjs` with synthetic positive and negative cases, plus `docs/DEV-088-capture-manifest.example.json` and a runbook command for checking a completed manifest.
+- Important limit: this validator checks manifest structure and internal consistency only. It does not inspect export contents, authenticate the operator, verify project identity, prove SQL execution or establish hosted behavior. A valid manifest is a review-readiness aid, not a live-capture attestation.
+- The manifest validator, its synthetic tests and latest runbook guard are pending CI on the current branch head. No Foundation connection or production changes were made.
