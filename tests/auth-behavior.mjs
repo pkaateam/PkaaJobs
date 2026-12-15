@@ -4025,7 +4025,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
      renderSharedVacancyCards:(node,rows)=>{rendered=rows;node.replaceChildren(...rows);},
      api:async(path)=>{requests.push(path);return new Promise(resolve=>{resolveApi=resolve;});}
    };
-   runInNewContext(helperSource+'\\n'+searchSource,ctx);
+   runInNewContext(helperSource+'\n'+searchSource,ctx);
    const pending=ctx.searchServerVacancies({title:'Engineer',location:'Phnom Penh',sort:'id'},0);
    assert.equal(requests.length,1,'Search must make one read request');
    assert.match(requests[0],/^\/rest\/v1\/jobs\?/);
