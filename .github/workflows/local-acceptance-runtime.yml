@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fail early on runtime harness syntax errors
+      - name: Fail early on runtime harness syntax and branch guard errors
         shell: bash
         run: |
           set -euo pipefail
@@ -40,6 +40,7 @@ jobs:
             node --check "$test_file"
           done
           bash -n tests/local-backup-restore.sh
+          node tests/dev122-runtime-guard-regression.mjs
       - uses: supabase/setup-cli@v3
         with:
           version: v2.stable

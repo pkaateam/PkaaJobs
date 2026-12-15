@@ -9,7 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export async function verifyCandidateAlertLifecycleRaces({env,container,guard,identity,rowId,mutateB,mode='lifecycle',revokeProviderSession,administrator,verifyRevokedRest}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/review/pk-jobs-dev-122-d14'].includes(process.env.GITHUB_REF),'Local candidate lifecycle branch is not explicitly authorized');
  assert.equal(env.PK_LOCAL_DB_OPT_IN,'reviewed-local-schema-only');
  assert.equal(env.PK_LOCAL_PROVISION_OPT_IN,'fresh-synthetic-accounts-only');
  assert.match(container,/^[a-f0-9]{12}$/);assert.match(env.PK_LOCAL_DB_MARKER,uuid);
