@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { collectOriginalSqlFiles, validateChecksumManifest, verifyMigrationChecksums } from '../scripts/verify-migration-checksums.mjs';
 
-const bytes = Buffer.from('select 1;\\r\\n', 'utf8');
+const bytes = Buffer.from('select 1;\r\n', 'utf8');
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const version = '20261201000000';
 const manifest = (entries = [{ version, sha256: digest(bytes) }]) => ({
@@ -33,7 +33,7 @@ test('compares SHA-256 against original bytes without newline normalization', ()
   const result = verifyMigrationChecksums({ manifest: manifest(), sourceFiles: [{ path: `${version}_first.sql`, content: bytes }] });
   assert.equal(result.summary.checksumMismatchCount, 0);
   assert.equal(result.trustStatus, 'UNVERIFIED_EXTERNAL_PROVENANCE');
-  const changed = verifyMigrationChecksums({ manifest: manifest(), sourceFiles: [{ path: `${version}_first.sql`, content: Buffer.from('select 1;\\n') }] });
+  const changed = verifyMigrationChecksums({ manifest: manifest(), sourceFiles: [{ path: `${version}_first.sql`, content: Buffer.from('select 1;\n') }] });
   assert.equal(changed.summary.checksumMismatchCount, 1);
 });
 test('reports missing and unexpected source versions', () => {
