@@ -130,13 +130,13 @@ export async function collectOriginalSqlFiles(root, current = root) {
 async function main() {
   const [manifestPath, migrationsDirectory] = process.argv.slice(2);
   if (!manifestPath || !migrationsDirectory) {
-    process.stderr.write('Usage: node scripts/verify-migration-checksums.mjs <manifest.json> <recovered-migrations-directory>\\n');
+    process.stderr.write('Usage: node scripts/verify-migration-checksums.mjs <manifest.json> <recovered-migrations-directory>\n');
     process.exitCode = 2; return;
   }
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   const sourceFiles = await collectOriginalSqlFiles(migrationsDirectory);
   const result = verifyMigrationChecksums({ manifest, sourceFiles });
-  process.stdout.write(JSON.stringify(result, null, 2) + '\\n');
+  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   if (result.summary.missingSourceCount || result.summary.unexpectedSourceCount ||
       result.summary.duplicateSourceVersionCount || result.summary.checksumMismatchCount ||
       result.summary.invalidFilenameCount) process.exitCode = 1;
@@ -144,7 +144,7 @@ async function main() {
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
 if (invokedPath && fileURLToPath(import.meta.url) === invokedPath) {
   main().catch((error) => {
-    process.stderr.write('Migration checksum verification failed: ' + error.message + '\\n');
+    process.stderr.write('Migration checksum verification failed: ' + error.message + '\n');
     process.exitCode = 1;
   });
 }
