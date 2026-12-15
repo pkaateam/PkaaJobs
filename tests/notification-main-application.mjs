@@ -112,7 +112,7 @@ console.log('PASS main application notification integration: closed release gate
  assert.throws(()=>tracking.candidateApplicationHistorySnapshot([event('reviewing',older.applied_at),event('submitted')],'reviewing'),/Invalid candidate status history order/);
  assert.throws(()=>tracking.candidateApplicationHistorySnapshot([event('reviewing','2026-02-30T00:00:00Z')],'reviewing'));
  assert.match(html,/scope==='mine'&&!candidateApplicationPageOrdered\(rows,cursor\)/);
- assert.match(html,/displayApplication\(row,owner,generation,scope==='mine'\?\(\)=>loadPage\(page,cursor\):null\)/);
+ assert.match(html,/displayApplication\(row,owner,generation,scope==='mine'\?\(\)=>loadPage\(page,cursor\):null,scope==='received'\?selectedStatus:''\)/,'candidate refresh callback remains mine-only and received filter is passed only to employer received cards');
  class TrackingElement{
   constructor(tag){this.tag=tag;this.children=[];this.attributes={};this.textContent='';this.open=false;this.disabled=false;this.isConnected=true;}
   append(...children){this.children.push(...children);}
