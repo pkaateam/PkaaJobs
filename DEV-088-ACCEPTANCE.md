@@ -116,3 +116,11 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Test implementation: `4fe6bd2e5ad0275fdbf8e2a4bb509515271b070d`.
 - CI has not reported a run for this new test commit. Do not treat these assertions as passing until GitHub Actions executes them.
 - The tests remain synthetic function/transport tests; no hosted Foundation or production behavior is verified.
+
+
+## CI run 55 failure and fixture correction
+
+- GitHub Actions run `49504274344` (run 55) executed the expanded native harness. The earlier vacancy submission, moderation, public discovery, pagination and publication-time checks passed before the new input-filter section failed.
+- Failure: the NFC test supplied a literal backslash-u sequence rather than a decomposed Unicode character. The multiline skill test also used a literal backslash-n sequence rather than a line break.
+- Corrected both test literals in commit `fc3cf42489e86e9422e2cc9a48b0bb26cc95284d`. This is a test-fixture correction; no application runtime source was changed.
+- CI for the correction is pending. Do not mark the expanded input-filter suite as passed until a subsequent run succeeds.
