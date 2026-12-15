@@ -4,6 +4,8 @@
 
 Development change, based on `1d34d9b3ca12d99a581ae2bccbde5057ea48e884`. This joins the PkaaCV profile handoff to the native PkaaJobs profile form and prepares a controlled hiring handoff for PkaaHR. It does not establish a live three-product platform, common sign-in, an operational HR service, or production acceptance.
 
+The concurrent INT-R02 repair at `1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0` was subsequently reconciled into this branch. Its recovery document, vacancy module route and preflight are preserved; the integration adds only its two extra CV module routes and corresponding checks to that fixture.
+
 Product repositories, authentication boundaries, databases, deployment histories and release decisions stay independent. The common module is a small, newly authored wire contract; no private product implementation is embedded in PkaaJobs.
 
 ## Working candidate workflow

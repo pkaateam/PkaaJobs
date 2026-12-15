@@ -1592,9 +1592,11 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
    res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(new URL('..'+req.url,import.meta.url),'utf8'));return;
   }
   // Serve only exact reviewed modules, not arbitrary repository paths.
-  // The posting form imports this module when saving a real vacancy draft.
+  // Vacancy creation now imports the existing same-page retry identity module.
+  // Serve this single reviewed static module in the disposable browser only.
   if(req.method==='GET'&&req.url==='/client/vacancy-submission-idempotency.mjs'){
-   res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(new URL('../client/vacancy-submission-idempotency.mjs',import.meta.url),'utf8'));return;
+   res.setHeader('Content-Type','text/javascript; charset=utf-8');
+   res.end(readFileSync(new URL('../client/vacancy-submission-idempotency.mjs',import.meta.url),'utf8'));return;
   }
   if(req.method==='GET'&&['/client/pkaateam-cv-import.mjs','/integrations/pkaateam/handoff-v1.mjs'].includes(req.url)){
    res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(readFileSync(new URL('..'+req.url,import.meta.url),'utf8'));return;
@@ -1623,9 +1625,21 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
  const malformed=await fetch(localOrigin+route,{method:'POST',headers:{origin:localOrigin,'content-type':'text/plain'},body:'{}',redirect:'error'});
  assert.equal(malformed.status,400);await malformed.body?.cancel();
  console.log('PASS authenticated browser fixture origin boundary and report content-type refusal');
+ // Verify the exact real module over the same loopback transport used by
+ // dynamic imports, before a native browser starts a vacancy journey.
+ const modulePath='/client/vacancy-submission-idempotency.mjs';
+ const moduleResponse=await fetch(localOrigin+modulePath,{redirect:'error'});
+ assert.equal(moduleResponse.status,200);
+ assert.equal(moduleResponse.headers.get('content-type'),'text/javascript; charset=utf-8');
+ assert.equal(await moduleResponse.text(),readFileSync(new URL('../client/vacancy-submission-idempotency.mjs',import.meta.url),'utf8'));
+ for(const [url,method] of [[modulePath+'?fixture=unknown','GET'],[modulePath,'POST'],['/client/unknown-fixture-module.mjs','GET']]){
+  const denied=await fetch(localOrigin+url,{method,redirect:'error'});
+  assert.equal(denied.status,404);await denied.body?.cancel();
+ }
+ console.log('PASS exact vacancy retry module fixture serving and unlisted module refusal');
 
  // Check the actual module routes before authenticated forms need them.
- const requiredModulePaths=['/client/vacancy-submission-idempotency.mjs','/client/pkaateam-cv-import.mjs','/integrations/pkaateam/handoff-v1.mjs'];
+ const requiredModulePaths=['/client/pkaateam-cv-import.mjs','/integrations/pkaateam/handoff-v1.mjs'];
  for(const path of requiredModulePaths){
   const module=await fetch(localOrigin+path,{redirect:'error'});
   assert.equal(module.status,200,'Required module must be available to the browser');
