@@ -1,0 +1,122 @@
+// DEV-088 disposable PostgreSQL acceptance for the captured vacancy moderation contract.
+// This is a reference-snapshot fixture, not a live Foundation connection or migration.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+
+assert.equal(process.env.GITHUB_ACTIONS,'true','Disposable CI fixture only');
+const container=process.env.DEV088_FIXTURE_CONTAINER||'';
+assert.match(container,/^[a-f0-9]{64}$/,'Disposable PostgreSQL container required');
+const root=new URL('../database/reference/',import.meta.url);
+const privateCatalog=JSON.parse(readFileSync(new URL('foundation-current-functions-private.json',root),'utf8'));
+const publicCatalog=JSON.parse(readFileSync(new URL('foundation-current-functions-public.json',root),'utf8'));
+assert.equal(privateCatalog.status,'reference-only; fingerprint-matched definitions; not approved executable restoration');
+assert.equal(publicCatalog.status,'reference-only; fingerprint-matched definitions; not approved executable restoration');
+const fn=(catalog,name)=>{const item=catalog.functions.find(x=>x.function_name===name);assert.ok(item,'Missing captured function '+name);return item.definition;};
+const db='dev088_fixture';
+const psql=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'];
+const sql=input=>execFileSync('docker',psql,{input,encoding:'utf8',timeout:20000}).trim();
+const actorAdmin='10000000-0000-4000-8000-000000000001';
+const actorCandidate='10000000-0000-4000-8000-000000000002';
+const owner='20000000-0000-4000-8000-000000000001';
+const adminCompany='30000000-0000-4000-8000-000000000001';
+const unverifiedCompany='30000000-0000-4000-8000-000000000002';
+const approvalJob='40000000-0000-4000-8000-000000000001';
+const rejectionJob='40000000-0000-4000-8000-000000000002';
+const unverifiedJob='40000000-0000-4000-8000-000000000003';
+const expiredJob='40000000-0000-4000-8000-000000000004';
+const selfJob='40000000-0000-4000-8000-000000000005';
+const mismatchJob='40000000-0000-4000-8000-000000000006';
+const setup='create role authenticated nologin;\ncreate schema auth;\ncreate schema private;\ncreate function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid $$;\ncreate table public.user_roles(user_id uuid not null,role text not null,primary key(user_id,role));\ncreate table public.companies(id uuid primary key,owner_id uuid not null,verification_status text not null);\ncreate table public.jobs(id uuid primary key,company_id uuid not null,created_by uuid not null,status text not null,updated_at timestamptz not null default now(),expires_at timestamptz,title text not null,description text not null);\ncreate table public.job_review_events(id uuid primary key default gen_random_uuid(),job_id uuid not null references public.jobs(id),reviewer_id uuid not null,action text not null,notes text,created_at timestamptz not null default now());\ncreate table public.audit_evidence_register(source text not null,event_id uuid not null,action text not null,event_at timestamptz not null,captured_at timestamptz not null default now(),primary key(source,event_id));\n';
+const functions=[
+ fn(privateCatalog,'is_admin'),
+ fn(privateCatalog,'guard_vacancy_review_revision'),
+ fn(privateCatalog,'require_atomic_vacancy_decision'),
+ fn(privateCatalog,'capture_audit_evidence'),
+ fn(privateCatalog,'review_pending_vacancy_atomic'),
+ fn(publicCatalog,'review_pending_vacancy')
+].join('\n');
+const triggers='create trigger jobs_guard_vacancy_review_revision before insert or update on public.jobs for each row execute function private.guard_vacancy_review_revision();\n'+
+'create trigger jobs_require_atomic_vacancy_decision before insert or update on public.jobs for each row execute function private.require_atomic_vacancy_decision();\n'+
+'create trigger capture_vacancy_audit_evidence after insert on public.job_review_events for each row execute function private.capture_audit_evidence();\n'+
+'grant usage on schema public,auth,private to authenticated;\n'+
+'grant execute on function auth.uid() to authenticated;\n'+
+'grant execute on function private.guard_vacancy_review_revision() to authenticated;\n'+
+'grant execute on function private.require_atomic_vacancy_decision() to authenticated;\n'+
+'revoke all on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text) from public;\n'+
+'grant execute on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text) to authenticated;\n'+
+'revoke all on function public.review_pending_vacancy(uuid,timestamptz,text,text) from public;\n'+
+'grant execute on function public.review_pending_vacancy(uuid,timestamptz,text,text) to authenticated;\n'+
+'grant select,update on public.jobs to authenticated;\n'+
+'grant select on public.user_roles,public.companies,public.job_review_events,public.audit_evidence_register to authenticated;\n';
+const seed='insert into public.user_roles values (\\''+actorAdmin+'\\',\\'admin\\'),(\\''+actorCandidate+'\\',\\'candidate\\');\n'+
+'insert into public.companies values (\\''+adminCompany+'\\',\\''+owner+'\\',\\'verified\\'),(\\''+unverifiedCompany+'\\',\\''+owner+'\\',\\'unverified\\'),(\\'30000000-0000-4000-8000-000000000003\\',\\''+actorAdmin+'\\',\\'verified\\');\n'+
+'insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description) values\n'+
+'(\\''+approvalJob+'\\',\\''+adminCompany+'\\',\\''+owner+'\\',\\'pending\\',\\'2026-12-01T00:00:00Z\\',now()+interval \\'30 days\\',\\'Approval fixture\\',\\'Synthetic vacancy description\\'),\n'+
+'(\\''+rejectionJob+'\\',\\''+adminCompany+'\\',\\''+owner+'\\',\\'pending\\',\\'2026-12-01T00:00:00Z\\',now()+interval \\'30 days\\',\\'Rejection fixture\\',\\'Synthetic vacancy description\\'),\n'+
+'(\\''+unverifiedJob+'\\',\\''+unverifiedCompany+'\\',\\''+owner+'\\',\\'pending\\',\\'2026-12-01T00:00:00Z\\',now()+interval \\'30 days\\',\\'Unverified fixture\\',\\'Synthetic vacancy description\\'),\n'+
+'(\\''+expiredJob+'\\',\\''+adminCompany+'\\',\\''+owner+'\\',\\'pending\\',\\'2026-12-01T00:00:00Z\\',now()-interval \\'1 day\\',\\'Expired fixture\\',\\'Synthetic vacancy description\\'),\n'+
+'(\\''+selfJob+'\\',\\'30000000-0000-4000-8000-000000000003\\',\\''+actorAdmin+'\\',\\'pending\\',\\'2026-12-01T00:00:00Z\\',now()+interval \\'30 days\\',\\'Self review fixture\\',\\'Synthetic vacancy description\\'),\n'+
+'(\\''+mismatchJob+'\\',\\''+adminCompany+'\\',\\''+actorCandidate+'\\',\\'pending\\',\\'2026-12-01T00:00:00Z\\',now()+interval \\'30 days\\',\\'Mismatch fixture\\',\\'Synthetic vacancy description\\');\n';
+sql(setup+functions+triggers+seed);
+const stamp=id=>sql('select updated_at from public.jobs where id=\\''+id+'\\';');
+const status=id=>sql('select status from public.jobs where id=\\''+id+'\\';');
+const actorCall=(actor,id,expected,decision,notes='null')=>'begin;\nselect set_config(\\'request.jwt.claim.sub\\',\\''+actor+'\\',true);\nset role authenticated;\nselect public.review_pending_vacancy(\\''+id+'\\',\\''+expected+'\\'::timestamptz,\\''+decision+'\\','+notes+');\ncommit;\n';
+function fails(input,expected,label){
+ let message='';
+ try{sql(input);}catch(error){message=String(error.stderr||error.message);}
+ assert.ok(message.includes(expected),label+'; expected '+expected+'; got '+message);
+}
+const before=stamp(approvalJob);
+const result=sql(actorCall(actorAdmin,approvalJob,before,'approved'));
+assert.equal(result,approvalJob);
+assert.equal(status(approvalJob),'approved');
+assert.ok(Date.parse(stamp(approvalJob))>Date.parse(before),'Review revision timestamp must advance');
+assert.equal(sql('select count(*) from public.job_review_events where job_id=\\''+approvalJob+'\\' and action=\\'approved\\';'),'1');
+assert.equal(sql('select count(*) from public.audit_evidence_register where source=\\'vacancy\\' and event_id in (select id from public.job_review_events where job_id=\\''+approvalJob+'\\');'),'1');
+console.log('PASS DEV-088 atomic approval changes state and captures exactly one durable audit-evidence row');
+
+fails(actorCall(actorAdmin,approvalJob,before,'approved'),'Pending vacancy changed or unavailable','Repeated approval with stale expected revision must fail');
+assert.equal(sql('select count(*) from public.job_review_events where job_id=\\''+approvalJob+'\\';'),'1');
+console.log('PASS DEV-088 repeated decision is rejected by status/revision compare-and-set');
+
+const rejectStamp=stamp(rejectionJob);
+fails(actorCall(actorAdmin,rejectionJob,rejectStamp,'rejected'),'Rejection reason required','Rejection without reason must fail');
+assert.equal(status(rejectionJob),'pending');
+assert.equal(sql('select count(*) from public.job_review_events where job_id=\\''+rejectionJob+'\\';'),'0');
+const rejected=sql(actorCall(actorAdmin,rejectionJob,rejectStamp,'rejected',"'Synthetic policy reason'"));
+assert.equal(rejected,rejectionJob);
+assert.equal(status(rejectionJob),'rejected');
+assert.equal(sql('select notes from public.job_review_events where job_id=\\''+rejectionJob+'\\';'),'Synthetic policy reason');
+assert.equal(sql('select count(*) from public.audit_evidence_register where source=\\'vacancy\\' and event_id in (select id from public.job_review_events where job_id=\\''+rejectionJob+'\\');'),'1');
+console.log('PASS DEV-088 rejection requires and retains reason with one matching audit-evidence row');
+
+const unverifiedStamp=stamp(unverifiedJob);
+fails(actorCall(actorAdmin,unverifiedJob,unverifiedStamp,'approved'),'Verified company required','Unverified company approval must fail');
+assert.equal(status(unverifiedJob),'pending');
+assert.equal(sql('select count(*) from public.job_review_events where job_id=\\''+unverifiedJob+'\\';'),'0');
+const expiredStamp=stamp(expiredJob);
+fails(actorCall(actorAdmin,expiredJob,expiredStamp,'approved'),'Vacancy has expired','Expired vacancy approval must fail');
+assert.equal(status(expiredJob),'pending');
+const selfStamp=stamp(selfJob);
+fails(actorCall(actorAdmin,selfJob,selfStamp,'approved'),'Self-review not allowed','Founder self-review must fail');
+assert.equal(status(selfJob),'pending');
+const mismatchStamp=stamp(mismatchJob);
+fails(actorCall(actorAdmin,mismatchJob,mismatchStamp,'approved'),'Verified company required','Company owner/creator mismatch must fail');
+assert.equal(status(mismatchJob),'pending');
+console.log('PASS DEV-088 approval rejects unverified, expired, self-owned and company-owner-mismatched vacancies');
+
+const nonAdminStamp=stamp(rejectionJob);
+fails(actorCall(actorCandidate,rejectionJob,nonAdminStamp,'rejected',"'Unauthorized reason'"),'Administrator required','Non-admin decision must fail');
+assert.equal(status(rejectionJob),'rejected');
+fails(actorCall(actorAdmin,rejectionJob,nonAdminStamp,'rejected',"'Second reason'"),'Pending vacancy changed or unavailable','Second decision cannot overwrite terminal state');
+assert.equal(sql('select count(*) from public.job_review_events where job_id=\\''+rejectionJob+'\\';'),'1');
+console.log('PASS DEV-088 role gate and terminal-state protection preserve original review evidence');
+
+fails('begin;\nselect set_config(\\'request.jwt.claim.sub\\',\\''+actorAdmin+'\\',true);\nset role authenticated;\nupdate public.jobs set status=\\'approved\\' where id=\\''+unverifiedJob+'\\';\ncommit;\n','Use the audited vacancy review operation','Direct authenticated status update must be blocked');
+assert.equal(status(unverifiedJob),'pending');
+console.log('PASS DEV-088 authenticated direct approval is blocked outside the audited RPC');
+
+assert.equal(sql('select count(*) from public.audit_evidence_register where source=\\'vacancy\\';'),'2');
+assert.equal(sql('select count(*) from public.job_review_events;'),'2');
+console.log('PASS DEV-088 audit evidence count reconciles exactly to the two committed decisions');
