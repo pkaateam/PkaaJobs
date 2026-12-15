@@ -3872,12 +3872,13 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
 
  let finishInsert;
  calls=[];
- ctx.api=()=>new Promise(resolve=>{finishInsert=resolve;});
+ ctx.api=(...args)=>{calls.push(args);return new Promise(resolve=>{finishInsert=resolve;});};
  const pending=ctx.submitCloudVacancy(data,'draft');
  assert.equal(typeof finishInsert,'function');
+ assert.equal(calls.length,1);
  ctx.sessionGeneration++;
  finishInsert([{id:retryId,created_by:owner,company_id:company,status:'draft'}]);
  assert.equal(await pending,null);
- assert.equal(calls.length,0);
+ assert.equal(calls.length,1);
  console.log('PASS DEV-088 stale session completion is discarded after the authenticated generation changes');
 }
