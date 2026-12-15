@@ -168,7 +168,7 @@ ORDER BY n.nspname, grantee, acl.privilege_type;
 
 
 -- 11. Storage bucket configuration (private document and verification buckets).
--- The storage schema may be unavailable on non-Supabase PostgreSQL projects.
+-- Requires the Supabase-managed storage schema; if absent, record that explicitly and skip sections 11-14.
 SELECT
   id AS bucket_id,
   name AS bucket_name,
