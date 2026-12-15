@@ -199,3 +199,12 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Updated the statement allowlist to accept `WITH` statements while retaining explicit rejection checks for data-modifying keywords, including `INSERT`, `UPDATE`, `DELETE` and `MERGE`. Correction commit: `80347858ffc6022cdb5f79033c0032327e6855f1`.
 - GitHub Actions run `49509125421` (run 81) completed successfully on that commit. All 11 workflow steps passed: native authentication/vacancy harness, syntax checks, both read-only capture safety checks, disposable PostgreSQL startup, reference-integrity/moderation/audit/RLS/ACL acceptance and fixture cleanup.
 - This confirms the static capture guard and disposable reference fixture only. The SQL capture scripts have not been executed against the live hosted Foundation project; live schema, grants, RLS, PostgREST and Storage authorization remain unverified. Controlled operator capture and signed-out browser acceptance remain open.
+
+
+## Read-only capture guard negative-case regression tests (CI verified)
+
+- Refactored the static capture-safety check into a reusable assertion and added explicit fixtures proving that a read-only CTE is accepted while data-changing `DELETE` / `UPDATE` CTEs, `SELECT INTO` and DDL are rejected.
+- Initial test commit `d2a0589139cad82c4fa6ce6d238d34b1b8a74867` failed because the generated regular-expression literals were over-escaped, causing the transaction-start matcher not to recognize `BEGIN READ ONLY`. The native harness and syntax checks passed; the database fixture was skipped.
+- Corrected the regex literals and added the negative-case assertions in commit `67875c79914089ae3b92de4f1340d542a9e43a15`.
+- GitHub Actions run `49509944124` (run 84) completed successfully on the corrected commit. All 11 workflow steps passed, including native harness, capture safety and negative-case tests, disposable PostgreSQL moderation/audit/RLS/ACL acceptance and cleanup.
+- Run 84 verifies the static guard against the committed capture scripts and synthetic guard fixtures. It is not a SQL parser or a live Foundation execution; operator review and read-only capture against the intended hosted project remain required.
