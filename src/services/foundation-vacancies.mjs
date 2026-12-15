@@ -12,7 +12,7 @@ export function mapEmployerFormToFoundationDraft(form,companyId){
  const district=typeof form.postDistrict==="string"?form.postDistrict.trim():"";
  const skills=typeof form.preferred==="string"?form.preferred.split(",").map(v=>v.trim()).filter(Boolean):[];
  const value=(key)=>typeof form[key]==="string"?form[key].trim():"";
- return validateVacancyDraft({
+ const mapped={
   company_id:companyId,
   title:value("newJobTitle"),
   description:value("newJobDescription"),
@@ -26,7 +26,8 @@ export function mapEmployerFormToFoundationDraft(form,companyId){
   work_mode:value("newJobMode")||null,
   qualification:value("newJobQualification")||null,
   skills
- });
+ };
+ return {...mapped,...validateVacancyDraft(mapped)};
 }
 export function pickDraftFields(input){if(!input||typeof input!=="object"||Array.isArray(input))throw new TypeError("Vacancy changes must be an object");const result={};for(const [key,value] of Object.entries(input))if(DRAFT_FIELDS.has(key))result[key]=value;if(!Object.keys(result).length)throw new TypeError("No editable vacancy fields supplied");return result;}
 async function requireSignedInUser(client){if(!client?.auth?.getUser)throw new TypeError("A configured Supabase client is required");const{data,error}=await client.auth.getUser();if(error)throw error;if(!data?.user?.id)throw new Error("Sign-in is required");return data.user;}
