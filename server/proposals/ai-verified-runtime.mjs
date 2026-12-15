@@ -9,8 +9,8 @@ const valid=(c,now)=>c&&uuid.test(c.sub||'')&&uuid.test(c.session_id||'')&&c.rol
 // connect must acquire a fresh dedicated direct connection (not a pooler).
 // release(true) must physically destroy it and resolve true ONLY on confirmation.
 // A failed/hung acquisition or disposal retains capacity; never retry implicitly.
-export function createVerifiedLocalAdvisory({enabled=false,connect,verifyCredential,now=Date.now,deadlineMs=1000}={}){
- if(!Number.isSafeInteger(deadlineMs)||deadlineMs<1||deadlineMs>5000||typeof now!=='function')throw Error('Invalid runtime deadline');
+export function createVerifiedLocalAdvisory({enabled=false,connect,verifyCredential,now=Date.now,deadlineMs=1000,scopedIdentityLocks=false}={}){
+ if(!Number.isSafeInteger(deadlineMs)||deadlineMs<1||deadlineMs>5000||typeof now!=='function'||typeof scopedIdentityLocks!=='boolean')throw Error('Invalid runtime deadline');
  let active=0;
  return async function advise(credential,snapshot,locale='en'){
   if(enabled!==true||typeof connect!=='function'||typeof verifyCredential!=='function'||typeof credential!=='string'||!credential||credential.length>16384||typeof locale!=='string'||!Object.hasOwn(reviewGuidanceTemplates,locale)||active>=2)return unavailable();
@@ -37,7 +37,7 @@ export function createVerifiedLocalAdvisory({enabled=false,connect,verifyCredent
      if(!valid(claims,now)||claims.sub!==bound.sub||claims.session_id!==bound.session_id)throw Error('Session changed');
      return claims;
     };
-    const tx=createVerifiedTransaction({verifyCredential:verifier,now,requireLiveSession:true});
+    const tx=createVerifiedTransaction({verifyCredential:verifier,now,requireLiveSession:true,scopedIdentityLocks});
     const result=await tx(guarded,credential,bound.sub,async db=>{
      // Validate trusted aggregate inputs before consuming quota. Never trust snapshot identity.
      const input={identity:{rolesVerified:true,roles:['admin']},overview:snapshot?.overview,incidents:snapshot?.incidents};

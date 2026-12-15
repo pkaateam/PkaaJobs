@@ -59,3 +59,22 @@ test('unconfirmed physical destruction denies advice and retains capacity',async
  for(let i=0;i<3;i++)assert.equal((await advise('synthetic',snapshot)).status,'unavailable');
  assert.equal(calls,2);
 });
+
+const scopedLock='select private.lock_ai_administrator_identity() as allowed';
+function scopedFixture(answers){
+ const f=fixture();const original=f.client.query;let i=0;
+ f.client.query=async(q,p)=>{if(q===scopedLock){f.queries.push(q);return {rows:[{allowed:answers[i++]}]};}return original(q,p);};
+ return f;
+}
+test('scoped identity lock checks before reservation and before commit without direct Auth table reads',async()=>{
+ const f=scopedFixture([true,true]);const r=await create({enabled:true,scopedIdentityLocks:true,connect:async()=>f.client,verifyCredential:async()=>claims()})('synthetic',snapshot);
+ assert.equal(r.status,'advisory');assert.equal(r.advice.guidance.source,'model-selection');assert.equal(f.queries.filter(q=>q===scopedLock).length,2);assert.ok(f.queries.indexOf(scopedLock)<f.queries.indexOf(reserve));assert.ok(f.queries.lastIndexOf(scopedLock)<f.queries.indexOf('commit'));assert.ok(!f.queries.some(q=>q.includes('from auth.users')||q.includes('from auth.sessions')));assert.deepEqual(f.releases,[true]);
+});
+test('scoped identity denial before admission fails closed',async()=>{
+ const f=scopedFixture([false]);const r=await create({enabled:true,scopedIdentityLocks:true,connect:async()=>f.client,verifyCredential:async()=>claims()})('synthetic',snapshot);
+ assert.equal(r.status,'unavailable');assert.ok(!f.queries.includes(reserve));assert.ok(f.queries.includes('rollback'));assert.deepEqual(f.releases,[true]);
+});
+test('scoped identity denial before commit rolls back and delivers no advice',async()=>{
+ const f=scopedFixture([true,false]);const r=await create({enabled:true,scopedIdentityLocks:true,connect:async()=>f.client,verifyCredential:async()=>claims()})('synthetic',snapshot);
+ assert.equal(r.status,'unavailable');assert.ok(f.queries.includes(reserve));assert.ok(!f.queries.includes('commit'));assert.ok(f.queries.includes('rollback'));assert.deepEqual(f.releases,[true]);
+});

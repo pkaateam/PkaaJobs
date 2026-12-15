@@ -69,7 +69,7 @@ let acquisitions=0;
 let disposed=0;
 let traceEnabled=false;
 const trace=label=>{if(traceEnabled)console.log('TRACE AI fixture: '+label);};
-const queryStage=q=>q==='begin'?'transaction begin':q==='commit'?'transaction commit':q==='rollback'?'transaction rollback':q.startsWith('select set_config')?'transaction identity':q.includes('from auth.users')?'account lock':q.includes('from auth.sessions')?'session lock':q.includes('private.is_admin')?'administrator gate':q.includes('reserve_local_guidance')?'durable reservation':q==='set local role pkaa_ai_admission'?'admission role':q==='reset role'?'runtime role restore':q.startsWith('set local ')?'local deadline':'other fixed query';
+const queryStage=q=>q==='begin'?'transaction begin':q==='commit'?'transaction commit':q==='rollback'?'transaction rollback':q.startsWith('select set_config')?'transaction identity':q.includes('lock_ai_administrator_identity')?'scoped account and session lock':q.includes('from auth.users')?'account lock':q.includes('from auth.sessions')?'session lock':q.includes('private.is_admin')?'administrator gate':q.includes('reserve_local_guidance')?'durable reservation':q==='set local role pkaa_ai_admission'?'admission role':q==='reset role'?'runtime role restore':q.startsWith('set local ')?'local deadline':'other fixed query';
 async function connect(){ acquisitions++;trace('connection acquisition started');
  const child=spawn('psql',['-X','-qAt','-h','127.0.0.1','-p','54322','-U','pkaa_ai_runtime','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate'],{env:{PATH:process.env.PATH,PGPASSWORD:runtimePassword,PGCONNECT_TIMEOUT:'3',PGOPTIONS:'-c statement_timeout=1500 -c lock_timeout=800'},stdio:['pipe','pipe','pipe']});
  let pending,buffer='',closed=false,pid;
@@ -104,8 +104,13 @@ const snapshot={overview:{pending_verifications:2,vacancy_health:{pending:3},not
 const used=()=>Number(sql('select used from pkaa_ai_review.daily_budget'));
 let phase='fixture setup',primaryFailed=false;
 try{
- sql("create role pkaa_ai_admission nologin;create role pkaa_ai_runtime login noinherit password '"+runtimePassword+"';grant pkaa_ai_admission to pkaa_ai_runtime;create schema if not exists private;create table public.user_roles(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users(id) on delete cascade,role text not null check(role in ('candidate','employer','admin','moderator')),unique(user_id,role));alter table public.user_roles enable row level security;revoke all on public.user_roles from public,anon,authenticated,service_role;"+helper.definition.trim()+";revoke all on function private.is_admin() from public,anon,authenticated,service_role;"+gate+"grant usage on schema auth,private to pkaa_ai_runtime;grant execute on function auth.uid(),private.is_admin(),private.account_access_allowed() to pkaa_ai_runtime;grant select(id) on auth.users to pkaa_ai_runtime;grant select(id,user_id) on auth.sessions to pkaa_ai_runtime;grant update(updated_at) on auth.users,auth.sessions to pkaa_ai_runtime;");
+ sql("create role pkaa_ai_admission nologin;create role pkaa_ai_runtime login noinherit password '"+runtimePassword+"';grant pkaa_ai_admission to pkaa_ai_runtime;create schema if not exists private;create table public.user_roles(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users(id) on delete cascade,role text not null check(role in ('candidate','employer','admin','moderator')),unique(user_id,role));alter table public.user_roles enable row level security;revoke all on public.user_roles from public,anon,authenticated,service_role;"+helper.definition.trim()+";revoke all on function private.is_admin() from public,anon,authenticated,service_role;"+gate+"grant usage on schema private to pkaa_ai_runtime;");
  sql(read('database/review/ai-local-admission.sql'));
+ sql(read('database/review/ai-scoped-identity-lock.sql'));
+ for(const table of ['auth.users','auth.sessions'])assert.equal(sql("select not has_any_column_privilege('pkaa_ai_runtime','"+table+"','SELECT,UPDATE,INSERT,REFERENCES') and not has_table_privilege('pkaa_ai_runtime','"+table+"','DELETE,TRUNCATE,TRIGGER')"),'t');
+ for(const role of ['anon','authenticated','service_role','pkaa_ai_admission'])assert.equal(sql("select not has_function_privilege('"+role+"','private.lock_ai_administrator_identity()','EXECUTE')"),'t');
+ assert.equal(sql("select has_function_privilege('pkaa_ai_runtime','private.lock_ai_administrator_identity()','EXECUTE')"),'t');
+ console.log('PASS scoped server lock ACL without direct Auth table access');
  assert.equal(sql("select not has_column_privilege('pkaa_ai_runtime','auth.users','email','SELECT') and not has_column_privilege('pkaa_ai_runtime','auth.users','encrypted_password','SELECT') and not has_column_privilege('pkaa_ai_runtime','auth.users','id','UPDATE') and not has_table_privilege('pkaa_ai_admission','pkaa_ai_review.daily_budget','SELECT,UPDATE')"),'t');
  for(const role of ['anon','authenticated','service_role'])assert.equal(sql("select not has_schema_privilege('"+role+"','pkaa_ai_review','USAGE') and not has_function_privilege('"+role+"','pkaa_ai_review.reserve_local_guidance()','EXECUTE')"),'t');
  phase='synthetic account creation';
@@ -116,7 +121,7 @@ try{
  const issuer=decode(a.access_token).iss;
  const credentialVerifier=createDisposableSupabaseCredentialVerifier({auth,issuer});
  const verify=async token=>{trace('credential validation started');try{const claims=await credentialVerifier(token);trace('credential validation confirmed');return claims;}catch(e){trace('credential validation denied');throw e;}};
- const advise=createVerifiedLocalAdvisory({enabled:true,connect,verifyCredential:verify,deadlineMs:5000});
+ const advise=createVerifiedLocalAdvisory({enabled:true,connect,verifyCredential:verify,deadlineMs:5000,scopedIdentityLocks:true});
  const deny=async token=>assert.deepEqual(await advise(token,snapshot),{status:'unavailable',advice:null});
  const positive=async(token,locale='en')=>{const r=await advise(token,snapshot,locale);assert.equal(r.status,'advisory');assert.equal(r.advice.guidance.source,'model-selection');assert.equal(r.advice.humanReviewRequired,true);assert.doesNotMatch(JSON.stringify(r),/PRIVATE_NOTE|access_token|refresh_token/);};
  phase='initial authorized local inference';
@@ -144,8 +149,8 @@ try{
 }finally{
  for(const a of accounts){const r=await request('/auth/v1/admin/users/'+uuid(a.id),{method:'DELETE',key:status.SERVICE_ROLE_KEY});assert.ok([200,204].includes(r.status),'Synthetic account cleanup failed');}
  for(const a of accounts)for(const [table,col] of [['auth.users','id'],['auth.sessions','user_id'],['public.user_roles','user_id'],['private.account_access_state','user_id']])assert.equal(sql("select count(*) from "+table+" where "+col+"='"+a.id+"'"),'0');
- sql('drop schema if exists pkaa_ai_review cascade;drop function if exists private.account_access_allowed();drop function if exists private.is_admin();drop table if exists private.account_access_state;drop table if exists public.user_roles;revoke execute on function auth.uid() from pkaa_ai_runtime;revoke select(id) on auth.users from pkaa_ai_runtime;revoke select(id,user_id) on auth.sessions from pkaa_ai_runtime;revoke update(updated_at) on auth.users,auth.sessions from pkaa_ai_runtime;revoke usage on schema auth,private from pkaa_ai_runtime;drop role pkaa_ai_runtime;drop role pkaa_ai_admission;'+(hadPrivate?'':'drop schema private;'));
- assert.equal(sql("select to_regnamespace('pkaa_ai_review') is null and to_regclass('public.user_roles') is null and to_regclass('private.account_access_state') is null and not exists(select 1 from pg_roles where rolname in ('pkaa_ai_runtime','pkaa_ai_admission'))"),'t');
+ sql('drop schema if exists pkaa_ai_review cascade;drop function if exists private.lock_ai_administrator_identity();drop function if exists private.account_access_allowed();drop function if exists private.is_admin();drop table if exists private.account_access_state;drop table if exists public.user_roles;revoke usage on schema private from pkaa_ai_runtime;drop role pkaa_ai_runtime;drop role pkaa_ai_admission;'+(hadPrivate?'':'drop schema private;'));
+ assert.equal(sql("select to_regnamespace('pkaa_ai_review') is null and to_regclass('public.user_roles') is null and to_regclass('private.account_access_state') is null and to_regprocedure('private.lock_ai_administrator_identity()') is null and not exists(select 1 from pg_roles where rolname in ('pkaa_ai_runtime','pkaa_ai_admission'))"),'t');
  console.log('PASS exact synthetic identities, sessions, roles and AI schema cleanup');
 }
 if(primaryFailed)throw Error('Integrated Auth acceptance failed; see sanitized phase above');
