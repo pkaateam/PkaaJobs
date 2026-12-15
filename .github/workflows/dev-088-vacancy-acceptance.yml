@@ -36,12 +36,16 @@ jobs:
           node --check tests/dev-089-foundation-reconcile.test.mjs
           node --check tests/dev-090-founder-review.mjs
           node --check tests/dev-090-founder-review.test.mjs
+          node --check tests/dev-091-evidence-traceability.mjs
+          node --check tests/dev-091-evidence-traceability.test.mjs
       - name: Validate Foundation capture manifest acceptance rules
         run: node tests/dev-088-capture-manifest.test.mjs
       - name: Validate DEV-089 reconciliation evidence rules
         run: node --test tests/dev-089-foundation-reconcile.test.mjs
       - name: Validate DEV-090 founder review report rules
         run: node --test tests/dev-090-founder-review.test.mjs
+      - name: Validate DEV-091 evidence traceability rules
+        run: node --test tests/dev-091-evidence-traceability.test.mjs
       - name: Verify read-only Foundation capture scripts
         run: node tests/dev-088-capture-safety.mjs
       - name: Start disposable PostgreSQL fixture
