@@ -43,6 +43,13 @@ The workflow previously used `cancel-in-progress: true`, which cancelled a run w
 - Verified on 15 December 2026 by GitHub Actions run `49498743589` against branch commit `e17f8334f3efad57637f58beac4ae3e4e17c32f6`: native harness, syntax checks, reference snapshot provenance/uniqueness/fingerprint guard, disposable PostgreSQL moderation/RLS/ACL acceptance and fixture cleanup all completed successfully. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49498743589). This confirms the captured-reference fixture only; it does not verify the hosted Foundation project.
 - The follow-up documentation commit `a8c8685c743579336412bf41bce6828f095417f9` was independently verified by run `49499244127` (run 33): all job steps completed successfully, including the native harness, syntax checks, captured-reference PostgreSQL moderation/RLS/ACL acceptance and fixture cleanup. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49499244127).
 
+## Read-only Foundation capture kit
+
+- Added `docs/DEV-088-foundation-readonly-capture.sql` to collect the live metadata needed for the next reconciliation: capture identity/version, target-table presence and RLS flags, columns, constraints, indexes, RLS policies, triggers, relevant function definitions/security metadata, table grants and schema privileges.
+- The script opens a read-only transaction and issues catalog/metadata SELECTs only. It does not create, alter, delete or update database objects or application data.
+- This is a capture aid, not evidence of a live connection or successful capture. It must be run by an authorized operator against the intended Foundation project. Export all result sets with the project/environment identifier and capture timestamp; review function definitions before sharing and redact any credentials or secrets if unexpectedly present.
+- Function discovery is based on the RPC name and textual references to the target tables; indirect/dynamic SQL dependencies may require additional manual inspection. A successful metadata export still needs reconciliation against the actual hosted project and isolated acceptance.
+
 ## Important limits / remaining acceptance
 
 The database fixture uses the 3 December 2026 captured reference catalog, explicitly marked reference-only and not approved executable restoration. It is **not a live Foundation connection** and does not prove the hosted project currently has matching definitions, grants, triggers, RLS, data or PostgREST behavior. The mocked UI harness likewise does not establish live employer account acceptance, live private storage authorization, or signed-out browser discovery.
