@@ -166,7 +166,7 @@ try{
 }catch{await fetch(fixture.report,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ok:false,stage})});}
 `;
 export async function verifyLocalCommunicationBrowser({candidate,employer,admin,applicationId,bodies,reportBody,communication,width,interactive=false}){
- assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REF,'refs/heads/review/pk-jobs-dev-122-d14');
  assert.ok([1440,390].includes(width));assert.match(applicationId,uuid);
  assert.equal(typeof interactive,'boolean');
  assert.ok(Array.isArray(bodies)&&bodies.length===(interactive?1:2)&&bodies.every(x=>typeof x==='string'&&x.startsWith('Synthetic ')));
