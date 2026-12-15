@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: dev-088-vacancy-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   native-vacancy:
     runs-on: ubuntu-latest
