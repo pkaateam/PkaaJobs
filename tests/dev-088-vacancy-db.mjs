@@ -141,11 +141,11 @@ function fails(input,expected,label){
 // Trace one stable synthetic vacancy UUID across the pending -> approved boundary.
 // Before the founder decision, the employer can see its own pending row, while
 // signed-out visitors and unrelated candidates cannot discover it.
-const ownerPending=sql("begin;\\nselect set_config('request.jwt.claim.sub','"+owner+"',true);\\nset local role authenticated;\\nselect count(*) from public.jobs where id='"+approvalJob+"' and status='pending';\\ncommit;\\n");
+const ownerPending=sql("begin;\nselect set_config('request.jwt.claim.sub','"+owner+"',true);\nset local role authenticated;\nselect count(*) from public.jobs where id='"+approvalJob+"' and status='pending';\ncommit;\n");
 assert.equal(ownerPending,'1','Owning employer must see its pending vacancy');
-const anonBeforeApproval=sql("set role anon;\\nselect count(*) from public.jobs where id='"+approvalJob+"';");
+const anonBeforeApproval=sql("set role anon;\nselect count(*) from public.jobs where id='"+approvalJob+"';");
 assert.equal(anonBeforeApproval,'0','Signed-out visitors must not discover a pending vacancy');
-const candidateBeforeApproval=sql("begin;\\nselect set_config('request.jwt.claim.sub','"+actorUnrelatedCandidate+"',true);\\nset local role authenticated;\\nselect count(*) from public.jobs where id='"+approvalJob+"';\\ncommit;\\n");
+const candidateBeforeApproval=sql("begin;\nselect set_config('request.jwt.claim.sub','"+actorUnrelatedCandidate+"',true);\nset local role authenticated;\nselect count(*) from public.jobs where id='"+approvalJob+"';\ncommit;\n");
 assert.equal(candidateBeforeApproval,'0','Unrelated candidates must not discover a pending vacancy');
 console.log('PASS DEV-088 stable vacancy UUID is private to its employer while pending');
 
