@@ -15,7 +15,7 @@ export function validateIsolatedSupabaseTarget({
 
   if (typeof projectRef !== 'string' || projectRef.trim() === '') {
     errors.push('A non-empty isolated project reference is required.');
-  } else if (projectRef === FOUNDATION_MAIN_PROJECT_REF) {
+  } else if (projectRef.trim() === FOUNDATION_MAIN_PROJECT_REF) {
     errors.push('The shared Foundation main project is prohibited for RLS fixtures.');
   }
   if (typeof branchId !== 'string' || branchId.trim() === '') {
