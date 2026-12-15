@@ -191,3 +191,11 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - GitHub Actions run `49508510437` (run 75) failed at the new guard. The full native vacancy harness and syntax checks passed; the allowlist assertion incorrectly escaped whitespace tokens in its regular expression. The disposable PostgreSQL stages were correctly skipped after the guard failure.
 - Corrected the statement matcher and password-catalog matcher in commits `c080d1f220eddb7806f8c43c4af8a657b8d3b9c9` and `6f822962e3a257d57946007ea8072275ed21f9ba`. CI for the corrected head has not yet been confirmed; do not treat this expansion as verified until a subsequent run passes.
 - The prior complete run `49507918970` (run 74) remains green for the earlier capture guard, native harness and disposable PostgreSQL acceptance.
+
+
+## Read-only capture guard: CTE correction and CI run 81
+
+- Runs `49508665459` (run 78) and `49508714625` (run 79) passed the native vacancy harness and syntax checks but failed the capture-safety guard. The core capture contains a read-only `WITH routines AS (...)` query, which the original statement allowlist did not recognize. PostgreSQL fixture startup and acceptance were skipped in those runs.
+- Updated the statement allowlist to accept `WITH` statements while retaining explicit rejection checks for data-modifying keywords, including `INSERT`, `UPDATE`, `DELETE` and `MERGE`. Correction commit: `80347858ffc6022cdb5f79033c0032327e6855f1`.
+- GitHub Actions run `49509125421` (run 81) completed successfully on that commit. All 11 workflow steps passed: native authentication/vacancy harness, syntax checks, both read-only capture safety checks, disposable PostgreSQL startup, reference-integrity/moderation/audit/RLS/ACL acceptance and fixture cleanup.
+- This confirms the static capture guard and disposable reference fixture only. The SQL capture scripts have not been executed against the live hosted Foundation project; live schema, grants, RLS, PostgREST and Storage authorization remain unverified. Controlled operator capture and signed-out browser acceptance remain open.
