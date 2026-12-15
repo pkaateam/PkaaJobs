@@ -178,7 +178,7 @@ function findElements(root, predicate, found = []) {
   for (const child of root.children ?? []) findElements(child, predicate, found);
   return found;
 }
-function mountedFixture() {
+function mountedFixture({ now = () => new Date() } = {}) {
   const fields = Object.fromEntries([
     ['profName', 'Existing Name'], ['profPhone', 'old phone'], ['profLocation', 'Old location'],
     ['profBio', 'Old bio'], ['prof_skills', 'Old skills'], ['prof_education', 'Old education'],
@@ -191,7 +191,7 @@ function mountedFixture() {
   document.root = root;
   let identity = { id: '11111111-1111-4111-8111-111111111111', email: 'current@example.invalid' };
   let changed = 0;
-  const view = mountPkaaCvImport({ root, document, readIdentity: () => identity, onChanged: () => { changed++; } });
+  const view = mountPkaaCvImport({ root, document, readIdentity: () => identity, onChanged: () => { changed++; }, now });
   return { root, document, fields: documentFields, view, changed: () => changed, setIdentity: value => { identity = value; } };
 }
 async function reviewMountedFile(f) {
@@ -327,4 +327,29 @@ test('mounted import UI disables apply after consuming the reviewed handoff once
   assert.equal(approval.checked, false);
   assert.equal(apply.disabled, true);
   assert.match(f.root.children[4].textContent, /use Save Profile to save them/i);
+});
+
+
+
+test('mounted import rejects an expired handoff at apply time and preserves native fields', async () => {
+  let time = new Date(initialTime);
+  const f = mountedFixture({ now: () => time });
+  await reviewMountedFile(f);
+  const preview = f.root.children[5];
+  assert.ok(preview.children.length > 0);
+  const approval = f.document.getElementById('pkaateamCvConfirm');
+  approval.checked = true; approval.onchange();
+  const apply = f.root.children[7].children[0];
+  assert.equal(apply.disabled, false);
+
+  time = new Date(initialTime.getTime() + 24 * 60 * 60 * 1000);
+  apply.onclick();
+
+  assert.equal(f.fields.profName.value, 'Existing Name');
+  assert.equal(f.fields.profPhone.value, 'old phone');
+  assert.equal(f.changed(), 0);
+  assert.equal(preview.children.length, 0);
+  assert.equal(approval.checked, false);
+  assert.equal(apply.disabled, true);
+  assert.match(f.root.children[4].textContent, /review the file again/i);
 });
