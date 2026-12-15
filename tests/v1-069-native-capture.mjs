@@ -10,7 +10,7 @@ const bucketName='application-documents';
 export async function captureNativeRecovery({origin,ci,branch,marker,ids,readGraph,readFile,readAnonymous,readUnrelated}){
   assert.equal(origin,'http://127.0.0.1:54321');
   assert.equal(ci,'true');
-  assert.equal(branch,'refs/heads/review/pk-jobs-dev-118-runtime');
+  assert.equal(branch,'refs/heads/review/pk-jobs-dev-122-d14');
   assert.match(marker,uuid);
   for(const k of ['company','job','application','employer','candidate','other','admin'])assert.match(ids[k],uuid);
   assert.equal(new Set(Object.values(ids)).size,7,'Expected seven distinct synthetic identities and records');
