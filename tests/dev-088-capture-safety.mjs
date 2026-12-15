@@ -54,3 +54,20 @@ assert.ok(storage.includes("to_regclass('storage.buckets')"));
 assert.ok(storage.includes("to_regclass('storage.objects')"));
 assert.ok(storage.includes('Run only after the core schema capture'));
 console.log('PASS capture scope and optional-storage preflight documentation');
+
+
+const runbook=readFileSync(new URL('../docs/DEV-088-foundation-capture-runbook.md',import.meta.url),'utf8');
+for(const required of [
+  'authorized read-only role',
+  'BEGIN READ ONLY;',
+  'to_regclass(\'storage.buckets\')',
+  'to_regclass(\'storage.objects\')',
+  'do not execute the optional Storage file',
+  'Do not commit raw exports',
+  'Capture manifest template',
+  'does not prove PostgREST behavior'
+]){
+  assert.ok(runbook.toLowerCase().includes(required.toLowerCase()),'Operator runbook must include: '+required);
+}
+assert.ok(runbook.includes('No credentials') || runbook.includes('credentials'),'Operator runbook must explicitly govern credentials');
+console.log('PASS authorized capture runbook controls and handoff checklist');
