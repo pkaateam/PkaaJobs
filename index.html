@@ -5208,6 +5208,7 @@ commit;
        const expiry=refreshed?.expires_at??(Date.now()/1000+refreshed?.expires_in);
        if(typeof refreshed?.access_token!=='string'||!refreshed.access_token||typeof refreshed.refresh_token!=='string'||!refreshed.refresh_token||refreshed.user?.id!==userId||!Number.isFinite(expiry)||expiry<=Date.now()/1000)throw Error('Invalid refreshed session.');
        account={...refreshed,expires_at:expiry};persistSession();
+       window.dispatchEvent(new Event('pkaa-local-preparation-session-refresh'));
      })().finally(()=>{if(refreshPending===operation)refreshPending=null;});
      refreshPending=operation;
    }
@@ -8650,6 +8651,7 @@ async function loadAdminVacancyPage(term,cursors){
    localPreparation=mountCandidatePreparation({root:el('smartLocalPreparation'),getLocale:()=>locale,isActive:()=>el('pkaiTools').open&&!el('smartCV').hidden});
    if(!localPreparation)return;
    window.addEventListener('pkaa-business-reset',localPreparation.reset);
+   window.addEventListener('pkaa-local-preparation-session-refresh',localPreparation.reset);
    window.addEventListener('pkaa-auth-locale',localPreparation.reset);
    window.addEventListener('pagehide',localPreparation.reset);
    el('pkaiTools').addEventListener('close',localPreparation.reset);

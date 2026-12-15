@@ -6,6 +6,7 @@ import {createHash,randomUUID,randomBytes} from 'node:crypto';
 import {createDisposableSupabaseCredentialVerifier} from '../server/proposals/supabase-credential-verifier.mjs';
 import {createVerifiedLocalAdvisory} from '../server/proposals/ai-verified-runtime.mjs';
 import {runCandidateAuthBrowser} from './ai-candidate-auth-browser.mjs';
+import {runNativeCandidateBrowser} from './ai-candidate-native-browser.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.PK_AI_AUTH_OPT_IN,'disposable-ai-auth-only');
 const [statusPath,container]=process.argv.slice(2);
@@ -176,6 +177,21 @@ try{
  });
  assert.equal(live,null);assert.equal(owner,null);assert.equal(used(),3);
  console.log('PASS two actual candidate accounts logged out, local guidance did not consume server quota');
+ phase='native candidate browser';
+ // Disposable-only own-role lookup required by the native client.
+ sql("grant select(user_id,role) on public.user_roles to authenticated;create policy ai_native_candidate_own_role on public.user_roles for select to authenticated using ((select auth.uid())=user_id);notify pgrst,'reload schema';");
+ const control=await login(candidate);
+ const own=await request('/rest/v1/user_roles?select=role&user_id=eq.'+candidate.id,{token:control.access_token});
+ assert.equal(own.status,200);assert.deepEqual(own.data,[{role:'candidate'}]);
+ const foreign=await request('/rest/v1/user_roles?select=role&user_id=eq.'+second.id,{token:control.access_token});
+ assert.equal(foreign.status,200);assert.deepEqual(foreign.data,[]);
+ const controlLogout=await request('/auth/v1/logout?scope=global',{method:'POST',token:control.access_token});
+ assert.ok([200,204].includes(controlLogout.status));
+ await runNativeCandidateBrowser({key:status.ANON_KEY,first:candidate,second});
+ for(const a of [candidate,second])assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(a.id)+"::uuid"),'0');
+ assert.equal(used(),3);
+ console.log('PASS native candidate sessions removed and quota unchanged');
+
 
 }catch{
  primaryFailed=true;console.error('FAIL integrated Auth acceptance phase: '+phase);
