@@ -6,7 +6,10 @@ on:
     paths:
       - 'server/proposals/telegram-bot.mjs'
       - 'server/proposals/telegram-intent.mjs'
-      - 'tests/telegram-bot.mjs'\n      - 'previews/telegram-mini-app.html'\n      - 'previews/telegram-mini-app-preview.mjs'\n      - 'tests/telegram-mini-app-preview.mjs'
+      - 'tests/telegram-bot.mjs'
+      - 'previews/telegram-mini-app.html'
+      - 'previews/telegram-mini-app-preview.mjs'
+      - 'tests/telegram-mini-app-preview.mjs'
   pull_request:
     branches:
       - 'develop/ux-r20-final-acceptance'
@@ -14,6 +17,9 @@ on:
       - 'server/proposals/telegram-bot.mjs'
       - 'server/proposals/telegram-intent.mjs'
       - 'tests/telegram-bot.mjs'
+      - 'previews/telegram-mini-app.html'
+      - 'previews/telegram-mini-app-preview.mjs'
+      - 'tests/telegram-mini-app-preview.mjs'
 permissions:
   contents: read
 concurrency:
@@ -34,6 +40,10 @@ jobs:
         run: |
           node --check server/proposals/telegram-bot.mjs
           node --check server/proposals/telegram-intent.mjs
-          node --check tests/telegram-bot.mjs\n          node --check previews/telegram-mini-app-preview.mjs\n          node --check tests/telegram-mini-app-preview.mjs
+          node --check tests/telegram-bot.mjs
+          node --check previews/telegram-mini-app-preview.mjs
+          node --check tests/telegram-mini-app-preview.mjs
       - name: Telegram bot isolated behavior acceptance
-        run: node tests/telegram-bot.mjs
+        run: |
+          node tests/telegram-bot.mjs
+          node tests/telegram-mini-app-preview.mjs
