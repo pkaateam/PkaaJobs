@@ -1,4 +1,4 @@
-name: UX-R50 Candidate local application history acceptance
+name: UX-R51 Employer dashboard history focus acceptance
 on:
   push:
     branches:
@@ -78,6 +78,7 @@ jobs:
           python tests/candidate-dashboard-navigation-ux.py
           python tests/candidate-dashboard-history-focus-ux.py
           python tests/candidate-local-application-history-ux.py
+          python tests/employer-dashboard-history-focus-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"

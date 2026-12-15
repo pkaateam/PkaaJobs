@@ -7094,7 +7094,9 @@ commit;
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===employerDashboardRevision&&canPostAsEmployer();
    if(!same())throw Error('Employer required.');
-   const out=el('employerDashboardMetrics');out.replaceChildren();
+   const out=el('employerDashboardMetrics');
+   if(out.contains(document.activeElement))el('employerDashboardRefresh')?.focus();
+   out.replaceChildren();
    try{
      const result=await api('/rest/v1/rpc/my_employer_dashboard','POST',{});
      if(!same())return;
@@ -7106,7 +7108,17 @@ commit;
          const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
          button.textContent=tr('View applications','មើលពាក្យសុំ','查看申请');
          button.setAttribute('aria-label',button.textContent+' — '+label.textContent);
-         button.onclick=()=>{if(same()&&card.isConnected)return openApplicationHistory(key==='applications'?'':key,'received');};
+         button.onclick=()=>{
+           if(!same()||!card.isConnected)return;
+           const results=el('cloudRecords'),previous=results?.firstElementChild;
+           const pending=openApplicationHistory(key==='applications'?'':key,'received');
+           // Transfer focus only for a newly mounted history region, never after a late response.
+           if(same()&&results?.firstElementChild&&results.firstElementChild!==previous){
+             results.setAttribute('tabindex','-1');
+             results.focus();
+           }
+           return pending;
+         };
          card.append(button);
        }
        out.append(card);
