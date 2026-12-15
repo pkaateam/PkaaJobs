@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
+import {Script} from 'node:vm';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.PK_AI_BROWSER_OPT_IN,'disposable-candidate-component-only');
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
@@ -58,7 +59,7 @@ let stage='mount';
     check(out.getAttribute('role')==='status'&&out.getAttribute('aria-live')==='polite','accessible status');
    }
    check(new Set(texts).size===3,'distinct goals');
-   check(lang==='en'?/Review the vacancy/.test(texts[0]):lang==='km'?/\\p{Script=Khmer}/u.test(texts[0]):/\\p{Script=Han}/u.test(texts[0]),'output locale');
+   check(lang==='en'?/Review the vacancy/.test(texts[0]):lang==='km'?/\p{Script=Khmer}/u.test(texts[0]):/\p{Script=Han}/u.test(texts[0]),'output locale');
    check(dialog.scrollWidth<=dialog.clientWidth+1,'dialog horizontal overflow');
   }
   stage='withdrawal and clear';
@@ -79,6 +80,10 @@ let stage='mount';
  }finally{window.fetch=originalFetch;XMLHttpRequest.prototype.open=originalOpen;}
 })().catch(async()=>{await fetch('/result',{method:'POST',body:JSON.stringify({ok:false,width:innerWidth,stage})});});
 `;
+const generatedScenario=scenario.replace('__LOCALE__',()=>localeLine).replace('__WIRING__',()=>wiring);
+// Parse the actual emitted JavaScript before Chromium launch; do not execute it here.
+new Script(generatedScenario,{filename:'candidate-component-scenario.js'});
+console.log('PASS generated candidate browser scenario syntax');
 const expected=new Set([1440,390,320]),seen=new Set();
 const dir=mkdtempSync(join(tmpdir(),'pkaa-candidate-ai-browser-'));
 let resolveResult,rejectResult;const result=new Promise((resolve,reject)=>{resolveResult=resolve;rejectResult=reject;});result.catch(()=>{});
@@ -92,11 +97,11 @@ const server=createServer((req,res)=>{
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'");
   res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:8px;font:16px system-ui}dialog{width:calc(100% - 24px);max-width:720px;padding:12px;overflow-wrap:anywhere}fieldset{min-width:0;max-width:100%}select,button,textarea{max-width:100%}button{min-height:44px;white-space:normal}button:focus-visible{outline:2px solid}</style><dialog id="pkaiTools"><nav id="smartOptions"><button type="button" data-tool="smartCV">Candidate</button><button type="button" data-tool="smartOther">Other</button></nav><section id="smartCV"><select id="smartJob"><option>Fixture vacancy</option></select><textarea id="smartResume" hidden>SYNTHETIC_PRIVATE_CV</textarea><textarea id="smartDraft" hidden>SYNTHETIC_PRIVATE_DRAFT</textarea>'+panel+'</section><section id="smartOther" hidden>Other workspace</section></dialog><script type="module" src="/scenario.js"></script></html>');return;
  }
- if(req.method==='GET'&&req.url==='/scenario.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(scenario.replace('__LOCALE__',()=>localeLine).replace('__WIRING__',()=>wiring));return;}
+ if(req.method==='GET'&&req.url==='/scenario.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(generatedScenario);return;}
  if(req.method==='GET'&&modules.has(req.url)){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(modules.get(req.url));return;}
  if(req.method==='POST'&&req.url==='/result'){
   let body='';req.on('data',d=>{body+=d;if(body.length>256)req.destroy();});req.on('end',()=>{
-   res.end('ok');try{const x=JSON.parse(body);if(x.ok!==true||!expected.has(x.width))throw Error('fixture failed at '+(['mount','three locales and goals','withdrawal and clear','actual source lifecycle handlers','privacy and existing field isolation'].includes(x.stage)?x.stage:'unknown'));seen.add(x.width);if(seen.size===expected.size)resolveResult();}catch(e){rejectResult(Error('Candidate component assertion failed: '+e.message));}});return;
+   res.end('ok');try{const x=JSON.parse(body);if(x.ok!==true||!expected.has(x.width))throw Error('fixture failed at '+(['mount','three locales and goals','withdrawal and clear','actual source lifecycle handlers','privacy and existing field isolation'].includes(x.stage)?x.stage:'unknown'));seen.add(x.width);console.log('PASS candidate browser viewport '+x.width+' px');if(seen.size===expected.size)resolveResult();}catch(e){rejectResult(Error('Candidate component assertion failed: '+e.message));}});return;
  }
  res.statusCode=404;res.end();
 });
@@ -105,7 +110,7 @@ try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  chrome=spawn(process.env.CHROME_BIN||'google-chrome',['--headless','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','--no-first-run','--no-proxy-server','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--user-data-dir='+dir,'--window-size=1500,900','http://127.0.0.1:'+server.address().port+'/'],{stdio:'ignore',detached:true});
  chrome.once('error',()=>rejectResult(Error('Chrome unavailable')));chrome.once('exit',()=>rejectResult(Error('Chrome exited')));
- timer=setTimeout(()=>rejectResult(Error('Candidate browser timeout')),45000);
+ timer=setTimeout(()=>rejectResult(Error('Candidate browser timeout; completed viewport count '+seen.size+' of '+expected.size)),45000);
  await result;console.log('PASS candidate Chromium component at 1440, 390, 320 pixels; actual markup/wiring, three locales, nine goal-language cases per width, consent withdrawal, lifecycle reset, private-field isolation and no runtime requests or storage');
 }finally{
  clearTimeout(timer);
