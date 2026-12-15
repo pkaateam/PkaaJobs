@@ -35,9 +35,8 @@ The public-discovery assertions inspect the exact native query and row-validatio
 
 ## Verification status
 
-- Latest test harness revision: `46f960fbe37ec5285d2fbb79f0b8e7d71e833ab4`; acceptance record updated in this increment.
-- GitHub Actions returned no push workflow run for the latest harness commit when checked. The expanded tests have **not** been executed in this environment.
-- GitHub Actions returned no push workflow run for this commit when checked.
+- Latest test harness revision: `136ab9971e2725458675d9db962bd946ea6430dd`.
+- GitHub Actions returned no workflow run for this commit for either `push` or `pull_request` events.
 - The new tests have **not** been executed in this environment. Do not interpret their presence as a pass.
 - These tests use synthetic identities and a mocked Foundation transport. They do not prove live RLS, trigger behavior, private storage authorization, actual employer account acceptance, founder RPC authorization, or signed-out public discovery.
 
