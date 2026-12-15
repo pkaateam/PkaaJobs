@@ -67,28 +67,35 @@ const auth={
 const runtimePassword=randomBytes(32).toString('hex');
 let acquisitions=0;
 let disposed=0;
-async function connect(){ acquisitions++;
- const child=spawn('psql',['-X','-qAt','-h','127.0.0.1','-p','54322','-U','pkaa_ai_runtime','-d','postgres','-v','ON_ERROR_STOP=1'],{env:{PATH:process.env.PATH,PGPASSWORD:runtimePassword,PGCONNECT_TIMEOUT:'3',PGOPTIONS:'-c statement_timeout=1500 -c lock_timeout=800'},stdio:['pipe','pipe','pipe']});
+let traceEnabled=false;
+const trace=label=>{if(traceEnabled)console.log('TRACE AI fixture: '+label);};
+const queryStage=q=>q==='begin'?'transaction begin':q==='commit'?'transaction commit':q==='rollback'?'transaction rollback':q.startsWith('select set_config')?'transaction identity':q.includes('from auth.users')?'account lock':q.includes('from auth.sessions')?'session lock':q.includes('private.is_admin')?'administrator gate':q.includes('reserve_local_guidance')?'durable reservation':q==='set local role pkaa_ai_admission'?'admission role':q==='reset role'?'runtime role restore':q.startsWith('set local ')?'local deadline':'other fixed query';
+async function connect(){ acquisitions++;trace('connection acquisition started');
+ const child=spawn('psql',['-X','-qAt','-h','127.0.0.1','-p','54322','-U','pkaa_ai_runtime','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate'],{env:{PATH:process.env.PATH,PGPASSWORD:runtimePassword,PGCONNECT_TIMEOUT:'3',PGOPTIONS:'-c statement_timeout=1500 -c lock_timeout=800'},stdio:['pipe','pipe','pipe']});
  let pending,buffer='',closed=false,pid;
  const done=new Promise(resolve=>child.once('close',resolve));
  const fail=()=>{closed=true;if(pending){const p=pending;pending=null;clearTimeout(p.timer);p.reject(Error('Fixture connection unavailable'));}};
- child.once('error',fail);child.once('close',fail);child.stdin.on('error',()=>{});child.stderr.resume();child.stdout.setEncoding('utf8');
+ child.once('error',fail);child.once('close',fail);child.stdin.on('error',()=>{});child.stderr.setEncoding('utf8');let stderrBuffer='';child.stderr.on('data',chunk=>{stderrBuffer=(stderrBuffer+chunk).slice(-1024);let i;while((i=stderrBuffer.indexOf('\n'))>=0){const line=stderrBuffer.slice(0,i);stderrBuffer=stderrBuffer.slice(i+1);const state=line.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5})(?:\s|$)/);if(state)trace('database SQLSTATE '+state[1]);}});child.stdout.setEncoding('utf8');
  child.stdout.on('data',chunk=>{buffer+=chunk;let i;while((i=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,i).replace(/\r$/,'');buffer=buffer.slice(i+1);if(!pending)continue;if(line===pending.marker){const p=pending;pending=null;clearTimeout(p.timer);p.resolve(p.lines);}else pending.lines.push(line);}});
  function run(q){if(closed||pending)throw Error('Fixture connection unavailable');return new Promise((resolve,reject)=>{const marker='DONE_'+randomUUID().replaceAll('-','');const timer=setTimeout(()=>{fail();child.kill();},5000);pending={marker,lines:[],resolve,reject,timer};child.stdin.write(q+';\n\\echo '+marker+'\n');});}
  try{
   pid=Number((await run('select pg_backend_pid()'))[0]);assert.ok(Number.isSafeInteger(pid)&&pid>0);
   assert.equal((await run('select current_user,session_user'))[0],'pkaa_ai_runtime|pkaa_ai_runtime');
- }catch(e){child.stdin.end();await done;throw e;}
+ trace('dedicated connection identity confirmed');
+ }catch(e){trace('connection acquisition failed');child.stdin.end();await done;throw e;}
  return {async query(source,params=[]){
+  const stage=queryStage(source);trace(stage+' started');
+  try{
   assert.ok(!source.includes(';'));const q=source.replace(/\$(\d+)/g,(_,n)=>{assert.ok(Number(n)<=params.length);return literal(params[Number(n)-1]);});
-  if(/^select set_config/i.test(q)){await run(q);return {rows:[]};}
-  if(/^select /i.test(q)){const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+q+") q");assert.equal(lines.length,1);return {rows:JSON.parse(lines[0])};}
-  assert.match(q,/^(begin|commit|rollback|set local|reset role)/i);await run(q);return {rows:[],command:q.toUpperCase()};
+  if(/^select set_config/i.test(q)){await run(q);trace(stage+' completed');return {rows:[]};}
+  if(/^select /i.test(q)){const lines=await run("select coalesce(json_agg(row_to_json(q)),'[]'::json) from ("+q+") q");assert.equal(lines.length,1);const rows=JSON.parse(lines[0]);trace(stage+' rows '+(rows.length===1?'one':rows.length===0?'zero':'unexpected'));if(stage==='administrator gate'&&rows.length===1)trace('gate booleans active='+String(rows[0].active===true)+' admin='+String(rows[0].administrator===true));return {rows};}
+  assert.match(q,/^(begin|commit|rollback|set local|reset role)/i);await run(q);trace(stage+' completed');return {rows:[],command:q.toUpperCase()};
+  }catch(e){trace(stage+' failed');throw e;}
  },async release(discard){assert.equal(discard,true); // Dedicated fixture backend, never pooled.
   if(!closed)child.stdin.end();
   const kill=setTimeout(()=>child.kill('SIGKILL'),1000);
   try{await done;}finally{clearTimeout(kill);}
-  for(let i=0;i<20;i++){if(sql('select count(*) from pg_stat_activity where pid='+pid)==='0'){disposed++;return true;}await new Promise(r=>setTimeout(r,50));}
+  for(let i=0;i<20;i++){if(sql('select count(*) from pg_stat_activity where pid='+pid)==='0'){disposed++;trace('physical disposal confirmed');return true;}await new Promise(r=>setTimeout(r,50));}
   return false;
  }};
 }
@@ -107,12 +114,14 @@ try{
  phase='synthetic sign-in';
  const a=await login(admin),c=await login(candidate);
  const issuer=decode(a.access_token).iss;
- const verify=createDisposableSupabaseCredentialVerifier({auth,issuer});
+ const credentialVerifier=createDisposableSupabaseCredentialVerifier({auth,issuer});
+ const verify=async token=>{trace('credential validation started');try{const claims=await credentialVerifier(token);trace('credential validation confirmed');return claims;}catch(e){trace('credential validation denied');throw e;}};
  const advise=createVerifiedLocalAdvisory({enabled:true,connect,verifyCredential:verify,deadlineMs:5000});
  const deny=async token=>assert.deepEqual(await advise(token,snapshot),{status:'unavailable',advice:null});
  const positive=async(token,locale='en')=>{const r=await advise(token,snapshot,locale);assert.equal(r.status,'advisory');assert.equal(r.advice.guidance.source,'model-selection');assert.equal(r.advice.humanReviewRequired,true);assert.doesNotMatch(JSON.stringify(r),/PRIVATE_NOTE|access_token|refresh_token/);};
  phase='initial authorized local inference';
- await positive(a.access_token);assert.equal(used(),1);
+ traceEnabled=true;
+ try{await positive(a.access_token);assert.equal(used(),1);trace('authorized inference and quota confirmed');}finally{traceEnabled=false;}
  phase='non-administrator and non-user denial';
  await deny(c.access_token);await deny(status.ANON_KEY);await deny(status.SERVICE_ROLE_KEY);assert.equal(used(),1);
  console.log('PASS actual local Auth credential validation, metadata-independent authorization, quota and local inference');
