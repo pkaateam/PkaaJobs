@@ -3916,7 +3916,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  let result=await runQueue(fresh());
  assert.match(result.calls[0].path,/status=eq\.pending/);
  assert.equal(result.out.children.length,1);
- let card=result.out.children[0],approve=card.children[5],reject=card.children[6],notice=card.children[7];
+ let card=result.out.children[0],approve=card.children[6],reject=card.children[7],notice=card.children[8];
  assert.equal(approve.disabled,false,'Verified, unexpired, independently owned vacancy can be approved');
  assert.equal(reject.disabled,false);
  await approve.onclick();
@@ -3930,7 +3930,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  console.log('PASS DEV-088 founder approval uses expected row revision and confirms the exact vacancy UUID');
 
  result=await runQueue({...fresh(),created_by:founder,companies:{...fresh().companies,owner_id:founder}});
- card=result.out.children[0];approve=card.children[5];reject=card.children[6];
+ card=result.out.children[0];approve=card.children[6];reject=card.children[7];
  assert.equal(approve.disabled,true,'Founder cannot review own vacancy');
  assert.equal(reject.disabled,true,'Founder cannot reject own vacancy');
  await approve.onclick();
@@ -3938,7 +3938,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  console.log('PASS DEV-088 founder queue blocks self-review before moderation RPC');
 
  result=await runQueue({...fresh(),expires_at:new Date(Date.now()-86400000).toISOString()});
- card=result.out.children[0];approve=card.children[5];reject=card.children[6];notice=card.children[7];
+ card=result.out.children[0];approve=card.children[6];reject=card.children[7];notice=card.children[8];
  assert.equal(approve.disabled,true,'Expired vacancy cannot be approved');
  assert.equal(reject.disabled,false,'An expired pending vacancy can still be rejected');
  await reject.onclick();
@@ -3947,7 +3947,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  console.log('PASS DEV-088 expired vacancy is blocked from approval and rejection requires a reason');
 
  result=await runQueue(fresh(),'not-the-vacancy-id');
- card=result.out.children[0];approve=card.children[5];notice=card.children[7];
+ card=result.out.children[0];approve=card.children[6];notice=card.children[8];
  await approve.onclick();
  assert.equal(result.calls.length,2);
  assert.equal(notice.textContent,'Review not confirmed. Refresh the queue before retrying.');
