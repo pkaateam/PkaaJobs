@@ -93,3 +93,17 @@ Only after the redacted capture and manifest are reviewed:
 4. Obtain explicit founder approval before any migration, write test, merge, deployment or release.
 
 A successful capture is still metadata evidence only. It does not prove PostgREST behavior, signed-out browser discovery, private Storage authorization, candidate document access, full employer onboarding or production readiness.
+
+
+## Machine-check the completed manifest
+
+- Use `docs/DEV-088-capture-manifest.example.json` as a field-name template only. Replace every placeholder with the actual non-secret operator record; select `both_present` or `one_or_both_absent` for Storage and make the run/result-file fields consistent with that preflight.
+- Keep the manifest itself free of credentials, tokens, connection strings, personal data and public links to restricted exports.
+- Run the repository validator from the repository root:
+
+  ```sh
+  node tests/dev-088-capture-manifest.mjs path/to/completed-manifest.json
+  ```
+
+- A successful result means only that the manifest is structurally complete and internally consistent for metadata reconciliation. The validator does not inspect export file contents, authenticate the operator, establish the project identity, verify SQL execution or prove hosted application behavior.
+- The automated synthetic acceptance cases run with `node tests/dev-088-capture-manifest.test.mjs` and are part of the DEV-088 GitHub Actions workflow.
