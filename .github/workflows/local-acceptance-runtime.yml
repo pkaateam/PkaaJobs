@@ -294,6 +294,7 @@ jobs:
           SQL
           echo 'Local index inventory recorded; sizes reflect disposable schema before populated workload, not production usage.'
       - name: Verify RLS inventory and create disposable acceptance marker
+        id: recovery_marker
         shell: bash
         run: |
           set -euo pipefail
@@ -371,6 +372,15 @@ jobs:
           command -v google-chrome >/dev/null
           node tests/local-fixture-provisioning.mjs --self-test
           node tests/local-native-runner.mjs --run-disposable-ci "$status_file"
+      - name: Verify separate-destination synthetic PostgreSQL recovery
+        if: ${{ !cancelled() && steps.recovery_marker.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          bash -n tests/local-backup-restore.sh
+          bash tests/local-backup-restore.sh
+
       - name: Stop disposable stack
         if: always()
         shell: bash
