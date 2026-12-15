@@ -1,4 +1,4 @@
-name: UX-R53 Employer vacancy status and editing acceptance
+name: UX-R54 Employer job posting feedback acceptance
 on:
   push:
     branches:
@@ -81,6 +81,7 @@ jobs:
           python tests/employer-dashboard-history-focus-ux.py
           python tests/employer-company-workspace-selection-ux.py
           python tests/employer-vacancy-status-ux.py
+          python tests/employer-job-posting-feedback-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"

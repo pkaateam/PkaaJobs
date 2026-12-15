@@ -3195,11 +3195,11 @@ function canPostAsEmployer(user=currentUser){return Boolean(user?.email&&hasVeri
 // Recruiter access remains disabled until company delegation and backend policies are implemented.
 function canManageRecruitment(user=currentUser){return false;}
 function handlePostJobNav() {
-  if(!canPostAsEmployer()){toast('Sign in with a verified employer role to post vacancies.');return;}
+  if(!canPostAsEmployer()){toast(tr('Sign in with a verified employer role to post vacancies.','ចូលគណនីដែលមានតួនាទីនិយោជកបានផ្ទៀងផ្ទាត់ ដើម្បីប្រកាសការងារ។','请使用已验证的雇主角色登录后发布职位。'));return;}
   const companies=currentUser.companiesLoaded===true?(currentUser.ownedCompanies||[]).filter(c=>c.owner_id===currentUser.id):[];
-  if(!companies.length){toast('Create or load an owned company profile before posting.');return;}
+  if(!companies.length){toast(tr('Create or load an owned company profile before posting.','បង្កើត ឬផ្ទុកប្រវត្តិក្រុមហ៊ុនរបស់អ្នក មុនពេលប្រកាសការងារ។','发布职位前，请创建或加载您拥有的公司资料。'));return;}
   const form=$('postForm');form.reset();
-  const companySelect=$('postOwnedCompany');companySelect.replaceChildren(new Option('Choose an owned company',''),...companies.map(c=>new Option(c.name,c.id)));
+  const companySelect=$('postOwnedCompany');companySelect.replaceChildren(new Option(tr('Choose an owned company','ជ្រើសរើសក្រុមហ៊ុនរបស់អ្នក','请选择您拥有的公司'),''),...companies.map(c=>new Option(c.name,c.id)));
   for(const id of ['employerEmail','employerContact','employerPhone','extra_address','extra_telegram','extra_overview','extra_size','newJobAge','jobBackground','companyPhoto','extra_logo']){
     const field=$(id);field.disabled=true;field.value='';
   }
@@ -3628,18 +3628,18 @@ $('postForm').addEventListener('submit', async event => {
   event.preventDefault();
   const form=event.currentTarget,buttons=[...form.querySelectorAll('[type=submit]')],button=event.submitter||buttons[buttons.length-1];
   const destination=button.value==='draft'?'draft':'pending';
-  if(!canPostAsEmployer()||!submitCloudVacancy){toast('A verified employer account is required.');return;}
+  if(!canPostAsEmployer()||!submitCloudVacancy){toast(tr('A verified employer account is required.','ត្រូវការគណនីនិយោជកដែលបានផ្ទៀងផ្ទាត់។','需要已验证的雇主账户。'));return;}
   if(buttons.some(b=>b.disabled)||!checkSubmission(form)||!form.reportValidity())return;
   const owner=currentUser.id,companyId=$('postOwnedCompany').value;
   const company=currentUser.ownedCompanies?.find(c=>c.id===companyId&&c.owner_id===owner);
-  if(!company){toast('Select an owned company.');return;}
+  if(!company){toast(tr('Select an owned company.','ជ្រើសរើសក្រុមហ៊ុនរបស់អ្នក។','请选择您拥有的公司。'));return;}
   const value=id=>$(id).value.trim();
   const title=value('newJobTitle'),description=value('newJobDescription'),expires=value('jobExpires');
-  if(!title||title.length>180||!description){toast('Enter a valid title and description.');return;}
-  if(expires&&expires<localDate()){toast('Choose a current or future closing date.');return;}
+  if(!title||title.length>180||!description){toast(tr('Enter a valid title and description.','បញ្ចូលចំណងជើង និងការពិពណ៌នាការងារត្រឹមត្រូវ។','请输入有效的职位名称和描述。'));return;}
+  if(expires&&expires<localDate()){toast(tr('Choose a current or future closing date.','ជ្រើសថ្ងៃបិទថ្ងៃនេះ ឬថ្ងៃនាពេលអនាគត។','请选择今天或未来的截止日期。'));return;}
   const details=[['Category',value('postingGroup')],['Industry',value('postIndustry')],['Field',value('newJobCategory')],['Level',value('newJobLevel')],['Experience',value('newJobExperience')],['Work mode',value('newJobMode')],['Schedule',customValue('newJobSchedule','customSchedule')],['Qualification',customValue('newJobQualification','customQualification')],['Languages',value('newJobLanguages')],['Preferred skills',value('preferred')],['Specialties',[...$('projectChoices').querySelectorAll(':checked')].map(e=>e.value).join(', ')],['Responsibilities',value('extra_duties')],['Requirements',value('extra_requirements')],['Allowances',value('extra_benefits')]].filter(([,v])=>v);
   const fullDescription=[description,...details.map(([key,v])=>key+': '+v)].join('\n\n');
-  if(fullDescription.length>16000){toast('Job details exceed 16,000 characters.');return;}
+  if(fullDescription.length>16000){toast(tr('Job details exceed 16,000 characters.','ព័ត៌មានការងារលើស 16,000 តួអក្សរ។','职位详情超过16,000个字符。'));return;}
   const salaries={'Under $300':[null,300],'$300 - $500':[300,500],'$500 - $1,000':[500,1000],'$1,000 - $2,000':[1000,2000],'$2,000+':[2000,null]};
   const [salary_min,salary_max]=salaries[value('newJobSalary')]||[null,null];
   const expires_at=expires?new Date(expires+'T23:59:59+07:00').toISOString():null;
@@ -3650,7 +3650,9 @@ $('postForm').addEventListener('submit', async event => {
     const id=await submitCloudVacancy(data,destination);
     if(!id||!canPostAsEmployer()||currentUser.id!==owner)return;
     recordSubmission(form);form.reset();closeModal('postModal');
-    notify((destination==='draft'?'Vacancy draft saved. Reference: ':'Vacancy submitted for approval. Reference: ')+id);
+    notify((destination==='draft'
+      ?tr('Vacancy draft saved. Reference: ','បានរក្សាទុកសេចក្ដីព្រាងការងារ។ លេខយោង៖ ','职位草稿已保存。参考编号：')
+      :tr('Vacancy submitted for approval. Reference: ','បានដាក់ស្នើការងារសម្រាប់ការអនុម័ត។ លេខយោង៖ ','职位已提交审核。参考编号：'))+id);
   }catch(error){if(currentUser?.id===owner)toast(error.message);}
   finally{buttons.forEach(b=>b.disabled=false);}
 });
