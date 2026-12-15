@@ -245,3 +245,40 @@ test('mounted import UI clears review and rejects apply after authenticated iden
   assert.equal(f.root.children[5].children.length, 0);
   assert.match(f.root.children[4].textContent, /Import was not applied/i);
 });
+
+
+test('mounted import UI discards a pending file read when the authenticated session changes', async () => {
+  const f = mountedFixture();
+  const input = f.document.getElementById('pkaateamCvFile');
+  let resolveFile;
+  const text = JSON.stringify(envelope());
+  input.files = [{ size: Buffer.byteLength(text), text: () => new Promise(resolve => { resolveFile = resolve; }) }];
+  const pendingReview = input.onchange();
+  assert.equal(typeof resolveFile, 'function');
+  f.setIdentity({ id: '22222222-2222-4222-8222-222222222222', email: 'other@example.invalid' });
+  resolveFile(text);
+  await pendingReview;
+  assert.equal(f.root.children[5].children.length, 0);
+  assert.equal(f.root.children[7].children[0].disabled, true);
+  assert.match(f.root.children[4].textContent, /Could not review this file/i);
+  assert.equal(f.fields.profName.value, 'Existing Name');
+  assert.equal(f.changed(), 0);
+});
+
+test('mounted import UI preserves candidate edits made after preview instead of overwriting them', async () => {
+  const f = mountedFixture();
+  await reviewMountedFile(f);
+  const preview = f.root.children[5];
+  for (const check of findElements(preview, node => node.type === 'checkbox')) {
+    check.checked = check.value === 'full_name';
+  }
+  const approval = f.document.getElementById('pkaateamCvConfirm');
+  approval.checked = true; approval.onchange();
+  f.fields.profPhone.value = 'candidate edit after preview';
+  f.root.children[7].children[0].onclick();
+  assert.equal(f.fields.profName.value, 'Existing Name');
+  assert.equal(f.fields.profPhone.value, 'candidate edit after preview');
+  assert.equal(f.changed(), 0);
+  assert.match(f.root.children[4].textContent, /Import was not applied/i);
+  assert.equal(f.root.children[5].children.length, 0);
+});
