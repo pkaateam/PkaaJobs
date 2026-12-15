@@ -146,7 +146,9 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  const ledger = JSON.parse(await readFile(ledgerPath, 'utf8'));
+  const ledgerInput = JSON.parse(await readFile(ledgerPath, 'utf8'));
+  const ledger = Array.isArray(ledgerInput) ? ledgerInput : ledgerInput?.migrations;
+  if (!Array.isArray(ledger)) throw new TypeError('Ledger JSON must be an array or an object containing a migrations array.');
   const sourceFiles = await collectSqlFiles(migrationsDirectory);
   const expectedChecksums = checksumsPath ? JSON.parse(await readFile(checksumsPath, 'utf8')) : {};
   const result = reconcileMigrationInventory({ ledger, sourceFiles, expectedChecksums });
