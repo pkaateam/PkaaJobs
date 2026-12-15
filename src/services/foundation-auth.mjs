@@ -26,7 +26,7 @@ export async function signInFoundation(client, email, password) {
   if (typeof auth.signInWithPassword !== "function") throw new TypeError("Foundation password sign-in is unavailable");
   const credentials = {
     email: requireText(email, "email"),
-    password: requireText(password, "password")
+    password: typeof password === "string" && password.length ? password : (() => { throw new TypeError("password is required"); })()
   };
   const { data, error } = await auth.signInWithPassword(credentials);
   if (error) throw error;
