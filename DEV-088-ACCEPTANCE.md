@@ -208,3 +208,13 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Corrected the regex literals and added the negative-case assertions in commit `67875c79914089ae3b92de4f1340d542a9e43a15`.
 - GitHub Actions run `49509944124` (run 84) completed successfully on the corrected commit. All 11 workflow steps passed, including native harness, capture safety and negative-case tests, disposable PostgreSQL moderation/audit/RLS/ACL acceptance and cleanup.
 - Run 84 verifies the static guard against the committed capture scripts and synthetic guard fixtures. It is not a SQL parser or a live Foundation execution; operator review and read-only capture against the intended hosted project remain required.
+
+
+## Foundation capture handoff and CI run 85
+
+- Added `docs/DEV-088-foundation-capture-runbook.md` to standardize the authorized operator procedure: confirm the target environment, use a read-only role, execute the core capture, conditionally preflight and capture managed Storage metadata, export every result set, preserve a restricted raw copy, redact the review copy and complete a capture manifest.
+- The runbook explicitly prohibits sharing credentials, committing raw exports or treating missing/failed result sets as evidence of absence. It preserves the boundary that a metadata capture does not prove PostgREST, signed-out browser, private Storage or production behavior.
+- Extended `tests/dev-088-capture-safety.mjs` to assert the runbook contains the required authorization, read-only transaction, optional Storage preflight, export/redaction, manifest and evidence-limit controls. This new assertion is pending CI on the current branch head.
+- GitHub Actions run `49510041553` (run 85) completed successfully on commit `204c6bbf9d2dc39f9b450ed2817d351c240b8cdb`. All 11 reported workflow steps passed, including native vacancy harness, syntax checks, capture-script guard and negative cases, disposable PostgreSQL moderation/audit/RLS/ACL acceptance, and fixture cleanup.
+- Run 85 predates the new runbook and its additional test assertions. It must not be cited as verification of those latest additions; a fresh workflow run is required.
+- Live Foundation capture remains outstanding. No hosted schema was queried and no production writes, migration, merge, deployment or release were performed.
