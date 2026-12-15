@@ -22,6 +22,11 @@ test('rejects the shared Foundation project reference', () => {
   assert.equal(result.ok, false);
   assert.match(result.errors.join(' '), /shared Foundation main project/);
 });
+test('rejects whitespace-padded shared Foundation project reference', () => {
+  const result = validateIsolatedSupabaseTarget({ ...safeTarget, projectRef: `  ${FOUNDATION_MAIN_PROJECT_REF}  ` });
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join(' '), /shared Foundation main project/);
+});
 test('rejects main branch by name', () => {
   const result = validateIsolatedSupabaseTarget({ ...safeTarget, branchName: 'main' });
   assert.equal(result.ok, false);
