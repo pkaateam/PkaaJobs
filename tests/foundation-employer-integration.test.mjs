@@ -8,7 +8,8 @@ const url = "https://oqpnpmlhmkrdrncczjgp.supabase.co";
 const key = "sb_publishable_synthetic_integration_key";
 
 function makeFoundationStub({ role = "employer", signedIn = true } = {}) {
-  const user = signedIn ? { id: "user-employer-1", email: "employer@example.test" } : null;
+  const account = { id: "user-employer-1", email: "employer@example.test" };
+  const user = signedIn ? account : null;
   const state = { user, session: user ? { access_token: "synthetic-session", user } : null, jobs: [], calls: [] };
   const client = {
     auth: {
@@ -16,9 +17,9 @@ function makeFoundationStub({ role = "employer", signedIn = true } = {}) {
       getUser: async () => ({ data: { user: state.user }, error: null }),
       signInWithPassword: async ({ email }) => {
         if (email !== "employer@example.test") return { data: {}, error: new Error("invalid credentials") };
-        state.user = user;
-        state.session = { access_token: "synthetic-session", user };
-        return { data: { user, session: state.session }, error: null };
+        state.user = account;
+        state.session = { access_token: "synthetic-session", user: account };
+        return { data: { user: account, session: state.session }, error: null };
       },
       signOut: async () => { state.user = null; state.session = null; return { error: null }; }
     },
