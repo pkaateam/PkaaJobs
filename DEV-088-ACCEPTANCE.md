@@ -8,7 +8,7 @@ Deliver the first PkaaJobs V1.0 employer-to-public-vacancy milestone defined by 
 
 - Native candidate source: `develop/ux-r20-final-acceptance`, revision `245e5fac4ca47a61d315ce8fe774bbaf0163c255`.
 - Review branch for this incremental harness work: `fix/dev-088-auth-harness-cloud-import-option`.
-- Latest harness revision: `81f19d6c3176dae8e3df295391f597d5c912c145`.
+- Latest harness revision: `136ab9971e2725458675d9db962bd946ea6430dd`.
 - PRs #4 and #5 remain draft and unmerged.
 - Production remains unchanged; the site retains `noindex`.
 
