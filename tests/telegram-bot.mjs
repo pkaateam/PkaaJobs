@@ -8,6 +8,15 @@ const job={title:'Site Engineer',location:'Phnom Penh',employment_type:'Full-tim
 const make=(overrides={})=>createTelegramBotProposal({enabled:true,webhookSecret:secret,now:()=>now,admitUpdate:async()=>true,readPublicJobs:async({query,limit})=>{calls++;assert.equal(limit,5);assert.ok(query.length<=80);return [job,{...job,title:'PRIVATE DRAFT',status:'draft'},{...job,title:'EXPIRED',expires_at:'2020-01-01'},{...job,title:'UNVERIFIED',companies:{verification_status:'pending'}}];},...overrides});
 assert.equal((await createTelegramBotProposal()(req(update('/jobs')))).status,503);
 const bot=make();
+for(const [lang,expected] of [['en','Welcome to PkaaJobs!'],['km','សូមស្វាគមន៍មកកាន់ PkaaJobs!'],['zh-CN','欢迎使用 PkaaJobs！']]){
+ const menu=await bot(req(update('/start',lang)));
+ assert.equal(menu.status,200);assert.equal(menu.body.method,'sendMessage');
+ assert.ok(menu.body.text.includes(expected));
+ assert.deepEqual(menu.body.reply_markup.keyboard,[[{text:'/jobs'},{text:'/search'}],[{text:'/help'},{text:'/account'}]]);
+ assert.equal(menu.body.reply_markup.resize_keyboard,true);
+}
+assert.deepEqual((await bot(req(update('/menu')))).body.reply_markup.keyboard,[[{text:'/jobs'},{text:'/search'}],[{text:'/help'},{text:'/account'}]]);
+
 assert.equal((await bot(req(update('/jobs'),{secretHeader:'wrong'}))).status,403);
 assert.equal((await bot(req(update('/jobs'),{method:'GET'}))).status,405);
 assert.equal((await bot(req(update('/jobs'),{body:'invalid'}))).status,400);
