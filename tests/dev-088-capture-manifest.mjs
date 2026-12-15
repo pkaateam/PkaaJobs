@@ -9,7 +9,7 @@ const forbiddenKey=/(password|passwd|secret|token|api[_-]?key|connection[_-]?str
 
 function validUtcTimestamp(value){
   if(typeof value!=='string') return false;
-  const match=value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\\.(\d+))?Z$/);
+  const match=value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?Z$/);
   if(!match || !Number.isFinite(Date.parse(value))) return false;
   const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
   const hour=Number(match[4]),minute=Number(match[5]),second=Number(match[6]);
