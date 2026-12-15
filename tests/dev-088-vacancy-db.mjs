@@ -36,7 +36,7 @@ const functions=[
  fn(privateCatalog,'capture_audit_evidence'),
  fn(privateCatalog,'review_pending_vacancy_atomic'),
  fn(publicCatalog,'review_pending_vacancy')
-].join('\n');
+].map(definition=>definition.trimEnd()+';').join('\n');
 const triggers='create trigger jobs_guard_vacancy_review_revision before insert or update on public.jobs for each row execute function private.guard_vacancy_review_revision();\n'+
 'create trigger jobs_require_atomic_vacancy_decision before insert or update on public.jobs for each row execute function private.require_atomic_vacancy_decision();\n'+
 'create trigger capture_vacancy_audit_evidence after insert on public.job_review_events for each row execute function private.capture_audit_evidence();\n'+
