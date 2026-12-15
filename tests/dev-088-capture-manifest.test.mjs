@@ -32,7 +32,9 @@ for(const [name,mutate] of [
   ['public raw export URL',m=>m.raw_export_location='https://example.invalid/export'],
   ['credential-like field',m=>m.access_token='should-never-be-here'],
   ['bad revision',m=>m.core_capture_file_revision='abc'],
-  ['non-UTC timestamp',m=>m.capture_date_time_utc='2026-12-15T09:00:00+07:00']
+  ['non-UTC timestamp',m=>m.capture_date_time_utc='2026-12-15T09:00:00+07:00'],
+  ['impossible capture calendar date',m=>m.capture_date_time_utc='2026-02-31T09:00:00Z'],
+  ['impossible redaction calendar date',m=>m.redaction_review_date='2026-02-31']
 ]){
   const fixture=structuredClone(valid);mutate(fixture);
   assert.ok(validateCaptureManifest(fixture).length>0,name+' must be rejected');
