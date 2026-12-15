@@ -27,7 +27,7 @@ The tests cover:
 
 ## Verification status
 
-- Latest test harness revision: `7ad3f6cfb68fb4a675e27e36c16fe2a1efdd1d97`; acceptance record revision: `c8d43e3f1f1a4ef99bdd0639bcb01e915759bff1`.
+- Latest test harness revision: `7ad3f6cfb68fb4a675e27e36c16fe2a1efdd1d97`; acceptance record revision: `0315bb04e0cd157bb02fecc7a61e7c4c89ea1289`.
 - GitHub Actions returned no push workflow run for this commit when checked.
 - The new tests have **not** been executed in this environment. Do not interpret their presence as a pass.
 - These tests use synthetic identities and a mocked Foundation transport. They do not prove live RLS, trigger behavior, private storage authorization, actual employer account acceptance, founder RPC authorization, or signed-out public discovery.
