@@ -36,6 +36,12 @@ The SQL installation regression was fixed by installing each captured function i
 
 The workflow previously used `cancel-in-progress: true`, which cancelled a run when another commit arrived during rapid iteration. On 15 December 2026, the setting was changed to `false` in commit `766ae1a3b17060fafbb10039289247ee33f71c5b`, so each queued acceptance run can complete rather than being superseded by a newer push. Workflow-only revision `766ae1a3b17060fafbb10039289247ee33f71c5b` was verified by run `49498098177`, which completed successfully with all 11 job steps (including cleanup) successful. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49498098177).
 
+## Reference snapshot integrity guard
+
+- Added a pre-install validation in `tests/dev-088-vacancy-db.mjs` for the three captured reference catalogs: all capture dates must match the reviewed 3 December 2026 baseline; function signatures and policy identities must be unique; function metadata and policy commands/modes must be structurally valid; and every captured function definition must match its recorded MD5 fingerprint.
+- This detects accidental catalog edits, mixed capture dates and definition/fingerprint drift before the disposable fixture installs any captured SQL. It does not establish that the reference snapshot matches the currently hosted Foundation project.
+- CI verification for this new guard is pending; do not treat this increment as verified until the workflow completes successfully.
+
 ## Important limits / remaining acceptance
 
 The database fixture uses the 3 December 2026 captured reference catalog, explicitly marked reference-only and not approved executable restoration. It is **not a live Foundation connection** and does not prove the hosted project currently has matching definitions, grants, triggers, RLS, data or PostgREST behavior. The mocked UI harness likewise does not establish live employer account acceptance, live private storage authorization, or signed-out browser discovery.
