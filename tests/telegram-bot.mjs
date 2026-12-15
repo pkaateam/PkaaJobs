@@ -30,6 +30,7 @@ assert.match((await bot(req(update('Search Jobs')))).body.text,/Send: \/search/)
 assert.match((await bot(req(update('Connect Account')))).body.text,/not enabled/);
 assert.match((await bot(req(update('Help')))).body.text,/Never send passwords/);
 assert.equal(calls,0);
+const localizedJobs=await bot(req(update('Find Jobs')));assert.ok(localizedJobs.body.text.includes('Public vacancies'));assert.ok(localizedJobs.body.text.includes('Site Engineer'));
 for(const [lang,expected] of [['en','Public vacancies'],['km','ការងារសាធារណៈ'],['zh-CN','公开职位']]){
  const result=await bot(req(update('/search Engineer',lang)));
  assert.equal(result.body.method,'sendMessage');assert.equal(result.body.chat_id,123);
