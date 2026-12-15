@@ -62,7 +62,7 @@ export function verifyMigrationChecksums({ manifest, sourceFiles }) {
     if (!file || typeof file.path !== 'string' || !(Buffer.isBuffer(file.content) || file.content instanceof Uint8Array)) {
       throw new TypeError('Each source file must contain a path and raw Buffer/Uint8Array content.');
     }
-    const basename = path.posix.basename(file.path.replaceAll('\\\\', '/'));
+    const basename = path.posix.basename(file.path.replaceAll('\\', '/'));
     const match = basename.match(MIGRATION_FILE);
     return { path: file.path, version: match?.[1] ?? null, name: match?.[2] ?? null,
       sha256: sha256(file.content), invalidFilename: !match };
