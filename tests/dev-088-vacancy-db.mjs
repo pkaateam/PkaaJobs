@@ -83,7 +83,7 @@ const seed='insert into public.user_roles values (\''+actorAdmin+'\',\'admin\'),
 '(\''+selfJob+'\',\'30000000-0000-4000-8000-000000000003\',\''+actorAdmin+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Self review fixture\',\'Synthetic vacancy description\'),\n'+
 '(\''+mismatchJob+'\',\''+adminCompany+'\',\''+actorCandidate+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Mismatch fixture\',\'Synthetic vacancy description\');\n';
 sql(setup+functions+triggers+seed);
-sql('insert into public.user_roles values (\\''+owner+'\\',\\'employer\\'),(\\''+actorUnrelatedEmployer+'\\',\\'employer\\'),(\\''+actorUnrelatedCandidate+'\\',\\'candidate\\');');
+sql('insert into public.user_roles values (\''+owner+'\',\'employer\'),(\''+actorUnrelatedEmployer+'\',\'employer\'),(\''+actorUnrelatedCandidate+'\',\'candidate\');');
 sql('insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description) values (\''+directJob+'\',\''+adminCompany+'\',\''+owner+'\',\'pending\',now(),now()+interval \'30 days\',\'Direct update fixture\',\'Synthetic vacancy description\');');
 const stamp=id=>sql('select updated_at from public.jobs where id=\''+id+'\';');
 const status=id=>sql('select status from public.jobs where id=\''+id+'\';');
@@ -154,20 +154,20 @@ assert.equal(acl,'false|true|false|true|false|false|false','Moderation wrapper a
 console.log('PASS DEV-088 RPC execute grants are authenticated-only; trigger and audit internals are not directly executable');
 
 sql("update public.jobs set status='approved' where id in ('"+unverifiedJob+"','"+expiredJob+"','"+mismatchJob+"');");
-const insertOwner='begin;\\nselect set_config(\\'request.jwt.claim.sub\\',\\''+owner+'\\',true);\\nset role authenticated;\\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\\''+insertedJob+'\\',\\''+adminCompany+'\\',\\''+owner+'\\',\\'pending\\',now()+interval \\'30 days\\',\\'Employer RLS fixture\\',\\'Synthetic vacancy description\\') returning id;\\ncommit;\\n';
+const insertOwner='begin;\nselect set_config(\'request.jwt.claim.sub\',\''+owner+'\',true);\nset role authenticated;\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\''+insertedJob+'\',\''+adminCompany+'\',\''+owner+'\',\'pending\',now()+interval \'30 days\',\'Employer RLS fixture\',\'Synthetic vacancy description\') returning id;\ncommit;\n';
 assert.equal(sql(insertOwner),insertedJob);
 assert.equal(status(insertedJob),'pending');
 console.log('PASS DEV-088 verified employer can insert an owned pending vacancy through the captured RLS policy');
 
-const insertOther='begin;\\nselect set_config(\\'request.jwt.claim.sub\\',\\''+actorUnrelatedEmployer+'\\',true);\\nset role authenticated;\\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\\'40000000-0000-4000-8000-000000000009\\',\\''+adminCompany+'\\',\\''+actorUnrelatedEmployer+'\\',\\'pending\\',now()+interval \\'30 days\\',\\'Unrelated employer fixture\\',\\'Synthetic vacancy description\\');\\ncommit;\\n';
+const insertOther='begin;\nselect set_config(\'request.jwt.claim.sub\',\''+actorUnrelatedEmployer+'\',true);\nset role authenticated;\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\'40000000-0000-4000-8000-000000000009\',\''+adminCompany+'\',\''+actorUnrelatedEmployer+'\',\'pending\',now()+interval \'30 days\',\'Unrelated employer fixture\',\'Synthetic vacancy description\');\ncommit;\n';
 fails(insertOther,'row-level security policy','Unrelated employer cannot insert into another employer company');
-const insertCandidate='begin;\\nselect set_config(\\'request.jwt.claim.sub\\',\\''+actorUnrelatedCandidate+'\\',true);\\nset role authenticated;\\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\\'40000000-0000-4000-8000-000000000010\\',\\''+adminCompany+'\\',\\''+actorUnrelatedCandidate+'\\',\\'pending\\',now()+interval \\'30 days\\',\\'Candidate insert fixture\\',\\'Synthetic vacancy description\\');\\ncommit;\\n';
+const insertCandidate='begin;\nselect set_config(\'request.jwt.claim.sub\',\''+actorUnrelatedCandidate+'\',true);\nset role authenticated;\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\'40000000-0000-4000-8000-000000000010\',\''+adminCompany+'\',\''+actorUnrelatedCandidate+'\',\'pending\',now()+interval \'30 days\',\'Candidate insert fixture\',\'Synthetic vacancy description\');\ncommit;\n';
 fails(insertCandidate,'row-level security policy','Candidate cannot insert an employer vacancy');
 console.log('PASS DEV-088 employer insert policy blocks unrelated company and candidate writes');
 
-const anonVisible=sql("set role anon;\\nselect coalesce(string_agg(id::text,',' order by id),'') from public.jobs;");
+const anonVisible=sql("set role anon;\nselect coalesce(string_agg(id::text,',' order by id),'') from public.jobs;");
 assert.equal(anonVisible,approvalJob,'Signed-out visitor must see only the approved, verified, owned and unexpired vacancy');
-const readAs=actor=>"begin;\\nselect set_config('request.jwt.claim.sub','"+actor+"',true);\\nset local role authenticated;\\nselect coalesce(string_agg(id::text,',' order by id),'') from public.jobs;\\ncommit;\\n";
+const readAs=actor=>"begin;\nselect set_config('request.jwt.claim.sub','"+actor+"',true);\nset local role authenticated;\nselect coalesce(string_agg(id::text,',' order by id),'') from public.jobs;\ncommit;\n";
 const candidateVisible=sql(readAs(actorUnrelatedCandidate));
 assert.equal(candidateVisible,approvalJob,'Unrelated candidate must see only current public vacancies');
 const ownerVisible=sql(readAs(owner));
