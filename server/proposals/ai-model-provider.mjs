@@ -1,10 +1,11 @@
 // AI-R01: inactive, server-only selection of reviewed public guidance.
 // No network adapter, credentials, account data, tools, or write capability.
-const guidance = Object.freeze({
+export const reviewGuidanceTemplates = Object.freeze({
   en: Object.freeze(['Review the available evidence before making a decision.','Use the established review workflow; a human makes the final decision.']),
   km: Object.freeze(['ពិនិត្យភស្តុតាងដែលមាន មុនពេលធ្វើការសម្រេចចិត្ត។','ប្រើដំណើរការត្រួតពិនិត្យដែលបានកំណត់។ មនុស្សជាអ្នកសម្រេចចិត្តចុងក្រោយ។']),
   zh: Object.freeze(['作出决定前，请审查现有证据。','请遵循既定审核流程，由人工作出最终决定。'])
 });
+const guidance = reviewGuidanceTemplates;
 const unavailable = () => ({source:'unavailable',text:null,humanReviewRequired:true});
 const timedOut = Symbol('timed-out');
 async function bounded(invoke, milliseconds) {
