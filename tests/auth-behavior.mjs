@@ -4086,5 +4086,38 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  result=await runSearch({accountChange:true});
  assert.equal(result.ctx.serverSearchRows.length,0,'Changed account identity must discard response');
  assert.equal(result.nodes.serverVacancyCards.children.length,0);
+
  console.log('PASS DEV-088 public search discards responses after session generation or account identity changes');
+
+ // Execute the actual native publication-time, expiry and cursor helpers independently.
+ const helperContext={URLSearchParams,Date,Math,Array,Object,String,Number,Boolean,Error,BigInt};
+ runInNewContext(helperSource,helperContext);
+ const key=helperContext.vacancyPublicationKey;
+ assert.equal(key('2026-12-15T12:00:00.123456Z'),key('2026-12-15T19:00:00.123456+07:00'),'Equivalent timezone offsets must compare equally');
+ assert.ok(key('2026-12-15T12:00:00.123457Z')>key('2026-12-15T12:00:00.123456Z'),'Microsecond precision must be retained');
+ for(const invalid of ['2026-02-30T12:00:00Z','2026-12-15T25:00:00Z','2026-12-15T12:00:00','not-a-timestamp',42]){
+   assert.throws(()=>key(invalid),/Invalid publication timestamp/,'Malformed publication timestamps must fail closed');
+ }
+ const now=Date.parse('2026-12-15T12:00:00Z');
+ assert.equal(helperContext.currentVacancyExpiry('2026-12-15T12:00:00.000001Z',now),true);
+ assert.equal(helperContext.currentVacancyExpiry('2026-12-15T12:00:00Z',now),false,'Expiry at the exact current instant is not active');
+ assert.equal(helperContext.currentVacancyExpiry('malformed',now),false);
+ const earlier={id:'40000000-0000-4000-8000-000000000021',published_at:'2026-12-14T12:00:00Z'};
+ const later={id:'40000000-0000-4000-8000-000000000022',published_at:'2026-12-15T12:00:00Z'};
+ assert.equal(helperContext.vacancyAfter(null,later,true),true);
+ assert.equal(helperContext.vacancyAfter(later,earlier,true),true,'Newest-first cursor accepts older publication timestamps');
+ assert.equal(helperContext.vacancyAfter(earlier,later,true),false,'Newest-first cursor rejects newer timestamps after older cursor');
+ assert.equal(helperContext.vacancyAfter({...later,id:'40000000-0000-4000-8000-000000000021'},later,true),true,'Equal timestamps use ascending UUID tie-break');
+ const newestParams=new URLSearchParams();
+ helperContext.addVacancyCursor(newestParams,{id:later.id,published_at:later.published_at},true);
+ assert.equal(newestParams.get('order'),'published_at.desc.nullslast,id.asc');
+ assert.match(newestParams.get('and'),/published_at\.lt/);
+ assert.match(newestParams.get('and'),/published_at\.eq/);
+ assert.match(newestParams.get('and'),/published_at\.is\.null/);
+ const nullParams=new URLSearchParams();
+ helperContext.addVacancyCursor(nullParams,{id:later.id,published_at:null},true);
+ assert.equal(nullParams.get('published_at'),'is.null');
+ assert.equal(nullParams.get('id'),'gt.'+later.id);
+ assert.throws(()=>helperContext.addVacancyCursor(new URLSearchParams(),{id:'bad',published_at:later.published_at},true),/Invalid vacancy cursor/);
+ console.log('PASS DEV-088 native publication-time precision, expiry boundaries and newest-first cursor ordering');
 }
