@@ -16,7 +16,7 @@ for(const path of files){
   const statements=executable.split(';').map(statement=>statement.trim()).filter(Boolean);
   assert.ok(statements.length>=3,path+' must contain the transaction and read queries');
   for(const statement of statements){
-    assert.match(statement,/^(?:BEGIN\s+READ\s+ONLY|SELECT|COMMIT)\b/i,path+' contains a non-read-only statement: '+statement.slice(0,80));
+    assert.match(statement,/^(?:BEGIN\s+READ\s+ONLY|SELECT|WITH|COMMIT)\b/i,path+' contains a non-read-only statement: '+statement.slice(0,80));
   }
   for(const keyword of ['INSERT','UPDATE','DELETE','MERGE','INTO','ALTER','CREATE','DROP','TRUNCATE','GRANT','REVOKE','VACUUM','ANALYZE','REFRESH','CALL','DO','COPY','SET','RESET','NOTIFY','LISTEN']){
     assert.equal(new RegExp('\\b'+keyword+'\\b','i').test(executable),false,path+' must not contain '+keyword+' tokens');
