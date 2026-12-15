@@ -18,6 +18,16 @@ test('AI-R03 final source integrity retains 34 accepted source and fixture blobs
    assert.equal(source.split(addition).length,2,'Missing or repeated approved employer extension');
    bytes=Buffer.from(source.replace(addition,patch.anchor),'utf8');
   }
+  if(path==='tests/ai-local-auth-acceptance.mjs'){
+   const extension=JSON.parse(readFileSync(new URL('docs/ai-r04-d-auth-extension.json',root),'utf8'));
+   let source=bytes.toString('utf8');
+   assert.equal(extension.extensions.length,2);
+   for(const {anchor,addition} of extension.extensions){
+    assert.equal(source.split(anchor+addition).length,2,'Missing or repeated employer Auth extension');
+    source=source.replace(anchor+addition,anchor);
+   }
+   bytes=Buffer.from(source,'utf8');
+  }
   const actual=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   assert.equal(actual,expected,'Accepted source changed: '+path);
  }

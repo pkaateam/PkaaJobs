@@ -7,6 +7,7 @@ import {createDisposableSupabaseCredentialVerifier} from '../server/proposals/su
 import {createVerifiedLocalAdvisory} from '../server/proposals/ai-verified-runtime.mjs';
 import {runCandidateAuthBrowser} from './ai-candidate-auth-browser.mjs';
 import {runNativeCandidateBrowser} from './ai-candidate-native-browser.mjs';
+import {runEmployerAuthBrowser} from './ai-employer-auth-browser.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.PK_AI_AUTH_OPT_IN,'disposable-ai-auth-only');
 const [statusPath,container]=process.argv.slice(2);
@@ -200,6 +201,50 @@ try{
  for(const a of [candidate,second])assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(a.id)+"::uuid"),'0');
  assert.equal(used(),3);
  console.log('PASS native candidate sessions removed and quota unchanged');
+ phase='employer Auth fixture preparation';
+ const employerFirst=await account('employer-first'),employerSecond=await account('employer-second');
+ sql("insert into public.user_roles(user_id,role) values ("+literal(employerFirst.id)+"::uuid,'employer'),("+literal(employerSecond.id)+"::uuid,'employer');");
+ let employerLive=null,employerOwner=null,employerAlias=null;
+ const employerConfirm=async(expectedRole)=>{
+  const claims=await credentialVerifier(employerLive.access_token);
+  assert.equal(claims.sub,employerOwner.id);
+  assert.equal(sql("select count(*) from auth.sessions where id="+literal(uuid(claims.session_id))+"::uuid and user_id="+literal(employerOwner.id)+"::uuid"),'1');
+  const own=await request('/rest/v1/user_roles?select=role&user_id=eq.'+employerOwner.id,{token:employerLive.access_token});
+  assert.equal(own.status,200);assert.deepEqual(own.data,[{role:expectedRole}]);
+  const other=employerOwner.id===employerFirst.id?employerSecond:employerFirst;
+  const foreign=await request('/rest/v1/user_roles?select=role&user_id=eq.'+other.id,{token:employerLive.access_token});
+  assert.equal(foreign.status,200);assert.deepEqual(foreign.data,[]);
+  return {identity:employerAlias,role:own.data[0].role};
+ };
+ phase='employer Auth browser';
+ await runEmployerAuthBrowser(async label=>{
+  if(['first-login','second-login','candidate-login'].includes(label)){
+   assert.equal(employerLive,null);
+   employerAlias=label.split('-')[0];
+   employerOwner=employerAlias==='first'?employerFirst:employerAlias==='second'?employerSecond:candidate;
+   employerLive=await login(employerOwner);
+   const state=await employerConfirm(employerAlias==='candidate'?'candidate':'employer');
+   console.log('PASS actual employer fixture transition '+label);return state;
+  }
+  assert.ok(employerLive&&employerOwner);
+  if(label==='second-refresh'){
+   assert.equal(employerAlias,'second');
+   const refreshed=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:employerLive.refresh_token}});
+   assert.equal(refreshed.status,200);employerLive=refreshed.data;
+   const state=await employerConfirm('employer');
+   console.log('PASS actual employer fixture transition '+label);return state;
+  }
+  assert.equal(label,employerAlias+'-logout');
+  const result=await request('/auth/v1/logout?scope=global',{method:'POST',token:employerLive.access_token});
+  assert.ok([200,204].includes(result.status));
+  assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(employerOwner.id)+"::uuid"),'0');
+  employerLive=null;employerOwner=null;employerAlias=null;
+  console.log('PASS actual employer fixture transition '+label);return {identity:null,role:null};
+ });
+ assert.equal(employerLive,null);assert.equal(employerOwner,null);
+ for(const a of [employerFirst,employerSecond,candidate])assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(a.id)+"::uuid"),'0');
+ assert.equal(used(),3);
+ console.log('PASS employer fixture sessions removed, own-role isolation confirmed and administrator quota unchanged');
 
 
 }catch{
