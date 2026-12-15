@@ -112,7 +112,7 @@ export function createCvImportController({ readIdentity, readFields, writeFields
   };
 }
 
-export function mountPkaaCvImport({ root, document, readIdentity, translate = (en) => en, onChanged = () => {} }) {
+export function mountPkaaCvImport({ root, document, readIdentity, translate = (en) => en, onChanged = () => {}, now = () => new Date() }) {
   const t = (...labels) => translate(...labels);
   const make = (tag, text) => {
     const node = document.createElement(tag);
@@ -121,7 +121,7 @@ export function mountPkaaCvImport({ root, document, readIdentity, translate = (e
   };
   const readFields = () => Object.fromEntries(Object.entries(FIELD_MAP).map(([key, meta]) => [key, document.getElementById(meta[3])?.value ?? '']));
   const controller = createCvImportController({
-    readIdentity, readFields,
+    readIdentity, readFields, now,
     writeFields(patch) {
       const targets = Object.keys(patch).map(key => document.getElementById(FIELD_MAP[key][3]));
       if (targets.some(node => !node)) throw new Error('FORM_UNAVAILABLE');
