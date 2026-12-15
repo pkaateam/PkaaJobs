@@ -1,0 +1,22 @@
+{
+  "capture_id": "DEV-088-FND-YYYYMMDD-NN",
+  "environment": "preview | staging | production | other",
+  "project_reference": "NON_SECRET_PROVIDER_PROJECT_REFERENCE",
+  "capture_date_time_utc": "YYYY-MM-DDTHH:MM:SSZ",
+  "operator_role": "READ_ONLY_DATABASE_ROLE",
+  "core_capture_file_revision": "40_CHARACTER_GIT_COMMIT_SHA",
+  "core_transaction_read_only": "yes",
+  "core_result_files": [
+    "core-result-01.csv",
+    "core-result-02.csv"
+  ],
+  "storage_preflight": "both_present | one_or_both_absent",
+  "storage_capture_run": true,
+  "storage_result_files": [
+    "storage-result-01.csv"
+  ],
+  "redaction_reviewer": "REVIEWER_ROLE_OR_ALIAS",
+  "redaction_review_date": "YYYY-MM-DD",
+  "errors_or_omissions": [],
+  "raw_export_location": "RESTRICTED_STORAGE_REFERENCE_ONLY"
+}
