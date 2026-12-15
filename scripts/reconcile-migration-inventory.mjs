@@ -62,6 +62,16 @@ export function reconcileMigrationInventory({ ledger, sourceFiles, expectedCheck
 
   const ledgerVersions = new Set(ledgerIndex.keys());
   const sourceVersions = new Set(sourceIndex.keys());
+  const ledgerOrder = normalizedLedger.map((entry) => entry.version);
+  const sourceOrder = normalizedSources.filter((file) => file.version).map((file) => file.version);
+  const sortedLedgerOrder = [...ledgerOrder].sort();
+  const sortedSourceOrder = [...sourceOrder].sort();
+  const orderMismatches = {
+    ledger: ledgerOrder.some((version, index) => version !== sortedLedgerOrder[index])
+      ? { actual: ledgerOrder, expected: sortedLedgerOrder } : null,
+    source: sourceOrder.some((version, index) => version !== sortedSourceOrder[index])
+      ? { actual: sourceOrder, expected: sortedSourceOrder } : null,
+  };
 
   const missingSource = normalizedLedger
     .filter((entry) => !sourceVersions.has(entry.version))
@@ -98,6 +108,8 @@ export function reconcileMigrationInventory({ ledger, sourceFiles, expectedCheck
       duplicateLedgerVersionCount: duplicateLedgerVersions.length,
       duplicateSourceVersionCount: duplicateSourceVersions.length,
       checksumMismatchCount: checksumMismatches.length,
+      ledgerOrderMismatch: Boolean(orderMismatches.ledger),
+      sourceOrderMismatch: Boolean(orderMismatches.source),
     },
     missingSource,
     untrackedSource,
@@ -106,6 +118,7 @@ export function reconcileMigrationInventory({ ledger, sourceFiles, expectedCheck
     duplicateLedgerVersions,
     duplicateSourceVersions,
     checksumMismatches,
+    orderMismatches,
     sourceHashes: normalizedSources.filter((file) => file.version).map(({ path: filePath, version, name, sha256: digest }) => ({
       path: filePath, version, name, sha256: digest,
     })),
@@ -123,7 +136,7 @@ async function collectSqlFiles(root, current = root) {
       files.push({ path: path.relative(root, fullPath), content: await readFile(fullPath) });
     }
   }
-  return files;
+  return files.sort((a, b) => path.basename(a.path).localeCompare(path.basename(b.path)));
 }
 
 async function main() {
