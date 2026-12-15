@@ -18,7 +18,7 @@ for(const path of files){
   for(const statement of statements){
     assert.match(statement,/^(?:BEGIN\s+READ\s+ONLY|SELECT|COMMIT)\b/i,path+' contains a non-read-only statement: '+statement.slice(0,80));
   }
-  for(const keyword of ['INSERT','UPDATE','DELETE','MERGE','ALTER','CREATE','DROP','TRUNCATE','GRANT','REVOKE','VACUUM','ANALYZE','REFRESH','CALL','DO','COPY','SET','RESET','NOTIFY','LISTEN']){
+  for(const keyword of ['INSERT','UPDATE','DELETE','MERGE','INTO','ALTER','CREATE','DROP','TRUNCATE','GRANT','REVOKE','VACUUM','ANALYZE','REFRESH','CALL','DO','COPY','SET','RESET','NOTIFY','LISTEN']){
     assert.equal(new RegExp('\\b'+keyword+'\\b','i').test(executable),false,path+' must not contain '+keyword+' tokens');
   }
   assert.equal(/\b(pg_authid|pg_shadow)\b/i.test(executable),false,path+' must not query password catalogs');
