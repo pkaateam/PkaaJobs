@@ -146,3 +146,31 @@ console.log('PASS DEV-088 authenticated direct approval is blocked outside the a
 assert.equal(sql('select count(*) from public.audit_evidence_register where source=\'vacancy\';'),'2');
 assert.equal(sql('select count(*) from public.job_review_events;'),'2');
 console.log('PASS DEV-088 audit evidence count reconciles exactly to the two committed decisions');
+
+
+// Read-only access assertions use the captured 3 Dec 2026 application policy catalog.
+const acl=sql("select has_function_privilege('anon','public.review_pending_vacancy(uuid,timestamp with time zone,text,text)','EXECUTE')::text||'|'||has_function_privilege('authenticated','public.review_pending_vacancy(uuid,timestamp with time zone,text,text)','EXECUTE')::text||'|'||has_function_privilege('anon','private.review_pending_vacancy_atomic(uuid,timestamp with time zone,text,text)','EXECUTE')::text||'|'||has_function_privilege('authenticated','private.review_pending_vacancy_atomic(uuid,timestamp with time zone,text,text)','EXECUTE')::text||'|'||has_function_privilege('authenticated','private.guard_vacancy_review_revision()','EXECUTE')::text||'|'||has_function_privilege('authenticated','private.require_atomic_vacancy_decision()','EXECUTE')::text||'|'||has_function_privilege('authenticated','private.capture_audit_evidence()','EXECUTE')::text;");
+assert.equal(acl,'false|true|false|true|false|false|false','Moderation wrapper and internal function grants must match the captured ACL boundary');
+console.log('PASS DEV-088 RPC execute grants are authenticated-only; trigger and audit internals are not directly executable');
+
+sql("update public.jobs set status='approved' where id in ('"+unverifiedJob+"','"+expiredJob+"','"+mismatchJob+"');");
+const insertOwner='begin;\\nselect set_config(\\'request.jwt.claim.sub\\',\\''+owner+'\\',true);\\nset role authenticated;\\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\\''+insertedJob+'\\',\\''+adminCompany+'\\',\\''+owner+'\\',\\'pending\\',now()+interval \\'30 days\\',\\'Employer RLS fixture\\',\\'Synthetic vacancy description\\') returning id;\\ncommit;\\n';
+assert.equal(sql(insertOwner),insertedJob);
+assert.equal(status(insertedJob),'pending');
+console.log('PASS DEV-088 verified employer can insert an owned pending vacancy through the captured RLS policy');
+
+const insertOther='begin;\\nselect set_config(\\'request.jwt.claim.sub\\',\\''+actorUnrelatedEmployer+'\\',true);\\nset role authenticated;\\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\\'40000000-0000-4000-8000-000000000009\\',\\''+adminCompany+'\\',\\''+actorUnrelatedEmployer+'\\',\\'pending\\',now()+interval \\'30 days\\',\\'Unrelated employer fixture\\',\\'Synthetic vacancy description\\');\\ncommit;\\n';
+fails(insertOther,'row-level security policy','Unrelated employer cannot insert into another employer company');
+const insertCandidate='begin;\\nselect set_config(\\'request.jwt.claim.sub\\',\\''+actorUnrelatedCandidate+'\\',true);\\nset role authenticated;\\ninsert into public.jobs(id,company_id,created_by,status,expires_at,title,description) values (\\'40000000-0000-4000-8000-000000000010\\',\\''+adminCompany+'\\',\\''+actorUnrelatedCandidate+'\\',\\'pending\\',now()+interval \\'30 days\\',\\'Candidate insert fixture\\',\\'Synthetic vacancy description\\');\\ncommit;\\n';
+fails(insertCandidate,'row-level security policy','Candidate cannot insert an employer vacancy');
+console.log('PASS DEV-088 employer insert policy blocks unrelated company and candidate writes');
+
+const anonVisible=sql("set role anon;\\nselect coalesce(string_agg(id::text,',' order by id),'') from public.jobs;");
+assert.equal(anonVisible,approvalJob,'Signed-out visitor must see only the approved, verified, owned and unexpired vacancy');
+const readAs=actor=>"begin;\\nselect set_config('request.jwt.claim.sub','"+actor+"',true);\\nset local role authenticated;\\nselect coalesce(string_agg(id::text,',' order by id),'') from public.jobs;\\ncommit;\\n";
+const candidateVisible=sql(readAs(actorUnrelatedCandidate));
+assert.equal(candidateVisible,approvalJob,'Unrelated candidate must see only current public vacancies');
+const ownerVisible=sql(readAs(owner));
+assert.equal(ownerVisible,[approvalJob,rejectionJob,unverifiedJob,expiredJob,directJob,insertedJob].sort().join(','),'Employer can inspect only vacancies it created plus valid public rows');
+console.log('PASS DEV-088 RLS public discovery excludes pending, rejected, expired, unverified and mismatched-company rows');
+console.log('PASS DEV-088 unrelated candidate sees no private employer vacancies; employer sees own private workflow rows');
