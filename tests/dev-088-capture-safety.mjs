@@ -21,7 +21,7 @@ for(const path of files){
   for(const keyword of ['INSERT','UPDATE','DELETE','MERGE','ALTER','CREATE','DROP','TRUNCATE','GRANT','REVOKE','VACUUM','ANALYZE','REFRESH','CALL','DO','COPY','SET','RESET','NOTIFY','LISTEN']){
     assert.equal(new RegExp('\\b'+keyword+'\\b','i').test(executable),false,path+' must not contain '+keyword+' tokens');
   }
-  assert.equal(/\\b(pg_authid|pg_shadow)\\b/i.test(executable),false,path+' must not query password catalogs');
+  assert.equal(/\b(pg_authid|pg_shadow)\b/i.test(executable),false,path+' must not query password catalogs');
   console.log('PASS read-only capture safety: '+path);
 }
 
