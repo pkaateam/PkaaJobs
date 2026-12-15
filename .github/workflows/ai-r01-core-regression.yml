@@ -24,7 +24,7 @@ jobs:
       - name: Verify Node version
         run: test "$(node --version)" = v22.23.5
       - name: Run existing advisory and scoped AI core tests
-        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs tests/ai-durable-admission.test.mjs tests/ai-verified-runtime.test.mjs tests/ai-supabase-runtime.test.mjs tests/ai-candidate-preparation.test.mjs tests/ai-candidate-workspace.test.mjs
+        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs tests/ai-durable-admission.test.mjs tests/ai-verified-runtime.test.mjs tests/ai-supabase-runtime.test.mjs tests/ai-candidate-preparation.test.mjs tests/ai-candidate-workspace.test.mjs tests/ai-r03-final-acceptance.test.mjs
       - name: Candidate local preparation Chromium acceptance
         env:
           PK_AI_BROWSER_OPT_IN: disposable-candidate-component-only

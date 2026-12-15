@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "scope": "AI-R03 scoped candidate local preparation and disposable integrated Auth acceptance",
+  "acceptedRevision": "fbf6fe727b26cf758a954fcfa5679545f5637a4f",
+  "acceptedWorkflow": 49486618994,
+  "acceptedJobs": {
+    "core": 152342793178,
+    "durable-postgres": 152342792704,
+    "ai-local-auth": 152342793188
+  },
+  "acceptedEvidence": {
+    "unitTests": 56,
+    "chromiumGoalLanguageCases": 27,
+    "viewportWidths": [
+      1440,
+      390,
+      320
+    ],
+    "actualCandidateAuthTransitions": 5,
+    "nativeFullPageJourney": true,
+    "exactSyntheticCleanup": true,
+    "physicalRecovery": true,
+    "disposableStackDestruction": true
+  },
+  "release": {
+    "productionReady": false,
+    "authoritativeMdmVerified": false,
+    "productionDeploymentAuthorized": false,
+    "productionMigrationAuthorized": false,
+    "externalBillingAuthorized": false,
+    "founderBotRuntimeChangesAuthorized": false,
+    "mainMergeAuthorized": false
+  },
+  "sourceBlobs": {
+    "client/proposals/ai-candidate-preparation.mjs": "67332c021b63abef554c6e6f7d48ee0271a37c55",
+    "client/proposals/ai-candidate-workspace.mjs": "b92cf6b9d258d2b2467281261a407760cff43b1d",
+    "database/proposals/account-access-gate.sql": "52299052dff0161d8a69775866c8c39e424d64c2",
+    "database/reference/foundation-current-functions-private.json": "6dca871fad18b9f5664519fa5b254628e8932c43",
+    "database/review/ai-local-admission.sql": "86622cf1cb9cd70b4ce0a8fad7e14fcc61ac6e22",
+    "database/review/ai-scoped-identity-lock.sql": "d8c864114e43cda0354ac6d4754f4172a3338686",
+    "index.html": "7dd55929765e718d2eff1822769e4a834428512c",
+    "server/admin-advisor.mjs": "bc97875cbed3b47a3fda8e161d6c4e71d747c14d",
+    "server/founder-telegram.mjs": "d6f227931d3db21316a067308cea4ba9c541e3d7",
+    "server/proposals/ai-administrator-advisory.mjs": "cbc7d06bf9887d810debfd6d655441cfea3e6c56",
+    "server/proposals/ai-durable-admission.mjs": "8f748ee8c5dd845e538be79dcb1e95dc944e9b32",
+    "server/proposals/ai-local-administrator-advisory.mjs": "48f8690883f05325abc8c813bc2e747876e05860",
+    "server/proposals/ai-local-guidance-model.mjs": "0a2920fcb8ebae775f8588d76e9effce386353f1",
+    "server/proposals/ai-model-provider.mjs": "481a2104d76fd173e02fb5fcdc3ba13e13f9adfe",
+    "server/proposals/ai-supabase-runtime.mjs": "c2aea58463312afb4c8c1dc30530d03520a185ea",
+    "server/proposals/ai-verified-runtime.mjs": "5e514ba72c061e16b68b590780a4860108fedf17",
+    "server/proposals/supabase-credential-verifier.mjs": "40da83427f08e8a7f7a45fabdb300bc452d9183a",
+    "server/proposals/telegram-ai-orchestrator.mjs": "879ce50b08988ac1608f32701f6e0d59e7f47662",
+    "server/proposals/telegram-founder-bot.mjs": "e0803af2c15a49ddac79872e027261f830d8dedb",
+    "server/proposals/verified-admin-transaction.mjs": "c679caafc6033dd56550ea760154c2d0cc2aa14f",
+    "tests/admin-advisor.test.mjs": "c8cf27d2b32bb179a768500bf1629e1b1d09e31a",
+    "tests/ai-candidate-auth-browser.mjs": "51a769a4de425d1998efd82fa015c39d063e31fe",
+    "tests/ai-candidate-browser-acceptance.mjs": "14f77e489c945c5a4e2ff04174c01bc3dc962f62",
+    "tests/ai-candidate-native-browser.mjs": "eb57296db5068e71991bbd1ba8a8a86d43e9947c",
+    "tests/ai-candidate-preparation.test.mjs": "2246f8f2cd960bf9906979b6d9e94e59e7784b4e",
+    "tests/ai-candidate-workspace.test.mjs": "7976122723a869791cb22591abc1e0da37eed10e",
+    "tests/ai-durable-admission-postgres.mjs": "58225deeea6a03f1ad9a41f34c18f2441a52d4d6",
+    "tests/ai-durable-admission.test.mjs": "7fd47a30362ff1f9d2ad4876c2b6abeea422a67f",
+    "tests/ai-local-auth-acceptance.mjs": "9bd794ee43a0b2d94b1ed515c7093272507d4eb9",
+    "tests/ai-local-guidance-model.test.mjs": "309c623aa13be8ed1d4a611d6063b72092b5683d",
+    "tests/ai-model-provider.test.mjs": "3d3dc3093d868d25586089316e13d84582de05c2",
+    "tests/ai-runtime-recovery-postgres.mjs": "1dc4e9e628980a8a5caa891a77a3955464ac3594",
+    "tests/ai-supabase-runtime.test.mjs": "d0b08791b03404b046dc79b29d561fdfb7d029db",
+    "tests/ai-verified-runtime.test.mjs": "8bf203d21e2301900c4ffe72d0d8e43e8a98fd45"
+  }
+}

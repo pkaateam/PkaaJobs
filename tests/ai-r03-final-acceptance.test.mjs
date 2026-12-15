@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+const root=new URL('../',import.meta.url);
+const manifest=JSON.parse(readFileSync(new URL('docs/ai-r03-final-acceptance.json',root),'utf8'));
+test('AI-R03 final source integrity retains 34 accepted source and fixture blobs',()=>{
+ assert.equal(Object.keys(manifest.sourceBlobs).length,34);
+ for(const [path,expected] of Object.entries(manifest.sourceBlobs)){
+  assert.match(path,/^(?:index\.html|(?:client|server|database|tests)\/[a-zA-Z0-9_./-]+)$/);
+  assert.ok(!path.split('/').includes('..'));
+  const bytes=readFileSync(new URL(path,root));
+  const actual=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+  assert.equal(actual,expected,'Accepted source changed: '+path);
+ }
+});
+test('AI-R03 final retains all three mandatory workflow gates and existing test execution',()=>{
+ const predecessor=execFileSync('git',['show',manifest.acceptedRevision+':.github/workflows/ai-r01-core-regression.yml'],{cwd:root,encoding:'utf8'});
+ const current=readFileSync(new URL('.github/workflows/ai-r01-core-regression.yml',root),'utf8');
+ const anchor='tests/ai-candidate-workspace.test.mjs';
+ assert.equal(predecessor.split(anchor).length,2);
+ assert.equal(current,predecessor.replace(anchor,anchor+' tests/ai-r03-final-acceptance.test.mjs'));
+});
+test('AI-R03 final evidence is scoped and production gates remain explicitly closed',()=>{
+ assert.equal(manifest.acceptedRevision,'fbf6fe727b26cf758a954fcfa5679545f5637a4f');
+ assert.equal(manifest.acceptedWorkflow,49486618994);
+ assert.deepEqual(manifest.acceptedJobs,{core:152342793178,'durable-postgres':152342792704,'ai-local-auth':152342793188});
+ assert.equal(manifest.acceptedEvidence.unitTests,56);
+ assert.equal(manifest.acceptedEvidence.chromiumGoalLanguageCases,27);
+ assert.deepEqual(manifest.acceptedEvidence.viewportWidths,[1440,390,320]);
+ assert.equal(manifest.acceptedEvidence.nativeFullPageJourney,true);
+ assert.deepEqual(manifest.release,{productionReady:false,authoritativeMdmVerified:false,productionDeploymentAuthorized:false,productionMigrationAuthorized:false,externalBillingAuthorized:false,founderBotRuntimeChangesAuthorized:false,mainMergeAuthorized:false});
+});
