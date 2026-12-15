@@ -62,6 +62,8 @@ def run():
                     expect(summary).to_have_text(all_text+' · 7–8 / 8 · '+page_label+' 2 / 2')
                     expect(page.locator('.job-card')).to_have_count(2)
                     expect(nav.get_by_role('button',name=next_label,exact=True)).to_be_disabled()
+                    expect(nav.get_by_role('combobox',name=size_label,exact=True)).to_have_count(1)
+                    expect(nav.locator('label[for="vacancyPageSize"]')).to_have_text(size_label)
                     nav.get_by_label(size_label,exact=True).select_option('3')
                     expect(nav.get_by_label(size_label,exact=True)).to_be_focused()
                     expect(page.locator('.job-card')).to_have_count(3)
