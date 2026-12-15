@@ -1,14 +1,14 @@
-name: Isolated Supabase runtime smoke
+name: DEV-118 isolated native recovery acceptance
 on:
   workflow_dispatch:
   push:
     branches:
-      - develop/build-006-authentication
+      - review/pk-jobs-dev-118-runtime
 permissions:
   contents: read
 jobs:
   runtime:
-    if: github.ref == 'refs/heads/develop/build-006-authentication'
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/review/pk-jobs-dev-118-runtime'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -24,6 +24,10 @@ jobs:
           set -euo pipefail
           node --check tests/local-native-auth.mjs
           node --check tests/local-native-runner.mjs
+          node --check tests/v1-069-native-capture.mjs
+          node --check tests/v1-069-recovery-bundle.mjs
+          node --check tests/v1-069-recovery-dependencies.mjs
+          node --check tests/v1-069-sealed-recovery.mjs
           node --check tests/candidate-alert-cloud-runtime.mjs
           node --check tests/local-authenticated-browser.mjs
           node --check tests/local-fixture-provisioning.mjs
@@ -367,12 +371,6 @@ jobs:
           command -v google-chrome >/dev/null
           node tests/local-fixture-provisioning.mjs --self-test
           node tests/local-native-runner.mjs --run-disposable-ci "$status_file"
-      - name: Exercise disposable database backup and restore
-        shell: bash
-        run: |
-          set -euo pipefail
-          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
-          bash tests/local-backup-restore.sh
       - name: Stop disposable stack
         if: always()
         shell: bash

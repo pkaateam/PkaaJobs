@@ -23,7 +23,7 @@ const literal=v=>{
 // process; it is never a production connection adapter or a public executor.
 export async function connectOwner(container,marker,signal=undefined){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+ assert.equal(process.env.GITHUB_REF,'refs/heads/review/pk-jobs-dev-118-runtime');
  assert.equal(process.env.PK_LOCAL_DB_MARKER,marker);
  assert.match(container,/^[a-f0-9]{12}$/);assert.match(marker,uuid);
  const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{env:{PATH:process.env.PATH,HOME:process.env.HOME},stdio:['pipe','pipe','pipe'],signal});
