@@ -24,7 +24,42 @@ jobs:
       - name: Verify Node version
         run: test "$(node --version)" = v22.23.5
       - name: Run existing advisory and scoped AI core tests
-        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs
+        run: node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs tests/ai-durable-admission.test.mjs
       - name: Preserve Telegram and Founder Bot source isolation
         run: |
           git diff --exit-code 842c199e6e34507c42b1eb7684ec6e662f6c6f5c -- server/founder-telegram.mjs server/proposals/telegram-ai-orchestrator.mjs server/proposals/telegram-founder-bot.mjs
+  durable-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ai-fixture-only
+          POSTGRES_DB: pkaa_ai_fixture
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pkaa_ai_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/develop/ai-r01-unified-core
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Verify runtime and disposable durable quota
+        env:
+          PK_AI_DB_OPT_IN: disposable-ai-admission-only
+        run: |
+          test "$(node --version)" = v22.23.5
+          node tests/ai-durable-admission-postgres.mjs
