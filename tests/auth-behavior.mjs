@@ -4126,7 +4126,8 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.equal(term('  Civil Engineer  '),'Civil Engineer');
  assert.equal(term('ខ្មែរ'),'ខ្មែរ');
  assert.equal(term('e\u0301'),'é','Search terms normalize Unicode to NFC');
- for(const invalid of [42,'a'.repeat(81),'***','   ']){
+ assert.equal(term('   '),'','An empty trimmed search term is allowed');
+ for(const invalid of [42,'a'.repeat(81),'***']){
    assert.throws(()=>term(invalid),/Invalid search term/);
  }
  assert.equal(structured(' Mid-level '),'Mid-level');
