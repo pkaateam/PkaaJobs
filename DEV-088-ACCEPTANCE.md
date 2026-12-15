@@ -146,3 +146,10 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Added native-source helper tests for combined salary/date and any-skill filters, verifying the skill OR predicate is composed with (not substituted for) the salary predicate.
 - Added coverage for all five USD salary bands and one-sided Cambodia publication-date filters.
 - Test commit: `c7b16a77cb69536e3f7db04b394eff8ccee8f8f6`. CI result is pending; do not treat this added coverage as passed until the workflow completes.
+
+
+## CI run 61 composed-filter assertion correction
+
+- Run `49505204096` reached the new composed salary/skill assertions; earlier native vacancy, cursor, date and existing filter tests passed.
+- The implementation composed the salary predicates and skill OR clause as intended. The new test's regular expression was over-escaped and therefore failed to match the literal `skills.ilike` text.
+- Corrected the assertion pattern in commit `05463c633e9bd0e4fcde4f66dcf82b7a173b7dcf`. No application runtime change was made. CI is pending for the corrected test.
