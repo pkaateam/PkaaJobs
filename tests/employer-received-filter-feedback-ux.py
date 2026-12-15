@@ -69,7 +69,7 @@ def run():
                     save.click()
                     expect(notice).to_have_text(warning)
                     expect(notice).to_be_visible()
-                    assert page.evaluate("stored==='reviewing'&&refreshes===1&&calls.length===3")
+                    assert page.evaluate("stored==='reviewing'&&refreshes===2&&calls.length===4&&calls[2].method==='GET'")
                     stage.select_option('shortlisted')
                     expect(notice).to_be_visible()
                     page.evaluate('fail=true')

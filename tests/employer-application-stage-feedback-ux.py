@@ -5,9 +5,9 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
 LOCALES=(
- ('en','Hiring stage for ','Hiring stage unchanged.','Hiring stage saved.','Could not update hiring stage. Refresh and retry.'),
- ('km','ដំណាក់កាលជ្រើសរើសសម្រាប់ ','ដំណាក់កាលជ្រើសរើសមិនផ្លាស់ប្ដូរ។','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។'),
- ('zh-Hans','招聘阶段：','招聘阶段未变更。','招聘阶段已保存。','无法更新招聘阶段，请刷新并重试。'),
+ ('en','Hiring stage for ','Hiring stage unchanged.','Hiring stage saved.','Could not confirm the hiring stage. Refresh it before making another change.'),
+ ('km','ដំណាក់កាលជ្រើសរើសសម្រាប់ ','ដំណាក់កាលជ្រើសរើសមិនផ្លាស់ប្ដូរ។','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','មិនអាចបញ្ជាក់ដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាពមុនពេលកែប្រែម្ដងទៀត។'),
+ ('zh-Hans','招聘阶段：','招聘阶段未变更。','招聘阶段已保存。','无法确认招聘阶段。请先刷新再更改。'),
 )
 FIXTURE="""
 let locale='en',sessionGeneration=1,account={user:{id:'fixture'}},currentUser=account.user,allowed=true;
@@ -47,7 +47,7 @@ def run():
                     page.add_script_tag(content=FIXTURE+'\n'+html[start:end])
                     page.evaluate("lang=>{locale=lang;document.getElementById('out').append(displayApplication(row,'fixture',1));}",lang)
                     select=page.locator('article select')
-                    save=page.locator('article button')
+                    save=page.locator('article button').first
                     notice=page.locator('article [role=status]')
                     expect(select).to_have_attribute('aria-label',label+'Fixture job · Fixture company')
                     expect(notice).to_have_text('')
@@ -60,17 +60,24 @@ def run():
                     save.click()
                     expect(notice).to_have_text(failed)
                     expect(select).to_have_value('submitted')
-                    assert page.evaluate("row.status==='submitted'&&refreshes===0")
+                    expect(save).to_be_disabled()
+                    expect(select).to_be_disabled()
+                    assert page.evaluate("row.status==='submitted'&&refreshes===0&&calls.length===2&&calls[1].method==='GET'")
+                    page.evaluate("response=[{...row}]")
+                    page.locator('article button').last.click()
+                    expect(save).to_be_enabled()
+                    expect(select).to_be_enabled()
+                    assert page.evaluate("row.status==='submitted'&&refreshes===1&&calls[2].method==='GET'")
                     select.select_option('reviewing')
                     page.evaluate("response=[{id:'app-one',status:'reviewing'}]")
                     save.click()
                     expect(notice).to_have_text(saved)
-                    assert page.evaluate("row.status==='reviewing'&&refreshes===1&&calls.length===2&&calls[1].method==='PATCH'&&calls[1].body.status==='reviewing'&&globalFeedback.at(-1)===document.querySelector('[role=status]').textContent")
+                    assert page.evaluate("row.status==='reviewing'&&refreshes===2&&calls.length===4&&calls[3].method==='PATCH'&&calls[3].body.status==='reviewing'&&globalFeedback.at(-1)===document.querySelector('[role=status]').textContent")
                     select.select_option('shortlisted')
                     expect(notice).to_have_text('')
                     page.evaluate("allowed=false")
                     save.click()
-                    assert page.evaluate('calls.length===2')
+                    assert page.evaluate('calls.length===4')
                     page.evaluate("allowed=true;deferred=true")
                     save.click()
                     expect(save).to_be_disabled()
@@ -78,7 +85,7 @@ def run():
                     page.evaluate("()=>{sessionGeneration++;resolveUpdate([{id:'app-one',status:'shortlisted'}]);}")
                     expect(save).to_be_enabled()
                     expect(notice).to_have_text('')
-                    assert page.evaluate("row.status==='reviewing'&&refreshes===1&&calls.length===3&&network===0")
+                    assert page.evaluate("row.status==='reviewing'&&refreshes===2&&calls.length===5&&network===0")
                     assert not errors, errors
                     print(f'PASS UX-R55 {lang}: localized hiring stage label, inline feedback, unchanged and confirmed saves, response mismatch and stale session without network or storage writes')
                 finally:
