@@ -2,9 +2,9 @@
 import {timingSafeEqual} from 'node:crypto';
 import {recognizeTelegramIntent} from './telegram-intent.mjs';
 const copy={
- en:{help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
- km:{help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
- zh:{help:'PkaaJobs | /jobs — 最新职位；/search <职位名称> — 搜索；/help — 帮助。请勿在此发送密码或简历。',empty:'未找到匹配的公开职位。',unavailable:'暂时无法获取公开职位。',deferred:'账户绑定和提醒尚未启用。请使用 PkaaJobs 网站。',heading:'公开职位'}
+ en:{welcome:'Welcome to PkaaJobs! Find your next opportunity.',menuJobs:'Find Jobs',menuSearch:'Search Jobs',menuHelp:'Help',menuAccount:'Connect Account',help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
+ km:{welcome:'សូមស្វាគមន៍មកកាន់ PkaaJobs! ស្វែងរកឱកាសការងារបន្ទាប់របស់អ្នក។',menuJobs:'ស្វែងរកការងារ',menuSearch:'ស្វែងរកតាមពាក្យ',menuHelp:'ជំនួយ',menuAccount:'ភ្ជាប់គណនី',help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
+ zh:{welcome:'欢迎使用 PkaaJobs！寻找您的下一份工作机会。',menuJobs:'查找职位',menuSearch:'搜索职位',menuHelp:'帮助',menuAccount:'连接账户',help:'PkaaJobs | /jobs — 最新职位；/search <职位名称> — 搜索；/help — 帮助。请勿在此发送密码或简历。',empty:'未找到匹配的公开职位。',unavailable:'暂时无法获取公开职位。',deferred:'账户绑定和提醒尚未启用。请使用 PkaaJobs 网站。',heading:'公开职位'}
 };
 const secretPattern=/^[A-Za-z0-9_-]{32,256}$/;
 function authorized(expected,received){
@@ -28,7 +28,9 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   try{if(await admitUpdate({updateId:update.update_id,chatId:m.chat.id})!==true)return response(200);}catch{return response(503);}
   const t=copy[locale(m.from.language_code)];
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
+  const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:'/jobs'},{text:'/search'}],[{text:'/help'},{text:'/account'}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
   if(m.text.length>256)return reply(t.help);
+  if(/^\/(?:start|menu)(?:@[^\\s]+)?$/i.test(m.text.trim()))return menu();
   const {intent,query='',location='',employmentType=''}=recognizeTelegramIntent({role:'user',text:m.text});
   if(intent==='unknown'||intent==='help')return reply(t.help);
   if(intent==='deferred')return reply(t.deferred);
