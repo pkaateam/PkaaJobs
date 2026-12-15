@@ -124,3 +124,11 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Failure: the NFC test supplied a literal backslash-u sequence rather than a decomposed Unicode character. The multiline skill test also used a literal backslash-n sequence rather than a line break.
 - Corrected both test literals in commit `fc3cf42489e86e9422e2cc9a48b0bb26cc95284d`. This is a test-fixture correction; no application runtime source was changed.
 - CI for the correction is pending. Do not mark the expanded input-filter suite as passed until a subsequent run succeeds.
+
+
+## CI run 56 follow-up and assertion correction
+
+- Run `49504425148` reached the input-validation tests after the corrected Unicode normalization and multiline skill fixtures. The native vacancy, cursor and publication-time tests passed again.
+- The next assertion incorrectly expected whitespace-only search input to throw. The native validator intentionally trims it to an empty term, which means “no text filter”; this is valid behavior.
+- Updated the test to assert that whitespace-only input normalizes to an empty term, while preserving rejection checks for non-string, overlong and invalid-character input. Test correction commit: `72b7cc57e7c8a95c5018f1d6a5ba5139dc2f53cc`.
+- The next CI run must verify the remaining structured-filter, skills, date and salary assertions. The expanded suite is not yet passing as a whole.
