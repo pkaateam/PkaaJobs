@@ -18,6 +18,13 @@ test('AI-R04 final retains 53 exact accepted source, fixture and evidence blobs'
  for(const [path,expected] of Object.entries(prior)){
   let bytes=readFileSync(new URL(path,root));
   const extension=JSON.parse(readFileSync(new URL('docs/ai-r05-b-index-extension.json',root),'utf8'));
+  const multilingual=JSON.parse(readFileSync(new URL('docs/ai-r05-d-auth-extension.json',root),'utf8'));
+  const blocks=path==='tests/ai-local-auth-acceptance.mjs'?multilingual.extensions:path==='tests/ai-r03-final-acceptance.test.mjs'?[multilingual.historicalTest]:[];
+  for(const {anchor,addition} of blocks){
+   const source=bytes.toString('utf8');
+   assert.equal(source.split(anchor+addition).length,2,'Missing or repeated approved multilingual Auth extension');
+   bytes=Buffer.from(source.replace(anchor+addition,anchor),'utf8');
+  }
   const patch=path==='index.html'?extension.index:path==='tests/ai-r03-final-acceptance.test.mjs'?extension.historicalTest:null;
   if(patch){
    const source=bytes.toString('utf8');

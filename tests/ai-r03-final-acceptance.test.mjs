@@ -27,6 +27,12 @@ test('AI-R03 final source integrity retains 34 accepted source and fixture blobs
   if(path==='tests/ai-local-auth-acceptance.mjs'){
    let source=bytes.toString('utf8');
    // Reverse newest independently reviewed additive fixture blocks first.
+   const multilingual=JSON.parse(readFileSync(new URL('docs/ai-r05-d-auth-extension.json',root),'utf8'));
+   assert.equal(multilingual.extensions.length,2);
+   for(const {anchor,addition} of multilingual.extensions){
+    assert.equal(source.split(anchor+addition).length,2,'Missing or repeated multilingual Auth extension');
+    source=source.replace(anchor+addition,anchor);
+   }
    for(const file of ['docs/ai-r04-e-auth-extension.json','docs/ai-r04-d-auth-extension.json']){
     const extension=JSON.parse(readFileSync(new URL(file,root),'utf8'));
     assert.equal(extension.extensions.length,2);

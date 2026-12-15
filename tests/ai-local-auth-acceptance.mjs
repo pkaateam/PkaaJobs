@@ -9,6 +9,7 @@ import {runCandidateAuthBrowser} from './ai-candidate-auth-browser.mjs';
 import {runNativeCandidateBrowser} from './ai-candidate-native-browser.mjs';
 import {runEmployerAuthBrowser} from './ai-employer-auth-browser.mjs';
 import {runNativeEmployerBrowser} from './ai-employer-native-browser.mjs';
+import {runNativeMultilingualBrowser} from './ai-multilingual-native-browser.mjs';
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.equal(process.env.PK_AI_AUTH_OPT_IN,'disposable-ai-auth-only');
 const [statusPath,container]=process.argv.slice(2);
@@ -252,6 +253,12 @@ try{
  for(const a of [employerFirst,employerSecond,candidate])assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(a.id)+"::uuid"),'0');
  assert.equal(used(),3);
  console.log('PASS native employer sessions removed and administrator quota unchanged');
+ phase='native multilingual full-page browser';
+ await runNativeMultilingualBrowser({key:status.ANON_KEY,first:candidate,second:employerFirst,candidate:second});
+ phase='native multilingual session and quota confirmation';
+ for(const a of [candidate,employerFirst,second])assert.equal(sql("select count(*) from auth.sessions where user_id="+literal(a.id)+"::uuid"),'0');
+ assert.equal(used(),3);
+ console.log('PASS native multilingual sessions removed and administrator quota unchanged');
 
 
 }catch{

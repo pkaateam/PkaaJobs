@@ -29,8 +29,27 @@ test('exact additive index and historical integrity changes preserve accepted re
  const root=new URL('../',import.meta.url),read=p=>readFileSync(new URL(p,root),'utf8'),prior=p=>execFileSync('git',['show','811cbaec47d5da645f8d42f0d34e12607c7cff25:'+p],{cwd:root,encoding:'utf8'});
  const patch=JSON.parse(read('docs/ai-r05-b-index-extension.json'));
  for(const [path,extension] of [['index.html',patch.index],['tests/ai-r03-final-acceptance.test.mjs',patch.historicalTest]]){
-  const old=prior(path);assert.equal(old.split(extension.anchor).length,2);assert.equal(read(path),old.replace(extension.anchor,extension.anchor+extension.addition));
+  const old=prior(path);assert.equal(old.split(extension.anchor).length,2);
+  let current=read(path);
+  if(path==='tests/ai-r03-final-acceptance.test.mjs'){
+   const native=JSON.parse(read('docs/ai-r05-d-auth-extension.json')).historicalTest;
+   assert.equal(current.split(native.anchor+native.addition).length,2);
+   current=current.replace(native.anchor+native.addition,native.anchor);
+  }
+  assert.equal(current,old.replace(extension.anchor,extension.anchor+extension.addition));
  }
  for(const path of ['docs/ai-r03-final-acceptance.json','docs/ai-r04-final-acceptance.json','client/proposals/ai-multilingual-foundation.mjs','.github/workflows/ai-r01-core-regression.yml','.github/workflows/ai-r04-employer-regression.yml'])assert.equal(read(path),prior(path));
  const hook=patch.index.addition;assert.ok(hook.includes("panel=el('smartTranslate')"));for(const event of ['pkaa-business-reset','pkaa-business-auth-change','pkaa-local-preparation-session-refresh','pagehide','pkaa-auth-locale','close','click','hidden'])assert.ok(hook.includes(event));
+});
+
+test('native multilingual fixture extension retains exact prior Auth and integrity test content',()=>{
+ const root=new URL('../',import.meta.url),read=p=>readFileSync(new URL(p,root),'utf8'),prior=p=>execFileSync('git',['show','bb11e53da36d6d4179757c4563aa007ca6286c0e:'+p],{cwd:root,encoding:'utf8'});
+ const patch=JSON.parse(read('docs/ai-r05-d-auth-extension.json'));
+ assert.equal(patch.extensions.length,2);
+ for(const [path,blocks] of [['tests/ai-local-auth-acceptance.mjs',patch.extensions],['tests/ai-r03-final-acceptance.test.mjs',[patch.historicalTest]],['tests/ai-r04-final-acceptance.test.mjs',[patch.employerIntegrityTest]]]){
+  let current=read(path);
+  for(const {anchor,addition} of blocks){assert.equal(current.split(anchor+addition).length,2);current=current.replace(anchor+addition,anchor);}
+  assert.equal(current,prior(path));
+ }
+ for(const path of ['index.html','client/proposals/ai-multilingual-foundation.mjs','client/proposals/ai-multilingual-workspace.mjs','tests/ai-multilingual-browser-acceptance.mjs','docs/ai-r03-final-acceptance.json','docs/ai-r04-final-acceptance.json','.github/workflows/ai-r01-core-regression.yml','.github/workflows/ai-r04-employer-regression.yml','.github/workflows/ai-r05-multilingual-regression.yml'])assert.equal(read(path),prior(path));
 });

@@ -1,0 +1,21 @@
+{
+  "scope": "AI-R05-D exact additive native multilingual Auth fixture",
+  "extensions": [
+    {
+      "anchor": "import {runNativeEmployerBrowser} from './ai-employer-native-browser.mjs';\n",
+      "addition": "import {runNativeMultilingualBrowser} from './ai-multilingual-native-browser.mjs';\n"
+    },
+    {
+      "anchor": " console.log('PASS native employer sessions removed and administrator quota unchanged');\n",
+      "addition": " phase='native multilingual full-page browser';\n await runNativeMultilingualBrowser({key:status.ANON_KEY,first:candidate,second:employerFirst,candidate:second});\n phase='native multilingual session and quota confirmation';\n for(const a of [candidate,employerFirst,second])assert.equal(sql(\"select count(*) from auth.sessions where user_id=\"+literal(a.id)+\"::uuid\"),'0');\n assert.equal(used(),3);\n console.log('PASS native multilingual sessions removed and administrator quota unchanged');\n"
+    }
+  ],
+  "historicalTest": {
+    "anchor": "   // Reverse newest independently reviewed additive fixture blocks first.\n",
+    "addition": "   const multilingual=JSON.parse(readFileSync(new URL('docs/ai-r05-d-auth-extension.json',root),'utf8'));\n   assert.equal(multilingual.extensions.length,2);\n   for(const {anchor,addition} of multilingual.extensions){\n    assert.equal(source.split(anchor+addition).length,2,'Missing or repeated multilingual Auth extension');\n    source=source.replace(anchor+addition,anchor);\n   }\n"
+  },
+  "employerIntegrityTest": {
+    "anchor": "  const extension=JSON.parse(readFileSync(new URL('docs/ai-r05-b-index-extension.json',root),'utf8'));\n",
+    "addition": "  const multilingual=JSON.parse(readFileSync(new URL('docs/ai-r05-d-auth-extension.json',root),'utf8'));\n  const blocks=path==='tests/ai-local-auth-acceptance.mjs'?multilingual.extensions:path==='tests/ai-r03-final-acceptance.test.mjs'?[multilingual.historicalTest]:[];\n  for(const {anchor,addition} of blocks){\n   const source=bytes.toString('utf8');\n   assert.equal(source.split(anchor+addition).length,2,'Missing or repeated approved multilingual Auth extension');\n   bytes=Buffer.from(source.replace(anchor+addition,anchor),'utf8');\n  }\n"
+  }
+}
