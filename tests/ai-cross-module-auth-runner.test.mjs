@@ -18,6 +18,8 @@ test('cross-module workflow retains exact inherited disposable stack setup and t
  const suffix=inherited.slice(start).replace('          PK_AI_AUTH_OPT_IN: disposable-ai-auth-only\n','          PK_AI_AUTH_OPT_IN: disposable-ai-auth-only\n          PK_AI_CROSS_MODULE_OPT_IN: disposable-cross-module-only\n').replace('node tests/ai-local-auth-acceptance.mjs "$status_file" "$container"','node tests/ai-cross-module-auth-runner.mjs "$status_file" "$container"');
  const previous=prior('.github/workflows/ai-r06-integrated-regression.yml');
  const expected=previous.replace('timeout-minutes: 5','timeout-minutes: 20').replace('node --test tests/ai-r06-integrated-platform.test.mjs','node --test tests/ai-r06-integrated-platform.test.mjs tests/ai-cross-module-auth-runner.test.mjs')+suffix;
- assert.equal(read('.github/workflows/ai-r06-integrated-regression.yml'),expected);
+ const finalInvocation="node --test tests/ai-r06-integrated-platform.test.mjs tests/ai-cross-module-auth-runner.test.mjs";
+ assert.equal(expected.split(finalInvocation).length,2);
+ assert.equal(read('.github/workflows/ai-r06-integrated-regression.yml'),expected.replace(finalInvocation,finalInvocation+" tests/ai-r06-final-acceptance.test.mjs"));
  assert.equal(read('.github/workflows/ai-r01-core-regression.yml'),inherited);
 });
