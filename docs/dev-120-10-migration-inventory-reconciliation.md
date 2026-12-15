@@ -22,7 +22,7 @@ This is a bounded search result, not proof that no founder archive, local archiv
 - a directory containing recovered `.sql` files named `<14-digit-version>_<name>.sql`;
 - optionally, an independent JSON object mapping versions to trusted SHA-256 checksums.
 
-It reports missing source files, untracked SQL files, invalid filenames, version/name mismatches, duplicate versions, source SHA-256 hashes, and mismatches against independently supplied checksums. It is read-only.
+It reports missing source files, untracked SQL files, invalid filenames, version/name mismatches, duplicate versions, ledger/source ordering differences, source SHA-256 hashes, and mismatches against independently supplied checksums. It is read-only.
 
 Example:
 
