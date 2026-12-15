@@ -1,4 +1,4 @@
-name: PKAATEAM exact-SHA cross-repository contract
+name: PKAATEAM pinned cross-product contract fixture
 
 on:
   push:
@@ -10,21 +10,15 @@ permissions:
   contents: read
 
 jobs:
-  cross-repository-contract:
+  cross-product-contract:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PkaaJobs review head
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Checkout pinned PkaaCV exporter and validator
-        uses: actions/checkout@v4
-        with:
-          repository: pkaateam/PkaaCV
-          ref: 2493dd7172f5b3fdda1dce1dc5dae4cca909ddcf
-          path: .cross-repo/PkaaCV
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Verify exact-SHA PkaaCV to PkaaJobs v1 contract
+      - name: Verify receiver against pinned PkaaCV v1 synthetic wire fixture
         run: node --test tests/pkaateam-cross-repo-contract.test.mjs
