@@ -1,4 +1,4 @@
-name: UX-R42 Candidate import guidance acceptance
+name: UX-R43 Candidate shared vacancy region acceptance
 on:
   push:
     branches:
@@ -70,6 +70,7 @@ jobs:
           python tests/candidate-translation-guidance-ux.py
           python tests/candidate-tool-navigation-ux.py
           python tests/candidate-import-guidance-ux.py
+          python tests/candidate-shared-vacancy-region-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
