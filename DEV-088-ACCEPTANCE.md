@@ -132,3 +132,10 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - The next assertion incorrectly expected whitespace-only search input to throw. The native validator intentionally trims it to an empty term, which means “no text filter”; this is valid behavior.
 - Updated the test to assert that whitespace-only input normalizes to an empty term, while preserving rejection checks for non-string, overlong and invalid-character input. Test correction commit: `72b7cc57e7c8a95c5018f1d6a5ba5139dc2f53cc`.
 - The next CI run must verify the remaining structured-filter, skills, date and salary assertions. The expanded suite is not yet passing as a whole.
+
+
+## CI run 58 native harness result
+
+- Run `49504535413` on test correction commit `72b7cc57e7c8a95c5018f1d6a5ba5139dc2f53cc` passed the native authentication and vacancy acceptance harness, including the new multilingual input, skills, Cambodia date-range and salary-filter assertions.
+- Test syntax checks and disposable database test syntax checks also passed. The disposable PostgreSQL startup step was still running at the time of this record; database acceptance and cleanup were not yet confirmed.
+- This confirms the native harness only. It does not verify hosted Foundation, signed-out browser behavior or production readiness.
