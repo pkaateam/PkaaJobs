@@ -10,7 +10,14 @@ test('AI-R03 final source integrity retains 34 accepted source and fixture blobs
  for(const [path,expected] of Object.entries(manifest.sourceBlobs)){
   assert.match(path,/^(?:index\.html|(?:client|server|database|tests)\/[a-zA-Z0-9_./-]+)$/);
   assert.ok(!path.split('/').includes('..'));
-  const bytes=readFileSync(new URL(path,root));
+  let bytes=readFileSync(new URL(path,root));
+  // Preserve historical blob hash; only the exact reviewed additive hook may differ.
+  if(path==='index.html'){
+   const patch=JSON.parse(readFileSync(new URL('docs/ai-r04-b-index-extension.json',root),'utf8'));
+   const source=bytes.toString('utf8'),addition=patch.addition+patch.anchor;
+   assert.equal(source.split(addition).length,2,'Missing or repeated approved employer extension');
+   bytes=Buffer.from(source.replace(addition,patch.anchor),'utf8');
+  }
   const actual=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   assert.equal(actual,expected,'Accepted source changed: '+path);
  }

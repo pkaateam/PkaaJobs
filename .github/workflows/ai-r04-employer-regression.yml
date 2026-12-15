@@ -25,4 +25,4 @@ jobs:
       - name: Verify local employer preparation
         run: |
           test "$(node --version)" = v22.23.5
-          node --test tests/ai-employer-preparation.test.mjs
+          node --test tests/ai-employer-preparation.test.mjs tests/ai-employer-workspace.test.mjs

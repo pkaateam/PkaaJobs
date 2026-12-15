@@ -4993,6 +4993,19 @@ commit;
    window.addEventListener('pkaa-business-reset',()=>{employerCommercialReset=true;employerCommercialView?.sync();});
    window.addEventListener('pkaa-employer-companies-change',()=>employerCommercialView?.sync());
  }
+ // AI-R04-B employer preparation: independent local-only workspace.
+ void import('./client/proposals/ai-employer-workspace.mjs').then(({mountEmployerWorkspace})=>{
+   const panel=el('employerVacancies');
+   if(!panel)return;
+   const view=mountEmployerWorkspace({document,panel,getLocale:()=>locale,isAllowed:()=>Boolean(account?.user?.id&&currentUser?.id===account.user.id&&canPostAsEmployer())});
+   if(!view)return;
+   window.addEventListener('pkaa-business-auth-change',view.sync);
+   window.addEventListener('pkaa-business-reset',view.invalidate);
+   window.addEventListener('pkaa-auth-locale',view.sync);
+   window.addEventListener('pkaa-local-preparation-session-refresh',view.invalidate);
+   window.addEventListener('pagehide',view.invalidate);
+   panel.addEventListener('toggle',view.invalidate);
+ }).catch(()=>{});
  // Privacy review endpoints remain inactive until hosted acceptance.
  const privacyAdministrationReleased=false;
  let privacyAdminView=null;
