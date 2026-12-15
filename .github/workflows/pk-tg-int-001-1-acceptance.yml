@@ -1,0 +1,39 @@
+name: PK-TG-INT-001.1 Telegram native proposal acceptance
+on:
+  push:
+    branches:
+      - 'feature/pk-tg-int-001-1-smart-menu'
+    paths:
+      - 'server/proposals/telegram-bot.mjs'
+      - 'server/proposals/telegram-intent.mjs'
+      - 'tests/telegram-bot.mjs'
+  pull_request:
+    branches:
+      - 'develop/ux-r20-final-acceptance'
+    paths:
+      - 'server/proposals/telegram-bot.mjs'
+      - 'server/proposals/telegram-intent.mjs'
+      - 'tests/telegram-bot.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: pk-tg-int-001-1
+  cancel-in-progress: false
+jobs:
+  isolated-native-proposal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax validation
+        run: |
+          node --check server/proposals/telegram-bot.mjs
+          node --check server/proposals/telegram-intent.mjs
+          node --check tests/telegram-bot.mjs
+      - name: Telegram bot isolated behavior acceptance
+        run: node tests/telegram-bot.mjs
