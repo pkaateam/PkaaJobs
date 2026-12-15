@@ -218,3 +218,13 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - GitHub Actions run `49510041553` (run 85) completed successfully on commit `204c6bbf9d2dc39f9b450ed2817d351c240b8cdb`. All 11 reported workflow steps passed, including native vacancy harness, syntax checks, capture-script guard and negative cases, disposable PostgreSQL moderation/audit/RLS/ACL acceptance, and fixture cleanup.
 - Run 85 predates the new runbook and its additional test assertions. It must not be cited as verification of those latest additions; a fresh workflow run is required.
 - Live Foundation capture remains outstanding. No hosted schema was queried and no production writes, migration, merge, deployment or release were performed.
+
+
+## Capture runbook assertion corrections and CI run 90
+
+- CI run `49510560093` (run 88) verified the native harness and SQL capture checks but failed at the newly added runbook assertion because the test expected a phrase that was split by Markdown emphasis. The PostgreSQL stages were skipped; cleanup completed.
+- The next run, `49510641035` (run 89), again passed the native harness and SQL capture checks but exposed another over-specific wording expectation in the runbook assertion. No application or database runtime code failed; PostgreSQL stages were skipped.
+- Corrected the runbook checks to assert the actual operator wording and the explicit Storage preflight condition. Correction commit: `0917d948f95839be3f9536abb9c216a902fc130d`.
+- GitHub Actions run `49510698500` (run 90) completed successfully on that correction commit. All workflow steps passed: native vacancy harness, syntax checks, SQL capture-script safety and negative-case tests, runbook-control assertions, disposable PostgreSQL moderation/audit/RLS/ACL acceptance, and fixture cleanup.
+- Run 90 verifies the runbook's required controls as text assertions and the database reference fixture. It does not execute the capture against hosted Foundation or prove production behavior.
+- The runbook and its guard are now CI-verified. The actual authorized live metadata capture remains the next external acceptance gate.
