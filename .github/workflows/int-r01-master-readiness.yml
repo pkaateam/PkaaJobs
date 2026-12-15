@@ -1,0 +1,28 @@
+name: INT-R01 master integration readiness
+on:
+  push:
+    branches: [develop/int-r01-master-readiness]
+permissions:
+  contents: read
+jobs:
+  readiness-register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact review-only revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/develop/int-r01-master-readiness
+          git merge-base --is-ancestor 403983ab0e7defa67589ebfd1825f884ab4cae26 HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Verify master readiness register
+        run: |
+          test "$(node --version)" = v22.23.5
+          node --test tests/int-r01-master-readiness.test.mjs
