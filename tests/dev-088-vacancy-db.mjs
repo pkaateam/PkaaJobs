@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true','Disposable CI fixture only');
 const container=process.env.DEV088_FIXTURE_CONTAINER||'';
@@ -14,6 +15,43 @@ const policyCatalog=JSON.parse(readFileSync(new URL('foundation-current-policies
 assert.match(policyCatalog.status,/not executable DDL/);
 assert.equal(privateCatalog.status,'reference-only; fingerprint-matched definitions; not approved executable restoration');
 assert.equal(publicCatalog.status,'reference-only; fingerprint-matched definitions; not approved executable restoration');
+
+// Keep the reference fixture provenance coherent and detect silent edits to
+// captured function definitions before any SQL is installed into the fixture.
+const referenceCaptureDate='2026-12-03';
+for(const catalog of [privateCatalog,publicCatalog,policyCatalog]){
+ assert.equal(catalog.capturedOn,referenceCaptureDate,'Reference catalog capture dates must match the reviewed baseline');
+}
+for(const [catalog,schema] of [[privateCatalog,'private'],[publicCatalog,'public']]){
+ assert.equal(catalog.schema,schema,'Captured function catalog schema mismatch');
+ assert.ok(Array.isArray(catalog.functions)&&catalog.functions.length>0,'Captured function catalog must not be empty');
+ const signatures=new Set();
+ for(const item of catalog.functions){
+  assert.equal(item.schema_name,schema,'Captured function schema entry mismatch');
+  assert.equal(typeof item.function_name,'string');
+  assert.equal(typeof item.arguments,'string');
+  assert.equal(typeof item.definition,'string');
+  assert.match(item.fingerprint,/^[a-f0-9]{32}$/,'Captured function fingerprint must be a lowercase MD5 hex digest');
+  const signature=[item.schema_name,item.function_name,item.arguments].join('.');
+  assert.ok(!signatures.has(signature),'Duplicate captured function signature: '+signature);
+  signatures.add(signature);
+  assert.equal(createHash('md5').update(item.definition,'utf8').digest('hex'),item.fingerprint,
+   'Captured function definition fingerprint mismatch: '+signature);
+ }
+}
+assert.ok(Array.isArray(policyCatalog.policies)&&policyCatalog.policies.length>0,'Captured policy catalog must not be empty');
+{
+ const names=new Set();
+ for(const policy of policyCatalog.policies){
+  const key=[policy.schemaname,policy.tablename,policy.policyname].join('.');
+  assert.ok(!names.has(key),'Duplicate captured policy: '+key);
+  names.add(key);
+  assert.ok(['SELECT','INSERT','UPDATE','DELETE','ALL'].includes(policy.cmd),'Unknown captured policy command: '+key);
+  assert.ok(['PERMISSIVE','RESTRICTIVE'].includes(policy.permissive),'Unknown policy mode: '+key);
+  assert.ok(typeof policy.roles==='string'&&policy.roles.startsWith('{')&&policy.roles.endsWith('}'),'Malformed policy role list: '+key);
+ }
+}
+console.log('PASS DEV-088 reference snapshot provenance, uniqueness and function fingerprint integrity');
 const fn=(catalog,name)=>{const item=catalog.functions.find(x=>x.function_name===name);assert.ok(item,'Missing captured function '+name);return item.definition;};
 const db='dev088_fixture';
 const psql=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1'];
