@@ -3770,7 +3770,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.throws(()=>ctx.requireSharedVacancyImport(),/not released/);
  assert.throws(()=>ctx.requireSharedVacancyImport(false),/not released/);
  assert.throws(()=>ctx.requireSharedVacancyImport('true'),/not released/);
- assert.ok(source.includes('<option value="cloud" disabled>Shared review queue (release verification pending)</option>'));
+ assert.match(source, /<option\\b(?=[^>]*\\bvalue="cloud")(?=[^>]*\\bdisabled(?:\\s|>))[^>]*>Shared review queue \\(release verification pending\\)<\\/option>/);
  const gate=source.indexOf('requireSharedVacancyImport();'),rpc=source.indexOf("api('/rest/v1/rpc/pk_import'",gate);
  assert.ok(gate>0&&rpc>gate&&rpc-gate<300);
  console.log('PASS unreleased shared vacancy import fails closed before remote request');
