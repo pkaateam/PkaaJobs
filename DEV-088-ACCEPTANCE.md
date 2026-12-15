@@ -177,3 +177,10 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - All 11 reported job steps passed, including native authentication/vacancy harness, syntax checks, disposable PostgreSQL startup, reference-integrity/moderation/audit/RLS/ACL acceptance and fixture cleanup.
 - The passing native harness includes the composed `searchServerVacancies()` request test for multilingual title/location/industry/experience filters, USD salary, Cambodia publication-date bounds and any-skill predicates containing `C++`, `C#` and Khmer. URL serialization/decoding preserves the combined PostgREST expression.
 - This remains synthetic native-source execution with mocked Foundation transport and a disposable database based on captured reference definitions/policies. Live hosted Foundation schema, grants, RLS, PostgREST behavior, storage authorization and signed-out browser acceptance remain open.
+
+## Read-only Foundation capture-script guard (CI pending)
+
+- Added `tests/dev-088-capture-safety.mjs` to check both operator-run SQL capture files for exactly one `BEGIN READ ONLY` transaction and one closing `COMMIT`, and to reject common DDL/DML, privilege-changing, maintenance and password-catalog statements.
+- The guard also checks the core capture scope (`jobs`, `companies`, `user_roles`) and confirms that the optional Storage capture documents its `storage.buckets` / `storage.objects` preflight.
+- Added the guard to the DEV-088 Actions workflow. The new test and workflow change are committed in `cf8ea41ffb726f229d0228ec180f775b76789ec9` and `317311af1c1af0cac2ff9fd2412ecec8fb3db3e8` respectively.
+- This is a static safety guard, not execution against Foundation. An authorized operator must still run the scripts in the intended project, export all result sets, identify the environment and capture time, and review/redact function definitions before sharing. The optional Storage script must only be run after confirming both managed relations exist.
