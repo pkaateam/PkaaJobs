@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const MIGRATION_FILE = /^(\\d{14})_(.+)\\.sql$/;
+const MIGRATION_FILE = /^(\d{14})_(.+)\.sql$/;
 
 function sha256(content) {
   return createHash('sha256').update(content).digest('hex');
@@ -129,7 +129,7 @@ async function collectSqlFiles(root, current = root) {
 async function main() {
   const [ledgerPath, migrationsDirectory, checksumsPath] = process.argv.slice(2);
   if (!ledgerPath || !migrationsDirectory) {
-    process.stderr.write('Usage: node scripts/reconcile-migration-inventory.mjs <ledger.json> <migrations-directory> [checksums.json]\\n');
+    process.stderr.write('Usage: node scripts/reconcile-migration-inventory.mjs <ledger.json> <migrations-directory> [checksums.json]\n');
     process.exitCode = 2;
     return;
   }
@@ -137,13 +137,13 @@ async function main() {
   const sourceFiles = await collectSqlFiles(migrationsDirectory);
   const expectedChecksums = checksumsPath ? JSON.parse(await readFile(checksumsPath, 'utf8')) : {};
   const result = reconcileMigrationInventory({ ledger, sourceFiles, expectedChecksums });
-  process.stdout.write(JSON.stringify(result, null, 2) + '\\n');
+  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
 }
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
 if (invokedPath && fileURLToPath(import.meta.url) === invokedPath) {
   main().catch((error) => {
-    process.stderr.write(`Migration inventory reconciliation failed: ${error.message}\\n`);
+    process.stderr.write('Migration inventory reconciliation failed: ' + error.message + '\n');
     process.exitCode = 1;
   });
 }
