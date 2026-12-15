@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          container="$(docker run --rm -d --name pkaajobs-dev088-postgres -e POSTGRES_PASSWORD=dev088-fixture-only -e POSTGRES_DB=dev088_fixture postgres:16)"
+          container="$(docker run --rm -d --name pkaajobs-dev088-postgres -e POSTGRES_PASSWORD=dev088-fixture-only -e POSTGRES_DB=dev088_fixture postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a)"
           echo "DEV088_FIXTURE_CONTAINER=$container" >> "$GITHUB_ENV"
           for attempt in $(seq 1 40); do
             if docker exec "$container" pg_isready -U postgres -d dev088_fixture; then exit 0; fi
