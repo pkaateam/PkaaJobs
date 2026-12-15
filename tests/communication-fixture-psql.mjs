@@ -17,7 +17,7 @@ export async function connectFixturePsql(container,kind,{localMarker=null,localP
  const local=localMarker!==null;
  assert.match(container,local?/^[a-f0-9]{12}$/:/^[a-f0-9]{64}$/);
  if(local){
-  assert.equal(process.env.GITHUB_REF,'refs/heads/develop/build-006-authentication');
+  assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/review/pk-jobs-dev-122-d14'].includes(process.env.GITHUB_REF),'Local fixture branch is not explicitly authorized');
   assert.match(localMarker,/^[0-9a-f-]{36}$/);
   assert.equal(localMarker,process.env.PK_LOCAL_DB_MARKER);
  }
