@@ -1,81 +1,57 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  buildCvHandoff as buildPkaaCvHandoff,
-  parseHandoff as parsePkaaCvHandoff,
-  validateCvHandoff as validatePkaaCvHandoff,
-  MAX_HANDOFF_BYTES as PKAACV_MAX_HANDOFF_BYTES,
-} from '../.cross-repo/PkaaCV/integrations/pkaateam/handoff-v1.mjs';
-import {
-  parseHandoff as parsePkaaJobsHandoff,
-  validateCvHandoff as validatePkaaJobsCvHandoff,
-  MAX_HANDOFF_BYTES as PKAAJOBS_MAX_HANDOFF_BYTES,
+  parseHandoff,
+  validateCvHandoff,
+  MAX_HANDOFF_BYTES,
 } from '../integrations/pkaateam/handoff-v1.mjs';
 
+// Contract provenance: PkaaCV integrations/pkaateam/handoff-v1.mjs
+// at 2493dd7172f5b3fdda1dce1dc5dae4cca909ddcf.
+// PkaaCV is private; CI intentionally consumes only this synthetic wire fixture,
+// never checks out or vendors the private implementation.
 const NOW = new Date('2026-12-16T00:00:00.000Z');
-const ID = '11111111-1111-4111-8111-111111111111';
-const PROFILE = {
-  fullName: 'Synthetic Cross-Repository Candidate',
-  headline: 'Integration Test Engineer',
-  email: 'synthetic@example.invalid',
-  phone: '+855 12 345 678',
-  location: 'Phnom Penh',
-  summary: 'Synthetic only; no real person or account.',
-  skills: 'JavaScript, Khmer, integration testing',
-  experiences: [{
-    title: 'Test Engineer', company: 'Example Systems', period: '2024–2026',
-    details: 'Built deterministic contract tests.',
-  }],
-  education: [{ qualification: 'BSc Computer Science', institution: 'Example College', year: '2023' }],
-};
+const fixtureText = readFileSync(new URL('./fixtures/pkaacv-handoff-v1.synthetic.json', import.meta.url), 'utf8');
 
-function sourceEnvelope() {
-  return buildPkaaCvHandoff({ profile: PROFILE, consentConfirmed: true, now: NOW, id: ID });
-}
-
-test('PkaaCV pinned exporter v1 output is accepted identically by both pinned product validators', () => {
-  const exported = sourceEnvelope();
-  const cvAccepted = validatePkaaCvHandoff(parsePkaaCvHandoff(JSON.stringify(exported), { now: NOW }), { now: NOW });
-  const jobsAccepted = validatePkaaJobsCvHandoff(parsePkaaJobsHandoff(JSON.stringify(exported), { now: NOW }), { now: NOW });
-  assert.deepEqual(jobsAccepted, cvAccepted);
-  assert.equal(jobsAccepted.schema, 'pkaateam.cv-handoff');
-  assert.equal(jobsAccepted.version, 1);
-  assert.equal(jobsAccepted.audience, 'PkaaJobs');
-  assert.equal(jobsAccepted.profile.fullName, PROFILE.fullName);
-  assert.equal(jobsAccepted.profile.experiences[0].details, PROFILE.experiences[0].details);
-  assert.equal(jobsAccepted.profile.education[0].institution, PROFILE.education[0].institution);
+test('synthetic fixture matching the pinned PkaaCV v1 exporter contract is accepted by PkaaJobs', () => {
+  const accepted = validateCvHandoff(parseHandoff(fixtureText, { now: NOW }), { now: NOW });
+  assert.equal(accepted.schema, 'pkaateam.cv-handoff');
+  assert.equal(accepted.version, 1);
+  assert.equal(accepted.source, 'PkaaCV');
+  assert.equal(accepted.audience, 'PkaaJobs');
+  assert.equal(accepted.purpose, 'candidate-profile-draft');
+  assert.equal(accepted.profile.fullName, 'Synthetic Cross-Repository Candidate');
+  assert.equal(accepted.profile.experiences[0].details, 'Built deterministic contract tests.');
+  assert.equal(accepted.profile.education[0].institution, 'Example College');
+  assert.equal(Object.hasOwn(accepted.profile, 'email'), false);
 });
 
-test('both pinned products agree on the CV handoff byte limit', () => {
-  assert.equal(PKAAJOBS_MAX_HANDOFF_BYTES, PKAACV_MAX_HANDOFF_BYTES);
-  assert.equal(PKAAJOBS_MAX_HANDOFF_BYTES, 128 * 1024);
+test('receiver enforces the pinned 128 KiB v1 handoff bound', () => {
+  assert.equal(MAX_HANDOFF_BYTES, 128 * 1024);
+  assert.ok(Buffer.byteLength(fixtureText, 'utf8') <= MAX_HANDOFF_BYTES);
 });
 
-test('both pinned products reject wrong audience and unsupported source fields', () => {
-  const wrongAudience = sourceEnvelope();
+test('receiver rejects wrong destination and unsupported profile identity fields', () => {
+  const wrongAudience = JSON.parse(fixtureText);
   wrongAudience.audience = 'PkaaHR';
-  assert.throws(() => parsePkaaCvHandoff(JSON.stringify(wrongAudience), { now: NOW }));
-  assert.throws(() => parsePkaaJobsHandoff(JSON.stringify(wrongAudience), { now: NOW }));
+  assert.throws(() => parseHandoff(JSON.stringify(wrongAudience), { now: NOW }));
 
-  const unsupported = sourceEnvelope();
+  const unsupported = JSON.parse(fixtureText);
   unsupported.profile.role = 'admin';
-  assert.throws(() => parsePkaaCvHandoff(JSON.stringify(unsupported), { now: NOW }));
-  assert.throws(() => parsePkaaJobsHandoff(JSON.stringify(unsupported), { now: NOW }));
+  assert.throws(() => parseHandoff(JSON.stringify(unsupported), { now: NOW }));
 });
 
-test('both pinned products reject duplicate keys before accepting JSON.parse last-key-wins semantics', () => {
-  const ordinary = JSON.stringify(sourceEnvelope());
-  const duplicate = ordinary.replace(
-    '"schema":"pkaateam.cv-handoff"',
-    '"schema":"pkaateam.cv-handoff","schema":"pkaateam.hire-handoff"',
+test('receiver rejects duplicate top-level and escape-equivalent profile keys', () => {
+  const duplicate = fixtureText.replace(
+    '"schema": "pkaateam.cv-handoff"',
+    '"schema": "pkaateam.cv-handoff", "schema": "pkaateam.hire-handoff"',
   );
-  assert.throws(() => parsePkaaCvHandoff(duplicate, { now: NOW }), error => error.code === 'DUPLICATE_FIELD');
-  assert.throws(() => parsePkaaJobsHandoff(duplicate, { now: NOW }), error => error.code === 'DUPLICATE_FIELD');
+  assert.throws(() => parseHandoff(duplicate, { now: NOW }), error => error.code === 'DUPLICATE_FIELD');
 
-  const escapedEquivalent = ordinary.replace(
-    '"fullName":"Synthetic Cross-Repository Candidate"',
-    '"fullName":"Synthetic Cross-Repository Candidate","\\u0066ullName":"Spoofed Candidate"',
+  const escapedEquivalent = fixtureText.replace(
+    '"fullName": "Synthetic Cross-Repository Candidate"',
+    '"fullName": "Synthetic Cross-Repository Candidate", "\\u0066ullName": "Spoofed Candidate"',
   );
-  assert.throws(() => parsePkaaCvHandoff(escapedEquivalent, { now: NOW }), error => error.code === 'DUPLICATE_FIELD');
-  assert.throws(() => parsePkaaJobsHandoff(escapedEquivalent, { now: NOW }), error => error.code === 'DUPLICATE_FIELD');
+  assert.throws(() => parseHandoff(escapedEquivalent, { now: NOW }), error => error.code === 'DUPLICATE_FIELD');
 });
