@@ -58,7 +58,7 @@ console.log('PASS capture scope and optional-storage preflight documentation');
 
 const runbook=readFileSync(new URL('../docs/DEV-088-foundation-capture-runbook.md',import.meta.url),'utf8');
 for(const required of [
-  'authorized read-only role',
+  'read-only database role',
   'BEGIN READ ONLY;',
   'to_regclass(\'storage.buckets\')',
   'to_regclass(\'storage.objects\')',
