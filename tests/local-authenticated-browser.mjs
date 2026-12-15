@@ -72,7 +72,8 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
  const script=`<script>window.addEventListener("load",async()=>{const fixture=${literal(identity)},report=${literal(report)},populated=${literal(populated)},reviewFixture=${literal(reviewFixture)},candidateVacancy=${literal(candidateVacancy)},nativeCommunication=${literal(nativeCommunication)},secondCandidate=${literal(secondCandidate)},cloudAlerts=${literal(cloudAlerts)};
  const el=id=>document.getElementById(id),check=(ok,label)=>{if(!ok)throw Error(label);};
  const allowedAssertions=${literal(browserAssertionLabels)};
- const profileFields=profileOverride??{profName:"Synthetic browser candidate "+report.slice(-8),profLocation:"Phnom Penh",prof_skills:"Synthetic browser skills "+report.slice(-8)};
+ const persistedCvExpectation=(()=>{try{return JSON.parse(sessionStorage.getItem("pkaaCvImportExpected")||"null");}catch{return null;}})();
+ const profileFields=profileOverride??persistedCvExpectation??{profName:"Synthetic browser candidate "+report.slice(-8),profLocation:"Phnom Penh",prof_skills:"Synthetic browser skills "+report.slice(-8)};
  const profileFieldsMatch=()=>Object.entries(profileFields).every(([id,value])=>el(id).value===value);
 
  async function verifyPkaaCvImport(){
