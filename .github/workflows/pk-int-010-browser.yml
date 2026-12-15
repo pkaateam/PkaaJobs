@@ -122,6 +122,29 @@ jobs:
                   await page.reload();
                   assert.equal(await page.evaluate(id => savedJobIds.includes(id),id),false);
                 });
+                await check('candidate application lifecycle '+width, async () => {
+                  const id = await page.evaluate(() => {
+                    const job = jobs.find(j => !isExpired(j));
+                    if (!job) throw Error('No active demo vacancy');
+                    openApply(job.id);
+                    return job.id;
+                  });
+                  const form = page.locator('#applyForm');
+                  assert.equal(await form.evaluate(f => f.checkValidity()),false);
+                  await page.locator('#candidateName').fill('Synthetic Candidate');
+                  await page.locator('#candidateEmail').fill('invalid-email');
+                  await page.locator('#candidatePhone').fill('000000000');
+                  assert.equal(await form.evaluate(f => f.checkValidity()),false);
+                  await page.locator('#candidateEmail').fill('candidate@example.invalid');
+                  assert.equal(await form.evaluate(f => f.checkValidity()),true);
+                  await form.locator('button[type=submit]').click();
+                  await page.waitForFunction(id => myApplications.some(a => a.jobId===id && a.candidateEmail==='candidate@example.invalid'),id);
+                  const record = await page.evaluate(id => myApplications.find(a => a.jobId===id),id);
+                  assert.equal(record.status,'Received');
+                  assert.ok(record.reference.startsWith('PJ-'));
+                  await page.reload();
+                  assert.ok(await page.evaluate(ref => myApplications.some(a => a.reference===ref),record.reference));
+                });
                 await context.close();
               }
             } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }
