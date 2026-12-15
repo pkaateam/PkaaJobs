@@ -4125,7 +4125,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  const addRanges=helperContext.addServerVacancyRangeFilters;
  assert.equal(term('  Civil Engineer  '),'Civil Engineer');
  assert.equal(term('ខ្មែរ'),'ខ្មែរ');
- assert.equal(term('e\\u0301'),'é','Search terms normalize Unicode to NFC');
+ assert.equal(term('e\u0301'),'é','Search terms normalize Unicode to NFC');
  for(const invalid of [42,'a'.repeat(81),'***','   ']){
    assert.throws(()=>term(invalid),/Invalid search term/);
  }
@@ -4133,7 +4133,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  for(const invalid of [42,'x'.repeat(101),'<>']){
    assert.throws(()=>structured(invalid),/Invalid structured filter/);
  }
- assert.deepEqual(Array.from(skillTerms('AutoCAD, Revit; AUTOCAD\\nCivil 3D')),['autocad','revit','civil 3d']);
+ assert.deepEqual(Array.from(skillTerms('AutoCAD, Revit; AUTOCAD\nCivil 3D')),['autocad','revit','civil 3d']);
  for(const invalid of [42,'x'.repeat(481),'skill1,skill2,skill3,skill4,skill5,skill6,skill7,skill8,skill9','skill\\\\bad']){
    assert.throws(()=>skillTerms(invalid),/Invalid skills filter/);
  }
