@@ -92,3 +92,12 @@ test('recovery rejects accidental synthetic document corruption',async()=>{
  await writeFixtureFile(join(dir,'object.bin'),damaged);
  await assert.rejects(readRecoveryBundle(dir,seal.manifestSha256),/File integrity mismatch/);
 });
+
+test('existing recovery destination remains unchanged',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'pk-int-010-existing-'));
+ const target=join(root,'target');
+ const seal=await writeRecoveryBundle(target,graph,bytes);
+ const before=await readRecoveryBundle(target,seal.manifestSha256);
+ await assert.rejects(writeRecoveryBundle(target,graph,Buffer.from('%PDF-1.4\nDifferent synthetic document\n')), {code:'EEXIST'});
+ assert.deepEqual(await readRecoveryBundle(target,seal.manifestSha256),before);
+});
