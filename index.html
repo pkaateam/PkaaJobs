@@ -6889,6 +6889,8 @@ commit;
    const out=el('candidateDashboardMetrics');
    if(!same()){out?.replaceChildren();return;}
    if(!out)return;
+   // Recover focus only when the refreshed metrics would remove the focused control.
+   if(out.contains(document.activeElement))el('candidateDashboardRefresh')?.focus();
    out.replaceChildren();
    out.textContent=tr('Loading statistics…','កំពុងផ្ទុកស្ថិតិ…','正在加载统计…');
    try{
@@ -6921,7 +6923,14 @@ commit;
      if(result.applications===0){
        const empty=document.createElement('small');
        empty.textContent=tr('No cloud applications yet. Browse jobs to get started.','មិនទាន់មានពាក្យសុំអនឡាញទេ។ ស្វែងរកការងារដើម្បីចាប់ផ្ដើម។','暂无云端申请。浏览职位以开始。');
-       summary.append(empty);
+       const browse=document.createElement('button');browse.type='button';browse.className='btn btn-outline';
+       browse.textContent=tr('Browse all jobs','មើលការងារទាំងអស់','浏览全部职位');
+       browse.onclick=()=>{
+         if(!same()||!browse.isConnected)return;
+         const dialog=el('pkaiTools');if(dialog?.open)dialog.close();
+         resetJobs();el('jobsSectionHeading')?.focus();
+       };
+       summary.append(empty,browse);
      }
      out.append(summary);
    }catch(error){

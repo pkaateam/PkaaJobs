@@ -1,4 +1,4 @@
-name: UX-R47 Candidate vacancy salary acceptance
+name: UX-R48 Candidate dashboard navigation acceptance
 on:
   push:
     branches:
@@ -75,6 +75,7 @@ jobs:
           python tests/candidate-vacancy-pagination-ux.py
           python tests/candidate-vacancy-matching-ux.py
           python tests/candidate-vacancy-salary-ux.py
+          python tests/candidate-dashboard-navigation-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"
