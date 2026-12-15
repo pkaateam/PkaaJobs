@@ -26,3 +26,22 @@ jobs:
         run: node --check tests/auth-behavior.mjs
       - name: Execute native authentication and vacancy acceptance harness
         run: node tests/auth-behavior.mjs
+      - name: Verify disposable database test syntax
+        run: node --check tests/dev-088-vacancy-db.mjs
+      - name: Start disposable PostgreSQL fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker run --rm -d --name pkaajobs-dev088-postgres -e POSTGRES_PASSWORD=dev088-fixture-only -e POSTGRES_DB=dev088_fixture postgres:16)"
+          echo "DEV088_FIXTURE_CONTAINER=$container" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 40); do
+            if docker exec "$container" pg_isready -U postgres -d dev088_fixture; then exit 0; fi
+            sleep 1
+          done
+          echo 'Disposable PostgreSQL did not become ready.' >&2
+          exit 1
+      - name: Execute vacancy moderation and audit database acceptance
+        run: node tests/dev-088-vacancy-db.mjs
+      - name: Remove disposable PostgreSQL fixture
+        if: always()
+        run: docker rm -f pkaajobs-dev088-postgres || true
