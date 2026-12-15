@@ -1,0 +1,17 @@
+name: Combined Foundation contract acceptance
+on:
+  push:
+    branches: [pk-jobs-dev-120-2-client-config-gate]
+    paths: ['.github/workflows/pk-int-010-combined-contract.yml', 'tests/foundation-combined.test.mjs']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute consolidated offline tests
+        run: node --test tests/foundation-client.test.mjs tests/foundation-auth.test.mjs tests/foundation-combined.test.mjs
