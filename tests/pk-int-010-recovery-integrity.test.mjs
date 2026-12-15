@@ -42,3 +42,18 @@ test('sealed three-document recovery preserves original bytes',async()=>{
  assert.deepEqual(result,{localArchiveRoundTripVerified:true,privateFilesRestored:3,providerRestorationExecuted:false});
  assert.deepEqual(await readSealedRecovery(target,seal),await readSealedRecovery(source,seal));
 });
+
+test('recovery preserves independent copies of synthetic document bytes',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'pk-int-010-copy-'));
+ const source=join(root,'source'),target=join(root,'target');
+ const original=Buffer.from(bytes);
+ const seal=await writeRecoveryBundle(source,structuredClone(graph),original);
+ const backup=await readRecoveryBundle(source,seal.manifestSha256);
+ await writeRecoveryBundle(target,backup.graph,backup.bytes);
+ const restored=await readRecoveryBundle(target,seal.manifestSha256);
+ assert.deepEqual(restored.bytes,original);
+ assert.deepEqual(restored.graph.document,graph.document);
+ assert.deepEqual(restored.graph.application,graph.application);
+ assert.deepEqual(restored.graph.job,graph.job);
+ assert.deepEqual(restored.graph.company,graph.company);
+});
