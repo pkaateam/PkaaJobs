@@ -40,7 +40,7 @@ jobs:
           done
           echo 'Disposable PostgreSQL did not become ready.' >&2
           exit 1
-      - name: Execute vacancy moderation and audit database acceptance
+      - name: Execute reference-integrity, vacancy moderation and audit database acceptance
         run: node tests/dev-088-vacancy-db.mjs
       - name: Remove disposable PostgreSQL fixture
         if: always()
