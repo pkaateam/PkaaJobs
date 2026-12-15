@@ -13,11 +13,15 @@ for(const path of files){
   assert.equal((executable.match(/\bCOMMIT\s*;/gi)||[]).length,1,path+' must close its transaction');
   assert.ok(executable.trim().startsWith('BEGIN READ ONLY;'),path+' must start with BEGIN READ ONLY');
   assert.ok(/COMMIT;\s*$/.test(executable.trim()),path+' must end with COMMIT');
-  for(const statement of ['INSERT','UPDATE','DELETE','MERGE','ALTER','CREATE','DROP','TRUNCATE','GRANT','REVOKE','VACUUM','ANALYZE','REFRESH','CALL']){
-    const pattern=new RegExp('^\\s*'+statement+'\\b','im');
-    assert.equal(pattern.test(executable),false,path+' must not contain '+statement+' statements');
+  const statements=executable.split(';').map(statement=>statement.trim()).filter(Boolean);
+  assert.ok(statements.length>=3,path+' must contain the transaction and read queries');
+  for(const statement of statements){
+    assert.match(statement,/^(?:BEGIN\\s+READ\\s+ONLY|SELECT|COMMIT)\\b/i,path+' contains a non-read-only statement: '+statement.slice(0,80));
   }
-  assert.equal(/\b(pg_authid|pg_shadow)\b/i.test(executable),false,path+' must not query password catalogs');
+  for(const keyword of ['INSERT','UPDATE','DELETE','MERGE','ALTER','CREATE','DROP','TRUNCATE','GRANT','REVOKE','VACUUM','ANALYZE','REFRESH','CALL','DO','COPY','SET','RESET','NOTIFY','LISTEN']){
+    assert.equal(new RegExp('\\\\b'+keyword+'\\\\b','i').test(executable),false,path+' must not contain '+keyword+' tokens');
+  }
+  assert.equal(/\\b(pg_authid|pg_shadow)\\b/i.test(executable),false,path+' must not query password catalogs');
   console.log('PASS read-only capture safety: '+path);
 }
 
