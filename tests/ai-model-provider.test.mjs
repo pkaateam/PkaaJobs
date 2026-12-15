@@ -58,3 +58,11 @@ test('supported locales return reviewed templates and unknown locale denies admi
   assert.equal(calls,3);
 });
 test('invalid deadlines rejected',()=>{for(const timeoutMs of [0,-1,5001,NaN,1.5])assert.throws(()=>createModelProvider({timeoutMs}),/deadline/);});
+
+test('admission rejection is contained without model invocation or private error disclosure',async()=>{
+  let calls=0;
+  const model=createModelProvider({...enabled,admitFreeRequest:async()=>{throw Error('PRIVATE_ADMISSION_FAILURE');},provider:async()=>{calls++;return {index:1};}});
+  const r=await model.reviewGuidance();
+  assert.equal(r.source,'offline');assert.equal(r.humanReviewRequired,true);assert.equal(calls,0);
+  assert.doesNotMatch(JSON.stringify(r),/PRIVATE_ADMISSION_FAILURE/);
+});
