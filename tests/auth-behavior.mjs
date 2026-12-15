@@ -4157,7 +4157,7 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  addRanges(combined,{postedFrom:'2026-12-01',salary:'$500 - $1,000'});
  addSkills(combined,'AutoCAD, Revit','any');
  assert.match(combined.get('and'),/salary_min/);
- assert.match(combined.get('and'),/skills\\.ilike/);
+ assert.match(combined.get('and'),/skills\.ilike/);
  assert.match(combined.get('and'),/autocad/);
  assert.match(combined.get('and'),/revit/);
  assert.equal(combined.getAll('published_at').length,1);
