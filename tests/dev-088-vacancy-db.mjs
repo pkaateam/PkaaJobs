@@ -60,7 +60,7 @@ const seed='insert into public.user_roles values (\''+actorAdmin+'\',\'admin\'),
 '(\''+selfJob+'\',\'30000000-0000-4000-8000-000000000003\',\''+actorAdmin+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Self review fixture\',\'Synthetic vacancy description\'),\n'+
 '(\''+mismatchJob+'\',\''+adminCompany+'\',\''+actorCandidate+'\',\'pending\',\'2026-12-01T00:00:00Z\',now()+interval \'30 days\',\'Mismatch fixture\',\'Synthetic vacancy description\');\n';
 sql(setup+functions+triggers+seed);
-sql('insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description) values (\\''+directJob+'\\',\\''+adminCompany+'\\',\\''+owner+'\\',\\'pending\\',now(),now()+interval \\'30 days\\',\\'Direct update fixture\\',\\'Synthetic vacancy description\\');');
+sql('insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description) values (\''+directJob+'\',\''+adminCompany+'\',\''+owner+'\',\'pending\',now(),now()+interval \'30 days\',\'Direct update fixture\',\'Synthetic vacancy description\');');
 const stamp=id=>sql('select updated_at from public.jobs where id=\''+id+'\';');
 const status=id=>sql('select status from public.jobs where id=\''+id+'\';');
 const actorCall=(actor,id,expected,decision,notes='null')=>'begin;\nselect set_config(\'request.jwt.claim.sub\',\''+actor+'\',true);\nset role authenticated;\nselect public.review_pending_vacancy(\''+id+'\',\''+expected+'\'::timestamptz,\''+decision+'\','+notes+');\ncommit;\n';
@@ -115,8 +115,8 @@ fails(actorCall(actorAdmin,rejectionJob,nonAdminStamp,'rejected',"'Second reason
 assert.equal(sql('select count(*) from public.job_review_events where job_id=\''+rejectionJob+'\';'),'1');
 console.log('PASS DEV-088 role gate and terminal-state protection preserve original review evidence');
 
-fails('begin;\nselect set_config(\'request.jwt.claim.sub\',\''+actorAdmin+'\',true);\nset role authenticated;\nupdate public.jobs set status=\'approved\' where id=\''+unverifiedJob+'\';\ncommit;\n','Use the audited vacancy review operation','Direct authenticated status update must be blocked');
-assert.equal(status(unverifiedJob),'pending');
+fails('begin;\nselect set_config(\'request.jwt.claim.sub\',\''+actorAdmin+'\',true);\nset role authenticated;\nupdate public.jobs set status=\'approved\' where id=\''+directJob+'\';\ncommit;\n','Use the audited vacancy review operation','Direct authenticated status update must be blocked');
+assert.equal(status(directJob),'pending');
 console.log('PASS DEV-088 authenticated direct approval is blocked outside the audited RPC');
 
 assert.equal(sql('select count(*) from public.audit_evidence_register where source=\'vacancy\';'),'2');
