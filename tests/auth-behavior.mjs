@@ -4064,8 +4064,8 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.equal(integrated.get('published_at'),'gte.2026-11-30T17:00:00.000Z');
  const integratedAnd=integrated.get('and');
  assert.match(integratedAnd,/salary_min/);
- assert.match(integratedAnd,/skills\\.ilike/);
- assert.match(integratedAnd,/c\\+\\+/);
+ assert.match(integratedAnd,/skills\.ilike/);
+ assert.match(integratedAnd,/c\+\+/);
  assert.match(integratedAnd,/c#/);
  assert.match(integratedAnd,/ខ្មែរ/);
  const roundTrip=new URLSearchParams(integrated.toString());
