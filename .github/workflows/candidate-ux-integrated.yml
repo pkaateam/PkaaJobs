@@ -1,4 +1,4 @@
-name: UX-R54 Employer job posting feedback acceptance
+name: UX-R55 Employer application stage feedback acceptance
 on:
   push:
     branches:
@@ -82,6 +82,7 @@ jobs:
           python tests/employer-company-workspace-selection-ux.py
           python tests/employer-vacancy-status-ux.py
           python tests/employer-job-posting-feedback-ux.py
+          python tests/employer-application-stage-feedback-ux.py
           } | tee "$RUNNER_TEMP/candidate-host.log"
           python scripts/verify-candidate-integrated-ux.py "$RUNNER_TEMP/candidate-ux.log" "$RUNNER_TEMP/candidate-host.log" "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=no)"

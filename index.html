@@ -6435,8 +6435,11 @@ commit;
      card.append(withdraw);return card;
    }
    if(row.jobs?.companies?.owner_id!==userId||!canPostAsEmployer()||!hiringStages.includes(row.status))return card;
-   const stage=document.createElement('select'),save=document.createElement('button');
-   stage.setAttribute('aria-label','Hiring stage for '+heading.textContent);
+   const stage=document.createElement('select'),save=document.createElement('button'),stageNotice=document.createElement('p');
+   stage.setAttribute('aria-label',tr('Hiring stage for ','ដំណាក់កាលជ្រើសរើសសម្រាប់ ','招聘阶段：')+heading.textContent);
+   stageNotice.setAttribute('role','status');
+   const reportStage=message=>{stageNotice.textContent=message;status(message);};
+   stage.onchange=()=>{if(authorized()&&card.isConnected&&!save.disabled)stageNotice.textContent='';};
    for(const value of hiringStages)stage.add(new Option(applicationStageLabel(value),value));
    stage.value=row.status;save.type='button';save.className='btn btn-outline';save.textContent=tr('Save stage','រក្សាទុកដំណាក់កាល','保存招聘阶段');
    save.onclick=async()=>{
@@ -6445,17 +6448,17 @@ commit;
      try{
        if(!hiringStages.includes(stage.value))throw Error('Invalid hiring stage.');
        const target=stage.value;
-       if(target===row.status){status(tr('Hiring stage unchanged.','ដំណាក់កាលជ្រើសរើសមិនផ្លាស់ប្ដូរ។','招聘阶段未变更。'));return;}
+       if(target===row.status){reportStage(tr('Hiring stage unchanged.','ដំណាក់កាលជ្រើសរើសមិនផ្លាស់ប្ដូរ។','招聘阶段未变更。'));return;}
        const where=new URLSearchParams({id:'eq.'+row.id,status:'eq.'+row.status,select:'id,status'});
        if(row.company_id)where.set('company_id','eq.'+row.company_id);
        const changed=await api('/rest/v1/applications?'+where,'PATCH',{status:target},'return=representation');
        if(!same()||!card.isConnected)return;
        if(!canPostAsEmployer()||!Array.isArray(changed)||changed.length!==1||changed[0]?.id!==row.id||changed[0].status!==target)throw Error('The application changed or access expired. Refresh the tracker.');
-       row.status=changed[0].status;showStatus();if(historyPanel.open)void refreshStatusHistory();refreshApplicationDashboards();status(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
-     }catch(error){if(same()&&card.isConnected){stage.value=row.status;status(tr('Could not update hiring stage. Refresh and retry.','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។','无法更新招聘阶段，请刷新并重试。'));}}
+       row.status=changed[0].status;showStatus();if(historyPanel.open)void refreshStatusHistory();refreshApplicationDashboards();reportStage(tr('Hiring stage saved.','បានរក្សាទុកដំណាក់កាលជ្រើសរើស។','招聘阶段已保存。'));
+     }catch(error){if(same()&&card.isConnected){stage.value=row.status;reportStage(tr('Could not update hiring stage. Refresh and retry.','មិនអាចកែប្រែដំណាក់កាលជ្រើសរើសបានទេ។ សូមធ្វើបច្ចុប្បន្នភាព និងសាកល្បងម្ដងទៀត។','无法更新招聘阶段，请刷新并重试。'));}}
      finally{save.disabled=stage.disabled=false;}
    };
-   card.append(stage,save);return card;
+   card.append(stage,save,stageNotice);return card;
  }
  async function reviewUnlinkedCvAttachments(){
    const owner=account?.user?.id,generation=sessionGeneration,output=el('cloudOrphanResults');
