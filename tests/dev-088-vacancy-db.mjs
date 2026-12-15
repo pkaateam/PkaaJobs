@@ -10,6 +10,8 @@ assert.match(container,/^[a-f0-9]{64}$/,'Disposable PostgreSQL container require
 const root=new URL('../database/reference/',import.meta.url);
 const privateCatalog=JSON.parse(readFileSync(new URL('foundation-current-functions-private.json',root),'utf8'));
 const publicCatalog=JSON.parse(readFileSync(new URL('foundation-current-functions-public.json',root),'utf8'));
+const policyCatalog=JSON.parse(readFileSync(new URL('foundation-current-policies.json',root),'utf8'));
+assert.match(policyCatalog.status,/not executable DDL/);
 assert.equal(privateCatalog.status,'reference-only; fingerprint-matched definitions; not approved executable restoration');
 assert.equal(publicCatalog.status,'reference-only; fingerprint-matched definitions; not approved executable restoration');
 const fn=(catalog,name)=>{const item=catalog.functions.find(x=>x.function_name===name);assert.ok(item,'Missing captured function '+name);return item.definition;};
@@ -18,6 +20,7 @@ const psql=['exec','-i',container,'psql','-X','-qAt','-U','postgres','-d',db,'-v
 const sql=input=>execFileSync('docker',psql,{input,encoding:'utf8',timeout:20000}).trim().split('\n').at(-1)||'';
 const actorAdmin='10000000-0000-4000-8000-000000000001';
 const actorCandidate='10000000-0000-4000-8000-000000000002';
+const actorUnrelatedEmployer='10000000-0000-4000-8000-000000000003';
 const owner='20000000-0000-4000-8000-000000000001';
 const adminCompany='30000000-0000-4000-8000-000000000001';
 const unverifiedCompany='30000000-0000-4000-8000-000000000002';
@@ -28,7 +31,8 @@ const expiredJob='40000000-0000-4000-8000-000000000004';
 const selfJob='40000000-0000-4000-8000-000000000005';
 const mismatchJob='40000000-0000-4000-8000-000000000006';
 const directJob='40000000-0000-4000-8000-000000000007';
-const setup='create role authenticated nologin;\ncreate schema auth;\ncreate schema private;\ncreate function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting(\'request.jwt.claim.sub\',true),\'\')::uuid $$;\ncreate table public.user_roles(user_id uuid not null,role text not null,primary key(user_id,role));\ncreate table public.companies(id uuid primary key,owner_id uuid not null,verification_status text not null);\ncreate table public.jobs(id uuid primary key,company_id uuid not null,created_by uuid not null,status text not null,updated_at timestamptz not null default now(),expires_at timestamptz,title text not null,description text not null);\ncreate table public.job_review_events(id uuid primary key default gen_random_uuid(),job_id uuid not null references public.jobs(id),reviewer_id uuid not null,action text not null,notes text,created_at timestamptz not null default now());\ncreate table public.audit_evidence_register(source text not null,event_id uuid not null,action text not null,event_at timestamptz not null,captured_at timestamptz not null default now(),primary key(source,event_id));\n';
+const insertedJob='40000000-0000-4000-8000-000000000008';
+const setup='create role anon nologin;\ncreate role authenticated nologin;\ncreate role service_role nologin;\ncreate schema auth;\ncreate schema private;\ncreate function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting(\'request.jwt.claim.sub\',true),\'\')::uuid $$;\ncreate table public.user_roles(user_id uuid not null,role text not null,primary key(user_id,role));\ncreate table public.companies(id uuid primary key,owner_id uuid not null,verification_status text not null);\ncreate table public.jobs(id uuid primary key,company_id uuid not null,created_by uuid not null,status text not null,updated_at timestamptz not null default now(),expires_at timestamptz,title text not null,description text not null,is_sponsored boolean not null default false);\ncreate table public.job_review_events(id uuid primary key default gen_random_uuid(),job_id uuid not null references public.jobs(id),reviewer_id uuid not null,action text not null,notes text,created_at timestamptz not null default now());\ncreate table public.audit_evidence_register(source text not null,event_id uuid not null,action text not null,event_at timestamptz not null,captured_at timestamptz not null default now(),primary key(source,event_id));\n';
 const functions=[
  fn(privateCatalog,'is_admin'),
  fn(privateCatalog,'guard_vacancy_review_revision'),
@@ -37,19 +41,36 @@ const functions=[
  fn(privateCatalog,'review_pending_vacancy_atomic'),
  fn(publicCatalog,'review_pending_vacancy')
 ].map(definition=>definition.trimEnd()+';').join('\n');
-const triggers='create trigger jobs_guard_vacancy_review_revision before insert or update on public.jobs for each row execute function private.guard_vacancy_review_revision();\n'+
-'create trigger jobs_require_atomic_vacancy_decision before insert or update on public.jobs for each row execute function private.require_atomic_vacancy_decision();\n'+
-'create trigger capture_vacancy_audit_evidence after insert on public.job_review_events for each row execute function private.capture_audit_evidence();\n'+
-'grant usage on schema public,auth,private to authenticated;\n'+
-'grant execute on function auth.uid() to authenticated;\n'+
-'grant execute on function private.guard_vacancy_review_revision() to authenticated;\n'+
-'grant execute on function private.require_atomic_vacancy_decision() to authenticated;\n'+
-'revoke all on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text) from public;\n'+
-'grant execute on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text) to authenticated;\n'+
-'revoke all on function public.review_pending_vacancy(uuid,timestamptz,text,text) from public;\n'+
-'grant execute on function public.review_pending_vacancy(uuid,timestamptz,text,text) to authenticated;\n'+
-'grant select,update on public.jobs to authenticated;\n'+
-'grant select on public.user_roles,public.companies,public.job_review_events,public.audit_evidence_register to authenticated;\n';
+const selectedPolicies=new Set(['companies_read_owner','companies_read_verified','jobs_read_current_public','jobs_read_owner','jobs_insert_owner']);
+const rlsPolicies=policyCatalog.policies.filter(p=>['jobs','companies'].includes(p.tablename)&&selectedPolicies.has(p.policyname)).map(p=>{
+ const roles=p.roles.replace(/[{}]/g,'').split(',').join(', ');
+ if(p.cmd==='SELECT')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for select to '+roles+' using '+p.qual+';';
+ if(p.cmd==='INSERT')return 'create policy '+p.policyname+' on public.'+p.tablename+' as permissive for insert to '+roles+' with check '+p.with_check+';';
+ throw Error('Unexpected policy command '+p.cmd);
+}).join('\\n');
+assert.equal(rlsPolicies.split('create policy').length-1,5,'All five selected reference policies must be present');
+const triggers='create trigger jobs_guard_vacancy_review_revision before insert or update on public.jobs for each row execute function private.guard_vacancy_review_revision();\\n'+
+'create trigger jobs_require_atomic_vacancy_decision before insert or update on public.jobs for each row execute function private.require_atomic_vacancy_decision();\\n'+
+'create trigger capture_vacancy_audit_evidence after insert on public.job_review_events for each row execute function private.capture_audit_evidence();\\n'+
+'alter table public.jobs enable row level security;\\n'+
+'alter table public.companies enable row level security;\\n'+
+rlsPolicies+'\\n'+
+'grant usage on schema public,auth,private to authenticated,service_role;\\n'+
+'grant usage on schema public,auth to anon;\\n'+
+'grant execute on function auth.uid() to anon,authenticated;\\n'+
+'revoke all on function private.is_admin() from public;\\n'+
+'grant execute on function private.is_admin() to authenticated;\\n'+
+'revoke all on function private.guard_vacancy_review_revision() from public;\\n'+
+'revoke all on function private.require_atomic_vacancy_decision() from public;\\n'+
+'revoke all on function private.capture_audit_evidence() from public;\\n'+
+'revoke all on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text) from public;\\n'+
+'grant execute on function private.review_pending_vacancy_atomic(uuid,timestamptz,text,text) to authenticated,service_role;\\n'+
+'revoke all on function public.review_pending_vacancy(uuid,timestamptz,text,text) from public;\\n'+
+'grant execute on function public.review_pending_vacancy(uuid,timestamptz,text,text) to authenticated,service_role;\\n'+
+'grant select,insert,update on public.jobs to authenticated;\\n'+
+'grant select on public.jobs to anon;\\n'+
+'grant select on public.companies to anon,authenticated;\\n'+
+'grant select on public.user_roles,public.job_review_events,public.audit_evidence_register to authenticated;';
 const seed='insert into public.user_roles values (\''+actorAdmin+'\',\'admin\'),(\''+actorCandidate+'\',\'candidate\');\n'+
 'insert into public.companies values (\''+adminCompany+'\',\''+owner+'\',\'verified\'),(\''+unverifiedCompany+'\',\''+owner+'\',\'unverified\'),(\'30000000-0000-4000-8000-000000000003\',\''+actorAdmin+'\',\'verified\');\n'+
 'insert into public.jobs(id,company_id,created_by,status,updated_at,expires_at,title,description) values\n'+
