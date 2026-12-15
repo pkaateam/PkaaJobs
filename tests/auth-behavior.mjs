@@ -3989,6 +3989,10 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  const searchEnd=source.indexOf("el('serverVacancyRetry').onclick",searchStart);
  assert.ok(searchStart>=0&&searchEnd>searchStart,'Native public vacancy search must remain discoverable');
  const searchSource=source.slice(searchStart,searchEnd);
+ const helperStart=source.indexOf('function vacancyPublicationKey(value){');
+ const helperEnd=source.indexOf('async function searchServerVacancies(criteria,page=0){',helperStart);
+ assert.ok(helperStart>=0&&helperEnd>helperStart,'Native public vacancy cursor and expiry helpers must remain discoverable');
+ const helperSource=source.slice(helperStart,helperEnd);
  const vacancyId='40000000-0000-4000-8000-000000000021';
  const companyId='30000000-0000-4000-8000-000000000021';
  const ownerId='20000000-0000-4000-8000-000000000021';
@@ -4016,14 +4020,12 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
      serverVacancyTerm:value=>String(value||'').trim(),
      serverVacancyStructuredTerm:value=>String(value||'').trim(),
      addServerVacancyRangeFilters:()=>{},addServerVacancySkills:()=>{},
-     addVacancyCursor:()=>{},vacancyAfter:()=>true,vacancyPublicationKey:()=>true,
-     currentVacancyExpiry:value=>value==null||Date.parse(value)>Date.now(),
-     URLSearchParams,Date,Math,Array,Object,String,Number,Boolean,Error,
+     URLSearchParams,Date,Math,Array,Object,String,Number,Boolean,Error,BigInt,
      el:id=>nodes[id],tr:english=>english,configure:()=>{},loadCatalog:()=>{catalogLoads++;},
      renderSharedVacancyCards:(node,rows)=>{rendered=rows;node.replaceChildren(...rows);},
      api:async(path)=>{requests.push(path);return new Promise(resolve=>{resolveApi=resolve;});}
    };
-   runInNewContext(searchSource,ctx);
+   runInNewContext(helperSource+'\\n'+searchSource,ctx);
    const pending=ctx.searchServerVacancies({title:'Engineer',location:'Phnom Penh',sort:'id'},0);
    assert.equal(requests.length,1,'Search must make one read request');
    assert.match(requests[0],/^\/rest\/v1\/jobs\?/);
@@ -4071,9 +4073,12 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.equal(result.ctx.serverSearchNext,'','A short page must not advertise another page');
  result=await runSearch({batch:Array.from({length:51},(_,i)=>makeRow({id:'40000000-0000-4000-8000-'+String(i+1).padStart(12,'0')}))});
  assert.equal(result.ctx.serverSearchRows.length,50);
- assert.notEqual(result.ctx.serverSearchNext,'','A 51-row response must expose a next-page cursor');
+ assert.equal(result.ctx.serverSearchNext,'40000000-0000-4000-8000-000000000050','Next-page cursor must be the final displayed row ID');
  assert.equal(result.nodes.serverVacancyNext.disabled,false);
- console.log('PASS DEV-088 public search validates bounded 50-row pagination and next-page cursor behavior');
+ result=await runSearch({batch:[makeRow({id:'40000000-0000-4000-8000-000000000022'}),makeRow({id:'40000000-0000-4000-8000-000000000020'})]});
+ assert.equal(result.ctx.serverSearchRows.length,0,'Out-of-order IDs must fail native cursor validation');
+ assert.equal(result.nodes.serverVacancyCards.children.length,0);
+ console.log('PASS DEV-088 native cursor helpers enforce ascending IDs, bounded 50-row pages and exact next-page cursor');
 
  result=await runSearch({generationChange:true});
  assert.equal(result.ctx.serverSearchRows.length,0,'Stale session generation must discard response');
