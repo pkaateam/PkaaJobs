@@ -8,7 +8,7 @@ Deliver the first PkaaJobs V1.0 employer-to-public-vacancy milestone defined by 
 
 - Native candidate source: `develop/ux-r20-final-acceptance`, revision `245e5fac4ca47a61d315ce8fe774bbaf0163c255`.
 - Review branch for this incremental harness work: `fix/dev-088-auth-harness-cloud-import-option`.
-- Latest harness revision: `46f960fbe37ec5285d2fbb79f0b8e7d71e833ab4`.
+- Latest harness revision: `81f19d6c3176dae8e3df295391f597d5c912c145`.
 - PRs #4 and #5 remain draft and unmerged.
 - Production remains unchanged; the site retains `noindex`.
 
@@ -29,13 +29,14 @@ The tests cover:
 - Approval eligibility requires verified company ownership and an unexpired vacancy.
 - Rejection requires a reason; the RPC receives the expected `updated_at` revision and exact decision.
 - Fail-closed behavior when the moderation RPC does not return the exact vacancy UUID.
+- Source-contract assertions for signed-out database search and shared refresh: approved status, verified company, company/creator consistency, and current expiry.
 
-Source inspection also confirmed that signed-out database search and shared vacancy refresh apply approved-status, verified-company, owner/company consistency and unexpired filters. This is source-level inspection only, not a live database or signed-out runtime test.
+The public-discovery assertions inspect the exact native query and row-validation source; they do not execute a signed-out browser session or prove the database's RLS policy.
 
 ## Verification status
 
 - Latest test harness revision: `46f960fbe37ec5285d2fbb79f0b8e7d71e833ab4`; acceptance record updated in this increment.
-- GitHub Actions returned no push workflow run for the preceding harness commit when checked; the latest commit status is checked separately after this record update.
+- GitHub Actions returned no push workflow run for the latest harness commit when checked. The expanded tests have **not** been executed in this environment.
 - GitHub Actions returned no push workflow run for this commit when checked.
 - The new tests have **not** been executed in this environment. Do not interpret their presence as a pass.
 - These tests use synthetic identities and a mocked Foundation transport. They do not prove live RLS, trigger behavior, private storage authorization, actual employer account acceptance, founder RPC authorization, or signed-out public discovery.
