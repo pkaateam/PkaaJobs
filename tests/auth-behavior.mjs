@@ -4145,6 +4145,14 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.match(anySkills.get('and'),/skills\.ilike/);
  assert.match(anySkills.get('and'),/autocad/);
  assert.match(anySkills.get('and'),/revit/);
+ // Validate reserved-but-allowed skill characters and UTF-8/filter expression
+ // preservation through the same URLSearchParams encoding used by the native request.
+ const unicodeSkills=new URLSearchParams();addSkills(unicodeSkills,'C++, C#, ខ្មែរ','any');
+ const decodedSkills=new URLSearchParams(unicodeSkills.toString());
+ assert.equal(decodedSkills.get('and'),unicodeSkills.get('and'));
+ assert.match(decodedSkills.get('and'),/c\+\+/);
+ assert.match(decodedSkills.get('and'),/c#/);
+ assert.match(decodedSkills.get('and'),/ខ្មែរ/);
  const ranges=new URLSearchParams();
  addRanges(ranges,{postedFrom:'2026-12-01',postedTo:'2026-12-15',salary:'$300 - $500'});
  assert.equal(ranges.get('published_at'),'gte.2026-11-30T17:00:00.000Z');
