@@ -28,7 +28,7 @@ test("signs in with validated credentials and returns only user and session", as
   const user = { id: "user-1" }, session = { access_token: "synthetic" };
   let supplied;
   const result = await signInFoundation(clientWith({ signInWithPassword: async value => { supplied = value; return { data: { user, session }, error: null }; } }), " owner@example.test ", " secret ");
-  assert.deepEqual(supplied, { email: "owner@example.test", password: "secret" });
+  assert.deepEqual(supplied, { email: "owner@example.test", password: " secret " });
   assert.deepEqual(result, { user, session });
 });
 
