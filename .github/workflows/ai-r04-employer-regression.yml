@@ -25,7 +25,7 @@ jobs:
       - name: Verify local employer preparation
         run: |
           test "$(node --version)" = v22.23.5
-          node --test tests/ai-employer-preparation.test.mjs tests/ai-employer-workspace.test.mjs
+          node --test tests/ai-employer-preparation.test.mjs tests/ai-employer-workspace.test.mjs tests/ai-r04-final-acceptance.test.mjs
       - name: Employer local preparation Chromium acceptance
         env:
           PK_AI_EMPLOYER_BROWSER_OPT_IN: disposable-employer-component-only
