@@ -161,3 +161,12 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - CI run `49505289448` (run 63) completed successfully after the composed-filter assertion correction. Native harness, syntax checks, disposable PostgreSQL startup, moderation/audit/RLS/ACL acceptance and cleanup all passed. Documentation commit run `49505315878` (run 64) also completed successfully.
 - Added another test for multilingual skill terms containing allowed reserved characters (`C++`, `C#`, Khmer) and preservation of the combined PostgREST filter expression through `URLSearchParams` serialization/decoding. Test commit: `5b8a3d83d5ab519ab9dd4f22d234d0635276759f`.
 - CI for this newest URL-encoding test is pending. Prior green runs do not include this new test. All successful database checks remain disposable reference-fixture tests, not live Foundation verification.
+
+
+## Native composed vacancy-search request acceptance (CI verified)
+
+- Extended `tests/auth-behavior.mjs` to invoke the actual native `searchServerVacancies()` request builder with combined title, location, industry, experience, USD salary, Cambodia publication-date and any-skill criteria.
+- The assertion inspects the resulting PostgREST URL and confirms the multilingual `C++`, `C#` and Khmer skill predicates coexist with salary/date conditions and survive URLSearchParams serialization/decoding.
+- Test commit: `a54fd6be5485c7ae330b811e58c8deca889a18a6`. Runs `49506803091` and `49506902117` exposed an over-escaped regular-expression assertion in the new test. The test pattern was corrected in commit `941b6e29a0862fe9581885533ab4adc321b06251`; no application runtime code was changed for this correction.
+- GitHub Actions run `49507010624` (run 69) on the correction commit completed successfully. All 11 reported job steps passed, including the full native harness, syntax checks, disposable PostgreSQL reference-integrity/moderation/RLS/ACL acceptance and fixture cleanup.
+- This is native-source execution with synthetic criteria and mocked Foundation transport plus a disposable database loaded from captured reference definitions/policies. It does not verify live hosted Foundation schema, grants, RLS, PostgREST behavior, storage authorization or a real signed-out browser session. The read-only Foundation capture and controlled operator/browser acceptance remain open.
