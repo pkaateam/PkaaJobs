@@ -153,3 +153,11 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Run `49505204096` reached the new composed salary/skill assertions; earlier native vacancy, cursor, date and existing filter tests passed.
 - The implementation composed the salary predicates and skill OR clause as intended. The new test's regular expression was over-escaped and therefore failed to match the literal `skills.ilike` text.
 - Corrected the assertion pattern in commit `05463c633e9bd0e4fcde4f66dcf82b7a173b7dcf`. No application runtime change was made. CI is pending for the corrected test.
+
+
+## CI reconciliation and multilingual filter URL coverage
+
+- Reconciled earlier pending notes: CI run `49504535413` (run 58) subsequently completed successfully, including native harness, disposable PostgreSQL acceptance and cleanup. The documentation commit was then verified by run `49504615194` (run 60), also successful.
+- CI run `49505289448` (run 63) completed successfully after the composed-filter assertion correction. Native harness, syntax checks, disposable PostgreSQL startup, moderation/audit/RLS/ACL acceptance and cleanup all passed. Documentation commit run `49505315878` (run 64) also completed successfully.
+- Added another test for multilingual skill terms containing allowed reserved characters (`C++`, `C#`, Khmer) and preservation of the combined PostgREST filter expression through `URLSearchParams` serialization/decoding. Test commit: `5b8a3d83d5ab519ab9dd4f22d234d0635276759f`.
+- CI for this newest URL-encoding test is pending. Prior green runs do not include this new test. All successful database checks remain disposable reference-fixture tests, not live Foundation verification.
