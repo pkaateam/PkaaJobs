@@ -238,3 +238,11 @@ No production migrations/writes, deployment, public release, merge, payment acti
 - Added `tests/dev-088-capture-manifest.test.mjs` with synthetic positive and negative cases, plus `docs/DEV-088-capture-manifest.example.json` and a runbook command for checking a completed manifest.
 - Important limit: this validator checks manifest structure and internal consistency only. It does not inspect export contents, authenticate the operator, verify project identity, prove SQL execution or establish hosted behavior. A valid manifest is a review-readiness aid, not a live-capture attestation.
 - The manifest validator, its synthetic tests and latest runbook guard are pending CI on the current branch head. No Foundation connection or production changes were made.
+
+
+### Capture manifest validator CI evidence
+
+- Run `49511704310` (run 100) passed the new manifest validator and synthetic acceptance suite, capture-script/runbook checks, native vacancy harness and disposable PostgreSQL moderation/RLS/ACL acceptance.
+- Tightened date validation to reject impossible calendar dates (for example, 31 February) as well as non-UTC timestamps. Added negative fixtures for impossible capture and redaction dates.
+- GitHub Actions run `49511759045` (run 102) passed on commit `14d9e103c19cff27a76b515734b6cbc89d507288`. All 13 reported steps succeeded, including syntax checks, manifest acceptance tests, read-only capture checks, PostgreSQL moderation/audit/RLS/ACL acceptance and fixture cleanup. [Run evidence](https://github.com/pkaateam/PkaaJobs/actions/runs/49511759045).
+- This is CI evidence for the manifest validator and synthetic fixtures only. No operator manifest or live Foundation export has been submitted or inspected.
