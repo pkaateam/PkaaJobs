@@ -2,6 +2,32 @@
 const DRAFT_FIELDS = new Set(["title","description","employment_type","location","salary_min","salary_max","currency","expires_at","job_category","industry","discipline","career_level","experience","work_mode","qualification","skills"]);
 function requireValue(value,name){if(typeof value!=="string"||!value.trim())throw new TypeError(name+" is required");return value.trim();}
 export function validateVacancyDraft(input){if(!input||typeof input!=="object"||Array.isArray(input))throw new TypeError("Vacancy draft must be an object");return{title:requireValue(input.title,"title"),description:requireValue(input.description,"description"),company_id:requireValue(input.company_id,"company_id")};}
+/** Translate the existing employer form's field names into the Foundation jobs schema.
+ * Personal contact details and browser-only fields are deliberately not persisted here.
+ * companyId must come from an authenticated, owner-authorized company selection.
+ */
+export function mapEmployerFormToFoundationDraft(form,companyId){
+ if(!form||typeof form!=="object"||Array.isArray(form))throw new TypeError("Employer form values must be an object");
+ const base=requireValue(form.jobBase,"location");
+ const district=typeof form.postDistrict==="string"?form.postDistrict.trim():"";
+ const skills=typeof form.preferred==="string"?form.preferred.split(",").map(v=>v.trim()).filter(Boolean):[];
+ const value=(key)=>typeof form[key]==="string"?form[key].trim():"";
+ return validateVacancyDraft({
+  company_id:companyId,
+  title:value("newJobTitle"),
+  description:value("newJobDescription"),
+  employment_type:value("newJobType")||null,
+  location:district?district+", "+base:base,
+  job_category:value("postingGroup")||null,
+  industry:value("postIndustry")||null,
+  discipline:value("newJobCategory")||null,
+  career_level:value("newJobLevel")||null,
+  experience:value("newJobExperience")||null,
+  work_mode:value("newJobMode")||null,
+  qualification:value("newJobQualification")||null,
+  skills
+ });
+}
 export function pickDraftFields(input){if(!input||typeof input!=="object"||Array.isArray(input))throw new TypeError("Vacancy changes must be an object");const result={};for(const [key,value] of Object.entries(input))if(DRAFT_FIELDS.has(key))result[key]=value;if(!Object.keys(result).length)throw new TypeError("No editable vacancy fields supplied");return result;}
 async function requireSignedInUser(client){if(!client?.auth?.getUser)throw new TypeError("A configured Supabase client is required");const{data,error}=await client.auth.getUser();if(error)throw error;if(!data?.user?.id)throw new Error("Sign-in is required");return data.user;}
 /** Create a private draft. Foundation RLS enforces company ownership and authorization. */
