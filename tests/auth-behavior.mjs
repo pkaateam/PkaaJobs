@@ -4011,19 +4011,19 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
    constructor(){this.disabled=false;this.hidden=false;this.textContent='';this.children=[];}
    replaceChildren(...nodes){this.children=[...nodes];}
  }
- async function runSearch({batch=[makeRow()],generationChange=false,accountChange=false}={}){
+ async function runSearch({batch=[makeRow()],generationChange=false,accountChange=false,criteria={title:'Engineer',location:'Phnom Penh',sort:'id'},cursor=null}={}){
    const nodes=Object.fromEntries(['serverVacancyStatus','serverVacancyPrev','serverVacancyNext','serverVacancyRetry','serverVacancyCards'].map(id=>[id,new SearchNode()]));
    let resolveApi,requests=[],rendered=null,catalogLoads=0;
    const ctx={
      serverSearchRevision:0,sessionGeneration:12,account:{user:{id:'candidate-a'}},
-     serverSearchCursors:[null],serverSearchRows:[],serverSearchNext:'',serverSearchRetry:null,
+     serverSearchCursors:[null,cursor],serverSearchRows:[],serverSearchNext:'',serverSearchRetry:null,
      URLSearchParams,Date,Math,Array,Object,String,Number,Boolean,Error,BigInt,
      el:id=>nodes[id],tr:english=>english,configure:()=>{},loadCatalog:()=>{catalogLoads++;},
      renderSharedVacancyCards:(node,rows)=>{rendered=rows;node.replaceChildren(...rows);},
      api:async(path)=>{requests.push(path);return new Promise(resolve=>{resolveApi=resolve;});}
    };
    runInNewContext(helperSource+'\n'+searchSource,ctx);
-   const pending=ctx.searchServerVacancies({title:'Engineer',location:'Phnom Penh',sort:'id'},0);
+   const pending=ctx.searchServerVacancies(criteria,cursor?1:0);
    assert.equal(requests.length,1,'Search must make one read request');
    assert.match(requests[0],/^\/rest\/v1\/jobs\?/);
    assert.match(requests[0],/status=eq\.approved/);
@@ -4047,6 +4047,31 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.equal(result.nodes.serverVacancyNext.disabled,true);
  assert.equal(result.rendered.length,1);
  console.log('PASS DEV-088 native public search returns and renders one valid approved, verified, unexpired synthetic vacancy');
+
+ // Verify the complete native request builder composes multilingual text,
+ // exact structured filters, salary/date predicates and any-skill OR clauses.
+ result=await runSearch({criteria:{
+   title:'R&D Engineer',location:'ភ្នំពេញ',industry:'中文',experience:'1–2 years',
+   salary:'$300 - $500',postedFrom:'2026-12-01',
+   skills:'C++, C#, ខ្មែរ',skillMode:'any',sort:'id'
+ }});
+ const integrated=new URLSearchParams(result.requests[0].split('?')[1]);
+ assert.equal(integrated.get('title'),'ilike.*R&D Engineer*');
+ assert.equal(integrated.get('location'),'ilike.*ភ្នំពេញ*');
+ assert.equal(integrated.get('industry'),'eq.中文');
+ assert.equal(integrated.get('experience'),'eq.1–2 years');
+ assert.equal(integrated.get('currency'),'eq.USD');
+ assert.equal(integrated.get('published_at'),'gte.2026-11-30T17:00:00.000Z');
+ const integratedAnd=integrated.get('and');
+ assert.match(integratedAnd,/salary_min/);
+ assert.match(integratedAnd,/skills\\.ilike/);
+ assert.match(integratedAnd,/c\\+\\+/);
+ assert.match(integratedAnd,/c#/);
+ assert.match(integratedAnd,/ខ្មែរ/);
+ const roundTrip=new URLSearchParams(integrated.toString());
+ assert.equal(roundTrip.get('and'),integratedAnd,'Combined PostgREST expression survives URL encoding');
+ console.log('PASS DEV-088 native request composes multilingual text, structured, salary, date and any-skill filters');
+
 
  for(const [label,overrides] of [
    ['unverified company',{companies:{id:companyId,owner_id:ownerId,name:'Synthetic Employer',verification_status:'unverified'}}],
