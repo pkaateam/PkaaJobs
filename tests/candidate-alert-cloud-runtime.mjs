@@ -581,16 +581,20 @@ export async function verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lif
   };
   assert.deepEqual(await request(b,own),lifecycleRow);
   phase='protected-administrator-missing-state';
-  const administrator=fixtures.admin;
+  phase='administrator-fixture-validation';
+   const administrator=fixtures.admin;
   assert.match(administrator.id,uuid);
   assert.ok(![a.id,b.id,employer.id].includes(administrator.id));
-  assert.deepEqual(await adapter.readRoles(administrator.id,administrator.token),['admin']);
-  const verifiedAdmin=await adapter.getUser(administrator.token);
+  phase='administrator-role-verification';
+   assert.deepEqual(await adapter.readRoles(administrator.id,administrator.token),['admin']);
+  phase='administrator-identity-verification';
+   const verifiedAdmin=await adapter.getUser(administrator.token);
   assert.equal(verifiedAdmin.id,administrator.id);assert.equal(verifiedAdmin.is_anonymous,false);
   // Execute the exact reviewed private database transition in the disposable
   // stack. Extract only its event table and function, not hosted policies,
   // operation orchestration, grants, or other protected entrypoints.
-  const gateProposal=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
+  phase='administrator-proposal-setup';
+   const gateProposal=readFileSync(new URL('../database/proposals/account-access-gate.sql',import.meta.url),'utf8');
   const gateStart=gateProposal.indexOf('create table private.account_access_events (');
   const gateEnd=gateProposal.indexOf('-- Durable journal proposal.',gateStart);
   assert.ok(gateStart>=0&&gateEnd>gateStart);
