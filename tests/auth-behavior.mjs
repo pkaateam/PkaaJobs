@@ -3981,3 +3981,105 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.ok(refreshSource.includes('currentVacancyExpiry(row.expires_at)'));
  console.log('PASS DEV-088 public database search and shared refresh enforce approved, verified-owner and expiry boundaries');
 }
+
+
+// DEV-088: execute native public vacancy discovery against synthetic Foundation responses.
+{
+ const searchStart=source.indexOf('async function searchServerVacancies(criteria,page=0){');
+ const searchEnd=source.indexOf("el('serverVacancyRetry').onclick",searchStart);
+ assert.ok(searchStart>=0&&searchEnd>searchStart,'Native public vacancy search must remain discoverable');
+ const searchSource=source.slice(searchStart,searchEnd);
+ const vacancyId='40000000-0000-4000-8000-000000000021';
+ const companyId='30000000-0000-4000-8000-000000000021';
+ const ownerId='20000000-0000-4000-8000-000000000021';
+ const makeRow=(overrides={})=>({
+   id:vacancyId,title:'Synthetic Public Engineer',description:'Synthetic public vacancy',
+   location:'Phnom Penh',employment_type:'Full-time',company_id:companyId,created_by:ownerId,
+   expires_at:new Date(Date.now()+86400000).toISOString(),status:'approved',
+   salary_min:300,salary_max:500,currency:'USD',created_at:'2026-12-10T00:00:00Z',
+   published_at:'2026-12-11T00:00:00Z',job_category:'Engineering',industry:'Construction',
+   discipline:'Civil',career_level:'Mid',experience:'3 years',work_mode:'On-site',
+   qualification:'Degree',skills:'AutoCAD',
+   companies:{id:companyId,owner_id:ownerId,name:'Synthetic Verified Employer',logo_url:null,verification_status:'verified'},
+   ...overrides
+ });
+ class SearchNode{
+   constructor(){this.disabled=false;this.hidden=false;this.textContent='';this.children=[];}
+   replaceChildren(...nodes){this.children=[...nodes];}
+ }
+ async function runSearch({batch=[makeRow()],generationChange=false,accountChange=false}={}){
+   const nodes=Object.fromEntries(['serverVacancyStatus','serverVacancyPrev','serverVacancyNext','serverVacancyRetry','serverVacancyCards'].map(id=>[id,new SearchNode()]));
+   let resolveApi,requests=[],rendered=null,catalogLoads=0;
+   const ctx={
+     serverSearchRevision:0,sessionGeneration:12,account:{user:{id:'candidate-a'}},
+     serverSearchCursors:[null],serverSearchRows:[],serverSearchNext:'',serverSearchRetry:null,
+     serverVacancyTerm:value=>String(value||'').trim(),
+     serverVacancyStructuredTerm:value=>String(value||'').trim(),
+     addServerVacancyRangeFilters:()=>{},addServerVacancySkills:()=>{},
+     addVacancyCursor:()=>{},vacancyAfter:()=>true,vacancyPublicationKey:()=>true,
+     currentVacancyExpiry:value=>value==null||Date.parse(value)>Date.now(),
+     URLSearchParams,Date,Math,Array,Object,String,Number,Boolean,Error,
+     el:id=>nodes[id],tr:english=>english,configure:()=>{},loadCatalog:()=>{catalogLoads++;},
+     renderSharedVacancyCards:(node,rows)=>{rendered=rows;node.replaceChildren(...rows);},
+     api:async(path)=>{requests.push(path);return new Promise(resolve=>{resolveApi=resolve;});}
+   };
+   runInNewContext(searchSource,ctx);
+   const pending=ctx.searchServerVacancies({title:'Engineer',location:'Phnom Penh',sort:'id'},0);
+   assert.equal(requests.length,1,'Search must make one read request');
+   assert.match(requests[0],/^\/rest\/v1\/jobs\?/);
+   assert.match(requests[0],/status=eq\.approved/);
+   assert.match(requests[0],/companies\.verification_status=eq\.verified/);
+   assert.match(requests[0],/companies%21inner/);
+   assert.match(requests[0],/expires_at/);
+   if(generationChange)ctx.sessionGeneration++;
+   if(accountChange)ctx.account={user:{id:'candidate-b'}};
+   resolveApi(batch);
+   await pending;
+   return {ctx,nodes,rendered,requests,catalogLoads};
+ }
+ let result=await runSearch();
+ assert.equal(result.ctx.serverSearchRows.length,1);
+ assert.equal(result.ctx.serverSearchRows[0].id,vacancyId);
+ assert.equal(result.ctx.serverSearchRows[0].approved,true);
+ assert.equal(result.ctx.serverSearchRows[0].verified,true);
+ assert.equal(result.ctx.serverSearchRows[0].company,'Synthetic Verified Employer');
+ assert.equal(result.nodes.serverVacancyStatus.textContent,'Database results · Page 1');
+ assert.equal(result.nodes.serverVacancyPrev.disabled,true);
+ assert.equal(result.nodes.serverVacancyNext.disabled,true);
+ assert.equal(result.rendered.length,1);
+ console.log('PASS DEV-088 native public search returns and renders one valid approved, verified, unexpired synthetic vacancy');
+
+ for(const [label,overrides] of [
+   ['unverified company',{companies:{id:companyId,owner_id:ownerId,name:'Synthetic Employer',verification_status:'unverified'}}],
+   ['company/creator mismatch',{companies:{id:companyId,owner_id:'20000000-0000-4000-8000-000000000099',name:'Synthetic Employer',verification_status:'verified'}}],
+   ['pending status',{status:'pending'}],
+   ['rejected status',{status:'rejected'}],
+   ['expired vacancy',{expires_at:new Date(Date.now()-86400000).toISOString()}],
+   ['missing company',{companies:null}],
+   ['malformed vacancy id',{id:'not-a-uuid'}]
+ ]){
+   result=await runSearch({batch:[makeRow(overrides)]});
+   assert.equal(result.ctx.serverSearchRows.length,0,label+' must not enter public results');
+   assert.equal(result.nodes.serverVacancyCards.children.length,0,label+' must not be rendered');
+   assert.equal(result.nodes.serverVacancyNext.disabled,true,label+' must not enable pagination');
+   assert.equal(result.nodes.serverVacancyRetry.hidden,false,label+' must fail closed and permit retry');
+ }
+ console.log('PASS DEV-088 public search rejects unverified, mismatched-owner, pending, rejected, expired and malformed rows');
+
+ result=await runSearch({batch:[makeRow(),makeRow({id:'40000000-0000-4000-8000-000000000022'})]});
+ assert.equal(result.ctx.serverSearchRows.length,2);
+ assert.equal(result.ctx.serverSearchNext,'','A short page must not advertise another page');
+ result=await runSearch({batch:Array.from({length:51},(_,i)=>makeRow({id:'40000000-0000-4000-8000-'+String(i+1).padStart(12,'0')}))});
+ assert.equal(result.ctx.serverSearchRows.length,50);
+ assert.notEqual(result.ctx.serverSearchNext,'','A 51-row response must expose a next-page cursor');
+ assert.equal(result.nodes.serverVacancyNext.disabled,false);
+ console.log('PASS DEV-088 public search validates bounded 50-row pagination and next-page cursor behavior');
+
+ result=await runSearch({generationChange:true});
+ assert.equal(result.ctx.serverSearchRows.length,0,'Stale session generation must discard response');
+ assert.equal(result.nodes.serverVacancyCards.children.length,0);
+ result=await runSearch({accountChange:true});
+ assert.equal(result.ctx.serverSearchRows.length,0,'Changed account identity must discard response');
+ assert.equal(result.nodes.serverVacancyCards.children.length,0);
+ console.log('PASS DEV-088 public search discards responses after session generation or account identity changes');
+}
