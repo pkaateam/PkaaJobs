@@ -1,0 +1,30 @@
+name: PKAATEAM exact-SHA cross-repository contract
+
+on:
+  push:
+    branches: [develop/pkaateam-cv-duplicate-json-hardening-20261216]
+  pull_request:
+    branches: [develop/pkaateam-ai-native-20261215]
+
+permissions:
+  contents: read
+
+jobs:
+  cross-repository-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PkaaJobs review head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Checkout pinned PkaaCV exporter and validator
+        uses: actions/checkout@v4
+        with:
+          repository: pkaateam/PkaaCV
+          ref: 2493dd7172f5b3fdda1dce1dc5dae4cca909ddcf
+          path: .cross-repo/PkaaCV
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify exact-SHA PkaaCV to PkaaJobs v1 contract
+        run: node --test tests/pkaateam-cross-repo-contract.test.mjs
