@@ -57,3 +57,21 @@ test('recovery preserves independent copies of synthetic document bytes',async()
  assert.deepEqual(restored.graph.job,graph.job);
  assert.deepEqual(restored.graph.company,graph.company);
 });
+
+import {verifyDependencyRows} from './v1-069-recovery-dependencies.mjs';
+test('original dependency validator preserves synthetic review and history records',()=>{
+ const ids={company:id(1),employer:id(2),job:id(3),application:id(4),candidate:id(5),other:id(7),admin:id(8)};
+ const verificationIds={approved:id(10),rejected:id(11)};
+ const g=structuredClone(graph);
+ g.company.verification_status='verified';g.job.status='approved';
+ const t='2026-01-01T00:00:00Z';
+ const verifications=Object.entries(verificationIds).map(([status,v])=>({id:v,status,company_id:ids.company,employer_id:ids.employer,reviewed_by:ids.admin,document_path:ids.employer+'/'+ids.company+'/'+v+'.pdf',reviewed_at:t}));
+ const reviews=['approved','rejected'].map((action,i)=>({id:id(20+i),action,job_id:ids.job,reviewer_id:ids.admin,created_at:t}));
+ const history=[{id:id(30),application_id:ids.application,changed_by:ids.candidate,old_status:null,new_status:'submitted'}];
+ const audit=[...verifications.map(v=>({source:'company_review',event_id:v.id,action:v.status,event_at:t,captured_at:t})),...reviews.map(v=>({source:'vacancy',event_id:v.id,action:v.action,event_at:t,captured_at:t}))];
+ const result=verifyDependencyRows(g,ids,verificationIds,{verifications,reviews,history,audit,verificationBucket:{id:'employer-verification',public:false,file_size_limit:10485760,allowed_mime_types:['application/pdf','image/jpeg','image/png']}});
+ assert.deepEqual(result.verifications,verifications);
+ assert.deepEqual(result.reviews,reviews);
+ assert.deepEqual(result.history,history);
+ assert.equal(result.audit.length,4);
+});
