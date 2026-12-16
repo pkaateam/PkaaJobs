@@ -118,7 +118,8 @@ const refreshCalls=[];
 const refreshSession=(id,token)=>({user:{id},access_token:'old-access',refresh_token:token,expires_at:1});
 const refreshedSession=(id,token)=>({user:{id},access_token:'new-access',refresh_token:token,expires_in:3600});
 let refreshPersists=0;
-const refreshCtx={sessionGeneration:1,account:refreshSession('first','first-token'),refreshPending:null,project:'https://example.invalid',clientKey:'fixture',persistSession:()=>{refreshPersists++},fetch:(url,init)=>new Promise(resolve=>refreshCalls.push({body:JSON.parse(init.body),resolve}))};
+const refreshEvents=[];
+const refreshCtx={Event,window:{dispatchEvent:event=>{assert.ok(event instanceof Event);refreshEvents.push({type:event.type,owner:refreshCtx.account?.user?.id,persisted:refreshPersists});return true;}},sessionGeneration:1,account:refreshSession('first','first-token'),refreshPending:null,project:'https://example.invalid',clientKey:'fixture',persistSession:()=>{refreshPersists++},fetch:(url,init)=>new Promise(resolve=>refreshCalls.push({body:JSON.parse(init.body),resolve}))};
 runInNewContext(source.slice(refreshStart,refreshEnd),refreshCtx);
 const firstRefresh=refreshCtx.ensureSession();
 const joinedRefresh=refreshCtx.ensureSession();
@@ -134,12 +135,14 @@ refreshCalls[0].resolve({ok:true,json:async()=>refreshedSession('first','stale-t
 await Promise.all([firstRejected,joinedRejected]);
 assert.equal(refreshCtx.account.user.id,'second');
 assert.equal(refreshPersists,0);
+assert.deepEqual(refreshEvents,[],'Stale refresh must not notify integrated workspaces');
 const joinedSecond=refreshCtx.ensureSession();
 assert.equal(refreshCalls.length,2,'Old completion must not clear new refresh lock');
 refreshCalls[1].resolve({ok:true,json:async()=>refreshedSession('second','rotated-token')});
 await Promise.all([secondRefresh,joinedSecond]);
 assert.equal(refreshCtx.account.refresh_token,'rotated-token');
 assert.equal(refreshPersists,1);
+assert.deepEqual(refreshEvents,[{type:'pkaa-local-preparation-session-refresh',owner:'second',persisted:1}]);
 assert.equal(refreshCtx.refreshPending,null);
 refreshCtx.account.expires_at=1;
 const invalidRefresh=refreshCtx.ensureSession();
@@ -154,6 +157,7 @@ refreshCalls[3].resolve({ok:true,json:async()=>refreshedSession('second','retry-
 await retryRefresh;
 assert.equal(refreshCtx.account.refresh_token,'retry-token');
 assert.equal(refreshPersists,2);
+assert.deepEqual(refreshEvents,[{type:'pkaa-local-preparation-session-refresh',owner:'second',persisted:1},{type:'pkaa-local-preparation-session-refresh',owner:'second',persisted:2}],'Only valid persisted refreshes notify integrated workspaces');
 // A definitive Auth rejection clears the current browser session, but a stale
 // rejection cannot clear a newer login and a transient outage permits retry.
 const cleanupCalls=[];
@@ -181,7 +185,8 @@ assert.equal(cloudElements.cloudAdmin.hidden,true);
 assert.equal(cloudElements.cloudAccount.hidden,true);
 assert.equal(cloudElements.cloudCredentials.hidden,false);
 assert.deepEqual(cleanupCalls,['clearAccountApplications','lockLocalAdmin','closeUserDropdown','pending','updateAuthUI','renderJobs']);
-console.log('PASS account-isolated token refresh, definitive rejection cleanup and transient failure recovery');
+assert.equal(refreshEvents.length,2,'Rejected or transient refresh must not notify integrated workspaces');
+console.log('PASS account-isolated token refresh, integrated refresh event continuity, definitive rejection cleanup and transient failure recovery');
 
  // CAN-R05-I-C01: authentication must clear private workspace before loading the new owner.
  const privacyAuthStart=source.indexOf(' function showAuthenticated(){');
