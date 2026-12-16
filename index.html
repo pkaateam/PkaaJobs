@@ -6439,7 +6439,7 @@ commit;
        await reconcileStage();
      }finally{
        if(stageNotice.textContent===pendingStageMessage)stageNotice.textContent='';
-       stage.disabled=save.disabled=!employerActive()||needsStageRefresh||!hiringStages.includes(row.status);
+       stage.disabled=save.disabled=needsStageRefresh||!hiringStages.includes(row.status);
      }
    };
    card.append(stage,save,stageNotice);if(filterNotice)card.append(filterNotice);return card;
