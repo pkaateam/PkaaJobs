@@ -1,0 +1,45 @@
+name: PkaaTeam Ecosystem P0.1 scoped acceptance
+on:
+  push:
+    branches:
+      - develop/pk-team-telegram-001-p01-identity
+permissions:
+  contents: read
+concurrency:
+  group: pkaateam-ecosystem-p01-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  scoped-telegram-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing isolated Telegram regressions
+        run: |
+          set -e
+          for f in candidate-job-alert-match telegram-bot telegram-job-search-composition telegram-account-auth-context telegram-account-link telegram-account-link-composition telegram-mini-app-auth telegram-mini-app-preview telegram-dual-bot-composition; do
+            node "tests/$f.mjs"
+          done
+      - name: P0.1 new proof boundary, branding and localization tests
+        run: node --test tests/pkaateam-ecosystem-p01.test.mjs
+  offline-mini-app-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline Mini App Chromium fixture
+        run: |
+          set -e
+          CHROME_BIN="$(command -v google-chrome)"
+          export CHROME_BIN
+          node tests/telegram-mini-app-browser.mjs

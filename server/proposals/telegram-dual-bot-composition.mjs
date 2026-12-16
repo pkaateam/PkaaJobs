@@ -4,7 +4,8 @@ import {createTelegramFounderBotProposal} from './telegram-founder-bot.mjs';
 import {createTelegramPublicVacancyReader} from './telegram-public-vacancies.mjs';
 import {createFounderGithubSummary} from './telegram-founder-github-summary.mjs';
 import {createTelegramAIOrchestrator} from './telegram-ai-orchestrator.mjs';
-import {createTelegramAccountLink} from './telegram-account-link.mjs';
+import {createTelegramAccountTransactionStore} from './telegram-account-transaction-store.mjs';
+import {createTelegramAccountAuthContext} from './telegram-account-auth-context.mjs';
 import {createTelegramNotificationDispatch} from './telegram-notification-dispatch.mjs';
 import {founderQuotationFilters} from './telegram-founder-quotation-summary.mjs';
 const secret=/^[A-Za-z0-9_-]{32,256}$/;
@@ -56,11 +57,22 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
  };
  const admit=(role,fn)=>typeof fn==='function'?({updateId,chatId})=>fn({namespace:role,updateId,chatId}):undefined;
  const makePresentation=(role,config)=>{const present=createTelegramAIOrchestrator({enabled:gates.ai===true&&config.enabled===true,provider:config.provider,admitRequest:config.admitRequest});return ({intent,locale})=>present({role,intent,locale});};
+ // The public-side association may only use the existing proof-bound
+ // transaction store. A legacy caller-provided confirmation boolean is not
+ // an account capability. No Founder credential or connection is reused.
+ const accountEnabled=Object.hasOwn(gates,'accountLink')&&gates.accountLink===true&&
+  [account.connect,account.verifyCredential,account.readRoles,account.readSessionEvidence].every(f=>typeof f==='function')&&
+  typeof account.expectedLogin==='string'&&account.expectedLogin.length>0&&
+  typeof account.userBotToken==='string'&&account.userBotToken.length>=20;
+ const accountTransaction=createTelegramAccountTransactionStore({
+  enabled:accountEnabled,connect:account.connect,expectedLogin:account.expectedLogin,userBotToken:account.userBotToken,now:account.now,
+  verifySession:createTelegramAccountAuthContext({enabled:accountEnabled,verifyCredential:account.verifyCredential,readRoles:account.readRoles,readSessionEvidence:account.readSessionEvidence,now:account.now})
+ });
  // Presentation is an internal review capability, not a webhook or arbitrary AI endpoint.
  return Object.freeze({
-  userWebhook:createTelegramBotProposal({enabled:userOn,webhookSecret:user.webhookSecret,readPublicJobs,admitUpdate:admit('user',user.admitUpdate),now:user.now}),
+  userWebhook:createTelegramBotProposal({enabled:userOn,webhookSecret:user.webhookSecret,readPublicJobs,admitUpdate:admit('user',user.admitUpdate),getLanguagePreference:user.getLanguagePreference,saveLanguagePreference:user.saveLanguagePreference,now:user.now}),
   founderWebhook:createTelegramFounderBotProposal({enabled:founderOn,webhookSecret:founder.webhookSecret,userBotWebhookSecret:user.webhookSecret,founderId:founder.id,admitUpdate:admit('founder',founder.admitUpdate),readSummary,now:founder.now}),
-  accountLink:createTelegramAccountLink({enabled:gates.accountLink===true,userBotToken:account.userBotToken,verifySession:account.verifySession,store:account.store,now:account.now}),
+  accountLink:accountEnabled?accountTransaction:unavailable,
   userNotification:createTelegramNotificationDispatch({enabled:gates.userNotification===true,role:'user',store:user.notificationStore,deliver:user.deliver}),
   founderNotification:createTelegramNotificationDispatch({enabled:gates.founderNotification===true,role:'founder',founderId:founder.id,store:founder.notificationStore,deliver:founder.deliver}),
   userPresentation:makePresentation('user',ai.user||{}),

@@ -9,7 +9,8 @@ import {randomUUID} from 'node:crypto';
 const base=new URL('../previews/',import.meta.url);
 const html=readFileSync(new URL('telegram-mini-app.html',base),'utf8');
 const modules=new Map(['telegram-mini-app-preview.mjs','telegram-mini-app-model.mjs'].map(name=>['/'+name,readFileSync(new URL(name,base),'utf8')]));
-const labels=['viewport','initial results','locale','translated label','overflow','touch targets','labels','focus','keyword search','location search','empty results','reset results','preview privacy','unexpected exception'];
+const originalLogo=readFileSync(new URL('PkaaChaan-flower.png',base));
+const labels=['brand','viewport','initial results','locale','translated label','overflow','touch targets','labels','focus','keyword search','location search','empty results','reset results','preview privacy','unexpected exception'];
 async function verify(width){
  const dir=mkdtempSync(join(tmpdir(),'pkaa-mini-preview-')),route='/result/'+randomUUID();
  const testCode=`
@@ -21,8 +22,11 @@ function submit(){el("searchForm").requestSubmit()}
 try{
  await frame();
  check(innerWidth===${width},"viewport");
+ check(document.querySelector(".brand-name").textContent==="PkaaJobs Mini App","brand");
+ const mark=document.querySelector(".brand-mark");await mark.decode();
+ check(mark.naturalWidth===377&&mark.naturalHeight===366,"brand");
  check(el("results").querySelectorAll("article").length===3,"initial results");
- for(const [lang,title] of [["km","ស្វែងរកការងារ"],["zh-Hans","查找职位"],["en","Find jobs"]]){
+ for(const [lang,title] of [["km","ស្វែងរកការងារបន្ទាប់របស់អ្នក"],["zh-Hans","寻找您的下一份工作"],["en","Find your next job"]]){
   el("language").value=lang;el("language").dispatchEvent(new Event("change"));
   await frame();
   check(document.documentElement.lang===lang,"locale");
@@ -40,10 +44,10 @@ try{
  el("query").value="";el("location").value="Battambang";submit();
  check(el("results").querySelectorAll("article").length===1&&el("results").textContent.includes("Accounting Assistant"),"location search");
  el("query").value="unmatched synthetic";submit();
- check(el("results").children.length===0&&el("resultsStatus").textContent==="No matching example vacancies.","empty results");
+ check(el("results").children.length===0&&el("resultsStatus").textContent==="No sample jobs match your search.","empty results");
  el("query").value="";el("location").value="";submit();
  check(el("results").children.length===3,"reset results");
- check(!document.querySelector('input[type=password],input[type=file]')&&el("previewNotice").textContent.includes("No live jobs")&&el("resultsStatus").getAttribute("aria-live")==="polite","preview privacy");
+ check(!document.querySelector('input[type=password],input[type=file]')&&el("previewNotice").textContent.includes("Live job search and account features are not connected.")&&el("resultsStatus").getAttribute("aria-live")==="polite","preview privacy");
  await fetch(${JSON.stringify(route)},{method:"POST",body:JSON.stringify({ok:true})});
 }catch{await fetch(${JSON.stringify(route)},{method:"POST",body:JSON.stringify({ok:false,failure})});}
 `;
@@ -52,6 +56,7 @@ try{
   res.setHeader('Cache-Control','no-store');
   if(req.method==='GET'&&req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><body style="margin:0"><iframe title="Exact Mini App preview" src="/fixture" style="border:0;display:block;width:'+width+'px;height:844px"></iframe></body></html>');return;}
   if(req.method==='GET'&&req.url==='/fixture'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html.replace('</body>','<script type="module" src="/fixture-check.mjs"></script></body>'));return;}
+  if(req.method==='GET'&&req.url==='/PkaaChaan-flower.png'){res.setHeader('Content-Type','image/png');res.end(originalLogo);return;}
   if(req.method==='GET'&&(modules.has(req.url)||req.url==='/fixture-check.mjs')){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(req.url==='/fixture-check.mjs'?testCode:modules.get(req.url));return;}
   if(req.method==='POST'&&req.url===route){let body='';req.on('data',b=>{body+=b;if(body.length>512)req.destroy();});req.on('end',()=>{res.end('ok');try{const r=JSON.parse(body);if(r.ok===true)settle();else reject(Error(labels.includes(r.failure)?r.failure:'unclassified'));}catch{reject(Error('Invalid report'));}});return;}
   res.statusCode=404;res.end();

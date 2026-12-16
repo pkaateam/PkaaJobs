@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#30266f">
-<title>PkaaJobs | Telegram Mini App Preview</title>
+<title>PkaaJobs Mini App | Offline Preview</title>
 <style>
 :root{color-scheme:light;--ink:#242044;--brand:#30266f;--violet:#6654d9;--violet-soft:#f0edff;--line:#e7e4f1;--muted:#68657b;--surface:#fff;--canvas:#f7f6fc;--success:#27765d}
 *{box-sizing:border-box}
@@ -13,9 +13,9 @@ body{margin:0;background:var(--canvas);color:var(--ink);font:16px/1.5 Inter,ui-s
 main{width:min(100% - 28px,620px);margin:0 auto;padding:22px 0 max(30px,env(safe-area-inset-bottom))}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
 .brand{display:flex;align-items:center;gap:11px;min-width:0}
-.brand-mark{width:42px;height:42px;border-radius:13px;background:linear-gradient(145deg,var(--brand),var(--violet));display:grid;place-items:center;color:#fff;font-size:23px;font-weight:700;box-shadow:0 5px 14px #30266f2b}
-.brand-name{font-size:20px;line-height:1.15;font-weight:800;letter-spacing:-.45px;color:var(--brand)}
-.brand-caption{font-size:12px;color:var(--muted);margin-top:3px}
+.brand-mark{width:42px;height:42px;flex:0 0 42px;object-fit:contain;display:block}
+.brand-name{overflow-wrap:anywhere;font-size:20px;line-height:1.15;font-weight:800;letter-spacing:-.45px;color:var(--brand)}
+.brand-caption{overflow-wrap:anywhere;font-size:12px;color:var(--muted);margin-top:3px}
 .language{display:flex;align-items:center;gap:8px}
 label{display:block;font-size:13px;font-weight:650;color:var(--muted);margin:0 0 6px}
 select,input,button{font:inherit;min-height:46px;border:1px solid var(--line);border-radius:12px;padding:10px 13px;color:var(--ink);background:#fff;max-width:100%}
@@ -62,7 +62,7 @@ footer{border-top:1px solid var(--line);margin-top:22px;padding-top:15px;font-si
 </head>
 <body><main>
 <header class="topbar">
- <div class="brand"><div class="brand-mark" aria-hidden="true">✿</div><div><div class="brand-name">PkaaJobs</div><div class="brand-caption" id="brandCaption">Your next opportunity starts here</div></div></div>
+ <div class="brand"><img class="brand-mark" src="./PkaaChaan-flower.png" alt="" width="42" height="42"><div><div class="brand-name">PkaaJobs Mini App</div><div class="brand-caption" id="brandCaption">Your next opportunity starts here</div></div></div>
  <div class="language"><div><label for="language" id="languageLabel">Language</label><select id="language"><option value="km" lang="km">ខ្មែរ</option><option value="en" selected>English</option><option value="zh-Hans" lang="zh-Hans">简体中文</option></select></div></div>
 </header>
 <section class="hero" aria-labelledby="welcomeHeading"><h1 id="welcomeHeading">Find work that moves you forward.</h1><p id="welcomeText">Explore opportunities from employers on PkaaJobs.</p><span class="preview-tag" id="previewTag">Preview mode · Sample jobs</span></section>

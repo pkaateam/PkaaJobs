@@ -2,9 +2,9 @@
 import {timingSafeEqual} from 'node:crypto';
 import {recognizeTelegramIntent} from './telegram-intent.mjs';
 const copy={
- en:{welcome:'Welcome to PkaaJobs! Find your next opportunity.',menuJobs:'Find Jobs',menuSearch:'Search Jobs',menuHelp:'Help',menuAccount:'Connect Account',help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
- km:{welcome:'សូមស្វាគមន៍មកកាន់ PkaaJobs! ស្វែងរកឱកាសការងារបន្ទាប់របស់អ្នក។',menuJobs:'ស្វែងរកការងារ',menuSearch:'ស្វែងរកតាមពាក្យ',menuHelp:'ជំនួយ',menuAccount:'ភ្ជាប់គណនី',help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
- zh:{welcome:'欢迎使用 PkaaJobs！寻找您的下一份工作机会。',menuJobs:'查找职位',menuSearch:'搜索职位',menuHelp:'帮助',menuAccount:'连接账户',help:'PkaaJobs | /jobs — 最新职位；/search <职位名称> — 搜索；/help — 帮助。请勿在此发送密码或简历。',empty:'未找到匹配的公开职位。',unavailable:'暂时无法获取公开职位。',deferred:'账户绑定和提醒尚未启用。请使用 PkaaJobs 网站。',heading:'公开职位'}
+ en:{welcome:'PkaaJobs Smart Bot\nWelcome to PkaaJobs! Find your next opportunity.',menuJobs:'Find Jobs',menuSearch:'Search Jobs',menuHelp:'Help',menuAccount:'Connect Account',help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
+ km:{welcome:'PkaaJobs Smart Bot\nសូមស្វាគមន៍មកកាន់ PkaaJobs! ស្វែងរកឱកាសការងារបន្ទាប់របស់អ្នក។',menuJobs:'ស្វែងរកការងារ',menuSearch:'ស្វែងរកតាមពាក្យ',menuHelp:'ជំនួយ',menuAccount:'ភ្ជាប់គណនី',help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
+ zh:{welcome:'PkaaJobs Smart Bot\n欢迎使用 PkaaJobs！寻找您的下一份工作机会。',menuJobs:'查找职位',menuSearch:'搜索职位',menuHelp:'帮助',menuAccount:'连接账户',help:'PkaaJobs | /jobs — 最新职位；/search <职位名称> — 搜索；/help — 帮助。请勿在此发送密码或简历。',empty:'未找到匹配的公开职位。',unavailable:'暂时无法获取公开职位。',deferred:'账户绑定和提醒尚未启用。请使用 PkaaJobs 网站。',heading:'公开职位'}
 };
 const secretPattern=/^[A-Za-z0-9_-]{32,256}$/;
 function authorized(expected,received){
@@ -28,7 +28,7 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   if(typeof admitUpdate!=='function')return response(503);
   try{if(await admitUpdate({updateId:update.update_id,chatId:m.chat.id})!==true)return response(200);}catch{return response(503);}
   let selected=locale(m.from.language_code);
-  if(typeof getLanguagePreference==='function'){try{const saved=await getLanguagePreference({telegramUserId:m.from.id});if(['en','km','zh'].includes(saved))selected=saved;}catch{}}
+  if(typeof getLanguagePreference==='function'){try{const saved=await getLanguagePreference({telegramUserId:m.from.id});if(['en','km','zh','zh-Hans'].includes(saved))selected=saved==='zh-Hans'?'zh':saved;}catch{}}
   const t=copy[selected],labels=languageLabels[selected];
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
   const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:t.menuJobs},{text:t.menuSearch}],[{text:t.menuHelp},{text:t.menuAccount}],[{text:labels.language}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
@@ -39,13 +39,13 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   const chosenLanguage=command===labels.en?'en':command===labels.km?'km':command===labels.zh?'zh':null;
   if(chosenLanguage){if(typeof saveLanguagePreference!=='function')return reply(labels.failed);try{const saved=await saveLanguagePreference({telegramUserId:m.from.id,language:chosenLanguage,explicitUserChoice:true});return reply(saved===true?languageLabels[chosenLanguage].saved:labels.failed);}catch{return reply(labels.failed);}}
   if(command===t.menuJobs)m.text='/jobs';
-  if(command===t.menuSearch)return reply(({en:'Send: /search <job title>. Example: /search Accountant in Phnom Penh',km:'ផ្ញើ៖ /search <មុខតំណែង>។ ឧទាហរណ៍៖ /search Accountant in Phnom Penh',zh:'发送：/search <职位名称>。例如：/search Accountant in Phnom Penh'})[locale(m.from.language_code)]);
+  if(command===t.menuSearch)return reply(({en:'Send: /search <job title>. Example: /search Accountant in Phnom Penh',km:'ផ្ញើ៖ /search <មុខតំណែង>។ ឧទាហរណ៍៖ /search Accountant in Phnom Penh',zh:'发送：/search <职位名称>。例如：/search Accountant in Phnom Penh'})[selected]);
   if(command===t.menuHelp)return reply(t.help);
   if(command===t.menuAccount)return reply(t.deferred);
   const {intent,query='',location='',employmentType=''}=recognizeTelegramIntent({role:'user',text:m.text});
   if(intent==='unknown'||intent==='help')return reply(t.help);
   if(intent==='deferred')return reply(t.deferred);
-  if(intent==='unsupported')return reply(({en:'This search constraint is not supported yet. Try a job title, location and employment type.',km:'លក្ខខណ្ឌស្វែងរកនេះមិនទាន់គាំទ្រទេ។ សូមសាកល្បងមុខតំណែង ទីតាំង និងប្រភេទការងារ។',zh:'暂不支持此搜索条件。请尝试职位、地点和就业类型。'})[locale(m.from.language_code)]);
+  if(intent==='unsupported')return reply(({en:'This search constraint is not supported yet. Try a job title, location and employment type.',km:'លក្ខខណ្ឌស្វែងរកនេះមិនទាន់គាំទ្រទេ។ សូមសាកល្បងមុខតំណែង ទីតាំង និងប្រភេទការងារ។',zh:'暂不支持此搜索条件。请尝试职位、地点和就业类型。'})[selected]);
   if(intent!=='jobs'&&intent!=='search')return reply(t.help);
   if(typeof readPublicJobs!=='function')return reply(t.unavailable);
   try{

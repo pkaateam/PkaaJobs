@@ -27,21 +27,19 @@ export function createTelegramAccountLinkComposition({
   readSessionEvidence,
   now
  });
- const link=createTelegramAccountLink({
-  enabled:available,
-  userBotToken,
-  verifySession,
-  store,
-  now
- });
  return async request=>{
   if(!available)return Object.freeze({status:'unavailable'});
   try {
    if(!request||typeof request!=='object'||Array.isArray(request))return denied();
-   const {operation,accessToken,initData,confirmationId}=request;
+   // Accept only own data fields; snapshot before awaiting any dependency.
+   if(![Object.prototype,null].includes(Object.getPrototypeOf(request)))return denied();
+   const descriptors=Object.getOwnPropertyDescriptors(request);
+   const operation=descriptors.operation?.value;
    const keys=['operation','accessToken','confirmationId',...(operation==='link'?['initData']:[])];
-   if(Reflect.ownKeys(request).length!==keys.length||keys.some(k=>!Object.hasOwn(request,k))||
-      !['link','unlink'].includes(operation)||!uuid(confirmationId))return denied();
+   if(Reflect.ownKeys(descriptors).length!==keys.length||keys.some(k=>!Object.hasOwn(descriptors,k)||!Object.hasOwn(descriptors[k],'value'))||
+      !['link','unlink'].includes(operation))return denied();
+   const accessToken=descriptors.accessToken.value,confirmationId=descriptors.confirmationId.value,initData=descriptors.initData?.value;
+   if(!uuid(confirmationId))return denied();
    const actor=await verifySession(accessToken);
    let telegramUserId;
    if(operation==='link') {
@@ -56,7 +54,18 @@ export function createTelegramAccountLinkComposition({
     operation,...(telegramUserId?{telegramUserId}:{})
    }));
    if(consumed!==true)return denied();
-   return await link({operation,accessToken,initData,confirmation:true});
+   // The consent is bound to the original user, native session and role.
+   // Reverification must return that exact scope, never a new actor. Build
+   // a per-request verifier to avoid sharing mutable confirmation state.
+   const verifiedLink=createTelegramAccountLink({
+    enabled:available,userBotToken,store,now,
+    verifySession:async credential=>{
+     const current=await verifySession(credential);
+     if(current.userId!==actor.userId||current.sessionId!==actor.sessionId||current.role!==actor.role)throw Error('Confirmed account scope changed');
+     return current;
+    }
+   });
+   return await verifiedLink({operation,accessToken,initData,confirmation:true});
   } catch { return denied(); }
  };
 }

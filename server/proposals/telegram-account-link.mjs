@@ -15,7 +15,11 @@ export function createTelegramAccountLink({enabled=false,userBotToken,verifySess
     const result=await store.unlinkAtomic({userId:actor.userId,sessionId:actor.sessionId});
     return result==='unlinked'?{status:'unlinked'}:denied();
    }
-   const identity=validateTelegramInitData(initData,{botToken:userBotToken,now:stamp});
+   // Credential resolution can take time; never authorize a Mini App proof
+   // using only the timestamp captured before the asynchronous check.
+   const checkedAt=now();
+   if(!Number.isFinite(checkedAt)||checkedAt<stamp)return denied();
+   const identity=validateTelegramInitData(initData,{botToken:userBotToken,now:checkedAt});
    if(!identity)return denied();
    // The store must recheck session/role and consume replay key in the same transaction
    // as a unique account association; never overwrite another person's link.
