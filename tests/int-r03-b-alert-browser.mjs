@@ -22,6 +22,7 @@ try{
     window.calls=0; window.writes=0; window.loseReply=false; let rows=[];
     const workspace=createCandidateAlertWorkspace({enabled:true,document,root:document.querySelector('#candidateCloudAlertRoot'),getSession:()=>session,newId:()=>owner,request:async(path,method,body)=>{window.calls++;const q=new URLSearchParams(path.split('?')[1]);const who=q.get('user_id').slice(3);if(method==='GET')return rows.filter(r=>r.user_id===who);window.writes++;if(method==='POST'){rows.push(body);if(window.loseReply){window.loseReply=false;throw Error('Synthetic lost response');}return [body];}const id=q.get('id').slice(3);const i=rows.findIndex(r=>r.id===id&&r.user_id===who);if(i<0)return [];if(method==='DELETE')return rows.splice(i,1);rows[i]={...rows[i],...body};return [rows[i]];}});
     window.expire=()=>{session={...session,verified:false};workspace.sync(locale);};
+    window.invalidateWithoutEvent=()=>{session={...session,verified:false};};
     window.signout=()=>{session=null;workspace.sync(locale);};
     window.switchAccount=()=>{session={owner:'97000000-0000-4000-8000-000000000099',generation:2,role:'candidate',verified:true};workspace.sync(locale);};
     workspace.sync(locale);
@@ -30,6 +31,13 @@ try{
    await page.locator('input').first().waitFor();
    assert.equal(await page.evaluate(()=>window.calls),1);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   // Session invalidation can precede the host lifecycle event. Interaction must clear stale UI.
+   await page.evaluate(()=>window.invalidateWithoutEvent());
+   await page.getByRole('button',{name:label,exact:true}).click();
+   assert.equal(await page.locator('#candidateCloudAlertRoot button').count(),0);
+   assert.equal(await page.locator('#candidateCloudAlertRoot').evaluate(root=>root.hidden),true);
+   assert.equal(await page.evaluate(()=>window.calls),1);
+   assert.equal(await page.evaluate(()=>window.writes),0);
    await page.evaluate(()=>window.switchAccount());
    assert.equal(await page.locator('input').count(),0);
    assert.equal(await page.evaluate(()=>window.calls),1);
