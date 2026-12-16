@@ -6781,6 +6781,54 @@ commit;
  if(!same())return false;
  parent.append(note);return true;
 }
+
+ // Native administrator advisor. Keep this inline copy identical to server/admin-advisor.mjs.
+ function administratorAdvice({identity,overview,incidents}={}){
+ if(identity?.rolesVerified!==true||!Array.isArray(identity.roles)||!identity.roles.includes('admin'))throw Error('Administrator authorization required');
+ const counts=[overview?.pending_verifications,overview?.vacancy_health?.pending,incidents?.open,incidents?.active_critical];
+ if(counts.some(v=>!Number.isSafeInteger(v)||v<0))throw Error('Invalid advisory input');
+ const [companies,vacancies,open,critical]=counts;
+ const recommendations=[];
+ if(critical)recommendations.push({code:'REVIEW_CRITICAL_INCIDENTS',priority:'high',count:critical});
+ if(open)recommendations.push({code:'REVIEW_OPEN_INCIDENTS',priority:'high',count:open});
+ if(companies)recommendations.push({code:'REVIEW_COMPANY_QUEUE',priority:'normal',count:companies});
+ if(vacancies)recommendations.push({code:'REVIEW_VACANCY_QUEUE',priority:'normal',count:vacancies});
+ return {mode:'rule-based-advisory',humanReviewRequired:true,recommendations};
+}
+ function mountNativeAdvisor(parent,same,overview){
+   const button=document.createElement('button'),out=document.createElement('div');
+   button.type='button';button.className='btn btn-outline';
+   button.textContent=tr('Review priorities','ពិនិត្យអាទិភាព','查看优先事项');
+   out.setAttribute('role','status');
+   button.onclick=async()=>{
+     const current=()=>same()&&button.isConnected&&hasVerifiedRole('admin');
+     if(!current()||button.disabled)return;
+     button.disabled=true;
+     out.textContent=tr('Loading…','កំពុងផ្ទុក…','加载中…');
+     try{
+       const incidents=await api('/rest/v1/rpc/admin_security_incident_summary','POST',{});
+       if(!current())return;
+       securityRiskAdvice(incidents);
+       const result=administratorAdvice({identity:{rolesVerified:currentUser.rolesVerified,roles:currentUser.verifiedRoles},overview,incidents});
+       const labels={
+         REVIEW_CRITICAL_INCIDENTS:tr('Critical incidents','ឧប្បត្តិហេតុធ្ងន់ធ្ងរ','严重事件'),
+         REVIEW_OPEN_INCIDENTS:tr('Open incidents','ឧប្បត្តិហេតុបើក','未结事件'),
+         REVIEW_COMPANY_QUEUE:tr('Pending company verifications','ក្រុមហ៊ុនរង់ចាំផ្ទៀងផ្ទាត់','待验证公司'),
+         REVIEW_VACANCY_QUEUE:tr('Pending vacancies','ការងាររង់ចាំ','待审核职位')
+       };
+       out.replaceChildren();
+       if(!appendAdministratorAdvisoryDisclosure(out,current))return;
+       if(!result.recommendations.length){
+         const empty=document.createElement('p');empty.textContent=tr('No pending reviews','គ្មានការពិនិត្យរង់ចាំ','暂无待审核项');out.append(empty);
+       }
+       for(const {code,count} of result.recommendations){
+         const row=document.createElement('p');row.textContent=labels[code]+' · '+count;out.append(row);
+       }
+     }catch{if(current())out.textContent=tr('Priorities unavailable','មិនអាចបង្ហាញអាទិភាព','优先事项暂不可用');}
+     finally{if(current())button.disabled=false;else out.replaceChildren();}
+   };
+   parent.append(button,out);
+ }
  function administratorReportAdvice(d){
  const h=d?.vacancy_health;
  const counts=[d?.pending_verifications,h?.pending,h?.due_expiration,h?.invalid_company];
@@ -6823,6 +6871,7 @@ commit;
      if(!appendAdministratorAdvisoryDisclosure(fragment,same))return;
      if(!appendAdminAdvisoryAcknowledgment(fragment,same,'overview'))return;
      if(!appendAdminAdvisoryAuditReport(fragment,same))return;
+     mountNativeAdvisor(fragment,same,{pending_verifications:data.pending_verifications,vacancy_health:{pending:data.vacancy_health.pending}});
      out.replaceChildren(fragment);
      notice.textContent=tr('Snapshot: ','ពេលវេលាទិន្នន័យ៖ ','快照时间：')+snapshot+' · '+tr('One account may have multiple roles.','គណនីមួយអាចមានតួនាទីច្រើន។','一个账户可拥有多个角色。');
    }catch(e){if(same()){out.replaceChildren();notice.textContent=tr('Platform overview unavailable. Refresh to retry.','មិនអាចផ្ទុកទិដ្ឋភាពទូទៅ។ សូមផ្ទុកឡើងវិញ។','平台概览不可用，请刷新重试。');}}

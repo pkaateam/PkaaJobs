@@ -24,17 +24,19 @@
     "alert-components"
   ],
   "sameRevisionAcceptance": "pending",
-  "nativeAdvisorHost": "not-mounted",
+  "nativeAdvisorHost": "mounted-pending-native-browser-acceptance",
   "authoritativeMdm": "unverified",
   "productionApproved": false,
   "hostedRecoveryApproved": false,
   "founderBotChanged": false,
   "integrityReconciliation": {
-    "status": "candidate-unverified",
+    "status": "predecessor-only-revalidation-pending",
     "record": "docs/adm-r06-integrated-source-integrity.json",
     "previousRun": 49750720077,
     "previousRevision": "5e66e7e36dd4b1ccf6e5c209bc0d9c4077b71379",
     "previousAdvisoryRegressionTests": 105,
     "productionApproved": false
-  }
+  },
+  "nativeAdvisorBase": "425071cd9f81c6dc39d8f0729088a7d08a957321",
+  "nativeAdvisorTest": "tests/admin-advisor.test.mjs"
 }
