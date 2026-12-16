@@ -2929,17 +2929,29 @@ function renderCandidateProfileCompleteness(){
   if(!canApplyAsCandidate()||currentUser?.profileLoaded!==true)return;
   const user=currentUser;
   const percent=profileCompletenessPercent([user.profileFullName,user.phone,user.location,user.bio,user.discipline,user.exp,user.education,user.employment_history,user.skills,user.qualifications,user.job_preferences]);
+  const professionalFields=['discipline','exp','education','employment_history','skills','qualifications','job_preferences'];
+  const professionalCount=professionalFields.filter(key=>typeof user[key]==='string'&&user[key].trim()).length;
   const label=document.createElement('p');
   label.textContent=tr('Saved profile completeness','ភាពពេញលេញនៃប្រវត្តិរូបដែលបានរក្សាទុក','已保存资料完整度')+' — '+percent+'%';
+  const fieldsLabel=document.createElement('p');
+  fieldsLabel.textContent=tr('Saved professional profile fields','ព័ត៌មានវិជ្ជាជីវៈដែលបានរក្សាទុក','已保存的职业资料字段')+' — '+professionalCount+'/7';
+  const guidance=document.createElement('p');
+  guidance.textContent=tr('These fields are optional. Completeness is not a skills assessment.','ព័ត៌មានទាំងនេះជាជម្រើស។ ភាពពេញលេញមិនមែនជាការវាយតម្លៃជំនាញទេ។','这些字段为选填项。资料完整度不代表技能评估。');
   const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
   button.textContent=tr('Edit profile','កែសម្រួលប្រវត្តិរូប','编辑资料');
   button.onclick=()=>{
     if(!button.isConnected||currentUser!==user||!canApplyAsCandidate()||user.profileLoaded!==true)return;
-    // A modal dialog makes sibling custom modals inert until it is closed.
     const dialog=$('pkaiTools');if(dialog?.open)dialog.close();
     openProfileModal();$('profName')?.focus?.();
   };
-  out.append(label,button);
+  const skillsButton=document.createElement('button');skillsButton.type='button';skillsButton.className='btn btn-outline';
+  skillsButton.textContent=tr('Edit professional skills','កែសម្រួលជំនាញវិជ្ជាជីវៈ','编辑专业技能');
+  skillsButton.onclick=()=>{
+    if(!skillsButton.isConnected||currentUser!==user||!canApplyAsCandidate()||user.profileLoaded!==true)return;
+    const dialog=$('pkaiTools');if(dialog?.open)dialog.close();
+    openProfileModal();$('prof_skills')?.focus?.();
+  };
+  out.append(label,fieldsLabel,guidance,button,skillsButton);
 }
 function updateProfileCompleteness(){
   const ids=['profName','profPhone','profLocation','profBio','profDiscipline','profExp','prof_education','prof_employment_history','prof_skills','prof_qualifications','prof_job_preferences'];
