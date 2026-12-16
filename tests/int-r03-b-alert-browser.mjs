@@ -19,8 +19,8 @@ try{
     const {createCandidateAlertWorkspace}=await import('/client/proposals/candidate-alert-workspace.mjs');
     const owner='97000000-0000-4000-8000-000000000001';
     let session={owner,generation:1,role:'candidate',verified:true};
-    window.calls=0;
-    const workspace=createCandidateAlertWorkspace({enabled:true,document,root:document.querySelector('#candidateCloudAlertRoot'),getSession:()=>session,newId:()=>owner,request:async()=>{window.calls++;return [];}});
+    window.calls=0; window.writes=0; let rows=[];
+    const workspace=createCandidateAlertWorkspace({enabled:true,document,root:document.querySelector('#candidateCloudAlertRoot'),getSession:()=>session,newId:()=>owner,request:async(path,method,body)=>{window.calls++;const q=new URLSearchParams(path.split('?')[1]);const who=q.get('user_id').slice(3);if(method==='GET')return rows.filter(r=>r.user_id===who);window.writes++;if(method==='POST'){rows.push(body);return [body];}const id=q.get('id').slice(3);const i=rows.findIndex(r=>r.id===id&&r.user_id===who);if(i<0)return [];if(method==='DELETE')return rows.splice(i,1);rows[i]={...rows[i],...body};return [rows[i]];}});
     window.signout=()=>{session=null;workspace.sync(locale);};
     window.switchAccount=()=>{session={owner:'97000000-0000-4000-8000-000000000099',generation:2,role:'candidate',verified:true};workspace.sync(locale);};
     workspace.sync(locale);
@@ -35,6 +35,25 @@ try{
    await page.getByRole('button',{name:label,exact:true}).click();
    await page.locator('input').first().waitFor();
    assert.equal(await page.evaluate(()=>window.calls),2);
+   if(locale==='en'&&width===320){
+    const click=async name=>page.getByRole('button',{name,exact:true}).click();
+    const refresh=async()=>{await click(label);await page.locator('input').first().waitFor();};
+    const confirm=async()=>{await click('Confirm change');await page.locator('input').first().waitFor({state:'detached'});await page.getByRole('button',{name:label,exact:true}).waitFor();};
+    await page.locator('input').first().fill('Synthetic engineer');
+    await click('Create paused alert');
+    assert.equal(await page.evaluate(()=>window.writes),0);
+    await confirm();await refresh();
+    await page.locator('article').getByRole('heading',{name:'Synthetic engineer'}).waitFor();
+    await page.locator('article input').first().fill('Synthetic analyst');
+    await click('Review edit');await confirm();await refresh();
+    await page.locator('article').getByRole('heading',{name:'Synthetic analyst'}).waitFor();
+    await click('Resume');await confirm();await refresh();
+    await click('Pause');await confirm();await refresh();
+    await click('Delete');await confirm();await refresh();
+    assert.equal(await page.locator('article').count(),0);
+    assert.equal(await page.evaluate(()=>window.writes),5);
+    console.log('PASS synthetic alert lifecycle');
+   }
    await page.evaluate(()=>window.signout());
    assert.equal(await page.locator('#candidateCloudAlertRoot').locator('button').count(),0);
    console.log('PASS browser locale '+locale+' width '+width);
