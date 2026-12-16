@@ -204,7 +204,8 @@
   "remediationPaths": [
     ".github/workflows/ai-st-r01-a01-integrated-ci.yml",
     "docs/ai-st-r01-a01-integration.json",
-    "tests/ai-st-r01-a01-integrity.test.mjs"
+    "tests/ai-st-r01-a01-integrity.test.mjs",
+    "tests/ai-st-r01-a02-native-coexistence.mjs"
   ],
   "architecture": {
     "builds": 101,
@@ -234,5 +235,26 @@
     "Independent AI and translation quality",
     "Same-revision mandatory CI evidence"
   ],
-  "historicalIntegrityScope": "Unmodified historical AI assertions run in a disposable projection of the same revision with only the exact independently verified additive host delta reversed. Current runtime scripts use the unmodified checkout. Historical projection is not combined acceptance."
+  "historicalIntegrityScope": "Unmodified historical AI assertions run in a disposable projection of the same revision with only the exact independently verified additive host delta reversed. Current runtime scripts use the unmodified checkout. Historical projection is not combined acceptance.",
+  "priorEightJobAcceptance": {
+    "revision": "7254ee4961bdf74f0696f940cf5d0ab5f517d6e7",
+    "runId": 49749733677,
+    "scope": "Eight configured CI jobs; historical projection, native AI journeys and isolated alerts do not establish full combined runtime",
+    "jobs": {
+      "integration-integrity": 153257887444,
+      "multilingual-core": 153258008177,
+      "alert-regression": 153258008189,
+      "employer-core": 153258008207,
+      "ai-local-auth": 153258008215,
+      "core": 153258008243,
+      "durable-postgres": 153258008662,
+      "integrated-ai-core": 153258008686
+    },
+    "conclusion": "success"
+  },
+  "a02": {
+    "status": "coexistence-fixture-implemented-not-yet-verified",
+    "scope": "Native Auth and AI journeys plus read-only synthetic alert component in the same document; actual production host alert adapter, database and private storage not certified",
+    "productionSourceChanged": false
+  }
 }
