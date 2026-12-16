@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {searchPreviewJobs,previewLocale,fixtureJobs} from '../previews/telegram-mini-app-model.mjs';
-assert.equal(searchPreviewJobs().length,3);
+assert.equal(searchPreviewJobs().length,3);\nassert.ok(fixtureJobs.every(job=>job.summary&&job.requirements&&job.contact));
 assert.equal(searchPreviewJobs({query:' ENGINEER '})[0].id,'preview-1');
 assert.equal(searchPreviewJobs({query:'Engineer',location:'Siem Reap'}).length,0);
 assert.equal(searchPreviewJobs({location:'Battambang'}).length,1);
@@ -20,5 +20,5 @@ assert.match(html,/field-grid/);
 for(const phrase of ['Find work that moves you forward.','Your next opportunity starts here','寻找让您不断成长的工作机会。','ស្វែងរកការងារដែលជួយអ្នកឈានទៅមុខ។'])assert.ok(js.includes(phrase));
 assert.doesNotMatch(html,/<input[^>]+type="(?:password|file)"/);
 assert.doesNotMatch(js,/\b(?:fetch|localStorage|sessionStorage|innerHTML|Telegram\.WebApp)\b/);
-assert.match(js,/textContent/);
+assert.match(js,/textContent/);\nassert.match(js,/renderDetails/);\nassert.match(js,/renderContact/);\nassert.match(js,/View job details/);\nassert.match(js,/联系雇主/);\nassert.match(html,/id=\"jobDetails\"/);\nassert.match(html,/id=\"employerContact\"/);
 console.log('PASS offline Mini App preview model and static privacy checks; no browser or live Telegram acceptance');
