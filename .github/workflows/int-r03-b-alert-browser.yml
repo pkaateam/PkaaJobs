@@ -1,0 +1,25 @@
+name: INT-R03-B disposable browser acceptance
+on:
+  push:
+    branches: [develop/int-r03-cross-branch-integration]
+    paths:
+      - 'index.html'
+      - 'client/proposals/candidate-alert-*.mjs'
+      - 'tests/int-r03-b-alert-browser.mjs'
+      - '.github/workflows/int-r03-b-alert-browser.yml'
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-b-alert-browser.mjs
