@@ -1,7 +1,7 @@
 name: AI-CORE-R01-A01 scoped integration regression
 on:
   push:
-    branches: [develop/ai-core-r01-native-integration]
+    branches: [develop/ai-core-r01-a02-native-runtime]
 permissions:
   contents: read
 jobs:
