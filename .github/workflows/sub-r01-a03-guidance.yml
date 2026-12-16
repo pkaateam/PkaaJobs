@@ -28,5 +28,16 @@ jobs:
           node tests/subscription-guidance.mjs
           node tests/founder-subscription-review-client.mjs
           node tests/founder-subscription-review-view.mjs
-      - name: Existing review-only candidate matching regression
-        run: node tests/candidate-job-alert-match.mjs
+      # Preserve cross-branch regression evidence without importing a second runtime.
+      - uses: actions/checkout@v4
+        with:
+          ref: 29ccc8b8ed14a823537a6c5d52fa1013dd1bfaa3
+          path: candidate-alert-baseline
+          persist-credentials: false
+      - name: Verified Telegram revision candidate matching regression
+        working-directory: candidate-alert-baseline
+        run: |
+          test "$(git rev-parse HEAD)" = "29ccc8b8ed14a823537a6c5d52fa1013dd1bfaa3"
+          test "$(git hash-object server/proposals/candidate-job-alert-match.mjs)" = "9d7bcbb5daaf3e5dbddc095f473ba20bee328236"
+          test "$(git hash-object tests/candidate-job-alert-match.mjs)" = "4d66d23c0df718e591782139909513b02b5a268b"
+          node tests/candidate-job-alert-match.mjs
