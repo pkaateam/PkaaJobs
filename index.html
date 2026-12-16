@@ -2395,8 +2395,9 @@ function matchingJobs(source=jobs,search=appliedSearch) {
     'sihanoukville': ['preah sihanouk', 'sihanoukville', 'kompong som']
   };
   const locationMatches = (job, selected) => {
-    if (!selected) return true;
+    if (!String(selected ?? '').trim()) return true;
     const selectedKey = clean(selected);
+    if (!selectedKey || !/[\p{L}\p{N}]/u.test(selectedKey)) return false;
     const aliases = locationAliases[selectedKey] || [selectedKey];
     const info = jobInfo(job);
     const candidates = [job.location, job.district, job.province, role(job)?.[2], role(job)?.[3], info.place].map(clean).filter(Boolean);
@@ -2416,8 +2417,9 @@ function matchingJobs(source=jobs,search=appliedSearch) {
     const searchable = clean(keywordFields.flat().join(' '));
     const keywordMatch = !keyword || (terms.length > 0 && terms.every(term => searchable.includes(term)));
     const locationMatch = locationMatches(job, location);
-    const disciplineMatch = !discipline || clean(jobDiscipline) === clean(discipline) ||
-      clean(job.category).includes(clean(discipline)) || clean(discipline).includes(clean(job.category));
+    const disciplineKey = clean(discipline), categoryKey = clean(job.category);
+    const disciplineMatch = !discipline || (Boolean(disciplineKey) && (clean(jobDiscipline) === disciplineKey ||
+      (Boolean(categoryKey) && (categoryKey.includes(disciplineKey) || disciplineKey.includes(categoryKey)))));
     const fieldMatch = (field, selected, fallback = '') =>
       !selected || includesText(job[field] || fallback, selected);
     const expText = job.experience || info.exp;
