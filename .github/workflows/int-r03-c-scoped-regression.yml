@@ -1,0 +1,31 @@
+name: INT-R03-C scoped regression reconciliation
+on:
+  push:
+    branches: [develop/int-r03-c-combined-runtime]
+permissions:
+  contents: read
+jobs:
+  scoped-components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/int-r03-a-baseline.test.mjs tests/int-r03-b-alert-*.test.mjs tests/candidate-alert-summary-ux.mjs tests/candidate-alert-filter-ux.mjs tests/candidate-alert-workspace-ux.mjs
+  scoped-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-b-alert-browser.mjs
