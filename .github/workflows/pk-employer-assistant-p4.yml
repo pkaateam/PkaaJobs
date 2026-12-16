@@ -1,0 +1,38 @@
+name: PK-EMP-AI-001 P4 employer assistant foundation
+on:
+  push:
+    branches:
+      - 'feature/pk-employer-assistant-p4-foundation'
+    paths:
+      - '.github/workflows/pk-employer-assistant-p4.yml'
+      - 'server/proposals/employer-vacancy-assistant.mjs'
+      - 'tests/employer-vacancy-assistant.mjs'
+  pull_request:
+    branches:
+      - 'develop/ux-r20-final-acceptance'
+    paths:
+      - '.github/workflows/pk-employer-assistant-p4.yml'
+      - 'server/proposals/employer-vacancy-assistant.mjs'
+      - 'tests/employer-vacancy-assistant.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: pk-employer-assistant-p4
+  cancel-in-progress: false
+jobs:
+  isolated-proposal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax validation
+        run: |
+          node --check server/proposals/employer-vacancy-assistant.mjs
+          node --check tests/employer-vacancy-assistant.mjs
+      - name: Synthetic acceptance
+        run: node tests/employer-vacancy-assistant.mjs
