@@ -6019,15 +6019,42 @@ commit;
    if(same())status('Private draft saved.');
  }));
  handle('cloudLoad',serializeDraftOperation(async()=>{
-   const {j,owner,same}=draftContext();
+   const {j,owner,cv,message,same}=draftContext();
    let rows;
    try{rows=await api('/rest/v1/pk_drafts?job_id=eq.'+encodeURIComponent(j.cloudId)+'&owner_id=eq.'+encodeURIComponent(owner)+'&select=cv,message&limit=2');}
    catch(error){if(same())throw error;return;}
    if(!same())return;
-   if(!Array.isArray(rows)||rows.length>1)throw Error('Invalid draft response.');
-   if(!rows.length)throw Error('No saved draft for this vacancy.');
-   if(typeof rows[0]?.cv!=='string'||typeof rows[0]?.message!=='string')throw Error('Invalid draft response.');
-   el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;status('Private draft restored.');
+   if(!Array.isArray(rows)||rows.length>1)throw Error(tr('Invalid draft response.','ទិន្នន័យសេចក្ដីព្រាងមិនត្រឹមត្រូវ។','草稿数据无效。'));
+   if(!rows.length)throw Error(tr('No saved draft for this vacancy.','មិនមានសេចក្ដីព្រាងដែលបានរក្សាទុកសម្រាប់ការងារនេះទេ។','此职位暂无已保存的草稿。'));
+   if(typeof rows[0]?.cv!=='string'||typeof rows[0]?.message!=='string')throw Error(tr('Invalid draft response.','ទិន្នន័យសេចក្ដីព្រាងមិនត្រឹមត្រូវ។','草稿数据无效。'));
+   // Programmatic CV changes do not fire the editor's input handler.
+   const changed=cv!==rows[0].cv;
+   const replaceCV=changed&&cv.length>0;
+   const replaceMessage=message!==rows[0].message&&message.length>0;
+   if(replaceCV||replaceMessage){
+     const accepted=confirm(tr(
+       'Restore the saved draft? This will replace your current text. Unsaved changes will be lost.',
+       'ស្ដារសេចក្ដីព្រាងដែលបានរក្សាទុកឬ? អត្ថបទបច្ចុប្បន្ននឹងត្រូវបានជំនួស ហើយការកែប្រែដែលមិនទាន់រក្សាទុកនឹងបាត់បង់។',
+       '恢复已保存的草稿？当前文本将被替换，未保存的更改将丢失。'));
+     if(!same())return;
+     if(!accepted){
+       status(tr('Restore cancelled. Your text is unchanged.','បានបោះបង់ការស្ដារ។ អត្ថបទរបស់អ្នកនៅដដែល។','已取消恢复。当前文本未更改。'));
+       el(replaceCV||el('smartDraftBox').hidden?'smartResume':'smartDraft').focus();
+       return;
+     }
+   }
+   if(changed){
+     el('smartMatch').textContent='';
+     const preparation=el('smartPreparation');
+     preparation.hidden=true;preparation.open=false;
+     el('smartPreparationText').textContent='';
+     el('smartRecommendResults').replaceChildren();
+     el('smartRecommendStatus').textContent='';
+   }
+   el('smartResume').value=rows[0].cv;el('smartDraft').value=rows[0].message;el('smartDraftBox').hidden=false;
+   status(changed
+     ?tr('Draft restored. Compare the restored CV again for updated results.','បានស្ដារសេចក្ដីព្រាង។ សូមប្រៀបធៀប CV ដែលបានស្ដារម្ដងទៀតដើម្បីទទួលបានលទ្ធផលថ្មី។','草稿已恢复。请重新比较恢复的简历以获取最新结果。')
+     :tr('Private draft restored.','បានស្ដារសេចក្ដីព្រាងឯកជន។','私人草稿已恢复。'));
  }));
  handle('cloudDeleteDraft',serializeDraftOperation(async()=>{
    const {j,owner,same}=draftContext();
