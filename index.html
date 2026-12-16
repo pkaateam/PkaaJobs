@@ -7074,13 +7074,14 @@ commit;
        };
        card.append(count,label,button);out.append(card);
      }
-     const summary=document.createElement('article'),heading=document.createElement('strong'),active=document.createElement('p'),terminal=document.createElement('p'),note=document.createElement('p');
+     const summary=document.createElement('article'),heading=document.createElement('strong'),draft=document.createElement('p'),active=document.createElement('p'),terminal=document.createElement('p'),note=document.createElement('p');
      heading.textContent=tr('Application progress','វឌ្ឍនភាពពាក្យសុំ','申请进度');
+     draft.textContent=tr('Drafts: ','សេចក្ដីព្រាង៖ ','草稿：')+result.draft.toLocaleString(locale);
      const inProgress=result.submitted+result.reviewing+result.shortlisted+result.interview;
      active.textContent=tr('In progress: ','កំពុងដំណើរការ៖ ','处理中：')+inProgress.toLocaleString(locale);
      terminal.textContent=tr('Closed: ','បានបិទ៖ ','已结束：')+(result.hired+result.rejected+result.withdrawn).toLocaleString(locale);
      note.textContent=tr('Current cloud application counts only; browser-only records and historical conversion rates are excluded.','រាប់តែពាក្យសុំអនឡាញបច្ចុប្បន្ន មិនរាប់កំណត់ត្រាក្នុងកម្មវិធីរុករក និងអត្រាបម្លែងប្រវត្តិសាស្ត្រ។','仅统计当前云端申请，不含浏览器本地记录及历史转化率。');
-     summary.append(heading,active,terminal,note);out.append(summary);
+     summary.append(heading,draft,active,terminal,note);out.append(summary);
    }catch(error){
      if(!same()){if(revision===candidateDashboardRevision)out.replaceChildren();return;}
      out.replaceChildren();

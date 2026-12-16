@@ -1020,7 +1020,7 @@ for(const response of [[{id:'app-1',status:'hired'}],[{id:'other',status:'review
  await save.onclick();
  const valid=response.length===1&&response[0].id==='app-1'&&response[0].status==='reviewing';
  assert.equal(row.status,valid?'reviewing':'submitted');
- assert.match(stageNotices.at(-1),valid?/Hiring stage saved/:/Could not update hiring stage/);
+ assert.match(stageNotices.at(-1),valid?/Hiring stage saved/:/Could not confirm the hiring stage\. Refresh it before making another change\./);
 }
 const revokedCard=stageCtx.displayApplication(stageRow(),'employer',1);
 stageAllowed=false;const beforeStage=stageRequests.length;
