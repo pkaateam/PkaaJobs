@@ -5,6 +5,7 @@ on:
       - 'feature/pk-tg-int-001-2-job-search-adapter'
     paths:
       - '.github/workflows/pk-tg-int-001-1-acceptance.yml'
+      - 'server/proposals/candidate-job-alert-match.mjs'
       - 'server/proposals/telegram-bot.mjs'
       - 'server/proposals/telegram-intent.mjs'
       - 'server/proposals/telegram-public-vacancies.mjs'
@@ -13,6 +14,7 @@ on:
       - 'server/proposals/telegram-account-link.mjs'
       - 'server/proposals/telegram-account-link-composition.mjs'
       - 'server/proposals/telegram-mini-app-auth.mjs'
+      - 'tests/candidate-job-alert-match.mjs'
       - 'tests/telegram-bot.mjs'
       - 'tests/telegram-job-search-composition.mjs'
       - 'tests/telegram-account-auth-context.mjs'
@@ -60,6 +62,7 @@ jobs:
           node-version: '22'
       - name: Syntax validation
         run: |
+          node --check server/proposals/candidate-job-alert-match.mjs
           node --check server/proposals/telegram-bot.mjs
           node --check server/proposals/telegram-intent.mjs
           node --check server/proposals/telegram-public-vacancies.mjs
@@ -68,6 +71,7 @@ jobs:
           node --check server/proposals/telegram-account-link.mjs
           node --check server/proposals/telegram-account-link-composition.mjs
           node --check server/proposals/telegram-mini-app-auth.mjs
+          node --check tests/candidate-job-alert-match.mjs
           node --check tests/telegram-bot.mjs
           node --check tests/telegram-job-search-composition.mjs
           node --check tests/telegram-account-auth-context.mjs
@@ -77,6 +81,7 @@ jobs:
           node --check tests/telegram-mini-app-preview.mjs
       - name: Telegram bot isolated behavior acceptance
         run: |
+          node tests/candidate-job-alert-match.mjs
           node tests/telegram-bot.mjs
           node tests/telegram-job-search-composition.mjs
           node tests/telegram-account-auth-context.mjs
