@@ -1,0 +1,1324 @@
+{
+  "version": 1,
+  "date": "2026-12-16",
+  "milestone": "INT-R03-A",
+  "branch": "develop/int-r03-cross-branch-integration",
+  "baseRevision": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
+  "acceptedAiBaseline": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+  "mainAtSnapshot": "40964a2e3626989644cb0fca312ddcf05b173553",
+  "status": "scoped-baseline-reconciliation-only",
+  "combinedRuntimeVerified": false,
+  "authoritativeMdmVerified": false,
+  "sourceRegister": "docs/int-r01-master-integration-readiness.json",
+  "sourceRegisterRevision": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
+  "evidence": [
+    {
+      "label": "INT-R01",
+      "sha": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
+      "runIds": [
+        49505952246
+      ],
+      "pass": 1,
+      "jobs": [
+        {
+          "id": 152408045158,
+          "run": 49505952246,
+          "name": "readiness-register",
+          "head": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
+          "conclusion": "success"
+        }
+      ],
+      "scope": "exact-revision CI metadata; not combined runtime or production certification"
+    },
+    {
+      "label": "AUTH",
+      "sha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+      "runIds": [
+        49506513933,
+        49506513739,
+        49506513902
+      ],
+      "pass": 5,
+      "jobs": [
+        {
+          "id": 152409985411,
+          "run": 49506513933,
+          "name": "account-access-isolated-db",
+          "head": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+          "conclusion": "success"
+        },
+        {
+          "id": 152409986018,
+          "run": 49506513933,
+          "name": "auth-static",
+          "head": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+          "conclusion": "success"
+        },
+        {
+          "id": 152409986292,
+          "run": 49506513933,
+          "name": "foundation-schema-isolated-db",
+          "head": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+          "conclusion": "success"
+        },
+        {
+          "id": 152409984667,
+          "run": 49506513739,
+          "name": "layout",
+          "head": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+          "conclusion": "success"
+        },
+        {
+          "id": 152409984533,
+          "run": 49506513902,
+          "name": "runtime",
+          "head": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+          "conclusion": "success"
+        }
+      ],
+      "scope": "exact-revision CI metadata; not combined runtime or production certification"
+    },
+    {
+      "label": "UX",
+      "sha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "runIds": [
+        49663800741,
+        49663800661,
+        49663800812,
+        49663800658
+      ],
+      "pass": 6,
+      "jobs": [
+        {
+          "id": 152969296692,
+          "run": 49663800741,
+          "name": "auth-static",
+          "head": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "conclusion": "success"
+        },
+        {
+          "id": 152969297412,
+          "run": 49663800741,
+          "name": "foundation-schema-isolated-db",
+          "head": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "conclusion": "success"
+        },
+        {
+          "id": 152969297535,
+          "run": 49663800741,
+          "name": "account-access-isolated-db",
+          "head": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "conclusion": "success"
+        },
+        {
+          "id": 152969291381,
+          "run": 49663800661,
+          "name": "candidate-ux-integrated",
+          "head": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "conclusion": "success"
+        },
+        {
+          "id": 152969291084,
+          "run": 49663800812,
+          "name": "runtime",
+          "head": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "conclusion": "success"
+        },
+        {
+          "id": 152969290609,
+          "run": 49663800658,
+          "name": "layout",
+          "head": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "conclusion": "success"
+        }
+      ],
+      "scope": "exact-revision CI metadata; not combined runtime or production certification"
+    },
+    {
+      "label": "AI",
+      "sha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "runIds": [
+        49504272719,
+        49504272804,
+        49504272831,
+        49504272848
+      ],
+      "pass": 6,
+      "jobs": [
+        {
+          "id": 152402276120,
+          "run": 49504272719,
+          "name": "multilingual-core",
+          "head": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "conclusion": "success"
+        },
+        {
+          "id": 152402276154,
+          "run": 49504272804,
+          "name": "employer-core",
+          "head": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "conclusion": "success"
+        },
+        {
+          "id": 152402276558,
+          "run": 49504272831,
+          "name": "integrated-ai-core",
+          "head": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "conclusion": "success"
+        },
+        {
+          "id": 152402276564,
+          "run": 49504272848,
+          "name": "ai-local-auth",
+          "head": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "conclusion": "success"
+        },
+        {
+          "id": 152402276893,
+          "run": 49504272848,
+          "name": "core",
+          "head": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "conclusion": "success"
+        },
+        {
+          "id": 152402277101,
+          "run": 49504272848,
+          "name": "durable-postgres",
+          "head": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "conclusion": "success"
+        }
+      ],
+      "scope": "exact-revision CI metadata; not combined runtime or production certification"
+    },
+    {
+      "label": "ADM-Advisor",
+      "sha": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+      "runIds": [
+        49312701384
+      ],
+      "pass": 3,
+      "jobs": [
+        {
+          "id": 151734272799,
+          "run": 49312701384,
+          "name": "advisor",
+          "head": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+          "conclusion": "success"
+        },
+        {
+          "id": 151734273181,
+          "run": 49312701384,
+          "name": "advisory-local-auth",
+          "head": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+          "conclusion": "success"
+        },
+        {
+          "id": 151734273505,
+          "run": 49312701384,
+          "name": "advisory-audit-postgres",
+          "head": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+          "conclusion": "success"
+        }
+      ],
+      "scope": "exact-revision CI metadata; not combined runtime or production certification"
+    },
+    {
+      "label": "ADM-Dispute",
+      "sha": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+      "runIds": [
+        48699479235
+      ],
+      "pass": 2,
+      "jobs": [
+        {
+          "id": 149695136079,
+          "run": 48699479235,
+          "name": "dispute-contract",
+          "head": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+          "conclusion": "success"
+        },
+        {
+          "id": 149695136507,
+          "run": 48699479235,
+          "name": "dispute-postgres",
+          "head": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+          "conclusion": "success"
+        }
+      ],
+      "scope": "exact-revision CI metadata; not combined runtime or production certification"
+    },
+    {
+      "label": "CAN-Alerts",
+      "sha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "runIds": [
+        49044469179,
+        49044469119,
+        49044469185
+      ],
+      "pass": 5,
+      "jobs": [
+        {
+          "id": 150858392468,
+          "run": 49044469179,
+          "name": "runtime",
+          "head": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+          "conclusion": "success"
+        },
+        {
+          "id": 150858392404,
+          "run": 49044469119,
+          "name": "layout",
+          "head": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+          "conclusion": "success"
+        },
+        {
+          "id": 150858392752,
+          "run": 49044469185,
+          "name": "auth-static",
+          "head": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+          "conclusion": "success"
+        },
+        {
+          "id": 150858392976,
+          "run": 49044469185,
+          "name": "account-access-isolated-db",
+          "head": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+          "conclusion": "success"
+        },
+        {
+          "id": 150858393036,
+          "run": 49044469185,
+          "name": "foundation-schema-isolated-db",
+          "head": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+          "conclusion": "success"
+        }
+      ],
+      "scope": "exact-revision CI metadata; not combined runtime or production certification"
+    },
+    {
+      "label": "Telegram",
+      "sha": "4f2209eef59c51abcb7ee6a75121d6e8b18eee5a",
+      "runIds": [
+        49687609458
+      ],
+      "pass": 1,
+      "jobs": [
+        {
+          "id": 153052854515,
+          "run": 49687609458,
+          "name": "isolated-native-proposal",
+          "head": "4f2209eef59c51abcb7ee6a75121d6e8b18eee5a",
+          "conclusion": "success"
+        }
+      ],
+      "scope": "exact-revision CI metadata; not combined runtime or production certification"
+    }
+  ],
+  "uxR58": {
+    "revision": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+    "integratedJob": 152969291381,
+    "runtimeJob": 152969291084,
+    "scenarios": 144,
+    "committedInputHashes": 52,
+    "manifestScope": "offline component and reconstructed host only",
+    "manifestPassed": true,
+    "runtimeScope": "isolated synthetic native runtime; privacy, backup restoration and cleanup evidence verified",
+    "scopedEvidenceVerified": true
+  },
+  "comparisons": [
+    {
+      "branch": "develop/ai-r01-unified-core",
+      "head": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "status": "behind",
+      "ahead": 0,
+      "behind": 1,
+      "mergeBase": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "changedPathsReturned": 0,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "develop/build-006-authentication",
+      "head": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+      "status": "diverged",
+      "ahead": 114,
+      "behind": 206,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68",
+      "changedPathsReturned": 73,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "develop/ux-r20-final-acceptance",
+      "head": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "status": "diverged",
+      "ahead": 188,
+      "behind": 206,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68",
+      "changedPathsReturned": 144,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "develop/can-r07-c08-c03-b03-o-body-boundary",
+      "head": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "status": "diverged",
+      "ahead": 111,
+      "behind": 206,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68",
+      "changedPathsReturned": 63,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "develop/adm-r01-control-center",
+      "head": "17d953f7e63be50ffaf1795869a3382cf6d784ce",
+      "status": "diverged",
+      "ahead": 1,
+      "behind": 151,
+      "mergeBase": "f27d15fbce0309b489bb9961e614b1714a1a9805",
+      "changedPathsReturned": 2,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "develop/adm-r06-ai-advisor",
+      "head": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+      "status": "behind",
+      "ahead": 0,
+      "behind": 33,
+      "mergeBase": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+      "changedPathsReturned": 0,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "develop/adm-r07-dispute-management",
+      "head": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+      "status": "diverged",
+      "ahead": 81,
+      "behind": 89,
+      "mergeBase": "1446830dd4db37ca1f0872979a531b23dc808eca",
+      "changedPathsReturned": 50,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "develop/consolidation-rc05f-preparation",
+      "head": "5f91af1b5ab9f1f3cb3ae2ac110ce46717190371",
+      "status": "diverged",
+      "ahead": 134,
+      "behind": 1838,
+      "mergeBase": "fd125181e4dea3a4058b125030d8718c718ea84b",
+      "changedPathsReturned": 53,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "develop/foundation-protected-routes",
+      "head": "d5abecc97d6de671ac21aa6ad3a8223b1ab864dc",
+      "status": "diverged",
+      "ahead": 141,
+      "behind": 206,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68",
+      "changedPathsReturned": 107,
+      "comparisonTruncated": false
+    },
+    {
+      "branch": "feature/pk-tg-int-001-1-smart-menu",
+      "head": "4f2209eef59c51abcb7ee6a75121d6e8b18eee5a",
+      "status": "diverged",
+      "ahead": 206,
+      "behind": 206,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68",
+      "changedPathsReturned": 150,
+      "comparisonTruncated": false
+    }
+  ],
+  "pairComparisons": [
+    {
+      "label": "UX",
+      "base": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "head": "4f2209eef59c51abcb7ee6a75121d6e8b18eee5a",
+      "status": "ahead",
+      "ahead": 18,
+      "behind": 0,
+      "mergeBase": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "changedPathsReturned": 6,
+      "comparisonTruncated": false
+    },
+    {
+      "label": "AUTH",
+      "base": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+      "head": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "status": "diverged",
+      "ahead": 26,
+      "behind": 29,
+      "mergeBase": "9fbefe43dce1928d442459fc9ae71d9ac138bb7c",
+      "changedPathsReturned": 22,
+      "comparisonTruncated": false
+    },
+    {
+      "label": "FOUNDATION",
+      "base": "d5abecc97d6de671ac21aa6ad3a8223b1ab864dc",
+      "head": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "status": "diverged",
+      "ahead": 49,
+      "behind": 2,
+      "mergeBase": "9f3b9873dd13f27400882f4f9668b2ab1af7259e",
+      "changedPathsReturned": 50,
+      "comparisonTruncated": false
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D-01",
+      "decision": "Start from INT-R01 accepted register; its parent is accepted AI core. Administrator advisor is already in ancestry. Do not reimplement it."
+    },
+    {
+      "id": "D-02",
+      "decision": "Telegram branch includes the exact UX-R58 revision and is 18 commits ahead, zero behind in pair comparison; treat Telegram as an extension of UX, not an independent duplicate UX baseline. Select reviewed deltas only."
+    },
+    {
+      "id": "D-03",
+      "decision": "Auth and alerts are divergent, with separate scoped runtime passes. Reconcile overlapping shared host, fixture, workflow and alert ownership; do not replace complete files indiscriminately."
+    },
+    {
+      "id": "D-04",
+      "decision": "Protected-route and UX branches diverge; inspect only independent route delta before selecting it. Keep route, user and product acceptance scope distinct."
+    },
+    {
+      "id": "D-05",
+      "decision": "Administrator recovery, dispute and older consolidation branches require semantic compatibility review; do not promote stale release work or Founder Bot runtime changes."
+    },
+    {
+      "id": "D-06",
+      "decision": "No actual runtime merge or compatibility correction performed in this milestone. Freeze revisions, then isolate source changes and verify deterministic combined acceptance."
+    }
+  ],
+  "milestones": [
+    {
+      "id": "001",
+      "requirement": "Initial Foundation",
+      "group": "foundation",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "002",
+      "requirement": "Website Interface",
+      "group": "foundation",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "003",
+      "requirement": "Job Search & Filters",
+      "group": "foundation",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "004",
+      "requirement": "Recruitment Features",
+      "group": "foundation",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "005",
+      "requirement": "Platform Enhancement",
+      "group": "foundation",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "006-A",
+      "requirement": "Supabase Foundation Connection",
+      "group": "auth",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "006-B",
+      "requirement": "Core Authentication",
+      "group": "auth",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Build 006 corrected exact revision 1a8f691f has 5/5 passed. Hosted authentication and combined candidate still unverified."
+    },
+    {
+      "id": "006-C",
+      "requirement": "Password Recovery & Reset",
+      "group": "auth",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "006-D",
+      "requirement": "Authentication & CAPTCHA Integration",
+      "group": "auth",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "006-E",
+      "requirement": "Multilingual Authentication",
+      "group": "auth",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "006-F",
+      "requirement": "Authentication Testing & Verification",
+      "group": "auth",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Build 006 exact 5/5 including integrated runtime passed; preserve scoped evidence and reverify combined candidate."
+    },
+    {
+      "id": "007",
+      "requirement": "Account Roles & Permissions",
+      "group": "auth",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "008",
+      "requirement": "User Profiles & Database Integration",
+      "group": "auth",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "009",
+      "requirement": "Employer & Company Management",
+      "group": "recruitment",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "010",
+      "requirement": "Job Posting & Management",
+      "group": "recruitment",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "UX-R58 exact scoped acceptance is current; integrated vacancy-to-approval-to-application lifecycle remains open."
+    },
+    {
+      "id": "011",
+      "requirement": "Job Application System",
+      "group": "recruitment",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "012",
+      "requirement": "Admin Management",
+      "group": "recruitment",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "013",
+      "requirement": "AI Search & Smart Matching",
+      "group": "core-quality",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "014",
+      "requirement": "Cybersecurity & Data Protection",
+      "group": "core-quality",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "015",
+      "requirement": "Multilingual Integration",
+      "group": "core-quality",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "016",
+      "requirement": "System Testing & Quality Assurance",
+      "group": "core-quality",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "017",
+      "requirement": "Candidate Dashboard",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "018",
+      "requirement": "CV & Document Management",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "019",
+      "requirement": "AI CV Builder & PkaaCV Integration",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Cross-product contract pass is insufficient for real browser persistence and independent PkaaCV acceptance."
+    },
+    {
+      "id": "020",
+      "requirement": "Saved Jobs & Favorites",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "021",
+      "requirement": "Application Tracking",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "022",
+      "requirement": "Smart Job Alerts",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "023",
+      "requirement": "Career Guidance & Development",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "024",
+      "requirement": "Skills Assessment & Professional Profiles",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "025",
+      "requirement": "Salary & Career Insights",
+      "group": "candidate",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "026",
+      "requirement": "Employer Dashboard",
+      "group": "employer",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "027",
+      "requirement": "Company Branding & Verification",
+      "group": "employer",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "028",
+      "requirement": "Applicant Tracking System (ATS)",
+      "group": "employer",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "UX-R58 6/6 passed, 144 scoped offline scenarios and 52 input blobs verified; separate native runtime success. Combined build still open."
+    },
+    {
+      "id": "029",
+      "requirement": "Candidate Search & Talent Pool",
+      "group": "employer",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "030",
+      "requirement": "AI Candidate Screening",
+      "group": "employer",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "031",
+      "requirement": "Interview & Hiring Management",
+      "group": "employer",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "032",
+      "requirement": "Employer Analytics & Reporting",
+      "group": "employer",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "033",
+      "requirement": "PkaaHR Integration",
+      "group": "employer",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "HR contract CI remains failed; no real HR handoff acceptance."
+    },
+    {
+      "id": "034",
+      "requirement": "AI Recruitment Assistant",
+      "group": "ai",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "035",
+      "requirement": "Massive Job Aggregation",
+      "group": "ai",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "036",
+      "requirement": "Automated Vacancy Import",
+      "group": "ai",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "037",
+      "requirement": "Job Deduplication & Validation",
+      "group": "ai",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "038",
+      "requirement": "AI Job Recommendations",
+      "group": "ai",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "039",
+      "requirement": "Cross-Language Communication",
+      "group": "ai",
+      "priorDisposition": "partial scoped evidence / open",
+      "disposition": "partial scoped evidence / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "040",
+      "requirement": "Intelligent Application Assistance",
+      "group": "ai",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "041",
+      "requirement": "AI Career Agent",
+      "group": "ai",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "042",
+      "requirement": "Predictive Job Market Analytics",
+      "group": "ai",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "043",
+      "requirement": "Direct Employer Chat",
+      "group": "communication",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "044",
+      "requirement": "Real-Time Messaging",
+      "group": "communication",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "045",
+      "requirement": "Notification Management",
+      "group": "communication",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "046",
+      "requirement": "Email & Telegram Integration",
+      "group": "communication",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Telegram localized menu regression exact CI passed after test correction; no live delivery or native hosted integration accepted."
+    },
+    {
+      "id": "047",
+      "requirement": "Professional Community",
+      "group": "communication",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "048",
+      "requirement": "Reviews & Feedback",
+      "group": "communication",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "049",
+      "requirement": "Engagement & Personalization",
+      "group": "communication",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "050",
+      "requirement": "Job Categories & Industry Management",
+      "group": "market",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "051",
+      "requirement": "Cambodia Location & District Management",
+      "group": "market",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "052",
+      "requirement": "Freelance & Gig Marketplace",
+      "group": "market",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "053",
+      "requirement": "Remote Job Opportunities",
+      "group": "market",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "054",
+      "requirement": "Internship & Graduate Opportunities",
+      "group": "market",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "055",
+      "requirement": "International Recruitment & Localization",
+      "group": "market",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "056",
+      "requirement": "Featured Jobs & Sponsored Vacancies",
+      "group": "business",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "057",
+      "requirement": "Advertisement Management",
+      "group": "business",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "058",
+      "requirement": "Employer Subscription Management",
+      "group": "business",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "059",
+      "requirement": "Pricing & Service Management",
+      "group": "business",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "060",
+      "requirement": "Payment & Billing Integration",
+      "group": "business",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "061",
+      "requirement": "Financial Reporting",
+      "group": "business",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "062",
+      "requirement": "Business Performance Analytics",
+      "group": "business",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "063",
+      "requirement": "Founder Control Center",
+      "group": "governance",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "064",
+      "requirement": "User & Access Management",
+      "group": "governance",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "065",
+      "requirement": "Content Moderation",
+      "group": "governance",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "066",
+      "requirement": "Fraud Detection & Prevention",
+      "group": "governance",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "067",
+      "requirement": "Reports & Dispute Management",
+      "group": "governance",
+      "priorDisposition": "partial scoped evidence / open",
+      "disposition": "partial scoped evidence / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "068",
+      "requirement": "Audit Logs & Activity Monitoring",
+      "group": "governance",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "069",
+      "requirement": "Legal, Privacy & Compliance",
+      "group": "governance",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "070",
+      "requirement": "Data Governance & Retention",
+      "group": "governance",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "071",
+      "requirement": "Database Architecture Optimization",
+      "group": "infrastructure",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "072",
+      "requirement": "API & System Integration",
+      "group": "infrastructure",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "073",
+      "requirement": "Cloud Infrastructure Management",
+      "group": "infrastructure",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "074",
+      "requirement": "Performance & Speed Optimization",
+      "group": "infrastructure",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "075",
+      "requirement": "Backup & Disaster Recovery",
+      "group": "infrastructure",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "076",
+      "requirement": "Automated Development & Deployment",
+      "group": "infrastructure",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "077",
+      "requirement": "System Monitoring & Error Reporting",
+      "group": "infrastructure",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "078",
+      "requirement": "Zero-Budget Resource Optimization",
+      "group": "infrastructure",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "079",
+      "requirement": "PkaaJobs Design System",
+      "group": "ux",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "080",
+      "requirement": "Responsive & Mobile-First Experience",
+      "group": "ux",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "081",
+      "requirement": "Progressive Web Application (PWA)",
+      "group": "ux",
+      "priorDisposition": "not established / open",
+      "disposition": "not established / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "082",
+      "requirement": "Cross-Platform Compatibility",
+      "group": "ux",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "083",
+      "requirement": "Accessibility & Usability",
+      "group": "ux",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "084",
+      "requirement": "Khmer, English & Chinese Localization",
+      "group": "ux",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "085",
+      "requirement": "SEO & Search Engine Integration",
+      "group": "ux",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "086",
+      "requirement": "Full Functional Integration",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "087",
+      "requirement": "End-to-End System Testing",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "088",
+      "requirement": "Security & Vulnerability Assessment",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "089",
+      "requirement": "Database & Permission Verification",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "090",
+      "requirement": "Performance & Load Testing",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "091",
+      "requirement": "Cross-Device & Browser Testing",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "092",
+      "requirement": "AI Accuracy & Reliability Testing",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "093",
+      "requirement": "User Acceptance Testing",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "094",
+      "requirement": "Production Infrastructure Verification",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "095",
+      "requirement": "Documentation & Operational Handover",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    },
+    {
+      "id": "096",
+      "requirement": "Final Founder Approval",
+      "group": "release",
+      "priorDisposition": "partial / open",
+      "disposition": "partial / open",
+      "delta": "Carry forward existing INT-R01 disposition; no new milestone-specific closure."
+    }
+  ],
+  "gate": {
+    "productionReady": false,
+    "authoritativeMdmVerified": false,
+    "mainMergeAuthorized": false,
+    "productionDeploymentAuthorized": false,
+    "productionMigrationAuthorized": false,
+    "liveNotificationsAuthorized": false,
+    "externalBillingAuthorized": false,
+    "founderBotRuntimeChangesAuthorized": false,
+    "applicantAssessmentAuthorized": false,
+    "combinedRuntimeVerified": false,
+    "crossProductReleaseReady": false
+  },
+  "next": [
+    "INT-R03-B: review shared source ownership and semantic compatibility; isolate minimum necessary changes without merging main.",
+    "Verify each selected change in dedicated local/synthetic regression and integrated runtime acceptance before scoped closure.",
+    "Reconcile all applicable 101 milestone dispositions on one combined revision; retain MDM and hosted-release gates."
+  ],
+  "limits": [
+    "Branch comparison is ancestry/path evidence, not merge simulation or proof of a textual conflict.",
+    "Exact-revision CI results are captured evidence, not a new execution of earlier jobs.",
+    "Only read-only remote source/evidence and the local register validator are within INT-R03-A; no hosted operations or deployment."
+  ]
+}

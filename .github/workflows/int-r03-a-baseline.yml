@@ -1,0 +1,25 @@
+name: INT-R03-A scoped baseline validation
+on:
+  push:
+    branches:
+      - develop/int-r03-cross-branch-integration
+    paths:
+      - '.github/workflows/int-r03-a-baseline.yml'
+      - 'docs/int-r03-a-integration-baseline.json'
+      - 'docs/int-r03-a-integration-baseline.md'
+      - 'tests/int-r03-a-baseline.test.mjs'
+permissions:
+  contents: read
+jobs:
+  baseline-register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate baseline register without runtime activation
+        run: node --test tests/int-r03-a-baseline.test.mjs
