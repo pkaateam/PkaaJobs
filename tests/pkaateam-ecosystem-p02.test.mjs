@@ -115,3 +115,33 @@ for(const [locale,label] of [['en','Assistant'],['km','ជំនួយការ'
   assert.equal((await offline(body(label,106))).body.text,catalog.help[locale][0]);
  });
 }
+
+const assistantTopicFixtures={
+ en:['Job Guidance','CV Guidance','Application Guidance','Employer Guidance','Support','Privacy','Main Menu'],
+ km:['ការណែនាំស្វែងរកការងារ','ការណែនាំអំពី CV','ការណែនាំដាក់ពាក្យ','ការណែនាំនិយោជក','ជំនួយពីសេវាកម្ម','ឯកជនភាព','ម៉ឺនុយមេ'],
+ zh:['职位指引','简历指引','申请指引','雇主指引','客服支持','隐私','主菜单']
+};
+for(const [locale,labels] of Object.entries(assistantTopicFixtures)){
+ test('Assistant topic navigation reuses localized public guidance: '+locale,async()=>{
+  const seen=[];
+  const intents=['jobs','cv','applications','employer','support','privacy'];
+  const bot=createTelegramBotProposal({enabled:true,webhookSecret:userSecret,admitUpdate:permit,getLanguagePreference:async()=>locale,presentGuidance:async request=>{
+   seen.push(request);return {source:'model-selection',text:catalog[request.intent][locale][1]};
+  }});
+  const start=await bot(body('/assistant',201));
+  const buttons=result=>result.body.reply_markup.keyboard.flat().map(button=>button.text);
+  assert.deepEqual(buttons(start),labels);
+  for(const [index,intent] of intents.entries()){
+   const result=await bot(body(labels[index],202+index));
+   assert.equal(result.body.text,catalog[intent][locale][1]);
+   assert.deepEqual(buttons(result),labels);
+  }
+  const menu=await bot(body(labels[6],208));
+  assert.notDeepEqual(buttons(menu),labels);
+  assert.deepEqual(seen,['help',...intents].map(intent=>({intent,locale})));
+  const offline=createTelegramBotProposal({enabled:true,webhookSecret:userSecret,admitUpdate:permit,getLanguagePreference:async()=>locale});
+  const fallback=await offline(body(labels[2],209));
+  assert.equal(fallback.body.text,catalog.applications[locale][0]);
+  assert.deepEqual(buttons(fallback),labels);
+ });
+}

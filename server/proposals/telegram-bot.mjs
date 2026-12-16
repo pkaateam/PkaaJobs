@@ -3,6 +3,13 @@ import {timingSafeEqual} from 'node:crypto';
 import {recognizeTelegramIntent} from './telegram-intent.mjs';
 import {publicGuidanceFallback,publicGuidanceTemplates} from './ai-model-provider.mjs';
 const guidanceCommands=Object.freeze({'/assistant':'help','/ai':'help','/jobhelp':'jobs','/cvhelp':'cv','/applicationhelp':'applications','/employerhelp':'employer','/support':'support','/privacy':'privacy'});
+// The Assistant offers fixed, localized guidance topics without storing conversation
+// history or introducing any new service or execution permissions.
+const assistantTopics=Object.freeze({
+ en:Object.freeze({jobs:'Job Guidance',cv:'CV Guidance',applications:'Application Guidance',employer:'Employer Guidance',support:'Support',privacy:'Privacy',menu:'Main Menu'}),
+ km:Object.freeze({jobs:'ការណែនាំស្វែងរកការងារ',cv:'ការណែនាំអំពី CV',applications:'ការណែនាំដាក់ពាក្យ',employer:'ការណែនាំនិយោជក',support:'ជំនួយពីសេវាកម្ម',privacy:'ឯកជនភាព',menu:'ម៉ឺនុយមេ'}),
+ zh:Object.freeze({jobs:'职位指引',cv:'简历指引',applications:'申请指引',employer:'雇主指引',support:'客服支持',privacy:'隐私',menu:'主菜单'})
+});
 const guidanceHint=Object.freeze({en:'Assistant: /assistant /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy',km:'ជំនួយការ៖ /assistant /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy',zh:'助手：/assistant /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy'});
 // Treat even a misconfigured presentation adapter as untrusted output.
 async function guidance(present,intent,locale){
@@ -51,7 +58,15 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   if(m.text.length>256)return reply(t.help+'\n'+guidanceHint[selected]);
   const command=m.text.trim();
   const guidanceCommand=command===t.menuAssistant?'/assistant':command.toLowerCase();
-  if(Object.hasOwn(guidanceCommands,guidanceCommand))return reply(await guidance(presentGuidance,guidanceCommands[guidanceCommand],selected));
+  const topics=assistantTopics[selected];
+  if(command===topics.menu)return menu();
+  const selectedTopic=Object.keys(topics).find(key=>key!=='menu'&&topics[key]===command);
+  const guidanceIntent=Object.hasOwn(guidanceCommands,guidanceCommand)?guidanceCommands[guidanceCommand]:selectedTopic;
+  if(guidanceIntent){
+   const text=await guidance(presentGuidance,guidanceIntent,selected);
+   const keyboard=[['jobs','cv'],['applications','employer'],['support','privacy'],['menu']].map(row=>row.map(key=>({text:topics[key]})));
+   return response(200,{method:'sendMessage',chat_id:m.chat.id,text,reply_markup:{keyboard,resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
+  }
   if(/^\/(?:start|menu)(?:@[^\s]+)?$/i.test(command))return menu();
   if(command==='/language'||command===labels.language)return response(200,{method:'sendMessage',chat_id:m.chat.id,text:labels.choose,reply_markup:{keyboard:[[{text:labels.en},{text:labels.km},{text:labels.zh}]],resize_keyboard:true,one_time_keyboard:true}});
   const chosenLanguage=command===labels.en?'en':command===labels.km?'km':command===labels.zh?'zh':null;
