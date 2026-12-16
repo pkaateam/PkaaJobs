@@ -10,6 +10,7 @@ import {verifyFounderRuntime} from './local-founder-runtime.mjs';
 import {withLocalFixtures} from './local-fixture-provisioning.mjs';
 import {runFixtureHarnesses} from './local-acceptance-runner.mjs';
 import {runAuthenticatedBrowser} from './local-authenticated-browser.mjs';
+import {verifyCandidateAlertCloudRuntime} from './candidate-alert-cloud-runtime.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emails=/^pkaajobs-(?:admin-test-(?:admin|candidate|employer)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 function database(env){
@@ -3440,7 +3441,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF));
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center','refs/heads/develop/can-r07-integrated-acceptance'].includes(process.env.GITHUB_REF));
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
@@ -3661,7 +3662,7 @@ async function main(){
   }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center'){await dbAdapter.installFounderSessionReview();await verifyFounderRuntime(env,fixtures);}await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center')await verifyFounderRuntime(env,fixtures,lifecycle,true);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center'){await dbAdapter.installFounderSessionReview();await verifyFounderRuntime(env,fixtures);}await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);if(process.env.GITHUB_REF==='refs/heads/develop/can-r07-integrated-acceptance')await verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lifecycle});if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center')await verifyFounderRuntime(env,fixtures,lifecycle,true);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}
