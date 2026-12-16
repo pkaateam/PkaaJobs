@@ -16,6 +16,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/int-r03-b-alert-*.test.mjs
+      - run: node --test tests/can-r07-published-matching.test.mjs
       - name: Verify and execute recovered CAN-R07 historical component evidence
         shell: bash
         run: |
