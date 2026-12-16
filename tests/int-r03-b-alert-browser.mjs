@@ -58,10 +58,22 @@ try{
     assert.equal(await page.evaluate(()=>window.writes),0);
     await confirm();await refresh();
     await page.locator('article').getByRole('heading',{name:'Synthetic engineer'}).waitFor();
+    const [duplicateNotice,consentNotice]={
+     en:['An alert with these preferences already exists. Edit that alert instead.','Resuming an alert changes its saved preference only. It does not grant notification consent or authorize delivery.'],
+     km:['មានការជូនដំណឹងដែលមានចំណូលចិត្តដូចគ្នារួចហើយ។ សូមកែប្រែការជូនដំណឹងនោះ។','ការបន្តការជូនដំណឹងគ្រាន់តែផ្លាស់ប្តូរចំណូលចិត្តដែលបានរក្សាទុកប៉ុណ្ណោះ។ វាមិនផ្តល់ការយល់ព្រម ឬអនុញ្ញាតឱ្យផ្ញើការជូនដំណឹងទេ។'],
+     'zh-Hans':['具有相同偏好的提醒已存在，请编辑该提醒。','恢复提醒仅更改已保存的偏好，不代表同意接收通知，也不授权发送。']
+    }[locale];
+    await page.locator('input').first().fill('SYNTHETIC ENGINEER');
+    await click(create);
+    await page.getByText(duplicateNotice,{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:confirmation,exact:true}).count(),0);
+    assert.equal(await page.evaluate(()=>window.writes),1);
     await page.locator('article input').first().fill('Synthetic analyst');
     await click(edit);await confirm();await refresh();
     await page.locator('article').getByRole('heading',{name:'Synthetic analyst'}).waitFor();
-    await click(resume);await confirm();await refresh();
+    await click(resume);
+    await page.getByText(consentNotice,{exact:true}).waitFor();
+    await confirm();await refresh();
     await click(pause);await confirm();await refresh();
     await click(remove);await confirm();await refresh();
     assert.equal(await page.locator('article').count(),0);
