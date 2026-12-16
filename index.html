@@ -1052,10 +1052,10 @@ footer>.container{position:relative;z-index:1}
 /* Apply selection feedback immediately, rather than interpolating inherited button colors. */
 #candidateCloudAlertRoot button[aria-pressed]{transition:none}
 #candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:#102b46;color:#fff;border-color:#102b46;font-weight:700}
-#candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex="-1"]:focus{outline:3px solid #5134a5;outline-offset:2px}
+#candidateDashboard #candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateDashboard #candidateCloudAlertRoot :is(h3,[role=status])[tabindex="-1"]:focus{outline:3px solid #5134a5;outline-offset:2px}
 @media(forced-colors:active){
  #candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:Highlight;color:HighlightText;border-color:Highlight;forced-color-adjust:none}
- #candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex="-1"]:focus{outline-color:Highlight}
+ #candidateDashboard #candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateDashboard #candidateCloudAlertRoot :is(h3,[role=status])[tabindex="-1"]:focus{outline:3px solid Highlight;outline-offset:2px;forced-color-adjust:auto}
 }
 #candidateDashboard summary{min-height:44px;padding-block:10px;font-weight:750;color:var(--pkaa-ui-primary);cursor:pointer}
 #candidateDashboard button{min-height:44px;max-width:100%;white-space:normal}
