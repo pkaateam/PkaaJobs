@@ -8707,6 +8707,7 @@ async function loadAdminVacancyPage(term,cursors){
    localPreparation=mountCandidatePreparation({root:el('smartLocalPreparation'),getLocale:()=>locale,isActive:()=>el('pkaiTools').open&&!el('smartCV').hidden});
    if(!localPreparation)return;
    window.addEventListener('pkaa-business-reset',localPreparation.reset);
+   window.addEventListener('pkaa-business-auth-change',localPreparation.reset);
    window.addEventListener('pkaa-local-preparation-session-refresh',localPreparation.reset);
    window.addEventListener('pkaa-auth-locale',localPreparation.reset);
    window.addEventListener('pagehide',localPreparation.reset);
