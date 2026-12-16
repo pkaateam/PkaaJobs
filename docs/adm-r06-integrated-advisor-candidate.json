@@ -1,0 +1,32 @@
+{
+  "scope": "unaccepted-disposable-integration-candidate",
+  "baseRevision": "8d9449ed3d5899b818ffc02c6ab625502cdad995",
+  "historicalAdvisorRevision": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+  "inventoryTotals": {
+    "builds": 101,
+    "mbmSections": 118,
+    "architectureDomains": 30,
+    "logicalEngines": 154,
+    "logicalViews": 135
+  },
+  "inventoryStatusChanges": [],
+  "requiredJobs": [
+    "advisor",
+    "advisory-audit-postgres",
+    "advisory-local-auth",
+    "core",
+    "durable-postgres",
+    "ai-local-auth",
+    "employer-core",
+    "multilingual-core",
+    "integrated-ai-core",
+    "chromium",
+    "alert-components"
+  ],
+  "sameRevisionAcceptance": "pending",
+  "nativeAdvisorHost": "not-mounted",
+  "authoritativeMdm": "unverified",
+  "productionApproved": false,
+  "hostedRecoveryApproved": false,
+  "founderBotChanged": false
+}
