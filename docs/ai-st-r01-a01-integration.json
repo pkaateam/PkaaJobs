@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "status": "remediation-candidate-not-accepted",
+  "branch": "develop/ai-st-r01-a01-integrated-ci",
+  "acceptedAiRevision": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+  "candidateRevision": "8d9449ed3d5899b818ffc02c6ab625502cdad995",
+  "host": {
+    "historicalBlob": "e4368fe70fa5f7aa8e86b8b3e82156660ad9c15c",
+    "candidateBlob": "7f1a5c97dc48e9d7a89d066662a8d3e2ad2be276",
+    "additions": [
+      {
+        "line": 1043,
+        "text": "#candidateCloudAlertRoot{min-width:0;max-width:100%;overflow-wrap:anywhere}"
+      },
+      {
+        "line": 1044,
+        "text": "#candidateCloudAlertRoot label{display:block;min-width:0;margin:8px 0}"
+      },
+      {
+        "line": 1045,
+        "text": "#candidateCloudAlertRoot :is(input,select,button){box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;font:inherit}"
+      },
+      {
+        "line": 1046,
+        "text": "#candidateCloudAlertRoot :is(input,select){display:block;width:100%}"
+      },
+      {
+        "line": 1047,
+        "text": "#candidateCloudAlertRoot button{white-space:normal;overflow-wrap:anywhere;margin:4px 0}"
+      },
+      {
+        "line": 1048,
+        "text": "@media(max-width:600px){#candidateCloudAlertRoot button{display:flex;width:100%;margin-inline:0}}"
+      },
+      {
+        "line": 1049,
+        "text": "/* UX-R17: scoped readable controls, selected filters and operation focus. */"
+      },
+      {
+        "line": 1050,
+        "text": "#candidateCloudAlertRoot{background:#fff;color:#102b46}"
+      },
+      {
+        "line": 1051,
+        "text": "#candidateCloudAlertRoot :is(input,select,button):not(:disabled){background:#fff;color:#102b46;border:1px solid #657586}"
+      },
+      {
+        "line": 1052,
+        "text": "/* Apply selection feedback immediately, rather than interpolating inherited button colors. */"
+      },
+      {
+        "line": 1053,
+        "text": "#candidateCloudAlertRoot button[aria-pressed]{transition:none}"
+      },
+      {
+        "line": 1054,
+        "text": "#candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:#102b46;color:#fff;border-color:#102b46;font-weight:700}"
+      },
+      {
+        "line": 1055,
+        "text": "#candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex=\"-1\"]:focus{outline:3px solid #5134a5;outline-offset:2px}"
+      },
+      {
+        "line": 1056,
+        "text": "@media(forced-colors:active){"
+      },
+      {
+        "line": 1057,
+        "text": " #candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:Highlight;color:HighlightText;border-color:Highlight;forced-color-adjust:none}"
+      },
+      {
+        "line": 1058,
+        "text": " #candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex=\"-1\"]:focus{outline-color:Highlight}"
+      },
+      {
+        "line": 1059,
+        "text": "}"
+      },
+      {
+        "line": 7341,
+        "text": "// CAN-R07-C03: isolated candidate cloud preferences; never activate on hosted builds."
+      },
+      {
+        "line": 7342,
+        "text": "const candidateCloudAlertsReleased=false;"
+      },
+      {
+        "line": 7343,
+        "text": "if(candidateCloudAlertsReleased===true){"
+      },
+      {
+        "line": 7344,
+        "text": "  const panel=el('candidateDashboard'),dialog=el('pkaiTools'),settings=el('cloudSettings'),root=document.createElement('div');"
+      },
+      {
+        "line": 7345,
+        "text": "  root.id='candidateCloudAlertRoot';root.hidden=true;panel.append(root);"
+      },
+      {
+        "line": 7346,
+        "text": "  let workspace=null,resetPending=false;"
+      },
+      {
+        "line": 7347,
+        "text": "  const getSession=()=>{"
+      },
+      {
+        "line": 7348,
+        "text": "    const owner=account?.user?.id;"
+      },
+      {
+        "line": 7349,
+        "text": "    return !resetPending&&dialog.open&&settings.open&&panel.open&&!panel.hidden&&owner&&currentUser?.id===owner&&canApplyAsCandidate()?{owner,generation:sessionGeneration,role:'candidate',verified:true}:null;"
+      },
+      {
+        "line": 7350,
+        "text": "  };"
+      },
+      {
+        "line": 7351,
+        "text": "  const reset=()=>{workspace?.reset();root.replaceChildren();root.hidden=true;};"
+      },
+      {
+        "line": 7352,
+        "text": "  const sync=()=>{if(!workspace||!getSession()){reset();return;}workspace.sync(locale);};"
+      },
+      {
+        "line": 7353,
+        "text": "  window.addEventListener('pkaa-business-reset',()=>{resetPending=true;reset();});"
+      },
+      {
+        "line": 7354,
+        "text": "  window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;sync();});"
+      },
+      {
+        "line": 7355,
+        "text": "  window.addEventListener('pkaa-auth-locale',sync);"
+      },
+      {
+        "line": 7356,
+        "text": "  panel.addEventListener('toggle',sync);"
+      },
+      {
+        "line": 7357,
+        "text": "  settings.addEventListener('toggle',sync);"
+      },
+      {
+        "line": 7358,
+        "text": "  dialog.addEventListener('toggle',sync);"
+      },
+      {
+        "line": 7359,
+        "text": "  // Always clear the closed view, even when a queued close event arrives after reopening."
+      },
+      {
+        "line": 7360,
+        "text": "  dialog.addEventListener('close',()=>{reset();if(dialog.open)sync();});"
+      },
+      {
+        "line": 7361,
+        "text": "  void import('./client/proposals/candidate-alert-workspace.mjs').then(({createCandidateAlertWorkspace})=>{"
+      },
+      {
+        "line": 7362,
+        "text": "    workspace=createCandidateAlertWorkspace({enabled:candidateCloudAlertsReleased,document,root,getSession,request:api,newId:()=>crypto.randomUUID()});"
+      },
+      {
+        "line": 7363,
+        "text": "    sync();"
+      },
+      {
+        "line": 7364,
+        "text": "  }).catch(reset);"
+      },
+      {
+        "line": 7365,
+        "text": "}"
+      },
+      {
+        "line": 7366,
+        "text": ""
+      }
+    ]
+  },
+  "candidateDeltaPaths": [
+    ".github/workflows/int-r01-master-readiness.yml",
+    ".github/workflows/int-r03-a-baseline.yml",
+    ".github/workflows/int-r03-b-alert-browser.yml",
+    ".github/workflows/int-r03-b-alert-components.yml",
+    "client/proposals/candidate-alert-cloud-client.mjs",
+    "client/proposals/candidate-alert-workspace.mjs",
+    "docs/int-r01-master-integration-readiness.json",
+    "docs/int-r01-master-integration-readiness.md",
+    "docs/int-r03-a-integration-baseline.json",
+    "docs/int-r03-a-integration-baseline.md",
+    "index.html",
+    "tests/int-r01-master-readiness.test.mjs",
+    "tests/int-r03-a-baseline.test.mjs",
+    "tests/int-r03-b-alert-browser.mjs",
+    "tests/int-r03-b-alert-components.test.mjs",
+    "tests/int-r03-b-alert-host.test.mjs",
+    "tests/int-r03-b-alert-lifecycle.test.mjs"
+  ],
+  "remediationPaths": [
+    ".github/workflows/ai-st-r01-a01-integrated-ci.yml",
+    "docs/ai-st-r01-a01-integration.json",
+    "tests/ai-st-r01-a01-integrity.test.mjs"
+  ],
+  "architecture": {
+    "builds": 101,
+    "mbmSections": 118,
+    "domains": 30,
+    "logicalEngines": 154,
+    "logicalViews": 135,
+    "fullScopeClosures": 0,
+    "sourceRegister": "docs/int-r03-a-integration-baseline.json"
+  },
+  "gates": {
+    "combinedRuntimeVerified": false,
+    "authoritativeMdmVerified": false,
+    "productionReady": false,
+    "mainMergeAuthorized": false,
+    "productionDeploymentAuthorized": false,
+    "productionMigrationAuthorized": false,
+    "liveNotificationsAuthorized": false,
+    "externalBillingAuthorized": false,
+    "founderBotRuntimeChangesAuthorized": false,
+    "applicantAssessmentAuthorized": false
+  },
+  "open": [
+    "Authentication, UX-R58 and CAN-R07 semantic reconciliation",
+    "Full-host AI plus alerts runtime",
+    "Private storage combined acceptance",
+    "Independent AI and translation quality",
+    "Same-revision mandatory CI evidence"
+  ],
+  "historicalIntegrityScope": "Unmodified historical AI assertions run in a disposable projection of the same revision with only the exact independently verified additive host delta reversed. Current runtime scripts use the unmodified checkout. Historical projection is not combined acceptance."
+}
