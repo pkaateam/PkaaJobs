@@ -1,0 +1,31 @@
+name: V2-R01 master baseline reconciliation
+on:
+  push:
+    branches: [develop/v2-r01-master-baseline-reconciliation]
+permissions:
+  contents: read
+jobs:
+  reconciliation-register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact development-only revision and file scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/develop/v2-r01-master-baseline-reconciliation
+          git merge-base --is-ancestor 01791d7d5fc5fb8fdc477ceacf39c5995b0180f6 HEAD
+          diff -u <(printf '%s\n' '.github/workflows/v2-r01-master-baseline.yml' 'docs/v2-r01-master-baseline-reconciliation.json' 'docs/v2-r01-master-baseline-reconciliation.md' 'tests/v2-r01-master-baseline.test.mjs' | sort) <(git diff --name-only 01791d7d5fc5fb8fdc477ceacf39c5995b0180f6 HEAD | sort)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Validate 101-row register and safeguard invariants
+        run: |
+          test "$(node --version)" = v22.23.5
+          node --test tests/v2-r01-master-baseline.test.mjs

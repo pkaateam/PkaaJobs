@@ -1,0 +1,4205 @@
+{
+  "version": 2,
+  "milestone": "V2-R01",
+  "date": "2026-12-16",
+  "repository": "pkaateam/PkaaJobs",
+  "reviewBase": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
+  "main": "40964a2e3626989644cb0fca312ddcf05b173553",
+  "acceptedAIBaseline": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+  "reviewStatus": "pending-exact-revision-register-ci",
+  "masterReleaseStatus": "not-ready",
+  "branchSnapshot": [
+    {
+      "name": "archive/pre-consolidation-2026-12-03",
+      "sha": "f6f6fd101babc8df554d5b646d5140c09c367e8c",
+      "priorSha": "f6f6fd101babc8df554d5b646d5140c09c367e8c"
+    },
+    {
+      "name": "audit/full-platform-review-2026-11-30",
+      "sha": "d958e1eeba008234bebd0e8d2be53980719528db",
+      "priorSha": "d958e1eeba008234bebd0e8d2be53980719528db"
+    },
+    {
+      "name": "develop/adm-r01-control-center",
+      "sha": "17d953f7e63be50ffaf1795869a3382cf6d784ce",
+      "priorSha": "17d953f7e63be50ffaf1795869a3382cf6d784ce"
+    },
+    {
+      "name": "develop/adm-r06-ai-advisor",
+      "sha": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+      "priorSha": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c"
+    },
+    {
+      "name": "develop/adm-r07-dispute-management",
+      "sha": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+      "priorSha": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57"
+    },
+    {
+      "name": "develop/ai-r01-unified-core",
+      "sha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "priorSha": "403983ab0e7defa67589ebfd1825f884ab4cae26"
+    },
+    {
+      "name": "develop/build-006-authentication",
+      "sha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+      "priorSha": "1d34d9b3ca12d99a581ae2bccbde5057ea48e884"
+    },
+    {
+      "name": "develop/build-007-foundation-preflight",
+      "sha": "538b950f0a22cd06905b8a2a46bfae3db099dfff",
+      "priorSha": null
+    },
+    {
+      "name": "develop/can-r07-c08-c03-b03-o-body-boundary",
+      "sha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "priorSha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe"
+    },
+    {
+      "name": "develop/consolidation-rc01",
+      "sha": "22f7ebd62023a02acf3ab572777c8f2a8c486256",
+      "priorSha": "22f7ebd62023a02acf3ab572777c8f2a8c486256"
+    },
+    {
+      "name": "develop/consolidation-rc02-preparation",
+      "sha": "4cee9c8c05672a8117af6c494528e4a6c643dc2e",
+      "priorSha": "4cee9c8c05672a8117af6c494528e4a6c643dc2e"
+    },
+    {
+      "name": "develop/consolidation-rc03-preparation",
+      "sha": "daa678061e808ab91589f0354b2df96dde8af241",
+      "priorSha": "daa678061e808ab91589f0354b2df96dde8af241"
+    },
+    {
+      "name": "develop/consolidation-rc04-preparation",
+      "sha": "4797adb6bd0d3cb294ff93028961ad1492957ad3",
+      "priorSha": "4797adb6bd0d3cb294ff93028961ad1492957ad3"
+    },
+    {
+      "name": "develop/consolidation-rc04b-preparation",
+      "sha": "10e4c773edd0a9e40cc174c738e2bc0930e492bf",
+      "priorSha": "10e4c773edd0a9e40cc174c738e2bc0930e492bf"
+    },
+    {
+      "name": "develop/consolidation-rc05-preparation",
+      "sha": "16b8e4d9fe4eafaed510bb807cf779d50438364d",
+      "priorSha": "16b8e4d9fe4eafaed510bb807cf779d50438364d"
+    },
+    {
+      "name": "develop/consolidation-rc05b-preparation",
+      "sha": "b6a7a4aeaacfc6105612aed9c0743916ebd93a05",
+      "priorSha": "b6a7a4aeaacfc6105612aed9c0743916ebd93a05"
+    },
+    {
+      "name": "develop/consolidation-rc05c-preparation",
+      "sha": "f92ec962c37f01a61039b4e50bdfa260eeaaf3d2",
+      "priorSha": "f92ec962c37f01a61039b4e50bdfa260eeaaf3d2"
+    },
+    {
+      "name": "develop/consolidation-rc05d-preparation",
+      "sha": "957cf3a55954f5008dbf6028bbe220a43f6c4d6d",
+      "priorSha": "957cf3a55954f5008dbf6028bbe220a43f6c4d6d"
+    },
+    {
+      "name": "develop/consolidation-rc05e-preparation",
+      "sha": "6038746fce9a0f25d68bec600779345c30c6c27a",
+      "priorSha": "6038746fce9a0f25d68bec600779345c30c6c27a"
+    },
+    {
+      "name": "develop/consolidation-rc05f-preparation",
+      "sha": "5f91af1b5ab9f1f3cb3ae2ac110ce46717190371",
+      "priorSha": "5f91af1b5ab9f1f3cb3ae2ac110ce46717190371"
+    },
+    {
+      "name": "develop/consolidation-validation",
+      "sha": "700c1f00d7fdecfd3d9765426043e4bff0506149",
+      "priorSha": "700c1f00d7fdecfd3d9765426043e4bff0506149"
+    },
+    {
+      "name": "develop/docs-r01-project-guide",
+      "sha": "cd65e6d4d57f5b9fab49bddc1b050176d32abe99",
+      "priorSha": "cd65e6d4d57f5b9fab49bddc1b050176d32abe99"
+    },
+    {
+      "name": "develop/foundation-protected-routes",
+      "sha": "d5abecc97d6de671ac21aa6ad3a8223b1ab864dc",
+      "priorSha": "d5abecc97d6de671ac21aa6ad3a8223b1ab864dc"
+    },
+    {
+      "name": "develop/int-r01-master-readiness",
+      "sha": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
+      "priorSha": null
+    },
+    {
+      "name": "develop/integration",
+      "sha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+      "priorSha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0"
+    },
+    {
+      "name": "develop/lang-r01-messaging-locales",
+      "sha": "a2b4aaeae9fe7d7d3df57aff6979e21f95db5f41",
+      "priorSha": "a2b4aaeae9fe7d7d3df57aff6979e21f95db5f41"
+    },
+    {
+      "name": "develop/pk-ui-360-005-f01",
+      "sha": "c9a344d0358e104ca3ca68f035d4a3e82a8de26a",
+      "priorSha": null
+    },
+    {
+      "name": "develop/pkaateam-ai-native-20261215",
+      "sha": "a750545f40aac56d8ab5a2fbd1cbb65d2dccddee",
+      "priorSha": null
+    },
+    {
+      "name": "develop/pkaateam-cv-duplicate-json-hardening-20261216",
+      "sha": "147fa5cf1cc8f64512b96b80c74b8120d037252a",
+      "priorSha": null
+    },
+    {
+      "name": "develop/pkaateam-cv-import-stale-review-20261216",
+      "sha": "9dbd59523e90a9e7905fdda6dc1d2835c197058e",
+      "priorSha": null
+    },
+    {
+      "name": "develop/pkaateam-cv-import-ui-acceptance-20261216",
+      "sha": "edde0097a7e87bb4af7c31b3841e193551e15e7b",
+      "priorSha": null
+    },
+    {
+      "name": "develop/pkaateam-cv-mounted-expiry-20261216",
+      "sha": "856a177eb95ed9bf320c2c080dcc93d78ef38502",
+      "priorSha": null
+    },
+    {
+      "name": "develop/pkaateam-cv-real-browser-acceptance-20261216",
+      "sha": "f09f6136b6fce1ac67e90e9f310a2b0915f4ab5b",
+      "priorSha": null
+    },
+    {
+      "name": "develop/pkaateam-cv-signout-read-acceptance-20261216",
+      "sha": "8a5e040425aa38355bc544b5bbdd0675a7b7509b",
+      "priorSha": null
+    },
+    {
+      "name": "develop/pkaateam-cv-transfer-lifecycle-20261216",
+      "sha": "ccb1d9b3e0368ff3377db6da5e7040e4ac47b1da",
+      "priorSha": null
+    },
+    {
+      "name": "develop/telegram-ai-developer-bot-20261216",
+      "sha": "d919c72c5fc53186e0bfaaff0b087a2af89eedd6",
+      "priorSha": null
+    },
+    {
+      "name": "develop/ui-r01-inbox-usability",
+      "sha": "8bc9119f23bb9b724f09314251b8195b74da3f2d",
+      "priorSha": "8bc9119f23bb9b724f09314251b8195b74da3f2d"
+    },
+    {
+      "name": "develop/ui-r02-mobile-inbox",
+      "sha": "f9f9f5bf64ee1e7a9fa37d0405d644bc2427c4d0",
+      "priorSha": "f9f9f5bf64ee1e7a9fa37d0405d644bc2427c4d0"
+    },
+    {
+      "name": "develop/ux-r01-candidate-alert-guidance",
+      "sha": "3d5eea77c55938773f3084a1191f9705efcbffbe",
+      "priorSha": "3d5eea77c55938773f3084a1191f9705efcbffbe"
+    },
+    {
+      "name": "develop/ux-r02-alert-confirmation",
+      "sha": "1053411665f41f8ea84b52b41e7096482e46d794",
+      "priorSha": "1053411665f41f8ea84b52b41e7096482e46d794"
+    },
+    {
+      "name": "develop/ux-r03-alert-validation",
+      "sha": "32131ade60db6da98052ae2a83cc83f8a3952c4c",
+      "priorSha": "32131ade60db6da98052ae2a83cc83f8a3952c4c"
+    },
+    {
+      "name": "develop/ux-r04-alert-summary",
+      "sha": "30839f81823e9d3eec28e7d8a184a3100c4d406c",
+      "priorSha": "30839f81823e9d3eec28e7d8a184a3100c4d406c"
+    },
+    {
+      "name": "develop/ux-r05-alert-filtering",
+      "sha": "312b9b59c0c3b5eef0e41ccb76cbda1cc0451d44",
+      "priorSha": "312b9b59c0c3b5eef0e41ccb76cbda1cc0451d44"
+    },
+    {
+      "name": "develop/ux-r06-candidate-acceptance",
+      "sha": "c7601b7a08770de328a79d16e917d15c57ec5a44",
+      "priorSha": "c7601b7a08770de328a79d16e917d15c57ec5a44"
+    },
+    {
+      "name": "develop/ux-r07-acceptance-runner",
+      "sha": "4d3a743cce303d688ad31e412ca2ef70ab8d9e55",
+      "priorSha": "4d3a743cce303d688ad31e412ca2ef70ab8d9e55"
+    },
+    {
+      "name": "develop/ux-r08-ci-acceptance",
+      "sha": "e40830c91bcefbcca604360900e0cb2b43806dd2",
+      "priorSha": "e40830c91bcefbcca604360900e0cb2b43806dd2"
+    },
+    {
+      "name": "develop/ux-r09-release-readiness",
+      "sha": "aa92e51e2a2bb54fad6953498ad342c891ea9edd",
+      "priorSha": "aa92e51e2a2bb54fad6953498ad342c891ea9edd"
+    },
+    {
+      "name": "develop/ux-r10-host-layout",
+      "sha": "dd039176764b3259766a64318c019269546f8665",
+      "priorSha": "dd039176764b3259766a64318c019269546f8665"
+    },
+    {
+      "name": "develop/ux-r11-host-interactions",
+      "sha": "d42301f60d8831a80dc4813c45a56df5e54cce85",
+      "priorSha": "d42301f60d8831a80dc4813c45a56df5e54cce85"
+    },
+    {
+      "name": "develop/ux-r12-keyboard-focus",
+      "sha": "4fc68250c8eee706992840ed4b6cd48222efb854",
+      "priorSha": "4fc68250c8eee706992840ed4b6cd48222efb854"
+    },
+    {
+      "name": "develop/ux-r13-draft-restoration",
+      "sha": "2c4420135e1cb57c31af0f02a6777ec251771c7d",
+      "priorSha": "2c4420135e1cb57c31af0f02a6777ec251771c7d"
+    },
+    {
+      "name": "develop/ux-r14-dialog-lifecycle",
+      "sha": "e9c99af3579128e8cc345c430f7dcaa0badb4d24",
+      "priorSha": "e9c99af3579128e8cc345c430f7dcaa0badb4d24"
+    },
+    {
+      "name": "develop/ux-r15-review-state",
+      "sha": "3cca7ac401645604d587beb8094da248523edc3d",
+      "priorSha": "3cca7ac401645604d587beb8094da248523edc3d"
+    },
+    {
+      "name": "develop/ux-r16-operation-feedback",
+      "sha": "10ab20a7566c55107176919f1108b4349f5cee49",
+      "priorSha": "10ab20a7566c55107176919f1108b4349f5cee49"
+    },
+    {
+      "name": "develop/ux-r17-accessibility-contrast",
+      "sha": "a680630e9861b829b1ffdcc5520f4ddd658b688d",
+      "priorSha": "a680630e9861b829b1ffdcc5520f4ddd658b688d"
+    },
+    {
+      "name": "develop/ux-r18-integrated-review",
+      "sha": "020db936310a8101c10e58f8b3ef7a40df4e872a",
+      "priorSha": "020db936310a8101c10e58f8b3ef7a40df4e872a"
+    },
+    {
+      "name": "develop/ux-r19-integration-readiness",
+      "sha": "69d6b93b430c21a909810cda973cf8ed23bfcab1",
+      "priorSha": "69d6b93b430c21a909810cda973cf8ed23bfcab1"
+    },
+    {
+      "name": "develop/ux-r20-final-acceptance",
+      "sha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "priorSha": "b5e8161dc8fb911d4f2f31805a9ee2f35c9e32d4"
+    },
+    {
+      "name": "develop/ux-r21-master-gap-analysis",
+      "sha": "09a921f36bd8658c57a0377c81b4bf8c020bf80e",
+      "priorSha": "09a921f36bd8658c57a0377c81b4bf8c020bf80e"
+    },
+    {
+      "name": "develop/ux-r22-accessible-field-validation",
+      "sha": "d70f823f147a3a9e2d4ca9ee0f2c0e8aae28a753",
+      "priorSha": "d70f823f147a3a9e2d4ca9ee0f2c0e8aae28a753"
+    },
+    {
+      "name": "develop/ux-r23-accessible-form-context",
+      "sha": "3bdeb27b0e2050750df4b4012d0e267fcd4da030",
+      "priorSha": "3bdeb27b0e2050750df4b4012d0e267fcd4da030"
+    },
+    {
+      "name": "develop/ux-r24-change-review",
+      "sha": "302f3de3ec6e83b29999dc452e8a57aada06a910",
+      "priorSha": "302f3de3ec6e83b29999dc452e8a57aada06a910"
+    },
+    {
+      "name": "develop/ux-r26-candidate-dashboard",
+      "sha": "8adb3724ec6dbe99f3fcc7744f6759bf0cdef4aa",
+      "priorSha": "8adb3724ec6dbe99f3fcc7744f6759bf0cdef4aa"
+    },
+    {
+      "name": "develop/ux-r29-career-preferences-staging",
+      "sha": "67e268dbdbc4ea6946304eb385622a4117445f0d",
+      "priorSha": "67e268dbdbc4ea6946304eb385622a4117445f0d"
+    },
+    {
+      "name": "develop/ux-r30-draft-clarity-staging",
+      "sha": "7298cf1d28f027468c1aa7c037490533cdc8c8d3",
+      "priorSha": "7298cf1d28f027468c1aa7c037490533cdc8c8d3"
+    },
+    {
+      "name": "develop/ux-r31-draft-action-guidance-staging",
+      "sha": "4bb445a29547872332d5c363203c56c7d96a1039",
+      "priorSha": "4bb445a29547872332d5c363203c56c7d96a1039"
+    },
+    {
+      "name": "develop/ux-r32-saved-draft-guidance-staging",
+      "sha": "9f3b9873dd13f27400882f4f9668b2ab1af7259e",
+      "priorSha": "9f3b9873dd13f27400882f4f9668b2ab1af7259e"
+    },
+    {
+      "name": "develop/ux-r39-private-pdf-guidance-staging",
+      "sha": "70b22f2ba7c0c42880286c35b59446954d61ddeb",
+      "priorSha": "70b22f2ba7c0c42880286c35b59446954d61ddeb"
+    },
+    {
+      "name": "develop/ux-r40-translation-guidance-staging",
+      "sha": "8922291e3a24f7cd844232f64303fe05ee7c031f",
+      "priorSha": "8922291e3a24f7cd844232f64303fe05ee7c031f"
+    },
+    {
+      "name": "develop/ux-r41-tool-navigation-staging",
+      "sha": "33605d0e7cc0f30a4c8d5bd6f89b9a8a26791b03",
+      "priorSha": "33605d0e7cc0f30a4c8d5bd6f89b9a8a26791b03"
+    },
+    {
+      "name": "develop/ux-r42-import-guidance-staging",
+      "sha": "245e5fac4ca47a61d315ce8fe774bbaf0163c255",
+      "priorSha": "245e5fac4ca47a61d315ce8fe774bbaf0163c255"
+    },
+    {
+      "name": "development/pk-int-010",
+      "sha": "93f4be0a570bc2294ca22e50410cb4c566753002",
+      "priorSha": "93f4be0a570bc2294ca22e50410cb4c566753002"
+    },
+    {
+      "name": "feat/dev-089-foundation-reconciliation",
+      "sha": "997d634cc5c1592978ead0b1d65ddab97d0da964",
+      "priorSha": null
+    },
+    {
+      "name": "feature/pk-tg-int-001-1-smart-menu",
+      "sha": "ecfcbedf62ce8d56410429d0ddcca88919689494",
+      "priorSha": null
+    },
+    {
+      "name": "feature/rc05-privacy-acceptance",
+      "sha": "de9cc07252f7b8c154dcca50d6390955401eee9f",
+      "priorSha": "de9cc07252f7b8c154dcca50d6390955401eee9f"
+    },
+    {
+      "name": "feature/rc06-employer-browser-boundaries",
+      "sha": "2f2ba7f96f6ac451b35e54749152a5a583b375a2",
+      "priorSha": "2f2ba7f96f6ac451b35e54749152a5a583b375a2"
+    },
+    {
+      "name": "feature/roadmap-percentages-40964a2",
+      "sha": "cdb3346354e2f83b3582585470b3ca23cc34fa14",
+      "priorSha": "cdb3346354e2f83b3582585470b3ca23cc34fa14"
+    },
+    {
+      "name": "feature/supabase-main-auth-phase1",
+      "sha": "28706d9c2090a595dd09ffc8e11c3124a1bd798f",
+      "priorSha": "28706d9c2090a595dd09ffc8e11c3124a1bd798f"
+    },
+    {
+      "name": "feature/turnstile-frontend",
+      "sha": "2c23000ec1d91ebc9637fe24d9c6b7a3f2982497",
+      "priorSha": "2c23000ec1d91ebc9637fe24d9c6b7a3f2982497"
+    },
+    {
+      "name": "fix/dev-088-auth-harness-cloud-import-option",
+      "sha": "ecc027fb5a3f83fea366dfb936f8cbffd198935e",
+      "priorSha": "25a8bc39861551c4d6a4ba14e6f1a54214ee6662"
+    },
+    {
+      "name": "main",
+      "sha": "40964a2e3626989644cb0fca312ddcf05b173553",
+      "priorSha": "40964a2e3626989644cb0fca312ddcf05b173553"
+    },
+    {
+      "name": "phase1/supabase-auth",
+      "sha": "acffd02aad4eb50f4664a8ee290808c7bcb2ca58",
+      "priorSha": "acffd02aad4eb50f4664a8ee290808c7bcb2ca58"
+    },
+    {
+      "name": "phase-1-auth",
+      "sha": "b71a01fa9855dc0a70e269cb3797e0a5b9e0a291",
+      "priorSha": "b71a01fa9855dc0a70e269cb3797e0a5b9e0a291"
+    },
+    {
+      "name": "pk-jobs-dev-117-vacancy-adapter",
+      "sha": "99e26e4445c91824a845cff1a1636efc9c8b95c4",
+      "priorSha": "99e26e4445c91824a845cff1a1636efc9c8b95c4"
+    },
+    {
+      "name": "pk-jobs-dev-119-employer-company-bridge",
+      "sha": "b68c42a5ae963f2e8b93c8d4f8c73fd58cb1b611",
+      "priorSha": "b68c42a5ae963f2e8b93c8d4f8c73fd58cb1b611"
+    },
+    {
+      "name": "pk-jobs-dev-120-2-client-config-gate",
+      "sha": "abb8194bba482e1198f7a3a26a7202ccde7b04c5",
+      "priorSha": "abb8194bba482e1198f7a3a26a7202ccde7b04c5"
+    },
+    {
+      "name": "pk-jobs-dev-120-3-employer-integration-acceptance",
+      "sha": "b759d03fac331905e1dcf0593026c0d2055fdd2d",
+      "priorSha": "b759d03fac331905e1dcf0593026c0d2055fdd2d"
+    },
+    {
+      "name": "pk-jobs-dev-120-4-vacancy-boundary-tests",
+      "sha": "d433eb754398da054f9bec1a25896ffbaf315abe",
+      "priorSha": "d433eb754398da054f9bec1a25896ffbaf315abe"
+    },
+    {
+      "name": "pk-jobs-dev-120-5-rls-inspection",
+      "sha": "130b359ec3d6d65741573631fd07aa1b57fcdce4",
+      "priorSha": "130b359ec3d6d65741573631fd07aa1b57fcdce4"
+    },
+    {
+      "name": "pk-jobs-dev-120-6-rls-acceptance-readiness",
+      "sha": "9bfd8cab5dc8b054885b58cad0b3f0069b24fbfc",
+      "priorSha": "9bfd8cab5dc8b054885b58cad0b3f0069b24fbfc"
+    },
+    {
+      "name": "pk-jobs-dev-120-7-migration-recovery-gate",
+      "sha": "afba125e664b6213d640fa3f3ca7256dde6cdca1",
+      "priorSha": "afba125e664b6213d640fa3f3ca7256dde6cdca1"
+    },
+    {
+      "name": "pk-jobs-dev-120-8-isolated-rls-preflight",
+      "sha": "1bfd0c4c09b39d069f26a79e067c0bf65702c669",
+      "priorSha": "1bfd0c4c09b39d069f26a79e067c0bf65702c669"
+    },
+    {
+      "name": "pk-jobs-dev-120-9-preflight-hardening",
+      "sha": "e6d94cea40c933ceb8aa517e6fc093467d571e52",
+      "priorSha": "e6d94cea40c933ceb8aa517e6fc093467d571e52"
+    },
+    {
+      "name": "pk-jobs-dev-120-10-migration-inventory-audit",
+      "sha": "a615f230834bfeaf3db246bd6144cceedd787125",
+      "priorSha": "a615f230834bfeaf3db246bd6144cceedd787125"
+    },
+    {
+      "name": "pk-jobs-dev-120-10-migration-inventory-reconciliation",
+      "sha": "56c91c56175c80c738ca3d2a08621017aca41902",
+      "priorSha": "56c91c56175c80c738ca3d2a08621017aca41902"
+    },
+    {
+      "name": "pk-jobs-dev-120-11-ledger-snapshot-evidence",
+      "sha": "5a7f519168c98282ae2d8722a6a78f716fb9ad83",
+      "priorSha": "5a7f519168c98282ae2d8722a6a78f716fb9ad83"
+    },
+    {
+      "name": "pk-jobs-dev-120-12-source-checksum-verification",
+      "sha": "d9dd747dccb84f8b21b402d8a7d0e5a9e0f5612b",
+      "priorSha": "d9dd747dccb84f8b21b402d8a7d0e5a9e0f5612b"
+    },
+    {
+      "name": "pk-jobs-dev-120-13-migration-provenance-recovery",
+      "sha": "3918ff664b79a9e4000a9b2598bf97a6da9f2b6f",
+      "priorSha": "3918ff664b79a9e4000a9b2598bf97a6da9f2b6f"
+    },
+    {
+      "name": "pk-jobs-dev-120-foundation-auth-contract",
+      "sha": "d806b3d6ca5c48b3d9f828269e598214a9d0ca82",
+      "priorSha": "d806b3d6ca5c48b3d9f828269e598214a9d0ca82"
+    },
+    {
+      "name": "review/pk-jobs-dev-115-recovery",
+      "sha": "9435dddd6e211e44f7d16712522785c0df1b8ad9",
+      "priorSha": "9435dddd6e211e44f7d16712522785c0df1b8ad9"
+    },
+    {
+      "name": "review/pk-jobs-dev-116-recovery",
+      "sha": "16b53dfec5e972656bd073920a308cb01a4f6be8",
+      "priorSha": "16b53dfec5e972656bd073920a308cb01a4f6be8"
+    },
+    {
+      "name": "review/pk-jobs-dev-117-recovery",
+      "sha": "6ba881b967762bcd1f200436d407d21f4253fdc1",
+      "priorSha": "6ba881b967762bcd1f200436d407d21f4253fdc1"
+    },
+    {
+      "name": "review/pk-jobs-dev-118-runtime",
+      "sha": "e4be65af0c9e4f72d1c005ebcdaa761e93e2bc34",
+      "priorSha": "e4be65af0c9e4f72d1c005ebcdaa761e93e2bc34"
+    },
+    {
+      "name": "review/pk-jobs-dev-120-diagnostics",
+      "sha": "6e9f945fd54b917b3772a591110c3957a923975b",
+      "priorSha": "6e9f945fd54b917b3772a591110c3957a923975b"
+    },
+    {
+      "name": "review/pk-jobs-dev-122-d14",
+      "sha": "8d450e1219f189a56256fe9710361ede4e0d937e",
+      "priorSha": null
+    },
+    {
+      "name": "review/pk-jobs-dev-122-d15",
+      "sha": "8d450e1219f189a56256fe9710361ede4e0d937e",
+      "priorSha": null
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ai",
+      "branch": "develop/ai-r01-unified-core",
+      "sha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "priorSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49504272719,
+          "name": "AI-R05 scoped multilingual foundation regression",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "jobs": [
+            {
+              "id": 152402276120,
+              "name": "multilingual-core",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49504272804,
+          "name": "AI-R04 scoped employer preparation regression",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "jobs": [
+            {
+              "id": 152402276154,
+              "name": "employer-core",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49504272831,
+          "name": "AI-R06 scoped integrated platform regression",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "jobs": [
+            {
+              "id": 152402276558,
+              "name": "integrated-ai-core",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49504272848,
+          "name": "AI-R01 scoped core regression",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+          "jobs": [
+            {
+              "id": 152402276564,
+              "name": "ai-local-auth",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 152402276893,
+              "name": "core",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 152402277101,
+              "name": "durable-postgres",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Retain accepted AI Native V1.0 scoped baseline. Six mandatory jobs pass; no production AI/model quality certification."
+    },
+    {
+      "id": "auth",
+      "branch": "develop/build-006-authentication",
+      "sha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+      "priorSha": "1d34d9b3ca12d99a581ae2bccbde5057ea48e884",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49506513933,
+          "name": "Authentication verification",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+          "jobs": [
+            {
+              "id": 152409985411,
+              "name": "account-access-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 152409986018,
+              "name": "auth-static",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 152409986292,
+              "name": "foundation-schema-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49506513739,
+          "name": "Exact layout acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+          "jobs": [
+            {
+              "id": 152409984667,
+              "name": "layout",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49506513902,
+          "name": "Isolated Supabase runtime smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+          "jobs": [
+            {
+              "id": 152409984533,
+              "name": "runtime",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "INT-R02 local fixture recovery: former runtime failure resolved at corrective revision; five mandatory jobs passed, including employer mobile browser, backup/restore and cleanup. Hosted recovery, CAPTCHA and production readiness remain unverified."
+    },
+    {
+      "id": "ux",
+      "branch": "develop/ux-r20-final-acceptance",
+      "sha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "priorSha": "b5e8161dc8fb911d4f2f31805a9ee2f35c9e32d4",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49663800741,
+          "name": "UX-R20 Authentication verification",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "jobs": [
+            {
+              "id": 152969296692,
+              "name": "auth-static",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 152969297412,
+              "name": "foundation-schema-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 152969297535,
+              "name": "account-access-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49663800661,
+          "name": "UX-R58 Employer hiring stage reconciliation acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "jobs": [
+            {
+              "id": 152969291381,
+              "name": "candidate-ux-integrated",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49663800812,
+          "name": "UX-R20 Isolated Supabase runtime smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "jobs": [
+            {
+              "id": 152969291084,
+              "name": "runtime",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49663800658,
+          "name": "UX-R20 Exact layout acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+          "jobs": [
+            {
+              "id": 152969290609,
+              "name": "layout",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "UX-R58 six mandatory jobs passed; 144 scenarios, 52 input blobs on exact revision, separate real runtime and backup/restore succeeded. Scoped UX acceptance, not full production acceptance."
+    },
+    {
+      "id": "admin",
+      "branch": "develop/adm-r01-control-center",
+      "sha": "17d953f7e63be50ffaf1795869a3382cf6d784ce",
+      "priorSha": "17d953f7e63be50ffaf1795869a3382cf6d784ce",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49017214948,
+          "name": "Administrator navigation regression",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "17d953f7e63be50ffaf1795869a3382cf6d784ce",
+          "jobs": [
+            {
+              "id": 150770060549,
+              "name": "admin-navigation",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49017214879,
+          "name": "Isolated Supabase runtime smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "17d953f7e63be50ffaf1795869a3382cf6d784ce",
+          "jobs": [
+            {
+              "id": 150770060690,
+              "name": "runtime",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Existing navigation and local runtime acceptance retained; separate revision."
+    },
+    {
+      "id": "advisor",
+      "branch": "develop/adm-r06-ai-advisor",
+      "sha": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+      "priorSha": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49312701384,
+          "name": "Administrator advisor regression",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+          "jobs": [
+            {
+              "id": 151734272799,
+              "name": "advisor",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 151734273181,
+              "name": "advisory-local-auth",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 151734273505,
+              "name": "advisory-audit-postgres",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Three scoped administrator advisor jobs passed; ancestor of AI head, avoid duplicate work; authoritative MDM remains unverified."
+    },
+    {
+      "id": "disputes",
+      "branch": "develop/adm-r07-dispute-management",
+      "sha": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+      "priorSha": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 48699479235,
+          "name": "Recruitment dispute contract regression",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+          "jobs": [
+            {
+              "id": 149695136079,
+              "name": "dispute-contract",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 149695136507,
+              "name": "dispute-postgres",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Scoped contract and PostgreSQL jobs pass; native dispute workflow not certified."
+    },
+    {
+      "id": "alerts",
+      "branch": "develop/can-r07-c08-c03-b03-o-body-boundary",
+      "sha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "priorSha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49044469179,
+          "name": "Isolated Supabase runtime smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+          "jobs": [
+            {
+              "id": 150858392468,
+              "name": "runtime",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49044469119,
+          "name": "Exact layout acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+          "jobs": [
+            {
+              "id": 150858392404,
+              "name": "layout",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49044469185,
+          "name": "Authentication verification",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+          "jobs": [
+            {
+              "id": 150858392752,
+              "name": "auth-static",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 150858392976,
+              "name": "account-access-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 150858393036,
+              "name": "foundation-schema-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Scoped local candidate alert acceptance passes; live delivery prohibited."
+    },
+    {
+      "id": "rc",
+      "branch": "develop/consolidation-rc05f-preparation",
+      "sha": "5f91af1b5ab9f1f3cb3ae2ac110ce46717190371",
+      "priorSha": "5f91af1b5ab9f1f3cb3ae2ac110ce46717190371",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 47554792887,
+          "name": "Authentication verification",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "5f91af1b5ab9f1f3cb3ae2ac110ce46717190371",
+          "jobs": [
+            {
+              "id": 145783937767,
+              "name": "account-access-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 145783937962,
+              "name": "foundation-schema-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 145783938043,
+              "name": "auth-static",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 47554792930,
+          "name": "Exact layout acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "5f91af1b5ab9f1f3cb3ae2ac110ce46717190371",
+          "jobs": [
+            {
+              "id": 145782436160,
+              "name": "layout",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 47554792886,
+          "name": "Isolated Supabase runtime smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "5f91af1b5ab9f1f3cb3ae2ac110ce46717190371",
+          "jobs": [
+            {
+              "id": 145782425604,
+              "name": "runtime",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Older consolidation snapshot; runtime job 145782425604 passed. Sponsorship/isolated acceptance does not certify current consolidated release."
+    },
+    {
+      "id": "integration",
+      "branch": "develop/integration",
+      "sha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+      "priorSha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 47236088969,
+          "name": "Exact layout acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+          "jobs": [
+            {
+              "id": 144715474769,
+              "name": "layout",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 47236088986,
+          "name": "Authentication verification",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+          "jobs": [
+            {
+              "id": 144715475023,
+              "name": "auth-static",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 144715475489,
+              "name": "foundation-schema-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 144715476696,
+              "name": "account-access-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 47236088960,
+          "name": "Isolated Supabase runtime smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+          "jobs": [
+            {
+              "id": 144715474366,
+              "name": "runtime",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 47235104412,
+          "name": "Exact layout acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+          "jobs": [
+            {
+              "id": 144712009550,
+              "name": "layout",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 47235104337,
+          "name": "Authentication verification",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+          "jobs": [
+            {
+              "id": 144712007756,
+              "name": "account-access-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 144712008415,
+              "name": "auth-static",
+              "status": "completed",
+              "conclusion": "success"
+            },
+            {
+              "id": 144712008436,
+              "name": "foundation-schema-isolated-db",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 47235104465,
+          "name": "Isolated Supabase runtime smoke",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0",
+          "jobs": [
+            {
+              "id": 144712007585,
+              "name": "runtime",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Older integration head; exact push workflows passed, not current combined candidate."
+    },
+    {
+      "id": "foundation",
+      "branch": "develop/foundation-protected-routes",
+      "sha": "d5abecc97d6de671ac21aa6ad3a8223b1ab864dc",
+      "priorSha": "d5abecc97d6de671ac21aa6ad3a8223b1ab864dc",
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 48995737695,
+          "name": "Foundation dashboard routes",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "d5abecc97d6de671ac21aa6ad3a8223b1ab864dc",
+          "jobs": [
+            {
+              "id": 150700368231,
+              "name": "auth",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Dashboard routes workflow passed; hosted Foundation not certified."
+    },
+    {
+      "id": "language",
+      "branch": "develop/lang-r01-messaging-locales",
+      "sha": "a2b4aaeae9fe7d7d3df57aff6979e21f95db5f41",
+      "priorSha": "a2b4aaeae9fe7d7d3df57aff6979e21f95db5f41",
+      "scopeStatus": "no-exact-push-ci-returned",
+      "runs": [],
+      "note": "No exact push workflow returned; localized messaging work exists, acceptance unverified."
+    },
+    {
+      "id": "employer",
+      "branch": "feature/rc06-employer-browser-boundaries",
+      "sha": "2f2ba7f96f6ac451b35e54749152a5a583b375a2",
+      "priorSha": "2f2ba7f96f6ac451b35e54749152a5a583b375a2",
+      "scopeStatus": "no-exact-push-ci-returned",
+      "runs": [],
+      "note": "No exact push workflow returned; do not infer failure or acceptance."
+    },
+    {
+      "id": "guide",
+      "branch": "develop/docs-r01-project-guide",
+      "sha": "cd65e6d4d57f5b9fab49bddc1b050176d32abe99",
+      "priorSha": "cd65e6d4d57f5b9fab49bddc1b050176d32abe99",
+      "scopeStatus": "no-exact-push-ci-returned",
+      "runs": [],
+      "note": "No exact push workflow returned; documentation not deployment proof."
+    },
+    {
+      "id": "int",
+      "branch": "develop/int-r01-master-readiness",
+      "sha": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49505952246,
+          "name": "INT-R01 master integration readiness",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
+          "jobs": [
+            {
+              "id": 152408045158,
+              "name": "readiness-register",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Historical INT-R01 register validation job passed, 101 rows; previous snapshot retained unmodified."
+    },
+    {
+      "id": "build007",
+      "branch": "develop/build-007-foundation-preflight",
+      "sha": "538b950f0a22cd06905b8a2a46bfae3db099dfff",
+      "priorSha": null,
+      "scopeStatus": "no-exact-push-ci-returned",
+      "runs": [],
+      "note": "Scoped exact contract CI status only; verify feature ownership and combined runtime before master acceptance."
+    },
+    {
+      "id": "teamAI",
+      "branch": "develop/pkaateam-ai-native-20261215",
+      "sha": "a750545f40aac56d8ab5a2fbd1cbb65d2dccddee",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49538032576,
+          "name": "PKAATEAM integration contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "a750545f40aac56d8ab5a2fbd1cbb65d2dccddee",
+          "jobs": [
+            {
+              "id": 152519447509,
+              "name": "integration-contracts",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Separate cross-product integration contract workflow passed. Does not supersede accepted AI Native baseline."
+    },
+    {
+      "id": "ui360",
+      "branch": "develop/pk-ui-360-005-f01",
+      "sha": "c9a344d0358e104ca3ca68f035d4a3e82a8de26a",
+      "priorSha": null,
+      "scopeStatus": "no-exact-push-ci-returned",
+      "runs": [],
+      "note": "Scoped exact contract CI status only; verify feature ownership and combined runtime before master acceptance."
+    },
+    {
+      "id": "cvUI",
+      "branch": "develop/pkaateam-cv-import-ui-acceptance-20261216",
+      "sha": "edde0097a7e87bb4af7c31b3841e193551e15e7b",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49616528624,
+          "name": "PKAATEAM integration contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "edde0097a7e87bb4af7c31b3841e193551e15e7b",
+          "jobs": [
+            {
+              "id": 152799886951,
+              "name": "integration-contracts",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Contract CI passed; ancestor of selected real-browser head; do not count as an independent milestone."
+    },
+    {
+      "id": "cvReal",
+      "branch": "develop/pkaateam-cv-real-browser-acceptance-20261216",
+      "sha": "f09f6136b6fce1ac67e90e9f310a2b0915f4ab5b",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49680519686,
+          "name": "PKAATEAM integration contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "f09f6136b6fce1ac67e90e9f310a2b0915f4ab5b",
+          "jobs": [
+            {
+              "id": 153028252917,
+              "name": "integration-contracts",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Latest selected PkaaCV import browser acceptance branch reports exact push contract CI success; not certification of external live integration."
+    },
+    {
+      "id": "cvDuplicate",
+      "branch": "develop/pkaateam-cv-duplicate-json-hardening-20261216",
+      "sha": "147fa5cf1cc8f64512b96b80c74b8120d037252a",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49611428534,
+          "name": "PKAATEAM integration contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "147fa5cf1cc8f64512b96b80c74b8120d037252a",
+          "jobs": [
+            {
+              "id": 152781517696,
+              "name": "integration-contracts",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        },
+        {
+          "id": 49611428488,
+          "name": "PKAATEAM pinned cross-product contract fixture",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "147fa5cf1cc8f64512b96b80c74b8120d037252a",
+          "jobs": [
+            {
+              "id": 152781515455,
+              "name": "cross-product-contract",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Scoped exact contract CI status only; verify feature ownership and combined runtime before master acceptance."
+    },
+    {
+      "id": "cvStale",
+      "branch": "develop/pkaateam-cv-import-stale-review-20261216",
+      "sha": "9dbd59523e90a9e7905fdda6dc1d2835c197058e",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49617054751,
+          "name": "PKAATEAM integration contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "9dbd59523e90a9e7905fdda6dc1d2835c197058e",
+          "jobs": [
+            {
+              "id": 152801785455,
+              "name": "integration-contracts",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Scoped exact contract CI status only; verify feature ownership and combined runtime before master acceptance."
+    },
+    {
+      "id": "cvExpiry",
+      "branch": "develop/pkaateam-cv-mounted-expiry-20261216",
+      "sha": "856a177eb95ed9bf320c2c080dcc93d78ef38502",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49620505693,
+          "name": "PKAATEAM integration contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "856a177eb95ed9bf320c2c080dcc93d78ef38502",
+          "jobs": [
+            {
+              "id": 152814166752,
+              "name": "integration-contracts",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Scoped exact contract CI status only; verify feature ownership and combined runtime before master acceptance."
+    },
+    {
+      "id": "cvSignout",
+      "branch": "develop/pkaateam-cv-signout-read-acceptance-20261216",
+      "sha": "8a5e040425aa38355bc544b5bbdd0675a7b7509b",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49630732613,
+          "name": "PKAATEAM integration contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "8a5e040425aa38355bc544b5bbdd0675a7b7509b",
+          "jobs": [
+            {
+              "id": 152850793409,
+              "name": "integration-contracts",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Scoped exact contract CI status only; verify feature ownership and combined runtime before master acceptance."
+    },
+    {
+      "id": "cvTransfer",
+      "branch": "develop/pkaateam-cv-transfer-lifecycle-20261216",
+      "sha": "ccb1d9b3e0368ff3377db6da5e7040e4ac47b1da",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49619188703,
+          "name": "PKAATEAM integration contracts",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "ccb1d9b3e0368ff3377db6da5e7040e4ac47b1da",
+          "jobs": [
+            {
+              "id": 152809459321,
+              "name": "integration-contracts",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Contract CI passed; ancestor of the selected real-browser head; do not count as an independent milestone."
+    },
+    {
+      "id": "telegramMenu",
+      "branch": "feature/pk-tg-int-001-1-smart-menu",
+      "sha": "ecfcbedf62ce8d56410429d0ddcca88919689494",
+      "priorSha": null,
+      "scopeStatus": "no-exact-push-ci-returned",
+      "runs": [],
+      "note": "Branch observed; no exact push run returned. Live Telegram delivery remains disabled."
+    },
+    {
+      "id": "telegramDev",
+      "branch": "develop/telegram-ai-developer-bot-20261216",
+      "sha": "d919c72c5fc53186e0bfaaff0b087a2af89eedd6",
+      "priorSha": null,
+      "scopeStatus": "no-exact-push-ci-returned",
+      "runs": [],
+      "note": "Branch observed; no exact push run returned. Out of scope for V2-R01 runtime changes; maintain Founder Bot isolation."
+    },
+    {
+      "id": "dev089",
+      "branch": "feat/dev-089-foundation-reconciliation",
+      "sha": "997d634cc5c1592978ead0b1d65ddab97d0da964",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49514271512,
+          "name": "DEV-088 native vacancy acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "997d634cc5c1592978ead0b1d65ddab97d0da964",
+          "jobs": [
+            {
+              "id": 152436817892,
+              "name": "native-vacancy",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Separate vacancy/foundation acceptance job passed; cross-branch compatibility unverified."
+    },
+    {
+      "id": "dev088",
+      "branch": "fix/dev-088-auth-harness-cloud-import-option",
+      "sha": "ecc027fb5a3f83fea366dfb936f8cbffd198935e",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49511910058,
+          "name": "DEV-088 native vacancy acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "ecc027fb5a3f83fea366dfb936f8cbffd198935e",
+          "jobs": [
+            {
+              "id": 152428580917,
+              "name": "native-vacancy",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Separate native vacancy acceptance job passed. Do not transplant older implementation."
+    },
+    {
+      "id": "dev122",
+      "branch": "review/pk-jobs-dev-122-d15",
+      "sha": "8d450e1219f189a56256fe9710361ede4e0d937e",
+      "priorSha": null,
+      "scopeStatus": "observed-passing-scoped-ci",
+      "runs": [
+        {
+          "id": 49600535658,
+          "name": "DEV-122-D14 consolidated isolated acceptance",
+          "status": "completed",
+          "conclusion": "success",
+          "exactHeadSha": "8d450e1219f189a56256fe9710361ede4e0d937e",
+          "jobs": [
+            {
+              "id": 152742292462,
+              "name": "runtime",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ]
+        }
+      ],
+      "note": "Consolidated isolated acceptance workflow passed at its selected revision; not integrated production evidence."
+    }
+  ],
+  "scopedDecisions": {
+    "auth": {
+      "id": "INT-R02",
+      "ref": "auth",
+      "mandatoryJobs": 5,
+      "priorFailedRevision": "1d34d9b3ca12d99a581ae2bccbde5057ea48e884",
+      "priorFailedRun": 49484342816,
+      "priorFailedJob": 152335279714,
+      "scope": "disposable native acceptance only",
+      "decision": "passed",
+      "runtimeJob": 152409984533,
+      "steps": "native account/browser, physical recovery and stack teardown all passed"
+    },
+    "ux": {
+      "id": "UX-R58",
+      "ref": "ux",
+      "mandatoryJobs": 6,
+      "decision": "passed",
+      "runtimeJob": 152969291084,
+      "hostManifestJob": 152969291381,
+      "manifest": {
+        "revision": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+        "scenarios": 144,
+        "inputHashes": 52,
+        "status": "passed",
+        "scope": "offline component and reconstructed host only"
+      },
+      "steps": "real synthetic browser/runtime, physical recovery and disposable teardown all passed"
+    },
+    "ai": {
+      "id": "AI Native V1.0",
+      "ref": "ai",
+      "mandatoryJobs": 6,
+      "decision": "passed",
+      "scope": "previously accepted scoped local integrated platform"
+    },
+    "int": {
+      "id": "INT-R01",
+      "ref": "int",
+      "mandatoryJobs": 1,
+      "decision": "passed",
+      "scope": "historical master register only"
+    }
+  },
+  "sourceReview": {
+    "historicalRegisterPath": "docs/int-r01-master-integration-readiness.json",
+    "originalRoadmapPath": "docs/master-milestone-traceability.md",
+    "authChangedPaths": 2,
+    "uxChangedPaths": 15,
+    "authSourceNote": "Corrective documentation and disposable browser fixture change only.",
+    "uxSourceNote": "Host implementation, cumulative verifier and multilingual regression inputs updated; job manifest independently verified.",
+    "selectedNewSourceEvidence": "Branch-head inventory and exact workflow/run/job records; detailed source-delta review focused on Auth, UX and prior INT-R01. Other workstream notes retain historical scope."
+  },
+  "compatibility": [
+    {
+      "pair": "AI / Build 006",
+      "status": "diverged",
+      "otherAhead": 114,
+      "aiAhead": 205,
+      "sharedChangedPaths": 5,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68"
+    },
+    {
+      "pair": "AI / UX-R58",
+      "status": "diverged",
+      "otherAhead": 188,
+      "aiAhead": 205,
+      "sharedChangedPaths": 10,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68"
+    },
+    {
+      "pair": "Build 006 / UX-R58",
+      "status": "diverged",
+      "uxAhead": 103,
+      "authAhead": 29,
+      "sharedChangedPaths": 14,
+      "mergeBase": "9fbefe43dce1928d442459fc9ae71d9ac138bb7c"
+    },
+    {
+      "pair": "Advisor / AI",
+      "status": "ancestor",
+      "ahead": 32,
+      "note": "Reuse existing scoped evidence; do not reimplement."
+    },
+    {
+      "pair": "PkaaCV transfer / browser",
+      "status": "ancestor",
+      "ahead": 11,
+      "note": "Count requirement once."
+    },
+    {
+      "pair": "PkaaCV UI / browser",
+      "status": "ancestor",
+      "ahead": 18,
+      "note": "Count requirement once."
+    }
+  ],
+  "historicalOverlapEvidence": [
+    {
+      "id": "auth",
+      "ahead": 113,
+      "behind": 205,
+      "shared": 5,
+      "lowerBound": false,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68"
+    },
+    {
+      "id": "ux",
+      "ahead": 180,
+      "behind": 205,
+      "shared": 10,
+      "lowerBound": false,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68"
+    },
+    {
+      "id": "alerts",
+      "ahead": 111,
+      "behind": 205,
+      "shared": 10,
+      "lowerBound": false,
+      "mergeBase": "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68"
+    },
+    {
+      "id": "admin",
+      "ahead": 1,
+      "behind": 150,
+      "shared": 0,
+      "lowerBound": false,
+      "mergeBase": "f27d15fbce0309b489bb9961e614b1714a1a9805"
+    },
+    {
+      "id": "disputes",
+      "ahead": 81,
+      "behind": 88,
+      "shared": 0,
+      "lowerBound": false,
+      "mergeBase": "1446830dd4db37ca1f0872979a531b23dc808eca"
+    },
+    {
+      "id": "rc",
+      "ahead": 134,
+      "behind": 1837,
+      "shared": 32,
+      "lowerBound": true,
+      "mergeBase": "fd125181e4dea3a4058b125030d8718c718ea84b"
+    }
+  ],
+  "priorityOrder": [
+    "Record scoped INT-R02 and UX-R58 evidence without repeating implementation; do not close hosted or master gates.",
+    "Prepare isolated cross-branch integration review of AI, Auth, UX and candidate alerts; avoid entire-file replacement and preserve existing local regression evidence.",
+    "Reconcile administrator recovery, advisor ancestry and dispute work; then reconcile selected PkaaCV/PkaaHR contracts with independent product boundaries.",
+    "Validate genuine requirement gaps and representative quality/reliability; do not implement a new feature merely because a branch or CI record is absent.",
+    "Require explicit MDM and founder release approval, combined runtime evidence, and confirmed hosted readiness before any production decision."
+  ],
+  "milestones": [
+    {
+      "id": "001",
+      "requirement": "Initial Foundation",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Recovered Foundation schema; 16 fingerprints and 26 RLS checks, isolated provider CI 47083624703.",
+      "group": "foundation",
+      "evidenceRefs": [
+        "foundation",
+        "integration",
+        "auth",
+        "build007",
+        "dev089",
+        "dev122"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately."
+    },
+    {
+      "id": "002",
+      "requirement": "Website Interface",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Existing index.html; desktop/mobile smoke, CI 47083624703.",
+      "group": "foundation",
+      "evidenceRefs": [
+        "foundation",
+        "integration",
+        "auth",
+        "ui360"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately."
+    },
+    {
+      "id": "003",
+      "requirement": "Job Search & Filters",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Existing search/filter interface; complete populated discovery acceptance not established.",
+      "group": "foundation",
+      "evidenceRefs": [
+        "foundation",
+        "integration",
+        "auth"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "UX branch already contains functional discovery work; verify latest integrated search evidence rather than rebuilding search.",
+      "historicalReconciliation": "UX branch already contains functional discovery work; verify latest integrated search evidence rather than rebuilding search.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [],
+      "nextAction": "UX branch already contains functional discovery work; verify latest integrated search evidence rather than rebuilding search."
+    },
+    {
+      "id": "004",
+      "requirement": "Recruitment Features",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Existing recruitment flows; populated SQL acceptance, full real journey retesting.",
+      "group": "foundation",
+      "evidenceRefs": [
+        "foundation",
+        "integration",
+        "auth"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately."
+    },
+    {
+      "id": "005",
+      "requirement": "Platform Enhancement",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Existing integration and enhancement work; full feature baseline not certified.",
+      "group": "foundation",
+      "evidenceRefs": [
+        "foundation",
+        "integration",
+        "auth"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile schema, public search/feed and route contracts on a frozen integration candidate; verify hosted configuration separately."
+    },
+    {
+      "id": "006-A",
+      "requirement": "Supabase Foundation Connection",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real isolated Auth/REST/Storage connection, CI 47083624703; hosted configuration acceptance outstanding.",
+      "group": "auth",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "build007",
+        "dev089",
+        "dev122"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Real local Auth verified on AI; Foundation route workflow passed. Hosted connection not certified.",
+      "historicalReconciliation": "Real local Auth verified on AI; Foundation route workflow passed. Hosted connection not certified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001"
+      ],
+      "nextAction": "Real local Auth verified on AI; Foundation route workflow passed. Hosted connection not certified."
+    },
+    {
+      "id": "006-B",
+      "requirement": "Core Authentication",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real synthetic sign-in, restore and logout, CI 47083624703.",
+      "group": "auth",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "INT-R02 corrective revision now passes real isolated mobile employer and other account browser flows; the historical failure is resolved in this scope. Hosted authentication and recovery/CAPTCHA remain separate.",
+      "historicalReconciliation": "AI actual native logins/refresh/logout passed; Build 006 exact runtime failure remains separate.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001"
+      ],
+      "nextAction": "INT-R02 corrective revision now passes real isolated mobile employer and other account browser flows; the historical failure is resolved in this scope. Hosted authentication and recovery/CAPTCHA remain separate."
+    },
+    {
+      "id": "006-C",
+      "requirement": "Password Recovery & Reset",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Recovery/reset implementation recorded in docs/build-006-f-verification.md; actual email delivery/reset browser test outstanding.",
+      "group": "auth",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Hosted email recovery/reset delivery unverified.",
+      "historicalReconciliation": "Hosted email recovery/reset delivery unverified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001"
+      ],
+      "nextAction": "Hosted email recovery/reset delivery unverified."
+    },
+    {
+      "id": "006-D",
+      "requirement": "Authentication & CAPTCHA Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Local browser CAPTCHA substitution only; hosted Turnstile acceptance outstanding.",
+      "group": "auth",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Local disposable CAPTCHA fixture is not hosted Turnstile acceptance.",
+      "historicalReconciliation": "Local disposable CAPTCHA fixture is not hosted Turnstile acceptance.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001"
+      ],
+      "nextAction": "Local disposable CAPTCHA fixture is not hosted Turnstile acceptance."
+    },
+    {
+      "id": "006-E",
+      "requirement": "Multilingual Authentication",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real Khmer/English/Simplified Chinese smoke, CI 47083624703; native-language review outstanding.",
+      "group": "auth",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "English/Khmer/Simplified Chinese local evidence; Traditional Chinese and independent language review remain open.",
+      "historicalReconciliation": "English/Khmer/Simplified Chinese local evidence; Traditional Chinese and independent language review remain open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "001"
+      ],
+      "nextAction": "English/Khmer/Simplified Chinese local evidence; Traditional Chinese and independent language review remain open."
+    },
+    {
+      "id": "006-F",
+      "requirement": "Authentication Testing & Verification",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real isolated acceptance and teardown, CI 47083624703; hosted recovery/CAPTCHA and final candidate outstanding.",
+      "group": "auth",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "build007",
+        "dev089",
+        "dev122"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "INT-R02 correction 1a8f691f passes five mandatory jobs, including real employer mobile browser, physical backup/restore and disposable teardown. Retain failed predecessor for traceability; full hosted and integrated master testing remains open.",
+      "historicalReconciliation": "Build 006 runtime 152335279714 failed at mobile employer login; verify correction before integration.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001"
+      ],
+      "nextAction": "INT-R02 correction 1a8f691f passes five mandatory jobs, including real employer mobile browser, physical backup/restore and disposable teardown. Retain failed predecessor for traceability; full hosted and integrated master testing remains open."
+    },
+    {
+      "id": "007",
+      "requirement": "Account Roles & Permissions",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Exact synthetic role and authorization checks, CI 47083624703; protected account suspension disabled.",
+      "group": "auth",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI actual role separation, suspension/restoration and revocation passed in disposable fixture; hosted permission activation not authorized.",
+      "historicalReconciliation": "AI actual role separation, suspension/restoration and revocation passed in disposable fixture; hosted permission activation not authorized.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001"
+      ],
+      "nextAction": "AI actual role separation, suspension/restoration and revocation passed in disposable fixture; hosted permission activation not authorized."
+    },
+    {
+      "id": "008",
+      "requirement": "User Profiles & Database Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real populated profile REST round-trip, CI 47083624703; complete profile browser workflow outstanding.",
+      "group": "auth",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Preserve proven isolated Auth, profile and permission behavior; reconcile latest Build 006 and UX profile changes on a frozen combined candidate. Hosted recovery/CAPTCHA and complete profile journey remain open.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Close Build 006 runtime failure, preserve actual Auth and permission evidence; hosted recovery/CAPTCHA and release readiness remain separate.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "001"
+      ],
+      "nextAction": "Preserve proven isolated Auth, profile and permission behavior; reconcile latest Build 006 and UX profile changes on a frozen combined candidate. Hosted recovery/CAPTCHA and complete profile journey remain open."
+    },
+    {
+      "id": "009",
+      "requirement": "Employer & Company Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real local company verification PDF and authorized review passed (47084304625); complete company browser and hosted journey open.",
+      "group": "recruitment",
+      "evidenceRefs": [
+        "ux",
+        "auth",
+        "admin",
+        "employer"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Build 006 local runtime and UX-R58 pass; reuse candidate/employer acceptance. Confirm the complete company registration/verification/approval journey on the integrated candidate.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse existing employer/candidate workflow tests; finish current UX runtime acceptance and later verify an integrated vacancy-to-application journey.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "008"
+      ],
+      "nextAction": "Build 006 local runtime and UX-R58 pass; reuse candidate/employer acceptance. Confirm the complete company registration/verification/approval journey on the integrated candidate."
+    },
+    {
+      "id": "010",
+      "requirement": "Job Posting & Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real local vacancy creation and approval passed (47084304625); full browser lifecycle, public hosted feed and release acceptance open.",
+      "group": "recruitment",
+      "evidenceRefs": [
+        "ux",
+        "auth",
+        "admin",
+        "employer",
+        "dev088",
+        "dev089"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "UX-R54 through UX-R58 host evidence retained and DEV-088/089 scoped vacancy workflows pass; reconcile vacancy implementation without duplication, then verify native combined lifecycle.",
+      "historicalReconciliation": "UX-R53 localized vacancy lifecycle/editing is under exact runtime acceptance; do not duplicate.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "008"
+      ],
+      "nextAction": "UX-R54 through UX-R58 host evidence retained and DEV-088/089 scoped vacancy workflows pass; reconcile vacancy implementation without duplication, then verify native combined lifecycle."
+    },
+    {
+      "id": "011",
+      "requirement": "Job Application System",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real local application PDF submission and withdrawal passed (47084304625); complete browser and hosted application acceptance open.",
+      "group": "recruitment",
+      "evidenceRefs": [
+        "ux",
+        "auth",
+        "admin",
+        "employer"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "UX-R58 hiring-stage reconciliation and separately isolated recruitment persistence pass; retain employer/candidate tests and verify complete combined vacancy-to-application lifecycle.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse existing employer/candidate workflow tests; finish current UX runtime acceptance and later verify an integrated vacancy-to-application journey.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "008"
+      ],
+      "nextAction": "UX-R58 hiring-stage reconciliation and separately isolated recruitment persistence pass; retain employer/candidate tests and verify complete combined vacancy-to-application lifecycle."
+    },
+    {
+      "id": "012",
+      "requirement": "Admin Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Administrator isolated REST, roles, audit and browser smoke passed; full populated workflows open.",
+      "group": "recruitment",
+      "evidenceRefs": [
+        "ux",
+        "auth",
+        "admin",
+        "employer"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Existing administrator navigation and advisor local acceptance retained; integrate current recruitment and administrator changes without duplicating functionality; broader business workflow remains open.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse existing employer/candidate workflow tests; finish current UX runtime acceptance and later verify an integrated vacancy-to-application journey.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "008"
+      ],
+      "nextAction": "Existing administrator navigation and advisor local acceptance retained; integrate current recruitment and administrator changes without duplicating functionality; broader business workflow remains open."
+    },
+    {
+      "id": "013",
+      "requirement": "AI Search & Smart Matching",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Deterministic matching interface exists; representative relevance and bias/quality assessment open.",
+      "group": "core-quality",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI-R06 accepts local preparation/advisory only; representative job discovery relevance remains unverified.",
+      "historicalReconciliation": "AI-R06 accepts local preparation/advisory only; representative job discovery relevance remains unverified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "003",
+        "006-F"
+      ],
+      "nextAction": "AI-R06 accepts local preparation/advisory only; representative job discovery relevance remains unverified."
+    },
+    {
+      "id": "014",
+      "requirement": "Cybersecurity & Data Protection",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "RLS, storage ownership and fingerprint checks; leaked-password warning and hosted security review open.",
+      "group": "core-quality",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Preserve scoped AI and QA evidence; verify combined candidate, hosted controls and representative quality separately.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Preserve scoped AI and QA evidence; verify combined candidate, hosted controls and representative quality separately.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "003",
+        "006-F"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Preserve scoped AI and QA evidence; verify combined candidate, hosted controls and representative quality separately."
+    },
+    {
+      "id": "015",
+      "requirement": "Multilingual Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Three-locale authenticated smoke passed; complete translation review open.",
+      "group": "core-quality",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI multilingual 54 Chromium cases and native lifecycle accepted; independent language review and Traditional Chinese outstanding.",
+      "historicalReconciliation": "AI multilingual 54 Chromium cases and native lifecycle accepted; independent language review and Traditional Chinese outstanding.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "003",
+        "006-F"
+      ],
+      "nextAction": "AI multilingual 54 Chromium cases and native lifecycle accepted; independent language review and Traditional Chinese outstanding."
+    },
+    {
+      "id": "016",
+      "requirement": "System Testing & Quality Assurance",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Automated regression and isolated runtime passed before latest business extension.",
+      "group": "core-quality",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI 106 tests/6 jobs accepted, not full-platform QA.",
+      "historicalReconciliation": "AI 106 tests/6 jobs accepted, not full-platform QA.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "003",
+        "006-F"
+      ],
+      "nextAction": "AI 106 tests/6 jobs accepted, not full-platform QA."
+    },
+    {
+      "id": "017",
+      "requirement": "Candidate Dashboard",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Candidate dashboard SQL and UI recorded; authenticated populated dashboard acceptance open.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery."
+    },
+    {
+      "id": "018",
+      "requirement": "CV & Document Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Private CV Storage and real application PDF transfer, ownership and cleanup accepted locally (47084304625, 47085071352); full document lifecycle and hosted retention open.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai",
+        "cvReal",
+        "cvTransfer",
+        "cvUI",
+        "cvDuplicate",
+        "cvStale",
+        "cvExpiry",
+        "cvSignout"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "UX-R58 and Build 006 local runtime prove scoped private CV storage and synthetic cleanup; newer PkaaCV import browser contract branches require combined acceptance and hosted retention remains open.",
+      "historicalReconciliation": "UX-R52 documented accepted private PDF and backup evidence; current UX-R53 pending at snapshot.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "UX-R58 and Build 006 local runtime prove scoped private CV storage and synthetic cleanup; newer PkaaCV import browser contract branches require combined acceptance and hosted retention remains open."
+    },
+    {
+      "id": "019",
+      "requirement": "AI CV Builder & PkaaCV Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "PkaaCV integration contract in docs/build-008-pkaacv-integration-contract.md; external integration not certified.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai",
+        "cvReal",
+        "cvTransfer",
+        "cvUI",
+        "cvDuplicate",
+        "cvStale",
+        "cvExpiry",
+        "cvSignout"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "PkaaCV transfer/import branches have exact passing scoped contract CI; UI and transfer ancestors are contained in real-browser head. Verify independent end-to-end PkaaCV contract compatibility without assuming live integration.",
+      "historicalReconciliation": "External PkaaCV integration remains unverified; reuse existing contract.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "PkaaCV transfer/import branches have exact passing scoped contract CI; UI and transfer ancestors are contained in real-browser head. Verify independent end-to-end PkaaCV contract compatibility without assuming live integration."
+    },
+    {
+      "id": "020",
+      "requirement": "Saved Jobs & Favorites",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Saved-job data paths present; populated authenticated browser acceptance open.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery."
+    },
+    {
+      "id": "021",
+      "requirement": "Application Tracking",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real local application submission and withdrawal passed (47084304625); full history, browser and hosted acceptance open.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "UX-R58 scoped review and hiring-stage reconciliation pass; combine candidate history, actual persisted states and employer review before full acceptance.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "UX-R58 scoped review and hiring-stage reconciliation pass; combine candidate history, actual persisted states and employer review before full acceptance."
+    },
+    {
+      "id": "022",
+      "requirement": "Smart Job Alerts",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Notification review SQL and preferences; actual alert delivery not certified.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Current alert branch and newer Build 006/UX scoped runtimes pass. Reconcile candidate lifecycle ownership and test combined candidate preferences and history. No live delivery.",
+      "historicalReconciliation": "Alert branch exact scoped runtime passes; live delivery remains disabled.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "Current alert branch and newer Build 006/UX scoped runtimes pass. Reconcile candidate lifecycle ownership and test combined candidate preferences and history. No live delivery."
+    },
+    {
+      "id": "023",
+      "requirement": "Career Guidance & Development",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Local deterministic career preparation from explicit skill evidence, plus candidate-only interview preparation and withdrawal cleanup; behavior CI 47098907621 passed. No professional assessment, complete browser journey or external career service certified.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI-R03 and integrated native career preparation accepted; broader career assistance and independent quality remain open.",
+      "historicalReconciliation": "AI-R03 and integrated native career preparation accepted; broader career assistance and independent quality remain open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "AI-R03 and integrated native career preparation accepted; broader career assistance and independent quality remain open."
+    },
+    {
+      "id": "024",
+      "requirement": "Skills Assessment & Professional Profiles",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Populated profile save/read accepted; skills assessment not certified.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery."
+    },
+    {
+      "id": "025",
+      "requirement": "Salary & Career Insights",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Scoped disclosed USD salary range summary of at most ten recommended listings, numeric validation and currency exclusion; behavior CI 47098907621 passed. Not market salary statistics or representative salary benchmarking.",
+      "group": "candidate",
+      "evidenceRefs": [
+        "ux",
+        "alerts",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "008",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile candidate/alert/AI feature ownership and accepted local flows; confirm genuine gaps before adding tests; no live delivery."
+    },
+    {
+      "id": "026",
+      "requirement": "Employer Dashboard",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Employer dashboard statistics SQL; populated browser acceptance open.",
+      "group": "employer",
+      "evidenceRefs": [
+        "ux",
+        "employer",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Existing employer dashboard and company workspace evidence retained; verify broader employer workflow on the combined candidate.",
+      "historicalReconciliation": "UX-R52 employer company workspace selection accepted per UX-R53 record; broader journey remains open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "009",
+        "010",
+        "011"
+      ],
+      "nextAction": "Existing employer dashboard and company workspace evidence retained; verify broader employer workflow on the combined candidate."
+    },
+    {
+      "id": "027",
+      "requirement": "Company Branding & Verification",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Company verification review SQL; actual document workflow pending.",
+      "group": "employer",
+      "evidenceRefs": [
+        "ux",
+        "employer",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse vacancy editing, company and employer guidance work; independent end-to-end employer acceptance and external integration remain open.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse vacancy editing, company and employer guidance work; independent end-to-end employer acceptance and external integration remain open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "009",
+        "010",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse vacancy editing, company and employer guidance work; independent end-to-end employer acceptance and external integration remain open."
+    },
+    {
+      "id": "028",
+      "requirement": "Applicant Tracking System (ATS)",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Recruitment stage transition SQL; full browser ATS workflow open.",
+      "group": "employer",
+      "evidenceRefs": [
+        "ux",
+        "employer",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "UX-R55–R58 exact host evidence and real local hiring review evidence pass. Preserve authoritative state reconciliation; verify full ATS lifecycle and integrated employer/candidate journey.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse vacancy editing, company and employer guidance work; independent end-to-end employer acceptance and external integration remain open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "009",
+        "010",
+        "011"
+      ],
+      "nextAction": "UX-R55–R58 exact host evidence and real local hiring review evidence pass. Preserve authoritative state reconciliation; verify full ATS lifecycle and integrated employer/candidate journey."
+    },
+    {
+      "id": "029",
+      "requirement": "Candidate Search & Talent Pool",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "employer",
+      "evidenceRefs": [
+        "ux",
+        "employer",
+        "ai",
+        "rc"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "No sufficient current talent-pool acceptance established; privacy and user control required.",
+      "historicalReconciliation": "No sufficient current talent-pool acceptance established; privacy and user control required.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "006-F",
+        "009",
+        "010",
+        "011"
+      ],
+      "nextAction": "No sufficient current talent-pool acceptance established; privacy and user control required."
+    },
+    {
+      "id": "030",
+      "requirement": "AI Candidate Screening",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "employer",
+      "evidenceRefs": [
+        "ux",
+        "employer",
+        "ai",
+        "rc"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Applicant scoring/screening is not authorized; retain original requirement for governance review and human-controlled alternative, not implementation.",
+      "historicalReconciliation": "Applicant scoring/screening is not authorized; retain original requirement for governance review and human-controlled alternative, not implementation.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "006-F",
+        "009",
+        "010",
+        "011"
+      ],
+      "nextAction": "Applicant scoring/screening is not authorized; retain original requirement for governance review and human-controlled alternative, not implementation."
+    },
+    {
+      "id": "031",
+      "requirement": "Interview & Hiring Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Recruitment stage transitions tested in SQL; interview scheduling/hiring workflow not fully certified.",
+      "group": "employer",
+      "evidenceRefs": [
+        "ux",
+        "employer",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Scoped native hiring outcome and UX-R58 reconciliation pass; interview scheduling and complete hiring lifecycle remain unverified.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse vacancy editing, company and employer guidance work; independent end-to-end employer acceptance and external integration remain open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "009",
+        "010",
+        "011"
+      ],
+      "nextAction": "Scoped native hiring outcome and UX-R58 reconciliation pass; interview scheduling and complete hiring lifecycle remain unverified."
+    },
+    {
+      "id": "032",
+      "requirement": "Employer Analytics & Reporting",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Recruitment reporting SQL evidence in docs/build-009-verification.md; real populated browser/report validation open.",
+      "group": "employer",
+      "evidenceRefs": [
+        "ux",
+        "employer",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse vacancy editing, company and employer guidance work; independent end-to-end employer acceptance and external integration remain open.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse vacancy editing, company and employer guidance work; independent end-to-end employer acceptance and external integration remain open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "009",
+        "010",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse vacancy editing, company and employer guidance work; independent end-to-end employer acceptance and external integration remain open."
+    },
+    {
+      "id": "033",
+      "requirement": "PkaaHR Integration",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "employer",
+      "evidenceRefs": [
+        "ux",
+        "employer",
+        "ai",
+        "rc",
+        "teamAI"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "External PkaaHR production integration remains unverified; cross-product contract CI is groundwork only. Keep independent product boundaries.",
+      "historicalReconciliation": "External PkaaHR integration remains unverified.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "006-F",
+        "009",
+        "010",
+        "011"
+      ],
+      "nextAction": "External PkaaHR production integration remains unverified; cross-product contract CI is groundwork only. Keep independent product boundaries."
+    },
+    {
+      "id": "034",
+      "requirement": "AI Recruitment Assistant",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Local rule-based CV/vacancy comparison, skill coverage and draft assistance; behavior CI 47098907621 passed for scoped behavior. External AI provider, accuracy, privacy and full assistant acceptance not established.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux",
+        "teamAI"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI-R04 vacancy preparation accepted, not applicant assessment or an unrestricted generative LLM.",
+      "historicalReconciliation": "AI-R04 vacancy preparation accepted, not applicant assessment or an unrestricted generative LLM.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "AI-R04 vacancy preparation accepted, not applicant assessment or an unrestricted generative LLM."
+    },
+    {
+      "id": "035",
+      "requirement": "Massive Job Aggregation",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring."
+    },
+    {
+      "id": "036",
+      "requirement": "Automated Vacancy Import",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Import tables and UI paths present; lawful sources and live ingestion acceptance open.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux",
+        "dev088",
+        "dev089"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring."
+    },
+    {
+      "id": "037",
+      "requirement": "Job Deduplication & Validation",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Deduplication schema present; representative import and review acceptance open.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux",
+        "dev088",
+        "dev089"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring."
+    },
+    {
+      "id": "038",
+      "requirement": "AI Job Recommendations",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Local vacancy ranking, eligibility, expiry and duplicate exclusion verified in behavior CI 47098907621; representative quality, bias and live recommendation acceptance open. Not model-based AI.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Local job recommendation relevance evaluation remains outstanding; AI-R06 is not model-based matching acceptance.",
+      "historicalReconciliation": "Local job recommendation relevance evaluation remains outstanding; AI-R06 is not model-based matching acceptance.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "Local job recommendation relevance evaluation remains outstanding; AI-R06 is not model-based matching acceptance."
+    },
+    {
+      "id": "039",
+      "requirement": "Cross-Language Communication",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux"
+      ],
+      "disposition": "partial scoped evidence / open",
+      "currentReconciliation": "Fixed local recruitment phrases across English/Khmer/Simplified Chinese and native lifecycle accepted; no live messages or arbitrary translation certified.",
+      "historicalReconciliation": "Fixed local recruitment phrases across English/Khmer/Simplified Chinese and native lifecycle accepted; no live messages or arbitrary translation certified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "Fixed local recruitment phrases across English/Khmer/Simplified Chinese and native lifecycle accepted; no live messages or arbitrary translation certified."
+    },
+    {
+      "id": "040",
+      "requirement": "Intelligent Application Assistance",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Local draft and candidate skill reuse safeguards, explicit profile ownership, existing CV protection and recent vacancy selection verified in behavior CI 47098907621; full browser and intelligent assistance acceptance open.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI-R03 scoped local assistance accepted; user-confirmed application journey remains separate.",
+      "historicalReconciliation": "AI-R03 scoped local assistance accepted; user-confirmed application journey remains separate.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "AI-R03 scoped local assistance accepted; user-confirmed application journey remains separate."
+    },
+    {
+      "id": "041",
+      "requirement": "AI Career Agent",
+      "originalStatus": "Not established",
+      "originalEvidence": "Local career preparation and preference-based recommendations are groundwork only; autonomous agent, orchestration and external AI not established.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "No autonomous agent certified; candidate-controlled assistance only.",
+      "historicalReconciliation": "No autonomous agent certified; candidate-controlled assistance only.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "No autonomous agent certified; candidate-controlled assistance only."
+    },
+    {
+      "id": "042",
+      "requirement": "Predictive Job Market Analytics",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "ai",
+      "evidenceRefs": [
+        "ai",
+        "advisor",
+        "ux"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "013",
+        "015",
+        "006-F"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Keep AI-R06 closed; assess representative quality and product coverage; no applicant scoring, screening, ranking or autonomous hiring."
+    },
+    {
+      "id": "043",
+      "requirement": "Direct Employer Chat",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Application messaging review SQL; actual deployed direct employer chat not certified.",
+      "group": "communication",
+      "evidenceRefs": [
+        "auth",
+        "alerts",
+        "language",
+        "ux",
+        "telegramMenu",
+        "telegramDev"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Reuse separate communication native/isolated evidence; hosted delivery remains open.",
+      "historicalReconciliation": "Reuse separate communication native/isolated evidence; hosted delivery remains open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "011"
+      ],
+      "nextAction": "Reuse separate communication native/isolated evidence; hosted delivery remains open."
+    },
+    {
+      "id": "044",
+      "requirement": "Real-Time Messaging",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Messaging review SQL; real-time transport and delivery acceptance open.",
+      "group": "communication",
+      "evidenceRefs": [
+        "auth",
+        "alerts",
+        "language",
+        "ux",
+        "telegramMenu",
+        "telegramDev"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "No real-time hosted delivery certified.",
+      "historicalReconciliation": "No real-time hosted delivery certified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "011"
+      ],
+      "nextAction": "No real-time hosted delivery certified."
+    },
+    {
+      "id": "045",
+      "requirement": "Notification Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Notification preferences and review SQL; actual delivery acceptance open.",
+      "group": "communication",
+      "evidenceRefs": [
+        "auth",
+        "alerts",
+        "language",
+        "ux",
+        "telegramMenu",
+        "telegramDev"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Local alert/notice evidence only, live delivery disabled.",
+      "historicalReconciliation": "Local alert/notice evidence only, live delivery disabled.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "011"
+      ],
+      "nextAction": "Local alert/notice evidence only, live delivery disabled."
+    },
+    {
+      "id": "046",
+      "requirement": "Email & Telegram Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Email and Telegram integration planned; delivery unverified, Telegram deferred.",
+      "group": "communication",
+      "evidenceRefs": [
+        "auth",
+        "alerts",
+        "language",
+        "ux",
+        "telegramMenu",
+        "telegramDev"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Telegram menu and developer-bot branches exist without exact push CI in this snapshot. Preserve isolation and do not enable email/Telegram delivery.",
+      "historicalReconciliation": "Do not enable live email/Telegram notifications or change Founder Bot.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "011"
+      ],
+      "nextAction": "Telegram menu and developer-bot branches exist without exact push CI in this snapshot. Preserve isolation and do not enable email/Telegram delivery."
+    },
+    {
+      "id": "047",
+      "requirement": "Professional Community",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "communication",
+      "evidenceRefs": [
+        "auth",
+        "alerts",
+        "language",
+        "ux"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation."
+    },
+    {
+      "id": "048",
+      "requirement": "Reviews & Feedback",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "communication",
+      "evidenceRefs": [
+        "auth",
+        "alerts",
+        "language",
+        "ux"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation."
+    },
+    {
+      "id": "049",
+      "requirement": "Engagement & Personalization",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Account-scoped device-only career preferences, optional location/type/work mode filters and guarded cloud preference synchronization covered by behavior CI 47098907621; broader engagement, deployed personalization and user controls open.",
+      "group": "communication",
+      "evidenceRefs": [
+        "auth",
+        "alerts",
+        "language",
+        "ux"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "011"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing messaging and alert contracts; actual hosted delivery and native-language quality remain unverified; no activation."
+    },
+    {
+      "id": "050",
+      "requirement": "Job Categories & Industry Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Existing category/industry UI; complete catalog and data coverage audit open.",
+      "group": "market",
+      "evidenceRefs": [
+        "ux",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "003",
+        "010"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability."
+    },
+    {
+      "id": "051",
+      "requirement": "Cambodia Location & District Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Location/district search requirements and UI; representative dataset coverage open.",
+      "group": "market",
+      "evidenceRefs": [
+        "ux",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "003",
+        "010"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability."
+    },
+    {
+      "id": "052",
+      "requirement": "Freelance & Gig Marketplace",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "market",
+      "evidenceRefs": [
+        "ux",
+        "rc"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "003",
+        "010"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability."
+    },
+    {
+      "id": "053",
+      "requirement": "Remote Job Opportunities",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "market",
+      "evidenceRefs": [
+        "ux",
+        "rc"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "003",
+        "010"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability."
+    },
+    {
+      "id": "054",
+      "requirement": "Internship & Graduate Opportunities",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "market",
+      "evidenceRefs": [
+        "ux",
+        "rc"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "003",
+        "010"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability."
+    },
+    {
+      "id": "055",
+      "requirement": "International Recruitment & Localization",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "market",
+      "evidenceRefs": [
+        "ux",
+        "rc"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "003",
+        "010"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Audit representative lawful vacancy sources, category/district coverage and freshness; do not assume ingestion or marketplace availability."
+    },
+    {
+      "id": "056",
+      "requirement": "Featured Jobs & Sponsored Vacancies",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Advertising/sponsorship schema present; real commercial acceptance unverified.",
+      "group": "business",
+      "evidenceRefs": [
+        "rc",
+        "admin"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Older RC05f sponsorship CI passed; not current commercial release.",
+      "historicalReconciliation": "Older RC05f sponsorship CI passed; not current commercial release.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "009",
+        "010",
+        "069"
+      ],
+      "nextAction": "Older RC05f sponsorship CI passed; not current commercial release."
+    },
+    {
+      "id": "057",
+      "requirement": "Advertisement Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Advertisement tables and policies present; end-to-end workflow unverified.",
+      "group": "business",
+      "evidenceRefs": [
+        "rc",
+        "admin"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "009",
+        "010",
+        "069"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing."
+    },
+    {
+      "id": "058",
+      "requirement": "Employer Subscription Management",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "business",
+      "evidenceRefs": [
+        "rc",
+        "admin"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "009",
+        "010",
+        "069"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing."
+    },
+    {
+      "id": "059",
+      "requirement": "Pricing & Service Management",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "business",
+      "evidenceRefs": [
+        "rc",
+        "admin"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "009",
+        "010",
+        "069"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing."
+    },
+    {
+      "id": "060",
+      "requirement": "Payment & Billing Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Payment record schema does not establish payment processing; end-to-end verification open.",
+      "group": "business",
+      "evidenceRefs": [
+        "rc",
+        "admin"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "009",
+        "010",
+        "069"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing."
+    },
+    {
+      "id": "061",
+      "requirement": "Financial Reporting",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "business",
+      "evidenceRefs": [
+        "rc",
+        "admin"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "009",
+        "010",
+        "069"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing."
+    },
+    {
+      "id": "062",
+      "requirement": "Business Performance Analytics",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "business",
+      "evidenceRefs": [
+        "rc",
+        "admin"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "009",
+        "010",
+        "069"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reconcile existing sponsorship and reporting proposals; verify actual commercial workflows and accounting without enabling payments or billing."
+    },
+    {
+      "id": "063",
+      "requirement": "Founder Control Center",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Administrator control center isolated tests passed for tested scopes; founder controls not fully certified.",
+      "group": "governance",
+      "evidenceRefs": [
+        "admin",
+        "advisor",
+        "disputes",
+        "ai",
+        "telegramMenu",
+        "telegramDev"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Administrator navigation/advisory and recovery work has exact scoped passing workflows; preserve separate Founder Bot gates.",
+      "historicalReconciliation": "Administrator navigation/advisory and recovery work has exact scoped passing workflows; preserve separate Founder Bot gates.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "012"
+      ],
+      "nextAction": "Administrator navigation/advisory and recovery work has exact scoped passing workflows; preserve separate Founder Bot gates."
+    },
+    {
+      "id": "064",
+      "requirement": "User & Access Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real role checks passed; provider-dependent suspension/restoration disabled.",
+      "group": "governance",
+      "evidenceRefs": [
+        "admin",
+        "advisor",
+        "disputes",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "012"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates."
+    },
+    {
+      "id": "065",
+      "requirement": "Content Moderation",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Populated moderation SQL; real business workflow retesting.",
+      "group": "governance",
+      "evidenceRefs": [
+        "admin",
+        "advisor",
+        "disputes",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "012"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates."
+    },
+    {
+      "id": "066",
+      "requirement": "Fraud Detection & Prevention",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Manual security incidents and audit; automatic fraud detection not certified.",
+      "group": "governance",
+      "evidenceRefs": [
+        "admin",
+        "advisor",
+        "disputes",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "012"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates."
+    },
+    {
+      "id": "067",
+      "requirement": "Reports & Dispute Management",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "governance",
+      "evidenceRefs": [
+        "admin",
+        "advisor",
+        "disputes",
+        "ai"
+      ],
+      "disposition": "partial scoped evidence / open",
+      "currentReconciliation": "Dispute contract and physical PostgreSQL jobs passed at distinct branch; full native/hosted dispute workflow remains open.",
+      "historicalReconciliation": "Dispute contract and physical PostgreSQL jobs passed at distinct branch; full native/hosted dispute workflow remains open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "012"
+      ],
+      "nextAction": "Dispute contract and physical PostgreSQL jobs passed at distinct branch; full native/hosted dispute workflow remains open."
+    },
+    {
+      "id": "068",
+      "requirement": "Audit Logs & Activity Monitoring",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Populated audit SQL and real REST reads; complete operational monitoring open.",
+      "group": "governance",
+      "evidenceRefs": [
+        "admin",
+        "advisor",
+        "disputes",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "012"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates."
+    },
+    {
+      "id": "069",
+      "requirement": "Legal, Privacy & Compliance",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Privacy/security review in final release register; privacy publication and legal validation outstanding.",
+      "group": "governance",
+      "evidenceRefs": [
+        "admin",
+        "advisor",
+        "disputes",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Authoritative MDM and legal/privacy approval not verified.",
+      "historicalReconciliation": "Authoritative MDM and legal/privacy approval not verified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "012"
+      ],
+      "nextAction": "Authoritative MDM and legal/privacy approval not verified."
+    },
+    {
+      "id": "070",
+      "requirement": "Data Governance & Retention",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Audit retention proposals inactive; operational retention/erasure verification outstanding.",
+      "group": "governance",
+      "evidenceRefs": [
+        "admin",
+        "advisor",
+        "disputes",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "006-F",
+        "007",
+        "012"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Reuse accepted advisory/navigation/dispute contracts; reconcile independent privacy, retention, Founder Bot and MDM gates."
+    },
+    {
+      "id": "071",
+      "requirement": "Database Architecture Optimization",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "RLS inventory and fingerprint acceptance; 20 policy performance warnings and 30 index notices require evidence-led review.",
+      "group": "infrastructure",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "rc",
+        "build007",
+        "dev089",
+        "dev122"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001",
+        "006-A"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified."
+    },
+    {
+      "id": "072",
+      "requirement": "API & System Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Isolated Supabase API integration passed; external system integration open.",
+      "group": "infrastructure",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "rc",
+        "build007",
+        "dev089",
+        "dev122",
+        "cvReal",
+        "cvTransfer",
+        "cvUI",
+        "cvDuplicate",
+        "cvStale",
+        "cvExpiry",
+        "cvSignout",
+        "teamAI"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001",
+        "006-A"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified."
+    },
+    {
+      "id": "073",
+      "requirement": "Cloud Infrastructure Management",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "GitHub/isolated runtime proven; Netlify production verification and quota review open.",
+      "group": "infrastructure",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "001",
+        "006-A"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified."
+    },
+    {
+      "id": "074",
+      "requirement": "Performance & Speed Optimization",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Navigation timing smoke and advisor review only; representative benchmark pending.",
+      "group": "infrastructure",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "001",
+        "006-A"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified."
+    },
+    {
+      "id": "075",
+      "requirement": "Backup & Disaster Recovery",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Backup/restore operational drill not established.",
+      "group": "infrastructure",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Build 006 and UX-R58 runtime backup/restore and teardown passed; AI scoped physical recovery evidence retained. Combined and production recovery not certified.",
+      "historicalReconciliation": "AI exact physical archive restore, SHA-256 integrity and synthetic cleanup passed; production recovery not certified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001",
+        "006-A"
+      ],
+      "nextAction": "Build 006 and UX-R58 runtime backup/restore and teardown passed; AI scoped physical recovery evidence retained. Combined and production recovery not certified."
+    },
+    {
+      "id": "076",
+      "requirement": "Automated Development & Deployment",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "GitHub regression and runtime CI integrated; production deployment and rollback rehearsal outstanding.",
+      "group": "infrastructure",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI six mandatory jobs passed; new combined candidate and release approval absent.",
+      "historicalReconciliation": "AI six mandatory jobs passed; new combined candidate and release approval absent.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001",
+        "006-A"
+      ],
+      "nextAction": "AI six mandatory jobs passed; new combined candidate and release approval absent."
+    },
+    {
+      "id": "077",
+      "requirement": "System Monitoring & Error Reporting",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Incident logging and CI monitoring; production service monitoring not certified.",
+      "group": "infrastructure",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "001",
+        "006-A"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Review deployment-free recovery, runtime stability, quotas, monitoring and existing CI usage; hosted operations unverified."
+    },
+    {
+      "id": "078",
+      "requirement": "Zero-Budget Resource Optimization",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "No additional paid infrastructure introduced; free-tier resource budget not yet verified.",
+      "group": "infrastructure",
+      "evidenceRefs": [
+        "auth",
+        "foundation",
+        "ai",
+        "rc"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "No new hosted infrastructure; existing Actions usage may count toward allowance; budget headroom unverified.",
+      "historicalReconciliation": "No new hosted infrastructure; existing Actions usage may count toward allowance; budget headroom unverified.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "001",
+        "006-A"
+      ],
+      "nextAction": "No new hosted infrastructure; existing Actions usage may count toward allowance; budget headroom unverified."
+    },
+    {
+      "id": "079",
+      "requirement": "PkaaJobs Design System",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Existing UI and style; full design-system review deferred.",
+      "group": "ux",
+      "evidenceRefs": [
+        "ux",
+        "language",
+        "ai",
+        "ui360"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "002",
+        "015"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain."
+    },
+    {
+      "id": "080",
+      "requirement": "Responsive & Mobile-First Experience",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Desktop/mobile viewport smoke passed, not actual device certification.",
+      "group": "ux",
+      "evidenceRefs": [
+        "ux",
+        "language",
+        "ai",
+        "ui360"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "002",
+        "015"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain."
+    },
+    {
+      "id": "081",
+      "requirement": "Progressive Web Application (PWA)",
+      "originalStatus": "Not established",
+      "originalEvidence": "No sufficient implementation and acceptance evidence reviewed; retain as open.",
+      "group": "ux",
+      "evidenceRefs": [
+        "ux",
+        "language",
+        "ai"
+      ],
+      "disposition": "not established / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "masterStatus": "not-established",
+      "priority": "P2",
+      "planningDependencies": [
+        "002",
+        "015"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain."
+    },
+    {
+      "id": "082",
+      "requirement": "Cross-Platform Compatibility",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Chrome viewport smoke only; other browsers/device verification open.",
+      "group": "ux",
+      "evidenceRefs": [
+        "ux",
+        "language",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "002",
+        "015"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain."
+    },
+    {
+      "id": "083",
+      "requirement": "Accessibility & Usability",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Exact layout CI 47098907534 passed; prior authenticated touch target/live region smoke passed. Full keyboard, contrast, screen-reader, native-language and real-device review open.",
+      "group": "ux",
+      "evidenceRefs": [
+        "ux",
+        "language",
+        "ai",
+        "ui360"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI responsive/localized Chromium and UX scoped evidence; independent accessibility testing still outstanding.",
+      "historicalReconciliation": "AI responsive/localized Chromium and UX scoped evidence; independent accessibility testing still outstanding.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "002",
+        "015"
+      ],
+      "nextAction": "AI responsive/localized Chromium and UX scoped evidence; independent accessibility testing still outstanding."
+    },
+    {
+      "id": "084",
+      "requirement": "Khmer, English & Chinese Localization",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Authenticated Khmer/English/Chinese smoke passed; native-language review open.",
+      "group": "ux",
+      "evidenceRefs": [
+        "ux",
+        "language",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "English/Khmer/Simplified Chinese local services accepted; Traditional Chinese and independent native-language review outstanding.",
+      "historicalReconciliation": "English/Khmer/Simplified Chinese local services accepted; Traditional Chinese and independent native-language review outstanding.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "002",
+        "015"
+      ],
+      "nextAction": "English/Khmer/Simplified Chinese local services accepted; Traditional Chinese and independent native-language review outstanding."
+    },
+    {
+      "id": "085",
+      "requirement": "SEO & Search Engine Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Current noindex marker remains intentional launch barrier; SEO acceptance open.",
+      "group": "ux",
+      "evidenceRefs": [
+        "ux",
+        "language",
+        "ai"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "002",
+        "015"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. Finish active UX acceptance before expanding coverage; independent accessibility, localization, actual devices and SEO release gates remain."
+    },
+    {
+      "id": "086",
+      "requirement": "Full Functional Integration",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Core isolated integration passed; full populated recruitment and broader scope open.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "dev088",
+        "dev089",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "All three priority baselines pass separately (AI, Build 006 and UX-R58); branches diverge, and no combined candidate is certified.",
+      "historicalReconciliation": "AI cross-module native acceptance closed; no combined all-workstream candidate.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "006-F",
+        "011",
+        "012",
+        "013",
+        "022"
+      ],
+      "nextAction": "All three priority baselines pass separately (AI, Build 006 and UX-R58); branches diverge, and no combined candidate is certified."
+    },
+    {
+      "id": "087",
+      "requirement": "End-to-End System Testing",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Real and synthetic verification evidence; complete end-to-end acceptance open.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI scoped tests, Build 006 isolated runtime and UX-R58 cumulative offline host evidence (144 scenarios, 52 blobs) pass independently. Full end-to-end master integration remains open.",
+      "historicalReconciliation": "AI 108 Chromium combinations and four native journeys passed; not all product E2E.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "086"
+      ],
+      "nextAction": "AI scoped tests, Build 006 isolated runtime and UX-R58 cumulative offline host evidence (144 scenarios, 52 blobs) pass independently. Full end-to-end master integration remains open."
+    },
+    {
+      "id": "088",
+      "requirement": "Security & Vulnerability Assessment",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Read-only advisor review; unresolved leaked-password warning and hosted checks.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. No release authorization: freeze a combined candidate only after scoped branch gates, reconcile all milestone evidence and founder approval.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. No release authorization: freeze a combined candidate only after scoped branch gates, reconcile all milestone evidence and founder approval.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "086",
+        "087"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. No release authorization: freeze a combined candidate only after scoped branch gates, reconcile all milestone evidence and founder approval."
+    },
+    {
+      "id": "089",
+      "requirement": "Database & Permission Verification",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "16 fingerprints, 26 RLS relations and populated SQL; full hosted permission acceptance open.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "build007",
+        "dev089",
+        "dev122",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "AI actual local RLS/ACL/constraints, quota and cleanup passed; hosted database approval open.",
+      "historicalReconciliation": "AI actual local RLS/ACL/constraints, quota and cleanup passed; hosted database approval open.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "086",
+        "071"
+      ],
+      "nextAction": "AI actual local RLS/ACL/constraints, quota and cleanup passed; hosted database approval open."
+    },
+    {
+      "id": "090",
+      "requirement": "Performance & Load Testing",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Advisor findings reviewed; representative load test not established.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. No release authorization: freeze a combined candidate only after scoped branch gates, reconcile all milestone evidence and founder approval.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. No release authorization: freeze a combined candidate only after scoped branch gates, reconcile all milestone evidence and founder approval.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "086",
+        "087"
+      ],
+      "nextAction": "Original requirement retained; no additional milestone-specific acceptance established by this review. No release authorization: freeze a combined candidate only after scoped branch gates, reconcile all milestone evidence and founder approval."
+    },
+    {
+      "id": "091",
+      "requirement": "Cross-Device & Browser Testing",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Desktop/mobile Chrome smoke; physical device and cross-browser acceptance open.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Current scoped desktop/mobile native runtime and multilingual offline browser evidence pass; combine and run representative device/browser coverage before full acceptance.",
+      "historicalReconciliation": "Original requirement retained; no additional milestone-specific acceptance established by this review. No release authorization: freeze a combined candidate only after scoped branch gates, reconcile all milestone evidence and founder approval.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "086",
+        "087"
+      ],
+      "nextAction": "Current scoped desktop/mobile native runtime and multilingual offline browser evidence pass; combine and run representative device/browser coverage before full acceptance."
+    },
+    {
+      "id": "092",
+      "requirement": "AI Accuracy & Reliability Testing",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "AI quality and reliability evaluation not established.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "106 scoped tests passed; independent model/translation quality and representative relevance not established.",
+      "historicalReconciliation": "106 scoped tests passed; independent model/translation quality and representative relevance not established.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "086",
+        "087"
+      ],
+      "nextAction": "106 scoped tests passed; independent model/translation quality and representative relevance not established."
+    },
+    {
+      "id": "093",
+      "requirement": "User Acceptance Testing",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Full founder/user acceptance of exact candidate not established.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Scoped technical acceptance does not establish full user acceptance.",
+      "historicalReconciliation": "Scoped technical acceptance does not establish full user acceptance.",
+      "masterStatus": "partial-scoped",
+      "priority": "P1",
+      "planningDependencies": [
+        "086",
+        "087"
+      ],
+      "nextAction": "Scoped technical acceptance does not establish full user acceptance."
+    },
+    {
+      "id": "094",
+      "requirement": "Production Infrastructure Verification",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Production hosting, security, configuration and recovery acceptance open.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "No hosted verification or deployment authorized.",
+      "historicalReconciliation": "No hosted verification or deployment authorized.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "086",
+        "087"
+      ],
+      "nextAction": "No hosted verification or deployment authorized."
+    },
+    {
+      "id": "095",
+      "requirement": "Documentation & Operational Handover",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Release register and traceability created; operational handover incomplete.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "New readiness register is evidence inventory, not complete operational handover.",
+      "historicalReconciliation": "New readiness register is evidence inventory, not complete operational handover.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "086",
+        "087"
+      ],
+      "nextAction": "New readiness register is evidence inventory, not complete operational handover."
+    },
+    {
+      "id": "096",
+      "requirement": "Final Founder Approval",
+      "originalStatus": "Partial / open",
+      "originalEvidence": "Standing founder development approval recorded; exact release readiness decision still open.",
+      "group": "release",
+      "evidenceRefs": [
+        "ai",
+        "auth",
+        "ux",
+        "rc",
+        "integration",
+        "int"
+      ],
+      "disposition": "partial / open",
+      "currentReconciliation": "Founder approval of development is not approval to release.",
+      "historicalReconciliation": "Founder approval of development is not approval to release.",
+      "masterStatus": "partial-scoped",
+      "priority": "P0",
+      "planningDependencies": [
+        "086",
+        "087",
+        "089",
+        "094",
+        "095"
+      ],
+      "nextAction": "Founder approval of development is not approval to release."
+    }
+  ],
+  "metrics": {
+    "denominator": 101,
+    "mapped": 101,
+    "partialScoped": 84,
+    "notEstablished": 17,
+    "masterAccepted": 0,
+    "traceabilityPercent": 100,
+    "partialScopedPercent": 83.17,
+    "notEstablishedPercent": 16.83,
+    "masterAcceptedPercent": 0,
+    "branchHeads": 106,
+    "inspectedHeads": 29,
+    "exactRuns": 41,
+    "observedJobs": 58,
+    "uniqueJobs": 58,
+    "groups": {
+      "foundation": {
+        "total": 5,
+        "partialScoped": 5,
+        "notEstablished": 0,
+        "masterAccepted": 0
+      },
+      "auth": {
+        "total": 8,
+        "partialScoped": 8,
+        "notEstablished": 0,
+        "masterAccepted": 0
+      },
+      "recruitment": {
+        "total": 4,
+        "partialScoped": 4,
+        "notEstablished": 0,
+        "masterAccepted": 0
+      },
+      "core-quality": {
+        "total": 4,
+        "partialScoped": 4,
+        "notEstablished": 0,
+        "masterAccepted": 0
+      },
+      "candidate": {
+        "total": 9,
+        "partialScoped": 9,
+        "notEstablished": 0,
+        "masterAccepted": 0
+      },
+      "employer": {
+        "total": 8,
+        "partialScoped": 5,
+        "notEstablished": 3,
+        "masterAccepted": 0
+      },
+      "ai": {
+        "total": 9,
+        "partialScoped": 6,
+        "notEstablished": 3,
+        "masterAccepted": 0
+      },
+      "communication": {
+        "total": 7,
+        "partialScoped": 5,
+        "notEstablished": 2,
+        "masterAccepted": 0
+      },
+      "market": {
+        "total": 6,
+        "partialScoped": 2,
+        "notEstablished": 4,
+        "masterAccepted": 0
+      },
+      "business": {
+        "total": 7,
+        "partialScoped": 3,
+        "notEstablished": 4,
+        "masterAccepted": 0
+      },
+      "governance": {
+        "total": 8,
+        "partialScoped": 8,
+        "notEstablished": 0,
+        "masterAccepted": 0
+      },
+      "infrastructure": {
+        "total": 8,
+        "partialScoped": 8,
+        "notEstablished": 0,
+        "masterAccepted": 0
+      },
+      "ux": {
+        "total": 7,
+        "partialScoped": 6,
+        "notEstablished": 1,
+        "masterAccepted": 0
+      },
+      "release": {
+        "total": 11,
+        "partialScoped": 11,
+        "notEstablished": 0,
+        "masterAccepted": 0
+      }
+    }
+  },
+  "gate": {
+    "productionReady": false,
+    "authoritativeMdmVerified": false,
+    "mainMergeAuthorized": false,
+    "productionDeploymentAuthorized": false,
+    "productionMigrationAuthorized": false,
+    "liveNotificationsAuthorized": false,
+    "externalBillingAuthorized": false,
+    "founderBotRuntimeChangesAuthorized": false,
+    "applicantAssessmentAuthorized": false
+  },
+  "limits": [
+    "This is a scoped evidence reconciliation, not product completion, formal MDM certification or production readiness.",
+    "All 101 requirement IDs preserved from INT-R01 and original traceability. Workstream CI evidence is contextual and is not milestone-specific proof unless noted.",
+    "All 106 branch heads inventoried; exact push runs inspected for 29 selected heads. No exact push result returned is incomplete evidence, not a failed job or proof of absent implementation.",
+    "Original 101 rows counted once. Partial-scoped evidence is a coverage measure, not a weighted completion estimate. No full master milestone certification established in this review.",
+    "Changed-path overlap counts are not merge-conflict counts. No merge, deployment, live notifications or production migrations authorized.",
+    "No external infrastructure spend, applicant assessment automation or Founder Bot runtime changes. Authoritative MDM remains unverified."
+  ]
+}
