@@ -22,7 +22,17 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a01-integrated-ci
-          node --test tests/ai-st-r01-a01-integrity.test.mjs tests/int-r03-a-baseline.test.mjs tests/int-r01-master-readiness.test.mjs
+          node --test tests/ai-st-r01-a01-integrity.test.mjs tests/int-r03-a-baseline.test.mjs
+      - name: Verify original INT-R01 assertions at their exact accepted revision
+        run: |
+          set -euo pipefail
+          revision=01791d7d5fc5fb8fdc477ceacf39c5995b0180f6
+          git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
+          git diff --exit-code "$revision" "$GITHUB_SHA" -- tests/int-r01-master-readiness.test.mjs docs/int-r01-master-integration-readiness.json docs/int-r01-master-integration-readiness.md .github/workflows/int-r01-master-readiness.yml
+          projection=$(mktemp -d "$RUNNER_TEMP/int-r01-history.XXXXXX")
+          git worktree add --detach "$projection" "$revision"
+          trap 'git worktree remove --force "$projection"' EXIT
+          (cd "$projection" && node --test tests/int-r01-master-readiness.test.mjs)
   core:
     needs: integration-integrity
     runs-on: ubuntu-latest
