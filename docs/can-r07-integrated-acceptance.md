@@ -46,3 +46,9 @@ The original Foundation PostgreSQL job is reinstated in isolated CAN-R07 CI with
 - Regression tests in `10c0f77a5b3dddc0fe511cf85ed3d1598f0920f1`; scoped CI extended in `71b37204e98399c33a1555ff4559685d35d9e3fe`.
 - Prior four-job scoped acceptance on `31f58adc0ced85a00dad31afb2d3a819e64e998d`: passed runs 49779835540 and 49779835592. No new full-scope master certification.
 - Real provider-backed native CRUD, real lifecycle and notification reservation integration, physical restoration, shared AI runtime and complete same-revision platform gates remain open. New source must pass CI before assigning additional acceptance.
+
+## Cloud preference duplicate prevention and consent presentation
+- `9497e2ef00b70abae9740ece4b2cd7bee44f0f9f`: conservative duplicate preference check on the loaded owner-scoped snapshot, independent of pause state. PostgreSQL remains authoritative for Unicode collation and concurrent writes.
+- `8df344ef1b28f82ea7177281c790a6a343bfe58d`: localized duplicate feedback and explicit resume-versus-notification-consent notice.
+- `d9162f13e6ec8724caf4327da00b556aed2ff9e0` and `a91ca07b101511d31f937484e1e0db62a28dae40`: additional component and three-locale browser assertions; existing assertions retained.
+- This is a preference/client improvement, not a durable consent write, provider-backed CRUD, reservation or delivery acceptance. All release restrictions remain in force. No master disposition promoted.
