@@ -61,6 +61,14 @@ jobs:
           node --check tests/protected-provider-lifecycle-runtime.mjs
           test "$(git hash-object tests/local-candidate-consent-runtime.mjs)" = 5267f94188410e7a6a545f7338c5ff6d51fd4a28
           node --check tests/local-candidate-consent-runtime.mjs
+      - name: Check reconciled browser and disposable fixture contracts (offline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/local-authenticated-browser.mjs)" = f6bf5de1b89e30291b93ba192954a4c14c719a57
+          test "$(git hash-object tests/local-fixture-provisioning.mjs)" = 816684aeb2c2515e24aee3b5ef561a3db7dd6ab5
+          node --check tests/local-authenticated-browser.mjs
+          node tests/local-fixture-provisioning.mjs --self-test
   chromium:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
