@@ -1,0 +1,36 @@
+name: AI-CORE-R01-A01 scoped integration regression
+on:
+  push:
+    branches: [develop/ai-core-r01-native-integration]
+permissions:
+  contents: read
+jobs:
+  integrated-source-and-components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/int-ai-core-r01-a01.test.mjs tests/int-r03-a-baseline.test.mjs tests/int-r03-b-alert-*.test.mjs tests/candidate-alert-summary-ux.mjs tests/candidate-alert-filter-ux.mjs tests/candidate-alert-workspace-ux.mjs
+  scoped-alert-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-b-alert-browser.mjs
