@@ -19,8 +19,9 @@ try{
     const {createCandidateAlertWorkspace}=await import('/client/proposals/candidate-alert-workspace.mjs');
     const owner='97000000-0000-4000-8000-000000000001';
     let session={owner,generation:1,role:'candidate',verified:true};
-    window.calls=0; window.writes=0; let rows=[];
-    const workspace=createCandidateAlertWorkspace({enabled:true,document,root:document.querySelector('#candidateCloudAlertRoot'),getSession:()=>session,newId:()=>owner,request:async(path,method,body)=>{window.calls++;const q=new URLSearchParams(path.split('?')[1]);const who=q.get('user_id').slice(3);if(method==='GET')return rows.filter(r=>r.user_id===who);window.writes++;if(method==='POST'){rows.push(body);return [body];}const id=q.get('id').slice(3);const i=rows.findIndex(r=>r.id===id&&r.user_id===who);if(i<0)return [];if(method==='DELETE')return rows.splice(i,1);rows[i]={...rows[i],...body};return [rows[i]];}});
+    window.calls=0; window.writes=0; window.loseReply=false; let rows=[];
+    const workspace=createCandidateAlertWorkspace({enabled:true,document,root:document.querySelector('#candidateCloudAlertRoot'),getSession:()=>session,newId:()=>owner,request:async(path,method,body)=>{window.calls++;const q=new URLSearchParams(path.split('?')[1]);const who=q.get('user_id').slice(3);if(method==='GET')return rows.filter(r=>r.user_id===who);window.writes++;if(method==='POST'){rows.push(body);if(window.loseReply){window.loseReply=false;throw Error('Synthetic lost response');}return [body];}const id=q.get('id').slice(3);const i=rows.findIndex(r=>r.id===id&&r.user_id===who);if(i<0)return [];if(method==='DELETE')return rows.splice(i,1);rows[i]={...rows[i],...body};return [rows[i]];}});
+    window.expire=()=>{session={...session,verified:false};workspace.sync(locale);};
     window.signout=()=>{session=null;workspace.sync(locale);};
     window.switchAccount=()=>{session={owner:'97000000-0000-4000-8000-000000000099',generation:2,role:'candidate',verified:true};workspace.sync(locale);};
     workspace.sync(locale);
@@ -58,6 +59,21 @@ try{
     assert.equal(await page.locator('article').count(),0);
     assert.equal(await page.evaluate(()=>window.writes),5);
     console.log('PASS synthetic alert lifecycle '+locale);
+    await page.evaluate(()=>{window.loseReply=true;});
+    await page.locator('input').first().fill('Synthetic uncertain alert');
+    await click(create);await confirm();
+    assert.equal(await page.evaluate(()=>window.writes),6);
+    assert.equal(await page.getByRole('button',{name:create,exact:true}).count(),0);
+    await refresh();
+    await page.locator('article').getByRole('heading',{name:'Synthetic uncertain alert'}).waitFor();
+    assert.equal(await page.locator('article').count(),1);
+    assert.equal(await page.evaluate(()=>window.writes),6);
+    await click(remove);await confirm();await refresh();
+    assert.equal(await page.locator('article').count(),0);
+    assert.equal(await page.evaluate(()=>window.writes),7);
+    await page.evaluate(()=>window.expire());
+    assert.equal(await page.locator('#candidateCloudAlertRoot button').count(),0);
+    console.log('PASS uncertain write and session expiry '+locale);
    }
    await page.evaluate(()=>window.signout());
    assert.equal(await page.locator('#candidateCloudAlertRoot').locator('button').count(),0);
