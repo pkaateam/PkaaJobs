@@ -7120,6 +7120,8 @@ commit;
    const out=el('candidateDashboardMetrics');
    if(!same()){out?.replaceChildren();return;}
    if(!out)return;
+   // Recover focus only when the refreshed metrics would remove the focused control.
+   if(out.contains(document.activeElement))el('candidateDashboardRefresh')?.focus();
    out.replaceChildren();
    out.textContent=tr('Loading statistics…','កំពុងផ្ទុកស្ថិតិ…','正在加载统计…');
    try{
@@ -7140,15 +7142,27 @@ commit;
        };
        card.append(count,label,button);out.append(card);
      }
-     const summary=document.createElement('article'),heading=document.createElement('strong'),draft=document.createElement('p'),active=document.createElement('p'),terminal=document.createElement('p'),note=document.createElement('p'),empty=document.createElement('small');
+     const summary=document.createElement('article'),heading=document.createElement('strong'),active=document.createElement('p'),terminal=document.createElement('p'),note=document.createElement('p');
      heading.textContent=tr('Application progress','វឌ្ឍនភាពពាក្យសុំ','申请进度');
-     draft.textContent=tr('Drafts: ','សេចក្ដីព្រាង៖ ','草稿：')+result.draft.toLocaleString(locale);
      const inProgress=result.submitted+result.reviewing+result.shortlisted+result.interview;
      active.textContent=tr('In progress: ','កំពុងដំណើរការ៖ ','处理中：')+inProgress.toLocaleString(locale);
      terminal.textContent=tr('Closed: ','បានបិទ៖ ','已结束：')+(result.hired+result.rejected+result.withdrawn).toLocaleString(locale);
      note.textContent=tr('Current cloud application counts only; browser-only records and historical conversion rates are excluded.','រាប់តែពាក្យសុំអនឡាញបច្ចុប្បន្ន មិនរាប់កំណត់ត្រាក្នុងកម្មវិធីរុករក និងអត្រាបម្លែងប្រវត្តិសាស្ត្រ។','仅统计当前云端申请，不含浏览器本地记录及历史转化率。');
-     summary.append(heading,draft,active,terminal,note);
-     if(result.applications===0){empty.textContent=tr('No cloud applications yet. Browse jobs to get started.','មិនទាន់មានពាក្យសុំអនឡាញទេ។ ស្វែងរកការងារដើម្បីចាប់ផ្ដើម។','暂无云端申请。浏览职位以开始。');summary.append(empty);}
+     const drafts=document.createElement('p');
+     drafts.textContent=tr('Drafts: ','សេចក្ដីព្រាង៖ ','草稿：')+result.draft.toLocaleString(locale);
+     summary.append(heading,drafts,active,terminal,note);
+     if(result.applications===0){
+       const empty=document.createElement('small');
+       empty.textContent=tr('No cloud applications yet. Browse jobs to get started.','មិនទាន់មានពាក្យសុំអនឡាញទេ។ ស្វែងរកការងារដើម្បីចាប់ផ្ដើម។','暂无云端申请。浏览职位以开始。');
+       const browse=document.createElement('button');browse.type='button';browse.className='btn btn-outline';
+       browse.textContent=tr('Browse all jobs','មើលការងារទាំងអស់','浏览全部职位');
+       browse.onclick=()=>{
+         if(!same()||!browse.isConnected)return;
+         const dialog=el('pkaiTools');if(dialog?.open)dialog.close();
+         resetJobs();el('jobsSectionHeading')?.focus();
+       };
+       summary.append(empty,browse);
+     }
      out.append(summary);
    }catch(error){
      if(!same()){if(revision===candidateDashboardRevision)out.replaceChildren();return;}
@@ -7156,7 +7170,11 @@ commit;
      out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');
      const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline';
      retry.textContent=tr('Retry','សាកល្បងម្ដងទៀត','重试');
-     retry.onclick=()=>{if(!same()||!retry.isConnected)return;const restoreFocus=document.activeElement===retry;const pending=refreshCandidateDashboard();if(restoreFocus)el('candidateDashboardRefresh')?.focus();return pending;};
+     retry.onclick=()=>{
+       if(!same()||!retry.isConnected)return;
+       if(document.activeElement===retry)el('candidateDashboardRefresh')?.focus();
+       return refreshCandidateDashboard();
+     };
      out.append(retry);
    }
  }
