@@ -118,7 +118,8 @@ const refreshCalls=[];
 const refreshSession=(id,token)=>({user:{id},access_token:'old-access',refresh_token:token,expires_at:1});
 const refreshedSession=(id,token)=>({user:{id},access_token:'new-access',refresh_token:token,expires_in:3600});
 let refreshPersists=0;
-const refreshCtx={sessionGeneration:1,account:refreshSession('first','first-token'),refreshPending:null,project:'https://example.invalid',clientKey:'fixture',persistSession:()=>{refreshPersists++},fetch:(url,init)=>new Promise(resolve=>refreshCalls.push({body:JSON.parse(init.body),resolve}))};
+const refreshEvents=[];
+const refreshCtx={sessionGeneration:1,account:refreshSession('first','first-token'),refreshPending:null,project:'https://example.invalid',clientKey:'fixture',window:{dispatchEvent:event=>refreshEvents.push(event.type)},Event:class{constructor(type){this.type=type;}},persistSession:()=>{refreshPersists++},fetch:(url,init)=>new Promise(resolve=>refreshCalls.push({body:JSON.parse(init.body),resolve}))};
 runInNewContext(source.slice(refreshStart,refreshEnd),refreshCtx);
 const firstRefresh=refreshCtx.ensureSession();
 const joinedRefresh=refreshCtx.ensureSession();
@@ -140,6 +141,7 @@ refreshCalls[1].resolve({ok:true,json:async()=>refreshedSession('second','rotate
 await Promise.all([secondRefresh,joinedSecond]);
 assert.equal(refreshCtx.account.refresh_token,'rotated-token');
 assert.equal(refreshPersists,1);
+assert.deepEqual(refreshEvents,['pkaa-local-preparation-session-refresh'],'Successful refresh dispatches exactly one local preparation event');
 assert.equal(refreshCtx.refreshPending,null);
 refreshCtx.account.expires_at=1;
 const invalidRefresh=refreshCtx.ensureSession();
