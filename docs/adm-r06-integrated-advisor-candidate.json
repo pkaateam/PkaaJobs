@@ -28,5 +28,13 @@
   "authoritativeMdm": "unverified",
   "productionApproved": false,
   "hostedRecoveryApproved": false,
-  "founderBotChanged": false
+  "founderBotChanged": false,
+  "integrityReconciliation": {
+    "status": "candidate-unverified",
+    "record": "docs/adm-r06-integrated-source-integrity.json",
+    "previousRun": 49750720077,
+    "previousRevision": "5e66e7e36dd4b1ccf6e5c209bc0d9c4077b71379",
+    "previousAdvisoryRegressionTests": 105,
+    "productionApproved": false
+  }
 }

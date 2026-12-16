@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {readHistoricalSource} from './integration-historical-source.mjs';
 import {execFileSync} from 'node:child_process';
 import {prepareCandidateGuidance} from '../client/proposals/ai-candidate-preparation.mjs';
 import {prepareEmployerGuidance} from '../client/proposals/ai-employer-preparation.mjs';
@@ -72,7 +73,7 @@ test('cross-module client work cannot authorize administrator advisory or change
  const input=fixture(),{guidance,...result}=await advice(input,'en');assert.deepEqual(result,administratorAdvice(input));assert.equal(guidance.humanReviewRequired,true);assert.equal(admissions,1);
 });
 test('accepted workflow, runtime, fixtures and historical manifests are unchanged',()=>{
- const root=new URL('../',import.meta.url),read=p=>readFileSync(new URL(p,root),'utf8');
+ const root=new URL('../',import.meta.url),read=p=>readHistoricalSource(p,root,'utf8');
  const prior=p=>execFileSync('git',['show','9215b4510f978b53b1603429955e13aa8cf43e1c:'+p],{cwd:root,encoding:'utf8'});
  for(const p of ['index.html','.github/workflows/ai-r01-core-regression.yml','.github/workflows/ai-r04-employer-regression.yml','.github/workflows/ai-r05-multilingual-regression.yml','docs/ai-r03-final-acceptance.json','docs/ai-r04-final-acceptance.json','docs/ai-r05-final-acceptance.json','tests/ai-r03-final-acceptance.test.mjs','tests/ai-r04-final-acceptance.test.mjs','tests/ai-r05-final-acceptance.test.mjs','tests/ai-local-auth-acceptance.mjs','server/founder-telegram.mjs','server/proposals/telegram-founder-bot.mjs','server/proposals/telegram-ai-orchestrator.mjs'])assert.equal(read(p),prior(p),p);
 });

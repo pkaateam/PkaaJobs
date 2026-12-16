@@ -390,7 +390,7 @@ jobs:
       - name: Verify scoped cross-module AI composition
         run: |
           test "$(node --version)" = v22.23.5
-          node --test tests/ai-r06-integrated-platform.test.mjs tests/ai-cross-module-auth-runner.test.mjs tests/ai-r06-final-acceptance.test.mjs
+          node --test tests/ai-r06-integrated-platform.test.mjs tests/ai-cross-module-auth-runner.test.mjs tests/ai-r06-final-acceptance.test.mjs tests/integration-historical-source.test.mjs
       - uses: supabase/setup-cli@v3
         with:
           version: '2.122.1'

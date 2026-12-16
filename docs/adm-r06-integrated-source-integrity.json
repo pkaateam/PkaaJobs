@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "scope": "integration-candidate-exact-reversible-extension",
+  "historicalRevision": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+  "integratedBaseRevision": "8d9449ed3d5899b818ffc02c6ab625502cdad995",
+  "predecessorRevision": "5e66e7e36dd4b1ccf6e5c209bc0d9c4077b71379",
+  "host": {
+    "historicalBlob": "e4368fe70fa5f7aa8e86b8b3e82156660ad9c15c",
+    "integratedBlob": "7f1a5c97dc48e9d7a89d066662a8d3e2ad2be276",
+    "additions": 43,
+    "deletions": 0,
+    "sourceCommits": [
+      "4eab16a2fcf8058db0a0e32ff9144b39f5629111",
+      "9553ea3e91c7159665905883eab0e7ea8c85b255"
+    ],
+    "blocks": [
+      {
+        "before": "#profileForm #candidateCvStatus{display:block;overflow-wrap:anywhere}\n#profileForm #profileCompleteness{accent-color:var(--pkaa-ui-primary)}\n#candidateDashboard:not([hidden]){border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--white);overflow-wrap:anywhere}\n#candidateDashboard summary{min-height:44px;padding-block:10px;font-weight:750;color:var(--pkaa-ui-primary);cursor:pointer}\n#candidateDashboard button{min-height:44px;max-width:100%;white-space:normal}\n#candidateDashboardMetrics{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}\n",
+        "after": "#profileForm #candidateCvStatus{display:block;overflow-wrap:anywhere}\n#profileForm #profileCompleteness{accent-color:var(--pkaa-ui-primary)}\n#candidateDashboard:not([hidden]){border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--white);overflow-wrap:anywhere}\n#candidateCloudAlertRoot{min-width:0;max-width:100%;overflow-wrap:anywhere}\n#candidateCloudAlertRoot label{display:block;min-width:0;margin:8px 0}\n#candidateCloudAlertRoot :is(input,select,button){box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;font:inherit}\n#candidateCloudAlertRoot :is(input,select){display:block;width:100%}\n#candidateCloudAlertRoot button{white-space:normal;overflow-wrap:anywhere;margin:4px 0}\n@media(max-width:600px){#candidateCloudAlertRoot button{display:flex;width:100%;margin-inline:0}}\n/* UX-R17: scoped readable controls, selected filters and operation focus. */\n#candidateCloudAlertRoot{background:#fff;color:#102b46}\n#candidateCloudAlertRoot :is(input,select,button):not(:disabled){background:#fff;color:#102b46;border:1px solid #657586}\n/* Apply selection feedback immediately, rather than interpolating inherited button colors. */\n#candidateCloudAlertRoot button[aria-pressed]{transition:none}\n#candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:#102b46;color:#fff;border-color:#102b46;font-weight:700}\n#candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex=\"-1\"]:focus{outline:3px solid #5134a5;outline-offset:2px}\n@media(forced-colors:active){\n #candidateCloudAlertRoot button[aria-pressed=true]:not(:disabled){background:Highlight;color:HighlightText;border-color:Highlight;forced-color-adjust:none}\n #candidateCloudAlertRoot :is(input,select,button):focus-visible,#candidateCloudAlertRoot :is(h3,[role=status])[tabindex=\"-1\"]:focus{outline-color:Highlight}\n}\n#candidateDashboard summary{min-height:44px;padding-block:10px;font-weight:750;color:var(--pkaa-ui-primary);cursor:pointer}\n#candidateDashboard button{min-height:44px;max-width:100%;white-space:normal}\n#candidateDashboardMetrics{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}\n"
+      },
+      {
+        "before": "}\n// Shared notification dashboard remains an independent review gate.\n// Existing candidate inbox remains the fallback while the gate is closed.\nconst sharedNotificationCenterReleased=false;\nif(sharedNotificationCenterReleased===true){\n  const candidateRoot=document.createElement('div'),employerRoot=document.createElement('div');\n",
+        "after": "}\n// Shared notification dashboard remains an independent review gate.\n// Existing candidate inbox remains the fallback while the gate is closed.\n// CAN-R07-C03: isolated candidate cloud preferences; never activate on hosted builds.\nconst candidateCloudAlertsReleased=false;\nif(candidateCloudAlertsReleased===true){\n  const panel=el('candidateDashboard'),dialog=el('pkaiTools'),settings=el('cloudSettings'),root=document.createElement('div');\n  root.id='candidateCloudAlertRoot';root.hidden=true;panel.append(root);\n  let workspace=null,resetPending=false;\n  const getSession=()=>{\n    const owner=account?.user?.id;\n    return !resetPending&&dialog.open&&settings.open&&panel.open&&!panel.hidden&&owner&&currentUser?.id===owner&&canApplyAsCandidate()?{owner,generation:sessionGeneration,role:'candidate',verified:true}:null;\n  };\n  const reset=()=>{workspace?.reset();root.replaceChildren();root.hidden=true;};\n  const sync=()=>{if(!workspace||!getSession()){reset();return;}workspace.sync(locale);};\n  window.addEventListener('pkaa-business-reset',()=>{resetPending=true;reset();});\n  window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;sync();});\n  window.addEventListener('pkaa-auth-locale',sync);\n  panel.addEventListener('toggle',sync);\n  settings.addEventListener('toggle',sync);\n  dialog.addEventListener('toggle',sync);\n  // Always clear the closed view, even when a queued close event arrives after reopening.\n  dialog.addEventListener('close',()=>{reset();if(dialog.open)sync();});\n  void import('./client/proposals/candidate-alert-workspace.mjs').then(({createCandidateAlertWorkspace})=>{\n    workspace=createCandidateAlertWorkspace({enabled:candidateCloudAlertsReleased,document,root,getSession,request:api,newId:()=>crypto.randomUUID()});\n    sync();\n  }).catch(reset);\n}\n\nconst sharedNotificationCenterReleased=false;\nif(sharedNotificationCenterReleased===true){\n  const candidateRoot=document.createElement('div'),employerRoot=document.createElement('div');\n"
+      }
+    ]
+  },
+  "historicalTestExtensions": {
+    "tests/ai-r03-final-acceptance.test.mjs": [
+      {
+        "before": "import {readFileSync} from 'node:fs';",
+        "after": "import {readFileSync} from 'node:fs';\nimport {readHistoricalSource} from './integration-historical-source.mjs';"
+      },
+      {
+        "before": "let bytes=readFileSync(new URL(path,root));",
+        "after": "let bytes=readHistoricalSource(path,root);"
+      }
+    ],
+    "tests/ai-r04-final-acceptance.test.mjs": [
+      {
+        "before": "import {readFileSync} from 'node:fs';",
+        "after": "import {readFileSync} from 'node:fs';\nimport {readHistoricalSource} from './integration-historical-source.mjs';"
+      },
+      {
+        "before": "let bytes=readFileSync(new URL(path,root));",
+        "after": "let bytes=readHistoricalSource(path,root);"
+      }
+    ],
+    "tests/ai-r05-final-acceptance.test.mjs": [
+      {
+        "before": "import {readFileSync} from 'node:fs';",
+        "after": "import {readFileSync} from 'node:fs';\nimport {readHistoricalSource} from './integration-historical-source.mjs';"
+      },
+      {
+        "before": "let bytes=readFileSync(new URL(path,root));",
+        "after": "let bytes=readHistoricalSource(path,root);"
+      },
+      {
+        "before": "const current=readFileSync(new URL(path,root),'utf8');",
+        "after": "const current=readHistoricalSource(path,root,'utf8');",
+        "occurrences": 2
+      }
+    ],
+    "tests/ai-r06-final-acceptance.test.mjs": [
+      {
+        "before": "import {readFileSync} from 'node:fs';",
+        "after": "import {readFileSync} from 'node:fs';\nimport {readHistoricalSource} from './integration-historical-source.mjs';"
+      },
+      {
+        "before": "let bytes=readFileSync(new URL(path,root));",
+        "after": "let bytes=readHistoricalSource(path,root);"
+      }
+    ],
+    "tests/ai-r06-integrated-platform.test.mjs": [
+      {
+        "before": "import {readFileSync} from 'node:fs';",
+        "after": "import {readFileSync} from 'node:fs';\nimport {readHistoricalSource} from './integration-historical-source.mjs';"
+      },
+      {
+        "before": "read=p=>readFileSync(new URL(p,root),'utf8');",
+        "after": "read=p=>readHistoricalSource(p,root,'utf8');"
+      }
+    ],
+    "tests/ai-multilingual-workspace.test.mjs": [
+      {
+        "before": "import {readFileSync} from 'node:fs';",
+        "after": "import {readFileSync} from 'node:fs';\nimport {readHistoricalSource} from './integration-historical-source.mjs';"
+      },
+      {
+        "before": "read=p=>readFileSync(new URL(p,root),'utf8'),prior=",
+        "after": "read=p=>readHistoricalSource(p,root,'utf8'),prior=",
+        "occurrences": 2
+      }
+    ]
+  },
+  "productionApproved": false,
+  "founderAcceptance": false
+}
