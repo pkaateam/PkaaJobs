@@ -8101,7 +8101,7 @@ async function loadAdminVacancyPage(term,cursors){
    // Only the mounted candidate-containing snapshot may be removed by its lifecycle.
    openApplicationHistory.candidateView=candidateView?{output,root,same}:null;
    const cursors=[null];
-   let busy=false,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='',referenceSearch='';
+   let busy=false,filterNav=null,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='',referenceSearch='';
    const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
    const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -8120,10 +8120,12 @@ async function loadAdminVacancyPage(term,cursors){
    async function loadPage(page,cursor){
      if(!same()||busy)return;
      busy=true;
+     const previousNav=filterNav;
      const notice=document.createElement('p');
      notice.setAttribute('role','status');
      notice.textContent=tr('Loading applications…','កំពុងផ្ទុកពាក្យសុំ…','正在加载申请…');
      root.replaceChildren(notice);
+     if(previousNav)root.append(previousNav);
      const addButton=(parent,title,action)=>{
        const button=document.createElement('button');button.type='button';button.className='btn btn-outline';button.textContent=title;
        button.onclick=()=>{if(same()&&root.contains(button))return action();};parent.append(button);
@@ -8206,6 +8208,7 @@ async function loadAdminVacancyPage(term,cursors){
        addButton(nav,tr('Refresh applications','ធ្វើបច្ចុប្បន្នភាពពាក្យសុំ','刷新申请'),()=>loadPage(page,cursor));
        if(page>0)addButton(nav,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
        if(rows.length>100){const last=rows[99];addButton(nav,tr('Next page','ទំព័របន្ទាប់','下一页'),()=>loadPage(page+1,{id:last.id,applied_at:last.applied_at}));}
+       filterNav=nav;
        root.append(nav);
      }catch(error){
        if(same()){
@@ -8213,6 +8216,7 @@ async function loadAdminVacancyPage(term,cursors){
          root.replaceChildren(notice);
          addButton(root,tr('Retry','សាកល្បងម្ដងទៀត','重试'),()=>loadPage(page,cursor));
          if(page>0)addButton(root,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
+         if(previousNav)root.append(previousNav);
        }
      }finally{busy=false;}
    }
