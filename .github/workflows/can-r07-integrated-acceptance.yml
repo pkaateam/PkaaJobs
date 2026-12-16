@@ -30,3 +30,85 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/int-r03-b-alert-browser.mjs
       - run: node tests/can-r07-native-host-browser.mjs
+
+  foundation-schema-isolated-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-schema-fixture
+          POSTGRES_DB: pkaa_foundation_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pkaa_foundation_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact revision and recovered historical alert blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object database/review/smart-job-alerts.sql)" = 73523a426e0b9fdd22fd1133cdd75f014d73875e
+          test "$(git hash-object database/review/smart-job-alerts-lifecycle.sql)" = 5b59650376c469376d76ccd249259107246000ec
+          test "$(git hash-object database/review/candidate-alert-notification-eligibility.sql)" = 4220f956418d5bac157a5d5265361962f5a653f1
+          test "$(git hash-object database/review/candidate-alert-notification-reservation.sql)" = 249f6391a7700da85248f900917fec4484da1e25
+          test "$(git hash-object tests/smart-job-alerts-db.sql)" = 099958277343d0cf180a438d3e18732a5ef68c35
+          test "$(git hash-object tests/smart-job-alerts-concurrency.mjs)" = 6dd160f88f97296df8dfb7b11232d7af463a7dbf
+          test "$(git hash-object tests/candidate-alert-quota-order-db.sql)" = 06666fd020af0e14de8473f135d608e0a8c51d07
+          test "$(git hash-object tests/foundation-schema-fixture-assertions.mjs)" = 581511d4b57afb1dd082ffde0aca44ec13979ff1
+      - name: Compile recovered Foundation schema in disposable PostgreSQL
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node tests/foundation-schema-fixture.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-reference.mjs --emit-review-sql | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-fixture-assertions.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+      - name: Communication multi-connection security acceptance
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/communication-db-concurrency.mjs
+      - name: Private business administration proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/business-administration.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/business-administration-db.sql
+      - name: Private vacancy import review schema checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/vacancy-import-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/vacancy-import-review-db.sql
+          node tests/vacancy-daily-reservation-concurrency.mjs
+      - name: Private privacy review proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/privacy-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/privacy-review-db.sql
+      - name: Smart Job Alerts owner-scoped database acceptance
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/smart-job-alerts.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/smart-job-alerts-db.sql
+          node tests/smart-job-alerts-concurrency.mjs
