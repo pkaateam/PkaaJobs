@@ -1,0 +1,988 @@
+name: AUTH-R16 isolated integrated acceptance
+on:
+  push:
+    branches: [develop/auth-r16-integrated-acceptance]
+permissions:
+  contents: read
+concurrency:
+  group: auth-r16-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  auth-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Static authentication checks
+        run: node tests/auth-static.mjs
+      - name: Authentication behavior checks
+        if: ${{ !cancelled() }}
+        run: node tests/auth-behavior.mjs
+      - name: Offline browser smoke checks
+        if: ${{ !cancelled() }}
+        run: node tests/browser-smoke.mjs
+      - name: Account access orchestration prototype checks
+        if: ${{ !cancelled() }}
+        run: node tests/account-access-orchestrator.mjs
+      - name: Account access release barrier
+        if: ${{ !cancelled() }}
+        run: node tests/account-access-release-barrier.mjs
+      - name: Administrator and Storage HTTP harness self-tests
+        if: ${{ !cancelled() }}
+        run: |
+          node tests/admin-http-acceptance.mjs --self-test
+          node tests/storage-http-acceptance.mjs --self-test
+          node tests/local-fixture-provisioning.mjs --self-test
+          node tests/local-supabase-auth-adapter.test.mjs
+          node tests/local-database-role-adapter.test.mjs
+          node tests/local-acceptance-runner.mjs --self-test
+          node tests/local-schema-preflight.mjs --self-test
+          node tests/foundation-schema-reference.mjs
+      - name: Sponsorship reporting foundation checks
+        if: ${{ !cancelled() }}
+        run: node tests/sponsorship-reporting.mjs
+      - name: Sponsorship period analytics client checks
+        if: ${{ !cancelled() }}
+        run: node tests/sponsorship-periods-client.mjs
+      - name: Sponsorship period analytics dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/sponsorship-periods-view.mjs
+      - name: Business quotation pipeline analytics checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-performance-report.mjs
+      - name: Cambodia quotation trend checks
+        run: node tests/business-quotation-trends.mjs
+      - name: Executive business performance client checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-performance-client.mjs
+      - name: Executive business performance dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-performance-view.mjs
+      - name: Employer service catalog checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-catalog.mjs
+      - name: Protected employer catalog API checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-catalog-http.mjs
+      - name: Payment reconciliation checks
+        if: ${{ !cancelled() }}
+        run: node tests/payment-reconciliation.mjs
+      - name: Application messaging review presentation checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-view.mjs
+      - name: Application thread retrieval review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-thread-http.mjs
+      - name: Application message submission review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-message-submit-http.mjs
+      - name: Verified communication transaction review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-message-transaction.mjs
+      - name: Application messaging client review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-client.mjs
+      - name: Application messaging dashboard controller checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-controller.mjs
+      - name: Application messaging workspace review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-messaging-workspace.mjs
+      - name: Application inbox and read marking review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-inbox-http.mjs
+      - name: Application inbox client and view review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-inbox-client-view.mjs
+      - name: Shared notification inbox acceptance
+        if: always()
+        run: node tests/notification-inbox-client.mjs
+      - name: Shared notification interface acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/notification-inbox-view.mjs
+      - name: Shared notification dashboard acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/notification-dashboard.mjs
+      - name: Shared notification main application acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/notification-main-application.mjs
+      - name: Application safety and reporting review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-safety-http.mjs
+      - name: Administrator communication moderation review checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-moderation-http.mjs
+      - name: Administrator communication moderation dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-moderation-dashboard.mjs
+      - name: Communication router integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/communication-router-integration.mjs
+      - name: Communication participant database adapter checks
+        if: ${{ !cancelled() }}
+        run: node tests/communication-read-store.mjs
+      - name: Communication moderation database adapter checks
+        if: ${{ !cancelled() }}
+        run: node tests/communication-moderation-store.mjs
+      - name: Integrated communication runtime contract checks
+        if: ${{ !cancelled() }}
+        run: node tests/integrated-communication.mjs
+      - name: Communication main website mount checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-communication-mount.mjs
+      - name: Communication participant safety controls checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-safety-client-controls.mjs
+      - name: Communication participant inbox dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/application-inbox-dashboard.mjs
+      - name: Financial review audit checks
+        if: ${{ !cancelled() }}
+        run: node tests/financial-review-audit.mjs
+      - name: Integrated business review checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-review-overview.mjs
+      - name: Financial review persistence checks
+        if: ${{ !cancelled() }}
+        run: node tests/financial-review-store.mjs
+      - name: Employer service persistence checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-store.mjs
+      - name: Founder price storage checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-price-store.mjs
+      - name: Service review directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/service-review-directory.mjs
+      - name: Financial audit directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/financial-audit-directory.mjs
+      - name: Business directory HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-directory-http.mjs
+      - name: Business admin client checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-admin-client.mjs
+      - name: Business admin controller checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-admin-controller.mjs
+      - name: Business admin view checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-admin-view.mjs
+      - name: Telegram bot proposal fixture checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-bot.mjs
+      - name: Founder Telegram bot security acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-bot.mjs
+      - name: Founder GitHub summary acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-github-summary.mjs
+      - name: Telegram role-scoped intent acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-intent.mjs
+      - name: Telegram AI orchestration boundary acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-ai-orchestrator.mjs
+      - name: Telegram account authorization regression acceptance
+        run: node tests/telegram-account-auth-context.mjs
+      - name: Telegram canonical operation digest regression
+        run: node tests/telegram-operation-digest.mjs
+      - name: Telegram account association acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-account-link.mjs
+      - name: Telegram notification dispatch acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-notification-dispatch.mjs
+      - name: Dual Telegram bot composition acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-dual-bot-composition.mjs
+      - name: Founder executive alert preparation checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-executive-alerts.mjs
+      - name: Founder notification receipt history acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-notification-history.mjs
+      - name: Founder notification history browser client checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-notification-history-client.mjs
+      - name: Founder notification history dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-notification-history-view.mjs
+      - name: Founder notification historical analytics checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-founder-notification-analytics.mjs
+      - name: Founder notification analytics browser checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-notification-analytics-client.mjs
+      - name: Founder notification analytics dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-notification-analytics-view.mjs
+      - name: Founder security incident intelligence acceptance
+        if: ${{ !cancelled() }}
+        run: node tests/founder-security-incident-intelligence.mjs
+      - name: Telegram Mini App synthetic identity checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-mini-app-auth.mjs
+      - name: Telegram public vacancy reader synthetic HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-public-vacancies.mjs
+      - name: Business client and router integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/business-client-router-integration.mjs
+      - name: Telegram Mini App offline preview checks
+        if: ${{ !cancelled() }}
+        run: node tests/telegram-mini-app-preview.mjs
+      - name: Local multilingual search intent checks
+        if: ${{ !cancelled() }}
+        run: node tests/local-search-intent.mjs
+      - name: Verified employer transaction checks
+        if: ${{ !cancelled() }}
+        run: node tests/verified-employer-transaction.mjs
+      - name: Integrated employer service checks
+        if: ${{ !cancelled() }}
+        run: node tests/integrated-employer-service.mjs
+      - name: Employer subscription readiness checks
+        run: node tests/employer-subscription-review.mjs
+      - name: Founder subscription review decision checks
+        run: node tests/founder-subscription-review-store.mjs
+      - name: Service entitlement readiness checks
+        run: node tests/service-entitlement-review.mjs
+      - name: Service lifecycle review and expiration checks
+        run: node tests/service-lifecycle-review.mjs
+      - name: Founder entitlement transaction checks
+        run: node tests/founder-entitlement-review-store.mjs
+      - name: Founder entitlement audit directory checks
+        run: node tests/founder-entitlement-review-directory.mjs
+      - name: Founder entitlement browser client checks
+        run: node tests/founder-entitlement-review-client.mjs
+      - name: Founder entitlement dashboard checks
+        run: node tests/founder-entitlement-review-view.mjs
+      - name: Employer entitlement review privacy and ownership checks
+        run: node tests/employer-entitlement-review.mjs
+      - name: Employer entitlement HTTP security checks
+        run: node tests/employer-entitlement-review-http.mjs
+      - name: Founder entitlement history HTTP checks
+        run: node tests/founder-entitlement-history-http.mjs
+      - name: Founder subscription review directory checks
+        run: node tests/founder-subscription-review-directory.mjs
+      - name: Founder subscription review API checks
+        run: node tests/founder-subscription-review-http.mjs
+      - name: Founder subscription review client checks
+        run: node tests/founder-subscription-review-client.mjs
+      - name: Founder subscription dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-subscription-review-view.mjs
+      - name: Employer subscription readiness HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-subscription-http.mjs
+      - name: Restricted preview deployment package checks
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/package-preview.mjs --self-test
+          evidence_dir="$(mktemp -d "${RUNNER_TEMP}/pkaa-preview-evidence.XXXXXX")"
+          trap 'rm -rf -- "$evidence_dir"' EXIT
+          node scripts/package-preview.mjs --output-revision "$GITHUB_SHA" "$evidence_dir/public" > "$evidence_dir/manifest.json"
+          node scripts/package-preview.mjs --verify-revision "$GITHUB_SHA" "$evidence_dir/public" "$evidence_dir/manifest.json" > "$evidence_dir/verification.json"
+          echo "Revision-bound restricted preview manifest (no deployment):"
+          cat "$evidence_dir/manifest.json"
+          echo "Independent committed-byte verification:"
+          cat "$evidence_dir/verification.json"
+          {
+            echo '## Restricted preview package evidence'
+            echo 'Development-only; no deployment or production approval.'
+            echo '```json'
+            cat "$evidence_dir/manifest.json"
+            echo '```'
+            echo 'Independent verification:'
+            echo '```json'
+            cat "$evidence_dir/verification.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Employer service HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-http.mjs
+      - name: Exact release candidate evidence self-test
+        if: ${{ !cancelled() }}
+        run: node scripts/verify-release-candidate.mjs --self-test
+      - name: Hosted preview asset verification self-test
+        if: ${{ !cancelled() }}
+        run: node scripts/verify-hosted-preview.mjs --self-test
+      - name: Employer service client checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-client.mjs
+      - name: Employer service view checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-view.mjs
+      - name: Employer service history checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-history.mjs
+      - name: Employer service history HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-history-http.mjs
+      - name: Owner-scoped profile export proposal checks
+        if: ${{ !cancelled() }}
+        run: node tests/profile-export-http.mjs
+      - name: Hosted boundary monitoring self-test
+        if: ${{ !cancelled() }}
+        run: node scripts/check-host-boundaries.mjs --self-test
+      - name: Employer service cancellation checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-cancellation.mjs
+      - name: Privacy request intake proposal checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-request-http.mjs
+      - name: Offline account erasure dependency inventory
+        if: ${{ !cancelled() }}
+        run: node tests/erasure-dependency-inventory.mjs
+      - name: Employer service cancellation HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/employer-service-cancellation-http.mjs
+      - name: Owner-scoped privacy request status checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-request-status-http.mjs
+      - name: Privacy administrator review transaction checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-review-store.mjs
+      - name: Administrator cancellation directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/service-cancellation-directory.mjs
+      - name: Privacy administrator directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-review-directory.mjs
+      - name: Privacy administrator HTTP checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-admin-http.mjs
+      - name: Private price revision directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-price-directory.mjs
+      - name: Privacy administrator dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-admin-view.mjs
+      - name: Founder pricing API checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-pricing-http.mjs
+      - name: Founder pricing client checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-pricing-client.mjs
+      - name: Founder pricing dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-pricing-view.mjs
+      - name: Founder publication decision checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-store.mjs
+      - name: Founder publication directory checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-directory.mjs
+      - name: User privacy client checks
+        if: ${{ !cancelled() }}
+        run: node tests/user-privacy-client.mjs
+      - name: Founder publication API checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-http.mjs
+      - name: User privacy center interface checks
+        if: ${{ !cancelled() }}
+        run: node tests/user-privacy-view.mjs
+      - name: Founder publication client checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-client.mjs
+      - name: Founder publication dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-publication-view.mjs
+      - name: User privacy persistence checks
+        if: ${{ !cancelled() }}
+        run: node tests/user-privacy-store.mjs
+      - name: Integrated privacy routing checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-router.mjs
+      - name: Composed privacy workflow checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-workflow-integration.mjs
+      - name: Privacy retention governance checks
+        if: ${{ !cancelled() }}
+        run: node tests/privacy-retention-governance.mjs
+      - name: Founder retention dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-retention-view.mjs
+      - name: Founder retention API integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-retention-http.mjs
+      - name: Founder governance overview checks
+        if: ${{ !cancelled() }}
+        run: node tests/founder-governance-overview.mjs
+      - name: Executive financial consolidation checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-financial-summary.mjs
+      - name: Executive financial dashboard checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-financial-view.mjs
+      - name: Executive financial backend integration checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-financial-http.mjs
+      - name: Executive intelligence evidence checks
+        if: ${{ !cancelled() }}
+        run: node tests/executive-intelligence.mjs
+      - name: Verification summary
+        if: ${{ always() }}
+        run: |
+          echo '## Authentication verification' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Revision: ${{ github.sha }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Static, mocked and offline Chrome checks; live authentication and Storage API verification remain required.' >> "$GITHUB_STEP_SUMMARY"
+  account-access-isolated-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-ci-fixture
+          POSTGRES_DB: pkaa_access_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pkaa_access_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Synthetic PostgreSQL account access acceptance
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node tests/account-access-isolated-db.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_access_fixture -v ON_ERROR_STOP=1
+      - name: Concurrent administrator database acceptance
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/admin-db-concurrency.mjs
+
+  foundation-schema-isolated-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-schema-fixture
+          POSTGRES_DB: pkaa_foundation_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pkaa_foundation_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compile recovered Foundation schema in disposable PostgreSQL
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node tests/foundation-schema-fixture.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-reference.mjs --emit-review-sql | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-fixture-assertions.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+      - name: Communication multi-connection security acceptance
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/communication-db-concurrency.mjs
+      - name: Private business administration proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/business-administration.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/business-administration-db.sql
+      - name: Private vacancy import review schema checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/vacancy-import-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/vacancy-import-review-db.sql
+          node tests/vacancy-daily-reservation-concurrency.mjs
+      - name: Private privacy review proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/privacy-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/privacy-review-db.sql
+
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact guest CSS viewport and accessibility checks
+        run: |
+          node --check tests/exact-layout-acceptance.mjs
+          node tests/exact-layout-acceptance.mjs
+      - name: Offline Telegram Mini App Chromium acceptance
+        run: |
+          node --check tests/telegram-mini-app-browser.mjs
+          node tests/telegram-mini-app-browser.mjs
+      - name: Offline communication Chromium acceptance
+        run: |
+          node --check tests/communication-browser-scenario.mjs
+          node --check tests/communication-browser-acceptance.mjs
+          node tests/communication-browser-acceptance.mjs
+      - name: Offline founder retention Chromium acceptance
+        run: |
+          node --check tests/founder-retention-browser-scenario.mjs
+          node --check tests/founder-retention-browser-acceptance.mjs
+          node tests/founder-retention-browser-acceptance.mjs
+      - name: Offline executive financial Chromium acceptance
+        run: |
+          node --check tests/executive-financial-browser-scenario.mjs
+          node --check tests/executive-financial-browser-acceptance.mjs
+          node tests/executive-financial-browser-acceptance.mjs
+      - name: Scope summary
+        if: ${{ always() }}
+        run: |
+          echo '## Exact guest layout acceptance' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Revision: ${{ github.sha }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Offline guest, synthetic Mini App and communication, founder retention and executive financial component iframe layout; not live Telegram, authenticated mobile-device or full accessibility certification.' >> "$GITHUB_STEP_SUMMARY"
+
+  runtime:
+    if: github.ref == 'refs/heads/develop/auth-r16-integrated-acceptance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fail early on runtime harness syntax errors
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check tests/local-native-auth.mjs
+          node --check tests/local-founder-runtime.mjs
+          node --check tests/local-native-runner.mjs
+          node --check tests/local-authenticated-browser.mjs
+          node --check tests/local-fixture-provisioning.mjs
+          node --check tests/local-acceptance-runner.mjs
+          node --check tests/foundation-schema-reference.mjs
+          node --check tests/local-schema-preflight.mjs
+          # Dynamically imported Telegram acceptance plans are not parsed by
+          # node --check on the main runner. Check them before stack startup.
+          for test_file in tests/telegram-*.mjs; do
+            node --check "$test_file"
+          done
+          bash -n tests/local-backup-restore.sh
+      - uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+      - name: Start fresh loopback-only stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          mkdir -p "$RUNNER_TEMP/pkaa-runtime"
+          cd "$RUNNER_TEMP/pkaa-runtime"
+          supabase --version
+          supabase init --help >/dev/null
+          supabase start --help >/dev/null
+          supabase stop --help >/dev/null
+          supabase init > /dev/null
+          docker network create -o 'com.docker.network.bridge.host_binding_ipv4=127.0.0.1' pkaa-runtime
+          if ! supabase start --network-id pkaa-runtime > "$RUNNER_TEMP/pkaa-start.log" 2>&1; then
+            echo 'Local stack startup failed; raw logs withheld to avoid credential disclosure.'
+            # Only fixed classifications, never raw provider output or credentials.
+            log="$RUNNER_TEMP/pkaa-start.log"
+            if grep -Eqi 'toomanyrequests|rate limit|429 Too Many Requests' "$log"; then
+              echo 'Local startup failure category=image-rate-limit'
+            elif grep -Eqi 'no space left on device|disk quota exceeded' "$log"; then
+              echo 'Local startup failure category=runner-storage'
+            elif grep -Eqi 'port is already allocated|address already in use' "$log"; then
+              echo 'Local startup failure category=port-conflict'
+            elif grep -Eqi 'unhealthy|health check|healthcheck|not healthy' "$log"; then
+              echo 'Local startup failure category=container-health'
+            elif grep -Eqi 'manifest unknown|failed to pull|pull access denied|failed to resolve reference' "$log"; then
+              echo 'Local startup failure category=image-unavailable'
+            elif grep -Eqi 'context deadline exceeded|i/o timeout|connection timed out' "$log"; then
+              echo 'Local startup failure category=network-timeout'
+            else
+              echo 'Local startup failure category=unclassified'
+            fi
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
+          echo 'Local Auth health endpoint reachable.'
+      - name: Compile Foundation review candidate against real local provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$(mktemp)"
+          trap 'rm -f "$candidate"' EXIT
+          node tests/foundation-schema-reference.mjs --emit-review-sql > "$candidate"
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NOT NULL OR to_regclass('auth.users') IS NULL OR to_regclass('storage.objects') IS NULL THEN RAISE EXCEPTION 'Unexpected local schema'; END IF; END \$guard\$;"
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$candidate" > /dev/null
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('public.profiles') IS NULL OR NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='candidate-cvs' AND public=false) OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Local schema postcondition failed'; END IF; END \$guard\$;"
+          echo 'Foundation review candidate compiled in disposable provider database.'
+      - name: Verify Telegram database proposal in rolled-back local transaction
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          {
+            printf 'BEGIN; SET LOCAL statement_timeout = %s;\n' "'30s'"
+            printf '%s\n' "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NULL OR to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected disposable Telegram schema'; END IF; END \$guard\$;"
+            # Only fixtures for routines not requiring real account sessions.
+            # These capability names are rollback-only prerequisites for explicit revokes.
+            printf '%s\n' 'CREATE ROLE pkaa_telegram_user_bot NOLOGIN; CREATE ROLE pkaa_telegram_founder_bot NOLOGIN; CREATE ROLE pkaa_telegram_account NOLOGIN; CREATE ROLE pkaa_telegram_user_notice NOLOGIN; CREATE ROLE pkaa_telegram_founder_notice NOLOGIN; CREATE ROLE pkaa_telegram_user_ai NOLOGIN; CREATE ROLE pkaa_telegram_founder_ai NOLOGIN;'
+            cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-retention.sql tests/telegram-database-acceptance.sql
+            cat database/review/telegram-operation-digest.sql
+            node tests/telegram-operation-digest.mjs --emit-sql
+            cat <<'SQL'
+          DO $digest_test$
+          DECLARE
+            u uuid := '00000000-0000-4000-8000-000000000001';
+            s uuid := '00000000-0000-4000-8000-000000000002';
+            r text;
+          BEGIN
+            IF private.telegram_operation_digest(u,s,'candidate','unlink') IS DISTINCT FROM '051ef97048a9b14d3a3635cf4383e7dd25f6d8143d95002dfeb39c280a8aeafa'
+              OR private.telegram_operation_digest(u,s,'candidate','link',9007199254740991,repeat('a',64),1796256000) IS DISTINCT FROM 'be8d470a05d4af3d1c033996e0f004e68f9da5692dc2710bac3cac7a97c6da9a'
+              OR private.telegram_operation_digest(u,s,'candidate','preferences',NULL,NULL,NULL,false,'km') IS DISTINCT FROM '1af67c9f36cc4ec79fc755440ab36bd9f108c159697b0263773d6d50567dbae0' THEN
+              RAISE EXCEPTION 'Telegram digest parity mismatch';
+            END IF;
+            FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+              IF has_function_privilege(r,'private.telegram_operation_digest(uuid,uuid,text,text,bigint,text,bigint,boolean,text)','EXECUTE') THEN
+                RAISE EXCEPTION 'Unexpected Telegram digest execution privilege';
+              END IF;
+            END LOOP;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'candidate','link',9007199254740992,repeat('a',64),1796256000);
+              RAISE EXCEPTION 'Unsafe Telegram identifier accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'candidate','unlink',NULL,NULL,NULL,false,NULL);
+              RAISE EXCEPTION 'Unexpected unlink argument accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+            BEGIN
+              PERFORM private.telegram_operation_digest(u,s,'admin','unlink');
+              RAISE EXCEPTION 'Invalid Telegram role accepted';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+          END;
+          $digest_test$;
+          SQL
+            # Review-only proof schema: test catalog and anonymous fail-closed
+            # paths without claiming authenticated session or issuer acceptance.
+            cat database/review/telegram-reauthentication-proofs.sql database/review/telegram-reauthentication-lifecycle.sql
+            cat <<'SQL'
+          DO $proof_boundary$
+          DECLARE
+            r text;
+            f text;
+            n integer;
+            fixture uuid := '00000000-0000-4000-8000-000000000001';
+          BEGIN
+            IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid=to_regclass('private.telegram_reauthentication_proofs') AND relrowsecurity AND relforcerowsecurity) THEN
+              RAISE EXCEPTION 'Telegram proof forced RLS missing';
+            END IF;
+            IF EXISTS(SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid=to_regclass('private.telegram_reauthentication_proofs')) THEN
+              RAISE EXCEPTION 'Unexpected proof runtime policy in review-only schema';
+            END IF;
+            FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','pkaa_telegram_account','pkaa_telegram_user_bot','pkaa_telegram_founder_bot','pkaa_telegram_user_notice','pkaa_telegram_founder_notice','pkaa_telegram_user_ai','pkaa_telegram_founder_ai'] LOOP
+              IF has_table_privilege(r,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') OR has_any_column_privilege(r,'private.telegram_reauthentication_proofs','SELECT,INSERT,UPDATE,REFERENCES') THEN
+                RAISE EXCEPTION 'Telegram proof table access exposed';
+              END IF;
+              FOREACH f IN ARRAY ARRAY['telegram_consume_reauthentication_proof(uuid,uuid,text,text,text)','telegram_revoke_reauthentication_proof(uuid,uuid,text)','telegram_cleanup_reauthentication_proofs(integer)'] LOOP
+                IF has_function_privilege(r,'private.'||f,'EXECUTE') THEN
+                  RAISE EXCEPTION 'Telegram proof lifecycle privilege mismatch';
+                END IF;
+                IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid=to_regprocedure('private.'||f) AND NOT p.prosecdef AND p.proconfig @> ARRAY['search_path=""']) THEN
+                  RAISE EXCEPTION 'Telegram proof routine configuration mismatch';
+                END IF;
+              END LOOP;
+            END LOOP;
+            IF auth.uid() IS NOT NULL THEN RAISE EXCEPTION 'Unexpected authenticated fixture'; END IF;
+            IF private.telegram_consume_reauthentication_proof(fixture,fixture,'candidate','unlink',repeat('a',64)) IS DISTINCT FROM false OR private.telegram_revoke_reauthentication_proof(fixture,fixture,'candidate') IS DISTINCT FROM false THEN
+              RAISE EXCEPTION 'Anonymous proof operation accepted';
+            END IF;
+            FOREACH n IN ARRAY ARRAY[NULL::integer,0,501] LOOP
+              BEGIN
+                PERFORM private.telegram_cleanup_reauthentication_proofs(n);
+                RAISE EXCEPTION 'Invalid cleanup limit accepted';
+              EXCEPTION WHEN invalid_parameter_value THEN NULL;
+              END;
+            END LOOP;
+            IF private.telegram_cleanup_reauthentication_proofs(1) IS DISTINCT FROM 0 THEN
+              RAISE EXCEPTION 'Unexpected proof fixture';
+            END IF;
+          END;
+          $proof_boundary$;
+          -- Copy the exact CHECK constraints into an isolated temporary table
+          -- to exercise terminal state integrity without issuing real proofs.
+          CREATE TEMP TABLE telegram_proof_constraint_fixture
+            (LIKE private.telegram_reauthentication_proofs INCLUDING CONSTRAINTS);
+          DO $proof_state$
+          DECLARE
+            fixture uuid := '00000000-0000-4000-8000-000000000001';
+            stamp timestamptz := clock_timestamp();
+            violated text;
+          BEGIN
+            INSERT INTO telegram_proof_constraint_fixture
+              (proof_id,user_id,session_id,participant_role,operation,operation_digest,reauthenticated_at,issued_at,expires_at)
+            VALUES (fixture,fixture,fixture,'candidate','unlink',repeat('a',64),stamp,stamp,stamp+interval '5 minutes');
+            UPDATE telegram_proof_constraint_fixture SET consumed_at=stamp WHERE proof_id=fixture;
+            BEGIN
+              UPDATE telegram_proof_constraint_fixture SET revoked_at=stamp WHERE proof_id=fixture;
+              RAISE EXCEPTION 'Consumed and revoked proof accepted';
+            EXCEPTION WHEN check_violation THEN
+              GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;
+              IF violated<>'telegram_proof_single_terminal_state' THEN RAISE; END IF;
+            END;
+            UPDATE telegram_proof_constraint_fixture SET consumed_at=NULL,revoked_at=stamp WHERE proof_id=fixture;
+            BEGIN
+              UPDATE telegram_proof_constraint_fixture SET consumed_at=stamp WHERE proof_id=fixture;
+              RAISE EXCEPTION 'Revoked and consumed proof accepted';
+            EXCEPTION WHEN check_violation THEN
+              GET STACKED DIAGNOSTICS violated=CONSTRAINT_NAME;
+              IF violated<>'telegram_proof_single_terminal_state' THEN RAISE; END IF;
+            END;
+            IF NOT EXISTS(SELECT 1 FROM telegram_proof_constraint_fixture WHERE proof_id=fixture AND revoked_at=stamp AND consumed_at IS NULL) THEN
+              RAISE EXCEPTION 'Proof terminal state rollback failed';
+            END IF;
+          END;
+          $proof_state$;
+          DROP TABLE telegram_proof_constraint_fixture;
+          SQL
+            printf '\nROLLBACK;\n'
+          } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
+          echo 'Telegram schema, sequential admission, quotas, terminal receipts and retention accepted; transaction rolled back.'
+      - name: Verify competing Telegram database transactions
+        env:
+          PK_TELEGRAM_CONCURRENCY: disposable-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tests/telegram-database-concurrency.sh
+          bash tests/telegram-database-concurrency.sh
+      - name: Verify restricted Telegram capability execution and forced RLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          {
+            printf '%s\n' 'BEGIN; SET LOCAL statement_timeout = 30000;'
+            printf '%s\n' "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NULL OR to_regclass('private.telegram_account_links') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected disposable Telegram schema'; END IF; END \$guard\$;"
+            printf '%s\n' 'CREATE ROLE pkaa_communication_participant NOLOGIN; CREATE ROLE pkaa_communication_moderator NOLOGIN;'
+            cat database/review/telegram-persistence.sql database/review/telegram-atomic-admission.sql database/review/telegram-account-transactions.sql database/review/telegram-notification-reservation.sql
+            # Execute the reviewed SQL unchanged. The ownership guard must
+            # observe revoked installer SET privileges before the acceptance
+            # script grants its own temporary, non-inheriting test permissions.
+            cat database/review/telegram-server-capabilities.sql database/review/telegram-role-bound-admission.sql tests/telegram-role-bound-acceptance.sql
+            printf '\nROLLBACK;\n'
+          } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('private.telegram_account_links') IS NOT NULL OR to_regrole('pkaa_telegram_user_bot') IS NOT NULL OR to_regrole('pkaa_tg_founder_quota_owner') IS NOT NULL THEN RAISE EXCEPTION 'Telegram capability rollback incomplete'; END IF; END \$guard\$;"
+          echo 'Restricted Telegram wrappers, cross-role denial and forced RLS accepted; transaction rolled back.'
+      - name: Verify real local schema fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node --input-type=module <<'JS' > "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          import {expectedFingerprints} from './tests/local-schema-preflight.mjs';
+          const q=s=>"'"+s.replaceAll("'","''")+"'";
+          for(const [s,n,a,h] of expectedFingerprints()){
+            console.log('DO $check$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace WHERE ns.nspname='+q(s)+' AND p.proname='+q(n)+' AND pg_get_function_identity_arguments(p.oid)='+q(a)+' AND md5(pg_get_functiondef(p.oid))='+q(h)+') THEN RAISE EXCEPTION '+q('Fingerprint mismatch: '+n)+'; END IF; END $check$;');
+          }
+          JS
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          rm -f "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          echo 'All 16 required local function fingerprints verified.'
+          # Read-only index inventory on the same disposable provider. No DDL,
+          # user data, query-plan claims or production optimization approval.
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN READ ONLY;
+          SET LOCAL statement_timeout = '10s';
+          SELECT t.relname AS relation, idx.relname AS index_name,
+                 am.amname AS access_method, i.indisvalid AS valid,
+                 i.indisready AS ready, i.indisunique AS unique_index,
+                 i.indnkeyatts AS key_columns, pg_relation_size(idx.oid) AS index_bytes,
+                 pg_get_indexdef(idx.oid) AS index_definition
+          FROM pg_index i
+          JOIN pg_class t ON t.oid = i.indrelid
+          JOIN pg_class idx ON idx.oid = i.indexrelid
+          JOIN pg_namespace ns ON ns.oid = t.relnamespace
+          JOIN pg_am am ON am.oid = idx.relam
+          WHERE ns.nspname = 'public'
+            AND t.relname IN ('jobs','companies','applications','saved_jobs','user_roles','application_documents')
+          ORDER BY t.relname, idx.relname;
+          ROLLBACK;
+          SQL
+          echo 'Local index inventory recorded; sizes reflect disposable schema before populated workload, not production usage.'
+      - name: Verify RLS inventory and create disposable acceptance marker
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node --input-type=module <<'JS' > "$RUNNER_TEMP/pkaa-rls.sql"
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const gate=readFileSync('database/proposals/account-access-gate.sql','utf8');
+          const names=[...gate.slice(0,gate.indexOf('-- Mandatory next steps')).matchAll(/'(public|storage)\.([a-z_]+)'/g)].map(m=>m[1]+'.'+m[2]);
+          assert.equal(new Set(names).size,26);
+          for(const name of names)console.log("DO $check$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('"+name+"') AND relrowsecurity) THEN RAISE EXCEPTION 'Missing RLS: "+name+"'; END IF; END $check$;");
+          JS
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-rls.sql"
+          rm -f "$RUNNER_TEMP/pkaa-rls.sql"
+          marker="$(node -e 'console.log(require("node:crypto").randomUUID())')"
+          [[ "$marker" =~ ^[a-f0-9-]{36}$ ]]
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
+          BEGIN;
+          CREATE TABLE private.pkaajobs_local_acceptance_marker(singleton boolean PRIMARY KEY CHECK(singleton), marker uuid NOT NULL);
+          ALTER TABLE private.pkaajobs_local_acceptance_marker ENABLE ROW LEVEL SECURITY;
+          REVOKE ALL ON private.pkaajobs_local_acceptance_marker FROM PUBLIC, anon, authenticated, service_role;
+          INSERT INTO private.pkaajobs_local_acceptance_marker VALUES(true,'$marker');
+          COMMIT;
+          SQL
+          echo "::add-mask::$marker"
+          echo "PK_LOCAL_DB_MARKER=$marker" >> "$GITHUB_ENV"
+          echo 'All 26 RLS relations verified; disposable marker created.'
+      - name: Resolve local runtime credentials without exposing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          cd "$RUNNER_TEMP/pkaa-runtime"
+          supabase status --help >/dev/null
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          supabase status -o json > "$status_file" 2>/dev/null
+          node --input-type=module - "$status_file" <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const s=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          const api=new URL(s.API_URL);
+          const db=new URL(s.DB_URL);
+          assert.ok(['127.0.0.1','localhost'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash,'Unexpected local API origin');
+          assert.ok(['127.0.0.1','localhost'].includes(db.hostname)&&db.protocol==='postgresql:'&&db.port==='54322'&&db.username==='postgres'&&db.pathname==='/postgres'&&!db.search&&!db.hash,'Unexpected local database origin');
+          const role=k=>{try{return JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;}catch{return null;}};
+          assert.ok(role(s.ANON_KEY)==='anon'&&role(s.SERVICE_ROLE_KEY)==='service_role'&&s.ANON_KEY!==s.SERVICE_ROLE_KEY,'Unexpected local credential roles');
+          assert.ok(db.password,'Local database password missing');
+          console.log('PASS local connection origins and credential role types (values withheld)');
+          JS
+      - name: Verify real browser reconciliation multi-tab locking
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check tests/local-reconciliation-tabs.mjs
+          command -v google-chrome >/dev/null
+          node tests/local-reconciliation-tabs.mjs
+      - name: Run real synthetic account and browser acceptance
+        env:
+          PK_LOCAL_BROWSER_OPT_IN: real-disposable-browser-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          (cd "$RUNNER_TEMP/pkaa-runtime" && supabase status -o json) > "$status_file" 2>/dev/null
+          node --check tests/local-native-auth.mjs
+          node --check tests/local-native-runner.mjs
+          node --check tests/local-authenticated-browser.mjs
+          command -v google-chrome >/dev/null
+          node tests/local-fixture-provisioning.mjs --self-test
+          node tests/local-native-runner.mjs --run-disposable-ci "$status_file"
+      - name: Exercise disposable database backup and restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          bash tests/local-backup-restore.sh
+      - name: Stop disposable stack
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -d "$RUNNER_TEMP/pkaa-runtime/supabase"; then
+            cd "$RUNNER_TEMP/pkaa-runtime"
+            supabase stop --no-backup >/dev/null 2>&1
+          fi
+          if docker network inspect pkaa-runtime >/dev/null 2>&1; then
+            docker network rm pkaa-runtime >/dev/null
+          fi
+          rm -f "$RUNNER_TEMP/pkaa-start.log"
+      - name: Scope summary
+        if: always()
+        run: |
+          echo 'Disposable local runtime, schema and synthetic Auth/REST/Storage acceptance attempted; see individual step results. No hosted secrets or production connections. Six authenticated browser scenarios are included; inspect their acceptance step result.' >> "$GITHUB_STEP_SUMMARY"
+
+  alert-components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/int-r03-b-alert-*.test.mjs
+
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-b-alert-browser.mjs
