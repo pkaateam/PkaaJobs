@@ -1,0 +1,569 @@
+{
+  "version": 1,
+  "milestone": "V2-R02",
+  "masterRequirements": 101,
+  "ciJobs": 33,
+  "pairCount": 13,
+  "pairs": [
+    {
+      "left": "ai",
+      "right": "auth",
+      "bases": [
+        "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68"
+      ],
+      "leftOnlyCommits": 205,
+      "rightOnlyCommits": 114,
+      "leftChanged": 155,
+      "rightChanged": 73,
+      "commonChanges": [
+        {
+          "path": ".github/workflows/local-acceptance-runtime.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": "index.html",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-authenticated-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-fixture-provisioning.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-native-runner.mjs",
+          "classification": "divergent"
+        }
+      ],
+      "mergeStatus": "conflicted",
+      "conflicts": [
+        "tests/local-fixture-provisioning.mjs",
+        "tests/local-native-runner.mjs"
+      ]
+    },
+    {
+      "left": "ai",
+      "right": "ux",
+      "bases": [
+        "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68"
+      ],
+      "leftOnlyCommits": 205,
+      "rightOnlyCommits": 188,
+      "leftChanged": 155,
+      "rightChanged": 144,
+      "commonChanges": [
+        {
+          "path": ".github/workflows/local-acceptance-runtime.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": "index.html",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/communication-fixture-psql.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-authenticated-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-communication-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-communication-session-expiry.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-communication-session-revocation.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-fixture-provisioning.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-native-runner.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-reconciliation-tabs.mjs",
+          "classification": "divergent"
+        }
+      ],
+      "mergeStatus": "conflicted",
+      "conflicts": [
+        ".github/workflows/local-acceptance-runtime.yml",
+        "index.html",
+        "tests/communication-fixture-psql.mjs",
+        "tests/local-authenticated-browser.mjs",
+        "tests/local-communication-browser.mjs",
+        "tests/local-communication-session-expiry.mjs",
+        "tests/local-communication-session-revocation.mjs",
+        "tests/local-fixture-provisioning.mjs",
+        "tests/local-native-runner.mjs",
+        "tests/local-reconciliation-tabs.mjs"
+      ]
+    },
+    {
+      "left": "auth",
+      "right": "ux",
+      "bases": [
+        "9fbefe43dce1928d442459fc9ae71d9ac138bb7c"
+      ],
+      "leftOnlyCommits": 29,
+      "rightOnlyCommits": 103,
+      "leftChanged": 32,
+      "rightChanged": 107,
+      "commonChanges": [
+        {
+          "path": ".github/workflows/auth-verification.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": "database/review/candidate-alert-notification-reservation.sql",
+          "classification": "identical"
+        },
+        {
+          "path": "docs/candidate-alert-connection-hygiene-review.md",
+          "classification": "divergent"
+        },
+        {
+          "path": "index.html",
+          "classification": "divergent"
+        },
+        {
+          "path": "server/proposals/candidate-reservation-review-http.mjs",
+          "classification": "identical"
+        },
+        {
+          "path": "server/proposals/verified-candidate-consent.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/candidate-alert-cloud-runtime.mjs",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/candidate-alert-quota-order-db.sql",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/foundation-schema-fixture-assertions.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-authenticated-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-candidate-consent-runtime.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-native-runner.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/protected-provider-lifecycle-runtime.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/verified-candidate-consent.mjs",
+          "classification": "divergent"
+        }
+      ],
+      "mergeStatus": "conflicted",
+      "conflicts": [
+        "docs/candidate-alert-connection-hygiene-review.md",
+        "server/proposals/verified-candidate-consent.mjs",
+        "tests/foundation-schema-fixture-assertions.mjs",
+        "tests/local-candidate-consent-runtime.mjs",
+        "tests/verified-candidate-consent.mjs"
+      ]
+    },
+    {
+      "left": "ai",
+      "right": "alerts",
+      "bases": [
+        "bbcc461f3a1e05ab784ceb3054675cbcb8d48e68"
+      ],
+      "leftOnlyCommits": 205,
+      "rightOnlyCommits": 111,
+      "leftChanged": 155,
+      "rightChanged": 63,
+      "commonChanges": [
+        {
+          "path": ".github/workflows/local-acceptance-runtime.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": "index.html",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/communication-fixture-psql.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-authenticated-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-communication-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-communication-session-expiry.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-communication-session-revocation.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-fixture-provisioning.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-native-runner.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-reconciliation-tabs.mjs",
+          "classification": "divergent"
+        }
+      ],
+      "mergeStatus": "conflicted",
+      "conflicts": [
+        ".github/workflows/local-acceptance-runtime.yml",
+        "tests/communication-fixture-psql.mjs",
+        "tests/local-authenticated-browser.mjs",
+        "tests/local-communication-browser.mjs",
+        "tests/local-communication-session-expiry.mjs",
+        "tests/local-communication-session-revocation.mjs",
+        "tests/local-fixture-provisioning.mjs",
+        "tests/local-native-runner.mjs",
+        "tests/local-reconciliation-tabs.mjs"
+      ]
+    },
+    {
+      "left": "ux",
+      "right": "alerts",
+      "bases": [
+        "fd045167788ed05b5fe783cd41b3cb2f9c387342"
+      ],
+      "leftOnlyCommits": 80,
+      "rightOnlyCommits": 3,
+      "leftChanged": 99,
+      "rightChanged": 4,
+      "commonChanges": [
+        {
+          "path": "database/review/candidate-alert-notification-reservation.sql",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/candidate-alert-quota-order-db.sql",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/foundation-schema-fixture-assertions.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-candidate-consent-runtime.mjs",
+          "classification": "divergent"
+        }
+      ],
+      "mergeStatus": "conflicted",
+      "conflicts": [
+        "tests/foundation-schema-fixture-assertions.mjs"
+      ]
+    },
+    {
+      "left": "auth",
+      "right": "alerts",
+      "bases": [
+        "9fbefe43dce1928d442459fc9ae71d9ac138bb7c"
+      ],
+      "leftOnlyCommits": 29,
+      "rightOnlyCommits": 26,
+      "leftChanged": 32,
+      "rightChanged": 22,
+      "commonChanges": [
+        {
+          "path": ".github/workflows/auth-verification.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": "database/review/candidate-alert-notification-reservation.sql",
+          "classification": "identical"
+        },
+        {
+          "path": "docs/candidate-alert-connection-hygiene-review.md",
+          "classification": "divergent"
+        },
+        {
+          "path": "server/proposals/candidate-reservation-review-http.mjs",
+          "classification": "identical"
+        },
+        {
+          "path": "server/proposals/verified-candidate-consent.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/candidate-alert-cloud-runtime.mjs",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/candidate-alert-quota-order-db.sql",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/foundation-schema-fixture-assertions.mjs",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/local-authenticated-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-candidate-consent-runtime.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-native-runner.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/protected-provider-lifecycle-runtime.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/verified-candidate-consent.mjs",
+          "classification": "divergent"
+        }
+      ],
+      "mergeStatus": "conflicted",
+      "conflicts": [
+        "docs/candidate-alert-connection-hygiene-review.md",
+        "server/proposals/verified-candidate-consent.mjs",
+        "tests/local-candidate-consent-runtime.mjs",
+        "tests/verified-candidate-consent.mjs"
+      ]
+    },
+    {
+      "left": "ai",
+      "right": "admin",
+      "bases": [
+        "f27d15fbce0309b489bb9961e614b1714a1a9805"
+      ],
+      "leftOnlyCommits": 150,
+      "rightOnlyCommits": 1,
+      "leftChanged": 128,
+      "rightChanged": 2,
+      "commonChanges": [],
+      "mergeStatus": "textually-clean",
+      "conflicts": []
+    },
+    {
+      "left": "ai",
+      "right": "advisor",
+      "bases": [
+        "842c199e6e34507c42b1eb7684ec6e662f6c6f5c"
+      ],
+      "leftOnlyCommits": 32,
+      "rightOnlyCommits": 0,
+      "leftChanged": 92,
+      "rightChanged": 0,
+      "commonChanges": [],
+      "mergeStatus": "textually-clean",
+      "conflicts": []
+    },
+    {
+      "left": "ai",
+      "right": "disputes",
+      "bases": [
+        "1446830dd4db37ca1f0872979a531b23dc808eca"
+      ],
+      "leftOnlyCommits": 88,
+      "rightOnlyCommits": 81,
+      "leftChanged": 113,
+      "rightChanged": 50,
+      "commonChanges": [],
+      "mergeStatus": "textually-clean",
+      "conflicts": []
+    },
+    {
+      "left": "ux",
+      "right": "cvReal",
+      "bases": [
+        "9fbefe43dce1928d442459fc9ae71d9ac138bb7c"
+      ],
+      "leftOnlyCommits": 103,
+      "rightOnlyCommits": 65,
+      "leftChanged": 107,
+      "rightChanged": 51,
+      "commonChanges": [
+        {
+          "path": ".github/workflows/auth-verification.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": ".github/workflows/local-acceptance-runtime.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": "database/review/candidate-alert-notification-reservation.sql",
+          "classification": "identical"
+        },
+        {
+          "path": "docs/candidate-alert-connection-hygiene-review.md",
+          "classification": "divergent"
+        },
+        {
+          "path": "index.html",
+          "classification": "divergent"
+        },
+        {
+          "path": "server/proposals/candidate-reservation-review-http.mjs",
+          "classification": "identical"
+        },
+        {
+          "path": "server/proposals/verified-candidate-consent.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/candidate-alert-cloud-runtime.mjs",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/candidate-alert-quota-order-db.sql",
+          "classification": "identical"
+        },
+        {
+          "path": "tests/foundation-schema-fixture-assertions.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-authenticated-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-candidate-consent-runtime.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-native-runner.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/protected-provider-lifecycle-runtime.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/verified-candidate-consent.mjs",
+          "classification": "divergent"
+        }
+      ],
+      "mergeStatus": "conflicted",
+      "conflicts": [
+        ".github/workflows/local-acceptance-runtime.yml",
+        "docs/candidate-alert-connection-hygiene-review.md",
+        "server/proposals/verified-candidate-consent.mjs",
+        "tests/foundation-schema-fixture-assertions.mjs",
+        "tests/local-authenticated-browser.mjs",
+        "tests/local-candidate-consent-runtime.mjs",
+        "tests/local-native-runner.mjs",
+        "tests/verified-candidate-consent.mjs"
+      ]
+    },
+    {
+      "left": "auth",
+      "right": "build007",
+      "bases": [
+        "1b6d6c5c2fc72703edc126f9013af3595737c2ae"
+      ],
+      "leftOnlyCommits": 1770,
+      "rightOnlyCommits": 19,
+      "leftChanged": 490,
+      "rightChanged": 9,
+      "commonChanges": [
+        {
+          "path": ".github/workflows/auth-verification.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": ".github/workflows/exact-layout-acceptance.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": ".github/workflows/local-acceptance-preflight.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": ".github/workflows/local-acceptance-runtime.yml",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-authenticated-browser.mjs",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-backup-restore.sh",
+          "classification": "divergent"
+        },
+        {
+          "path": "tests/local-native-runner.mjs",
+          "classification": "divergent"
+        }
+      ],
+      "mergeStatus": "textually-clean",
+      "conflicts": []
+    },
+    {
+      "left": "ux",
+      "right": "homepage",
+      "bases": [
+        "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3"
+      ],
+      "leftOnlyCommits": 0,
+      "rightOnlyCommits": 4,
+      "leftChanged": 0,
+      "rightChanged": 3,
+      "commonChanges": [],
+      "mergeStatus": "textually-clean",
+      "conflicts": []
+    },
+    {
+      "left": "r01",
+      "right": "int03a",
+      "bases": [
+        "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6"
+      ],
+      "leftOnlyCommits": 2,
+      "rightOnlyCommits": 1,
+      "leftChanged": 4,
+      "rightChanged": 4,
+      "commonChanges": [],
+      "mergeStatus": "textually-clean",
+      "conflicts": []
+    }
+  ],
+  "gate": {
+    "combinedRuntimeVerified": false,
+    "authoritativeMdmVerified": false,
+    "productionAuthorized": false,
+    "mergeToMain": false,
+    "productionMigrations": false,
+    "liveNotifications": false,
+    "livePayments": false,
+    "founderBotRuntimeChanges": false,
+    "additionalInfrastructureCostAuthorized": false
+  },
+  "disposition": "integration-not-authorized-by-this-review"
+}

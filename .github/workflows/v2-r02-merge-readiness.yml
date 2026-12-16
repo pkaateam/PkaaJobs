@@ -1,0 +1,37 @@
+name: V2-R02 read-only cross-branch readiness
+on:
+  push:
+    branches: [develop/v2-r02-cross-branch-integration-readiness]
+    paths:
+      - '.github/workflows/v2-r02-merge-readiness.yml'
+      - 'docs/v2-r02-readiness.json'
+      - 'docs/v2-r02-merge-snapshot.json'
+      - 'docs/v2-r02-readiness.md'
+      - 'scripts/v2-r02-merge-readiness.mjs'
+      - 'tests/v2-r02-readiness.test.mjs'
+permissions:
+  contents: read
+jobs:
+  merge-readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm exact isolated revision and review-only scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = refs/heads/develop/v2-r02-cross-branch-integration-readiness
+          base=2db55336c10ae668e3c2d80b7d537c2d22416ba3
+          git merge-base --is-ancestor "$base" HEAD
+          diff -u <(printf '%s\n' '.github/workflows/v2-r02-merge-readiness.yml' 'docs/v2-r02-merge-snapshot.json' 'docs/v2-r02-readiness.json' 'docs/v2-r02-readiness.md' 'scripts/v2-r02-merge-readiness.mjs' 'tests/v2-r02-readiness.test.mjs' | sort) <(git diff --name-only "$base" HEAD | sort)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate prior master register, exact evidence and native merge simulations
+        run: node --test tests/v2-r01-master-baseline.test.mjs tests/v2-r02-readiness.test.mjs

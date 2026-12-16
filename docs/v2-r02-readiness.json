@@ -1,0 +1,542 @@
+{
+  "version": 1,
+  "milestone": "V2-R02",
+  "date": "2026-12-16",
+  "baseRevision": "2db55336c10ae668e3c2d80b7d537c2d22416ba3",
+  "mainAtSnapshot": "40964a2e3626989644cb0fca312ddcf05b173553",
+  "status": "readiness-review-only",
+  "pins": {
+    "ai": {
+      "branch": "develop/ai-r01-unified-core",
+      "sha": "403983ab0e7defa67589ebfd1825f884ab4cae26"
+    },
+    "auth": {
+      "branch": "develop/build-006-authentication",
+      "sha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0"
+    },
+    "ux": {
+      "branch": "develop/ux-r20-final-acceptance",
+      "sha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3"
+    },
+    "admin": {
+      "branch": "develop/adm-r01-control-center",
+      "sha": "17d953f7e63be50ffaf1795869a3382cf6d784ce"
+    },
+    "advisor": {
+      "branch": "develop/adm-r06-ai-advisor",
+      "sha": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c"
+    },
+    "disputes": {
+      "branch": "develop/adm-r07-dispute-management",
+      "sha": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57"
+    },
+    "alerts": {
+      "branch": "develop/can-r07-c08-c03-b03-o-body-boundary",
+      "sha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe"
+    },
+    "build007": {
+      "branch": "develop/build-007-foundation-preflight",
+      "sha": "538b950f0a22cd06905b8a2a46bfae3db099dfff"
+    },
+    "cvReal": {
+      "branch": "develop/pkaateam-cv-real-browser-acceptance-20261216",
+      "sha": "f09f6136b6fce1ac67e90e9f310a2b0915f4ab5b"
+    },
+    "r01": {
+      "branch": "develop/v2-r01-master-baseline-reconciliation",
+      "sha": "2db55336c10ae668e3c2d80b7d537c2d22416ba3"
+    },
+    "int03a": {
+      "branch": "develop/int-r03-cross-branch-integration",
+      "sha": "c39bcfbaa678362a4bff4edbb77f54e0626d8806"
+    },
+    "homepage": {
+      "branch": "develop/ui-homepage-smart-search-20261216",
+      "sha": "0f9576287c68ad574610b2b3277bde5ac8ae7b36"
+    }
+  },
+  "pairs": [
+    [
+      "ai",
+      "auth"
+    ],
+    [
+      "ai",
+      "ux"
+    ],
+    [
+      "auth",
+      "ux"
+    ],
+    [
+      "ai",
+      "alerts"
+    ],
+    [
+      "ux",
+      "alerts"
+    ],
+    [
+      "auth",
+      "alerts"
+    ],
+    [
+      "ai",
+      "admin"
+    ],
+    [
+      "ai",
+      "advisor"
+    ],
+    [
+      "ai",
+      "disputes"
+    ],
+    [
+      "ux",
+      "cvReal"
+    ],
+    [
+      "auth",
+      "build007"
+    ],
+    [
+      "ux",
+      "homepage"
+    ],
+    [
+      "r01",
+      "int03a"
+    ]
+  ],
+  "ci": [
+    {
+      "id": "ai",
+      "run": 49504272719,
+      "jobs": [
+        {
+          "id": 152402276120,
+          "name": "multilingual-core",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "ai",
+      "run": 49504272804,
+      "jobs": [
+        {
+          "id": 152402276154,
+          "name": "employer-core",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "ai",
+      "run": 49504272831,
+      "jobs": [
+        {
+          "id": 152402276558,
+          "name": "integrated-ai-core",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "ai",
+      "run": 49504272848,
+      "jobs": [
+        {
+          "id": 152402276564,
+          "name": "ai-local-auth",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 152402276893,
+          "name": "core",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 152402277101,
+          "name": "durable-postgres",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "403983ab0e7defa67589ebfd1825f884ab4cae26",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "auth",
+      "run": 49506513933,
+      "jobs": [
+        {
+          "id": 152409985411,
+          "name": "account-access-isolated-db",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 152409986018,
+          "name": "auth-static",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 152409986292,
+          "name": "foundation-schema-isolated-db",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "auth",
+      "run": 49506513739,
+      "jobs": [
+        {
+          "id": 152409984667,
+          "name": "layout",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "auth",
+      "run": 49506513902,
+      "jobs": [
+        {
+          "id": 152409984533,
+          "name": "runtime",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "ux",
+      "run": 49663800741,
+      "jobs": [
+        {
+          "id": 152969296692,
+          "name": "auth-static",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 152969297412,
+          "name": "foundation-schema-isolated-db",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 152969297535,
+          "name": "account-access-isolated-db",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "ux",
+      "run": 49663800661,
+      "jobs": [
+        {
+          "id": 152969291381,
+          "name": "candidate-ux-integrated",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "ux",
+      "run": 49663800812,
+      "jobs": [
+        {
+          "id": 152969291084,
+          "name": "runtime",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "ux",
+      "run": 49663800658,
+      "jobs": [
+        {
+          "id": 152969290609,
+          "name": "layout",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "admin",
+      "run": 49017214948,
+      "jobs": [
+        {
+          "id": 150770060549,
+          "name": "admin-navigation",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "17d953f7e63be50ffaf1795869a3382cf6d784ce",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "admin",
+      "run": 49017214879,
+      "jobs": [
+        {
+          "id": 150770060690,
+          "name": "runtime",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "17d953f7e63be50ffaf1795869a3382cf6d784ce",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "advisor",
+      "run": 49312701384,
+      "jobs": [
+        {
+          "id": 151734272799,
+          "name": "advisor",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 151734273181,
+          "name": "advisory-local-auth",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 151734273505,
+          "name": "advisory-audit-postgres",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "842c199e6e34507c42b1eb7684ec6e662f6c6f5c",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "disputes",
+      "run": 48699479235,
+      "jobs": [
+        {
+          "id": 149695136079,
+          "name": "dispute-contract",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 149695136507,
+          "name": "dispute-postgres",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "1954e3972c09e3d8ef815bac2c8ef587ccfbab57",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "alerts",
+      "run": 49044469179,
+      "jobs": [
+        {
+          "id": 150858392468,
+          "name": "runtime",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "alerts",
+      "run": 49044469119,
+      "jobs": [
+        {
+          "id": 150858392404,
+          "name": "layout",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "alerts",
+      "run": 49044469185,
+      "jobs": [
+        {
+          "id": 150858392752,
+          "name": "auth-static",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 150858392976,
+          "name": "account-access-isolated-db",
+          "conclusion": "success",
+          "status": "completed"
+        },
+        {
+          "id": 150858393036,
+          "name": "foundation-schema-isolated-db",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "cvReal",
+      "run": 49680519686,
+      "jobs": [
+        {
+          "id": 153028252917,
+          "name": "integration-contracts",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "f09f6136b6fce1ac67e90e9f310a2b0915f4ab5b",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "r01",
+      "run": 49686833486,
+      "jobs": [
+        {
+          "id": 153050195281,
+          "name": "reconciliation-register",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "2db55336c10ae668e3c2d80b7d537c2d22416ba3",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "int03a",
+      "run": 49688367061,
+      "jobs": [
+        {
+          "id": 153055445530,
+          "name": "baseline-register",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "c39bcfbaa678362a4bff4edbb77f54e0626d8806",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    },
+    {
+      "id": "homepage",
+      "run": 49694456767,
+      "jobs": [
+        {
+          "id": 153076089813,
+          "name": "homepage-offline",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ],
+      "runHeadSha": "0f9576287c68ad574610b2b3277bde5ac8ae7b36",
+      "runStatus": "completed",
+      "runConclusion": "success"
+    }
+  ],
+  "gate": {
+    "combinedRuntimeVerified": false,
+    "authoritativeMdmVerified": false,
+    "productionAuthorized": false,
+    "mergeToMain": false,
+    "productionMigrations": false,
+    "liveNotifications": false,
+    "livePayments": false,
+    "founderBotRuntimeChanges": false,
+    "additionalInfrastructureCostAuthorized": false
+  },
+  "blocked": [
+    "authoritative MDM / PK-SEC / PK-I18N reconciliation",
+    "product merge resolution and regression preservation",
+    "Build 007 milestone/branch scope mapping and missing exact CI",
+    "one combined exact-revision functional, DB, privacy, localization and runtime acceptance",
+    "separate hosted Auth recovery/CAPTCHA and founder release decision"
+  ],
+  "expectedJobs": {
+    "ai": 6,
+    "auth": 5,
+    "ux": 6,
+    "alerts": 5,
+    "admin": 2,
+    "advisor": 3,
+    "disputes": 2,
+    "cvReal": 1,
+    "r01": 1,
+    "int03a": 1,
+    "homepage": 1
+  },
+  "build007Evidence": "No exact push run returned in V2-R01. Remains unverified; branch scope differs from master requirement 007."
+}
