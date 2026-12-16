@@ -781,7 +781,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   action.value="";el("adminAuditJob").value="";
   el("adminOverviewRefresh").click();
   await until(()=>!el("adminOverviewRefresh").disabled&&el("adminOverviewStatus").textContent.startsWith("Snapshot: "),"administrator overview loaded");
-  check(el("adminOverviewMetrics").querySelectorAll("p").length===17,"administrator overview loaded");
+  check([...el("adminOverviewMetrics").children].findIndex(n=>n.tagName==="H4")===17&&el("adminOverviewMetrics").querySelector('[data-admin-advisory-scope="overview"]')!==null,"administrator overview loaded");
   // Read-only role directory acceptance using the authenticated synthetic administrator.
   const roleField=el("adminRoleFilter"),userField=el("adminRoleUser"),roleRecords=el("adminRoleRecords"),roleRefresh=el("adminRoleRefresh");
   roleField.value="";userField.value="not-a-uuid";roleRecords.textContent="Disposable stale role result";el("cloudStatus").textContent="";
@@ -839,7 +839,9 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   incidentId.value="";for(const field of incidentFilters)field.value="";
   el("adminIncidentSummaryRefresh").click();
   await until(()=>!el("adminIncidentSummaryRefresh").disabled&&el("adminIncidentSummaryStatus").textContent.includes("Snapshot: "),"administrator incident summary loaded");
-  const incidentCounts=[...el("adminIncidentSummaryMetrics").querySelectorAll("p")];
+  const incidentPanel=el("adminIncidentSummaryMetrics");
+  check(incidentPanel.querySelector('[data-admin-advisory-scope="security"]')!==null&&incidentPanel.querySelector('[data-admin-advisory-control]')?.disabled===true,"administrator incident summary loaded");
+  const incidentCounts=[...incidentPanel.children].slice(0,7).filter(n=>n.tagName==="P");
   check(incidentCounts.length===7&&incidentCounts.every(p=>Number.isSafeInteger(Number(p.textContent.split(": ").at(-1)))&&Number(p.textContent.split(": ").at(-1))>=0),"administrator incident summary loaded");
   // Read-only audit governance: real activity and integrity RPCs and filtered
   // evidence/history reads. No role changes, incident writes or exports.
@@ -1316,7 +1318,13 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
 const nativeReadPaths=new Set(['/communication/application-inbox','/communication/application-thread','/communication/application-safety']);
 const fixtureUUID=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 export function createNativeCommunicationReadBridge({localOrigin,owner,applicationId,verifyCredential,communication,incomingMessageIds=[],sendBody=null}){
- assert.equal(process.env.GITHUB_ACTIONS,'true');assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF),'Unapproved disposable browser branch');
+ assert.equal(process.env.GITHUB_ACTIONS,'true');assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF) || (
+   process.env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
+   process.env.GITHUB_EVENT_NAME==='push' &&
+   process.env.GITHUB_REF==='refs/heads/develop/ux-r58-int-r01-authoritative-recovery' &&
+   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/develop/ux-r58-int-r01-authoritative-recovery' &&
+   process.env.GITHUB_JOB==='runtime'
+ ),'Unapproved disposable browser branch');
  assert.match(localOrigin,/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/);
  assert.ok(fixtureUUID(owner)&&fixtureUUID(applicationId));assert.equal(typeof verifyCredential,'function');assert.equal(typeof communication,'function');
  assert.ok(Array.isArray(incomingMessageIds)&&incomingMessageIds.length<=25&&Array.from(incomingMessageIds).every(fixtureUUID)&&new Set(incomingMessageIds).size===incomingMessageIds.length);
@@ -1476,7 +1484,13 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
  }
  assert.equal(acceptanceOrigin(env).origin,'http://127.0.0.1:54321');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF),'Unapproved disposable browser branch');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF) || (
+   process.env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
+   process.env.GITHUB_EVENT_NAME==='push' &&
+   process.env.GITHUB_REF==='refs/heads/develop/ux-r58-int-r01-authoritative-recovery' &&
+   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/develop/ux-r58-int-r01-authoritative-recovery' &&
+   process.env.GITHUB_JOB==='runtime'
+ ),'Unapproved disposable browser branch');
  assert.ok(['1440,900','390,844'].includes(viewport));
  await verifyNativeCommunicationReadBridge();
  console.log('Browser fixture preparing '+identity.role+' '+viewport);
