@@ -223,7 +223,10 @@ jobs:
           git worktree add --detach "$historical_dir" 403983ab0e7defa67589ebfd1825f884ab4cae26
           (cd "$historical_dir" && test "$(git rev-parse HEAD)" = 403983ab0e7defa67589ebfd1825f884ab4cae26 && node --test tests/ai-multilingual-foundation.test.mjs tests/ai-multilingual-workspace.test.mjs tests/ai-r05-final-acceptance.test.mjs)
           git worktree remove "$historical_dir"
-          node --test tests/int-ai-core-r01-a01.test.mjs tests/ai-multilingual-foundation.test.mjs tests/ai-multilingual-workspace.test.mjs
+          # Full historical suite ran above, including both exact-host assertions.
+          # Current host continuity is verified by the integration-specific exact delta test.
+          node --test tests/int-ai-core-r01-a01.test.mjs tests/ai-multilingual-foundation.test.mjs
+          node --test --test-name-pattern='^(starts empty and requires fresh consent for known phrase and language pair|all eighteen fixed phrase combinations render source and target text|selection changes, including unannounced changes, invalidate consent|withdrawal, lifecycle reset, locale change and clear remove result|inactive, invalid and same-language inputs abstain|accessible result, non-submit controls and duplicate mount prevention)$' tests/ai-multilingual-workspace.test.mjs
       - name: Multilingual local phrase Chromium acceptance
         env:
           PK_AI_MULTILINGUAL_BROWSER_OPT_IN: disposable-multilingual-component-only
@@ -252,7 +255,9 @@ jobs:
           git worktree add --detach "$historical_dir" 403983ab0e7defa67589ebfd1825f884ab4cae26
           (cd "$historical_dir" && test "$(git rev-parse HEAD)" = 403983ab0e7defa67589ebfd1825f884ab4cae26 && node --test tests/ai-r06-integrated-platform.test.mjs tests/ai-cross-module-auth-runner.test.mjs tests/ai-r06-final-acceptance.test.mjs)
           git worktree remove "$historical_dir"
+          # The full historical composition suite, including exact-host equality, ran above.
           node --test tests/int-ai-core-r01-a01.test.mjs tests/ai-cross-module-auth-runner.test.mjs
+          node --test --test-name-pattern='^(all four scoped services compose using the common locale contract without changing their native outputs|client preparation remains separate from administrator admission and exhausted allowance|client services independently deny missing consent and cross-module task inputs|private free text and identity fields are rejected without evaluation across local clients|unsupported locales abstain instead of silently selecting an unrelated language|cross-module client work cannot authorize administrator advisory or change its baseline)$' tests/ai-r06-integrated-platform.test.mjs
       - uses: supabase/setup-cli@v3
         with:
           version: '2.122.1'
