@@ -2,11 +2,6 @@ name: CAN-R07 disposable native authenticated host
 on:
   push:
     branches: [develop/can-r07-integrated-acceptance]
-    paths:
-      - 'index.html'
-      - 'client/proposals/candidate-alert-*.mjs'
-      - 'tests/can-r07-native-auth-runner.mjs'
-      - '.github/workflows/can-r07-native-auth.yml'
 permissions:
   contents: read
 jobs:
