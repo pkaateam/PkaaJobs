@@ -913,8 +913,17 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   sessionStorage.setItem("pkaaBrowserNotificationPreferences",snapshot);
   field.checked=!original;await save();await load();
   check(field.checked===!original&&el("candidateNotifyEmail").checked===channels[0]&&el("candidateNotifyPush").checked===channels[1],"candidate notification preferences persisted");
-  field.checked=original;await save();await load();
-  check(field.checked===original,"candidate notification preferences persisted");
+  const preferences=[el("candidateNotifyEmail"),el("candidateNotifyPush"),field];
+  try{
+   for(const input of preferences)input.checked=false;
+   await save();await load();
+   check(preferences.every(input=>input.checked===false),"candidate notification preferences persisted");
+  }finally{
+   await load();
+   preferences.forEach((input,i)=>{input.checked=[...channels,original][i];});
+   await save();await load();
+   check(JSON.stringify(preferences.map(input=>input.checked))===snapshot,"candidate notification preferences persisted");
+  }
  }
  async function verifySharedNotifications(){
   const candidate=el("sharedCandidateNotificationRoot"),employer=el("sharedEmployerNotificationRoot"),badge=el("sharedNotificationHeaderBadge");
