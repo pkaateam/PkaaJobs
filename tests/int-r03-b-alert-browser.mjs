@@ -11,7 +11,8 @@ let browser;
 try{
  browser=await chromium.launch({headless:true});
  for(const [locale,label] of [['en','Load / refresh alerts'],['km','ផ្ទុក / ធ្វើបច្ចុប្បន្នភាព'],['zh-Hans','加载 / 刷新提醒']]){
-  const page=await browser.newPage({viewport:{width:320,height:800}});
+  for(const width of [320,390,768,1280]){
+  const page=await browser.newPage({viewport:{width,height:800}});
   try{
    await page.goto('http://127.0.0.1:'+server.address().port);
    await page.evaluate(async locale=>{
@@ -21,15 +22,23 @@ try{
     window.calls=0;
     const workspace=createCandidateAlertWorkspace({enabled:true,document,root:document.querySelector('#candidateCloudAlertRoot'),getSession:()=>session,newId:()=>owner,request:async()=>{window.calls++;return [];}});
     window.signout=()=>{session=null;workspace.sync(locale);};
+    window.switchAccount=()=>{session={owner:'97000000-0000-4000-8000-000000000099',generation:2,role:'candidate',verified:true};workspace.sync(locale);};
     workspace.sync(locale);
    },locale);
    await page.getByRole('button',{name:label,exact:true}).click();
    await page.locator('input').first().waitFor();
    assert.equal(await page.evaluate(()=>window.calls),1);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await page.evaluate(()=>window.switchAccount());
+   assert.equal(await page.locator('input').count(),0);
+   assert.equal(await page.evaluate(()=>window.calls),1);
+   await page.getByRole('button',{name:label,exact:true}).click();
+   await page.locator('input').first().waitFor();
+   assert.equal(await page.evaluate(()=>window.calls),2);
    await page.evaluate(()=>window.signout());
    assert.equal(await page.locator('#candidateCloudAlertRoot').locator('button').count(),0);
-   console.log('PASS browser locale '+locale);
+   console.log('PASS browser locale '+locale+' width '+width);
   }finally{await page.close();}
+  }
  }
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
