@@ -34,10 +34,9 @@ try{
      return await queue.shift()();
     };
     const factory=new Function('state','tr','locale','hiringStages','applicationStageLabel','canApplyAsCandidate','canPostAsEmployer','integratedApplicationConversation','applicationConversation','integratedCommunicationReleased','api','refreshApplicationDashboards','status',
-      'return function(...args){ const account=state.account,currentUser=state.currentUser; '+source.replace('generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId','generation===state.generation&&state.account?.user?.id===userId&&state.currentUser?.id===userId')+';return displayApplication(...args);};');
-    // The test adapts only the surrounding session bindings to a mutable fixture;
-    // the hiring handler, API response validation and controls are unchanged.
-    const mount=factory(state,tr,locale,stages,v=>labels[v],()=>false,()=>state.role,()=>null,()=>null,false,api,()=>{dashboards++;},m=>messages.push(m));
+      'let sessionGeneration=state.generation,account=state.account,currentUser=state.currentUser; '+source+';return {mount:displayApplication,switchSession:()=>{sessionGeneration=state.generation;account=state.account;currentUser=state.currentUser;}};');
+    // Use the complete, unchanged handler with mutable synthetic session bindings.
+    const {mount,switchSession}=factory(state,tr,locale,stages,v=>labels[v],()=>false,()=>state.role,()=>null,()=>null,false,api,()=>{dashboards++;},m=>messages.push(m));
     const row={id,applicant_id:applicant,status:'submitted',applied_at:'2026-12-15T00:00:00Z',jobs:{title:'Vacancy',companies:{name:'Company',owner_id:user}},application_documents:[]};
     const card=mount(row,user,1,'submitted');document.querySelector('#root').append(card);
     const stage=card.querySelector('select'),[save,refresh]=card.querySelectorAll('button');
@@ -74,7 +73,7 @@ try{
     const second={...row,status:'submitted'};const card2=mount(second,user,1,'submitted');document.querySelector('#root').append(card2);
     const stage2=card2.querySelector('select'),save2=card2.querySelector('button'),notice2=card2.querySelector('[role=status]');
     stage2.value='reviewing';let complete;queue.push(()=>new Promise(r=>{complete=r;}));const pending=save2.onclick();
-    const before=messages.length;state.generation=2;state.account={user:{id:'different'}};state.currentUser={id:'different'};complete([{id,status:'reviewing'}]);await pending;
+    const before=messages.length;state.generation=2;state.account={user:{id:'different'}};state.currentUser={id:'different'};switchSession();complete([{id,status:'reviewing'}]);await pending;
     check(second.status==='submitted'&&messages.length===before&&save2.disabled&&stage2.disabled&&notice2.textContent==='','stale session response cannot update old card or new account');
     check(queue.length===0,'all synthetic replies consumed');
     return {locale,requests:calls.length,patches:count('PATCH'),history,dashboards};
