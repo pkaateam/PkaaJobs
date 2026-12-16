@@ -353,7 +353,7 @@ footer{background:linear-gradient(118deg,#24245f 0%,#343477 58%,#5146a7 100%);co
 }
 @media(max-width:640px){
   .job-layout{display:block}.workspace-steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-  #workspace[data-step="0"]>:not(.workspace-nav),#workspace[data-step="1"]>:not(.workspace-search),#workspace[data-step="2"]>:not(.jobs){display:none}
+  #workspace[data-step="0"]>:not(.workspace-nav),#workspace[data-step="1"]>:not(.workspace-search),#workspace[data-step="2"]>:not(.jobs):not([aria-labelledby="homeSharedHeading"]){display:none}
 }
 .workspace-steps [aria-current=step]{background:var(--blue);color:white}
 :focus-visible{outline:3px solid #7779ed;outline-offset:2px}
@@ -5641,7 +5641,8 @@ commit;
        toggleBookmark(bookmarkKey);
        if(!home)renderSharedVacancyCards(out,serverRows);
      };
-     card.append(tile,detail,select,bookmark);out.append(card);
+     const actions=document.createElement('div');actions.className='job-actions';actions.append(select,bookmark);
+     card.append(tile,detail,actions);out.append(card);
    }
    if(home&&showingOnlySaved){const unavailable=savedJobIds.filter(id=>typeof id==='string'&&id.startsWith('cloud:')).length-rows.length;if(unavailable>0){const notice=document.createElement('p');notice.textContent=tr('Saved published vacancies not currently loaded or available: ','ការងារដែលបានរក្សាទុកមិនទាន់ផ្ទុក ឬមិនមាន៖ ','尚未加载或不可用的收藏职位：')+unavailable;out.append(notice);}}
    if(!rows.length&&!(home&&showingOnlySaved))out.textContent=tr('No matching published vacancies.','មិនមានការងារដែលបានផ្សាយត្រូវនឹងការស្វែងរក។','没有匹配的已发布职位。');

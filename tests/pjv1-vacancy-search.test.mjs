@@ -92,5 +92,7 @@ test('the rest of the integrated host is byte-identical to accepted C16-R01',()=
   ['function renderSharedVacancyCards(','let homeSharedPage']
  ];
  const masked=s=>boundaries.reduce((text,[a,b])=>text.replace(span(text,a,b),a+'/* scoped change */'),s);
- assert.equal(masked(html),masked(parent));
+ const before='#workspace[data-step="2"]>:not(.jobs){display:none}',after='#workspace[data-step="2"]>:not(.jobs):not([aria-labelledby="homeSharedHeading"]){display:none}';
+ assert.ok(html.includes(after));
+ assert.equal(masked(html.replace(after,before)),masked(parent));
 });

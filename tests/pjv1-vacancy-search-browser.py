@@ -53,8 +53,12 @@ def run():
                     reason=cards.locator('.skill-reason').text_content()
                     assert label in reason and '100%' in reason,reason
                     assert {'en':'c++','km':'សេវាកម្ម','zh-Hans':'软件'}[locale] in reason.lower(),reason
+                    cards.wait_for(state='visible',timeout=5000)
                     box=cards.bounding_box()
-                    assert box and box['width']<=width+1,(width,box)
+                    assert box and box['x']>=-1 and box['x']+box['width']<=width+1,(width,box)
+                    for button in cards.locator('button').all():
+                        action=button.bounding_box()
+                        assert action and action['x']>=box['x']-1 and action['x']+action['width']<=box['x']+box['width']+1,(width,action,box)
                     assert page.locator('#candidateDashboard').is_hidden()
                     assert page.locator('#employerVacancies').is_hidden()
                     assert page.locator('#adminControlCenter').is_hidden()
