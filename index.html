@@ -1214,6 +1214,72 @@ footer>.container{position:relative;z-index:1}
  :where(.modalbox,.candidate-panel,.workspace-tools,.navlinks) :is(a[href],button,summary,input,select,textarea):focus-visible{outline-color:Highlight}
 }
 </style>
+
+<style id="pkaajobs-smart-homepage">
+/* Smart, easy public discovery. Keep brand artwork and all protected workflows. */
+.hero{--home-navy:#12304a;--home-teal:#007f86;--home-teal-dark:#00656c;--home-gold:#f4b740;
+  background:radial-gradient(ellipse at 82% 8%,#097780 0%,transparent 60%),linear-gradient(120deg,#12304a 0%,#17495e 62%,#07565f 100%);
+  padding-block:clamp(32px,5.2vw,66px);color:#fff}
+.hero .hero-content{max-width:840px;isolation:isolate}
+.hero .hero-content:after{opacity:.085;z-index:-1;pointer-events:none}
+.hero .eyebrow{color:#f4cc77;font-size:13px;letter-spacing:.09em;font-weight:750}
+.hero h1{font-weight:780;line-height:1.18;letter-spacing:-.04em}
+.hero #heroSubtitle{color:#e5f3f5;font-size:clamp(15px,1.5vw,18px);margin-bottom:22px;max-width:100%}
+#heroSearchForm{width:100%;max-width:800px;align-items:center;gap:9px;border-radius:18px;padding:9px;background:#fff;border:1px solid #eaf5f6;box-shadow:0 16px 42px #07233540}
+#heroSearchForm input,#heroSearchForm select{background:#f5f8fc;border:1px solid #d6e4e9;color:#12304a;font-size:15px;min-height:50px;height:50px}
+#heroSearchForm input:focus,#heroSearchForm select:focus,#heroSearchForm .hero-search-button:focus-visible{outline:3px solid #007f86;outline-offset:2px}
+#heroSearchForm .hero-search-button{background:#00656c;color:#fff;min-height:50px;height:auto;padding:10px 20px;border-radius:12px;font-size:15px;white-space:normal}
+#heroSearchForm .hero-search-button:hover{background:#00515a}
+.hero .hero-note{width:auto;max-width:800px;font-size:14px;color:#e5f3f5;line-height:1.45;margin-top:10px}
+.hero-quick-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:800px;margin:12px 0 10px}
+.hero-quick-controls label{font-size:14px;font-weight:650;color:#e5f3f5}
+.hero-quick-controls select,.hero-quick-controls button{min-height:44px;border-radius:9px;font:inherit;font-size:14px;max-width:100%;min-width:0}
+.hero-quick-controls select{border:1px solid #e1edf0;padding:8px 12px;color:#12304a;background:#fff}
+.hero-quick-controls button{margin-left:auto;border:1px solid #d3e8eb80;background:transparent;color:#fff;padding:8px 13px;cursor:pointer}
+.hero-quick-controls button:hover{background:#ffffff1f}
+.hero-quick-controls :is(select,button):focus-visible{outline:3px solid #f4b740;outline-offset:3px}
+#aiSearchPanel{max-width:800px;width:100%;grid-template-areas:"heading action" "example action";gap:4px 14px;padding:10px 12px;
+  color:#12304a;background:#eff9f9;border:1px solid #b9dfe0;border-radius:14px;box-shadow:0 8px 22px #07233526}
+#aiAssistantTitle{color:#12304a;min-height:44px;font-size:15px}
+#aiSearchPanel .ai-search-tag{background:#d7eeee;color:#14565d;font-size:12px}
+#aiSearchPanel p{color:#38596a;font-size:14px;line-height:1.5;max-width:none}
+#aiSearchPanel #aiParseSearch{background:#00656c;min-height:46px;font-size:14px;padding:10px 15px;white-space:normal}
+#aiSearchPanel #aiParseSearch:hover{background:#00515a}
+#aiSearchPanel :is(button):focus-visible{outline:3px solid #007f86;outline-offset:2px}
+#heroSampleSearch{display:inline-flex;align-items:center;padding:5px 0;min-height:44px;text-align:left;color:#00656c;background:transparent;border:0;font:inherit;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer;white-space:normal}
+#aiSearchFeedback:not(:empty){background:#fff;border:1px solid #cbe5e6;border-radius:9px;padding:9px 11px;color:#12304a;font-size:14px}
+.stats .stat{background:#fff;border:1px solid #dbe8eb;box-shadow:0 7px 22px #12304a0d;border-radius:14px}
+.stats .stat strong{color:#12304a;font-size:clamp(18px,2vw,24px)}
+.stats .stat span{color:#526d7d;font-size:13px}
+#categories{--blue:#00656c;--blue-hover:#007f86;background:#f5f8fc}
+#categories .section-head h2,#jobs .section-head h2{color:#12304a}
+#categories .section-head p{color:#526d7d}
+#categories .career-panel{background:#edf4f7;border-color:#dbe8eb}
+#categories .career-page a{border-color:#d6e4e9;color:#12304a;min-height:115px;font-size:15px}
+#categories .career-icon{color:#00656c;background:#dff1f0}
+#categories .career-page a:is(:hover,:focus-visible){background:#f2fbfa;border-color:#007f86}
+#categories .career-controls button{border-color:#d6e4e9;color:#00656c}
+#categories #careerDots button[aria-current="page"]::before{background:#007f86}
+#jobs.section{--blue:#00656c;--blue-hover:#007f86;background:#f5f8fc!important}
+#jobs .job-card{border-color:#dbe8eb}
+#jobs .job-card:hover,#jobs .job-card:focus-within{border-color:#007f86}
+@media(max-width:600px){
+ .hero .hero-content{max-width:100%}
+ .hero h1{font-size:clamp(27px,7.5vw,35px)}
+ #heroSearchForm{grid-template-columns:minmax(0,1fr);gap:8px;padding:8px;border-radius:14px}
+ #heroSearchForm input,#heroSearchForm select,#heroSearchForm button{grid-column:1/-1;width:100%;min-width:0;font-size:16px}
+ .hero-quick-controls{gap:6px}
+ .hero-quick-controls label{flex:1 0 100%;min-width:0}
+ .hero-quick-controls select{flex:1 1 120px;font-size:16px}
+ .hero-quick-controls button{margin-left:0}
+ #aiSearchPanel{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "example" "action";padding:10px;gap:4px}
+ #aiSearchPanel #aiParseSearch{justify-self:stretch;width:100%;font-size:15px}
+ #categories .career-page a{min-height:64px;font-size:14px;gap:8px}
+ .stats .stat span{font-size:12px;overflow-wrap:anywhere}
+}
+@media(prefers-reduced-motion:reduce){.hero-quick-controls *,#aiSearchPanel *,#categories .career-page *{transition:none!important;animation:none!important}}
+@media(forced-colors:active){.hero-quick-controls :is(select,button):focus-visible,#aiSearchPanel button:focus-visible{outline:3px solid Highlight}}
+</style>
 </head>
 <body>
 <a class="pkaa-skip-link" id="pkaaSkipLink" href="#pkaa-main-content" data-profile-en="Skip to main content" data-profile-km="រំលងទៅមាតិកាចម្បង" data-profile-zh="跳转到主要内容">Skip to main content</a>
@@ -1330,7 +1396,25 @@ footer>.container{position:relative;z-index:1}
         <button class="hero-search-button" type="submit">Search Jobs <span aria-hidden="true">➜</span></button>
       </form>
       <div class="hero-note">Search by job title and location, or leave them blank to browse all vacancies.</div>
-      <div class="ai-search-panel" id="aiSearchPanel"><button type="button" class="ai-search-heading" id="aiAssistantTitle"><span class="ai-spark">✦</span><strong>AI search assistant</strong><span class="ai-search-tag">KH · EN · 中文</span></button><p>Try: “I want a part-time cashier job in Sen Sok”</p><button type="button" class="ai-parse-btn" id="aiParseSearch">✦ Understand my search</button><div id="aiSearchFeedback" aria-live="polite"></div></div>
+      <div class="hero-quick-controls">
+        <label for="heroSearchType" data-profile-en="Job type · local listings" data-profile-km="ប្រភេទការងារ · បញ្ជីក្នុងឧបករណ៍" data-profile-zh="工作类型 · 本地职位">Job type · local listings</label>
+        <select id="heroSearchType">
+          <option value="" data-profile-en="All job types" data-profile-km="ប្រភេទការងារទាំងអស់" data-profile-zh="所有工作类型">All job types</option>
+          <option value="Full-time" data-profile-en="Full-time" data-profile-km="ពេញម៉ោង" data-profile-zh="全职">Full-time</option>
+          <option value="Part-time" data-profile-en="Part-time" data-profile-km="ក្រៅម៉ោង" data-profile-zh="兼职">Part-time</option>
+          <option value="Contract" data-profile-en="Contract" data-profile-km="កិច្ចសន្យា" data-profile-zh="合同">Contract</option>
+          <option value="Temporary" data-profile-en="Temporary" data-profile-km="បណ្តោះអាសន្ន" data-profile-zh="临时工作">Temporary</option>
+          <option value="Internship" data-profile-en="Internship" data-profile-km="ហាត់ការ" data-profile-zh="实习">Internship</option>
+          <option value="Freelance" data-profile-en="Freelance" data-profile-km="ការងារឯករាជ្យ" data-profile-zh="自由职业">Freelance</option>
+        </select>
+        <button id="heroClearSearch" type="button" data-profile-en="Clear search" data-profile-km="សម្អាតការស្វែងរក" data-profile-zh="清除搜索">Clear search</button>
+      </div>
+      <div class="ai-search-panel" id="aiSearchPanel">
+        <button type="button" class="ai-search-heading" id="aiAssistantTitle"><strong data-profile-en="Smart search assistant" data-profile-km="ជំនួយការស្វែងរកឆ្លាតវៃ" data-profile-zh="智能搜索助手">Smart search assistant</strong><span class="ai-search-tag">KH · EN · 中文</span></button>
+        <p><button type="button" id="heroSampleSearch" data-profile-en="Try: part-time cashier in Sen Sok" data-profile-km="សាកល្បង៖ អ្នកលក់ក្រៅម៉ោងនៅសែនសុខ" data-profile-zh="试试：森速兼职销售">Try: part-time cashier in Sen Sok</button></p>
+        <button type="button" class="ai-parse-btn" id="aiParseSearch" data-profile-en="Understand my search" data-profile-km="យល់ពីការស្វែងរករបស់ខ្ញុំ" data-profile-zh="理解我的搜索">Understand my search</button>
+        <div id="aiSearchFeedback" aria-live="polite"></div>
+      </div>
       <datalist id="jobPlaces">
           
           <option value="Banteay Meanchey">Banteay Meanchey</option>
@@ -2651,6 +2735,7 @@ function searchJobs(e, moveToResults = true, featuredOnly = false) {
     type:$('searchType').value, industry:$('searchIndustry').value, qualification:$('searchQualification').value,
     salary:$('searchSalary').value
   };
+  $('heroSearchType').value = appliedSearch.type;
   openWorkspace(2);
   renderJobs();
   if (!moveToResults) return;
@@ -2681,6 +2766,8 @@ function resetJobs() {
   $('heroIndustry').value = '';
   $('searchLocation').value = '';
   $('heroSearchLocation').value = '';
+  $('heroSearchType').value = '';
+  $('aiSearchFeedback').textContent = '';
   ['searchLevel','searchExperience','searchMode','searchType','searchIndustry','searchQualification','searchSalary'].forEach(id => { if ($(id)) $(id).value = ''; });
   showingOnlySaved = false;
   $('jobsSectionHeading').textContent = tr('Latest job opportunities','ឱកាសការងារថ្មីៗ','最新职位');
@@ -3252,12 +3339,22 @@ function applyHomepageSearch(moveToResults) {
   $('searchIndustry').value = $('heroIndustry').value;
   $('searchKeyword').value = $('heroSearchKeyword').value;
   $('searchLocation').value = $('heroSearchLocation').value;
+  $('searchType').value = $('heroSearchType').value;
   searchJobs(null, moveToResults);
 }
 
-$('heroSearchKeyword').addEventListener('input', () => applyHomepageSearch(false));
-$('heroIndustry').addEventListener('change', () => applyHomepageSearch(false));
-$('heroSearchLocation').addEventListener('input', () => applyHomepageSearch(false));
+function refreshHomepageSearch() {
+  $('aiSearchFeedback').textContent = '';
+  applyHomepageSearch(false);
+}
+$('heroSearchKeyword').addEventListener('input', refreshHomepageSearch);
+$('heroIndustry').addEventListener('change', refreshHomepageSearch);
+$('heroSearchLocation').addEventListener('input', refreshHomepageSearch);
+$('heroSearchType').addEventListener('change', refreshHomepageSearch);
+$('heroClearSearch').addEventListener('click', () => {
+  resetJobs();
+  $('heroSearchKeyword').focus({preventScroll:true});
+});
 $('heroSearchForm').addEventListener('submit', event => {
   event.preventDefault();
   applyHomepageSearch(true);
@@ -4598,7 +4695,7 @@ function parseLocalJobIntent(raw){
  if(!button||!feedback)return;
  document.getElementById('aiAssistantTitle').addEventListener('click',()=>button.click());
  button.addEventListener('click',()=>{
-  const keywordInput=document.getElementById('heroSearchKeyword'),locInput=document.getElementById('heroSearchLocation'),typeInput=document.getElementById('searchType');
+  const keywordInput=document.getElementById('heroSearchKeyword'),locInput=document.getElementById('heroSearchLocation'),typeInput=document.getElementById('heroSearchType');
   const raw=keywordInput.value.trim()||locInput.value.trim();
   const parsed=parseLocalJobIntent(raw);
   if(!parsed.valid){
@@ -4607,13 +4704,20 @@ function parseLocalJobIntent(raw){
   }
   keywordInput.value=parsed.keyword;
   if(parsed.location)selectHeroLocation(parsed.location);
-  document.getElementById('searchKeyword').value=parsed.keyword;
-  document.getElementById('searchLocation').value=locInput.value;
   if(parsed.type)typeInput.value=parsed.type;
-  const parts=[parsed.keyword&&tr('Job or keyword: ','ការងារ ឬពាក្យគន្លឹះ៖ ','职位或关键词：')+parsed.keyword,locInput.value&&tr('Location: ','ទីតាំង៖ ','地点：')+locInput.value,typeInput.value&&tr('Type: ','ប្រភេទ៖ ','类型：')+typeInput.value].filter(Boolean);
+  const parts=[parsed.keyword&&tr('Job or keyword: ','ការងារ ឬពាក្យគន្លឹះ៖ ','职位或关键词：')+parsed.keyword,locInput.value&&tr('Location: ','ទីតាំង៖ ','地点：')+locInput.value,typeInput.value&&tr('Type: ','ប្រភេទ៖ ','类型：')+(typeInput.selectedOptions[0]?.textContent||typeInput.value)].filter(Boolean);
   feedback.textContent=tr('Review the editable filters: ','ពិនិត្យតម្រងដែលអាចកែបាន៖ ','请检查可编辑筛选条件：')+parts.join(' · ')+'. '+tr('Local rule-based assistance, not a connected AI model.','ជំនួយតាមច្បាប់ក្នុងកម្មវិធីរុករក មិនមែនម៉ូដែល AI ដែលបានភ្ជាប់ទេ។','本地规则辅助，并非已连接的 AI 模型。');
-  if(typeof searchJobs==='function')searchJobs(null,true);
+  applyHomepageSearch(true);
  });
+ document.getElementById('heroSampleSearch').addEventListener('click',()=>{
+  const keywordInput=document.getElementById('heroSearchKeyword');
+  keywordInput.value=tr('I want a part-time cashier job in Sen Sok','ខ្ញុំចង់រកការងារក្រៅម៉ោង ជាអ្នកលក់ នៅសែនសុខ','我想在森速找一份兼职销售工作');
+  $('heroSearchLocation').value='';
+  $('heroSearchType').value='';
+  feedback.textContent='';
+  keywordInput.focus({preventScroll:true});
+ });
+ window.addEventListener('pkaa-auth-locale',()=>{feedback.textContent='';});
 })();
 
 $('year').textContent = new Date().getFullYear();
