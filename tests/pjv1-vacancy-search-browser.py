@@ -52,7 +52,9 @@ def run():
                     assert cards.locator('h3').text_content()==expected
                     reason=cards.locator('.skill-reason').text_content()
                     assert label in reason and '100%' in reason,reason
-                    assert {'en':'c++','km':'សេវាកម្ម','zh-Hans':'软件'}[locale] in reason.lower(),reason
+                    # ICU dictionaries may segment Khmer or Chinese differently. Verify all matched text, not one assumed token boundary.
+                    hits=reason.split(' · ')[1].split(', ')
+                    assert ''.join(hits).lower()==query.lower(),reason
                     cards.wait_for(state='visible',timeout=5000)
                     box=cards.bounding_box()
                     assert box and box['x']>=-1 and box['x']+box['width']<=width+1,(width,box)
