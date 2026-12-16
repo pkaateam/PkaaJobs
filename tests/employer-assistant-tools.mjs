@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {buildEmployerVacancyDescription,suggestEmployerInterviewQuestions} from '../server/proposals/employer-assistant-tools.mjs';
+const context={ownerId:'98000000-0000-4000-8000-000000000001',role:'employer',companyId:'98000000-0000-4000-8000-000000000002',verificationStatus:'verified',active:true};
+const draft={title:'Customer Support Specialist',companySummary:'We help customers solve product and service questions with care and clear communication.',responsibilities:['Respond to customer questions through approved support channels','Document recurring issues and share product feedback'],requirements:['Clear written communication','Experience using customer support tools'],location:'Phnom Penh, Cambodia',employmentType:'Full-time',salaryRange:null};
+const built=buildEmployerVacancyDescription(context,draft,{enabled:true});
+assert.equal(built.status,'draft_for_employer_editing');assert.match(built.description,/Key responsibilities/);assert.match(built.description,/Requirements/);assert.match(built.description,/Compensation/);assert.equal(built.requiresEmployerReview,true);assert.equal(built.publicationAuthorized,false);
+const guide=suggestEmployerInterviewQuestions(context,{title:draft.title,responsibilities:draft.responsibilities,requirements:draft.requirements},{enabled:true});
+assert.equal(guide.status,'interview_guide_for_employer_review');assert.equal(guide.questions.length,6);assert.ok(guide.questions.every(q=>q.question&&q.evidence));assert.match(guide.fairnessNote,/protected\/personal characteristics/);assert.equal(guide.decisionAuthority,false);assert.equal(guide.candidateRanking,false);assert.equal(guide.automaticRejection,false);
+assert.equal(buildEmployerVacancyDescription(context,draft).status,'unavailable');
+assert.equal(suggestEmployerInterviewQuestions({...context,verificationStatus:'pending'},{title:draft.title,responsibilities:draft.responsibilities,requirements:draft.requirements},{enabled:true}).status,'unavailable');
+assert.equal(buildEmployerVacancyDescription(context,{...draft,unexpected:true},{enabled:true}).status,'unavailable');
+assert.equal(suggestEmployerInterviewQuestions(context,{title:draft.title,responsibilities:[],requirements:[]},{enabled:true}).status,'unavailable');
+assert.equal(buildEmployerVacancyDescription(context,{...draft,companySummary:'bad\u0000input'},{enabled:true}).status,'unavailable');
+console.log('PASS P4.1 employer tools: editable vacancy-description draft, role-related interview guide, verified-employer scope, fairness guardrails and no publication/contact/hiring authority');
