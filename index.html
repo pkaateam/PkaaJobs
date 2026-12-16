@@ -6374,9 +6374,11 @@ commit;
    let busy=false,uncertain=false;
    const reportStage=message=>{stageNotice.textContent=message;status(message);};
    const syncControls=()=>{
-     save.disabled=stage.disabled=!active()||busy||uncertain||!hiringStages.includes(row.status);
-     refresh.hidden=!uncertain;
-     refresh.disabled=!active()||busy;
+     const permitted=active();
+     save.disabled=stage.disabled=!permitted||busy||uncertain||!hiringStages.includes(row.status);
+     refresh.hidden=!permitted||!uncertain;
+     refresh.disabled=!permitted||busy;
+     if(!permitted)stageNotice.textContent='';
    };
    stage.onchange=()=>{if(active()&&!save.disabled)stageNotice.textContent='';};
    for(const value of hiringStages)stage.add(new Option(applicationStageLabel(value),value));
