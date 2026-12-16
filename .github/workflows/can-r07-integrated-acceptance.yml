@@ -16,6 +16,15 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/int-r03-b-alert-*.test.mjs
+      - name: Verify and execute recovered CAN-R07 historical component evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object server/proposals/candidate-alert-notification-review.mjs)" = 3266ead45cf18b0c355cd9437ae2dee408d7ed7f
+          test "$(git hash-object tests/candidate-alert-cloud-client.mjs)" = ac2b0bc3145bf0f456c73ba513b6fd7c075affc9
+          test "$(git hash-object tests/candidate-alert-workspace.mjs)" = b6d3bfb23abeac596f272cdd299ec71ea020193f
+          node tests/candidate-alert-cloud-client.mjs
+          node tests/candidate-alert-workspace.mjs
   chromium:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
