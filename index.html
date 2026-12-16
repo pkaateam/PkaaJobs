@@ -1225,7 +1225,7 @@ footer>.container{position:relative;z-index:1}
   <div class="container">
     <div class="topbar-msg">
       <span class="market-label" aria-label="Cambodia">KH</span>
-      <span>PkaaChaan Team</span>
+      <span>PkaaTeam</span>
     </div>
     <div class="topbar-right">
       <div id="topbarUserNotice" class="topbar-user-status">
@@ -1314,7 +1314,7 @@ footer>.container{position:relative;z-index:1}
   <button class="workspace-action" data-km="ពាក្យសុំការងាររបស់ខ្ញុំ" type="button" onclick="openApplicationsModal()">My applications</button>
   <button class="workspace-action" id="sharedNotificationShortcut" data-km="ការជូនដំណឹង" type="button" onclick="showInbox()">Notifications <span id="sharedNotificationHeaderBadge" class="shared-notification-header-badge" hidden aria-live="polite" aria-atomic="true"></span></button>
   <button class="workspace-action" data-km="ជំនួយ" type="button" onclick="openModal('supportModal')">Support</button>
-  <button class="workspace-action staff-action" data-km="ក្រុម PkaaChaan" type="button" onclick="showAdmin()">PkaaChaan Team</button>
+  <button class="workspace-action staff-action" data-km="ក្រុម PkaaTeam" type="button" onclick="showAdmin()">PkaaTeam</button>
 </nav>
 </div>
   <!-- Hero -->
@@ -1778,7 +1778,7 @@ footer>.container{position:relative;z-index:1}
 </div></div>
 <div class="modal" id="supportModal"><div class="modalbox" role="dialog" aria-modal="true" aria-labelledby="supportTitle">
   <div class="modalhead"><h2 id="supportTitle">PkaaJobs help</h2><button class="close" aria-label="Close" onclick="closeModal('supportModal')">×</button></div>
-  <p>Open My applications to track a job application. Employers can submit a vacancy for review from the Workspace pane. Open PkaaChaan Team to approve or reject a submission.</p>
+  <p>Open My applications to track a job application. Employers can submit a vacancy for review from the Workspace pane. Open PkaaTeam to approve or reject a submission.</p>
   <section aria-labelledby="supportDataTitle">
 <h3 id="supportDataTitle" data-profile-en="Data handling — development notice" data-profile-km="ការគ្រប់គ្រងទិន្នន័យ — សេចក្ដីជូនដំណឹងអំពីការអភិវឌ្ឍ" data-profile-zh="数据处理 — 开发阶段说明">Data handling — development notice</h3>
 <p data-profile-en="Some drafts, preferences and imported vacancies may be stored in this browser. Cloud accounts use Supabase for authentication and connected account data, including profiles, applications and private documents." data-profile-km="សេចក្ដីព្រាង ចំណូលចិត្ត និងការងារដែលបាននាំចូលមួយចំនួនអាចត្រូវបានរក្សាទុកក្នុងកម្មវិធីរុករកនេះ។ គណនីអនឡាញប្រើ Supabase សម្រាប់ការផ្ទៀងផ្ទាត់ និងទិន្នន័យគណនី រួមទាំងប្រវត្តិរូប ពាក្យសុំការងារ និងឯកសារឯកជន។" data-profile-zh="部分草稿、偏好和导入职位可能保存在此浏览器中。云端账户使用 Supabase 进行身份验证并存储关联账户数据，包括个人资料、求职申请和私密文件。">Some drafts, preferences and imported vacancies may be stored in this browser. Cloud accounts use Supabase for authentication and connected account data, including profiles, applications and private documents.</p>
@@ -3908,7 +3908,7 @@ function requireLocalAdmin() {
   closeModal('qualityAdmin');
   $('adminPassphrase').value = '';
   const configured = Boolean(readLocal(lockKey, null));
-  $('adminLockTitle').textContent = configured ? 'Unlock PkaaChaan Team' : 'Set up the local admin lock';
+  $('adminLockTitle').textContent = configured ? 'Unlock PkaaTeam' : 'Set up the local admin lock';
   $('adminConfirmGroup').hidden = configured;
   $('adminConfirm').required = !configured;
   $('adminPassphrase').autocomplete = configured ? 'current-password' : 'new-password';
