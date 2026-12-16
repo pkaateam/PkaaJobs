@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "scope": "INT-R03-C16-R01",
+  "parentRevision": "7df4cbebe089bd3b4fecd6e32840186fee343877",
+  "acceptedUXReference": "0cf4049cc0b6df865bab32052f42eb13ae3cc4c3",
+  "priorRun": 49750348789,
+  "priorJobs": {
+    "sourceAndUX": {
+      "id": 153259973448,
+      "result": "failure",
+      "reason": "UX-R56 missing accepted history function boundary; UX-R55 and source assertions passed"
+    },
+    "nativeAuthAI": {
+      "id": 153259973998,
+      "result": "success"
+    },
+    "nativeOfflineAndAlerts": {
+      "id": 153259974004,
+      "result": "success"
+    }
+  },
+  "newAcceptance": {
+    "status": "pending",
+    "required": [
+      "source-and-ux",
+      "native-offline-and-alerts",
+      "native-auth-ai"
+    ],
+    "historicalIntegrity": "unchanged; replay on historical revision and independently assert exact R01 deltas",
+    "productionReady": false
+  },
+  "registers": {
+    "builds": 101,
+    "mbm": 118,
+    "domains": 30,
+    "engines": 154,
+    "views": 135,
+    "build021": "Application Tracking — partial, remediation pending",
+    "itemLevelReconciliation": "open; preserve existing identities and dispositions",
+    "newClosures": 0
+  },
+  "open": [
+    "full historical mandatory integrated CI",
+    "authenticated persistent recruitment and alerts",
+    "private storage",
+    "physical restoration",
+    "combined synthetic cleanup",
+    "authoritative MDM certification"
+  ]
+}
