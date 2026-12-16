@@ -2809,6 +2809,9 @@ const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser
  if(path.endsWith('/review_pending_vacancy'))return adminJob;
  throw Error('Unexpected mock request');
 }};
+const advisoryStart=source.indexOf(" const adminAdvisoryAuditReleased="), advisoryEnd=source.indexOf(" function administratorReportAdvice(",advisoryStart);
+assert.ok(advisoryStart>=0&&advisoryEnd>advisoryStart);
+runInNewContext(source.slice(advisoryStart,advisoryEnd),adminCtx);
 for(const [begin,end] of [[" let adminVerificationRevision=0;"," function adminRevocationSession("],[" let adminVacancyRevision=0;"," let vacancyHealthRevision=0;"]]){
  const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
 }
@@ -2879,13 +2882,13 @@ assert.equal(adminVacancyOutput.children.length,1);assert.equal(adminVacancyOutp
 vacancyQueue=[{...adminVacancyRow,created_by:adminId,companies:{...adminVacancyRow.companies,owner_id:adminId}}];
 await adminHandlers.adminVacancyRefresh();
 const selfCard=adminVacancyOutput.children[0],selfButtons=selfCard.children.filter(x=>x.tag==='button');
-assert.equal(selfButtons.length,2);assert.ok(selfButtons.every(x=>x.disabled));
+assert.equal(selfButtons.length,3);assert.equal(selfButtons.filter(x=>x.textContent==='Record advisory acknowledgment').length,1);assert.ok(selfButtons.every(x=>x.disabled));
 const beforeSelf=adminRequests.length;for(const button of selfButtons)await button.onclick();assert.equal(adminRequests.length,beforeSelf);
 vacancyQueue=[adminVacancyRow];await adminHandlers.adminVacancyRefresh();
 const uncertainCard=adminVacancyOutput.children[0],uncertainButtons=uncertainCard.children.filter(x=>x.tag==='button');
 let attempts=0;adminCtx.api=(path,method,body)=>{if(path.endsWith('/review_pending_vacancy')){attempts++;throw Error('Network interrupted');}return originalAdminApi(path,method,body);};
-await uncertainButtons[0].onclick();assert.ok(uncertainButtons.every(x=>x.disabled));
-await uncertainButtons[0].onclick();assert.equal(attempts,1);assert.match(uncertainCard.children.at(-1).textContent,/Refresh the queue/);
+await uncertainButtons.find(x=>x.textContent==='Approve and publish').onclick();assert.ok(uncertainButtons.every(x=>x.disabled));
+await uncertainButtons.find(x=>x.textContent==='Approve and publish').onclick();assert.equal(attempts,1);assert.match(uncertainCard.children.at(-1).textContent,/Refresh the queue/);
 adminCtx.api=originalAdminApi;await adminHandlers.adminVacancyRefresh();
 assert.equal(adminVacancyOutput.children[0].children.find(x=>x.textContent==='Approve and publish').disabled,false);
 console.log('PASS administrator queue refresh race, self-review controls and uncertain-write retry lock');
@@ -3080,13 +3083,19 @@ incTestNodes.adminIncidentIdFilter.value='';
 incTestAllowed=false;await assert.rejects(incTestHandlers.adminIncidentRefresh(),/Administrator required/);await assert.rejects(incTestHandlers.adminIncidentCreate(),/Administrator required/);
 console.log('PASS security incident recording, history, status transitions, retry locks and role gate');
 
-const isSummaryStart=source.indexOf(' let adminIncidentSummaryRevision=0;'),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
+const isSummaryStart=source.indexOf(' function securityRiskAdvice('),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
 assert.ok(isSummaryStart>=0&&isSummaryEnd>isSummaryStart);
 const isSummaryNodes={adminIncidentSummaryMetrics:stageNode('div'),adminIncidentSummaryStatus:stageNode('p')},isSummaryHandlers={};
 let isSummaryAllowed=true,isSummaryReply={as_of:'2026-12-02T08:00:00Z',total:5,open:2,investigating:1,resolved:2,active_critical:1,active_high:2,created_24h:1};
 const isSummaryCtx={locale:'en',tr:x=>x,incidentSession:()=>()=>isSummaryAllowed,el:id=>isSummaryNodes[id],document:{createElement:stageNode},handle:(id,fn)=>isSummaryHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_security_incident_summary');assert.equal(method,'POST');return isSummaryReply;}};
+runInNewContext(source.slice(advisoryStart,advisoryEnd),isSummaryCtx);
 runInNewContext(source.slice(isSummaryStart,isSummaryEnd),isSummaryCtx);
-await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,7);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
+await isSummaryHandlers.adminIncidentSummaryRefresh();const summaryChildren=isSummaryNodes.adminIncidentSummaryMetrics.children;
+assert.equal(summaryChildren.slice(0,7).filter(node=>node.tag==='p').length,7);
+assert.match(summaryChildren[7].textContent,/Advisory only/);
+assert.match(summaryChildren[8].textContent,/Review evidence independently/);
+assert.equal(summaryChildren[9].disabled,true);
+assert.equal(summaryChildren.length,11);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
 isSummaryReply={...isSummaryReply,active_high:3};await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,0);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/unavailable/);
 isSummaryAllowed=false;await assert.rejects(isSummaryHandlers.adminIncidentSummaryRefresh(),/Administrator required/);
 console.log('PASS incident summary totals, severity alerts, and role guard');
@@ -3218,8 +3227,18 @@ assert.ok(overviewStart>=0&&overviewEnd>overviewStart);
 const ovNodes={adminOverviewStatus:stageNode('p'),adminOverviewMetrics:stageNode('div')},ovHandlers={};
 let ovAllowed=true,ovReply={as_of:'2026-12-02T00:00:00Z',accounts_with_roles:5,candidates:4,employers:2,administrators:1,moderators:0,companies:2,verified_companies:1,pending_verifications:1,applications:3,vacancy_health:{total:4,current_public:1,pending:1,expired:1,closed:1,due_expiration:0,invalid_company:0,expired_last_24h:5}};
 const ovCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&ovAllowed,el:id=>ovNodes[id],document:{createElement:stageNode},handle:(id,fn)=>ovHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_control_overview');assert.equal(method,'POST');return ovReply;}};
+ovCtx.document.createDocumentFragment=()=>stageNode('fragment');
+ovNodes.adminOverviewMetrics.replaceChildren=function(...nodes){
+ this.children=nodes.flatMap(n=>n.tag==='fragment'?n.children:[n]);
+};
 runInNewContext(source.slice(overviewStart,overviewEnd),ovCtx);
-await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,17);assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
+await ovHandlers.adminOverviewRefresh();const metrics=ovNodes.adminOverviewMetrics.children;
+assert.equal(metrics.findIndex(n=>n.tag==='h4'),17);
+assert.ok(metrics.some(n=>n.textContent==='Administrator operational report'));
+assert.ok(metrics.some(n=>n.textContent.includes('Review evidence independently')));
+const advisoryControls=metrics.filter(n=>n.tag==='button');
+assert.equal(advisoryControls.length,2);
+assert.ok(advisoryControls.every(n=>n.disabled));assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
 ovReply={...ovReply,verified_companies:3};await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,0);assert.match(ovNodes.adminOverviewStatus.textContent,/unavailable/);
 ovReply={...ovReply,verified_companies:1};let releaseOverview;ovCtx.api=()=>new Promise(resolve=>releaseOverview=resolve);const ovPending=ovHandlers.adminOverviewRefresh();ovCtx.sessionGeneration++;releaseOverview(ovReply);await ovPending;assert.equal(ovNodes.adminOverviewMetrics.children.length,0);
 ovAllowed=false;await assert.rejects(ovHandlers.adminOverviewRefresh(),/Administrator required/);
