@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 const html=await readFile('index.html','utf8');
-const css=html.split('\n').filter(l=>l.includes('#candidateCloudAlertRoot')).filter(l=>!l.trim().startsWith('//')&&!l.includes("root.id=")).join('\n');
+// Preserve the original contiguous CSS, including the forced-colors media wrapper.
+// Selector-only line filtering incorrectly applied its declarations in normal mode.
+const cssStart='#candidateCloudAlertRoot{min-width:0;max-width:100%;overflow-wrap:anywhere}';
+const cssEnd='#candidateDashboard summary{';
+const start=html.indexOf(cssStart),end=html.indexOf(cssEnd,start);
+assert.ok(start>=0&&end>start,'Expected contiguous host alert styling');
+const css=html.slice(start,end);
+assert.match(css,/@media\(forced-colors:active\)\s*\{/);
 const fixture='<meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style><div id="candidateCloudAlertRoot"></div>';
 const server=createServer(async(req,res)=>{try{if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end(fixture);return;}if(!['/client/proposals/candidate-alert-workspace.mjs','/client/proposals/candidate-alert-cloud-client.mjs'].includes(req.url)){res.writeHead(404).end();return;}res.setHeader('Content-Type','text/javascript');res.end(await readFile('.'+req.url));}catch{res.writeHead(500).end();}});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -30,6 +37,16 @@ try{
    await page.locator('input').first().waitFor();
    assert.equal(await page.evaluate(()=>window.calls),1);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   const selected=page.locator('#candidateCloudAlertRoot button[aria-pressed="true"]');
+   assert.equal(await selected.count(),1);
+   assert.equal(await selected.evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(16, 43, 70)');
+   assert.equal(await selected.evaluate(n=>getComputedStyle(n).forcedColorAdjust),'auto');
+   assert.ok(await page.locator('#candidateCloudAlertRoot :is(input,select,button)').evaluateAll(nodes=>nodes.every(n=>n.getBoundingClientRect().height>=44)));
+   await page.emulateMedia({forcedColors:'active'});
+   assert.equal(await page.evaluate(()=>matchMedia('(forced-colors: active)').matches),true);
+   assert.equal(await selected.evaluate(n=>getComputedStyle(n).forcedColorAdjust),'none');
+   await page.emulateMedia({forcedColors:'none'});
+   assert.equal(await selected.evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(16, 43, 70)');
    await page.evaluate(()=>window.switchAccount());
    assert.equal(await page.locator('input').count(),0);
    assert.equal(await page.evaluate(()=>window.calls),1);

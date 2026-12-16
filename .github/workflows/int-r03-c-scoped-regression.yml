@@ -1,7 +1,7 @@
 name: INT-R03-C scoped regression reconciliation
 on:
   push:
-    branches: [develop/int-r03-c-combined-runtime]
+    branches: [develop/int-r03-c-combined-runtime, develop/int-r03-c-css-fixture]
 permissions:
   contents: read
 jobs:
