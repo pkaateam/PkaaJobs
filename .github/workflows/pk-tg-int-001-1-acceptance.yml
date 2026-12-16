@@ -19,7 +19,10 @@ on:
     paths:
       - 'server/proposals/telegram-bot.mjs'
       - 'server/proposals/telegram-intent.mjs'
+      - 'server/proposals/telegram-public-vacancies.mjs'
+      - 'server/proposals/telegram-job-search-composition.mjs'
       - 'tests/telegram-bot.mjs'
+      - 'tests/telegram-job-search-composition.mjs'
       - 'previews/telegram-mini-app.html'
       - 'previews/telegram-mini-app-preview.mjs'
       - 'tests/telegram-mini-app-preview.mjs'
@@ -46,6 +49,7 @@ jobs:
           node --check server/proposals/telegram-public-vacancies.mjs
           node --check server/proposals/telegram-job-search-composition.mjs
           node --check tests/telegram-bot.mjs
+          node --check tests/telegram-job-search-composition.mjs
           node --check previews/telegram-mini-app-preview.mjs
           node --check tests/telegram-mini-app-preview.mjs
       - name: Telegram bot isolated behavior acceptance
