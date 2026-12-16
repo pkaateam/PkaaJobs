@@ -23,6 +23,15 @@ jobs:
           set -euo pipefail
           test "$(git hash-object server/proposals/account-access-recovery-handlers.mjs)" = ac4e6edc4670029c37a7983f5d5f395c96606e0f
           node --test tests/can-r07-account-recovery-boundary.test.mjs
+      - name: Verify accepted shared account lifecycle regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object server/proposals/account-access-service.mjs)" = 81da7d9dbc9445701b16a03d49680d0c5c962898
+          test "$(git hash-object server/proposals/account-access-reconciliation-service.mjs)" = 3a11996f40d5f1e03a1539a8eb791471fdf2e413
+          test "$(git hash-object server/proposals/administrator-request-authorizer.mjs)" = a4374e28524df2317ad2e455b7657df8a7d761a3
+          test "$(git hash-object tests/account-access-orchestrator.mjs)" = 589d842451a0679be8d6899e0e13af2a5020fd02
+          node tests/account-access-orchestrator.mjs
       - name: Verify and execute recovered CAN-R07 historical component evidence
         shell: bash
         run: |
