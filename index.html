@@ -1216,53 +1216,53 @@ footer>.container{position:relative;z-index:1}
 </style>
 
 <style id="pkaajobs-smart-homepage">
-/* Smart, easy public discovery. Keep brand artwork and all protected workflows. */
-.hero{--home-navy:#12304a;--home-teal:#007f86;--home-teal-dark:#00656c;--home-gold:#f4b740;
-  background:radial-gradient(ellipse at 82% 8%,#097780 0%,transparent 60%),linear-gradient(120deg,#12304a 0%,#17495e 62%,#07565f 100%);
+/* Smart public discovery in the original PkaaJobs indigo/violet identity. */
+.hero{--home-indigo:#342f80;--home-accent:#5143c7;--home-focus:#a9d8ff;
+  background:linear-gradient(120deg,#24245f,#342f80 60%,#5143a7);
   padding-block:clamp(32px,5.2vw,66px);color:#fff}
 .hero .hero-content{max-width:840px;isolation:isolate}
 .hero .hero-content:after{opacity:.085;z-index:-1;pointer-events:none}
-.hero .eyebrow{color:#f4cc77;font-size:13px;letter-spacing:.09em;font-weight:750}
+.hero .eyebrow{color:#a9d8ff;font-size:13px;letter-spacing:.09em;font-weight:750}
 .hero h1{font-weight:780;line-height:1.18;letter-spacing:-.04em}
-.hero #heroSubtitle{color:#e5f3f5;font-size:clamp(15px,1.5vw,18px);margin-bottom:22px;max-width:100%}
-#heroSearchForm{width:100%;max-width:800px;align-items:center;gap:9px;border-radius:18px;padding:9px;background:#fff;border:1px solid #eaf5f6;box-shadow:0 16px 42px #07233540}
-#heroSearchForm input,#heroSearchForm select{background:#f5f8fc;border:1px solid #d6e4e9;color:#12304a;font-size:15px;min-height:50px;height:50px}
-#heroSearchForm input:focus,#heroSearchForm select:focus,#heroSearchForm .hero-search-button:focus-visible{outline:3px solid #007f86;outline-offset:2px}
-#heroSearchForm .hero-search-button{background:#00656c;color:#fff;min-height:50px;height:auto;padding:10px 20px;border-radius:12px;font-size:15px;white-space:normal}
-#heroSearchForm .hero-search-button:hover{background:#00515a}
-.hero .hero-note{width:auto;max-width:800px;font-size:14px;color:#e5f3f5;line-height:1.45;margin-top:10px}
+.hero #heroSubtitle{color:#f0edff;font-size:clamp(15px,1.5vw,18px);margin-bottom:22px;max-width:100%}
+#heroSearchForm{width:100%;max-width:800px;align-items:center;gap:9px;border-radius:18px;padding:9px;background:#fff;border:1px solid #e3e1ef;box-shadow:0 16px 42px #15183240}
+#heroSearchForm input,#heroSearchForm select{background:#f7f6fc;border:1px solid #e0ddef;color:#171b36;font-size:15px;min-height:50px;height:50px}
+#heroSearchForm input:focus,#heroSearchForm select:focus,#heroSearchForm .hero-search-button:focus-visible{outline:3px solid #5143c7;outline-offset:2px}
+#heroSearchForm .hero-search-button{background:#342f80;color:#fff;min-height:50px;height:auto;padding:10px 20px;border-radius:12px;font-size:15px;white-space:normal}
+#heroSearchForm .hero-search-button:hover{background:#29246b}
+.hero .hero-note{width:auto;max-width:800px;font-size:14px;color:#f0edff;line-height:1.45;margin-top:10px}
 .hero-quick-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:800px;margin:12px 0 10px}
-.hero-quick-controls label{font-size:14px;font-weight:650;color:#e5f3f5}
+.hero-quick-controls label{font-size:14px;font-weight:650;color:#f0edff}
 .hero-quick-controls select,.hero-quick-controls button{min-height:44px;border-radius:9px;font:inherit;font-size:14px;max-width:100%;min-width:0}
-.hero-quick-controls select{border:1px solid #e1edf0;padding:8px 12px;color:#12304a;background:#fff}
-.hero-quick-controls button{margin-left:auto;border:1px solid #d3e8eb80;background:transparent;color:#fff;padding:8px 13px;cursor:pointer}
+.hero-quick-controls select{border:1px solid #e0ddef;padding:8px 12px;color:#171b36;background:#fff}
+.hero-quick-controls button{margin-left:auto;border:1px solid #e5e1ff80;background:transparent;color:#fff;padding:8px 13px;cursor:pointer}
 .hero-quick-controls button:hover{background:#ffffff1f}
-.hero-quick-controls :is(select,button):focus-visible{outline:3px solid #f4b740;outline-offset:3px}
+.hero-quick-controls :is(select,button):focus-visible{outline:3px solid #a9d8ff;outline-offset:3px}
 #aiSearchPanel{max-width:800px;width:100%;grid-template-areas:"heading action" "example action";gap:4px 14px;padding:10px 12px;
-  color:#12304a;background:#eff9f9;border:1px solid #b9dfe0;border-radius:14px;box-shadow:0 8px 22px #07233526}
-#aiAssistantTitle{color:#12304a;min-height:44px;font-size:15px}
-#aiSearchPanel .ai-search-tag{background:#d7eeee;color:#14565d;font-size:12px}
-#aiSearchPanel p{color:#38596a;font-size:14px;line-height:1.5;max-width:none}
-#aiSearchPanel #aiParseSearch{background:#00656c;min-height:46px;font-size:14px;padding:10px 15px;white-space:normal}
-#aiSearchPanel #aiParseSearch:hover{background:#00515a}
-#aiSearchPanel :is(button):focus-visible{outline:3px solid #007f86;outline-offset:2px}
-#heroSampleSearch{display:inline-flex;align-items:center;padding:5px 0;min-height:44px;text-align:left;color:#00656c;background:transparent;border:0;font:inherit;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer;white-space:normal}
-#aiSearchFeedback:not(:empty){background:#fff;border:1px solid #cbe5e6;border-radius:9px;padding:9px 11px;color:#12304a;font-size:14px}
-.stats .stat{background:#fff;border:1px solid #dbe8eb;box-shadow:0 7px 22px #12304a0d;border-radius:14px}
-.stats .stat strong{color:#12304a;font-size:clamp(18px,2vw,24px)}
-.stats .stat span{color:#526d7d;font-size:13px}
-#categories{--blue:#00656c;--blue-hover:#007f86;background:#f5f8fc}
-#categories .section-head h2,#jobs .section-head h2{color:#12304a}
-#categories .section-head p{color:#526d7d}
-#categories .career-panel{background:#edf4f7;border-color:#dbe8eb}
-#categories .career-page a{border-color:#d6e4e9;color:#12304a;min-height:115px;font-size:15px}
-#categories .career-icon{color:#00656c;background:#dff1f0}
-#categories .career-page a:is(:hover,:focus-visible){background:#f2fbfa;border-color:#007f86}
-#categories .career-controls button{border-color:#d6e4e9;color:#00656c}
-#categories #careerDots button[aria-current="page"]::before{background:#007f86}
-#jobs.section{--blue:#00656c;--blue-hover:#007f86;background:#f5f8fc!important}
-#jobs .job-card{border-color:#dbe8eb}
-#jobs .job-card:hover,#jobs .job-card:focus-within{border-color:#007f86}
+  color:#171b36;background:#f8f8fb;border:1px solid #dedcf0;border-radius:14px;box-shadow:0 8px 22px #342f8026}
+#aiAssistantTitle{color:#171b36;min-height:44px;font-size:15px}
+#aiSearchPanel .ai-search-tag{background:#eeecff;color:#342f80;font-size:12px}
+#aiSearchPanel p{color:#625e80;font-size:14px;line-height:1.5;max-width:none}
+#aiSearchPanel #aiParseSearch{background:#342f80;min-height:46px;font-size:14px;padding:10px 15px;white-space:normal}
+#aiSearchPanel #aiParseSearch:hover{background:#29246b}
+#aiSearchPanel :is(button):focus-visible{outline:3px solid #5143c7;outline-offset:2px}
+#heroSampleSearch{display:inline-flex;align-items:center;padding:5px 0;min-height:44px;text-align:left;color:#342f80;background:transparent;border:0;font:inherit;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer;white-space:normal}
+#aiSearchFeedback:not(:empty){background:#fff;border:1px solid #dedcf0;border-radius:9px;padding:9px 11px;color:#171b36;font-size:14px}
+.stats .stat{background:#fff;border:1px solid #e3e1ef;box-shadow:0 7px 22px #342f800d;border-radius:14px}
+.stats .stat strong{color:#171b36;font-size:clamp(18px,2vw,24px)}
+.stats .stat span{color:#657586;font-size:13px}
+#categories{--blue:#342f80;--blue-hover:#5143c7;background:#f5f6fb}
+#categories .section-head h2,#jobs .section-head h2{color:#171b36}
+#categories .section-head p{color:#657586}
+#categories .career-panel{background:#f6f5fc;border-color:#e3e1ef}
+#categories .career-page a{border-color:#dedbee;color:#342f80;min-height:115px;font-size:15px}
+#categories .career-icon{color:#5143af;background:#efedfc}
+#categories .career-page a:is(:hover,:focus-visible){background:#f0edff;border-color:#5143c7}
+#categories .career-controls button{border-color:#dedbee;color:#342f80}
+#categories #careerDots button[aria-current="page"]::before{background:#5143c7}
+#jobs.section{--blue:#342f80;--blue-hover:#5143c7;background:#f5f6fb!important}
+#jobs .job-card{border-color:#e3e1ef}
+#jobs .job-card:hover,#jobs .job-card:focus-within{border-color:#5143c7}
 @media(max-width:600px){
  .hero .hero-content{max-width:100%}
  .hero h1{font-size:clamp(27px,7.5vw,35px)}
