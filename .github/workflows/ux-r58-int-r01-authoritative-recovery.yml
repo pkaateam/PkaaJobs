@@ -1,0 +1,75 @@
+name: UX-R58-INT-R01-A scoped native integration acceptance
+on:
+  push:
+    branches: [develop/ux-r58-int-r01-authoritative-recovery]
+permissions:
+  contents: read
+concurrency:
+  group: ux-r58-int-r01-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  recovered-employer-ux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact revision and original employer regression blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:tests/employer-application-stage-feedback-ux.py)" = "07f7a1d6efba4dffc3cf9dd3a7f9d2cd6a426568"
+          test "$(git rev-parse HEAD:tests/employer-received-filter-feedback-ux.py)" = "1251ae6503c4e3e03e4c81ac83f79644b319daf8"
+          test "$(git rev-parse HEAD:tests/employer-stage-pending-feedback-ux.py)" = "53dea7a8916625ac5ad8631a5c95e50e7c9f4ab5"
+          test "$(git rev-parse HEAD:tests/employer-stage-reconciliation-ux.py)" = "7dbc765866e5c6064b7955de472896eb19e65ec5"
+      - name: Prepare historical browser tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --no-cache-dir playwright==1.56.0
+          command -v google-chrome
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Recovered employer UX tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/employer-application-stage-feedback-ux.py
+          python tests/employer-received-filter-feedback-ux.py
+          python tests/employer-stage-pending-feedback-ux.py
+          python tests/employer-stage-reconciliation-ux.py
+          test -z "$(git status --porcelain --untracked-files=no)"
+  native-offline-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: node --check tests/int-r03-c15-native-offline-host.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-c15-native-offline-host.mjs
+  scoped-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: node --test tests/int-r03-a-baseline.test.mjs tests/int-r03-b-alert-*.test.mjs tests/candidate-alert-summary-ux.mjs tests/candidate-alert-filter-ux.mjs tests/candidate-alert-workspace-ux.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-b-alert-browser.mjs
