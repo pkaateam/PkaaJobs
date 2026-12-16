@@ -7090,7 +7090,7 @@ commit;
      out.textContent=tr('Statistics unavailable. Retry refresh.','មិនមានស្ថិតិទេ។ សូមសាកល្បងម្ដងទៀត។','统计暂不可用，请重试。');
      const retry=document.createElement('button');retry.type='button';retry.className='btn btn-outline';
      retry.textContent=tr('Retry','សាកល្បងម្ដងទៀត','重试');
-     retry.onclick=()=>{if(same()&&retry.isConnected)return refreshCandidateDashboard();};
+     retry.onclick=()=>{if(!same()||!retry.isConnected)return;const restoreFocus=document.activeElement===retry;const pending=refreshCandidateDashboard();if(restoreFocus)el('candidateDashboardRefresh')?.focus();return pending;};
      out.append(retry);
    }
  }
