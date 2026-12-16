@@ -1,7 +1,7 @@
 {
   "version": 1,
   "status": "remediation-candidate-not-accepted",
-  "branch": "develop/ai-st-r01-a01-integrated-ci",
+  "branch": "develop/ai-st-r01-a03-native-host",
   "acceptedAiRevision": "403983ab0e7defa67589ebfd1825f884ab4cae26",
   "candidateRevision": "8d9449ed3d5899b818ffc02c6ab625502cdad995",
   "host": {
@@ -205,7 +205,8 @@
     ".github/workflows/ai-st-r01-a01-integrated-ci.yml",
     "docs/ai-st-r01-a01-integration.json",
     "tests/ai-st-r01-a01-integrity.test.mjs",
-    "tests/ai-st-r01-a02-native-coexistence.mjs"
+    "tests/ai-st-r01-a02-native-coexistence.mjs",
+    "tests/ai-st-r01-a03-native-host.mjs"
   ],
   "architecture": {
     "builds": 101,
@@ -256,5 +257,28 @@
     "status": "coexistence-fixture-implemented-not-yet-verified",
     "scope": "Native Auth and AI journeys plus read-only synthetic alert component in the same document; actual production host alert adapter, database and private storage not certified",
     "productionSourceChanged": false
+  },
+  "a03": {
+    "status": "native-host-disposable-persistence-fixture-implemented-not-accepted",
+    "parentRevision": "976d6dbb36d258112b16db773df92d1aab80d69a",
+    "parentRunId": 49750431371,
+    "acceptedCanRevision": "99ea332650d89ef05599be8d2aaa50d5cabb5ebe",
+    "reviewSqlBlobs": [
+      {
+        "path": "database/review/smart-job-alerts.sql",
+        "blob": "73523a426e0b9fdd22fd1133cdd75f014d73875e"
+      },
+      {
+        "path": "database/review/smart-job-alerts-lifecycle.sql",
+        "blob": "5b59650376c469376d76ccd249259107246000ec"
+      }
+    ],
+    "scope": "Actual native alert adapter and native AI/Auth journey with reviewed disposable alert table and lifecycle contract; in-memory loopback-only release flag, no hosted changes",
+    "remaining": [
+      "Mandatory same-revision CI",
+      "Full Authentication and UX-R58 source reconciliation",
+      "Private storage combined acceptance",
+      "Authoritative MDM and independent AI quality"
+    ]
   }
 }

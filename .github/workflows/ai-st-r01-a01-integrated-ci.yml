@@ -1,7 +1,7 @@
 name: AI-ST-R01-A01 integrated remediation CI
 on:
   push:
-    branches: [develop/ai-st-r01-a01-integrated-ci]
+    branches: [develop/ai-st-r01-a03-native-host]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
       - name: Verify exact current checkout and separate integrated manifest
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a01-integrated-ci
+          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a03-native-host
           node --test tests/ai-st-r01-a01-integrity.test.mjs tests/int-r03-a-baseline.test.mjs
       - name: Verify original INT-R01 assertions at their exact accepted revision
         run: |
@@ -46,7 +46,7 @@ jobs:
       - name: Verify exact revision
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a01-integrated-ci
+          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a03-native-host
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -93,7 +93,7 @@ jobs:
       - name: Verify exact revision
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a01-integrated-ci
+          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a03-native-host
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -122,7 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a01-integrated-ci
+          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a03-native-host
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -209,7 +209,7 @@ jobs:
       - name: Verify exact revision and accepted candidate ancestry
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a01-integrated-ci
+          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a03-native-host
           git merge-base --is-ancestor 3846f5491351bff4abab72632f179723cd435c23 HEAD
       - uses: actions/setup-node@v4
         with:
@@ -240,7 +240,7 @@ jobs:
       - name: Verify exact revision and accepted employer ancestry
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a01-integrated-ci
+          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a03-native-host
           git merge-base --is-ancestor 783bbaf176dfa4a56934fde2355f554af9507f98 HEAD
       - uses: actions/setup-node@v4
         with:
@@ -271,7 +271,7 @@ jobs:
       - name: Verify exact revision and accepted multilingual ancestry
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a01-integrated-ci
+          test "$GITHUB_REF" = refs/heads/develop/ai-st-r01-a03-native-host
           git merge-base --is-ancestor 9215b4510f978b53b1603429955e13aa8cf43e1c HEAD
       - uses: actions/setup-node@v4
         with:
@@ -326,6 +326,8 @@ jobs:
           [[ "$container" =~ ^[a-f0-9]{12}$ ]]
           node --check tests/ai-st-r01-a02-native-coexistence.mjs
           node tests/ai-st-r01-a02-native-coexistence.mjs "$status_file" "$container"
+          node --check tests/ai-st-r01-a03-native-host.mjs
+          node tests/ai-st-r01-a03-native-host.mjs "$status_file" "$container"
       - name: Destroy disposable stack
         if: always()
         shell: bash
