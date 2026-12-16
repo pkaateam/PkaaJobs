@@ -98,3 +98,20 @@ test('dual public route has local model only behind both review gates and admiss
  const invalid=createTelegramDualBotReview({...config,ai:{...config.ai,user:{...config.ai.user,timeoutMs:-1}}});assert.equal((await invalid.userWebhook(body('/jobhelp'))).body.text,catalog.jobs.en[0]);assert.equal(admissions,1);
  const disabled=createTelegramDualBotReview({...config,reviewEnabled:false});assert.equal((await disabled.userWebhook(body('/jobhelp'))).status,503);
 });
+
+for(const [locale,label] of [['en','Assistant'],['km','ជំនួយការ'],['zh','助手']]){
+ test('localized Assistant uses existing guidance and retains legacy command: '+locale,async()=>{
+  const seen=[];
+  const bot=createTelegramBotProposal({enabled:true,webhookSecret:userSecret,admitUpdate:permit,getLanguagePreference:async()=>locale,presentGuidance:async request=>{
+   seen.push(request);return {source:'model-selection',text:catalog.help[locale][1]};
+  }});
+  const menu=await bot(body('/menu',101));assert.ok(menu.body.reply_markup.keyboard.flat().some(button=>button.text===label));
+  const help=await bot(body('/help',102));assert.ok(help.body.text.includes('/assistant'));
+  for(const [index,command] of [label,'/assistant','/ai'].entries()){
+   const reply=await bot(body(command,103+index));assert.equal(reply.body.text,catalog.help[locale][1]);
+  }
+  assert.deepEqual(seen,Array.from({length:3},()=>({intent:'help',locale})));
+  const offline=createTelegramBotProposal({enabled:true,webhookSecret:userSecret,admitUpdate:permit,getLanguagePreference:async()=>locale});
+  assert.equal((await offline(body(label,106))).body.text,catalog.help[locale][0]);
+ });
+}

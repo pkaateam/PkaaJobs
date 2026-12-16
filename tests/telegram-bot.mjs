@@ -12,10 +12,10 @@ for(const [lang,expected] of [['en','Welcome to PkaaJobs!'],['km','សូមស�
  const menu=await bot(req(update('/start',lang)));
  assert.equal(menu.status,200);assert.equal(menu.body.method,'sendMessage');
  assert.ok(menu.body.text.includes(expected));
- assert.deepEqual(menu.body.reply_markup.keyboard,[[{text:({en:'Find Jobs',km:'ស្វែងរកការងារ',zh:'查找职位'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Search Jobs',km:'ស្វែងរកតាមពាក្យ',zh:'搜索职位'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Help',km:'ជំនួយ',zh:'帮助'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Connect Account',km:'ភ្ជាប់គណនី',zh:'连接账户'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Language',km:'ភាសា',zh:'语言'})[lang==='zh-CN'?'zh':lang]}]]);
+ assert.deepEqual(menu.body.reply_markup.keyboard,[[{text:({en:'Find Jobs',km:'ស្វែងរកការងារ',zh:'查找职位'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Search Jobs',km:'ស្វែងរកតាមពាក្យ',zh:'搜索职位'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Help',km:'ជំនួយ',zh:'帮助'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Connect Account',km:'ភ្ជាប់គណនី',zh:'连接账户'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Language',km:'ភាសា',zh:'语言'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Assistant',km:'ជំនួយការ',zh:'助手'})[lang==='zh-CN'?'zh':lang]}]]);
  assert.equal(menu.body.reply_markup.resize_keyboard,true);
 }
-assert.deepEqual((await bot(req(update('/menu')))).body.reply_markup.keyboard,[[{text:'Find Jobs'},{text:'Search Jobs'}],[{text:'Help'},{text:'Connect Account'}],[{text:'Language'}]]);
+assert.deepEqual((await bot(req(update('/menu')))).body.reply_markup.keyboard,[[{text:'Find Jobs'},{text:'Search Jobs'}],[{text:'Help'},{text:'Connect Account'}],[{text:'Language'}],[{text:'Assistant'}]]);
 
 assert.equal((await bot(req(update('/jobs'),{secretHeader:'wrong'}))).status,403);
 assert.equal((await bot(req(update('/jobs'),{method:'GET'}))).status,405);

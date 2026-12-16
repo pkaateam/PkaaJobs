@@ -2,8 +2,8 @@
 import {timingSafeEqual} from 'node:crypto';
 import {recognizeTelegramIntent} from './telegram-intent.mjs';
 import {publicGuidanceFallback,publicGuidanceTemplates} from './ai-model-provider.mjs';
-const guidanceCommands=Object.freeze({'/ai':'help','/jobhelp':'jobs','/cvhelp':'cv','/applicationhelp':'applications','/employerhelp':'employer','/support':'support','/privacy':'privacy'});
-const guidanceHint=Object.freeze({en:'AI guidance: /ai /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy',km:'ជំនួយ AI៖ /ai /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy',zh:'AI 指引：/ai /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy'});
+const guidanceCommands=Object.freeze({'/assistant':'help','/ai':'help','/jobhelp':'jobs','/cvhelp':'cv','/applicationhelp':'applications','/employerhelp':'employer','/support':'support','/privacy':'privacy'});
+const guidanceHint=Object.freeze({en:'Assistant: /assistant /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy',km:'ជំនួយការ៖ /assistant /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy',zh:'助手：/assistant /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy'});
 // Treat even a misconfigured presentation adapter as untrusted output.
 async function guidance(present,intent,locale){
  const fallback=publicGuidanceFallback(intent,locale).text;
@@ -18,9 +18,9 @@ async function guidance(present,intent,locale){
  }catch{return fallback;}
 }
 const copy={
- en:{welcome:'PkaaJobs Smart Bot\nWelcome to PkaaJobs! Find your next opportunity.',menuJobs:'Find Jobs',menuSearch:'Search Jobs',menuHelp:'Help',menuAccount:'Connect Account',help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
- km:{welcome:'PkaaJobs Smart Bot\nសូមស្វាគមន៍មកកាន់ PkaaJobs! ស្វែងរកឱកាសការងារបន្ទាប់របស់អ្នក។',menuJobs:'ស្វែងរកការងារ',menuSearch:'ស្វែងរកតាមពាក្យ',menuHelp:'ជំនួយ',menuAccount:'ភ្ជាប់គណនី',help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
- zh:{welcome:'PkaaJobs Smart Bot\n欢迎使用 PkaaJobs！寻找您的下一份工作机会。',menuJobs:'查找职位',menuSearch:'搜索职位',menuHelp:'帮助',menuAccount:'连接账户',help:'PkaaJobs | /jobs — 最新职位；/search <职位名称> — 搜索；/help — 帮助。请勿在此发送密码或简历。',empty:'未找到匹配的公开职位。',unavailable:'暂时无法获取公开职位。',deferred:'账户绑定和提醒尚未启用。请使用 PkaaJobs 网站。',heading:'公开职位'}
+ en:{welcome:'PkaaJobs Smart Bot\nWelcome to PkaaJobs! Find your next opportunity.',menuJobs:'Find Jobs',menuSearch:'Search Jobs',menuHelp:'Help',menuAssistant:'Assistant',menuAccount:'Connect Account',help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
+ km:{welcome:'PkaaJobs Smart Bot\nសូមស្វាគមន៍មកកាន់ PkaaJobs! ស្វែងរកឱកាសការងារបន្ទាប់របស់អ្នក។',menuJobs:'ស្វែងរកការងារ',menuSearch:'ស្វែងរកតាមពាក្យ',menuHelp:'ជំនួយ',menuAssistant:'ជំនួយការ',menuAccount:'ភ្ជាប់គណនី',help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
+ zh:{welcome:'PkaaJobs Smart Bot\n欢迎使用 PkaaJobs！寻找您的下一份工作机会。',menuJobs:'查找职位',menuSearch:'搜索职位',menuHelp:'帮助',menuAssistant:'助手',menuAccount:'连接账户',help:'PkaaJobs | /jobs — 最新职位；/search <职位名称> — 搜索；/help — 帮助。请勿在此发送密码或简历。',empty:'未找到匹配的公开职位。',unavailable:'暂时无法获取公开职位。',deferred:'账户绑定和提醒尚未启用。请使用 PkaaJobs 网站。',heading:'公开职位'}
 };
 const secretPattern=/^[A-Za-z0-9_-]{32,256}$/;
 function authorized(expected,received){
@@ -47,10 +47,10 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   if(typeof getLanguagePreference==='function'){try{const saved=await getLanguagePreference({telegramUserId:m.from.id});if(['en','km','zh','zh-Hans'].includes(saved))selected=saved==='zh-Hans'?'zh':saved;}catch{}}
   const t=copy[selected],labels=languageLabels[selected];
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
-  const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:t.menuJobs},{text:t.menuSearch}],[{text:t.menuHelp},{text:t.menuAccount}],[{text:labels.language}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
+  const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:t.menuJobs},{text:t.menuSearch}],[{text:t.menuHelp},{text:t.menuAccount}],[{text:labels.language}],[{text:t.menuAssistant}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
   if(m.text.length>256)return reply(t.help+'\n'+guidanceHint[selected]);
   const command=m.text.trim();
-  const guidanceCommand=command.toLowerCase();
+  const guidanceCommand=command===t.menuAssistant?'/assistant':command.toLowerCase();
   if(Object.hasOwn(guidanceCommands,guidanceCommand))return reply(await guidance(presentGuidance,guidanceCommands[guidanceCommand],selected));
   if(/^\/(?:start|menu)(?:@[^\s]+)?$/i.test(command))return menu();
   if(command==='/language'||command===labels.language)return response(200,{method:'sendMessage',chat_id:m.chat.id,text:labels.choose,reply_markup:{keyboard:[[{text:labels.en},{text:labels.km},{text:labels.zh}]],resize_keyboard:true,one_time_keyboard:true}});
