@@ -35,24 +35,29 @@ try{
    await page.getByRole('button',{name:label,exact:true}).click();
    await page.locator('input').first().waitFor();
    assert.equal(await page.evaluate(()=>window.calls),2);
-   if(locale==='en'&&width===320){
+   if(width===320){
+    const [create,edit,resume,pause,remove,confirmation]={
+     en:['Create paused alert','Review edit','Resume','Pause','Delete','Confirm change'],
+     km:['បង្កើតការជូនដំណឹងដែលផ្អាក','ពិនិត្យការកែប្រែ','បន្ត','ផ្អាក','លុប','បញ្ជាក់ការផ្លាស់ប្តូរ'],
+     'zh-Hans':['创建暂停的提醒','审核编辑','恢复','暂停','删除','确认变更']
+    }[locale];
     const click=async name=>page.getByRole('button',{name,exact:true}).click();
     const refresh=async()=>{await click(label);await page.locator('input').first().waitFor();};
-    const confirm=async()=>{await click('Confirm change');await page.locator('input').first().waitFor({state:'detached'});await page.getByRole('button',{name:label,exact:true}).waitFor();};
+    const confirm=async()=>{await click(confirmation);await page.locator('input').first().waitFor({state:'detached'});await page.getByRole('button',{name:label,exact:true}).waitFor();};
     await page.locator('input').first().fill('Synthetic engineer');
-    await click('Create paused alert');
+    await click(create);
     assert.equal(await page.evaluate(()=>window.writes),0);
     await confirm();await refresh();
     await page.locator('article').getByRole('heading',{name:'Synthetic engineer'}).waitFor();
     await page.locator('article input').first().fill('Synthetic analyst');
-    await click('Review edit');await confirm();await refresh();
+    await click(edit);await confirm();await refresh();
     await page.locator('article').getByRole('heading',{name:'Synthetic analyst'}).waitFor();
-    await click('Resume');await confirm();await refresh();
-    await click('Pause');await confirm();await refresh();
-    await click('Delete');await confirm();await refresh();
+    await click(resume);await confirm();await refresh();
+    await click(pause);await confirm();await refresh();
+    await click(remove);await confirm();await refresh();
     assert.equal(await page.locator('article').count(),0);
     assert.equal(await page.evaluate(()=>window.writes),5);
-    console.log('PASS synthetic alert lifecycle');
+    console.log('PASS synthetic alert lifecycle '+locale);
    }
    await page.evaluate(()=>window.signout());
    assert.equal(await page.locator('#candidateCloudAlertRoot').locator('button').count(),0);
