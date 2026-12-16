@@ -1,0 +1,47 @@
+name: UI-HOME-R01 Offline homepage verification
+on:
+  push:
+    branches:
+      - develop/ui-homepage-smart-search-20261216
+permissions:
+  contents: read
+concurrency:
+  group: ui-homepage-smart-search-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  homepage-offline:
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ui-homepage-smart-search-20261216' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact branch revision and local browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          command -v google-chrome
+          node --check tests/homepage-smart-search.mjs
+      - name: Smart homepage multilingual offline regression
+        run: node tests/homepage-smart-search.mjs
+      - name: Preserve existing browser smoke regression
+        if: ${{ !cancelled() }}
+        run: node tests/browser-smoke.mjs
+      - name: Existing exact viewport layout and accessibility regression
+        if: ${{ !cancelled() }}
+        run: node tests/exact-layout-acceptance.mjs
+      - name: Verify clean tracked source
+        if: ${{ !cancelled() }}
+        run: test -z "$(git status --porcelain --untracked-files=no)"
+      - name: Acceptance scope
+        if: ${{ always() }}
+        run: |
+          echo '## UI-HOME-R01 offline verification' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Exact revision: ${{ github.sha }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Public homepage and offline browser/layout regression only. No hosted services, credentials, production writes, deployment or full product certification.' >> "$GITHUB_STEP_SUMMARY"
