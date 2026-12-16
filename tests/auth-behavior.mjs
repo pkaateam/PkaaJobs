@@ -1217,7 +1217,7 @@ assert.ok(!trackerQuery.includes('!inner'));assert.ok(!trackerQuery.includes('il
 assert.equal(trackerSearches()[0].value,'');
 assert.equal(trackerSearches()[1].value,'');
 console.log('PASS application title and company searches, multilingual input, wildcard rejection and reset');
-const trackerReferenceInput=()=>{const walk=node=>[node,...(node.children||[]).flatMap(walk)];return walk(trackerRoot()).find(node=>node.tag==='input'&&node.type==='text');};
+const trackerReferenceInput=()=>{const walk=node=>[node,...(node.children||[]).flatMap(walk)];const input=walk(trackerRoot()).find(node=>node.tag==='input'&&node.maxLength===36);assert.ok(input,'Application reference input remains mounted');assert.equal(input.type,'text','Application reference uses a plain text field');return input;};
 const beforeReferenceQuery=trackerQuery;
 trackerReferenceInput().value='invalid,reference';await trackerButton('Apply filter').onclick();
 assert.equal(trackerQuery,beforeReferenceQuery);
