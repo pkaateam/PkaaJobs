@@ -8,6 +8,15 @@ const job={title:'Site Engineer',location:'Phnom Penh',employment_type:'Full-tim
 const make=(overrides={})=>createTelegramBotProposal({enabled:true,webhookSecret:secret,now:()=>now,admitUpdate:async()=>true,readPublicJobs:async({query,limit})=>{calls++;assert.equal(limit,5);assert.ok(query.length<=80);return [job,{...job,title:'PRIVATE DRAFT',status:'draft'},{...job,title:'EXPIRED',expires_at:'2020-01-01'},{...job,title:'UNVERIFIED',companies:{verification_status:'pending'}}];},...overrides});
 assert.equal((await createTelegramBotProposal()(req(update('/jobs')))).status,503);
 const bot=make();
+for(const [lang,expected] of [['en','Welcome to PkaaJobs!'],['km','សូមស្វាគមន៍មកកាន់ PkaaJobs!'],['zh-CN','欢迎使用 PkaaJobs！']]){
+ const menu=await bot(req(update('/start',lang)));
+ assert.equal(menu.status,200);assert.equal(menu.body.method,'sendMessage');
+ assert.ok(menu.body.text.includes(expected));
+ assert.deepEqual(menu.body.reply_markup.keyboard,[[{text:({en:'Find Jobs',km:'ស្វែងរកការងារ',zh:'查找职位'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Search Jobs',km:'ស្វែងរកតាមពាក្យ',zh:'搜索职位'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Help',km:'ជំនួយ',zh:'帮助'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Connect Account',km:'ភ្ជាប់គណនី',zh:'连接账户'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Language',km:'ភាសា',zh:'语言'})[lang==='zh-CN'?'zh':lang]}]]);
+ assert.equal(menu.body.reply_markup.resize_keyboard,true);
+}
+assert.deepEqual((await bot(req(update('/menu')))).body.reply_markup.keyboard,[[{text:'Find Jobs'},{text:'Search Jobs'}],[{text:'Help'},{text:'Connect Account'}],[{text:'Language'}]]);
+
 assert.equal((await bot(req(update('/jobs'),{secretHeader:'wrong'}))).status,403);
 assert.equal((await bot(req(update('/jobs'),{method:'GET'}))).status,405);
 assert.equal((await bot(req(update('/jobs'),{body:'invalid'}))).status,400);
@@ -17,6 +26,26 @@ assert.equal((await bot(req(update('/jobs','en',{from:{id:124,is_bot:false}}))))
 assert.equal((await make({admitUpdate:async()=>false})(req(update('/jobs')))).body,null);
 assert.equal((await make({admitUpdate:undefined})(req(update('/jobs')))).status,503);
 assert.equal(calls,0);
+const languageWrites=[];
+const languageBot=make({getLanguagePreference:async()=> 'km',saveLanguagePreference:async value=>{languageWrites.push(value);return true;}});
+const languageMenu=await languageBot(req(update('/start','en')));
+assert.ok(languageMenu.body.text.includes('សូមស្វាគមន៍'));
+assert.equal(languageMenu.body.reply_markup.keyboard[2][0].text,'ភាសា');
+const picker=await languageBot(req(update('/language','en')));
+assert.equal(picker.body.reply_markup.keyboard[0][0].text,'English');
+assert.equal(picker.body.reply_markup.keyboard[0][2].text,'中文');
+assert.match((await languageBot(req(update('中文','en')))).body.text,/语言偏好已保存/);
+assert.deepEqual(languageWrites,[{telegramUserId:123,language:'zh',explicitUserChoice:true}]);
+const noStorePicker=await bot(req(update('/language','en')));
+assert.equal(noStorePicker.body.reply_markup.keyboard[0][0].text,'English');
+const noStore=await bot(req(update('English','en')));
+assert.match(noStore.body.text,/Could not save/);
+assert.equal(calls,0);
+assert.match((await bot(req(update('Search Jobs')))).body.text,/Send: \/search/);
+assert.match((await bot(req(update('Connect Account')))).body.text,/not enabled/);
+assert.match((await bot(req(update('Help')))).body.text,/Never send passwords/);
+assert.equal(calls,0);
+const localizedJobs=await bot(req(update('Find Jobs')));assert.ok(localizedJobs.body.text.includes('Public vacancies'));assert.ok(localizedJobs.body.text.includes('Site Engineer'));
 for(const [lang,expected] of [['en','Public vacancies'],['km','ការងារសាធារណៈ'],['zh-CN','公开职位']]){
  const result=await bot(req(update('/search Engineer',lang)));
  assert.equal(result.body.method,'sendMessage');assert.equal(result.body.chat_id,123);

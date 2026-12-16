@@ -1,0 +1,92 @@
+name: PK-TG-INT-001.2 Telegram public job-search composition acceptance
+on:
+  push:
+    branches:
+      - 'feature/pk-tg-int-001-2-job-search-adapter'
+    paths:
+      - '.github/workflows/pk-tg-int-001-1-acceptance.yml'
+      - 'server/proposals/candidate-job-alert-match.mjs'
+      - 'server/proposals/telegram-bot.mjs'
+      - 'server/proposals/telegram-intent.mjs'
+      - 'server/proposals/telegram-public-vacancies.mjs'
+      - 'server/proposals/telegram-job-search-composition.mjs'
+      - 'server/proposals/telegram-account-auth-context.mjs'
+      - 'server/proposals/telegram-account-link.mjs'
+      - 'server/proposals/telegram-account-link-composition.mjs'
+      - 'server/proposals/telegram-mini-app-auth.mjs'
+      - 'tests/candidate-job-alert-match.mjs'
+      - 'tests/telegram-bot.mjs'
+      - 'tests/telegram-job-search-composition.mjs'
+      - 'tests/telegram-account-auth-context.mjs'
+      - 'tests/telegram-account-link.mjs'
+      - 'tests/telegram-account-link-composition.mjs'
+      - 'previews/telegram-mini-app.html'
+      - 'previews/telegram-mini-app-preview.mjs'
+      - 'tests/telegram-mini-app-preview.mjs'
+  pull_request:
+    branches:
+      - 'develop/ux-r20-final-acceptance'
+    paths:
+      - '.github/workflows/pk-tg-int-001-1-acceptance.yml'
+      - 'server/proposals/candidate-job-alert-match.mjs'
+      - 'server/proposals/telegram-bot.mjs'
+      - 'server/proposals/telegram-intent.mjs'
+      - 'server/proposals/telegram-public-vacancies.mjs'
+      - 'server/proposals/telegram-job-search-composition.mjs'
+      - 'server/proposals/telegram-account-auth-context.mjs'
+      - 'server/proposals/telegram-account-link.mjs'
+      - 'server/proposals/telegram-account-link-composition.mjs'
+      - 'server/proposals/telegram-mini-app-auth.mjs'
+      - 'tests/candidate-job-alert-match.mjs'
+      - 'tests/telegram-bot.mjs'
+      - 'tests/telegram-job-search-composition.mjs'
+      - 'tests/telegram-account-auth-context.mjs'
+      - 'tests/telegram-account-link.mjs'
+      - 'tests/telegram-account-link-composition.mjs'
+      - 'previews/telegram-mini-app.html'
+      - 'previews/telegram-mini-app-preview.mjs'
+      - 'tests/telegram-mini-app-preview.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: pk-tg-int-001-2
+  cancel-in-progress: false
+jobs:
+  isolated-native-proposal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax validation
+        run: |
+          node --check server/proposals/candidate-job-alert-match.mjs
+          node --check server/proposals/telegram-bot.mjs
+          node --check server/proposals/telegram-intent.mjs
+          node --check server/proposals/telegram-public-vacancies.mjs
+          node --check server/proposals/telegram-job-search-composition.mjs
+          node --check server/proposals/telegram-account-auth-context.mjs
+          node --check server/proposals/telegram-account-link.mjs
+          node --check server/proposals/telegram-account-link-composition.mjs
+          node --check server/proposals/telegram-mini-app-auth.mjs
+          node --check tests/candidate-job-alert-match.mjs
+          node --check tests/telegram-bot.mjs
+          node --check tests/telegram-job-search-composition.mjs
+          node --check tests/telegram-account-auth-context.mjs
+          node --check tests/telegram-account-link.mjs
+          node --check tests/telegram-account-link-composition.mjs
+          node --check previews/telegram-mini-app-preview.mjs
+          node --check tests/telegram-mini-app-preview.mjs
+      - name: Telegram bot isolated behavior acceptance
+        run: |
+          node tests/candidate-job-alert-match.mjs
+          node tests/telegram-bot.mjs
+          node tests/telegram-job-search-composition.mjs
+          node tests/telegram-account-auth-context.mjs
+          node tests/telegram-account-link.mjs
+          node tests/telegram-account-link-composition.mjs
+          node tests/telegram-mini-app-preview.mjs
