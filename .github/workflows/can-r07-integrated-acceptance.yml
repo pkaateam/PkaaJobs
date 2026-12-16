@@ -26,6 +26,14 @@ jobs:
           test "$(git hash-object tests/candidate-alert-workspace.mjs)" = b6d3bfb23abeac596f272cdd299ec71ea020193f
           node tests/candidate-alert-cloud-client.mjs
           node tests/candidate-alert-workspace.mjs
+      - name: Verify recovered review-only consent and reservation regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object server/proposals/verified-candidate-consent.mjs)" = 7f7d3c7997d67282dffdfc6b8e02c5a16eca1023
+          test "$(git hash-object server/proposals/candidate-reservation-review-http.mjs)" = e03c8291b2c31e6dbd391b1e1d9759b902ece9ee
+          test "$(git hash-object tests/verified-candidate-consent.mjs)" = 9174ffa038787d18818139b94a4dc81c72a76af9
+          node tests/verified-candidate-consent.mjs
   chromium:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
