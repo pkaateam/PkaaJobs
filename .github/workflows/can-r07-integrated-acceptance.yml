@@ -34,6 +34,18 @@ jobs:
           test "$(git hash-object server/proposals/candidate-reservation-review-http.mjs)" = e03c8291b2c31e6dbd391b1e1d9759b902ece9ee
           test "$(git hash-object tests/verified-candidate-consent.mjs)" = 9174ffa038787d18818139b94a4dc81c72a76af9
           node tests/verified-candidate-consent.mjs
+      - name: Verify historical runtime inputs (integrity and syntax only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/candidate-alert-cloud-runtime.mjs)" = ab1182b02b0d3a6047237b5a2248f150a9c5280e
+          node --check tests/candidate-alert-cloud-runtime.mjs
+          test "$(git hash-object tests/candidate-alert-lifecycle-races.mjs)" = 4e97dc7b38db9e537da3780babf222a29de1fd07
+          node --check tests/candidate-alert-lifecycle-races.mjs
+          test "$(git hash-object tests/protected-provider-lifecycle-runtime.mjs)" = 16c3ba50159a3b48ce9b0264267ddc9542b91d53
+          node --check tests/protected-provider-lifecycle-runtime.mjs
+          test "$(git hash-object tests/local-candidate-consent-runtime.mjs)" = 5267f94188410e7a6a545f7338c5ff6d51fd4a28
+          node --check tests/local-candidate-consent-runtime.mjs
   chromium:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
