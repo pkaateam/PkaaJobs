@@ -38,3 +38,11 @@ Recovered seven absent files and restored the exact historical Foundation assert
 | tests/foundation-schema-fixture-assertions.mjs | 581511d4b57afb1dd082ffde0aca44ec13979ff1 |
 
 The original Foundation PostgreSQL job is reinstated in isolated CAN-R07 CI with an added exact-blob guard; native Auth CI now runs on all isolated revisions. The lifecycle, eligibility and reservation SQL remains review-only; the Foundation job executes base alert CRUD/concurrency and quota rollback assertions, not the real-provider lifecycle overlay or full notification reservation. Real native CRUD and physical restoration remain pending. No historical gate is removed; full combined mandatory CI remains open. No master disposition promoted.
+
+## Device alert and shared vacancy reconciliation
+- Restored the exact historical notification evaluator and component tests from `99ea332650d89ef05599be8d2aaa50d5cabb5ebe`: blobs `3266ead45cf18b0c355cd9437ae2dee408d7ed7f`, `ac2b0bc3145bf0f456c73ba513b6fd7c075affc9`, `b6d3bfb23abeac596f272cdd299ec71ea020193f`.
+- Restored historical account-scoped device alert source in `1296e8d7f05d1a5bee83aca9a77e22ff97154ebe`; historical component CI reinstated in `8e1667fda5565c4bcf179525c75defc0ee6da25d`.
+- Shared loaded published vacancy matching in `b6b9e9a45371d321b0bec0d3ebcf5a895dcdbe30` reuses the existing Smart Tools published quick-vacancy selection and device preference matcher. Sample and published matches remain labeled separately. The result is a bounded local snapshot, not a live alert, independent AI inference or delivery decision. No additional network request, consent grant or cloud release gate change.
+- Regression tests in `10c0f77a5b3dddc0fe511cf85ed3d1598f0920f1`; scoped CI extended in `71b37204e98399c33a1555ff4559685d35d9e3fe`.
+- Prior four-job scoped acceptance on `31f58adc0ced85a00dad31afb2d3a819e64e998d`: passed runs 49779835540 and 49779835592. No new full-scope master certification.
+- Real provider-backed native CRUD, real lifecycle and notification reservation integration, physical restoration, shared AI runtime and complete same-revision platform gates remain open. New source must pass CI before assigning additional acceptance.
