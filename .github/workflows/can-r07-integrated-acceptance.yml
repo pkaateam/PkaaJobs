@@ -49,26 +49,29 @@ jobs:
           test "$(git hash-object server/proposals/candidate-reservation-review-http.mjs)" = e03c8291b2c31e6dbd391b1e1d9759b902ece9ee
           test "$(git hash-object tests/verified-candidate-consent.mjs)" = 9174ffa038787d18818139b94a4dc81c72a76af9
           node tests/verified-candidate-consent.mjs
-      - name: Verify historical runtime inputs (integrity and syntax only)
+      - name: Verify reconciled runtime inputs (integrity and syntax only)
         shell: bash
         run: |
           set -euo pipefail
           test "$(git hash-object tests/candidate-alert-cloud-runtime.mjs)" = ab1182b02b0d3a6047237b5a2248f150a9c5280e
           node --check tests/candidate-alert-cloud-runtime.mjs
-          test "$(git hash-object tests/candidate-alert-lifecycle-races.mjs)" = 4e97dc7b38db9e537da3780babf222a29de1fd07
+          test "$(git hash-object tests/candidate-alert-lifecycle-races.mjs)" = 82485848abf458d2d696211d3d3aa4a2a91fbb95
           node --check tests/candidate-alert-lifecycle-races.mjs
-          test "$(git hash-object tests/protected-provider-lifecycle-runtime.mjs)" = 16c3ba50159a3b48ce9b0264267ddc9542b91d53
+          test "$(git hash-object tests/protected-provider-lifecycle-runtime.mjs)" = 1db44f072e224baf186b85cdbeae73c1ec1a32ff
           node --check tests/protected-provider-lifecycle-runtime.mjs
-          test "$(git hash-object tests/local-candidate-consent-runtime.mjs)" = 5267f94188410e7a6a545f7338c5ff6d51fd4a28
+          test "$(git hash-object tests/local-candidate-consent-runtime.mjs)" = 7fe97889d20a86b9619df116bdb417ea189e70cd
           node --check tests/local-candidate-consent-runtime.mjs
       - name: Check reconciled browser and disposable fixture contracts (offline)
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git hash-object tests/local-authenticated-browser.mjs)" = f6bf5de1b89e30291b93ba192954a4c14c719a57
+          test "$(git hash-object tests/local-authenticated-browser.mjs)" = 8966f62a9daf32c8c15456a63a94fc49b0d53438
           test "$(git hash-object tests/local-fixture-provisioning.mjs)" = 816684aeb2c2515e24aee3b5ef561a3db7dd6ab5
+          test "$(git hash-object tests/can-r07-runtime-context.mjs)" = d76a00d4469987c83a66edbd4921e0ee1036abd7
+          test "$(git hash-object tests/communication-fixture-psql.mjs)" = ab6f5857833b7f0a727caf1a95c057927f3cdb82
           node --check tests/local-authenticated-browser.mjs
           node tests/local-fixture-provisioning.mjs --self-test
+          node --test tests/communication-fixture-branch.test.mjs
   chromium:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
