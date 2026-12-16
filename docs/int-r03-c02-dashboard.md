@@ -1,0 +1,8 @@
+# INT-R03-C02 — native candidate dashboard source reconciliation
+Date: 2026-12-16. Parent 6de01a76f739dd25aee11eab5f08ddf3d0e19c57. Original integration head 8d9449ed3d5899b818ffc02c6ab625502cdad995. C01 scoped run 49747615846 passed 2/2 jobs (16 Node tests, 12 browser layouts). UX-R58 source 0cf4049cc0b6df865bab32052f42eb13ae3cc4c3.
+
+Confirmed gap: existing host omits accepted draft summary, empty-state browse action, focus recovery and history focus handoff. Replace only the exact dashboard function with accepted UX-R58 code; retain the existing session, API, protected route and AI host code outside this function. Restore original UX-R26/R48/R49 tests byte-for-byte. Dedicated integrity test verifies the exact host delta and unchanged historical AI checks and manifest. No historical assertion is removed. AI-R06 original host hash continuity is NOT reaccepted: INT-R03-B had already changed index.html, and C02 adds another explicitly scoped change. Full integrated manifest and six AI jobs remain open.
+
+101 Builds: no closure; preserve INT-R03-A 101-row register. 118 MBM sections, 30 architecture domains, 154 logical engines, 135 logical views: counts and identities retained; item-level mapping open. Scoped candidate dashboard and multilingual regression only. Full Auth, AI native host, isolated PostgreSQL, private storage, restoration, cleanup and MDM remain unverified on this revision. CI pending at authoring.
+
+No production changes, main merge, deployment request, live notifications, schedulers, payments, external activation or added infrastructure. Founder-only governance, human hiring and independent products unchanged; no Founder Bot changes. Next: combined integrity manifest and applicable mandatory same-revision runtime gates.

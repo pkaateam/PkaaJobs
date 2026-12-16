@@ -1,0 +1,42 @@
+name: INT-R03-C02 dashboard and alert acceptance
+on:
+  push:
+    branches: [develop/int-r03-c02-dashboard-reconciliation]
+permissions:
+  contents: read
+jobs:
+  scoped-components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/int-r03-a-baseline.test.mjs tests/int-r03-b-alert-*.test.mjs tests/candidate-alert-summary-ux.mjs tests/candidate-alert-filter-ux.mjs tests/candidate-alert-workspace-ux.mjs tests/int-r03-c02-dashboard-integrity.test.mjs
+  scoped-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-b-alert-browser.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.51.0
+      - name: Run accepted dashboard browser regressions
+        run: |
+          export CHROME_BIN="$(node -e "process.stdout.write(require('playwright').chromium.executablePath())")"
+          python tests/candidate-dashboard-progress-ux.py
+          python tests/candidate-dashboard-navigation-ux.py
+          python tests/candidate-dashboard-history-focus-ux.py
