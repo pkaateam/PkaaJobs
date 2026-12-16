@@ -32,6 +32,13 @@ view=mountFounderSubscriptionReviewView({...config,enabled:true});
 assert.equal(n('Submit').disabled,true);assert.equal(n('Load').disabled,true);
 n('Company').value=companyId;n('Company').fire('input');n('Request').value=requestId;n('Request').fire('input');await n('Load').fire('click');
 assert.match(n('Quote').children[0].textContent,/12.50 USD/);
+assert.match(n('Quote').children[1].textContent,/Review only. No payment/);
+assert.match(n('Quote').children[2].textContent,/Review the current quotation/);
+const beforeLocaleCalls=calls.length;
+locale='km';view.sync();assert.match(n('Quote').children[1].textContent,/សម្រាប់ពិនិត្យប៉ុណ្ណោះ/);
+locale='zh-Hans';view.sync();assert.match(n('Quote').children[2].textContent,/审核当前报价/);
+locale='en';view.sync();assert.equal(calls.length,beforeLocaleCalls);
+
 n('Decision').value='defer';n('Decision').fire('change');n('Reason').value='Synthetic review decision';n('Reason').fire('input');assert.equal(n('Submit').disabled,true);
 n('Confirm').checked=true;n('Confirm').fire('change');assert.equal(n('Submit').disabled,false);
 n('Reason').value='Changed review reason';n('Reason').fire('input');assert.equal(n('Submit').disabled,true);
@@ -39,6 +46,17 @@ n('Confirm').checked=true;n('Confirm').fire('change');mode='lost';await n('Submi
 assert.equal(n('Submit').disabled,true);assert.equal(n('Recover').disabled,false);assert.match(n('Status').children[0].textContent,/Outcome unconfirmed/);
 mode='normal';await n('Recover').fire('click');assert.equal(calls.at(-1).body.eventId,eventId);assert.equal(n('Recover').disabled,true);assert.equal(calls.filter(c=>c.url.endsWith('/subscription-review-decision')).length,1);
 locale='zh';view.sync();assert.match(n('Current').children[0].textContent,/暂缓/);
+assert.match(n('Quote').children[2].textContent,/审核已暂缓/);
+locale='en';view.sync();assert.match(n('Quote').children[2].textContent,/Review deferred/);
+current={...current,decision:'eligible_for_review'};await n('Load').fire('click');
+assert.match(n('Quote').children[2].textContent,/further review only/);
+current={...current,decision:'reject'};await n('Load').fire('click');
+assert.match(n('Quote').children[2].textContent,/does not grant benefits/);
+quote.status='cancelled';await n('Load').fire('click');
+assert.match(n('Quote').children[2].textContent,/Quotation cancelled/);
+assert.match(n('Quote').children[1].textContent,/No payment, subscription activation/);
+assert.equal(calls.filter(c=>c.url.endsWith('/subscription-review-decision')).length,1);
+
 mode='pending';const task=n('Load').fire('click');await new Promise(resolve=>setImmediate(resolve));
 session={...initial,generation:2,verifiedAdmin:false};view.sync();pending();await task;
 assert.equal(calls.at(-1).signal.aborted,true);assert.equal(n('Quote').children.length,0);assert.equal(n('Submit').disabled,true);view.destroy();assert.equal(n('Submit').events.size,0);

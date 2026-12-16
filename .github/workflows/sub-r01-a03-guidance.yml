@@ -1,0 +1,32 @@
+name: SUB-R01-A03 isolated subscription guidance
+on:
+  push:
+    branches: [develop/sub-r01-a03-subscription-guidance]
+permissions:
+  contents: read
+jobs:
+  subscription-guidance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact branch revision and baseline
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF" = "refs/heads/develop/sub-r01-a03-subscription-guidance"
+          git merge-base --is-ancestor d335e99ceaf533db7e6d4f6ce92699ebcac13cf2 HEAD
+          test "$(git log -1 --format=%B | grep -c '\[skip netlify\]')" -ge 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Subscription and review regression
+        run: |
+          node tests/subscription-guidance.mjs
+          node tests/founder-subscription-review-client.mjs
+          node tests/founder-subscription-review-view.mjs
+      - name: Existing review-only candidate matching regression
+        run: node tests/candidate-job-alert-match.mjs
