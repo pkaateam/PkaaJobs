@@ -71,6 +71,8 @@ jobs:
           test "$(git hash-object tests/communication-fixture-psql.mjs)" = ab6f5857833b7f0a727caf1a95c057927f3cdb82
           node --check tests/local-authenticated-browser.mjs
           node tests/local-fixture-provisioning.mjs --self-test
+          test "$(git hash-object tests/local-backup-restore.sh)" = 4c3386d06f44de389418382ebd5f17df2debad1e
+          bash -n tests/local-backup-restore.sh
           node --test tests/communication-fixture-branch.test.mjs
   chromium:
     runs-on: ubuntu-24.04

@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {assertDisposableCommunicationBranch,connectFixturePsql} from './communication-fixture-psql.mjs';
 import {isCanR07IntegratedRuntime} from './can-r07-runtime-context.mjs';
 test('existing isolated authentication and administrator branches remain accepted',()=>{
@@ -47,4 +52,25 @@ test('CAN-R07 cannot bypass local marker, dedicated credential or standalone-onl
    if(value===undefined)delete process.env[key];else process.env[key]=value;
   }
  }
+});
+
+test('backup drill rejects wrong workflow contexts before Docker and retains marker verification',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'pkaa-recovery-guard-'));
+ try{
+  // A stub proves only guard admission; it never starts a database.
+  writeFileSync(join(dir,'docker'),'#!/bin/sh\nprintf "DISPOSABLE_DOCKER_GUARD_REACHED\\n" >&2\nexit 71\n',{mode:0o700});
+  const base={PATH:dir+':'+process.env.PATH,PK_LOCAL_DB_MARKER:'00000000-0000-4000-8000-000000000001'};
+  const run=context=>spawnSync('bash',['tests/local-backup-restore.sh'],{cwd:fileURLToPath(new URL('../',import.meta.url)),env:{...base,...context},encoding:'utf8'});
+  const reached=result=>result.stderr.includes('DISPOSABLE_DOCKER_GUARD_REACHED');
+  const allowed=run(exact);
+  assert.equal(allowed.status,71);assert.equal(reached(allowed),true);
+  const legacy=run({GITHUB_ACTIONS:'true',GITHUB_REF:'refs/heads/develop/build-006-authentication'});
+  assert.equal(legacy.status,71);assert.equal(reached(legacy),true);
+  for(const key of Object.keys(exact)){
+   const denied=run({...exact,[key]:'unexpected'});
+   assert.notEqual(denied.status,0);assert.equal(reached(denied),false,key);
+  }
+  const missingMarker=run({...exact,PK_LOCAL_DB_MARKER:''});
+  assert.notEqual(missingMarker.status,0);assert.equal(reached(missingMarker),false);
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });
