@@ -651,7 +651,7 @@ console.log('PASS catalog refresh retains only unique unchanged vacancy editor c
 
 const clearDraftStart=source.indexOf(' function clearDraft()'),clearDraftEnd=source.indexOf(' function savedRecommendationSkills(',clearDraftStart);
 assert.ok(clearDraftStart>=0&&clearDraftEnd>clearDraftStart);
-const clearDraftFields={smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
+const clearDraftFields={smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartDiscardDraft:{},smartMatch:{textContent:'Old match'}};
 runInNewContext(source.slice(clearDraftStart,clearDraftEnd),{el:id=>clearDraftFields[id]});
 for(const [field,event] of [['smartResume','oninput'],['smartJob','onchange']]){
  clearDraftFields.smartDraft.value='Previous message';clearDraftFields.smartDraftBox.hidden=false;clearDraftFields.smartMatch.textContent='Previous match';
