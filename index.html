@@ -7321,6 +7321,32 @@ if(integratedInboxDashboardReleased===true&&integratedCommunicationReleased===tr
 }
 // Shared notification dashboard remains an independent review gate.
 // Existing candidate inbox remains the fallback while the gate is closed.
+// CAN-R07-C03: isolated candidate cloud preferences; never activate on hosted builds.
+const candidateCloudAlertsReleased=false;
+if(candidateCloudAlertsReleased===true){
+  const panel=el('candidateDashboard'),dialog=el('pkaiTools'),settings=el('cloudSettings'),root=document.createElement('div');
+  root.id='candidateCloudAlertRoot';root.hidden=true;panel.append(root);
+  let workspace=null,resetPending=false;
+  const getSession=()=>{
+    const owner=account?.user?.id;
+    return !resetPending&&dialog.open&&settings.open&&panel.open&&!panel.hidden&&owner&&currentUser?.id===owner&&canApplyAsCandidate()?{owner,generation:sessionGeneration,role:'candidate',verified:true}:null;
+  };
+  const reset=()=>{workspace?.reset();root.replaceChildren();root.hidden=true;};
+  const sync=()=>{if(!workspace||!getSession()){reset();return;}workspace.sync(locale);};
+  window.addEventListener('pkaa-business-reset',()=>{resetPending=true;reset();});
+  window.addEventListener('pkaa-business-auth-change',()=>{resetPending=false;sync();});
+  window.addEventListener('pkaa-auth-locale',sync);
+  panel.addEventListener('toggle',sync);
+  settings.addEventListener('toggle',sync);
+  dialog.addEventListener('toggle',sync);
+  // Always clear the closed view, even when a queued close event arrives after reopening.
+  dialog.addEventListener('close',()=>{reset();if(dialog.open)sync();});
+  void import('./client/proposals/candidate-alert-workspace.mjs').then(({createCandidateAlertWorkspace})=>{
+    workspace=createCandidateAlertWorkspace({enabled:candidateCloudAlertsReleased,document,root,getSession,request:api,newId:()=>crypto.randomUUID()});
+    sync();
+  }).catch(reset);
+}
+
 const sharedNotificationCenterReleased=false;
 if(sharedNotificationCenterReleased===true){
   const candidateRoot=document.createElement('div'),employerRoot=document.createElement('div');
