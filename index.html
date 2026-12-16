@@ -7138,7 +7138,14 @@ commit;
        button.setAttribute('aria-label',button.textContent+' — '+label.textContent);
        button.onclick=()=>{
          if(!same()||!card.isConnected)return;
-         return openApplicationHistory(key==='applications'?'':key,'mine');
+         const results=el('cloudRecords'),previous=results?.firstElementChild;
+         const pending=openApplicationHistory(key==='applications'?'':key,'mine');
+         // History mounts its loading region synchronously. Do not steal focus on late completion.
+         if(same()&&results?.firstElementChild&&results.firstElementChild!==previous){
+           results.setAttribute('tabindex','-1');
+           results.focus();
+         }
+         return pending;
        };
        card.append(count,label,button);out.append(card);
      }
