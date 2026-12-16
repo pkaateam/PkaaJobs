@@ -1,7 +1,7 @@
 {
   "version": 1,
   "status": "remediation-candidate-not-accepted",
-  "branch": "develop/ai-st-r01-a03-native-host",
+  "branch": "develop/ai-st-r01-a04-runtime-acceptance",
   "acceptedAiRevision": "403983ab0e7defa67589ebfd1825f884ab4cae26",
   "candidateRevision": "8d9449ed3d5899b818ffc02c6ab625502cdad995",
   "host": {
@@ -279,6 +279,30 @@
       "Full Authentication and UX-R58 source reconciliation",
       "Private storage combined acceptance",
       "Authoritative MDM and independent AI quality"
+    ]
+  },
+  "a04": {
+    "status": "configuration-baseline-verified-native-implementation-open",
+    "revision": "23a9fee86a431fe4a6dad0e324bbc05ffb075602",
+    "runId": 49784636163,
+    "jobs": {
+      "integration-integrity": 153376386918,
+      "ai-local-auth": 153376937517,
+      "integrated-ai-core": 153376937545,
+      "alert-regression": 153376937548,
+      "core": 153376937557,
+      "multilingual-core": 153376937616,
+      "employer-core": 153376937685,
+      "durable-postgres": 153376937709
+    },
+    "conclusion": "success",
+    "scope": "Eight mandatory jobs on configuration-only A04 revision; native application source unchanged",
+    "remaining": [
+      "Independent reviewed source delta contract",
+      "Native runtime implementation",
+      "Authentication and UX-R58 reconciliation",
+      "Combined private storage acceptance",
+      "Authoritative MDM"
     ]
   }
 }
