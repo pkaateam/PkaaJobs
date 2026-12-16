@@ -1,0 +1,128 @@
+name: INT-R03-C16 isolated authenticated runtime
+on:
+  push:
+    branches: [develop/int-r03-c16-authenticated-runtime]
+permissions:
+  contents: read
+jobs:
+  source-and-ux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: node --test tests/int-r03-c16-source.test.mjs
+      - run: python -m pip install --disable-pip-version-check --no-cache-dir playwright==1.56.0
+      - name: Accepted original hiring-stage regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROME_BIN="$(command -v google-chrome)"
+          python tests/employer-application-stage-feedback-ux.py
+          python tests/employer-received-filter-feedback-ux.py
+          python tests/employer-stage-pending-feedback-ux.py
+          python tests/employer-stage-reconciliation-ux.py
+  native-offline-and-alerts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: node --test tests/int-r03-a-baseline.test.mjs tests/int-r03-b-alert-*.test.mjs tests/candidate-alert-summary-ux.mjs tests/candidate-alert-filter-ux.mjs tests/candidate-alert-workspace-ux.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-b-alert-browser.mjs
+      - run: node tests/int-r03-c15-native-offline-host.mjs
+  native-auth-ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA" && test "$(node --version)" = v22.23.5
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.122.1'
+      - name: Verify installed disposable CLI version
+        run: test "$(supabase --version)" = 2.122.1
+      - name: Start disposable loopback-only Auth stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          mkdir -p "$RUNNER_TEMP/ai-auth"
+          cd "$RUNNER_TEMP/ai-auth"
+          supabase --version
+          supabase init --help >/dev/null
+          supabase start --help >/dev/null
+          supabase stop --help >/dev/null
+          supabase init >/dev/null
+          docker network create -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 pkaa-ai-auth > "$RUNNER_TEMP/ai-auth-network-id"
+          grep -Eq '^[a-f0-9]{64}$' "$RUNNER_TEMP/ai-auth-network-id"
+          if ! supabase start --network-id pkaa-ai-auth > "$RUNNER_TEMP/ai-auth-start.log" 2>&1; then
+            echo 'Disposable stack startup failed; raw logs withheld.'
+            if grep -Eqi 'toomanyrequests|rate limit|429 Too Many Requests' "$RUNNER_TEMP/ai-auth-start.log"; then echo 'Category: image-rate-limit'; fi
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
+      - name: Real local Auth and AI provider acceptance
+        env:
+          PK_AI_AUTH_OPT_IN: disposable-ai-auth-only
+          PK_AI_CROSS_MODULE_OPT_IN: disposable-cross-module-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          (cd "$RUNNER_TEMP/ai-auth" && supabase status -o json > "$status_file" 2>/dev/null)
+          container="$(docker ps --filter network=pkaa-ai-auth --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node tests/ai-cross-module-auth-runner.mjs "$status_file" "$container"
+      - name: Destroy disposable stack
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          marker="$RUNNER_TEMP/ai-auth-network-id"
+          trap 'rm -f "$RUNNER_TEMP/ai-auth-start.log" "$marker"' EXIT
+          if [ ! -s "$marker" ]; then
+            echo 'No owned disposable network was recorded.'
+            exit 0
+          fi
+          network_id="$(cat "$marker")"
+          [[ "$network_id" =~ ^[a-f0-9]{64}$ ]]
+          cd "$RUNNER_TEMP/ai-auth"
+          stop_status=0
+          supabase stop --no-backup >/dev/null 2>&1 || stop_status=$?
+          remaining="$(docker network ls --no-trunc --filter "id=$network_id" --format '{{.ID}}')"
+          if [ -n "$remaining" ]; then
+            test "$remaining" = "$network_id"
+            test -z "$(docker ps -aq --filter "network=$network_id")"
+            docker network rm "$network_id" >/dev/null
+          fi
+          test -z "$(docker network ls --no-trunc --filter "id=$network_id" --format '{{.ID}}')"
+          test "$stop_status" -eq 0
+          echo 'PASS owned disposable advisory network removed and stack stop confirmed'
