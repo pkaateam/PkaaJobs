@@ -14,7 +14,9 @@ on:
       - 'develop/ux-r20-final-acceptance'
     paths:
       - '.github/workflows/pk-employer-assistant-p4.yml'
+      - 'server/proposals/employer-assistant-tools.mjs'
       - 'server/proposals/employer-vacancy-assistant.mjs'
+      - 'tests/employer-assistant-tools.mjs'
       - 'tests/employer-vacancy-assistant.mjs'
 permissions:
   contents: read
