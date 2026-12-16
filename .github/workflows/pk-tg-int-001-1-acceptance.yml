@@ -28,6 +28,7 @@ on:
       - 'develop/ux-r20-final-acceptance'
     paths:
       - '.github/workflows/pk-tg-int-001-1-acceptance.yml'
+      - 'server/proposals/candidate-job-alert-match.mjs'
       - 'server/proposals/telegram-bot.mjs'
       - 'server/proposals/telegram-intent.mjs'
       - 'server/proposals/telegram-public-vacancies.mjs'
@@ -36,6 +37,7 @@ on:
       - 'server/proposals/telegram-account-link.mjs'
       - 'server/proposals/telegram-account-link-composition.mjs'
       - 'server/proposals/telegram-mini-app-auth.mjs'
+      - 'tests/candidate-job-alert-match.mjs'
       - 'tests/telegram-bot.mjs'
       - 'tests/telegram-job-search-composition.mjs'
       - 'tests/telegram-account-auth-context.mjs'
