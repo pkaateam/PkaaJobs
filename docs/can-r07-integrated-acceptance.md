@@ -52,3 +52,10 @@ The original Foundation PostgreSQL job is reinstated in isolated CAN-R07 CI with
 - `8df344ef1b28f82ea7177281c790a6a343bfe58d`: localized duplicate feedback and explicit resume-versus-notification-consent notice.
 - `d9162f13e6ec8724caf4327da00b556aed2ff9e0` and `a91ca07b101511d31f937484e1e0db62a28dae40`: additional component and three-locale browser assertions; existing assertions retained.
 - This is a preference/client improvement, not a durable consent write, provider-backed CRUD, reservation or delivery acceptance. All release restrictions remain in force. No master disposition promoted.
+
+## Historical consent and reservation review recovery
+- Historical reference: `99ea332650d89ef05599be8d2aaa50d5cabb5ebe`.
+- Recovered `server/proposals/verified-candidate-consent.mjs` (blob `7f7d3c7997d67282dffdfc6b8e02c5a16eca1023`), `server/proposals/candidate-reservation-review-http.mjs` (blob `e03c8291b2c31e6dbd391b1e1d9759b902ece9ee`) and `tests/verified-candidate-consent.mjs` (blob `9174ffa038787d18818139b94a4dc81c72a76af9`) byte-for-byte.
+- Existing shared provider verifier is intentionally retained; its historical hosted issuer validation and verified claims/user contract remain intact, with a separate disposable AI fixture entrypoint. No verifier replacement.
+- Original consent and reservation component assertions reinstated with exact-blob checks in `9a08cc3fce9616965aef0659bd6ac578d823b263`.
+- Recovered modules remain default-disabled and unregistered. Component acceptance is not durable PostgreSQL consent, real-provider reservation or native persistent CRUD acceptance. No new master disposition, delivery authority or production activation.
