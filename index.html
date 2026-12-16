@@ -1442,7 +1442,7 @@ footer>.container{position:relative;z-index:1}
         <div class="skills-match">
           <label for="matchSkills" data-km="ផ្គូផ្គងការងារតាមជំនាញ">Match jobs to my skills</label>
           <textarea id="matchSkills" rows="2" maxlength="1500" aria-describedby="matchHint" placeholder="Customer service, Excel, inventory"></textarea>
-          <small id="matchHint" data-en="Enter skills or experience, then search. Matching runs in this browser." data-km="បញ្ចូលជំនាញ ឬបទពិសោធន៍ រួចចុចស្វែងរក។ ការផ្គូផ្គងដំណើរការក្នុងកម្មវិធីរុករកនេះ។">Enter skills or experience, then search. Matching runs in this browser.</small>
+          <small id="matchHint" data-profile-en="Enter skill keywords only, not personal details. Ranking runs in this browser; submitting searches also sends the filters to the configured vacancy database." data-profile-km="បញ្ចូលតែពាក្យគន្លឹះជំនាញ មិនមែនព័ត៌មានផ្ទាល់ខ្លួនទេ។ ការរៀបចំលទ្ធផលធ្វើនៅក្នុងកម្មវិធីរុករកនេះ។ ពេលចុចស្វែងរក តម្រងក៏ត្រូវបានផ្ញើទៅមូលដ្ឋានទិន្នន័យការងារដែលបានកំណត់ផងដែរ។" data-profile-zh="仅输入技能关键词，不要输入个人信息。排序在此浏览器中进行；提交搜索时也会将筛选条件发送到已配置的职位数据库。">Enter skill keywords only, not personal details. Ranking runs in this browser; submitting searches also sends the filters to the configured vacancy database.</small>
         </div>
         <div class="field"><label for="searchGroup" data-km="ប្រភេទការងារ">Job category</label><select id="searchGroup"></select></div>
         <div class="field"><label for="searchIndustry">Industry</label><select id="searchIndustry"></select></div>
@@ -2387,74 +2387,90 @@ let appliedSearch = { keyword: '', location: '', discipline: '', level:'', exper
 function matchingJobs(source=jobs,search=appliedSearch) {
   const { keyword, location, discipline, level, experience, workMode, type, industry, qualification, salary } = search;
   const clean = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}+#]+/gu, ' ').trim();
-  const includesText = (value, selected) => !selected || clean(value).includes(clean(selected));
-  const query = clean(keyword);
-  const terms = query ? query.split(' ') : [];
-  const locationAliases = {
-    'preah sihanouk': ['preah sihanouk', 'sihanoukville', 'kompong som'],
-    'sihanoukville': ['preah sihanouk', 'sihanoukville', 'kompong som']
-  };
-  const locationMatches = (job, selected) => {
-    if (!selected) return true;
-    const selectedKey = clean(selected);
-    const aliases = locationAliases[selectedKey] || [selectedKey];
-    const info = jobInfo(job);
-    const candidates = [job.location, job.district, job.province, role(job)?.[2], role(job)?.[3], info.place].map(clean).filter(Boolean);
-    return aliases.some(alias => candidates.some(candidate => candidate === clean(alias) || candidate.includes(clean(alias)) || clean(alias).includes(candidate)));
+  const query = clean(keyword), terms = query ? query.split(' ') : [];
+  if(keyword&&!terms.length)return [];
+  const locationAliases = [
+    ['preah sihanouk','sihanoukville','kompong som','ព្រះសីហនុ','ក្រុងព្រះសីហនុ','西哈努克','西哈努克港'],
+    ['phnom penh','ភ្នំពេញ','金边'],
+    ['siem reap','សៀមរាប','暹粒']
+  ].map(group=>group.map(clean));
+  const locationKey=clean(location);
+  const aliases=locationAliases.find(group=>group.includes(locationKey))||[locationKey];
+  const disciplineKey=clean(discipline);
+  const fields={level,workMode,type,industry,qualification};
+  const fieldKeys=Object.fromEntries(Object.entries(fields).filter(([,value])=>value).map(([key,value])=>[key,clean(value)]));
+  const expKey=clean(experience),salaryKey=clean(salary),disciplines=new Map();
+  const normalizeField=value=>{
+    if(!disciplines.has(value))disciplines.set(value,normalizeDiscipline(value));
+    return disciplines.get(value);
   };
   return source.filter(job => {
     if (search.featuredOnly && !job.featured) return false;
     if (search.group && categoryName(job) !== search.group) return false;
-    const info = jobInfo(job);
-    const jobDiscipline = normalizeDiscipline(job.discipline || job.category);
-    const keywordFields = [
-      job.title, job.titleKm, chinese[job.title], jobTitle(job), categoryName(job), industryLabel(job.industry), job.company, jobDiscipline, job.category, job.department,
+    // Compute translated fallback fields only when an active criterion needs them.
+    // No result/profile data is cached between calls or persisted.
+    let info;
+    const details=()=>info??=(jobInfo(job,false));
+    if(location){
+      if(!locationKey)return false;
+      const example=role(job);
+      const candidates=[job.location,job.district,job.province,example?.[2],example?.[3]].map(clean).filter(Boolean);
+      const matches=values=>aliases.some(alias=>values.some(value=>value===alias||value.includes(alias)||alias.includes(value)));
+      if(!matches(candidates)&&!matches([clean(details().place)].filter(Boolean)))return false;
+    }
+    if(discipline){
+      const categoryKey=clean(job.category);
+      const fieldKey=clean(normalizeField(job.discipline||job.category));
+      if(!disciplineKey||!(fieldKey===disciplineKey||Boolean(categoryKey)&&(categoryKey.includes(disciplineKey)||disciplineKey.includes(categoryKey))))return false;
+    }
+    for(const [key,value] of Object.entries(fieldKeys)){
+      if(!value||!clean(job[key]||details()[key]).includes(value))return false;
+    }
+    if(experience){
+      const expText=job.experience||details().exp;
+      if(!(clean(expText).includes(expKey)||
+        (experience === '1 - 2 Years' && /\b1\s*[-–to]+\s*2\b|\b2\+?\s*years?\b/i.test(expText)) ||
+        (experience === '3 - 5 Years' && /\b3\s*[-–to]+\s*5\b|\b3\+?\s*years?\b|\b4\+?\s*years?\b|\b5\+?\s*years?\b/i.test(expText)) ||
+        (experience === '5+ Years' && /\b5\+?\s*years?\b/i.test(expText))))return false;
+    }
+    if(salary){
+      const salaryText=job.salary||details().salary;
+      if(!(clean(salaryText).includes(salaryKey) ||
+        (salary === 'Negotiable' && /negotiable|ចរចា/i.test(salaryText)) ||
+        (salary === 'Under $300' && /\$([0-2]?\d{1,2})(?:\D|$)/.test(salaryText)) ||
+        (salary === '$2,000+' && /\$[2-9],?\d{3}/.test(salaryText))))return false;
+    }
+    if(!terms.length)return true;
+    const d=details(),example=role(job);
+    const keywordFields=[
+      job.title, job.titleKm, chinese[job.title], jobTitle(job), categoryName(job), industryLabel(job.industry), job.company, normalizeField(job.discipline||job.category), job.category, job.department,
       job.projects, job.industry, job.preferred, job.requirements, job.skills, job.duties,
-      ...(role(job) || []), job.languages, job.description,
-      info.place, info.type, info.salary, info.exp, role(job)?.[2], role(job)?.[3]
+      ...(example||[]),job.languages,job.description,d.place,d.type,d.salary,d.exp,example?.[2],example?.[3]
     ];
-    const searchable = clean(keywordFields.flat().join(' '));
-    const keywordMatch = !keyword || (terms.length > 0 && terms.every(term => searchable.includes(term)));
-    const locationMatch = locationMatches(job, location);
-    const disciplineMatch = !discipline || clean(jobDiscipline) === clean(discipline) ||
-      clean(job.category).includes(clean(discipline)) || clean(discipline).includes(clean(job.category));
-    const fieldMatch = (field, selected, fallback = '') =>
-      !selected || includesText(job[field] || fallback, selected);
-    const expText = job.experience || info.exp;
-    const experienceMatch = !experience || includesText(expText, experience) ||
-      (experience === '1 - 2 Years' && /\b1\s*[-–to]+\s*2\b|\b2\+?\s*years?\b/i.test(expText)) ||
-      (experience === '3 - 5 Years' && /\b3\s*[-–to]+\s*5\b|\b3\+?\s*years?\b|\b4\+?\s*years?\b|\b5\+?\s*years?\b/i.test(expText)) ||
-      (experience === '5+ Years' && /\b5\+?\s*years?\b/i.test(expText));
-    const salaryText = job.salary || info.salary;
-    const salaryMatch = !salary || includesText(salaryText, salary) ||
-      (salary === 'Negotiable' && /negotiable|ចរចា/i.test(salaryText)) ||
-      (salary === 'Under $300' && /\$([0-2]?\d{1,2})(?:\D|$)/.test(salaryText)) ||
-      (salary === '$2,000+' && /\$[2-9],?\d{3}/.test(salaryText));
-    return keywordMatch && locationMatch && disciplineMatch &&
-      fieldMatch('level', level, info.level) &&
-      experienceMatch &&
-      fieldMatch('workMode', workMode, info.workMode) &&
-      fieldMatch('type', type, info.type) &&
-      fieldMatch('industry', industry, info.industry) &&
-      fieldMatch('qualification', qualification, info.qualification) &&
-      salaryMatch;
+    const searchable=clean(keywordFields.flat().join(' '));
+    return terms.every(term=>searchable.includes(term));
   });
 }
 const matchStopwords = new Set('a an the and or i am my in is at to as by with for from on of have has years year experience experienced looking seeking work job jobs skills can using want'.split(' '));
 const khmerWords = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('km', {granularity:'word'}) : null;
+const chineseWords = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', {granularity:'word'}) : null;
 function skillTokens(value) {
   let text = String(value).normalize('NFKC').toLowerCase();
   if (khmerWords && /[\u1780-\u17ff]/.test(text)) {
-    text = Array.from(khmerWords.segment(text), part => part.segment).join(' ');
+    text = text.replace(/[\u1780-\u17ff]+/gu,part=>Array.from(khmerWords.segment(part),item=>item.segment).join(' '));
   }
-  return (text.match(/[\p{L}\p{M}\p{N}]+/gu) || []).filter(term => term.length > 1 && !matchStopwords.has(term));
+  if(chineseWords&&/\p{Script=Han}/u.test(text)){
+    text=text.replace(/[\p{Script=Han}]+/gu,part=>Array.from(chineseWords.segment(part),item=>item.segment).join(' '));
+  }
+  return (text.match(/[\p{L}\p{M}\p{N}+#]+/gu) || []).filter(term => /[\p{L}\p{N}]/u.test(term) && (term.length>1||/\p{Script=Han}/u.test(term)) && !matchStopwords.has(term));
 }
 function rankBySkills(list, query) {
   const terms = new Set(skillTokens(query));
+  if(!terms.size)return [];
   const frequencies = new Map();
   const documents = list.map(job => {
     const sample = role(job) || [];
-    const fields = [job.title, job.titleKm, job.category, job.industry, industryLabel(job.industry), job.description, job.requirements, job.preferred, job.duties, ...sample];
+    const fields = [job.title, job.titleKm, chinese[job.title], job.category, job.industry, industryLabel(job.industry), job.description, job.requirements, job.preferred, job.duties, job.skills, ...sample];
     const counts = new Map();
     for (const term of skillTokens(fields.filter(Boolean).join(' '))) counts.set(term,(counts.get(term) || 0) + 1);
     for (const term of counts.keys()) frequencies.set(term,(frequencies.get(term) || 0) + 1);
@@ -2472,6 +2488,11 @@ function rankBySkills(list, query) {
     }
     return {job,hits,score:norm ? dot / Math.sqrt(norm) : 0};
   }).filter(item => item.score > 0).sort((a,b) => b.score - a.score);
+}
+
+function skillMatchReason(item,topScore){
+  const percent=Math.round(item.score/topScore*100)+'%';
+  return item.hits.slice(0,5).join(', ')+' · '+tr(percent+' relative relevance (top result = 100%)','ភាពពាក់ព័ន្ធ '+percent+' ប្រៀបនឹងលទ្ធផលដំបូង','相对首位结果的相关度 '+percent);
 }
 
 let vacancyPage = 1;
@@ -2534,7 +2555,7 @@ function renderJobs(list = showingOnlySaved
     const ranked = rankBySkills(list, appliedSearch.skills);
     list = ranked.map(item => item.job);
     const topScore = ranked[0]?.score || 1;
-    for (const item of ranked) reasons.set(item.job.id, item.hits.slice(0,5).join(', ') + ' · ' + Math.round(item.score / topScore * 100) + '% relative relevance');
+    for (const item of ranked) reasons.set(item.job.id, skillMatchReason(item,topScore));
   }
   $('jobCount').textContent = list.length;
   const summary = $('jobResultsSummary');
@@ -2545,8 +2566,8 @@ function renderJobs(list = showingOnlySaved
     summary.textContent = showingOnlySaved
       ? tr('Saved sample vacancies','ការងារគំរូដែលបានរក្សាទុក','已收藏示例职位')+': '+list.length
       : hasFilters
-        ? `${list.length} of ${totalActive} vacancies match${criteria ? ` · ${criteria}` : ''}`
-        : `Showing all ${list.length} available vacancies`;
+        ? tr(`${list.length} of ${totalActive} vacancies match`,`ការងារ ${list.length} ក្នុងចំណោម ${totalActive} ត្រូវនឹងការស្វែងរក`,`${totalActive} 个职位中有 ${list.length} 个匹配`)+(criteria?` · ${criteria}`:'')
+        : tr(`Showing all ${list.length} available vacancies`,`បង្ហាញការងារដែលមានទាំង ${list.length}`,`显示全部 ${list.length} 个可用职位`);
   }
   const container = $('jobList');
 
@@ -2589,7 +2610,7 @@ function renderJobs(list = showingOnlySaved
           </div>
           <h3>${esc(jobTitle(j))}</h3>
           <div class="company">${esc(j.company)}</div>
-          ${reasons.has(j.id) ? '<p class="skill-reason">'+tr('Matched terms','ពាក្យដែលត្រូវគ្នា')+' · '+esc(reasons.get(j.id))+'</p>' : ''}
+          ${reasons.has(j.id) ? '<p class="skill-reason">'+tr('Matched terms','ពាក្យដែលត្រូវគ្នា','匹配词')+' · '+esc(reasons.get(j.id))+'</p>' : ''}
           <div class="meta">
             <span>📍 ${esc(d.place)}</span>
             <span>◷ ${esc(d.type)}</span>
@@ -3077,7 +3098,7 @@ function jobTitle(j){return role(j) ? tr(j.title,role(j)[0]) : tr(j.title,j.titl
 function vacancyPostedDate(j) {
   return role(j) ? '2026-11-' + String(24 - j.id).padStart(2, '0') : String(j.posted || '').slice(0, 10);
 }
-function jobInfo(j){
+function jobInfo(j,includeFreshness=true){
   const r=role(j);
   const lines=value=>String(value || '').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const district=r ? tr(r[2],r[3]) : j.district;
@@ -3086,10 +3107,11 @@ function jobInfo(j){
   const schedule=r ? (j.id%2 ? tr('Mon–Fri 08:00–17:00, Sat 08:00–12:00','ចន្ទ–សុក្រ ០៨:០០–១៧:០០ និងសៅរ៍ ០៨:០០–១២:០០') : tr('Mon–Fri 08:00–17:00','ចន្ទ–សុក្រ ០៨:០០–១៧:០០')) : (j.schedule || j.scheduleType || '');
   const type=tr(j.type,({'Full-time':'ពេញម៉ោង','Part-time':'ក្រៅម៉ោង','Contract':'កិច្ចសន្យា','Temporary':'បណ្ដោះអាសន្ន','Internship':'កម្មសិក្សា','Freelance':'ឯករាជ្យ'})[j.type] || j.type);
   const exp=tr(j.experience,(j.experience || '').replace('Years','ឆ្នាំ').replace('years','ឆ្នាំ'));
-  const posted=vacancyPostedDate(j);
-  const date=j.expires || posted;
-  const stamp=date && new Date(date+'T12:00:00');
-  const freshness=stamp && Number.isFinite(+stamp) ? (j.expires ? tr('Closes ','ផុតកំណត់ ') : tr('Posted ','បានផ្សាយ '))+stamp.toLocaleDateString(locale==='km'?'km-KH':locale==='zh-Hans'?'zh-CN':'en-GB',{day:'numeric',month:'short',year:'numeric'}) : '';
+  let freshness='';
+  if(includeFreshness){
+    const posted=vacancyPostedDate(j),date=j.expires||posted,stamp=date&&new Date(date+'T12:00:00');
+    freshness=stamp&&Number.isFinite(+stamp)?(j.expires?tr('Closes ','ផុតកំណត់ '):tr('Posted ','បានផ្សាយ '))+stamp.toLocaleDateString(locale==='km'?'km-KH':locale==='zh-Hans'?'zh-CN':'en-GB',{day:'numeric',month:'short',year:'numeric'}):'';
+  }
   return {place:[district,city].filter(Boolean).join(', '),type,exp,freshness,
     category:r ? tr(j.category,r[1]) : j.category,
     salary:tr(j.salary,(j.salary||'').replace('/ month','/ ខែ').replace('Negotiable','ចរចា')),
@@ -5524,7 +5546,9 @@ commit;
    if(typeof row.published_at!=='string'||!row.published_at.trim())return '';
    const date=new Date(row.published_at);
    if(!Number.isFinite(+date))return '';
-   const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Phnom_Penh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+   // Cache only a fixed public timezone formatter, not any vacancy data.
+   const formatter=sharedPublishedDate.formatter??=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Phnom_Penh',year:'numeric',month:'2-digit',day:'2-digit'});
+   const parts=formatter.formatToParts(date);
    const part=type=>parts.find(p=>p.type===type)?.value;
    return [part('year'),part('month'),part('day')].join('-');
  }
@@ -5568,7 +5592,15 @@ commit;
    const home=out===el('homeSharedVacancyCards');
    const from=el('postedFrom').value,to=el('postedTo').value;
    const eligible=(serverRows||sharedJobs).filter(row=>row.status==='approved'&&(!row.expires_at||Date.parse(row.expires_at)>Date.now()));
-   const rows=home?(showingOnlySaved?eligible.filter(row=>savedJobIds.includes('cloud:'+row.id)):matchingJobs(eligible.map(sharedSearchRecord),{...appliedSearch,salary:''}).filter(row=>(!appliedSearch.discipline||Boolean(row.discipline))&&(!appliedSearch.group||row.jobGroup===appliedSearch.group)&&sharedSalaryMatches(row,appliedSearch.salary)&&sharedPublicationMatches(row,from,to))):eligible;
+   let rows=home?(showingOnlySaved?eligible.filter(row=>savedJobIds.includes('cloud:'+row.id)):matchingJobs(eligible.map(sharedSearchRecord),{...appliedSearch,salary:''}).filter(row=>(!appliedSearch.discipline||Boolean(row.discipline))&&(!appliedSearch.group||row.jobGroup===appliedSearch.group)&&sharedSalaryMatches(row,appliedSearch.salary)&&sharedPublicationMatches(row,from,to))):eligible;
+   // Use the same advisory skill matcher as sample vacancies; only loaded,
+   // approved and unexpired records qualify. Never rank applicants.
+   const reasons=new Map();
+   if(home&&!showingOnlySaved&&appliedSearch.skills){
+     const ranked=rankBySkills(rows,appliedSearch.skills),topScore=ranked[0]?.score||1;
+     rows=ranked.map(item=>item.job);
+     for(const item of ranked)reasons.set(item.job.id,skillMatchReason(item,topScore));
+   }
    const pages=Math.max(1,Math.ceil(rows.length/100));
    if(home)homeSharedPage=Math.min(homeSharedPage,pages);
    const start=home?(homeSharedPage-1)*100:0;
@@ -5580,6 +5612,7 @@ commit;
      if(url){const img=document.createElement('img');img.loading='lazy';img.referrerPolicy='no-referrer';img.alt=row.company;img.onerror=()=>img.remove();img.src=url;tile.append(img);}
      const detail=document.createElement('div'),title=document.createElement('h3'),company=document.createElement('p');
      title.textContent=row.title;company.textContent=[row.company,row.location,row.employment_type].filter(Boolean).join(' · ');detail.append(title,company);
+     if(reasons.has(row.id)){const reason=document.createElement('p');reason.className='skill-reason';reason.textContent=tr('Matched terms','ពាក្យដែលត្រូវគ្នា','匹配词')+' · '+reasons.get(row.id);detail.append(reason);}
      const publication=document.createElement('p'),published=sharedPublishedDate(row);
      publication.textContent=published?tr('Published','បានផ្សាយ','发布日期')+': '+published:tr('Publication date unavailable','មិនមានកាលបរិច្ឆេទផ្សាយ','发布日期未知');
      detail.append(publication);
