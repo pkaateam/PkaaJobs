@@ -71,3 +71,8 @@ Historical source: `99ea332650d89ef05599be8d2aaa50d5cabb5ebe`. Exact Git blob ve
 | tests/local-candidate-consent-runtime.mjs | 5267f94188410e7a6a545f7338c5ff6d51fd4a28 |
 
 Scoped CI adds integrity and syntax checks only. The original disposable branch and fixture restrictions are unchanged. Real-provider execution remains blocked pending reconciliation of the missing account-access recovery handler and the divergent account-access services, native browser/runner and backup restoration harness. Historical runtime inputs are not evidence of a new runtime pass; no production authority or master disposition is promoted.
+
+## Shared account recovery composition reconciliation
+Recovered `server/proposals/account-access-recovery-handlers.mjs` from historical CAN-R07 `99ea332650d89ef05599be8d2aaa50d5cabb5ebe`, exact blob `ac4e6edc4670029c37a7983f5d5f395c96606e0f`, commit `699f96413bf2d308cb5ed46e9d0191ace29d9967`. The five existing imported service interfaces are present; existing shared implementations are not replaced. A new isolated regression (`68b08af839a642db309946abfc86dd5b1c08b06e`) checks default-disabled behavior, including no database or provider calls. CI integration: `48b875f0f8b529671be1bd1eaaa3c64596c7e00b`.
+
+This resolves the missing import only. Shared service behavior, native browser and provisioning compatibility, real provider CRUD/consent/reservation and physical restoration require separate acceptance. The original disposable branch restrictions remain unchanged; no route registration, production activation or master disposition promotion.
