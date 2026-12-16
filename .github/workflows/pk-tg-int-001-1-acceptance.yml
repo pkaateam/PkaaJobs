@@ -4,6 +4,7 @@ on:
     branches:
       - 'feature/pk-tg-int-001-2-job-search-adapter'
     paths:
+      - '.github/workflows/pk-tg-int-001-1-acceptance.yml'
       - 'server/proposals/telegram-bot.mjs'
       - 'server/proposals/telegram-intent.mjs'
       - 'server/proposals/telegram-public-vacancies.mjs'
@@ -17,6 +18,7 @@ on:
     branches:
       - 'develop/ux-r20-final-acceptance'
     paths:
+      - '.github/workflows/pk-tg-int-001-1-acceptance.yml'
       - 'server/proposals/telegram-bot.mjs'
       - 'server/proposals/telegram-intent.mjs'
       - 'server/proposals/telegram-public-vacancies.mjs'
