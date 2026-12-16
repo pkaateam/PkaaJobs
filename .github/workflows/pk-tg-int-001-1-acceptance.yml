@@ -1,12 +1,15 @@
-name: PK-TG-INT-001.1 Telegram native proposal acceptance
+name: PK-TG-INT-001.2 Telegram public job-search composition acceptance
 on:
   push:
     branches:
-      - 'feature/pk-tg-int-001-1-smart-menu'
+      - 'feature/pk-tg-int-001-2-job-search-adapter'
     paths:
       - 'server/proposals/telegram-bot.mjs'
       - 'server/proposals/telegram-intent.mjs'
+      - 'server/proposals/telegram-public-vacancies.mjs'
+      - 'server/proposals/telegram-job-search-composition.mjs'
       - 'tests/telegram-bot.mjs'
+      - 'tests/telegram-job-search-composition.mjs'
       - 'previews/telegram-mini-app.html'
       - 'previews/telegram-mini-app-preview.mjs'
       - 'tests/telegram-mini-app-preview.mjs'
@@ -23,7 +26,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pk-tg-int-001-1
+  group: pk-tg-int-001-2
   cancel-in-progress: false
 jobs:
   isolated-native-proposal:
@@ -40,10 +43,13 @@ jobs:
         run: |
           node --check server/proposals/telegram-bot.mjs
           node --check server/proposals/telegram-intent.mjs
+          node --check server/proposals/telegram-public-vacancies.mjs
+          node --check server/proposals/telegram-job-search-composition.mjs
           node --check tests/telegram-bot.mjs
           node --check previews/telegram-mini-app-preview.mjs
           node --check tests/telegram-mini-app-preview.mjs
       - name: Telegram bot isolated behavior acceptance
         run: |
           node tests/telegram-bot.mjs
+          node tests/telegram-job-search-composition.mjs
           node tests/telegram-mini-app-preview.mjs
