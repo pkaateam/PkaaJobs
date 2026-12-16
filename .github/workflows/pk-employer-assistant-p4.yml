@@ -5,7 +5,9 @@ on:
       - 'feature/pk-employer-assistant-p4-foundation'
     paths:
       - '.github/workflows/pk-employer-assistant-p4.yml'
+      - 'server/proposals/employer-assistant-tools.mjs'
       - 'server/proposals/employer-vacancy-assistant.mjs'
+      - 'tests/employer-assistant-tools.mjs'
       - 'tests/employer-vacancy-assistant.mjs'
   pull_request:
     branches:
@@ -32,7 +34,11 @@ jobs:
           node-version: '22'
       - name: Syntax validation
         run: |
+          node --check server/proposals/employer-assistant-tools.mjs
           node --check server/proposals/employer-vacancy-assistant.mjs
+          node --check tests/employer-assistant-tools.mjs
           node --check tests/employer-vacancy-assistant.mjs
       - name: Synthetic acceptance
-        run: node tests/employer-vacancy-assistant.mjs
+        run: |
+          node tests/employer-vacancy-assistant.mjs
+          node tests/employer-assistant-tools.mjs
