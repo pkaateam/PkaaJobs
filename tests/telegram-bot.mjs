@@ -12,10 +12,10 @@ for(const [lang,expected] of [['en','Welcome to PkaaJobs!'],['km','សូមស�
  const menu=await bot(req(update('/start',lang)));
  assert.equal(menu.status,200);assert.equal(menu.body.method,'sendMessage');
  assert.ok(menu.body.text.includes(expected));
- assert.deepEqual(menu.body.reply_markup.keyboard,[[{text:({en:'Find Jobs',km:'ស្វែងរកការងារ',zh:'查找职位'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Search Jobs',km:'ស្វែងរកតាមពាក្យ',zh:'搜索职位'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Help',km:'ជំនួយ',zh:'帮助'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Connect Account',km:'ភ្ជាប់គណនី',zh:'连接账户'})[lang==='zh-CN'?'zh':lang]}]]);
+ assert.deepEqual(menu.body.reply_markup.keyboard,[[{text:({en:'Find Jobs',km:'ស្វែងរកការងារ',zh:'查找职位'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Search Jobs',km:'ស្វែងរកតាមពាក្យ',zh:'搜索职位'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Help',km:'ជំនួយ',zh:'帮助'})[lang==='zh-CN'?'zh':lang]},{text:({en:'Connect Account',km:'ភ្ជាប់គណនី',zh:'连接账户'})[lang==='zh-CN'?'zh':lang]}],[{text:({en:'Language',km:'ភាសា',zh:'语言'})[lang==='zh-CN'?'zh':lang]}]]);
  assert.equal(menu.body.reply_markup.resize_keyboard,true);
 }
-assert.deepEqual((await bot(req(update('/menu')))).body.reply_markup.keyboard,[[{text:'Find Jobs'},{text:'Search Jobs'}],[{text:'Help'},{text:'Connect Account'}]]);
+assert.deepEqual((await bot(req(update('/menu')))).body.reply_markup.keyboard,[[{text:'Find Jobs'},{text:'Search Jobs'}],[{text:'Help'},{text:'Connect Account'}],[{text:'Language'}]]);
 
 assert.equal((await bot(req(update('/jobs'),{secretHeader:'wrong'}))).status,403);
 assert.equal((await bot(req(update('/jobs'),{method:'GET'}))).status,405);
@@ -36,7 +36,9 @@ assert.equal(picker.body.reply_markup.keyboard[0][0].text,'English');
 assert.equal(picker.body.reply_markup.keyboard[0][2].text,'中文');
 assert.match((await languageBot(req(update('中文','en')))).body.text,/语言偏好已保存/);
 assert.deepEqual(languageWrites,[{telegramUserId:123,language:'zh',explicitUserChoice:true}]);
-const noStore=await bot(req(update('/language','en')));
+const noStorePicker=await bot(req(update('/language','en')));
+assert.equal(noStorePicker.body.reply_markup.keyboard[0][0].text,'English');
+const noStore=await bot(req(update('English','en')));
 assert.match(noStore.body.text,/Could not save/);
 assert.equal(calls,0);
 assert.match((await bot(req(update('Search Jobs')))).body.text,/Send: \/search/);
