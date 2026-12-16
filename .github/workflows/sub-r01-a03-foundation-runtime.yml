@@ -1,0 +1,205 @@
+name: SUB-R01-A03 Foundation Build 007 disposable runtime
+on:
+  push:
+    branches: [develop/sub-r01-a03-subscription-guidance]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.ref == 'refs/heads/develop/sub-r01-a03-subscription-guidance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify event and pinned Build 007 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/develop/sub-r01-a03-subscription-guidance"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git log -1 --format=%B | grep -F '[skip netlify]' >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: 538b950f0a22cd06905b8a2a46bfae3db099dfff
+          persist-credentials: false
+      - name: Extend disposable test allowlists to this approved branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "538b950f0a22cd06905b8a2a46bfae3db099dfff"
+          python3 - <<'PY'
+          import pathlib, subprocess
+          files = {
+              'tests/local-native-runner.mjs': ('782740232507d06cbf24ea58da04ccd9aa5fd52a', "'refs/heads/develop/consolidation-validation'"),
+              'tests/local-authenticated-browser.mjs': ('7e469f1d57ed182a0aae0ad72ec3f01e8df16da0', "'refs/heads/develop/consolidation-validation'"),
+              'tests/local-backup-restore.sh': ('3b79a379015f1201ffc748ffc0e572266a12e9f1', 'refs/heads/develop/consolidation-validation'),
+          }
+          for name, (expected, marker) in files.items():
+              path = pathlib.Path(name)
+              assert subprocess.check_output(['git', 'hash-object', name], text=True).strip() == expected
+              source = path.read_text()
+              assert source.count(marker) == 1
+              suffix = "|refs/heads/develop/sub-r01-a03-subscription-guidance" if name.endswith('.sh') else ",'refs/heads/develop/sub-r01-a03-subscription-guidance'"
+              path.write_text(source.replace(marker, marker + suffix))
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fail early on runtime harness syntax errors
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check tests/local-native-auth.mjs
+          node --check tests/local-native-runner.mjs
+          node --check tests/local-authenticated-browser.mjs
+          node --check tests/local-fixture-provisioning.mjs
+          node --check tests/local-acceptance-runner.mjs
+          node --check tests/foundation-schema-reference.mjs
+          node --check tests/local-schema-preflight.mjs
+          bash -n tests/local-backup-restore.sh
+      - uses: supabase/setup-cli@v3
+        with:
+          version: v2.stable
+      - name: Start fresh loopback-only stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          mkdir -p "$RUNNER_TEMP/pkaa-runtime"
+          cd "$RUNNER_TEMP/pkaa-runtime"
+          supabase --version
+          supabase init --help >/dev/null
+          supabase start --help >/dev/null
+          supabase stop --help >/dev/null
+          supabase init > /dev/null
+          docker network create -o 'com.docker.network.bridge.host_binding_ipv4=127.0.0.1' pkaa-runtime
+          if ! supabase start --network-id pkaa-runtime > "$RUNNER_TEMP/pkaa-start.log" 2>&1; then
+            echo 'Local stack startup failed; raw logs withheld to avoid credential disclosure.'
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 15 http://127.0.0.1:54321/auth/v1/health >/dev/null
+          echo 'Local Auth health endpoint reachable.'
+      - name: Compile Foundation review candidate against real local provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$(mktemp)"
+          trap 'rm -f "$candidate"' EXIT
+          node tests/foundation-schema-reference.mjs --emit-review-sql > "$candidate"
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF current_database() <> 'postgres' OR current_user <> 'postgres' OR to_regclass('public.profiles') IS NOT NULL OR to_regclass('auth.users') IS NULL OR to_regclass('storage.objects') IS NULL THEN RAISE EXCEPTION 'Unexpected local schema'; END IF; END \$guard\$;"
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$candidate" > /dev/null
+          docker exec "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DO \$guard\$ BEGIN IF to_regclass('public.profiles') IS NULL OR NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id='candidate-cvs' AND public=false) OR to_regclass('private.account_access_state') IS NOT NULL THEN RAISE EXCEPTION 'Local schema postcondition failed'; END IF; END \$guard\$;"
+          echo 'Foundation review candidate compiled in disposable provider database.'
+      - name: Verify real local schema fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node --input-type=module <<'JS' > "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          import {expectedFingerprints} from './tests/local-schema-preflight.mjs';
+          const q=s=>"'"+s.replaceAll("'","''")+"'";
+          for(const [s,n,a,h] of expectedFingerprints()){
+            console.log('DO $check$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace WHERE ns.nspname='+q(s)+' AND p.proname='+q(n)+' AND pg_get_function_identity_arguments(p.oid)='+q(a)+' AND md5(pg_get_functiondef(p.oid))='+q(h)+') THEN RAISE EXCEPTION '+q('Fingerprint mismatch: '+n)+'; END IF; END $check$;');
+          }
+          JS
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          rm -f "$RUNNER_TEMP/pkaa-fingerprints.sql"
+          echo 'All 16 required local function fingerprints verified.'
+      - name: Verify RLS inventory and create disposable acceptance marker
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          node --input-type=module <<'JS' > "$RUNNER_TEMP/pkaa-rls.sql"
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const gate=readFileSync('database/proposals/account-access-gate.sql','utf8');
+          const names=[...gate.slice(0,gate.indexOf('-- Mandatory next steps')).matchAll(/'(public|storage)\.([a-z_]+)'/g)].map(m=>m[1]+'.'+m[2]);
+          assert.equal(new Set(names).size,26);
+          for(const name of names)console.log("DO $check$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid=to_regclass('"+name+"') AND relrowsecurity) THEN RAISE EXCEPTION 'Missing RLS: "+name+"'; END IF; END $check$;");
+          JS
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/pkaa-rls.sql"
+          rm -f "$RUNNER_TEMP/pkaa-rls.sql"
+          marker="$(node -e 'console.log(require("node:crypto").randomUUID())')"
+          [[ "$marker" =~ ^[a-f0-9-]{36}$ ]]
+          docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<SQL
+          BEGIN;
+          CREATE TABLE private.pkaajobs_local_acceptance_marker(singleton boolean PRIMARY KEY CHECK(singleton), marker uuid NOT NULL);
+          ALTER TABLE private.pkaajobs_local_acceptance_marker ENABLE ROW LEVEL SECURITY;
+          REVOKE ALL ON private.pkaajobs_local_acceptance_marker FROM PUBLIC, anon, authenticated, service_role;
+          INSERT INTO private.pkaajobs_local_acceptance_marker VALUES(true,'$marker');
+          COMMIT;
+          SQL
+          echo "::add-mask::$marker"
+          echo "PK_LOCAL_DB_MARKER=$marker" >> "$GITHUB_ENV"
+          echo 'All 26 RLS relations verified; disposable marker created.'
+      - name: Resolve local runtime credentials without exposing them
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          cd "$RUNNER_TEMP/pkaa-runtime"
+          supabase status --help >/dev/null
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          supabase status -o json > "$status_file" 2>/dev/null
+          node --input-type=module - "$status_file" <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const s=JSON.parse(readFileSync(process.argv[2],'utf8'));
+          const api=new URL(s.API_URL);
+          const db=new URL(s.DB_URL);
+          assert.ok(['127.0.0.1','localhost'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash,'Unexpected local API origin');
+          assert.ok(['127.0.0.1','localhost'].includes(db.hostname)&&db.protocol==='postgresql:'&&db.port==='54322'&&db.username==='postgres'&&db.pathname==='/postgres'&&!db.search&&!db.hash,'Unexpected local database origin');
+          const role=k=>{try{return JSON.parse(Buffer.from(k.split('.')[1],'base64url')).role;}catch{return null;}};
+          assert.ok(role(s.ANON_KEY)==='anon'&&role(s.SERVICE_ROLE_KEY)==='service_role'&&s.ANON_KEY!==s.SERVICE_ROLE_KEY,'Unexpected local credential roles');
+          assert.ok(db.password,'Local database password missing');
+          console.log('PASS local connection origins and credential role types (values withheld)');
+          JS
+      - name: Run real synthetic account and browser acceptance
+        env:
+          PK_LOCAL_BROWSER_OPT_IN: real-disposable-browser-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          umask 077
+          status_file="$(mktemp)"
+          trap 'rm -f "$status_file"' EXIT
+          (cd "$RUNNER_TEMP/pkaa-runtime" && supabase status -o json) > "$status_file" 2>/dev/null
+          node --check tests/local-native-auth.mjs
+          node --check tests/local-native-runner.mjs
+          node --check tests/local-authenticated-browser.mjs
+          command -v google-chrome >/dev/null
+          node tests/local-fixture-provisioning.mjs --self-test
+          node tests/local-native-runner.mjs --run-disposable-ci "$status_file"
+      - name: Exercise disposable database backup and restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DOCKER_HOST DOCKER_CONTEXT
+          bash tests/local-backup-restore.sh
+      - name: Stop disposable stack
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -d "$RUNNER_TEMP/pkaa-runtime/supabase"; then
+            cd "$RUNNER_TEMP/pkaa-runtime"
+            supabase stop --no-backup >/dev/null 2>&1
+          fi
+          if docker network inspect pkaa-runtime >/dev/null 2>&1; then
+            docker network rm pkaa-runtime >/dev/null
+          fi
+          rm -f "$RUNNER_TEMP/pkaa-start.log"
+      - name: Scope summary
+        if: always()
+        run: |
+          echo 'Disposable local runtime, schema and synthetic Auth/REST/Storage acceptance attempted; see individual step results. No hosted secrets or production connections. Six authenticated browser scenarios are included; inspect their acceptance step result.' >> "$GITHUB_STEP_SUMMARY"
