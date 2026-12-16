@@ -4,6 +4,7 @@ import {createTelegramFounderBotProposal} from './telegram-founder-bot.mjs';
 import {createTelegramPublicVacancyReader} from './telegram-public-vacancies.mjs';
 import {createFounderGithubSummary} from './telegram-founder-github-summary.mjs';
 import {createTelegramAIOrchestrator} from './telegram-ai-orchestrator.mjs';
+import {createPublicTelegramGuidance} from './telegram-public-ai-guidance.mjs';
 import {createTelegramAccountTransactionStore} from './telegram-account-transaction-store.mjs';
 import {createTelegramAccountAuthContext} from './telegram-account-auth-context.mjs';
 import {createTelegramNotificationDispatch} from './telegram-notification-dispatch.mjs';
@@ -57,6 +58,10 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
  };
  const admit=(role,fn)=>typeof fn==='function'?({updateId,chatId})=>fn({namespace:role,updateId,chatId}):undefined;
  const makePresentation=(role,config)=>{const present=createTelegramAIOrchestrator({enabled:gates.ai===true&&config.enabled===true,provider:config.provider,admitRequest:config.admitRequest});return ({intent,locale})=>present({role,intent,locale});};
+ const publicAI=ai.user||{};
+ const publicDeadline=publicAI.timeoutMs??1000;
+ const validDeadline=Number.isSafeInteger(publicDeadline)&&publicDeadline>=1&&publicDeadline<=5000;
+ const userPresentation=createPublicTelegramGuidance({enabled:userOn&&gates.ai===true&&publicAI.enabled===true&&validDeadline,provider:publicAI.provider,admitRequest:publicAI.admitRequest,timeoutMs:validDeadline?publicDeadline:1000});
  // The public-side association may only use the existing proof-bound
  // transaction store. A legacy caller-provided confirmation boolean is not
  // an account capability. No Founder credential or connection is reused.
@@ -70,12 +75,12 @@ export function createTelegramDualBotReview({reviewEnabled=false,gates={},user={
  });
  // Presentation is an internal review capability, not a webhook or arbitrary AI endpoint.
  return Object.freeze({
-  userWebhook:createTelegramBotProposal({enabled:userOn,webhookSecret:user.webhookSecret,readPublicJobs,admitUpdate:admit('user',user.admitUpdate),getLanguagePreference:user.getLanguagePreference,saveLanguagePreference:user.saveLanguagePreference,now:user.now}),
+  userWebhook:createTelegramBotProposal({enabled:userOn,webhookSecret:user.webhookSecret,readPublicJobs,presentGuidance:userPresentation,admitUpdate:admit('user',user.admitUpdate),getLanguagePreference:user.getLanguagePreference,saveLanguagePreference:user.saveLanguagePreference,now:user.now}),
   founderWebhook:createTelegramFounderBotProposal({enabled:founderOn,webhookSecret:founder.webhookSecret,userBotWebhookSecret:user.webhookSecret,founderId:founder.id,admitUpdate:admit('founder',founder.admitUpdate),readSummary,now:founder.now}),
   accountLink:accountEnabled?accountTransaction:unavailable,
   userNotification:createTelegramNotificationDispatch({enabled:gates.userNotification===true,role:'user',store:user.notificationStore,deliver:user.deliver}),
   founderNotification:createTelegramNotificationDispatch({enabled:gates.founderNotification===true,role:'founder',founderId:founder.id,store:founder.notificationStore,deliver:founder.deliver}),
-  userPresentation:makePresentation('user',ai.user||{}),
+  userPresentation,
   founderPresentation:makePresentation('founder',ai.founder||{})
  });
 }

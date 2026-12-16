@@ -1,6 +1,22 @@
 // UI-06 inactive proposal. No webhook registration, account linking or network calls by default.
 import {timingSafeEqual} from 'node:crypto';
 import {recognizeTelegramIntent} from './telegram-intent.mjs';
+import {publicGuidanceFallback,publicGuidanceTemplates} from './ai-model-provider.mjs';
+const guidanceCommands=Object.freeze({'/ai':'help','/jobhelp':'jobs','/cvhelp':'cv','/applicationhelp':'applications','/employerhelp':'employer','/support':'support','/privacy':'privacy'});
+const guidanceHint=Object.freeze({en:'AI guidance: /ai /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy',km:'ជំនួយ AI៖ /ai /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy',zh:'AI 指引：/ai /jobhelp /cvhelp /applicationhelp /employerhelp /support /privacy'});
+// Treat even a misconfigured presentation adapter as untrusted output.
+async function guidance(present,intent,locale){
+ const fallback=publicGuidanceFallback(intent,locale).text;
+ if(typeof present!=='function')return fallback;
+ try{
+  const result=await present(Object.freeze({intent,locale}));
+  if(!result||Object.getPrototypeOf(result)!==Object.prototype||Reflect.ownKeys(result).length!==2)return fallback;
+  const source=Object.getOwnPropertyDescriptor(result,'source'),text=Object.getOwnPropertyDescriptor(result,'text');
+  if(!source||!text||!Object.hasOwn(source,'value')||!Object.hasOwn(text,'value'))return fallback;
+  if(!['offline','model-selection'].includes(source.value)||!publicGuidanceTemplates[intent][locale].includes(text.value))return fallback;
+  return text.value;
+ }catch{return fallback;}
+}
 const copy={
  en:{welcome:'PkaaJobs Smart Bot\nWelcome to PkaaJobs! Find your next opportunity.',menuJobs:'Find Jobs',menuSearch:'Search Jobs',menuHelp:'Help',menuAccount:'Connect Account',help:'PkaaJobs | /jobs — latest vacancies; /search <job title> — search; /help — commands. Never send passwords or CVs here.',empty:'No matching public vacancies found.',unavailable:'Public vacancies are temporarily unavailable.',deferred:'Account linking and alerts are not enabled. Use the PkaaJobs website.',heading:'Public vacancies'},
  km:{welcome:'PkaaJobs Smart Bot\nសូមស្វាគមន៍មកកាន់ PkaaJobs! ស្វែងរកឱកាសការងារបន្ទាប់របស់អ្នក។',menuJobs:'ស្វែងរកការងារ',menuSearch:'ស្វែងរកតាមពាក្យ',menuHelp:'ជំនួយ',menuAccount:'ភ្ជាប់គណនី',help:'PkaaJobs | /jobs — ការងារថ្មីៗ; /search <មុខតំណែង> — ស្វែងរក; /help — ជំនួយ។ កុំផ្ញើពាក្យសម្ងាត់ ឬ CV នៅទីនេះ។',empty:'រកមិនឃើញការងារសាធារណៈដែលត្រូវគ្នា។',unavailable:'មិនអាចបង្ហាញការងារសាធារណៈនៅពេលនេះ។',deferred:'ការភ្ជាប់គណនី និងការជូនដំណឹងមិនទាន់បើកទេ។ សូមប្រើគេហទំព័រ PkaaJobs។',heading:'ការងារសាធារណៈ'},
@@ -15,7 +31,7 @@ function field(value,max=120){return typeof value==='string'?Array.from(value.re
 function locale(value){return typeof value==='string'&&/^km(?:-|$)/i.test(value)?'km':typeof value==='string'&&/^zh(?:-|$)/i.test(value)?'zh':'en';}
 const languageLabels={en:{language:'Language',choose:'Choose your language:',saved:'Language preference saved.',failed:'Could not save your language preference. Please try again.',en:'English',km:'ភាសាខ្មែរ',zh:'中文'},km:{language:'ភាសា',choose:'សូមជ្រើសរើសភាសា៖',saved:'បានរក្សាទុកចំណូលចិត្តភាសា។',failed:'មិនអាចរក្សាទុកភាសាបានទេ។ សូមព្យាយាមម្ដងទៀត។',en:'English',km:'ភាសាខ្មែរ',zh:'中文'},zh:{language:'语言',choose:'请选择您的语言：',saved:'语言偏好已保存。',failed:'无法保存语言偏好，请重试。',en:'English',km:'ភាសាខ្មែរ',zh:'中文'}};
 function response(status,body=null){return {status,body};}
-export function createTelegramBotProposal({enabled=false,webhookSecret,readPublicJobs,admitUpdate,getLanguagePreference,saveLanguagePreference,now=()=>Date.now()}={}){
+export function createTelegramBotProposal({enabled=false,webhookSecret,readPublicJobs,presentGuidance,admitUpdate,getLanguagePreference,saveLanguagePreference,now=()=>Date.now()}={}){
  return async function handle({method,secretHeader,body}={}){
   if(!enabled)return response(503);
   if(method!=='POST')return response(405);
@@ -32,21 +48,23 @@ export function createTelegramBotProposal({enabled=false,webhookSecret,readPubli
   const t=copy[selected],labels=languageLabels[selected];
   const reply=text=>response(200,{method:'sendMessage',chat_id:m.chat.id,text,link_preview_options:{is_disabled:true}});
   const menu=()=>response(200,{method:'sendMessage',chat_id:m.chat.id,text:t.welcome,reply_markup:{keyboard:[[{text:t.menuJobs},{text:t.menuSearch}],[{text:t.menuHelp},{text:t.menuAccount}],[{text:labels.language}]],resize_keyboard:true,is_persistent:true},link_preview_options:{is_disabled:true}});
-  if(m.text.length>256)return reply(t.help);
+  if(m.text.length>256)return reply(t.help+'\n'+guidanceHint[selected]);
   const command=m.text.trim();
+  const guidanceCommand=command.toLowerCase();
+  if(Object.hasOwn(guidanceCommands,guidanceCommand))return reply(await guidance(presentGuidance,guidanceCommands[guidanceCommand],selected));
   if(/^\/(?:start|menu)(?:@[^\s]+)?$/i.test(command))return menu();
   if(command==='/language'||command===labels.language)return response(200,{method:'sendMessage',chat_id:m.chat.id,text:labels.choose,reply_markup:{keyboard:[[{text:labels.en},{text:labels.km},{text:labels.zh}]],resize_keyboard:true,one_time_keyboard:true}});
   const chosenLanguage=command===labels.en?'en':command===labels.km?'km':command===labels.zh?'zh':null;
   if(chosenLanguage){if(typeof saveLanguagePreference!=='function')return reply(labels.failed);try{const saved=await saveLanguagePreference({telegramUserId:m.from.id,language:chosenLanguage,explicitUserChoice:true});return reply(saved===true?languageLabels[chosenLanguage].saved:labels.failed);}catch{return reply(labels.failed);}}
   if(command===t.menuJobs)m.text='/jobs';
   if(command===t.menuSearch)return reply(({en:'Send: /search <job title>. Example: /search Accountant in Phnom Penh',km:'ផ្ញើ៖ /search <មុខតំណែង>។ ឧទាហរណ៍៖ /search Accountant in Phnom Penh',zh:'发送：/search <职位名称>。例如：/search Accountant in Phnom Penh'})[selected]);
-  if(command===t.menuHelp)return reply(t.help);
+  if(command===t.menuHelp)return reply(t.help+'\n'+guidanceHint[selected]);
   if(command===t.menuAccount)return reply(t.deferred);
   const {intent,query='',location='',employmentType=''}=recognizeTelegramIntent({role:'user',text:m.text});
-  if(intent==='unknown'||intent==='help')return reply(t.help);
+  if(intent==='unknown'||intent==='help')return reply(t.help+'\n'+guidanceHint[selected]);
   if(intent==='deferred')return reply(t.deferred);
   if(intent==='unsupported')return reply(({en:'This search constraint is not supported yet. Try a job title, location and employment type.',km:'លក្ខខណ្ឌស្វែងរកនេះមិនទាន់គាំទ្រទេ។ សូមសាកល្បងមុខតំណែង ទីតាំង និងប្រភេទការងារ។',zh:'暂不支持此搜索条件。请尝试职位、地点和就业类型。'})[selected]);
-  if(intent!=='jobs'&&intent!=='search')return reply(t.help);
+  if(intent!=='jobs'&&intent!=='search')return reply(t.help+'\n'+guidanceHint[selected]);
   if(typeof readPublicJobs!=='function')return reply(t.unavailable);
   try{
    const stamp=now();if(!Number.isFinite(stamp))throw Error('Invalid clock');
