@@ -88,3 +88,10 @@ Historical source `99ea332650d89ef05599be8d2aaa50d5cabb5ebe`. Reconciled the fol
 | tests/account-access-orchestrator.mjs | 589d842451a0679be8d6899e0e13af2a5020fd02 |
 
 The shared verified transaction implementation and session verification adapter remain unchanged. Historical live-session protections, fail-closed recovery behavior and regression assertions are restored. The original account-access regression is required in scoped CI alongside existing checks. Real provider and persistent native alert runtime acceptance, physical restoration, and full same-revision platform regression remain pending. No production route activation, migration, delivery authority or master disposition promotion.
+
+## Native browser and disposable fixture reconciliation
+Verified predecessor `ebd8971c49bce5bbd731df65fc817c650ef5c325`: four scoped jobs passed (49784503510 / 49784503470; jobs 153375950932, 153375951386, 153375951454, 153375950396).
+- `64d1661000acfa28b5583c93160f51aa1a3c28e5`: reconciled native browser harness with historical CAN-R07 source `99ea332650d89ef05599be8d2aaa50d5cabb5ebe`. Restored 21 historical cloud alert assertion labels (271 total versus 250), retained all existing labels and current branch restrictions. Integrated Git blob `f6bf5de1b89e30291b93ba192954a4c14c719a57`.
+- `f1211ee2dfd365aaae5ea6d478509d0f119b7c18`: reconciled dedicated historical cloud alert fixture lifecycle and preserved existing Founder-specific callback verbatim. Existing generic participant restriction remains separate. Integrated Git blob `816684aeb2c2515e24aee3b5ef561a3db7dd6ab5`.
+- `1f6d176a6cea98e6188acd36aadbc123cc17617f`: added exact integrated blob checks, browser syntax check and offline fixture self-test to scoped CI.
+The existing real-provider runner and historical runtime modules still have branch-specific execution restrictions and the runner lacks Candidate Alerts orchestration. Neither restriction was changed. The native persistent CRUD scenario was not executed, and no new runtime pass, restoration, cleanup or master completion is claimed. Production and Founder Bot remain untouched.
