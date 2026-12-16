@@ -3,6 +3,7 @@ on:
   push:
     branches: [develop/int-r03-cross-branch-integration]
     paths:
+      - 'index.html'
       - 'client/proposals/candidate-alert-*.mjs'
       - 'tests/int-r03-b-alert-*.test.mjs'
       - '.github/workflows/int-r03-b-alert-components.yml'
