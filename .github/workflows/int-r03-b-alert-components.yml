@@ -4,7 +4,7 @@ on:
     branches: [develop/int-r03-cross-branch-integration]
     paths:
       - 'client/proposals/candidate-alert-*.mjs'
-      - 'tests/int-r03-b-alert-components.test.mjs'
+      - 'tests/int-r03-b-alert-*.test.mjs'
       - '.github/workflows/int-r03-b-alert-components.yml'
 permissions:
   contents: read
@@ -19,4 +19,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/int-r03-b-alert-components.test.mjs
+      - run: node --test tests/int-r03-b-alert-*.test.mjs
