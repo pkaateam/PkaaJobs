@@ -97,7 +97,13 @@ function validate(reg) {
   assert.deepEqual(reg.gate,prior.gate);
   assert.ok(Object.values(reg.gate).every(v=>v===false));
   assert.equal(reg.masterReleaseStatus,'not-ready');
-  assert.equal(reg.reviewStatus,'pending-exact-revision-register-ci');
+  assert.equal(reg.reviewStatus,'scoped-reconciliation-accepted');
+  assert.equal(reg.closureEvidence.acceptedRevision,'26f2231ee22038d1882197dc9f12113846c20d44');
+  assert.equal(reg.closureEvidence.workflowRun,49686676931);
+  assert.equal(reg.closureEvidence.job,153049650726);
+  assert.equal(reg.closureEvidence.conclusion,'success');
+  assert.deepEqual([reg.closureEvidence.testsPassed,reg.closureEvidence.testsFailed],[6,0]);
+  assert.match(reg.closureEvidence.scope,/reconciliation/);
   assert.ok(reg.limits.some(x=>x.includes('MDM')));
 }
 

@@ -2,7 +2,13 @@
 
 Snapshot: 2026-12-16 (Cambodia) | Review base `01791d7d5fc5fb8fdc477ceacf39c5995b0180f6` | Main `40964a2e3626989644cb0fca312ddcf05b173553` unchanged at capture.
 
-**Disposition: register candidate pending exact-revision review CI. Master integration and production gates remain closed.**
+**Disposition: V2-R01 scoped reconciliation ACCEPTED at candidate revision; master integration and production gates remain closed.**
+
+## Scoped closure evidence
+
+- Exact accepted candidate: [`26f2231ee22038d1882197dc9f12113846c20d44`](https://github.com/pkaateam/PkaaJobs/commit/26f2231ee22038d1882197dc9f12113846c20d44).
+- [Workflow 49686676931](https://github.com/pkaateam/PkaaJobs/actions/runs/49686676931) and [job 153049650726](https://github.com/pkaateam/PkaaJobs/actions/runs/49686676931/job/153049650726) completed successfully; six validation tests passed, zero failed.
+- Exact branch and file-scope check passed. This closure record does not certify unverified product requirements or change the master release gate. Its own revision must pass independent exact-revision validation.
 
 This is an incremental review of INT-R01: all original requirement IDs, evidence, wording and previous dispositions are preserved in the machine-readable register. No production runtime files are changed. The evidence ledger links each row to exact branch revisions and run/job records; evidence is contextual unless a milestone-specific scope is stated.
 

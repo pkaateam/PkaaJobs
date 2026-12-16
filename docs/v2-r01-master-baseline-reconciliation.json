@@ -6,7 +6,7 @@
   "reviewBase": "01791d7d5fc5fb8fdc477ceacf39c5995b0180f6",
   "main": "40964a2e3626989644cb0fca312ddcf05b173553",
   "acceptedAIBaseline": "403983ab0e7defa67589ebfd1825f884ab4cae26",
-  "reviewStatus": "pending-exact-revision-register-ci",
+  "reviewStatus": "scoped-reconciliation-accepted",
   "masterReleaseStatus": "not-ready",
   "branchSnapshot": [
     {
@@ -4201,5 +4201,15 @@
     "Original 101 rows counted once. Partial-scoped evidence is a coverage measure, not a weighted completion estimate. No full master milestone certification established in this review.",
     "Changed-path overlap counts are not merge-conflict counts. No merge, deployment, live notifications or production migrations authorized.",
     "No external infrastructure spend, applicant assessment automation or Founder Bot runtime changes. Authoritative MDM remains unverified."
-  ]
+  ],
+  "closureEvidence": {
+    "acceptedRevision": "26f2231ee22038d1882197dc9f12113846c20d44",
+    "workflowRun": 49686676931,
+    "job": 153049650726,
+    "conclusion": "success",
+    "testsPassed": 6,
+    "testsFailed": 0,
+    "scope": "101-row master evidence reconciliation and invariant validation only",
+    "note": "Accepted candidate snapshot; closure-record revision requires independent exact-revision validation. Master release gates remain closed."
+  }
 }
