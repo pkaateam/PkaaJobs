@@ -633,32 +633,50 @@ assert.ok(catalogStart>=0&&catalogEnd>catalogStart);
 const catalogFields={smartJob:{value:'0',replaceChildren(...options){this.options=options;this.value=options[0]?.value||'';}},smartDraft:{value:''},smartDraftBox:{hidden:true},smartMatch:{textContent:''}};
 const catalogJob={id:'job-a',title:'Engineer',company:'QA Employer',location:'Phnom Penh',approved:true,status:'approved',expires_at:null,description:'Original'};
 const catalogOther={id:'job-b',title:'Designer',company:'Other Employer',location:'Phnom Penh',approved:true,status:'approved',expires_at:null};
-const catalogCtx={catalog:[],jobs:[],serverSearchRows:[],sharedJobs:[catalogJob],imported:()=>[],isExpired:()=>false,el:id=>catalogFields[id],Option:function(label,value){this.label=label;this.value=value;}};
+const catalogCtx={tr:x=>x,currentVacancyExpiry:v=>v===null,catalog:[],jobs:[],serverSearchRows:[],sharedJobs:[catalogJob],imported:()=>[],isExpired:()=>false,el:id=>catalogFields[id],Option:function(label,value){this.label=label;this.value=value;}};
 runInNewContext(source.slice(catalogStart,catalogEnd),catalogCtx);
 catalogCtx.loadCatalog();
 catalogFields.smartDraft.value='Keep my unsaved message';catalogFields.smartDraftBox.hidden=false;catalogFields.smartMatch.textContent='Match';
 catalogCtx.sharedJobs=[catalogOther,{...catalogJob}];catalogCtx.loadCatalog();
 assert.equal(catalogFields.smartJob.value,'1');assert.equal(catalogFields.smartDraft.value,'Keep my unsaved message');assert.equal(catalogFields.smartDraftBox.hidden,false);
 catalogCtx.sharedJobs=[catalogOther,{...catalogJob,description:'Changed'}];catalogCtx.loadCatalog();
-assert.equal(catalogFields.smartDraft.value,'');assert.equal(catalogFields.smartDraftBox.hidden,true);assert.equal(catalogFields.smartMatch.textContent,'');
+assert.equal(catalogFields.smartDraft.value,'Keep my unsaved message');assert.equal(catalogFields.smartDraftBox.hidden,false);
+assert.equal(catalogFields.smartJob.value,'');assert.match(catalogFields.smartMatch.textContent,/without a selected vacancy/);
+catalogFields.smartDraft.value='';
 catalogCtx.sharedJobs=[catalogJob];catalogCtx.loadCatalog();
 catalogFields.smartDraft.value='Unsaved';catalogCtx.sharedJobs=[catalogJob,{...catalogJob}];catalogCtx.loadCatalog();
-assert.equal(catalogFields.smartDraft.value,'');
+assert.equal(catalogFields.smartDraft.value,'Unsaved');assert.equal(catalogFields.smartJob.value,'');
+catalogFields.smartDraft.value='';
 catalogCtx.sharedJobs=[catalogJob];catalogCtx.loadCatalog();
 catalogFields.smartDraft.value='Unsaved';catalogCtx.sharedJobs=[catalogOther];catalogCtx.loadCatalog();
-assert.equal(catalogFields.smartDraft.value,'');
+assert.equal(catalogFields.smartDraft.value,'Unsaved');assert.equal(catalogFields.smartJob.value,'');
+catalogFields.smartDraft.value='';
 console.log('PASS catalog refresh retains only unique unchanged vacancy editor context');
 
 const clearDraftStart=source.indexOf(' function clearDraft()'),clearDraftEnd=source.indexOf(' function savedRecommendationSkills(',clearDraftStart);
 assert.ok(clearDraftStart>=0&&clearDraftEnd>clearDraftStart);
-const clearDraftFields={smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartDiscardDraft:{},smartMatch:{textContent:'Old match'}};
-runInNewContext(source.slice(clearDraftStart,clearDraftEnd),{el:id=>clearDraftFields[id]});
-for(const [field,event] of [['smartResume','oninput'],['smartJob','onchange']]){
- clearDraftFields.smartDraft.value='Previous message';clearDraftFields.smartDraftBox.hidden=false;clearDraftFields.smartMatch.textContent='Previous match';
- clearDraftFields[field][event]();
- assert.equal(clearDraftFields.smartDraft.value,'');assert.equal(clearDraftFields.smartDraftBox.hidden,true);assert.equal(clearDraftFields.smartMatch.textContent,'');
+const clearDraftFields={smartDiscardDraft:{},smartResume:{},smartJob:{},smartDraft:{value:'Prior vacancy content'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
+const switchSource=source.slice(source.indexOf(' function switchDraftVacancy('),source.indexOf(' function vacancyKey(job){'));
+const switchCtx={el:id=>clearDraftFields[id],sessionGeneration:1,catalog:[{},{}],tr:x=>x,confirm:()=>true,availableVacancy:()=>true};
+const resetReviewSource=source.slice(source.indexOf(' function resetVacancyReview('),source.indexOf(' function availableVacancy('));
+runInNewContext(resetReviewSource+switchSource+source.slice(clearDraftStart,clearDraftEnd),switchCtx);
+assert.equal(typeof clearDraftFields.smartDiscardDraft.onclick,'function');
+clearDraftFields.smartJob.previousVacancy=clearDraftFields.smartJob.value='0';
+for(const cv of ['Updated CV','','CV កម្ពុជា','简历']){
+ clearDraftFields.smartResume.value=cv;
+ clearDraftFields.smartResume.oninput();
+ assert.equal(clearDraftFields.smartDraft.value,'Prior vacancy content');
+ assert.equal(clearDraftFields.smartDraftBox.hidden,false);
+ assert.equal(clearDraftFields.smartMatch.textContent,'');
+ assert.equal(clearDraftFields.smartJob.value,'0');
 }
-console.log('PASS stale application message cleanup when CV or vacancy changes');
+clearDraftFields.smartJob.value='1';
+clearDraftFields.smartMatch.textContent='Previous match';
+clearDraftFields.smartJob.onchange({currentTarget:clearDraftFields.smartJob});
+assert.equal(clearDraftFields.smartDraft.value,'');
+assert.equal(clearDraftFields.smartDraftBox.hidden,true);
+assert.equal(clearDraftFields.smartMatch.textContent,'');
+console.log('PASS CV edits preserve the application message and confirmed vacancy changes clear it');
 const translateStart=source.indexOf(' let revision=0;\n function updateTranslation()'),translateEnd=source.indexOf(' const buttons=[...el(\'smartOptions\')',translateStart);
 assert.ok(translateStart>=0&&translateEnd>translateStart);
 const translateFields={smartText:{value:'Private fixture',addEventListener(){}},smartFrom:{value:'en',addEventListener(){}},smartTo:{value:'km',addEventListener(){}},smartOnline:{},smartTranslation:{textContent:''},smartLocal:{}};
@@ -732,18 +750,48 @@ console.log('PASS explicit external translation consent, private text excluded f
 
 const draftStart=source.indexOf(' function draftContext()'),draftEnd=source.indexOf(" handle('cloudSubmit'",draftStart);
 assert.ok(draftStart>=0&&draftEnd>draftStart);
-const draftFields={smartResume:{value:'Original CV'},smartDraft:{value:'Original message'},smartDraftBox:{hidden:true}};
+const draftFields={smartResume:{value:'Original CV'},smartDraft:{value:'Original message'},smartDraftBox:{hidden:true},
+ smartMatch:{textContent:'Old result'},smartPreparation:{hidden:false,open:true},smartPreparationText:{textContent:'Old advice'},
+ smartRecommendResults:{count:1,replaceChildren(){this.count=0;}},smartRecommendStatus:{textContent:'Old suggestions'}};
 let draftJob={cloudId:'job-1'},draftHandlers={},draftCalls=[],draftStatuses=[],draftMutation=()=>{},draftRows=[{cv:'Restored CV',message:'Restored message'}];
 const draftCtx={tr:english=>english,selectedCloudJob:()=>draftJob,account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,canApplyAsCandidate:()=>true,el:id=>draftFields[id],handle:(id,fn)=>{draftHandlers[id]=fn;},status:m=>draftStatuses.push(m),api:async(...args)=>{draftCalls.push(args);draftMutation();return draftRows;}};
 runInNewContext(source.slice(draftStart,draftEnd),draftCtx);
+let restorePrompts=0;
+draftCtx.confirm=()=>{restorePrompts++;return true;};
 await draftHandlers.cloudLoad();
+assert.equal(restorePrompts,1);
 assert.equal(draftFields.smartResume.value,'Restored CV');
 assert.equal(draftFields.smartDraft.value,'Restored message');
 assert.match(draftCalls[0][0],/owner_id=eq.owner/);
+assert.equal(draftFields.smartMatch.textContent,'');
+assert.deepEqual(draftFields.smartPreparation,{hidden:true,open:false});
+assert.equal(draftFields.smartPreparationText.textContent,'');
+assert.equal(draftFields.smartRecommendResults.count,0);
+assert.equal(draftFields.smartRecommendStatus.textContent,'');
+for(const change of ['account','vacancy','edit']){
+ draftFields.smartResume.value='Working CV';draftFields.smartDraft.value='Working message';
+ draftFields.smartMatch.textContent='Keep comparison';draftStatuses=[];
+ draftCtx.confirm=()=>{
+   if(change==='account')draftCtx.sessionGeneration++;
+   if(change==='vacancy')draftJob={cloudId:'job-2'};
+   if(change==='edit')draftFields.smartResume.value='New edit';
+   return true;
+ };
+ await draftHandlers.cloudLoad();
+ assert.equal(draftFields.smartResume.value,change==='edit'?'New edit':'Working CV');
+ assert.equal(draftFields.smartDraft.value,'Working message');
+ assert.equal(draftFields.smartMatch.textContent,'Keep comparison');
+ assert.equal(draftStatuses.length,0);
+ draftJob={cloudId:'job-1'};
+}
+draftCtx.confirm=()=>assert.fail('Unexpected restore confirmation for stale or invalid data');
 for(const changed of ['account','vacancy','vacancy-details','edit','role']){
  draftFields.smartResume.value='Original CV';draftFields.smartDraft.value='Original message';draftFields.smartDraftBox.hidden=true;draftStatuses=[];
+ draftFields.smartMatch.textContent='Current result';draftFields.smartRecommendResults.count=1;
  draftMutation=()=>{if(changed==='account')draftCtx.sessionGeneration++;if(changed==='vacancy')draftJob={cloudId:'job-2'};if(changed==='vacancy-details')draftJob={cloudId:'job-1',title:'Changed vacancy'};if(changed==='edit')draftFields.smartDraft.value='New edit';if(changed==='role')draftCtx.canApplyAsCandidate=()=>false;};
  await draftHandlers.cloudLoad();
+ assert.equal(draftFields.smartMatch.textContent,'Current result');
+ assert.equal(draftFields.smartRecommendResults.count,1);
  assert.equal(draftFields.smartResume.value,'Original CV');
  assert.equal(draftFields.smartDraft.value,changed==='edit'?'New edit':'Original message');
  assert.equal(draftFields.smartDraftBox.hidden,true);assert.equal(draftStatuses.length,0);
@@ -1127,7 +1175,11 @@ function trackerNode(tag){const n=stageNode(tag);n.contains=function(node){retur
 const trackerOutput=trackerNode('div');
 let trackerHandler,trackerResponse,trackerQuery,trackerRendered=[];
 const trackerCtx={canPostAsEmployer:()=>true,canApplyAsCandidate:()=>true,handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:trackerNode},applicationStageLabel:value=>value,hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return trackerNode('article');}};
-runInNewContext(source.slice(trackerStart,trackerEnd),trackerCtx);
+const trackerOrderStart=source.indexOf(' function candidateApplicationPageOrdered('),trackerOrderEnd=source.indexOf(' function candidateApplicationHistorySnapshot(',trackerOrderStart);
+const trackerClockStart=source.indexOf(' function vacancyPublicationKey('),trackerClockEnd=source.indexOf(' function currentVacancyExpiry(',trackerClockStart);
+assert.ok(trackerOrderStart>=0&&trackerOrderEnd>trackerOrderStart&&trackerClockStart>=0&&trackerClockEnd>trackerClockStart);
+const trackerOrderSource=source.slice(trackerClockStart,trackerClockEnd)+source.slice(trackerOrderStart,trackerOrderEnd);
+runInNewContext(trackerOrderSource+source.slice(trackerStart,trackerEnd),trackerCtx);
 const trackerId=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const trackerRow={id:trackerId(101),applicant_id:'candidate',status:'submitted',applied_at:'2026-12-01T00:00:00.123456+00:00'};
 const trackerRoot=()=>trackerOutput.children[0];
@@ -1639,7 +1691,7 @@ assert.equal(savedDashboardCompletenessContext.profileCompletenessPercent(Array(
 assert.equal(savedDashboardCompletenessContext.profileCompletenessPercent(Array(11).fill('yes')),100);
 savedDashboardCompletenessContext.renderCandidateProfileCompleteness();
 assert.match(savedDashboardCompletenessOut.children[0].textContent,/9%$/);
-const savedDashboardCompletenessButton=savedDashboardCompletenessOut.children[1];
+const savedDashboardCompletenessButton=savedDashboardCompletenessOut.children.find(n=>n.tag==='button'&&n.textContent==='Edit profile');
 savedDashboardCompletenessButton.onclick();assert.equal(savedDashboardCompletenessOpened,1);
 savedDashboardCompletenessContext.currentUser={id:'other',profileLoaded:false};
 savedDashboardCompletenessButton.onclick();assert.equal(savedDashboardCompletenessOpened,1);
@@ -1676,9 +1728,10 @@ const candidateDashboardContext={openApplicationHistory:(...args)=>candidateDash
 runInNewContext(source.slice(candidateDashboardStart,candidateDashboardEnd),candidateDashboardContext);
 await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children.length,10);
 assert.equal(candidateDashboardOutput.children[0].children[0].textContent,'3');
-assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'In progress: 2');
-assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'Closed: 0');
-assert.match(candidateDashboardOutput.children[9].children[3].textContent,/browser-only records.*excluded/);
+assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'Drafts: 1');
+assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'In progress: 2');
+assert.equal(candidateDashboardOutput.children[9].children[3].textContent,'Closed: 0');
+assert.match(candidateDashboardOutput.children[9].children[4].textContent,/browser-only records.*excluded/);
 candidateDashboardOutput.children[0].children[2].onclick();
 candidateDashboardOutput.children[2].children[2].onclick();
 assert.deepEqual(candidateDashboardLinks,[['','mine'],['submitted','mine']]);
@@ -1719,7 +1772,7 @@ candidateDashboardContext.api=()=>new Promise(resolve=>{finishRevokedDashboard=r
 const revokedDashboardPending=candidateDashboardHandler();candidateDashboardAllowed=false;finishRevokedDashboard(candidateDashboardData);await revokedDashboardPending;
 assert.equal(candidateDashboardOutput.children.length,0);assert.equal(candidateDashboardOutput.textContent,'');candidateDashboardAllowed=true;
 candidateDashboardContext.api=async()=>({...candidateDashboardData,applications:0,draft:0,submitted:0,interview:0});
-await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children[9].children[1].textContent,'In progress: 0');assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'Closed: 0');
+await candidateDashboardHandler();assert.equal(candidateDashboardOutput.children[9].children[2].textContent,'In progress: 0');assert.equal(candidateDashboardOutput.children[9].children[3].textContent,'Closed: 0');
 console.log('PASS candidate dashboard progress summary, empty counts and revoked access cleanup');
 
 const dashboardStart=source.indexOf('let employerDashboardRevision=0;');
@@ -1864,8 +1917,10 @@ const selectionEnd=source.indexOf("const bookmark=document.createElement('button
 assert.ok(selectionStart>=0&&selectionEnd>selectionStart);
 let opened=0,focused=0,rerendered=0,chosen='';
 const selectionElements={pkaiTools:{open:false,showModal(){opened++;this.open=true;}},smartJob:{value:'',focus(){focused++;}},smartDraft:{value:'Previous vacancy message'},smartDraftBox:{hidden:false},smartMatch:{textContent:'Old match'}};
-const selectionContext={serverRows:null,select:{},card:{isConnected:true},row:{id:'job-a'},sharedJobs:[{id:'job-a',status:'approved',expires_at:null}],catalog:[{cloudId:'job-b'},{cloudId:'job-a'}],el:id=>selectionElements[id],choose:id=>{chosen=id;},renderSharedVacancyCards:()=>{rerendered++;},out:{}};
-runInNewContext(source.slice(selectionStart,selectionEnd),selectionContext);
+const selectedFixture={id:'job-a',approved:true,status:'approved',expires_at:null};
+selectionElements.smartResume={value:'CV'};
+const selectionContext={sessionGeneration:1,serverSearchRows:[],tr:x=>x,confirm:()=>true,currentVacancyExpiry:v=>v===null,cardSnapshot:JSON.stringify(selectedFixture),serverRows:null,select:{},card:{isConnected:true},row:{id:'job-a'},sharedJobs:[selectedFixture],catalog:[{cloudId:'job-b'},{...selectedFixture,cloudId:'job-a',source:'Supabase'}],el:id=>selectionElements[id],choose:id=>{chosen=id;},renderSharedVacancyCards:()=>{rerendered++;},out:{}};
+runInNewContext(source.slice(source.indexOf(' function availableVacancy('),source.indexOf(' function vacancyKey(job){'))+source.slice(clearDraftStart,source.indexOf(' function discardCurrentApplicationDraft('))+source.slice(selectionStart,selectionEnd),selectionContext);
 selectionContext.select.onclick();
 assert.equal(selectionElements.smartJob.value,'1');assert.equal(chosen,'smartCV');assert.equal(opened,1);assert.equal(focused,1);assert.equal(selectionElements.smartDraftBox.hidden,true);assert.equal(selectionElements.smartDraft.value,'');assert.equal(selectionElements.smartMatch.textContent,'');
 selectionContext.select.onclick();assert.equal(opened,1);assert.equal(focused,2);
@@ -2404,13 +2459,14 @@ assert.match(rankingCtx.applicationMessageTemplate({title:'Engineer'}),/^Dear hi
 assert.match(rankingCtx.applicationMessageTemplate({title:'Site\nEngineer',company:'Example\nCompany'}),/Example Company hiring team/);
 const compareStart=source.indexOf(" el('smartCompare').onclick="),compareEnd=source.indexOf(' function currentRecommendationPreferences()',compareStart);
 assert.ok(compareStart>=0&&compareEnd>compareStart);
-const compareNodes={smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true,open:false},smartPreparationText:{textContent:''}};
+const compareNodes={smartDiscardDraft:{},smartResume:{value:'Excel PRIVATE CV SENTINEL'},smartJob:{value:'0'},smartMatch:{textContent:''},smartDraft:{value:''},smartDraftBox:{hidden:true},smartPreparation:{hidden:true,open:false},smartPreparationText:{textContent:''}};
 const compareCtx={catalog:[{title:'Site Engineer',company:'Example Company',skills:'Excel, AutoCAD'}],locale:'en',el:id=>compareNodes[id],tr:x=>x,currentVacancyExpiry:sharedLoadCtx.currentVacancyExpiry};
 // Load production comparison helpers together instead of maintaining individual fixture stubs.
 const compareHelpersStart=source.indexOf(" const stop=new Set('and the for with");
 const compareHelpersEnd=source.indexOf(" el('smartResume').oninput=",compareHelpersStart);
 assert.ok(compareHelpersStart>=0&&compareHelpersEnd>compareHelpersStart);
 runInNewContext(source.slice(compareHelpersStart,compareHelpersEnd),compareCtx);
+assert.equal(typeof compareNodes.smartDiscardDraft.onclick,'function');
 compareNodes.smartCompare={};
 runInNewContext(source.slice(compareStart,compareEnd),compareCtx);
 compareNodes.smartCompare.onclick();
@@ -2687,7 +2743,7 @@ assert.match(integratedMessages.at(-1),/Application submitted/);
 const integratedTrackerOut=trackerNode('div'),integratedTracked=[];
 let integratedHistory;
 const integratedTrackerCtx={...trackerCtx,canPostAsEmployer:()=>false,canApplyAsCandidate:()=>true,account:{user:{id:integratedOwner}},currentUser:{id:integratedOwner},el:()=>integratedTrackerOut,handle:(id,fn)=>{integratedHistory=fn;},api:async()=>[{...trackerRow,id:integratedSubmissionId,applicant_id:integratedOwner}],displayApplication:(row,owner)=>{integratedTracked.push([row.id,owner]);return trackerNode('article');}};
-runInNewContext(source.slice(trackerStart,trackerEnd),integratedTrackerCtx);
+runInNewContext(trackerOrderSource+source.slice(trackerStart,trackerEnd),integratedTrackerCtx);
 await integratedHistory();
 assert.deepEqual(integratedTracked,[[integratedSubmissionId,integratedOwner]]);
 console.log('PASS integrated AI recommendation, draft, consent, private CV submission and owner history journey');
@@ -2806,6 +2862,9 @@ const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser
  if(path.endsWith('/review_pending_vacancy'))return adminJob;
  throw Error('Unexpected mock request');
 }};
+const advisoryStart=source.indexOf(" const adminAdvisoryAuditReleased="), advisoryEnd=source.indexOf(" function administratorReportAdvice(",advisoryStart);
+assert.ok(advisoryStart>=0&&advisoryEnd>advisoryStart);
+runInNewContext(source.slice(advisoryStart,advisoryEnd),adminCtx);
 for(const [begin,end] of [[" let adminVerificationRevision=0;"," function adminRevocationSession("],[" let adminVacancyRevision=0;"," let vacancyHealthRevision=0;"]]){
  const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
 }
@@ -2876,13 +2935,13 @@ assert.equal(adminVacancyOutput.children.length,1);assert.equal(adminVacancyOutp
 vacancyQueue=[{...adminVacancyRow,created_by:adminId,companies:{...adminVacancyRow.companies,owner_id:adminId}}];
 await adminHandlers.adminVacancyRefresh();
 const selfCard=adminVacancyOutput.children[0],selfButtons=selfCard.children.filter(x=>x.tag==='button');
-assert.equal(selfButtons.length,2);assert.ok(selfButtons.every(x=>x.disabled));
+assert.equal(selfButtons.length,3);assert.equal(selfButtons.filter(x=>x.textContent==='Record advisory acknowledgment').length,1);assert.ok(selfButtons.every(x=>x.disabled));
 const beforeSelf=adminRequests.length;for(const button of selfButtons)await button.onclick();assert.equal(adminRequests.length,beforeSelf);
 vacancyQueue=[adminVacancyRow];await adminHandlers.adminVacancyRefresh();
 const uncertainCard=adminVacancyOutput.children[0],uncertainButtons=uncertainCard.children.filter(x=>x.tag==='button');
 let attempts=0;adminCtx.api=(path,method,body)=>{if(path.endsWith('/review_pending_vacancy')){attempts++;throw Error('Network interrupted');}return originalAdminApi(path,method,body);};
-await uncertainButtons[0].onclick();assert.ok(uncertainButtons.every(x=>x.disabled));
-await uncertainButtons[0].onclick();assert.equal(attempts,1);assert.match(uncertainCard.children.at(-1).textContent,/Refresh the queue/);
+await uncertainButtons.find(x=>x.textContent==='Approve and publish').onclick();assert.ok(uncertainButtons.every(x=>x.disabled));
+await uncertainButtons.find(x=>x.textContent==='Approve and publish').onclick();assert.equal(attempts,1);assert.match(uncertainCard.children.at(-1).textContent,/Refresh the queue/);
 adminCtx.api=originalAdminApi;await adminHandlers.adminVacancyRefresh();
 assert.equal(adminVacancyOutput.children[0].children.find(x=>x.textContent==='Approve and publish').disabled,false);
 console.log('PASS administrator queue refresh race, self-review controls and uncertain-write retry lock');
@@ -3077,13 +3136,19 @@ incTestNodes.adminIncidentIdFilter.value='';
 incTestAllowed=false;await assert.rejects(incTestHandlers.adminIncidentRefresh(),/Administrator required/);await assert.rejects(incTestHandlers.adminIncidentCreate(),/Administrator required/);
 console.log('PASS security incident recording, history, status transitions, retry locks and role gate');
 
-const isSummaryStart=source.indexOf(' let adminIncidentSummaryRevision=0;'),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
+const isSummaryStart=source.indexOf(' function securityRiskAdvice('),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
 assert.ok(isSummaryStart>=0&&isSummaryEnd>isSummaryStart);
 const isSummaryNodes={adminIncidentSummaryMetrics:stageNode('div'),adminIncidentSummaryStatus:stageNode('p')},isSummaryHandlers={};
 let isSummaryAllowed=true,isSummaryReply={as_of:'2026-12-02T08:00:00Z',total:5,open:2,investigating:1,resolved:2,active_critical:1,active_high:2,created_24h:1};
 const isSummaryCtx={locale:'en',tr:x=>x,incidentSession:()=>()=>isSummaryAllowed,el:id=>isSummaryNodes[id],document:{createElement:stageNode},handle:(id,fn)=>isSummaryHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_security_incident_summary');assert.equal(method,'POST');return isSummaryReply;}};
+runInNewContext(source.slice(advisoryStart,advisoryEnd),isSummaryCtx);
 runInNewContext(source.slice(isSummaryStart,isSummaryEnd),isSummaryCtx);
-await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,7);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
+await isSummaryHandlers.adminIncidentSummaryRefresh();const summaryChildren=isSummaryNodes.adminIncidentSummaryMetrics.children;
+assert.equal(summaryChildren.slice(0,7).filter(node=>node.tag==='p').length,7);
+assert.match(summaryChildren[7].textContent,/Advisory only/);
+assert.match(summaryChildren[8].textContent,/Review evidence independently/);
+assert.equal(summaryChildren[9].disabled,true);
+assert.equal(summaryChildren.length,11);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
 isSummaryReply={...isSummaryReply,active_high:3};await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,0);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/unavailable/);
 isSummaryAllowed=false;await assert.rejects(isSummaryHandlers.adminIncidentSummaryRefresh(),/Administrator required/);
 console.log('PASS incident summary totals, severity alerts, and role guard');
@@ -3215,8 +3280,18 @@ assert.ok(overviewStart>=0&&overviewEnd>overviewStart);
 const ovNodes={adminOverviewStatus:stageNode('p'),adminOverviewMetrics:stageNode('div')},ovHandlers={};
 let ovAllowed=true,ovReply={as_of:'2026-12-02T00:00:00Z',accounts_with_roles:5,candidates:4,employers:2,administrators:1,moderators:0,companies:2,verified_companies:1,pending_verifications:1,applications:3,vacancy_health:{total:4,current_public:1,pending:1,expired:1,closed:1,due_expiration:0,invalid_company:0,expired_last_24h:5}};
 const ovCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&ovAllowed,el:id=>ovNodes[id],document:{createElement:stageNode},handle:(id,fn)=>ovHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_control_overview');assert.equal(method,'POST');return ovReply;}};
+ovCtx.document.createDocumentFragment=()=>stageNode('fragment');
+ovNodes.adminOverviewMetrics.replaceChildren=function(...nodes){
+ this.children=nodes.flatMap(n=>n.tag==='fragment'?n.children:[n]);
+};
 runInNewContext(source.slice(overviewStart,overviewEnd),ovCtx);
-await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,17);assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
+await ovHandlers.adminOverviewRefresh();const metrics=ovNodes.adminOverviewMetrics.children;
+assert.equal(metrics.findIndex(n=>n.tag==='h4'),17);
+assert.ok(metrics.some(n=>n.textContent==='Administrator operational report'));
+assert.ok(metrics.some(n=>n.textContent.includes('Review evidence independently')));
+const advisoryControls=metrics.filter(n=>n.tag==='button');
+assert.equal(advisoryControls.length,2);
+assert.ok(advisoryControls.every(n=>n.disabled));assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
 ovReply={...ovReply,verified_companies:3};await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,0);assert.match(ovNodes.adminOverviewStatus.textContent,/unavailable/);
 ovReply={...ovReply,verified_companies:1};let releaseOverview;ovCtx.api=()=>new Promise(resolve=>releaseOverview=resolve);const ovPending=ovHandlers.adminOverviewRefresh();ovCtx.sessionGeneration++;releaseOverview(ovReply);await ovPending;assert.equal(ovNodes.adminOverviewMetrics.children.length,0);
 ovAllowed=false;await assert.rejects(ovHandlers.adminOverviewRefresh(),/Administrator required/);
@@ -3426,9 +3501,9 @@ const notificationCleanupNodes=Object.fromEntries(['candidateNotificationRecords
 const notificationCleanupEvents={},notificationCleanupHandlers={};
 let notificationCleanupAllowed=true,notificationCleanupApi=async path=>path.includes('/notification_preferences?')?[notificationPrefsRow]:[{...noticeRow,user_id:notificationPrefsOwner}];
 const notificationCleanupCtx={URLSearchParams,account:{user:{id:notificationPrefsOwner}},currentUser:{id:notificationPrefsOwner},sessionGeneration:1,canApplyAsCandidate:()=>notificationCleanupAllowed,el:id=>notificationCleanupNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},tr:x=>x,locale:'en',vacancyPublicationKey:sharedLoadCtx.vacancyPublicationKey,vacancyAfter:sharedLoadCtx.vacancyAfter,handle:(id,fn)=>notificationCleanupHandlers[id]=fn,window:{addEventListener:(id,fn)=>{(notificationCleanupEvents[id]??=[]).push(fn);}},api:(...args)=>notificationCleanupApi(...args)};
-runInNewContext(source.slice(notificationStart,notificationPrefsEnd)+'\n'+source.slice(previewActionStart,previewActionEnd)+'\n'+source.slice(notificationCleanupStart,notificationCleanupEnd),notificationCleanupCtx);
-assert.equal(notificationCleanupEvents['pkaa-business-reset'].length,2);
-assert.equal(notificationCleanupEvents['pkaa-business-auth-change'].length,2);
+runInNewContext(source.slice(notificationStart,notificationPrefsEnd)+'\n'+source.slice(previewActionStart,previewActionEnd)+'\n'+trackerOrderSource+'\n'+source.slice(trackerStart,trackerEnd)+'\n'+source.slice(notificationCleanupStart,notificationCleanupEnd),notificationCleanupCtx);
+assert.equal(notificationCleanupEvents['pkaa-business-reset'].length,3);
+assert.equal(notificationCleanupEvents['pkaa-business-auth-change'].length,3);
 notificationCleanupEvents['pkaa-business-auth-change'].forEach(fn=>fn());
 assert.equal(await notificationCleanupHandlers.candidateNotificationRefresh(),true);
 assert.equal(await notificationCleanupHandlers.candidateNotificationPrefsLoad(),true);
