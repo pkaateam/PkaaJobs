@@ -8,7 +8,13 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true');
-assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF),'Unapproved disposable runtime branch');
+assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF) || (
+   process.env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
+   process.env.GITHUB_EVENT_NAME==='push' &&
+   process.env.GITHUB_REF==='refs/heads/develop/can-r07-integrated-acceptance' &&
+   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/develop/can-r07-integrated-acceptance' &&
+   process.env.GITHUB_JOB==='runtime'
+ ),'Unapproved disposable runtime branch');
 const route='/result/'+randomUUID();
 const actor=randomUUID(),invocation=randomUUID(),reviewA=randomUUID(),reviewB=randomUUID();
 const config=JSON.stringify({route,actor,invocation,reviewA,reviewB});
