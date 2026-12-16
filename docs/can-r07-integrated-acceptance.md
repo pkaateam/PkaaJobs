@@ -59,3 +59,15 @@ The original Foundation PostgreSQL job is reinstated in isolated CAN-R07 CI with
 - Existing shared provider verifier is intentionally retained; its historical hosted issuer validation and verified claims/user contract remain intact, with a separate disposable AI fixture entrypoint. No verifier replacement.
 - Original consent and reservation component assertions reinstated with exact-blob checks in `9a08cc3fce9616965aef0659bd6ac578d823b263`.
 - Recovered modules remain default-disabled and unregistered. Component acceptance is not durable PostgreSQL consent, real-provider reservation or native persistent CRUD acceptance. No new master disposition, delivery authority or production activation.
+
+## Historical real-provider runtime input recovery
+Historical source: `99ea332650d89ef05599be8d2aaa50d5cabb5ebe`. Exact Git blob verification completed for the following restored test inputs:
+
+| Path | Git blob |
+| --- | --- |
+| tests/candidate-alert-cloud-runtime.mjs | ab1182b02b0d3a6047237b5a2248f150a9c5280e |
+| tests/candidate-alert-lifecycle-races.mjs | 4e97dc7b38db9e537da3780babf222a29de1fd07 |
+| tests/protected-provider-lifecycle-runtime.mjs | 16c3ba50159a3b48ce9b0264267ddc9542b91d53 |
+| tests/local-candidate-consent-runtime.mjs | 5267f94188410e7a6a545f7338c5ff6d51fd4a28 |
+
+Scoped CI adds integrity and syntax checks only. The original disposable branch and fixture restrictions are unchanged. Real-provider execution remains blocked pending reconciliation of the missing account-access recovery handler and the divergent account-access services, native browser/runner and backup restoration harness. Historical runtime inputs are not evidence of a new runtime pass; no production authority or master disposition is promoted.
