@@ -13,3 +13,6 @@ Restore three original UX-R58 test files without modifications, covering localiz
 - No production activation, main merge, deploy, live payments, notifications, schedulers, external services, additional infrastructure, or Founder Bot changes. Human decisions and independent product boundaries preserved.
 
 Next: reconcile remaining accepted host and runtime contracts against the full UX-R58 manifest; verify all applicable exact-revision mandatory jobs, not merely the new scoped workflow.
+
+## Branch evidence
+Created isolated branch `develop/int-r03-c-combined-runtime` at `ebfd99e73ecfe607316d5f0e1caa874193ace5c5`. Comparison with the pinned integration parent returned exactly five added paths and no modifications or deletions. Main was rechecked at `40964a2e3626989644cb0fca312ddcf05b173553`. No push workflow was returned for the branch-creation revision at inspection; this evidence commit requests the branch-scoped workflow through its push trigger. CI remains pending until independently observed. Both commits use the Netlify skip marker; no deployment is requested.
