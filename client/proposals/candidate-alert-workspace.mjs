@@ -35,7 +35,11 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
   if(!valid()){reset();return;}
   const rv=++renderVersion,scope=version,t=labels[lang],panel=make('section');
   panel.setAttribute('lang',lang);panel.append(make('h2',t[0]),make('p',t[1]));
-  const current=()=>valid()&&version===scope&&renderVersion===rv;
+  const current=()=>{
+   // Fail closed on interaction even before the host delivers its session-reset event.
+   if(!valid()){reset();return false;}
+   return version===scope&&renderVersion===rv;
+  };
   const focusTargets=new Map();
   const remember=(name,node)=>{focusTargets.set(name,node);return node;};
   const button=(text,action,disabled=false)=>{
