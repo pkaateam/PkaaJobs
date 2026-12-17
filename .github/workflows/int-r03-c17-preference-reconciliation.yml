@@ -32,6 +32,7 @@ jobs:
           (cd "$historical" && node --test tests/int-r03-c16-source.test.mjs)
           (cd "$recovery" && node --test tests/int-r03-c16-r01-source.test.mjs)
           node --test tests/int-r03-c17-source.test.mjs tests/int-r03-c17-preferences.test.mjs
+      - run: node tests/auth-behavior.mjs
       - run: python -m pip install --disable-pip-version-check --no-cache-dir playwright==1.56.0
       - name: Accepted original hiring-stage regressions
         shell: bash
@@ -101,6 +102,7 @@ jobs:
         env:
           PK_AI_AUTH_OPT_IN: disposable-ai-auth-only
           PK_AI_CROSS_MODULE_OPT_IN: disposable-cross-module-only
+          PK_C17_AUTH_OPT_IN: disposable-c17-preferences-only
         shell: bash
         run: |
           set -euo pipefail
@@ -112,6 +114,7 @@ jobs:
           container="$(docker ps --filter network=pkaa-ai-auth --filter name=supabase_db_ --format '{{.ID}}')"
           [[ "$container" =~ ^[a-f0-9]{12}$ ]]
           node tests/ai-cross-module-auth-runner.mjs "$status_file" "$container"
+          node tests/int-r03-c17-local-auth.mjs "$status_file" "$container"
       - name: Destroy disposable stack
         if: always()
         shell: bash

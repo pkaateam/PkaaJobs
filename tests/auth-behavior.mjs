@@ -118,7 +118,8 @@ const refreshCalls=[];
 const refreshSession=(id,token)=>({user:{id},access_token:'old-access',refresh_token:token,expires_at:1});
 const refreshedSession=(id,token)=>({user:{id},access_token:'new-access',refresh_token:token,expires_in:3600});
 let refreshPersists=0;
-const refreshCtx={sessionGeneration:1,account:refreshSession('first','first-token'),refreshPending:null,project:'https://example.invalid',clientKey:'fixture',persistSession:()=>{refreshPersists++},fetch:(url,init)=>new Promise(resolve=>refreshCalls.push({body:JSON.parse(init.body),resolve}))};
+const refreshEvents=[];
+const refreshCtx={Event,window:{dispatchEvent:event=>{assert.ok(event instanceof Event);refreshEvents.push({type:event.type,owner:refreshCtx.account?.user?.id,persisted:refreshPersists});return true;}},sessionGeneration:1,account:refreshSession('first','first-token'),refreshPending:null,project:'https://example.invalid',clientKey:'fixture',persistSession:()=>{refreshPersists++},fetch:(url,init)=>new Promise(resolve=>refreshCalls.push({body:JSON.parse(init.body),resolve}))};
 runInNewContext(source.slice(refreshStart,refreshEnd),refreshCtx);
 const firstRefresh=refreshCtx.ensureSession();
 const joinedRefresh=refreshCtx.ensureSession();
@@ -134,12 +135,14 @@ refreshCalls[0].resolve({ok:true,json:async()=>refreshedSession('first','stale-t
 await Promise.all([firstRejected,joinedRejected]);
 assert.equal(refreshCtx.account.user.id,'second');
 assert.equal(refreshPersists,0);
+assert.deepEqual(refreshEvents,[],'Stale refresh must not notify integrated workspaces');
 const joinedSecond=refreshCtx.ensureSession();
 assert.equal(refreshCalls.length,2,'Old completion must not clear new refresh lock');
 refreshCalls[1].resolve({ok:true,json:async()=>refreshedSession('second','rotated-token')});
 await Promise.all([secondRefresh,joinedSecond]);
 assert.equal(refreshCtx.account.refresh_token,'rotated-token');
 assert.equal(refreshPersists,1);
+assert.deepEqual(refreshEvents,[{type:'pkaa-local-preparation-session-refresh',owner:'second',persisted:1}]);
 assert.equal(refreshCtx.refreshPending,null);
 refreshCtx.account.expires_at=1;
 const invalidRefresh=refreshCtx.ensureSession();
@@ -154,6 +157,7 @@ refreshCalls[3].resolve({ok:true,json:async()=>refreshedSession('second','retry-
 await retryRefresh;
 assert.equal(refreshCtx.account.refresh_token,'retry-token');
 assert.equal(refreshPersists,2);
+assert.deepEqual(refreshEvents,[{type:'pkaa-local-preparation-session-refresh',owner:'second',persisted:1},{type:'pkaa-local-preparation-session-refresh',owner:'second',persisted:2}],'Only valid persisted refreshes notify integrated workspaces');
 // A definitive Auth rejection clears the current browser session, but a stale
 // rejection cannot clear a newer login and a transient outage permits retry.
 const cleanupCalls=[];
@@ -181,7 +185,8 @@ assert.equal(cloudElements.cloudAdmin.hidden,true);
 assert.equal(cloudElements.cloudAccount.hidden,true);
 assert.equal(cloudElements.cloudCredentials.hidden,false);
 assert.deepEqual(cleanupCalls,['clearAccountApplications','lockLocalAdmin','closeUserDropdown','pending','updateAuthUI','renderJobs']);
-console.log('PASS account-isolated token refresh, definitive rejection cleanup and transient failure recovery');
+assert.equal(refreshEvents.length,2,'Rejected or transient refresh must not notify integrated workspaces');
+console.log('PASS account-isolated token refresh, integrated refresh event continuity, definitive rejection cleanup and transient failure recovery');
 
  // CAN-R05-I-C01: authentication must clear private workspace before loading the new owner.
  const privacyAuthStart=source.indexOf(' function showAuthenticated(){');
@@ -1018,7 +1023,7 @@ for(const response of [[{id:'app-1',status:'hired'}],[{id:'other',status:'review
  await save.onclick();
  const valid=response.length===1&&response[0].id==='app-1'&&response[0].status==='reviewing';
  assert.equal(row.status,valid?'reviewing':'submitted');
- assert.match(stageNotices.at(-1),valid?/Hiring stage saved/:/Could not update hiring stage/);
+ assert.match(stageNotices.at(-1),valid?/Hiring stage saved/:/Could not confirm the hiring stage\. Refresh it before making another change\./);
 }
 const revokedCard=stageCtx.displayApplication(stageRow(),'employer',1);
 stageAllowed=false;const beforeStage=stageRequests.length;
@@ -1125,7 +1130,11 @@ function trackerNode(tag){const n=stageNode(tag);n.contains=function(node){retur
 const trackerOutput=trackerNode('div');
 let trackerHandler,trackerResponse,trackerQuery,trackerRendered=[];
 const trackerCtx={canPostAsEmployer:()=>true,canApplyAsCandidate:()=>true,handle:(id,fn)=>{assert.equal(id,'cloudHistory');trackerHandler=fn;},requireUser:()=>{},account:{user:{id:'candidate'}},currentUser:{id:'candidate'},sessionGeneration:1,el:()=>trackerOutput,tr:x=>x,document:{createElement:trackerNode},applicationStageLabel:value=>value,hiringStages:['submitted','reviewing','shortlisted','interview','hired','rejected'],api:async url=>{trackerQuery=url;return trackerResponse;},displayApplication:(row,owner,generation)=>{trackerRendered.push([row.id,owner,generation]);return trackerNode('article');}};
-runInNewContext(source.slice(trackerStart,trackerEnd),trackerCtx);
+const trackerOrderStart=source.indexOf(' function candidateApplicationPageOrdered('),trackerOrderEnd=source.indexOf(' function candidateApplicationHistorySnapshot(',trackerOrderStart);
+const trackerClockStart=source.indexOf(' function vacancyPublicationKey('),trackerClockEnd=source.indexOf(' function currentVacancyExpiry(',trackerClockStart);
+assert.ok(trackerOrderStart>=0&&trackerOrderEnd>trackerOrderStart&&trackerClockStart>=0&&trackerClockEnd>trackerClockStart);
+const trackerOrderSource=source.slice(trackerClockStart,trackerClockEnd)+source.slice(trackerOrderStart,trackerOrderEnd);
+runInNewContext(trackerOrderSource+source.slice(trackerStart,trackerEnd),trackerCtx);
 const trackerId=i=>'00000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const trackerRow={id:trackerId(101),applicant_id:'candidate',status:'submitted',applied_at:'2026-12-01T00:00:00.123456+00:00'};
 const trackerRoot=()=>trackerOutput.children[0];
@@ -2804,7 +2813,7 @@ const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser
  if(path.endsWith('/review_pending_vacancy'))return adminJob;
  throw Error('Unexpected mock request');
 }};
-for(const [begin,end] of [[" let adminVerificationRevision=0;"," function adminRevocationSession("],[" let adminVacancyRevision=0;"," let vacancyHealthRevision=0;"]]){
+for(const [begin,end] of [[" const adminAdvisoryAuditReleased=false;"," function administratorReportAdvice("],[" let adminVerificationRevision=0;"," function adminRevocationSession("],[" let adminVacancyRevision=0;"," let vacancyHealthRevision=0;"]]){
  const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
 }
 await adminHandlers.adminVerificationRefresh();
@@ -2873,11 +2882,13 @@ releaseOldQueue([{...adminVacancyRow,title:'Stale vacancy'}]);await oldQueueRequ
 assert.equal(adminVacancyOutput.children.length,1);assert.equal(adminVacancyOutput.children[0],currentQueueCard);
 vacancyQueue=[{...adminVacancyRow,created_by:adminId,companies:{...adminVacancyRow.companies,owner_id:adminId}}];
 await adminHandlers.adminVacancyRefresh();
-const selfCard=adminVacancyOutput.children[0],selfButtons=selfCard.children.filter(x=>x.tag==='button');
+const selfCard=adminVacancyOutput.children[0],selfButtons=selfCard.children.filter(x=>x.tag==='button'&&x.textContent!=='Record advisory acknowledgment');
+const selfAdvisory=selfCard.children.find(x=>x.textContent==='Record advisory acknowledgment');assert.ok(selfAdvisory?.disabled);
 assert.equal(selfButtons.length,2);assert.ok(selfButtons.every(x=>x.disabled));
-const beforeSelf=adminRequests.length;for(const button of selfButtons)await button.onclick();assert.equal(adminRequests.length,beforeSelf);
+const beforeSelf=adminRequests.length;for(const button of [...selfButtons,selfAdvisory])await button.onclick();assert.equal(adminRequests.length,beforeSelf);
 vacancyQueue=[adminVacancyRow];await adminHandlers.adminVacancyRefresh();
-const uncertainCard=adminVacancyOutput.children[0],uncertainButtons=uncertainCard.children.filter(x=>x.tag==='button');
+const uncertainCard=adminVacancyOutput.children[0],uncertainButtons=uncertainCard.children.filter(x=>x.tag==='button'&&x.textContent!=='Record advisory acknowledgment');
+assert.equal(uncertainButtons.length,2);
 let attempts=0;adminCtx.api=(path,method,body)=>{if(path.endsWith('/review_pending_vacancy')){attempts++;throw Error('Network interrupted');}return originalAdminApi(path,method,body);};
 await uncertainButtons[0].onclick();assert.ok(uncertainButtons.every(x=>x.disabled));
 await uncertainButtons[0].onclick();assert.equal(attempts,1);assert.match(uncertainCard.children.at(-1).textContent,/Refresh the queue/);
@@ -3075,13 +3086,14 @@ incTestNodes.adminIncidentIdFilter.value='';
 incTestAllowed=false;await assert.rejects(incTestHandlers.adminIncidentRefresh(),/Administrator required/);await assert.rejects(incTestHandlers.adminIncidentCreate(),/Administrator required/);
 console.log('PASS security incident recording, history, status transitions, retry locks and role gate');
 
-const isSummaryStart=source.indexOf(' let adminIncidentSummaryRevision=0;'),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
+const isSummaryStart=source.indexOf(' function securityRiskAdvice('),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
 assert.ok(isSummaryStart>=0&&isSummaryEnd>isSummaryStart);
 const isSummaryNodes={adminIncidentSummaryMetrics:stageNode('div'),adminIncidentSummaryStatus:stageNode('p')},isSummaryHandlers={};
 let isSummaryAllowed=true,isSummaryReply={as_of:'2026-12-02T08:00:00Z',total:5,open:2,investigating:1,resolved:2,active_critical:1,active_high:2,created_24h:1};
 const isSummaryCtx={locale:'en',tr:x=>x,incidentSession:()=>()=>isSummaryAllowed,el:id=>isSummaryNodes[id],document:{createElement:stageNode},handle:(id,fn)=>isSummaryHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_security_incident_summary');assert.equal(method,'POST');return isSummaryReply;}};
-runInNewContext(source.slice(isSummaryStart,isSummaryEnd),isSummaryCtx);
-await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,7);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
+const advisoryFixtureStart=source.indexOf(' const adminAdvisoryAuditReleased=false;'),advisoryFixtureEnd=source.indexOf(' function administratorReportAdvice(',advisoryFixtureStart);assert.ok(advisoryFixtureStart>=0&&advisoryFixtureEnd>advisoryFixtureStart);
+runInNewContext(source.slice(advisoryFixtureStart,advisoryFixtureEnd)+source.slice(isSummaryStart,isSummaryEnd),isSummaryCtx);
+await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,11);assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.slice(0,7).filter(n=>n.tag==='p').length,7);assert.ok(isSummaryNodes.adminIncidentSummaryMetrics.children.find(n=>n.textContent==='Record advisory acknowledgment')?.disabled);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
 isSummaryReply={...isSummaryReply,active_high:3};await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,0);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/unavailable/);
 isSummaryAllowed=false;await assert.rejects(isSummaryHandlers.adminIncidentSummaryRefresh(),/Administrator required/);
 console.log('PASS incident summary totals, severity alerts, and role guard');
@@ -3212,9 +3224,10 @@ const overviewStart=source.indexOf(' let adminOverviewRevision=0;'),overviewEnd=
 assert.ok(overviewStart>=0&&overviewEnd>overviewStart);
 const ovNodes={adminOverviewStatus:stageNode('p'),adminOverviewMetrics:stageNode('div')},ovHandlers={};
 let ovAllowed=true,ovReply={as_of:'2026-12-02T00:00:00Z',accounts_with_roles:5,candidates:4,employers:2,administrators:1,moderators:0,companies:2,verified_companies:1,pending_verifications:1,applications:3,vacancy_health:{total:4,current_public:1,pending:1,expired:1,closed:1,due_expiration:0,invalid_company:0,expired_last_24h:5}};
-const ovCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&ovAllowed,el:id=>ovNodes[id],document:{createElement:stageNode},handle:(id,fn)=>ovHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_control_overview');assert.equal(method,'POST');return ovReply;}};
+const overviewReplace=ovNodes.adminOverviewMetrics.replaceChildren;ovNodes.adminOverviewMetrics.replaceChildren=function(...nodes){overviewReplace.call(this,...nodes.flatMap(n=>n.tag==='fragment'?n.children:[n]));};
+const ovCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&ovAllowed,el:id=>ovNodes[id],document:{createElement:stageNode,createDocumentFragment:()=>stageNode('fragment')},handle:(id,fn)=>ovHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_control_overview');assert.equal(method,'POST');return ovReply;}};
 runInNewContext(source.slice(overviewStart,overviewEnd),ovCtx);
-await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,17);assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
+await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.slice(0,17).filter(n=>n.tag==='p').length,17);assert.ok(ovNodes.adminOverviewMetrics.children.some(n=>n.textContent==='Platform recruitment snapshot'));assert.ok(ovNodes.adminOverviewMetrics.children.some(n=>n.textContent==='Administrator operational report'));assert.equal(ovNodes.adminOverviewMetrics.children.filter(n=>n.tag==='button'&&n.disabled).length,2);assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
 ovReply={...ovReply,verified_companies:3};await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,0);assert.match(ovNodes.adminOverviewStatus.textContent,/unavailable/);
 ovReply={...ovReply,verified_companies:1};let releaseOverview;ovCtx.api=()=>new Promise(resolve=>releaseOverview=resolve);const ovPending=ovHandlers.adminOverviewRefresh();ovCtx.sessionGeneration++;releaseOverview(ovReply);await ovPending;assert.equal(ovNodes.adminOverviewMetrics.children.length,0);
 ovAllowed=false;await assert.rejects(ovHandlers.adminOverviewRefresh(),/Administrator required/);
@@ -3424,9 +3437,9 @@ const notificationCleanupNodes=Object.fromEntries(['candidateNotificationRecords
 const notificationCleanupEvents={},notificationCleanupHandlers={};
 let notificationCleanupAllowed=true,notificationCleanupApi=async path=>path.includes('/notification_preferences?')?[notificationPrefsRow]:[{...noticeRow,user_id:notificationPrefsOwner}];
 const notificationCleanupCtx={URLSearchParams,account:{user:{id:notificationPrefsOwner}},currentUser:{id:notificationPrefsOwner},sessionGeneration:1,canApplyAsCandidate:()=>notificationCleanupAllowed,el:id=>notificationCleanupNodes[id],document:{createElement:tag=>({...stageNode(tag),style:{}})},tr:x=>x,locale:'en',vacancyPublicationKey:sharedLoadCtx.vacancyPublicationKey,vacancyAfter:sharedLoadCtx.vacancyAfter,handle:(id,fn)=>notificationCleanupHandlers[id]=fn,window:{addEventListener:(id,fn)=>{(notificationCleanupEvents[id]??=[]).push(fn);}},api:(...args)=>notificationCleanupApi(...args)};
-runInNewContext(source.slice(notificationStart,notificationPrefsEnd)+'\n'+source.slice(previewActionStart,previewActionEnd)+'\n'+source.slice(notificationCleanupStart,notificationCleanupEnd),notificationCleanupCtx);
-assert.equal(notificationCleanupEvents['pkaa-business-reset'].length,2);
-assert.equal(notificationCleanupEvents['pkaa-business-auth-change'].length,2);
+runInNewContext(source.slice(notificationStart,notificationPrefsEnd)+'\n'+source.slice(previewActionStart,previewActionEnd)+'\n'+trackerOrderSource+'\n'+source.slice(trackerStart,trackerEnd)+'\n'+source.slice(notificationCleanupStart,notificationCleanupEnd),notificationCleanupCtx);
+assert.equal(notificationCleanupEvents['pkaa-business-reset'].length,3);
+assert.equal(notificationCleanupEvents['pkaa-business-auth-change'].length,3);
 notificationCleanupEvents['pkaa-business-auth-change'].forEach(fn=>fn());
 assert.equal(await notificationCleanupHandlers.candidateNotificationRefresh(),true);
 assert.equal(await notificationCleanupHandlers.candidateNotificationPrefsLoad(),true);

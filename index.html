@@ -7173,6 +7173,7 @@ commit;
    const prior=notificationPreferenceSnapshot;
    if(action==='save'&&(!prior||prior.owner!==owner||prior.generation!==generation||panel.disabled)){status.textContent=tr('Load saved preferences first.','ផ្ទុកចំណូលចិត្តជាមុន។','请先加载已保存偏好。');return false;}
    const desired=Object.fromEntries(fields.map(key=>[key,el(notificationPreferenceKeys[key]).checked]));
+   const unchanged=action==='save'&&fields.every(key=>desired[key]===prior.values[key]);
    const operation={owner,generation,revision};notificationPreferenceOperation=operation;
    panel.disabled=true;notificationPreferenceSnapshot=null;
    status.textContent=tr('Working…','កំពុងដំណើរការ…','处理中…');
@@ -7183,14 +7184,16 @@ commit;
      else{
        if(fields.some(key=>typeof desired[key]!=='boolean'))throw Error('Invalid preferences');
        for(const key of fields)params.set(key,'eq.'+prior.values[key]);
-       rows=await api('/rest/v1/notification_preferences?'+params.toString(),'PATCH',desired,'return=representation');
+       // Verify unchanged forms against current server state, without writing.
+       if(unchanged){params.set('limit','2');rows=await api('/rest/v1/notification_preferences?'+params.toString());}
+       else rows=await api('/rest/v1/notification_preferences?'+params.toString(),'PATCH',desired,'return=representation');
      }
      if(!same())return false;
      if(!Array.isArray(rows)||rows.length!==1||!valid(rows[0])||(action==='save'&&fields.some(key=>rows[0][key]!==desired[key])))throw Error('Preferences not confirmed');
      const values=Object.fromEntries(fields.map(key=>[key,rows[0][key]]));
      for(const key of fields)el(notificationPreferenceKeys[key]).checked=values[key];
      notificationPreferenceSnapshot={owner,generation,values};panel.disabled=false;
-     status.textContent=action==='save'?tr('Account preferences saved. Delivery availability is unchanged.','បានរក្សាទុកចំណូលចិត្ត។ សេវាផ្ញើមិនផ្លាស់ប្ដូរ។','账户偏好已保存，发送服务状态不变。'):tr('Saved account preferences loaded.','បានផ្ទុកចំណូលចិត្តក្នុងគណនី។','已加载账户偏好。');
+     status.textContent=unchanged?tr('Saved preferences are already up to date.','ចំណូលចិត្តដែលបានរក្សាទុកគឺទាន់សម័យ។','已保存的偏好是最新的。'):action==='save'?tr('Account preferences saved. Delivery availability is unchanged.','បានរក្សាទុកចំណូលចិត្ត។ សេវាផ្ញើមិនផ្លាស់ប្ដូរ។','账户偏好已保存，发送服务状态不变。'):tr('Saved account preferences loaded.','បានផ្ទុកចំណូលចិត្តក្នុងគណនី។','已加载账户偏好。');
      return true;
    }catch{if(same()){for(const key of fields)el(notificationPreferenceKeys[key]).checked=false;status.textContent=tr('Preferences not confirmed. Load again before editing.','មិនទាន់បញ្ជាក់ចំណូលចិត្ត។ ផ្ទុកម្ដងទៀត។','偏好未确认，请重新加载后编辑。');}return false;}
    finally{if(notificationPreferenceOperation===operation)notificationPreferenceOperation=null;}
@@ -8089,7 +8092,7 @@ async function loadAdminVacancyPage(term,cursors){
    // Only the mounted candidate-containing snapshot may be removed by its lifecycle.
    openApplicationHistory.candidateView=candidateView?{output,root,same}:null;
    const cursors=[null];
-   let busy=false,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='',referenceSearch='';
+   let busy=false,filterNav=null,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='',referenceSearch='';
    const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
    const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -8108,10 +8111,12 @@ async function loadAdminVacancyPage(term,cursors){
    async function loadPage(page,cursor){
      if(!same()||busy)return;
      busy=true;
+     const previousNav=filterNav;
      const notice=document.createElement('p');
      notice.setAttribute('role','status');
      notice.textContent=tr('Loading applications…','កំពុងផ្ទុកពាក្យសុំ…','正在加载申请…');
      root.replaceChildren(notice);
+     if(previousNav)root.append(previousNav);
      const addButton=(parent,title,action)=>{
        const button=document.createElement('button');button.type='button';button.className='btn btn-outline';button.textContent=title;
        button.onclick=()=>{if(same()&&root.contains(button))return action();};parent.append(button);
@@ -8194,6 +8199,7 @@ async function loadAdminVacancyPage(term,cursors){
        addButton(nav,tr('Refresh applications','ធ្វើបច្ចុប្បន្នភាពពាក្យសុំ','刷新申请'),()=>loadPage(page,cursor));
        if(page>0)addButton(nav,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
        if(rows.length>100){const last=rows[99];addButton(nav,tr('Next page','ទំព័របន្ទាប់','下一页'),()=>loadPage(page+1,{id:last.id,applied_at:last.applied_at}));}
+       filterNav=nav;
        root.append(nav);
      }catch(error){
        if(same()){
@@ -8201,6 +8207,7 @@ async function loadAdminVacancyPage(term,cursors){
          root.replaceChildren(notice);
          addButton(root,tr('Retry','សាកល្បងម្ដងទៀត','重试'),()=>loadPage(page,cursor));
          if(page>0)addButton(root,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
+         if(previousNav)root.append(previousNav);
        }
      }finally{busy=false;}
    }

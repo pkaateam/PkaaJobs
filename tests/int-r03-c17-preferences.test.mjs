@@ -75,3 +75,14 @@ test('duplicate save and load cannot invalidate pending authoritative confirmati
  assert.equal(await a.load(),true);
  assert.equal(row.in_app_enabled,false);
 });
+
+test('unchanged preferences are verified without an unnecessary mutation',async()=>{
+ const row=seed(),a=mount(row);assert.equal(await a.load(),true);
+ assert.equal(await a.save(),true);assert.deepEqual(a.calls,['GET','GET']);
+ assert.match(a.el('candidateNotificationPreferenceStatus').textContent,/already up to date/);
+ row.push_enabled=false;
+ assert.equal(await a.save(),false);assert.deepEqual(a.calls,['GET','GET','GET']);
+ assert.equal(a.el('candidateNotificationPreferences').disabled,true);
+ assert.equal(row.push_enabled,false);assert.equal(await a.load(),true);
+ assert.equal(a.el('candidateNotifyPush').checked,false);
+});
