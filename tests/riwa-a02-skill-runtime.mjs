@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const html=readFileSync('index.html','utf8');
+const start=html.indexOf(' function explicitSkillCoverage(');
+const end=html.indexOf(' function recommendationPreferences(',start);
+assert.ok(start>=0&&end>start);
+const {explicitSkillCoverage,createSkillCoverageContext}=Function(html.slice(start,end)+';return {explicitSkillCoverage,createSkillCoverageContext}')();
+for(const [cv,skills,percent] of [['AutoCAD','autodesk autocad',100],['Revit','autocad',0],['结构分析','structural analysis',100],['ការគ្រប់គ្រងគម្រោង','project management',100],['notautocad','autocad',0],['Microsoft Excel','excel',100]])assert.equal(explicitSkillCoverage(cv,skills).percent,percent);
+assert.equal(explicitSkillCoverage('Excel','\u202eExcel'),null);
+assert.equal(explicitSkillCoverage(null,'Excel'),null);
+assert.equal(explicitSkillCoverage('AutoCAD','autocad, Autodesk AutoCAD').total,1);
+const a=createSkillCoverageContext('AutoCAD'),b=createSkillCoverageContext('Revit');
+for(let i=0;i<5000;i++)assert.equal(a('unknown'+i).percent,0);
+assert.equal(a('autocad').percent,100);
+assert.equal(b('autocad').percent,0);
+assert.equal(b('revit').percent,100);
+console.log('A02 scoped skill regression passed');
