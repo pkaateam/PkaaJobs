@@ -23,14 +23,23 @@ test('integrated host is exactly the reconciled host plus one consent lifecycle 
  git('merge-base','--is-ancestor',reconciled,'HEAD');
 });
 
-test('historical accepted files and assertions remain byte-identical except the explicitly reviewed integrated host',()=>{
+test('historical accepted files remain byte-identical except the exact integrated host and reviewed consent scope delta',()=>{
  const manifestPath='docs/ai-r06-final-acceptance.json';
  const pinned=git('show',historical+':'+manifestPath);
  assert.equal(read(manifestPath),pinned);
  const manifest=JSON.parse(pinned);
  assert.equal(Object.keys(manifest.sourceBlobs).length,88);
+ const reviewedConsentDelta={
+  'client/proposals/ai-candidate-workspace.mjs':['b92cf6b9d258d2b2467281261a407760cff43b1d','9b1e4ed48f0a587e8c34647f3283d3c9c3d4b573'],
+  'client/proposals/ai-employer-workspace.mjs':['07ff33f046901410d88a92a38f9fd3e7cfc94906','9f346fb0d53274e81a2927c0fb8fc852edadfbc6']
+ };
+ for(const [path,[before,after]] of Object.entries(reviewedConsentDelta)){
+  assert.equal(manifest.sourceBlobs[path],before,path);
+  assert.equal(git('rev-parse',historical+':'+path).trim(),before,path);
+  assert.equal(git('hash-object',path).trim(),after,path);
+ }
  for(const path of Object.keys(manifest.sourceBlobs)){
-  if(path==='index.html')continue;
+  if(path==='index.html'||Object.hasOwn(reviewedConsentDelta,path))continue;
   assert.equal(read(path),git('show',historical+':'+path),path);
  }
  assert.equal(read('tests/ai-r06-final-acceptance.test.mjs'),git('show',historical+':tests/ai-r06-final-acceptance.test.mjs'));

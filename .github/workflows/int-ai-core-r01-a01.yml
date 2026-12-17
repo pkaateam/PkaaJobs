@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/int-ai-core-r01-a01.test.mjs tests/int-r03-a-baseline.test.mjs tests/int-r03-b-alert-*.test.mjs tests/candidate-alert-summary-ux.mjs tests/candidate-alert-filter-ux.mjs tests/candidate-alert-workspace-ux.mjs
+      - run: node --test tests/ai-preparation-consent-scope.test.mjs tests/int-ai-core-r01-a01.test.mjs tests/int-r03-a-baseline.test.mjs tests/int-r03-b-alert-*.test.mjs tests/candidate-alert-summary-ux.mjs tests/candidate-alert-filter-ux.mjs tests/candidate-alert-workspace-ux.mjs
   scoped-alert-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
