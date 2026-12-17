@@ -36,5 +36,9 @@ for(const n of [100,500,1000]){
  const median=values=>{const sorted=[...values].sort((a,b)=>a-b);return (sorted[1]+sorted[2])/2};
  const summarize=values=>({peakDelta:median(values.map(v=>v.peakDelta)),retainedDelta:median(values.map(v=>v.retainedDelta))});
  const summary={baseline:summarize(samples.baseline),optimized:summarize(samples.optimized)};
- console.log(JSON.stringify({vacancies:n,samples,summary,thresholdStatus:'observational; thresholds require measured calibration'}));
+ // Provisional regression budgets: tolerate GC sampling noise, not sustained growth.
+ const limits={peakDelta:Math.max(0,summary.baseline.peakDelta)*1.25+2*1024*1024,retainedDelta:Math.max(0,summary.baseline.retainedDelta)+256*1024};
+ const passed=summary.optimized.peakDelta<=limits.peakDelta&&summary.optimized.retainedDelta<=limits.retainedDelta;
+ console.log(JSON.stringify({vacancies:n,samples,summary,limits,passed,thresholdStatus:'provisional regression guard'}));
+ assert.ok(passed,'Memory regression budget exceeded for '+n+' vacancies');
 }
