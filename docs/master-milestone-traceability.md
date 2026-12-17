@@ -6,7 +6,7 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 | --- | --- | --- | --- |
 | 001 | Initial Foundation | Partial / open | Recovered Foundation schema; 16 fingerprints and 26 RLS checks, isolated provider CI 47083624703. |
 | 002 | Website Interface | Partial / open | Existing index.html; desktop/mobile smoke, CI 47083624703. |
-| 003 | Job Search & Filters | Partial / open | Existing search/filter interface; complete populated discovery acceptance not established. |
+| 003 | Job Search & Filters | Partial / open | Search UI and mock request tests. The isolated runtime checks combined location, employment type and work mode. Broader salary, date, industry and populated browser scenarios remain open. |
 | 004 | Recruitment Features | Partial / open | Existing recruitment flows; populated SQL acceptance, full real journey retesting. |
 | 005 | Platform Enhancement | Partial / open | Existing integration and enhancement work; full feature baseline not certified. |
 | 006-A | Supabase Foundation Connection | Partial / open | Real isolated Auth/REST/Storage connection, CI 47083624703; hosted configuration acceptance outstanding. |
@@ -61,13 +61,13 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 | 050 | Job Categories & Industry Management | Partial / open | Existing category/industry UI; complete catalog and data coverage audit open. |
 | 051 | Cambodia Location & District Management | Partial / open | Location/district search requirements and UI; representative dataset coverage open. |
 | 052 | Freelance & Gig Marketplace | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
-| 053 | Remote Job Opportunities | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
-| 054 | Internship & Graduate Opportunities | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 053 | Remote Job Opportunities | Partial / open | Work mode filters exist. The isolated runtime checks Hybrid results and excludes them from Remote. Verify positive Remote listings, location restrictions and labels in a populated browser. |
+| 054 | Internship & Graduate Opportunities | Partial / open | Internship filter exists. The isolated runtime checks an Internship result and a nonmatching type. Verify graduate eligibility and representative internship listings in a populated browser. |
 | 055 | International Recruitment & Localization | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
 | 056 | Featured Jobs & Sponsored Vacancies | Partial / open | Advertising/sponsorship schema present; real commercial acceptance unverified. |
 | 057 | Advertisement Management | Partial / open | Advertisement tables and policies present; end-to-end workflow unverified. |
-| 058 | Employer Subscription Management | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
-| 059 | Pricing & Service Management | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 058 | Employer Subscription Management | Partial / open | Employer readiness and founder review API, client and view checks passed in baseline CI 47236088986. Approved entitlement rules and an end-to-end plan change remain open. |
+| 059 | Pricing & Service Management | Partial / open | Founder pricing API, client and view checks passed in baseline CI 47236088986. Reconcile prices, currencies, effective dates and duration against an approved schedule. |
 | 060 | Payment & Billing Integration | Partial / open | Payment record schema does not establish payment processing; end-to-end verification open. |
 | 061 | Financial Reporting | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
 | 062 | Business Performance Analytics | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
@@ -89,7 +89,7 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 | 078 | Zero-Budget Resource Optimization | Partial / open | No additional paid infrastructure introduced; free-tier resource budget not yet verified. |
 | 079 | PkaaJobs Design System | Partial / open | Existing UI and style; full design-system review deferred. |
 | 080 | Responsive & Mobile-First Experience | Partial / open | Desktop/mobile viewport smoke passed, not actual device certification. |
-| 081 | Progressive Web Application (PWA) | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 081 | Progressive Web Application (PWA) | Partial / open | Manifest, same-origin scope and icons passed static checks in baseline CI 47236088986. Verify installation and agree offline scope. |
 | 082 | Cross-Platform Compatibility | Partial / open | Chrome viewport smoke only; other browsers/device verification open. |
 | 083 | Accessibility & Usability | Partial / open | Exact layout CI 47098907534 passed; prior authenticated touch target/live region smoke passed. Full keyboard, contrast, screen-reader, native-language and real-device review open. |
 | 084 | Khmer, English & Chinese Localization | Partial / open | Authenticated Khmer/English/Chinese smoke passed; native-language review open. |
