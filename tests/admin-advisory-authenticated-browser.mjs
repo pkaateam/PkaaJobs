@@ -19,7 +19,7 @@ async function verifyViewport({anonKey,admin,candidate},width){
  const productionRules=html.split('\n').filter(line=>line.startsWith(':root{--pkaa-ui-primary:')||line.startsWith('#adminControlCenter button{')||line.startsWith('#adminControlCenter :is(button,a,summary,input,select,textarea):focus-visible{')||line.startsWith('#adminControlCenter button[data-admin-advisory-control]:focus-visible{')||line.startsWith('@media(forced-colors:active){#adminControlCenter button[data-admin-advisory-control]:focus-visible{'));
  assert.equal(productionRules.length,5);
  const productionStyle=productionRules.join('\n');
- const components=slice('function validateAdminAdvisorySummary(data)','function administratorReportAdvice(d)');
+ const components=slice('function validateAdminAdvisorySummary(data)','function administratorReportAdvice(d)')+slice('function securityRiskAdvice(d)','let adminIncidentSummaryRevision');
  assert.equal(components.split('const adminAdvisoryAuditReleased=false;').length,2);
  const transport=slice('async function ensureSession(){','const cloudAuthTranslations=')+slice("async function api(path,method='GET'","async function readPrivateCandidateCv(){");
  const role=slice('function hasVerifiedRole(role,user=currentUser)','function canPostAsEmployer');
@@ -277,6 +277,25 @@ async function verifyViewport({anonKey,admin,candidate},width){
    report.focus();const detached=report.onclick();root.replaceChildren();
    await detached;check(!report.isConnected&&document.activeElement!==report&&root.childElementCount===0,'detached focus isolation');
   }
+  // Exercise the actual manual priority control against real local Auth and
+  // the reference-backed read-only RPC; no browser-generated incident values.
+  localeIndex=0;document.documentElement.lang='en';
+  const mountPriorities=()=>{
+   const owner=account?.user?.id,generation=sessionGeneration;
+   const same=()=>Boolean(owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&hasVerifiedRole('admin'));
+   root.replaceChildren();
+   if(!same())return false;
+   mountNativeAdvisor(root,same,{pending_verifications:0,vacancy_health:{pending:0}});return true;
+  };
+  check(mountPriorities(),'native priority mount');checkLayout();
+  await activate(0);
+  check(root.textContent.includes('Critical incidents · 1')&&root.textContent.includes('Review evidence independently')&&!root.textContent.includes('Synthetic advisory incident'),'native priority read and aggregate privacy');
+  const priorButton=root.querySelector('button'),pendingPriority=priorButton.onclick();root.replaceChildren();await pendingPriority;
+  check(root.childElementCount===0&&!priorButton.isConnected,'native priority detached response denied');
+  await login(fixture.candidate,['candidate']);check(!mountPriorities(),'native priority candidate denied');
+  currentUser.verifiedRoles=['admin'];check(mountPriorities(),'native priority forged client role fixture');await activate(0);
+  check(root.textContent.includes('Priorities unavailable')&&!root.textContent.includes('Critical incidents · 1'),'native priority server denies forged role');
+  await login(fixture.admin,['admin']);
   localeIndex=0;document.documentElement.lang='en';check(mount(),'return English');const stale=root.querySelectorAll('button')[1],token=account.access_token,refresh=account.refresh_token;
   await api('/auth/v1/logout?scope=global','POST');clear();await stale.onclick();check(root.childElementCount===0,'logout stale DOM cleared');check(document.activeElement!==stale,'logout stale focus excluded');
   let denied=false;try{await api('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:refresh});}catch{denied=true;}check(denied,'revoked refresh');

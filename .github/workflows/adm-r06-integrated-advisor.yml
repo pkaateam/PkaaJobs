@@ -1,7 +1,7 @@
 name: ADM-R06 integrated advisory candidate
 on:
   push:
-    branches: [develop/adm-r06-integrated-advisor]
+    branches: [develop/adm-r06-integrated-advisor, develop/adm-r06-int-r01-a03-native-advisor]
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -56,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -178,7 +178,7 @@ jobs:
       - name: Verify exact revision
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -218,7 +218,7 @@ jobs:
       - name: Verify exact revision
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -246,7 +246,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.5'
@@ -332,7 +332,7 @@ jobs:
       - name: Verify exact revision and accepted candidate ancestry
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
           git merge-base --is-ancestor 3846f5491351bff4abab72632f179723cd435c23 HEAD
       - uses: actions/setup-node@v4
         with:
@@ -357,7 +357,7 @@ jobs:
       - name: Verify exact revision and accepted employer ancestry
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
           git merge-base --is-ancestor 783bbaf176dfa4a56934fde2355f554af9507f98 HEAD
       - uses: actions/setup-node@v4
         with:
@@ -382,7 +382,7 @@ jobs:
       - name: Verify exact revision and accepted multilingual ancestry
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
           git merge-base --is-ancestor 9215b4510f978b53b1603429955e13aa8cf43e1c HEAD
       - uses: actions/setup-node@v4
         with:
@@ -468,7 +468,7 @@ jobs:
       - name: Verify exact integrated revision
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -486,7 +486,7 @@ jobs:
       - name: Verify exact integrated revision
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/develop/adm-r06-integrated-advisor
+          [[ "$GITHUB_REF" == refs/heads/develop/adm-r06-integrated-advisor || "$GITHUB_REF" == refs/heads/develop/adm-r06-int-r01-a03-native-advisor ]]
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

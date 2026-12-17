@@ -112,7 +112,27 @@ deny(await summary(refresh.data.access_token));deny(await ack(refresh.data.acces
 console.log('PASS real local role revocation, suspension, restoration cutoff, refresh and logout lifecycle');
 // Use the same disposable stack and synthetic accounts for browser acceptance.
 const {verifyAuthenticatedAdvisoryBrowser}=await import('./admin-advisory-authenticated-browser.mjs');
-await verifyAuthenticatedAdvisoryBrowser({anonKey:status.ANON_KEY,admin,candidate});
+// Temporary reference-backed incident summary for the native manual advisor.
+const incidentRef=JSON.parse(read('database/reference/foundation-current-functions-public.json')).functions.find(f=>f.function_name==='admin_security_incident_summary'&&f.arguments==='');
+assert.equal(incidentRef.fingerprint,'75535722c91e1761642d6dd872c8c3cf');
+assert.equal(createHash('md5').update(incidentRef.definition).digest('hex'),incidentRef.fingerprint);
+const incidentId=randomUUID();
+fixtureSql("DO $g$ BEGIN IF to_regclass('public.security_incidents') IS NOT NULL OR to_regprocedure('public.admin_security_incident_summary()') IS NOT NULL THEN RAISE EXCEPTION 'Unexpected incident fixture state'; END IF; END $g$; "+
+ "CREATE TABLE public.security_incidents(id uuid PRIMARY KEY, category text NOT NULL, severity text NOT NULL, title text NOT NULL, status text NOT NULL, created_by uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT statement_timestamp(), updated_at timestamptz NOT NULL DEFAULT statement_timestamp()); "+
+ "ALTER TABLE public.security_incidents ENABLE ROW LEVEL SECURITY; REVOKE ALL ON public.security_incidents FROM public,anon,authenticated,service_role; GRANT SELECT ON public.security_incidents TO authenticated; CREATE POLICY security_incidents_admin_read ON public.security_incidents FOR SELECT TO authenticated USING ((SELECT private.is_admin())); "+
+ incidentRef.definition.trim()+"; REVOKE ALL ON FUNCTION public.admin_security_incident_summary() FROM public,anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.admin_security_incident_summary() TO authenticated; "+
+ "INSERT INTO public.security_incidents(id,category,severity,title,status,created_by) VALUES ('"+incidentId+"','authentication','critical','Synthetic advisory incident','open','"+uuid(admin.id)+"'); NOTIFY pgrst, 'reload schema';");
+try{
+ const incidentSession=await login(admin);let incidentReady=false;
+ for(let i=0;i<20;i++){const r=await request('/rest/v1/rpc/admin_security_incident_summary',{method:'POST',token:incidentSession.access_token,body:{}});if(r.status===200){assert.equal(r.data.active_critical,1);assert.equal(r.data.open,1);incidentReady=true;break;}if(r.data?.code!=='PGRST202')throw Error('Unexpected incident reference response');await new Promise(r=>setTimeout(r,500));}
+ assert.ok(incidentReady,'Incident RPC schema reload not confirmed');
+ await request('/auth/v1/logout?scope=global',{method:'POST',token:incidentSession.access_token});
+ await verifyAuthenticatedAdvisoryBrowser({anonKey:status.ANON_KEY,admin,candidate});
+}finally{
+ fixtureSql("DO $g$ BEGIN IF (SELECT count(*) FROM public.security_incidents)<>1 OR NOT EXISTS(SELECT 1 FROM public.security_incidents WHERE id='"+incidentId+"' AND created_by='"+uuid(admin.id)+"') THEN RAISE EXCEPTION 'Unexpected incident fixture rows'; END IF; END $g$; DELETE FROM public.security_incidents WHERE id='"+incidentId+"'; DROP FUNCTION public.admin_security_incident_summary(); DROP TABLE public.security_incidents; NOTIFY pgrst, 'reload schema';");
+ fixtureSql("DO $g$ BEGIN IF to_regclass('public.security_incidents') IS NOT NULL OR to_regprocedure('public.admin_security_incident_summary()') IS NOT NULL THEN RAISE EXCEPTION 'Incident fixture residue'; END IF; END $g$;");
+ console.log('PASS native advisory incident fixture exact cleanup');
+}
 // I04-B: scoped physical backup/restore in a separate disposable database.
 fixtureSql("DO $check$ BEGIN IF (SELECT count(*) FROM private.admin_advisory_acknowledgments)<>2 THEN RAISE EXCEPTION 'Unexpected recovery fixture'; END IF; END $check$;");
 const recoveryDb='advisory_restore_'+randomUUID().replaceAll('-','');
