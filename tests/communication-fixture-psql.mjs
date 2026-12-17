@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {isUxR58RecoveryRuntime} from './ux-r20-disposable-branch.mjs';
+import {isUxR58RecoveryRuntime,isA02DisposableRuntime} from './ux-r20-disposable-branch.mjs';
 const literal=v=>{
  if(v===null)return 'NULL';
  // Preserve typed boolean parameters for disposable preference transactions.
@@ -14,7 +14,7 @@ const literal=v=>{
  throw Error('Invalid synthetic fixture parameter');
 };
 export function assertDisposableCommunicationBranch(ref,env=process.env){
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(ref)||isUxR58RecoveryRuntime(ref,env),'Unapproved disposable communication branch');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(ref)||isUxR58RecoveryRuntime(ref,env)||isA02DisposableRuntime(ref,env),'Unapproved disposable communication branch');
 }
 export async function connectFixturePsql(container,kind,{localMarker=null,localPassword=null}={}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');

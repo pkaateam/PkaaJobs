@@ -23,6 +23,8 @@ test('A02 exact runtime admission rejects foreign execution contexts',()=>{
  const ref='refs/heads/develop/riwa-r01-e01-a02-runtime-optimization';
  const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'pkaateam/PkaaJobs',GITHUB_EVENT_NAME:'push',GITHUB_REF:ref,GITHUB_WORKFLOW_REF:'pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@'+ref,GITHUB_JOB:'runtime'};
  assert.equal(isA02DisposableRuntime(ref,env),true);
+ assert.doesNotThrow(()=>assertDisposableCommunicationBranch(ref,env));
+ for(const key of Object.keys(env))assert.throws(()=>assertDisposableCommunicationBranch(ref,{...env,[key]:'invalid'}));
  for(const key of Object.keys(env))assert.equal(isA02DisposableRuntime(ref,{...env,[key]:'invalid'}),false);
  assert.equal(isA02DisposableRuntime(ref+'/other',env),false);
 });
