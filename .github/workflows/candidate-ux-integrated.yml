@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - develop/ux-r58-int-r01-authoritative-recovery
+      - develop/riwa-r01-e01-a02-runtime-optimization
 permissions:
   contents: read
 concurrency:
@@ -10,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate-ux-integrated:
-    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/develop/ux-r58-int-r01-authoritative-recovery' && github.event.repository.private == false
+    if: github.repository == 'pkaateam/PkaaJobs' && (github.ref == 'refs/heads/develop/ux-r58-int-r01-authoritative-recovery' || github.ref == 'refs/heads/develop/riwa-r01-e01-a02-runtime-optimization') && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
