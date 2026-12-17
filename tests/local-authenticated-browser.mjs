@@ -473,11 +473,21 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   openApplicationsModal();check(el("applicationsList").textContent.includes(reference),"sample application restored");
   const docs=await documentStore("get",reference);
   check(docs?.length===1&&await docs[0].text()===syntheticCv(),"sample application attachment retained");
-  const button=()=>el("applicationsList").querySelector("button[onclick^='withdrawApplication']");
+  const button=()=>el("applicationsList").querySelector("button[data-local-remove]");
   const original=window.confirm;let prompts=0;
   try{
    window.confirm=()=>{prompts++;return false;};
-   check(button(),"sample application withdrawal cancelled");button().click();
+   const stale=button();
+   check(stale,"sample application withdrawal cancelled");
+   // Reopening replaces the rendered controls. A detached control must never
+   // prompt, mutate the persisted application, or remove its attachment.
+   openApplicationsModal();
+   check(button()&&button()!==stale&&!stale.isConnected,"sample application withdrawal cancelled");
+   stale.click();
+   check(prompts===0&&myApplications.length===1&&JSON.parse(localStorage.getItem(applicationStorageKey(fixture.id))||"[]").length===1,"sample application withdrawal cancelled");
+   const retained=await documentStore("get",reference);
+   check(retained?.length===1&&await retained[0].text()===syntheticCv(),"sample application attachment retained");
+   button().click();
    check(prompts===1&&myApplications.length===1&&el("applicationsList").textContent.includes(reference),"sample application withdrawal cancelled");
    window.confirm=()=>{prompts++;return true;};button().click();
    await until(()=>myApplications.length===0&&!el("applicationsList").textContent.includes(reference),"sample application withdrawn");
