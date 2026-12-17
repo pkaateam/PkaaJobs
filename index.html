@@ -1542,8 +1542,8 @@ footer>.container{position:relative;z-index:1}
   <div class="modalbox" style="width:min(620px,100%);">
     <div class="modalhead">
       <div>
-        <h2>My Job Applications</h2>
-        <p style="margin:3px 0 0;font-size:13px;color:var(--muted);">Track your application statuses and submitted details</p>
+        <h2 id="localApplicationHistoryHeading">Browser-only applications</h2>
+        <p id="localApplicationHistoryScope" style="margin:3px 0 0;font-size:13px;color:var(--muted);">Records saved on this device, not proof of employer submission.</p>
       </div>
       <button class="close" onclick="closeModal('applicationsModal')">×</button>
     </div>
@@ -2851,43 +2851,54 @@ function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-busines
   resetCompanyWorkspace?.();$('cloudRecords')?.replaceChildren();$('adminOverviewMetrics')?.replaceChildren();$('adminOverviewStatus')?.replaceChildren();$('adminRoleTargetRecords')?.replaceChildren();$('adminRoleEvents')?.replaceChildren();$('adminIncidentSummaryMetrics')?.replaceChildren();$('adminIncidentSummaryStatus')?.replaceChildren();$('adminIncidentRecords')?.replaceChildren();$('adminIncidentStatus')?.replaceChildren();for(const id of ['adminIncidentTitle','adminIncidentReason','adminIncidentFilter','adminIncidentSeverityFilter','adminIncidentCategoryFilter','adminIncidentIdFilter'])if($(id))$(id).value='';$('adminActivityMetrics')?.replaceChildren();$('adminActivityStatus')?.replaceChildren();$('adminEvidenceRecords')?.replaceChildren();for(const id of ['adminEvidenceSource','adminEvidenceState','adminEvidenceEvent'])if($(id))$(id).value='';$('adminIntegrityMetrics')?.replaceChildren();$('adminIntegrityStatus')?.replaceChildren();$('adminIntegratedRecords')?.replaceChildren();for(const id of ["adminIntegratedSource","adminIntegratedAction","adminIntegratedActor","adminIntegratedSubject","adminIntegratedFrom","adminIntegratedTo"])if($(id))$(id).value='';if($('adminRoleTarget'))$('adminRoleTarget').value='';$('adminRoleRecords')?.replaceChildren();for(const id of ['adminRoleFilter','adminRoleUser'])if($(id))$(id).value='';$('adminVerificationRecords')?.replaceChildren();if($('adminVerificationCompany'))$('adminVerificationCompany').value='';$('adminCompanyHistoryRecords')?.replaceChildren();if($('adminCompanyHistoryStatus'))$('adminCompanyHistoryStatus').value='';for(const id of ['adminRevocationCompanies','adminRevocationEvents','adminRevocationStatus'])$(id)?.replaceChildren();$('adminVacancyRecords')?.replaceChildren();if($('adminVacancySearch'))$('adminVacancySearch').value='';$('adminVacancyHealthMetrics')?.replaceChildren();$('adminVacancyHealthStatus')?.replaceChildren();$('adminAuditRecords')?.replaceChildren();for(const id of ['adminAuditAction','adminAuditJob','adminAuditFrom','adminAuditTo'])if($(id))$(id).value='';if($('adminControlCenter'))$('adminControlCenter').hidden=true;if($('adminVacancyWorkspace'))$('adminVacancyWorkspace').hidden=true;$('employerVacanciesRecords')?.replaceChildren();if($('employerVacancies'))$('employerVacancies').hidden=true;if($('adminVerificationWorkspace'))$('adminVerificationWorkspace').hidden=true;if($('companyWorkspace'))$('companyWorkspace').hidden=true;$('candidateDashboardMetrics')?.replaceChildren();if($('candidateDashboard'))$('candidateDashboard').hidden=true;$('recruitmentWorkspaceStatus')?.replaceChildren();$('recruitmentConversionMetrics')?.replaceChildren();$('recruitmentActivityMetrics')?.replaceChildren();$('employerDashboardMetrics')?.replaceChildren();if($('employerDashboard'))$('employerDashboard').hidden=true;$('sharedVacancyCards')?.replaceChildren();resetSharedVacancies?.();$('cloudOrphanResults')?.replaceChildren();if($('cloudPdf'))$('cloudPdf').value='';if($('candidateCvStatus'))$('candidateCvStatus').textContent='';myApplications=[];savedJobIds=[];showingOnlySaved=false;for(const id of ['applicationsModal','applyModal','profileModal','postModal'])closeModal(id);$('applicationsList').replaceChildren();for(const id of ['profileForm','applyForm','postForm'])$(id)?.reset();$('profileAvatarPreview').textContent='';}
 function openApplicationsModal() {
   closeUserDropdown();
-  if(!currentUser?.id){toast('Sign in to view your applications.');return;}
-  const listEl = $('applicationsList');
-  
+  const owner=currentUser?.id;
+  if(!owner){toast(tr('Sign in to view your applications.','សូមចូលគណនីដើម្បីមើលពាក្យសុំរបស់អ្នក។','请登录以查看您的申请。'));return;}
+  const listEl=$('applicationsList');
+  $('localApplicationHistoryHeading').textContent=tr('Browser-only applications','ពាក្យសុំដែលរក្សាទុកក្នុងកម្មវិធីរុករក','仅浏览器本地申请');
+  $('localApplicationHistoryScope').textContent=tr('Records saved on this device, not proof of employer submission. Cloud applications are separate.','កំណត់ត្រាដែលរក្សាទុកលើឧបករណ៍នេះ មិនមែនជាភស្តុតាងនៃការដាក់ពាក្យទៅនិយោជកទេ។ ពាក្យសុំអនឡាញគឺដាច់ដោយឡែក។','此设备上的保存记录并非已向雇主提交的证明。云端申请另行管理。');
   if (!myApplications.length) {
-    listEl.innerHTML = `
-      <div class="empty">
-        <span style="font-size:32px;display:block;margin-bottom:8px;">📄</span>
-        <strong>No applications submitted yet.</strong>
-        <p style="margin:4px 0 14px;font-size:13px;color:var(--muted);">Explore open vacancies below and apply with 1-click!</p>
-        <button class="btn btn-primary btn-sm" onclick="closeModal('applicationsModal');$('jobs').scrollIntoView({behavior:'smooth'});">Find Jobs</button>
-      </div>
-    `;
+    const empty=document.createElement('div');empty.className='empty';
+    const heading=document.createElement('strong');
+    heading.textContent=tr('No browser-only applications saved yet.','មិនទាន់មានពាក្យសុំដែលរក្សាទុកក្នុងកម្មវិធីរុករកទេ។','尚无浏览器本地申请记录。');
+    const note=document.createElement('p');
+    note.textContent=tr('Browse vacancies to get started.','ស្វែងរកឱកាសការងារដើម្បីចាប់ផ្ដើម។','浏览职位以开始。');
+    const browse=document.createElement('button');browse.type='button';browse.className='btn btn-primary btn-sm';
+    browse.textContent=tr('Browse all jobs','មើលការងារទាំងអស់','浏览全部职位');
+    browse.onclick=()=>{
+      if(currentUser?.id!==owner||!listEl.contains(browse)||!$('applicationsModal').classList.contains('open'))return;
+      closeModal('applicationsModal');resetJobs();$('jobsSectionHeading')?.focus();
+    };
+    empty.append(heading,note,browse);listEl.replaceChildren(empty);
   } else {
     listEl.innerHTML = myApplications.map((app, index) => {
-      let statusClass = "status-submitted";
-      if (app.status === "Saved locally") statusClass = "status-review";
-      if (app.status === "Shortlisted") statusClass = "status-shortlisted";
-
+      const statusClass='status-review';
+      const status=tr('Browser-only record','កំណត់ត្រាក្នុងកម្មវិធីរុករក','浏览器本地记录');
       return `
         <div class="app-item">
           <div class="app-item-info">
             <h4>${esc(app.jobTitle)}</h4>
             <div style="font-size:13px;color:#4f6477;font-weight:600;">${esc(app.company)}</div>
             <div class="app-item-meta">
-              <span>📅 Applied: ${esc(app.date)}</span>
-              <span>📍 ${esc(app.location || "Phnom Penh")}</span>
-              <span>👤 Applicant: ${esc(app.candidateName)}</span>
-              ${app.reference ? '<span>Reference ' + esc(app.reference) + '</span>' : ''}
+              <span>${tr('Recorded:','បានកត់ត្រា៖','记录日期：')} ${esc(app.date)}</span>
+              ${app.location ? '<span>'+esc(app.location)+'</span>' : ''}
+              <span>${tr('Applicant:','អ្នកដាក់ពាក្យ៖','申请人：')} ${esc(app.candidateName)}</span>
+              ${app.reference ? '<span>' + tr('Reference','លេខយោង','参考编号') + ' ' + esc(app.reference) + '</span>' : ''}
             </div>
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
-            <span class="status-pill ${statusClass}">● ${esc(app.status)}</span>
-            <button class="btn btn-outline btn-sm" onclick="withdrawApplication(${index})">Withdraw</button>
+            <span class="status-pill ${statusClass}">● ${status}</span>
+            <button type="button" class="btn btn-outline btn-sm" data-local-remove="${index}">${tr('Remove local record','លុបកំណត់ត្រាក្នុងឧបករណ៍','删除本地记录')}</button>
           </div>
         </div>
       `;
     }).join('');
+    for(const button of listEl.querySelectorAll('[data-local-remove]')){
+      const index=Number(button.dataset.localRemove),record=myApplications[index];
+      button.onclick=()=>{
+        if(currentUser?.id!==owner||!listEl.contains(button)||!$('applicationsModal').classList.contains('open')||myApplications[index]!==record)return;
+        withdrawApplication(index);
+      };
+    }
   }
   openModal('applicationsModal');
 }
@@ -3192,11 +3203,11 @@ function canPostAsEmployer(user=currentUser){return Boolean(user?.email&&hasVeri
 // Recruiter access remains disabled until company delegation and backend policies are implemented.
 function canManageRecruitment(user=currentUser){return false;}
 function handlePostJobNav() {
-  if(!canPostAsEmployer()){toast('Sign in with a verified employer role to post vacancies.');return;}
+  if(!canPostAsEmployer()){toast(tr('Sign in with a verified employer role to post vacancies.','ចូលគណនីដែលមានតួនាទីនិយោជកបានផ្ទៀងផ្ទាត់ ដើម្បីប្រកាសការងារ។','请使用已验证的雇主角色登录后发布职位。'));return;}
   const companies=currentUser.companiesLoaded===true?(currentUser.ownedCompanies||[]).filter(c=>c.owner_id===currentUser.id):[];
-  if(!companies.length){toast('Create or load an owned company profile before posting.');return;}
+  if(!companies.length){toast(tr('Create or load an owned company profile before posting.','បង្កើត ឬផ្ទុកប្រវត្តិក្រុមហ៊ុនរបស់អ្នក មុនពេលប្រកាសការងារ។','发布职位前，请创建或加载您拥有的公司资料。'));return;}
   const form=$('postForm');form.reset();
-  const companySelect=$('postOwnedCompany');companySelect.replaceChildren(new Option('Choose an owned company',''),...companies.map(c=>new Option(c.name,c.id)));
+  const companySelect=$('postOwnedCompany');companySelect.replaceChildren(new Option(tr('Choose an owned company','ជ្រើសរើសក្រុមហ៊ុនរបស់អ្នក','请选择您拥有的公司'),''),...companies.map(c=>new Option(c.name,c.id)));
   for(const id of ['employerEmail','employerContact','employerPhone','extra_address','extra_telegram','extra_overview','extra_size','newJobAge','jobBackground','companyPhoto','extra_logo']){
     const field=$(id);field.disabled=true;field.value='';
   }
@@ -3625,18 +3636,18 @@ $('postForm').addEventListener('submit', async event => {
   event.preventDefault();
   const form=event.currentTarget,buttons=[...form.querySelectorAll('[type=submit]')],button=event.submitter||buttons[buttons.length-1];
   const destination=button.value==='draft'?'draft':'pending';
-  if(!canPostAsEmployer()||!submitCloudVacancy){toast('A verified employer account is required.');return;}
+  if(!canPostAsEmployer()||!submitCloudVacancy){toast(tr('A verified employer account is required.','ត្រូវការគណនីនិយោជកដែលបានផ្ទៀងផ្ទាត់។','需要已验证的雇主账户。'));return;}
   if(buttons.some(b=>b.disabled)||!checkSubmission(form)||!form.reportValidity())return;
   const owner=currentUser.id,companyId=$('postOwnedCompany').value;
   const company=currentUser.ownedCompanies?.find(c=>c.id===companyId&&c.owner_id===owner);
-  if(!company){toast('Select an owned company.');return;}
+  if(!company){toast(tr('Select an owned company.','ជ្រើសរើសក្រុមហ៊ុនរបស់អ្នក។','请选择您拥有的公司。'));return;}
   const value=id=>$(id).value.trim();
   const title=value('newJobTitle'),description=value('newJobDescription'),expires=value('jobExpires');
-  if(!title||title.length>180||!description){toast('Enter a valid title and description.');return;}
-  if(expires&&expires<localDate()){toast('Choose a current or future closing date.');return;}
+  if(!title||title.length>180||!description){toast(tr('Enter a valid title and description.','បញ្ចូលចំណងជើង និងការពិពណ៌នាការងារត្រឹមត្រូវ។','请输入有效的职位名称和描述。'));return;}
+  if(expires&&expires<localDate()){toast(tr('Choose a current or future closing date.','ជ្រើសថ្ងៃបិទថ្ងៃនេះ ឬថ្ងៃនាពេលអនាគត។','请选择今天或未来的截止日期。'));return;}
   const details=[['Category',value('postingGroup')],['Industry',value('postIndustry')],['Field',value('newJobCategory')],['Level',value('newJobLevel')],['Experience',value('newJobExperience')],['Work mode',value('newJobMode')],['Schedule',customValue('newJobSchedule','customSchedule')],['Qualification',customValue('newJobQualification','customQualification')],['Languages',value('newJobLanguages')],['Preferred skills',value('preferred')],['Specialties',[...$('projectChoices').querySelectorAll(':checked')].map(e=>e.value).join(', ')],['Responsibilities',value('extra_duties')],['Requirements',value('extra_requirements')],['Allowances',value('extra_benefits')]].filter(([,v])=>v);
   const fullDescription=[description,...details.map(([key,v])=>key+': '+v)].join('\n\n');
-  if(fullDescription.length>16000){toast('Job details exceed 16,000 characters.');return;}
+  if(fullDescription.length>16000){toast(tr('Job details exceed 16,000 characters.','ព័ត៌មានការងារលើស 16,000 តួអក្សរ។','职位详情超过16,000个字符。'));return;}
   const salaries={'Under $300':[null,300],'$300 - $500':[300,500],'$500 - $1,000':[500,1000],'$1,000 - $2,000':[1000,2000],'$2,000+':[2000,null]};
   const [salary_min,salary_max]=salaries[value('newJobSalary')]||[null,null];
   const expires_at=expires?new Date(expires+'T23:59:59+07:00').toISOString():null;
@@ -3647,7 +3658,9 @@ $('postForm').addEventListener('submit', async event => {
     const id=await submitCloudVacancy(data,destination);
     if(!id||!canPostAsEmployer()||currentUser.id!==owner)return;
     recordSubmission(form);form.reset();closeModal('postModal');
-    notify((destination==='draft'?'Vacancy draft saved. Reference: ':'Vacancy submitted for approval. Reference: ')+id);
+    notify((destination==='draft'
+      ?tr('Vacancy draft saved. Reference: ','បានរក្សាទុកសេចក្ដីព្រាងការងារ។ លេខយោង៖ ','职位草稿已保存。参考编号：')
+      :tr('Vacancy submitted for approval. Reference: ','បានដាក់ស្នើការងារសម្រាប់ការអនុម័ត។ លេខយោង៖ ','职位已提交审核。参考编号：'))+id);
   }catch(error){if(currentUser?.id===owner)toast(error.message);}
   finally{buttons.forEach(b=>b.disabled=false);}
 });
@@ -6593,7 +6606,10 @@ commit;
    el('companyVerificationStatus').textContent=row?tr('Verification: ','ការផ្ទៀងផ្ទាត់៖ ','认证：')+companyVerificationLabel(row.verification_status):'';
    renderCompanyLogo(row);
  }
- el('companySelect').onchange=companyWorkspaceFill;
+ el('companySelect').onchange=()=>{
+   companyWorkspaceFill();
+   el('companyWorkspaceStatus').textContent='';
+ };
  async function loadCompanyWorkspace(){
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
@@ -6601,9 +6617,17 @@ commit;
    const rows=await api('/rest/v1/companies?select=id,owner_id,name,description,industry,address,website,logo_url,verification_status&owner_id=eq.'+encodeURIComponent(owner)+'&order=name');
    if(!same())return;
    if(!Array.isArray(rows)||rows.some(row=>!row||row.owner_id!==owner||typeof row.id!=='string'||typeof row.name!=='string'))throw Error(tr('Invalid company response.','ទិន្នន័យក្រុមហ៊ុនមិនត្រឹមត្រូវ។','公司响应无效。'));
+   const select=el('companySelect'),previous=select.value;
    companyWorkspaceRows=rows;
-   el('companySelect').replaceChildren(new Option(tr('New company','ក្រុមហ៊ុនថ្មី','新公司'),''),...rows.map(row=>new Option(row.name,row.id)));
+   select.replaceChildren(new Option(tr('New company','ក្រុមហ៊ុនថ្មី','新公司'),''),...rows.map(row=>new Option(row.name,row.id)));
+   const retained=previous!==''&&rows.some(row=>row.id===previous);
+   select.value=retained?previous:'';
    companyWorkspaceFill();
+   el('companyWorkspaceStatus').textContent=previous&&!retained
+     ?tr('The selected company is no longer in the loaded list. Choose a company or create a new one.','ក្រុមហ៊ុនដែលបានជ្រើសរើសលែងមានក្នុងបញ្ជី។ សូមជ្រើសរើសក្រុមហ៊ុន ឬបង្កើតថ្មី។','所选公司已不在加载列表中。请选择公司或新建公司。')
+     :rows.length
+       ?tr('Companies loaded. Select a company to view or edit its profile.','បានផ្ទុកក្រុមហ៊ុន។ ជ្រើសរើសក្រុមហ៊ុនដើម្បីមើល ឬកែព័ត៌មាន។','已加载公司。请选择公司以查看或编辑资料。')
+       :tr('No companies saved yet. Enter a company profile to get started.','មិនទាន់មានក្រុមហ៊ុនដែលបានរក្សាទុកទេ។ បញ្ចូលព័ត៌មានក្រុមហ៊ុនដើម្បីចាប់ផ្ដើម។','尚无已保存公司。请输入公司资料以开始。');
  }
  function renderCompanyLogo(row){
    const image=el('companyLogoPreview'),initials=el('companyLogoInitials');
@@ -7312,7 +7336,9 @@ commit;
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===employerDashboardRevision&&canPostAsEmployer();
    if(!same())throw Error('Employer required.');
-   const out=el('employerDashboardMetrics');out.replaceChildren();
+   const out=el('employerDashboardMetrics');
+   if(out.contains(document.activeElement))el('employerDashboardRefresh')?.focus();
+   out.replaceChildren();
    try{
      const result=await api('/rest/v1/rpc/my_employer_dashboard','POST',{});
      if(!same())return;
@@ -7324,7 +7350,17 @@ commit;
          const button=document.createElement('button');button.type='button';button.className='btn btn-outline';
          button.textContent=tr('View applications','មើលពាក្យសុំ','查看申请');
          button.setAttribute('aria-label',button.textContent+' — '+label.textContent);
-         button.onclick=()=>{if(same()&&card.isConnected)return openApplicationHistory(key==='applications'?'':key,'received');};
+         button.onclick=()=>{
+           if(!same()||!card.isConnected)return;
+           const results=el('cloudRecords'),previous=results?.firstElementChild;
+           const pending=openApplicationHistory(key==='applications'?'':key,'received');
+           // Transfer focus only for a newly mounted history region, never after a late response.
+           if(same()&&results?.firstElementChild&&results.firstElementChild!==previous){
+             results.setAttribute('tabindex','-1');
+             results.focus();
+           }
+           return pending;
+         };
          card.append(button);
        }
        out.append(card);
@@ -7656,31 +7692,38 @@ if(sharedNotificationCenterReleased===true){
    const rows=await api('/rest/v1/jobs?select=id,company_id,created_by,title,description,location,employment_type,salary_min,salary_max,currency,status,expires_at,updated_at,companies(name,owner_id,verification_status)&created_by=eq.'+encodeURIComponent(owner)+'&order=updated_at.desc&limit=100');
    if(!same())return;
    if(!Array.isArray(rows)||rows.some(row=>row.created_by!==owner||row.companies?.owner_id!==owner))throw Error('Invalid owned vacancy response.');
+   const statusLabel=value=>{
+     const labels={draft:['Draft','សេចក្ដីព្រាង','草稿'],pending:['Awaiting approval','រង់ចាំការអនុម័ត','待审核'],approved:['Approved','បានអនុម័ត','已批准'],rejected:['Rejected','បានបដិសេធ','已拒绝'],closed:['Closed','បានបិទ','已关闭'],expired:['Expired','ផុតកំណត់','已过期']};
+     return Object.hasOwn(labels,value)?tr(...labels[value]):tr('Unknown status','ស្ថានភាពមិនស្គាល់','未知状态');
+   };
+   const metadata=(row,location=row.location)=>[row.companies.name,statusLabel(row.status),location].filter(Boolean).join(' · ');
    for(const row of rows){
      const card=document.createElement('article'),title=document.createElement('strong'),meta=document.createElement('p');
-     title.textContent=row.title;meta.textContent=[row.companies.name,row.status,row.location].filter(Boolean).join(' · ');card.append(title,meta);
+     title.textContent=row.title;meta.textContent=metadata(row);card.append(title,meta);
      if(['draft','pending','rejected'].includes(row.status)){
        const fields={};
-       for(const [key,label,value] of [['title','Job title',row.title],['description','Job description and requirements',row.description],['location','Location',row.location],['employment_type','Employment type',row.employment_type]]){
+       for(const [key,label,value] of [['title',tr('Job title','ចំណងជើងការងារ','职位名称'),row.title],['description',tr('Job description and requirements','ការពិពណ៌នា និងលក្ខខណ្ឌការងារ','职位描述与要求'),row.description],['location',tr('Location','ទីតាំង','地点'),row.location],['employment_type',tr('Employment type','ប្រភេទការងារ','雇佣类型'),row.employment_type]]){
          const wrapper=document.createElement('label'),field=document.createElement(key==='description'?'textarea':'input');wrapper.textContent=label;field.value=value||'';field.maxLength=key==='description'?16000:key==='title'?180:240;wrapper.append(field);card.append(wrapper);fields[key]=field;
        }
-       const draft=document.createElement('button'),pending=document.createElement('button'),notice=document.createElement('p');
+       const draft=document.createElement('button'),pending=document.createElement('button'),notice=document.createElement('p');notice.setAttribute('role','status');
        for(const [button,destination] of [[draft,'draft'],[pending,'pending']]){
          button.type='button';button.className='btn btn-outline';button.textContent=destination==='draft'?tr('Save draft','រក្សាទុកសេចក្ដីព្រាង','保存草稿'):tr('Submit for approval','ដាក់ស្នើសុំការអនុម័ត','提交审核');
          button.onclick=async()=>{
            if(!same()||!card.isConnected||draft.disabled||pending.disabled)return;
            const data=Object.fromEntries(Object.entries(fields).map(([key,field])=>[key,field.value.trim()]));
-           if(!data.title||data.title.length>180||!data.description||data.description.length>16000||data.location.length>240||data.employment_type.length>240){notice.textContent='Enter valid vacancy details.';return;}
-           if(destination==='pending'&&!confirm('Submit the updated vacancy for approval?'))return;
+           if(!data.title||data.title.length>180||!data.description||data.description.length>16000||data.location.length>240||data.employment_type.length>240){notice.textContent=tr('Enter valid vacancy details.','បញ្ចូលព័ត៌មានការងារត្រឹមត្រូវ។','请输入有效的职位信息。');return;}
+           if(destination==='pending'&&!confirm(tr('Submit the updated vacancy for approval?','ដាក់ស្នើការងារដែលបានកែប្រែសម្រាប់ការអនុម័ត?','提交更新后的职位以供审核？')))return;
            draft.disabled=pending.disabled=true;
            try{
              const where=new URLSearchParams({id:'eq.'+row.id,created_by:'eq.'+owner,status:'eq.'+row.status,updated_at:'eq.'+row.updated_at,select:'id,status,updated_at'});
              const changed=await api('/rest/v1/jobs?'+where,'PATCH',{...data,status:destination},'return=representation');
              if(!same()||!card.isConnected)return;
              if(!Array.isArray(changed)||changed.length!==1||changed[0].id!==row.id||changed[0].status!==destination)throw Error('Update not confirmed');
-             row.status=changed[0].status;row.updated_at=changed[0].updated_at;title.textContent=data.title;meta.textContent=[row.companies.name,row.status,data.location].filter(Boolean).join(' · ');
-             notice.textContent=tr('Vacancy saved.','បានរក្សាទុកការងារ។','职位已保存。');
-           }catch(error){if(same()&&card.isConnected)notice.textContent='Update not confirmed. Refresh vacancies before retrying.';}
+             row.status=changed[0].status;row.updated_at=changed[0].updated_at;title.textContent=data.title;meta.textContent=metadata(row,data.location);
+             notice.textContent=destination==='draft'
+               ?tr('Vacancy saved as draft.','បានរក្សាទុកការងារជាសេចក្ដីព្រាង។','职位已保存为草稿。')
+               :tr('Vacancy submitted for review. Publication requires approval.','បានដាក់ស្នើការងារសម្រាប់ការពិនិត្យ។ ការផ្សព្វផ្សាយត្រូវការការអនុម័ត។','职位已提交审核，发布需要批准。');
+           }catch(error){if(same()&&card.isConnected)notice.textContent=tr('Update not confirmed. Refresh vacancies before retrying.','មិនទាន់បញ្ជាក់ការកែប្រែ។ សូមផ្ទុកការងារឡើងវិញមុនសាកល្បងម្ដងទៀត។','更新尚未确认，请刷新职位后重试。');}
            finally{draft.disabled=pending.disabled=false;}
          };
        }
@@ -7701,7 +7744,7 @@ if(sharedNotificationCenterReleased===true){
            const result=await api('/rest/v1/rpc/resubmit_closed_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Resubmission not confirmed.');
-           row.status='pending';meta.textContent=[row.companies.name,row.status,row.location].filter(Boolean).join(' · ');
+           row.status='pending';meta.textContent=metadata(row);
            notice.textContent=tr('Resubmitted for review. Reload vacancies to view or edit.','បានដាក់ស្នើសម្រាប់ការពិនិត្យ។ ផ្ទុកការងារឡើងវិញដើម្បីមើល ឬកែ។','已重新提交审核，请重新加载职位以查看或编辑。');
          }catch{if(same()&&card.isConnected)notice.textContent=tr('Resubmission not confirmed. Reload vacancies before retrying.','មិនទាន់បញ្ជាក់ការដាក់ស្នើឡើងវិញ។ សូមផ្ទុកការងារមុនសាកល្បងម្ដងទៀត។','重新提交尚未确认，重试前请重新加载职位。');}
        };
@@ -7726,7 +7769,7 @@ if(sharedNotificationCenterReleased===true){
            const result=await api('/rest/v1/rpc/renew_expired_vacancy','POST',{p_job_id:row.id,p_expected_updated_at:row.updated_at,p_new_expires_at:new Date(timestamp).toISOString()});
            if(!same()||!card.isConnected)return;
            if(result!==row.id)throw Error('Renewal not confirmed.');
-           row.status='pending';meta.textContent=[row.companies.name,row.status,row.location].filter(Boolean).join(' · ');
+           row.status='pending';meta.textContent=metadata(row);
            notice.textContent=tr('Renewal submitted for review. Reload vacancies to view updates.','បានដាក់ស្នើបន្តសុពលភាព។ ផ្ទុកការងារឡើងវិញ។','续期已提交审核，请重新加载职位。');
          }catch{if(same()&&card.isConnected)notice.textContent=tr('Renewal not confirmed. Reload vacancies before retrying.','មិនទាន់បញ្ជាក់ការបន្តសុពលភាព។ ផ្ទុកការងារមុនសាកល្បងម្ដងទៀត។','续期尚未确认，重试前请重新加载职位。');}
        };
