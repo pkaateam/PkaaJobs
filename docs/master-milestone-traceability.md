@@ -108,7 +108,11 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 
 ## Deployment gate
 
-One public release: PkaaJobs V1.0. Keep unresolved requirements visible; no silent omission or scope reduction. Founder standing approval authorizes routine development and testing, not a claim of technical readiness. Freeze an exact candidate SHA, verify both required workflows at that SHA, confirm remaining gates and documented release disposition, then verify deployment and recovery. No production changes made by this register.
+One public release: PkaaJobs V1.0. Keep unresolved requirements visible. Freeze an exact candidate SHA and verify authentication, layout and isolated Supabase runtime CI at that SHA. Confirm remaining hosted checks and the documented release decision, then verify deployment and recovery.
+
+## Integration baseline evidence
+
+The integration commit [02fead0](https://github.com/pkaateam/PkaaJobs/commit/02fead0e1fbad02da22a77f38e7c7aa9a4a54dc0) passed [authentication verification](https://github.com/pkaateam/PkaaJobs/actions/runs/47236088986), [exact layout acceptance](https://github.com/pkaateam/PkaaJobs/actions/runs/47236088969) and [isolated Supabase runtime](https://github.com/pkaateam/PkaaJobs/actions/runs/47236088960). The runtime completed schema fingerprints, RLS checks, synthetic authenticated browser workflows and backup and restore on that commit. Use the recorded evidence scope and remaining checks for each milestone. Hosted acceptance and the release decision remain open.
 
 ## 3 December 2026 — scoped evidence reconciliation
 

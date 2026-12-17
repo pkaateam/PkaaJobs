@@ -724,7 +724,12 @@ async function verifyNotificationPrivacy(env,fixtures){
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
  assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
+ if(process.env.GITHUB_EVENT_NAME==='pull_request'){
+  assert.equal(process.env.GITHUB_BASE_REF,'develop/integration','Unapproved disposable acceptance base');
+  assert.match(process.env.GITHUB_REF,/^refs\/pull\/\d+\/merge$/,'Unapproved disposable acceptance ref');
+ }else{
+  assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
+ }
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
