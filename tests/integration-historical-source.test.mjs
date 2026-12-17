@@ -21,3 +21,15 @@ test('exact host delta and historical test extensions reject unrelated edits',()
  }
  assert.equal(read('index.html').toString('utf8').split('const candidateCloudAlertsReleased=false;').length,2);
 });
+
+test('native advisor delta retains A02 then verifies A03 exactly',()=>{
+ const native=record.nativeAdvisor;
+ assert.equal(native.baseBlob,record.host.integratedBlob);
+ assert.equal(native.integratedBlob,'145682c752141bfe475d82c7e2aa1baec963a572');
+ assert.equal(native.additions,49);assert.equal(native.deletions,0);
+ assert.equal(native.blocks.length,2);
+ const base=execFileSync('git',['show',native.baseRevision+':index.html'],{cwd:root,maxBuffer:16*1024*1024});
+ assert.throws(()=>normalizeHistoricalSource('index.html',base,root),/Unrecorded/);
+ const host=read('index.html');
+ assert.throws(()=>normalizeHistoricalSource('index.html',Buffer.from(host.toString().replace('Review priorities','Changed priorities')),root),/Unrecorded/);
+});
