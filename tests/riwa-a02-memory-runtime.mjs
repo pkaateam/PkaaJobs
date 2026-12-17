@@ -12,18 +12,20 @@ function load(html){
 const original=load(execFileSync('git',['show',baseline+':index.html'],{encoding:'utf8',maxBuffer:4000000}));
 const optimized=load(readFileSync('index.html','utf8'));
 const now=Date.parse('2026-12-17T00:00:00Z');
-const rows=n=>Array.from({length:n},(_,i)=>({cloudId:String(i).padStart(5,'0'),approved:true,status:'approved',expires_at:null,location:'Phnom Penh',skills:['autocad','Revit','Excel','结构分析'][i%4]}));
+const rows=n=>Array.from({length:n},(_,i)=>({cloudId:String(i).padStart(5,'0'),approved:true,status:'approved',expires_at:null,location:'Phnom Penh',skills:['autocad','Revit','Excel','结构分析','ការគ្រប់គ្រងគម្រោង'][i%5]}));
 const heap=()=>process.memoryUsage().heapUsed;
 const collect=()=>{global.gc();global.gc();return heap()};
 function measure(fn,data,count){
  for(let i=0;i<10;i++)fn('AutoCAD Excel',data,now);
  const before=collect();let peak=before;
- for(let i=0;i<count;i++){const result=fn(i%2?'Revit':'AutoCAD Excel',data,now);assert.ok(result.items.length);if(i%2)assert.ok(result.items.every(x=>x.coverage.matched.includes('revit')));peak=Math.max(peak,heap());}
+ for(let i=0;i<count;i++){const result=fn(i%2?'Revit':'AutoCAD Excel',data,now);assert.equal(result.scanned,data.length);assert.ok(result.items.length);assert.ok(result.items.every(x=>x.coverage.matched.every(skill=>(i%2?['revit']:['autocad','excel']).includes(skill))));peak=Math.max(peak,heap());}
  const after=collect();return {requests:count,before,peakSampled:peak,after,retainedDelta:after-before,peakDelta:peak-before};
 }
 for(const n of [100,500,1000]){
  const data=rows(n);
- for(const cv of ['AutoCAD Excel','Revit','结构分析'])assert.deepEqual(optimized(cv,data,now),original(cv,data,now));
+ for(const cv of ['AutoCAD Excel','Revit','结构分析','ការគ្រប់គ្រងគម្រោង']){const result=optimized(cv,data,now);assert.equal(result.scanned,n);assert.ok(result.items.length);assert.deepEqual(result,original(cv,data,now));}
+ const invalid={...data[0],cloudId:'missing-expiry'};delete invalid.expires_at;
+ for(const fn of [original,optimized])assert.equal(fn('AutoCAD',[invalid],now).scanned,0);
  const count=n===100?1000:100;
  const samples={baseline:[],optimized:[]};
  for(let round=0;round<4;round++){
