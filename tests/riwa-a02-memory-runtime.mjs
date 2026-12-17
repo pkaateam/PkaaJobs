@@ -25,5 +25,14 @@ for(const n of [100,500,1000]){
  const data=rows(n);
  for(const cv of ['AutoCAD Excel','Revit','结构分析'])assert.deepEqual(optimized(cv,data,now),original(cv,data,now));
  const count=n===100?1000:100;
- console.log(JSON.stringify({vacancies:n,baseline:measure(original,data,count),optimized:measure(optimized,data,count)}));
+ const samples={baseline:[],optimized:[]};
+ for(let round=0;round<4;round++){
+  for(const key of round%2?['optimized','baseline']:['baseline','optimized']){
+   samples[key].push(measure(key==='baseline'?original:optimized,data,count));
+  }
+ }
+ const median=values=>{const sorted=[...values].sort((a,b)=>a-b);return (sorted[1]+sorted[2])/2};
+ const summarize=values=>({peakDelta:median(values.map(v=>v.peakDelta)),retainedDelta:median(values.map(v=>v.retainedDelta))});
+ const summary={baseline:summarize(samples.baseline),optimized:summarize(samples.optimized)};
+ console.log(JSON.stringify({vacancies:n,samples,summary,thresholdStatus:'observational; thresholds require measured calibration'}));
 }
