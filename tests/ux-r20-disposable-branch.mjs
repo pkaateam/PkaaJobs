@@ -10,3 +10,8 @@ export function isUxR58RecoveryRuntime(ref,env=process.env){
   env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/develop/ux-r58-int-r01-authoritative-recovery'&&
   env.GITHUB_JOB==='runtime';
 }
+
+// A02 is admitted only for the exact disposable runtime push job.
+export function isA02DisposableRuntime(ref,env=process.env){
+ return env.GITHUB_ACTIONS==='true'&&env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs'&&env.GITHUB_EVENT_NAME==='push'&&ref==='refs/heads/develop/riwa-r01-e01-a02-runtime-optimization'&&env.GITHUB_REF===ref&&env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@'+ref&&env.GITHUB_JOB==='runtime';
+}

@@ -17,3 +17,12 @@ test('UX-R58 recovery requires the exact repository, push, runtime workflow and 
   assert.throws(()=>assertDisposableCommunicationBranch(bad,env),/Unapproved disposable communication branch/);
  }
 });
+
+import {isA02DisposableRuntime} from './ux-r20-disposable-branch.mjs';
+test('A02 exact runtime admission rejects foreign execution contexts',()=>{
+ const ref='refs/heads/develop/riwa-r01-e01-a02-runtime-optimization';
+ const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'pkaateam/PkaaJobs',GITHUB_EVENT_NAME:'push',GITHUB_REF:ref,GITHUB_WORKFLOW_REF:'pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@'+ref,GITHUB_JOB:'runtime'};
+ assert.equal(isA02DisposableRuntime(ref,env),true);
+ for(const key of Object.keys(env))assert.equal(isA02DisposableRuntime(ref,{...env,[key]:'invalid'}),false);
+ assert.equal(isA02DisposableRuntime(ref+'/other',env),false);
+});

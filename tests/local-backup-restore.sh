@@ -4,7 +4,7 @@ set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true ]]
 if [[ "${GITHUB_REF:-}" != refs/heads/develop/build-006-authentication ]]; then
   # Same exact approved runtime job as the disposable communication adapter.
-  node --input-type=module -e 'import {isUxR58RecoveryRuntime} from "./tests/ux-r20-disposable-branch.mjs"; process.exit(isUxR58RecoveryRuntime(process.env.GITHUB_REF)?0:1)'
+  node --input-type=module -e 'import {isUxR58RecoveryRuntime,isA02DisposableRuntime} from "./tests/ux-r20-disposable-branch.mjs"; process.exit((isUxR58RecoveryRuntime(process.env.GITHUB_REF)||isA02DisposableRuntime(process.env.GITHUB_REF))?0:1)'
 fi
 [[ "${PK_LOCAL_DB_MARKER:-}" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
 container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
