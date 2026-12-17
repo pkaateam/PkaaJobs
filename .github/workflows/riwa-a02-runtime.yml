@@ -17,5 +17,6 @@ jobs:
         with:
           node-version: '22'
       - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: node --test tests/communication-fixture-branch.test.mjs
       - run: node tests/riwa-a02-skill-runtime.mjs
       - run: node --expose-gc tests/riwa-a02-memory-runtime.mjs
