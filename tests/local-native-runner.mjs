@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
+import {acceptanceOrigin,acceptanceURL,assertDisposableRuntimeCI} from './acceptance-origin.mjs';
 import {nativeAuthClient} from './local-native-auth.mjs';
 import {createLocalSupabaseAuthAdapter} from './local-supabase-auth-adapter.mjs';
 import {withLocalFixtures} from './local-fixture-provisioning.mjs';
@@ -179,7 +179,11 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal((await row(employer,companyPath)).name,name);
   console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
   stage='vacancy-draft-create';
-  const draft=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString()});
+  const draft=await row(employer,'/rest/v1/jobs','POST',{
+   id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',
+   description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString(),
+   location:'Phnom Penh',employment_type:'Internship',work_mode:'Hybrid'
+  });
   stage='vacancy-draft-response';
   assert.equal(draft.status,'draft');assert.equal(draft.published_at,null);
   stage='vacancy-draft-anonymous-denial';await denied(await call(null,jobPath));
@@ -223,6 +227,24 @@ async function verifyRecruitment(env,fixtures,db){
   assert.equal(initialReviews.length,2);for(const decision of [rejectionReview,moderation])assert.equal(initialReviews.filter(e=>e.action===decision.p_decision&&e.reviewer_id===admin.id&&e.notes===decision.p_notes).length,1);
   for(const actor of [null,candidate,employer,other])await denied(await call(actor,reviewAuditPath));
   console.log('PASS real draft privacy, rejection reason, corrected resubmission, stale review denial, publication and restricted moderation history');
+  stage='public-vacancy-filters';
+  const discoveryFilters={
+   select:'id,location,employment_type,work_mode,companies!inner(verification_status)',
+   id:'eq.'+job,'companies.verification_status':'eq.verified',status:'eq.approved',
+   location:'ilike.*Phnom Penh*',employment_type:'eq.Internship',work_mode:'eq.Hybrid'
+  };
+  const discoveryPath=filters=>'/rest/v1/jobs?'+new URLSearchParams({...discoveryFilters,...filters});
+  const discovered=await row(null,discoveryPath());
+  assert.equal(discovered.id,job);
+  assert.equal(discovered.location,'Phnom Penh');
+  assert.equal(discovered.employment_type,'Internship');
+  assert.equal(discovered.work_mode,'Hybrid');
+  for(const mismatch of [{location:'ilike.*Siem Reap*'},{employment_type:'eq.Full-time'},{work_mode:'eq.Remote'}]){
+   const result=await call(null,discoveryPath(mismatch));
+   assert.equal(result.status,200,'Filtered public vacancy request failed');
+   assert.deepEqual(await result.json(),[],'A nonmatching vacancy was returned');
+  }
+  console.log('PASS public vacancy discovery combines location, employment type and work mode');
   stage='commercial-records';
   // Disposable records only: no gateway, charge, real payment or external advertisement.
   const ad=randomUUID(),payment=randomUUID(),adPath='/rest/v1/advertisements?id=eq.'+ad,paymentPath='/rest/v1/sponsor_payments?id=eq.'+payment;
@@ -723,8 +745,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 }
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
- assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
+ assertDisposableRuntimeCI(process.env);
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);

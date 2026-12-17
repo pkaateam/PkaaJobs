@@ -4720,9 +4720,9 @@ commit;
    lockLocalAdmin();
    updateAuthUI();
    try{
-     const rows=await api('/rest/v1/user_roles?select=role&user_id=eq.'+encodeURIComponent(userId));
+     const rows=await api('/rest/v1/user_roles?select=user_id,role&user_id=eq.'+encodeURIComponent(userId));
      if(!same())return;
-     if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.role!=='string'))throw Error('Invalid role response.');
+     if(!Array.isArray(rows)||rows.some(row=>row?.user_id!==userId||typeof row.role!=='string'))throw Error('Invalid role response.');
      const roles=[...new Set(rows.map(row=>row.role).filter(role=>['candidate','employer','admin','moderator'].includes(role)))];
      currentUser={...currentUser,verifiedRoles:roles,rolesVerified:true};
      updateAuthUI();

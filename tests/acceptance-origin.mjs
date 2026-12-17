@@ -1,5 +1,16 @@
 // Shared explicit acceptance origin guard. No implicit local/hosted fallback.
 import assert from 'node:assert/strict';
+export function assertDisposableRuntimeCI(env){
+ assert.equal(env.GITHUB_ACTIONS,'true','Disposable runtime requires GitHub Actions');
+ const ref=env.GITHUB_REF||'';
+ if(env.GITHUB_EVENT_NAME==='pull_request'){
+  assert.equal(env.GITHUB_BASE_REF,'develop/integration','Unapproved disposable acceptance base');
+  assert.match(ref,/^refs\/pull\/[1-9]\d*\/merge$/,'Unapproved disposable acceptance ref');
+  return;
+ }
+ assert.ok(['push','workflow_dispatch'].includes(env.GITHUB_EVENT_NAME),'Unapproved disposable acceptance event');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation'].includes(ref),'Unapproved disposable acceptance branch');
+}
 export function acceptanceOrigin(env){
  const raw=env.PK_TEST_SUPABASE_URL||'';
  const mode=env.PK_TEST_TARGET_MODE||'hosted';
@@ -25,6 +36,13 @@ export function acceptanceURL(origin,path){
  return target.href;
 }
 export function originSelfTest(){
+ const ci={GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'pull_request',GITHUB_BASE_REF:'develop/integration',GITHUB_REF:'refs/pull/21/merge'};
+ assertDisposableRuntimeCI(ci);
+ assertDisposableRuntimeCI({...ci,GITHUB_EVENT_NAME:'push',GITHUB_REF:'refs/heads/develop/integration'});
+ assert.throws(()=>assertDisposableRuntimeCI({...ci,GITHUB_ACTIONS:'false'}),/requires GitHub Actions/);
+ assert.throws(()=>assertDisposableRuntimeCI({...ci,GITHUB_BASE_REF:'main'}),/Unapproved disposable acceptance base/);
+ assert.throws(()=>assertDisposableRuntimeCI({...ci,GITHUB_REF:'refs/heads/main'}),/Unapproved disposable acceptance ref/);
+ assert.throws(()=>assertDisposableRuntimeCI({...ci,GITHUB_EVENT_NAME:'pull_request_target'}),/Unapproved disposable acceptance event/);
  const local={PK_TEST_TARGET_MODE:'local',PK_LOCAL_TEST_OPT_IN:'isolated-loopback-synthetic-only',PK_TEST_SUPABASE_URL:'http://127.0.0.1:54321'};
  assert.equal(acceptanceOrigin(local).origin,local.PK_TEST_SUPABASE_URL);
  assert.equal(acceptanceOrigin({PK_TEST_SUPABASE_URL:'https://fixture.supabase.co'}).origin,'https://fixture.supabase.co');
