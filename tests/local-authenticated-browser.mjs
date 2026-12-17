@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {acceptanceOrigin,assertPublishableKey} from './acceptance-origin.mjs';
+import {acceptanceOrigin,assertDisposableRuntimeCI,assertPublishableKey} from './acceptance-origin.mjs';
 const source=()=>readFileSync(new URL('../index.html',import.meta.url),'utf8');
 function once(text,needle,replacement){
  assert.equal(text.split(needle).length,2,'Browser fixture source anchor changed');
@@ -371,8 +371,7 @@ export function fixtureHtml(html,{key,identity,report}){
 }
 export async function runAuthenticatedBrowser({env,identity,viewport}){
  assert.equal(acceptanceOrigin(env).origin,'http://127.0.0.1:54321');
- assert.equal(process.env.GITHUB_ACTIONS,'true');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation'].includes(process.env.GITHUB_REF),'Unapproved disposable browser acceptance branch');
+ assertDisposableRuntimeCI(process.env);
  assert.ok(['1440,900','390,844'].includes(viewport));
  console.log('Browser fixture preparing '+identity.role+' '+viewport);
  const route='/result/'+randomUUID();

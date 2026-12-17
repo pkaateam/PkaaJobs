@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {acceptanceOrigin,acceptanceURL} from './acceptance-origin.mjs';
+import {acceptanceOrigin,acceptanceURL,assertDisposableRuntimeCI} from './acceptance-origin.mjs';
 import {nativeAuthClient} from './local-native-auth.mjs';
 import {createLocalSupabaseAuthAdapter} from './local-supabase-auth-adapter.mjs';
 import {withLocalFixtures} from './local-fixture-provisioning.mjs';
@@ -745,13 +745,7 @@ async function verifyNotificationPrivacy(env,fixtures){
 }
 async function main(){
  assert.equal(process.argv[2],'--run-disposable-ci');
- assert.equal(process.env.GITHUB_ACTIONS,'true');
- if(process.env.GITHUB_EVENT_NAME==='pull_request'){
-  assert.equal(process.env.GITHUB_BASE_REF,'develop/integration','Unapproved disposable acceptance base');
-  assert.match(process.env.GITHUB_REF,/^refs\/pull\/\d+\/merge$/,'Unapproved disposable acceptance ref');
- }else{
-  assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation'].includes(process.env.GITHUB_REF),'Unapproved disposable acceptance branch');
- }
+ assertDisposableRuntimeCI(process.env);
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
  const api=new URL(s.API_URL),db=new URL(s.DB_URL);
  assert.ok(['localhost','127.0.0.1'].includes(api.hostname)&&api.protocol==='http:'&&api.port==='54321'&&api.pathname==='/'&&!api.username&&!api.password&&!api.search&&!api.hash);
