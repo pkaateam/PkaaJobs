@@ -599,7 +599,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   refresh.click();
   await until(()=>!refresh.disabled&&out.querySelectorAll("article").length===1&&out.querySelector("article strong").textContent===title,restored?"browser vacancy draft restored":"browser vacancy draft listed");
   const card=out.querySelector("article");
-  check(card.querySelector("p").textContent==="Synthetic browser company "+fixture.id+" · draft · Phnom Penh"&&card.querySelector("textarea").value.startsWith("Disposable vacancy form acceptance only"),restored?"browser vacancy draft restored":"browser vacancy draft listed");
+  check(card.querySelector("p").textContent==="Synthetic browser company "+fixture.id+" · Draft · Phnom Penh"&&card.querySelector("textarea").value.startsWith("Disposable vacancy form acceptance only"),restored?"browser vacancy draft restored":"browser vacancy draft listed");
   check(Boolean(sessionStorage.getItem("pkaaBrowserVacancyId")),restored?"browser vacancy draft restored":"browser vacancy draft listed");
   const description=card.querySelector("textarea"),save=[...card.querySelectorAll("button")].find(b=>b.textContent==="Save draft"),suffix=" — edited in authenticated browser";
   if(restored){
@@ -610,11 +610,11 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
    try{
     window.confirm=message=>{check(message==="Submit the updated vacancy for approval?","browser vacancy confirmed submission");prompts++;return true;};
     submit.click();
-    await until(()=>!submit.disabled&&card.textContent.includes("Vacancy saved.")&&card.querySelector("p").textContent==="Synthetic browser company "+fixture.id+" · pending · Phnom Penh","browser vacancy confirmed submission");
+    await until(()=>!submit.disabled&&card.querySelector('[role="status"]')?.textContent==="Vacancy submitted for review. Publication requires approval."&&card.querySelector("p").textContent==="Synthetic browser company "+fixture.id+" · Awaiting approval · Phnom Penh","browser vacancy confirmed submission");
     check(prompts===1,"browser vacancy confirmed submission");
    }finally{window.confirm=originalConfirm;}
    refresh.click();
-   await until(()=>!refresh.disabled&&out.querySelectorAll("article").length===1&&out.querySelector("article p").textContent==="Synthetic browser company "+fixture.id+" · pending · Phnom Penh"&&out.querySelector("textarea")?.value.endsWith(suffix),"browser vacancy pending persistence");
+   await until(()=>!refresh.disabled&&out.querySelectorAll("article").length===1&&out.querySelector("article p").textContent==="Synthetic browser company "+fixture.id+" · Awaiting approval · Phnom Penh"&&out.querySelector("textarea")?.value.endsWith(suffix),"browser vacancy pending persistence");
    sessionStorage.removeItem("pkaaBrowserVacancyId");return;
   }
   const initial=description.value;
@@ -622,7 +622,7 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   description.value="";save.click();
   check(!save.disabled&&card.textContent.includes("Enter valid vacancy details."),"browser vacancy draft invalid edit denied");
   description.value=initial+suffix;save.click();
-  await until(()=>!save.disabled&&card.textContent.includes("Vacancy saved."),"browser vacancy draft edit saved");
+  await until(()=>!save.disabled&&card.querySelector('[role="status"]')?.textContent==="Vacancy saved as draft.","browser vacancy draft edit saved");
   refresh.click();
   await until(()=>!refresh.disabled&&out.querySelectorAll("article").length===1&&out.querySelector("textarea")?.value===initial+suffix,"browser vacancy draft edit saved");
   const editedCard=out.querySelector("article"),submit=[...editedCard.querySelectorAll("button")].find(b=>b.textContent==="Submit for approval");
@@ -631,10 +631,10 @@ export function fixtureHtml(html,{key,identity,report,populated=false,reviewFixt
   try{
    window.confirm=message=>{check(message==="Submit the updated vacancy for approval?","browser edited vacancy submission consent");prompts++;return false;};
    submit.click();
-   check(prompts===1&&!submit.disabled&&editedCard.querySelector("p").textContent==="Synthetic browser company "+fixture.id+" · draft · Phnom Penh","browser edited vacancy submission cancelled");
+   check(prompts===1&&!submit.disabled&&editedCard.querySelector("p").textContent==="Synthetic browser company "+fixture.id+" · Draft · Phnom Penh","browser edited vacancy submission cancelled");
   }finally{window.confirm=originalConfirm;}
   refresh.click();
-  await until(()=>!refresh.disabled&&out.querySelectorAll("article").length===1&&out.querySelector("article p").textContent==="Synthetic browser company "+fixture.id+" · draft · Phnom Penh"&&out.querySelector("textarea")?.value===initial+suffix,"browser cancelled vacancy remains private draft");
+  await until(()=>!refresh.disabled&&out.querySelectorAll("article").length===1&&out.querySelector("article p").textContent==="Synthetic browser company "+fixture.id+" · Draft · Phnom Penh"&&out.querySelector("textarea")?.value===initial+suffix,"browser cancelled vacancy remains private draft");
  }
  async function verifyEmployerWorkspace(restored=false){
   await until(()=>currentUser?.companiesLoaded===true,"employer owned company baseline");
