@@ -8593,7 +8593,7 @@ async function loadAdminVacancyPage(term,cursors){
      ['human resource management','人力资源管理','人力資源管理','ការគ្រប់គ្រងធនធានមនុស្ស']
    ];
    const aliases=new Map();for(const rawGroup of groups){const group=[...new Set(rawGroup.map(normalize))];for(const term of group){if(aliases.has(term))throw Error('duplicate alias');aliases.set(term,group);}}
-   createSkillCoverageContext.registry=new Map([...aliases].map(([k,g])=>[k,Object.freeze([...g])]));
+   createSkillCoverageContext.registry=new Map([...aliases].map(([k,g])=>[k,Object.freeze({key:g[0],ordered:Object.freeze([...g].sort((a,b)=>b.length-a.length))})]));
    }
    const aliases=createSkillCoverageContext.registry;
    const resume=normalize(cv);
@@ -8621,10 +8621,10 @@ async function loadAdminVacancyPage(term,cursors){
    // qualifications or years of experience from a mention. Keep unknown terms.
    const matched=[],missing=[],seen=new Set(),aliasMatches=[];
    for(const phrase of phrases){
-     const group=aliases.get(phrase)||[phrase],key=group[0];
+     const group=aliases.get(phrase)||{key:phrase,ordered:[phrase]},key=group.key;
      if(seen.has(key))continue;seen.add(key);
      // Prefer the most specific observed mention, not its embedded shorter alias.
-     const found=[...group].sort((a,b)=>b.length-a.length).find(cached);
+     const found=group.ordered.find(cached);
      (found?matched:missing).push(phrase);
      if(found&&found!==phrase)aliasMatches.push({required:phrase,mentioned:found});
    }
