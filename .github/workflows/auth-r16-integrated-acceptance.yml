@@ -591,6 +591,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node --test tests/communication-fixture-branch.test.mjs
           node --check tests/local-native-auth.mjs
           node --check tests/local-founder-runtime.mjs
           node --check tests/local-native-runner.mjs

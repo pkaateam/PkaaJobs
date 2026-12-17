@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {isAuthR16IntegratedRuntime} from './auth-r16-runtime-context.mjs';
 const literal=v=>{
  if(v===null)return 'NULL';
  // Preserve typed boolean parameters for disposable preference transactions.
@@ -12,8 +13,8 @@ const literal=v=>{
  if(typeof v==='string'&&!/[\u0000\r\n]/.test(v))return "'"+v.replaceAll("'","''")+"'";
  throw Error('Invalid synthetic fixture parameter');
 };
-export function assertDisposableCommunicationBranch(ref){
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(ref),'Unapproved disposable communication branch');
+export function assertDisposableCommunicationBranch(ref,env=process.env){
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(ref)||isAuthR16IntegratedRuntime(ref,env),'Unapproved disposable communication branch');
 }
 export async function connectFixturePsql(container,kind,{localMarker=null,localPassword=null}={}){
  assert.equal(process.env.GITHUB_ACTIONS,'true');

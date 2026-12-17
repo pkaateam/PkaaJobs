@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Synthetic recovery drill only. Never export hosted data or credentials.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/develop/build-006-authentication ]]
+[[ "${GITHUB_ACTIONS:-}" == true ]]
+if [[ "${GITHUB_REF:-}" != refs/heads/develop/build-006-authentication ]]; then
+  node --input-type=module -e 'import {isAuthR16IntegratedRuntime} from "./tests/auth-r16-runtime-context.mjs"; process.exit(isAuthR16IntegratedRuntime(process.env.GITHUB_REF)?0:1)'
+fi
 [[ "${PK_LOCAL_DB_MARKER:-}" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
 container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
 [[ "$container" =~ ^[a-f0-9]{12}$ ]]
