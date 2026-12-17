@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+assert.equal(typeof global.gc,'function','Run with --expose-gc');
+const baseline='465e3c6f281fbccf5c891dd8fc1d3fe5249d7364';
+function load(html){
+ const a=html.indexOf(' function explicitSkillCoverage('), b=html.indexOf('\n function ',html.indexOf(' function rankPublishedSkills(',a)+2);
+ const i=html.indexOf('function vacancyPublicationKey('),j=html.indexOf('function vacancyAfter(',i);
+ assert.ok(a>=0&&b>a&&i>=0&&j>i);
+ return Function(html.slice(i,j)+html.slice(a,b)+'\n;return rankPublishedSkills')();
+}
+const original=load(execFileSync('git',['show',baseline+':index.html'],{encoding:'utf8',maxBuffer:4000000}));
+const optimized=load(readFileSync('index.html','utf8'));
+const now=Date.parse('2026-12-17T00:00:00Z');
+const rows=n=>Array.from({length:n},(_,i)=>({cloudId:String(i).padStart(5,'0'),approved:true,status:'approved',expires_at:null,location:'Phnom Penh',skills:['autocad','Revit','Excel','结构分析'][i%4]}));
+const heap=()=>process.memoryUsage().heapUsed;
+const collect=()=>{global.gc();global.gc();return heap()};
+function measure(fn,data,count){
+ for(let i=0;i<10;i++)fn('AutoCAD Excel',data,now);
+ const before=collect();let peak=before;
+ for(let i=0;i<count;i++){const result=fn(i%2?'Revit':'AutoCAD Excel',data,now);assert.ok(result.items.length);if(i%2)assert.ok(result.items.every(x=>x.coverage.matched.includes('revit')));peak=Math.max(peak,heap());}
+ const after=collect();return {requests:count,before,peakSampled:peak,after,retainedDelta:after-before,peakDelta:peak-before};
+}
+for(const n of [100,500,1000]){
+ const data=rows(n);
+ for(const cv of ['AutoCAD Excel','Revit','结构分析'])assert.deepEqual(optimized(cv,data,now),original(cv,data,now));
+ const count=n===100?1000:100;
+ console.log(JSON.stringify({vacancies:n,baseline:measure(original,data,count),optimized:measure(optimized,data,count)}));
+}
