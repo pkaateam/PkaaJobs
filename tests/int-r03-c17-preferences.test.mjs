@@ -54,3 +54,24 @@ test('owner mismatch, role loss and expired form fail closed',async()=>{
  assert.equal(await b.save(),false);b.ctx.canApplyAsCandidate=()=>false;
  assert.equal(await b.load(),false);assert.deepEqual(b.calls,['GET']);
 });
+
+test('duplicate save and load cannot invalidate pending authoritative confirmation',async()=>{
+ const row=seed(),a=mount(row);
+ assert.equal(await a.load(),true);
+ for(const id of fields)a.el(id).checked=false;
+ const real=a.ctx.api;let release,started;
+ const gate=new Promise(resolve=>{release=resolve;});
+ const waiting=new Promise(resolve=>{started=resolve;});
+ a.ctx.api=async(...args)=>{if(args[1]==='PATCH'){started();await gate;}return real(...args);};
+ const pending=a.save();await waiting;
+ assert.equal(await a.save(),false);
+ assert.equal(await a.load(),false);
+ assert.equal(a.el('candidateNotificationPreferences').disabled,true);
+ release();
+ assert.equal(await pending,true);
+ assert.equal(a.el('candidateNotificationPreferences').disabled,false);
+ assert.ok(fields.every(id=>a.el(id).checked===false));
+ assert.deepEqual(a.calls,['GET','PATCH']);
+ assert.equal(await a.load(),true);
+ assert.equal(row.in_app_enabled,false);
+});

@@ -7157,18 +7157,23 @@ commit;
  }
  handle('candidateNotificationRefresh',refreshCandidateNotifications);
  let notificationPreferenceRevision=0,notificationPreferenceSnapshot=null;
+ let notificationPreferenceOperation=null;
  const notificationPreferenceKeys={email_enabled:'candidateNotifyEmail',push_enabled:'candidateNotifyPush',in_app_enabled:'candidateNotifyInApp'};
  async function manageNotificationPreferences(action){
    if(action!=='load'&&action!=='save')return false;
-   const owner=account?.user?.id,generation=sessionGeneration,revision=++notificationPreferenceRevision;
+   const owner=account?.user?.id,generation=sessionGeneration;
+   if(!owner||currentUser?.id!==owner||!canApplyAsCandidate())return false;
+   // Ignore duplicate actions without invalidating an in-flight confirmed save.
+   if(notificationPreferenceOperation?.owner===owner&&notificationPreferenceOperation.generation===generation&&notificationPreferenceOperation.revision===notificationPreferenceRevision)return false;
+   const revision=++notificationPreferenceRevision;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&revision===notificationPreferenceRevision&&canApplyAsCandidate();
-   if(!same())return false;
    const panel=el('candidateNotificationPreferences'),status=el('candidateNotificationPreferenceStatus');
    const fields=Object.keys(notificationPreferenceKeys),select='user_id,'+fields.join(',');
    const valid=row=>row&&row.user_id===owner&&fields.every(key=>typeof row[key]==='boolean');
    const prior=notificationPreferenceSnapshot;
    if(action==='save'&&(!prior||prior.owner!==owner||prior.generation!==generation||panel.disabled)){status.textContent=tr('Load saved preferences first.','ផ្ទុកចំណូលចិត្តជាមុន។','请先加载已保存偏好。');return false;}
    const desired=Object.fromEntries(fields.map(key=>[key,el(notificationPreferenceKeys[key]).checked]));
+   const operation={owner,generation,revision};notificationPreferenceOperation=operation;
    panel.disabled=true;notificationPreferenceSnapshot=null;
    status.textContent=tr('Working…','កំពុងដំណើរការ…','处理中…');
    try{
@@ -7188,6 +7193,7 @@ commit;
      status.textContent=action==='save'?tr('Account preferences saved. Delivery availability is unchanged.','បានរក្សាទុកចំណូលចិត្ត។ សេវាផ្ញើមិនផ្លាស់ប្ដូរ។','账户偏好已保存，发送服务状态不变。'):tr('Saved account preferences loaded.','បានផ្ទុកចំណូលចិត្តក្នុងគណនី។','已加载账户偏好。');
      return true;
    }catch{if(same()){for(const key of fields)el(notificationPreferenceKeys[key]).checked=false;status.textContent=tr('Preferences not confirmed. Load again before editing.','មិនទាន់បញ្ជាក់ចំណូលចិត្ត។ ផ្ទុកម្ដងទៀត។','偏好未确认，请重新加载后编辑。');}return false;}
+   finally{if(notificationPreferenceOperation===operation)notificationPreferenceOperation=null;}
  }
  handle('candidateNotificationPrefsLoad',()=>manageNotificationPreferences('load'));
  handle('candidateNotificationPrefsSave',()=>manageNotificationPreferences('save'));
