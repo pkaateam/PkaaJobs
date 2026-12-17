@@ -6,11 +6,12 @@ on:
       - develop/build-006-authentication
       - develop/adm-r01-control-center
       - develop/ux-r58-int-r01-authoritative-recovery
+      - develop/riwa-r01-e01-a02-runtime-optimization
 permissions:
   contents: read
 jobs:
   runtime:
-    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/adm-r01-control-center' || github.ref == 'refs/heads/develop/ux-r58-int-r01-authoritative-recovery'
+    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/adm-r01-control-center' || github.ref == 'refs/heads/develop/ux-r58-int-r01-authoritative-recovery' || github.ref == 'refs/heads/develop/riwa-r01-e01-a02-runtime-optimization'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

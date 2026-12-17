@@ -4,6 +4,7 @@ on:
     branches:
       - develop/build-006-authentication
       - develop/ux-r58-int-r01-authoritative-recovery
+      - develop/riwa-r01-e01-a02-runtime-optimization
   pull_request:
     branches:
       - main
