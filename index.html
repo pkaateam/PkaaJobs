@@ -8568,16 +8568,11 @@ async function loadAdminVacancyPage(term,cursors){
    const words=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter('km',{granularity:'word'}).segment(normal)).filter(t=>t.isWordLike).map(t=>t.segment):normal.match(/[\p{L}\p{M}\p{N}]+/gu)||[];
    return [...new Set(words.filter(w=>w.length>1&&!stop.has(w)))];
  }
- function explicitSkillCoverage(cv,rawSkills){
-   if(typeof cv!=='string'||typeof rawSkills!=='string'||cv.length>100000||rawSkills.length>10000)return null;
-   // Reject hidden direction overrides and control characters rather than scoring spoofed text.
-   const unsafe=/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
-   if(unsafe.test(cv)||unsafe.test(rawSkills))return null;
+ function explicitSkillCoverage(cv,rawSkills){return createSkillCoverageContext(cv)(rawSkills);}
+ function createSkillCoverageContext(cv){
    const normalize=text=>text.normalize('NFKC').toLowerCase().replace(/\s+/gu,' ').trim();
-   const phrases=[...new Set(rawSkills.split(/[,;，；、\n\r]+/u).map(normalize).filter(Boolean))];
-   if(!phrases.length||phrases.length>100||phrases.some(p=>p.length>150||!/[\p{L}\p{N}]/u.test(p)))return null;
-   // Small explicit equivalence catalog. Never infer skills, proficiency,
-   // qualifications or years of experience from a mention. Keep unknown terms.
+   if(typeof cv!=='string'||cv.length>100000)return ()=>null;
+   if(!createSkillCoverageContext.registry){
    const groups=[
      ['autocad','autodesk autocad'],
      ['excel','microsoft excel','ms excel'],
@@ -8597,7 +8592,10 @@ async function loadAdminVacancyPage(term,cursors){
      ['financial reporting','财务报告','財務報告','របាយការណ៍ហិរញ្ញវត្ថុ'],
      ['human resource management','人力资源管理','人力資源管理','ការគ្រប់គ្រងធនធានមនុស្ស']
    ];
-   const aliases=new Map();for(const rawGroup of groups){const group=[...new Set(rawGroup.map(normalize))];for(const term of group){if(aliases.has(term))return null;aliases.set(term,group);}}
+   const aliases=new Map();for(const rawGroup of groups){const group=[...new Set(rawGroup.map(normalize))];for(const term of group){if(aliases.has(term))throw Error('duplicate alias');aliases.set(term,group);}}
+   createSkillCoverageContext.registry=new Map([...aliases].map(([k,g])=>[k,Object.freeze([...g])]));
+   }
+   const aliases=createSkillCoverageContext.registry;
    const resume=normalize(cv);
    function mentions(phrase){
      const unspaced=/[\p{Script=Khmer}\p{Script=Han}]/u.test(phrase)&&!/[\p{Script=Latin}]/u.test(phrase);
@@ -8611,17 +8609,28 @@ async function loadAdminVacancyPage(term,cursors){
      }
      return false;
    }
+   const cache=new Map();function cached(p){if(cache.has(p))return cache.get(p);const result=mentions(p);if(cache.size<4096)cache.set(p,result);return result;}
+   return function(rawSkills){
+   if(typeof cv!=='string'||typeof rawSkills!=='string'||cv.length>100000||rawSkills.length>10000)return null;
+   // Reject hidden direction overrides and control characters rather than scoring spoofed text.
+   const unsafe=/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
+   if(unsafe.test(cv)||unsafe.test(rawSkills))return null;
+   const phrases=[...new Set(rawSkills.split(/[,;，；、\n\r]+/u).map(normalize).filter(Boolean))];
+   if(!phrases.length||phrases.length>100||phrases.some(p=>p.length>150||!/[\p{L}\p{N}]/u.test(p)))return null;
+   // Small explicit equivalence catalog. Never infer skills, proficiency,
+   // qualifications or years of experience from a mention. Keep unknown terms.
    const matched=[],missing=[],seen=new Set(),aliasMatches=[];
    for(const phrase of phrases){
      const group=aliases.get(phrase)||[phrase],key=group[0];
      if(seen.has(key))continue;seen.add(key);
      // Prefer the most specific observed mention, not its embedded shorter alias.
-     const found=[...group].sort((a,b)=>b.length-a.length).find(mentions);
+     const found=[...group].sort((a,b)=>b.length-a.length).find(cached);
      (found?matched:missing).push(phrase);
      if(found&&found!==phrase)aliasMatches.push({required:phrase,mentioned:found});
    }
    const total=matched.length+missing.length;
    return {matched,missing,total,percent:Math.round(matched.length*100/total),aliasMatches};
+ }
  }
  function recommendationPreferences(raw={}){
    if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
@@ -8655,7 +8664,7 @@ async function loadAdminVacancyPage(term,cursors){
    const preferred=unique.filter(j=>(!preferences.location||normalize(j.location).includes(preferences.location))&&(!preferences.type||normalize(j.employment_type)===normalize(preferences.type))&&(!preferences.mode||normalize(j.work_mode)===normalize(preferences.mode))&&(!scope.industry||normalize(j.industry)===scope.industry)&&(!scope.level||normalize(j.career_level)===scope.level));
    // Stable selection at the scan boundary, independent of catalog arrival order.
    const bounded=preferred.slice().sort((a,b)=>a.cloudId<b.cloudId?-1:a.cloudId>b.cloudId?1:0).slice(0,1000),items=[];
-   for(const job of bounded){const coverage=explicitSkillCoverage(cv,job.skills);if(coverage?.matched.length)items.push({job,coverage});}
+   const coverageFor=createSkillCoverageContext(cv);for(const job of bounded){const coverage=coverageFor(job.skills);if(coverage?.matched.length)items.push({job,coverage});}
    items.sort((a,b)=>b.coverage.matched.length*a.coverage.total-a.coverage.matched.length*b.coverage.total||b.coverage.matched.length-a.coverage.matched.length||(a.job.cloudId<b.job.cloudId?-1:a.job.cloudId>b.job.cloudId?1:0));
    return {items:items.slice(0,10),scanned:bounded.length,truncated:preferred.length>bounded.length,invalid:false};
  }
