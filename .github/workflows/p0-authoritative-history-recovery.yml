@@ -1,0 +1,47 @@
+name: P0 authoritative history recovery
+on:
+  push:
+    branches: [develop/ai-core-r01-a02-p0-recovery]
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Verify authoritative advertised refs and bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v22.23.5
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git clone --mirror https://github.com/pkaateam/PkaaJobs.git "$RUNNER_TEMP/mirror.git"
+          cd "$RUNNER_TEMP/mirror.git"
+          git remote update --prune
+          git ls-remote --refs origin | sort > "$RUNNER_TEMP/remote-refs"
+          git for-each-ref --format='%(objectname)%09%(refname)' | sort > "$RUNNER_TEMP/local-refs"
+          diff -u "$RUNNER_TEMP/remote-refs" "$RUNNER_TEMP/local-refs"
+          git fsck --full --strict --no-reflogs
+          git cat-file -e 313428f18819221032c16c6a48a42a942cf4d226^{commit}
+          git bundle create "$RUNNER_TEMP/PkaaJobs-all-refs.bundle" --all
+          git bundle verify "$RUNNER_TEMP/PkaaJobs-all-refs.bundle"
+          sha256sum "$RUNNER_TEMP/PkaaJobs-all-refs.bundle"
+          git clone --mirror "$RUNNER_TEMP/PkaaJobs-all-refs.bundle" "$RUNNER_TEMP/restored.git"
+          git -C "$RUNNER_TEMP/restored.git" fsck --full --strict --no-reflogs
+          git -C "$RUNNER_TEMP/restored.git" for-each-ref --format='%(objectname)%09%(refname)' | sort > "$RUNNER_TEMP/restored-refs"
+          diff -u "$RUNNER_TEMP/local-refs" "$RUNNER_TEMP/restored-refs"
+      - name: Historical assertions and current compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/historical" 403983ab0e7defa67589ebfd1825f884ab4cae26
+          (cd "$RUNNER_TEMP/historical" && node --test tests/admin-advisor.test.mjs tests/ai-model-provider.test.mjs tests/ai-local-guidance-model.test.mjs tests/ai-durable-admission.test.mjs tests/ai-verified-runtime.test.mjs tests/ai-supabase-runtime.test.mjs tests/ai-candidate-preparation.test.mjs tests/ai-candidate-workspace.test.mjs tests/ai-r03-final-acceptance.test.mjs tests/ai-employer-preparation.test.mjs tests/ai-employer-workspace.test.mjs tests/ai-r04-final-acceptance.test.mjs tests/ai-multilingual-foundation.test.mjs tests/ai-multilingual-workspace.test.mjs tests/ai-r05-final-acceptance.test.mjs tests/ai-r06-integrated-platform.test.mjs tests/ai-cross-module-auth-runner.test.mjs tests/ai-r06-final-acceptance.test.mjs)
+          node --test tests/int-ai-core-r01-a01.test.mjs
+          git diff --exit-code 842c199e6e34507c42b1eb7684ec6e662f6c6f5c -- server/founder-telegram.mjs server/proposals/telegram-ai-orchestrator.mjs server/proposals/telegram-founder-bot.mjs
