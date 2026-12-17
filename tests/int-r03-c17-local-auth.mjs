@@ -59,6 +59,14 @@ async function logout(token){const r=await request('/auth/v1/logout?scope=global
 const prefs=id=>'/rest/v1/notification_preferences?user_id=eq.'+uuid(id)+'&select=user_id,email_enabled,push_enabled,in_app_enabled';
 const snapshot=()=>sql("select coalesce(json_agg(row_to_json(p) order by user_id),'[]'::json) from public.notification_preferences p");
 const bytesHash=b=>createHash('sha256').update(b).digest('hex');
+const schemaSnapshot=()=>sql("select jsonb_build_object('owner',pg_get_userbyid(c.relowner),'rls',c.relrowsecurity,'force',c.relforcerowsecurity,'acl',(select jsonb_agg(jsonb_build_array(a.grantor,a.grantee,a.privilege_type,a.is_grantable) order by a.grantor,a.grantee,a.privilege_type,a.is_grantable) from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a),'constraints',(select jsonb_agg(pg_get_constraintdef(k.oid) order by k.conname) from pg_constraint k where k.conrelid=c.oid),'policies',(select jsonb_agg(to_jsonb(p) order by p.policyname) from pg_policies p where p.schemaname='public' and p.tablename='notification_preferences')) from pg_class c where c.oid='public.notification_preferences'::regclass");
+const safeFailure=e=>{
+ if(e?.code==='ERR_ASSERTION')return 'assertion';
+ if(e?.code==='ETIMEDOUT')return 'timeout';
+ const stderr=String(e?.stderr??'');
+ for(const [pattern,category] of [[/permission denied|must be owner/i,'permission'],[/already exists/i,'duplicate object'],[/does not exist|undefined/i,'missing dependency'],[/syntax error/i,'syntax'],[/unsupported version|invalid archive|input file/i,'archive format'],[/violates|constraint/i,'constraint'],[/could not execute query/i,'restore SQL']])if(pattern.test(stderr))return category;
+ return Number.isInteger(e?.status)?'subprocess exit '+e.status:'unexpected exception';
+};
 function verifyStructure(){
  assert.equal(sql("select relrowsecurity from pg_class where oid='public.notification_preferences'::regclass"),'t');
  assert.equal(sql("select count(*) from pg_policies where schemaname='public' and tablename='notification_preferences' and ((policyname='notification_preferences_own_all' and permissive='PERMISSIVE' and cmd='ALL' and roles=ARRAY['authenticated']::name[]) or (policyname='account_active_gate' and permissive='RESTRICTIVE' and cmd='ALL' and roles=ARRAY['authenticated']::name[]))"),'2');
@@ -97,17 +105,35 @@ try{
  const state=JSON.parse(snapshot());assert.equal(state.length,2);
  for(const [a,expected] of [[first,[false,false,false]],[second,[true,true,false]]]){const row=state.find(r=>r.user_id===a.id);assert.deepEqual([row.email_enabled,row.push_enabled,row.in_app_enabled],expected);assert.equal(sql('select count(*) from auth.sessions where user_id='+literal(a.id)),'0');}
  console.log('PASS C17 native preferences persisted in actual PostgreSQL and synthetic sessions ended');
- phase='physical archive restore';
- owned();const before=snapshot();
- archive=run(['pg_dump','-U','postgres','-d','postgres','--format=custom','--table=public.notification_preferences']);
- assert.ok(archive.length>128);const checksum=bytesHash(archive),tampered=Buffer.concat([archive,Buffer.from('corruption-negative-control')]);
- assert.notEqual(bytesHash(tampered),checksum);tampered.fill(0);assert.equal(bytesHash(archive),checksum);assert.equal(JSON.parse(before).length,2);
+ phase='physical archive source verification';
+ owned();const before=snapshot(),beforeSchema=schemaSnapshot();
+ assert.equal(JSON.parse(before).length,2);assert.ok(beforeSchema);
+ for(const tool of ['pg_dump','pg_restore'])assert.match(run([tool,'--version']).toString(),/17\.11(?:\s|$)/);
+ phase='physical archive creation';
+ archive=run(['pg_dump','-U','postgres','-d','postgres','-Fc','-t','public.notification_preferences']);
+ assert.ok(archive.length>128);assert.equal(archive.subarray(0,5).toString(),'PGDMP');const checksum=bytesHash(archive);
+ phase='physical archive validation';
+ const toc=run(['pg_restore','--list'],archive).toString();
+ assert.match(toc,/TABLE public notification_preferences /);assert.match(toc,/TABLE DATA public notification_preferences /);
+ const tampered=Buffer.from(archive);try{
+  tampered.fill(0,0,Math.min(16,tampered.length));assert.notEqual(bytesHash(tampered),checksum);
+  assert.throws(()=>run(['pg_restore','--list'],tampered),e=>Number.isInteger(e.status)&&e.status!==0);
+ }finally{tampered.fill(0);}
+ assert.equal(bytesHash(archive),checksum);assert.equal(snapshot(),before);assert.equal(schemaSnapshot(),beforeSchema);
+ phase='physical archive remove exact synthetic table';
  sql('drop table public.notification_preferences;');assert.equal(sql("select to_regclass('public.notification_preferences') is null"),'t');
+ phase='physical archive restore command';
  assert.equal(bytesHash(archive),checksum);run(['pg_restore','-U','postgres','-d','postgres','--exit-on-error','--single-transaction'],archive);
- verifyStructure();assert.equal(snapshot(),before);sql("notify pgrst,'reload schema';");await new Promise(r=>setTimeout(r,1000));
+ phase='physical archive restored structural verification';
+ verifyStructure();assert.equal(schemaSnapshot(),beforeSchema);
+ phase='physical archive restored row verification';
+ assert.equal(snapshot(),before);sql("notify pgrst,'reload schema';");
+ phase='physical archive restored PostgREST schema readiness';
+ for(let i=0;i<30;i++){const r=await request(prefs(first.id),{key:status.SERVICE_ROLE_KEY});if(r.status===200){assert.equal(r.data.length,1);break;}if(i===29)throw Error('Restored schema not ready');await new Promise(r=>setTimeout(r,200));}
+ phase='physical archive restored actual RLS';
  await verifyRls(first,second);assert.equal(snapshot(),before);
  console.log('PASS C17 archive integrity, exact preference rows, restored RLS/ACL, foreign key and post-restore denial');
-}catch{failed=true;console.error('FAIL C17 isolated preference acceptance stage: '+phase);}
+}catch(e){failed=true;console.error('FAIL C17 isolated preference acceptance stage: '+phase+'; category: '+safeFailure(e));}
 finally{
  archive?.fill(0);
  if(created){
