@@ -118,7 +118,10 @@ const refreshCalls=[];
 const refreshSession=(id,token)=>({user:{id},access_token:'old-access',refresh_token:token,expires_at:1});
 const refreshedSession=(id,token)=>({user:{id},access_token:'new-access',refresh_token:token,expires_in:3600});
 let refreshPersists=0;
-const refreshCtx={sessionGeneration:1,account:refreshSession('first','first-token'),refreshPending:null,project:'https://example.invalid',clientKey:'fixture',persistSession:()=>{refreshPersists++},fetch:(url,init)=>new Promise(resolve=>refreshCalls.push({body:JSON.parse(init.body),resolve}))};
+const refreshEvents=[];
+const refreshWindow=new EventTarget();
+refreshWindow.addEventListener('pkaa-local-preparation-session-refresh',event=>refreshEvents.push(event.type));
+const refreshCtx={window:refreshWindow,Event,sessionGeneration:1,account:refreshSession('first','first-token'),refreshPending:null,project:'https://example.invalid',clientKey:'fixture',persistSession:()=>{refreshPersists++},fetch:(url,init)=>new Promise(resolve=>refreshCalls.push({body:JSON.parse(init.body),resolve}))};
 runInNewContext(source.slice(refreshStart,refreshEnd),refreshCtx);
 const firstRefresh=refreshCtx.ensureSession();
 const joinedRefresh=refreshCtx.ensureSession();
@@ -154,6 +157,7 @@ refreshCalls[3].resolve({ok:true,json:async()=>refreshedSession('second','retry-
 await retryRefresh;
 assert.equal(refreshCtx.account.refresh_token,'retry-token');
 assert.equal(refreshPersists,2);
+assert.deepEqual(refreshEvents,Array(2).fill('pkaa-local-preparation-session-refresh'));
 // A definitive Auth rejection clears the current browser session, but a stale
 // rejection cannot clear a newer login and a transient outage permits retry.
 const cleanupCalls=[];
@@ -2804,6 +2808,12 @@ const adminCtx={Blob,locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser
  if(path.endsWith('/review_pending_vacancy'))return adminJob;
  throw Error('Unexpected mock request');
 }};
+// Advisory controls have their own acceptance fixtures. Keep their session contract here.
+const advisorySessionFixture={
+ appendAdministratorAdvisoryDisclosure:(_parent,same)=>same(),
+ appendAdminAdvisoryAcknowledgment:(_parent,same)=>same()
+};
+Object.assign(adminCtx,advisorySessionFixture);
 for(const [begin,end] of [[" let adminVerificationRevision=0;"," function adminRevocationSession("],[" let adminVacancyRevision=0;"," let vacancyHealthRevision=0;"]]){
  const i=source.indexOf(begin),j=source.indexOf(end,i);assert.ok(i>=0&&j>i);runInNewContext(source.slice(i,j),adminCtx);
 }
@@ -3075,13 +3085,13 @@ incTestNodes.adminIncidentIdFilter.value='';
 incTestAllowed=false;await assert.rejects(incTestHandlers.adminIncidentRefresh(),/Administrator required/);await assert.rejects(incTestHandlers.adminIncidentCreate(),/Administrator required/);
 console.log('PASS security incident recording, history, status transitions, retry locks and role gate');
 
-const isSummaryStart=source.indexOf(' let adminIncidentSummaryRevision=0;'),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
+const isSummaryStart=source.indexOf(' function securityRiskAdvice(d){'),isSummaryEnd=source.indexOf(' async function openApplicationHistory(',isSummaryStart);
 assert.ok(isSummaryStart>=0&&isSummaryEnd>isSummaryStart);
 const isSummaryNodes={adminIncidentSummaryMetrics:stageNode('div'),adminIncidentSummaryStatus:stageNode('p')},isSummaryHandlers={};
 let isSummaryAllowed=true,isSummaryReply={as_of:'2026-12-02T08:00:00Z',total:5,open:2,investigating:1,resolved:2,active_critical:1,active_high:2,created_24h:1};
-const isSummaryCtx={locale:'en',tr:x=>x,incidentSession:()=>()=>isSummaryAllowed,el:id=>isSummaryNodes[id],document:{createElement:stageNode},handle:(id,fn)=>isSummaryHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_security_incident_summary');assert.equal(method,'POST');return isSummaryReply;}};
+const isSummaryCtx={...advisorySessionFixture,locale:'en',tr:x=>x,incidentSession:()=>()=>isSummaryAllowed,el:id=>isSummaryNodes[id],document:{createElement:stageNode},handle:(id,fn)=>isSummaryHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_security_incident_summary');assert.equal(method,'POST');return isSummaryReply;}};
 runInNewContext(source.slice(isSummaryStart,isSummaryEnd),isSummaryCtx);
-await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,7);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
+await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,8);assert.match(isSummaryNodes.adminIncidentSummaryMetrics.children.at(-1).textContent,/Prioritize critical incidents/);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/Critical incidents require review/);
 isSummaryReply={...isSummaryReply,active_high:3};await isSummaryHandlers.adminIncidentSummaryRefresh();assert.equal(isSummaryNodes.adminIncidentSummaryMetrics.children.length,0);assert.match(isSummaryNodes.adminIncidentSummaryStatus.textContent,/unavailable/);
 isSummaryAllowed=false;await assert.rejects(isSummaryHandlers.adminIncidentSummaryRefresh(),/Administrator required/);
 console.log('PASS incident summary totals, severity alerts, and role guard');
@@ -3211,10 +3221,14 @@ console.log('PASS bounded remote vacancy revalidation, changed identity removal,
 const overviewStart=source.indexOf(' let adminOverviewRevision=0;'),overviewEnd=source.indexOf(' let adminRoleDirectoryRevision=0;',overviewStart);
 assert.ok(overviewStart>=0&&overviewEnd>overviewStart);
 const ovNodes={adminOverviewStatus:stageNode('p'),adminOverviewMetrics:stageNode('div')},ovHandlers={};
+ovNodes.adminOverviewMetrics.replaceChildren=(fragment)=>{ovNodes.adminOverviewMetrics.children=fragment?.children??[];};
 let ovAllowed=true,ovReply={as_of:'2026-12-02T00:00:00Z',accounts_with_roles:5,candidates:4,employers:2,administrators:1,moderators:0,companies:2,verified_companies:1,pending_verifications:1,applications:3,vacancy_health:{total:4,current_public:1,pending:1,expired:1,closed:1,due_expiration:0,invalid_company:0,expired_last_24h:5}};
-const ovCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&ovAllowed,el:id=>ovNodes[id],document:{createElement:stageNode},handle:(id,fn)=>ovHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_control_overview');assert.equal(method,'POST');return ovReply;}};
+const ovCtx={locale:'en',tr:x=>x,account:{user:{id:adminId}},currentUser:{id:adminId},sessionGeneration:1,hasVerifiedRole:r=>r==='admin'&&ovAllowed,el:id=>ovNodes[id],document:{createElement:stageNode,createDocumentFragment:()=>stageNode('fragment')},handle:(id,fn)=>ovHandlers[id]=fn,api:async(path,method)=>{assert.equal(path,'/rest/v1/rpc/admin_control_overview');assert.equal(method,'POST');return ovReply;}};
 runInNewContext(source.slice(overviewStart,overviewEnd),ovCtx);
-await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,17);assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
+await ovHandlers.adminOverviewRefresh();assert.match(ovNodes.adminOverviewStatus.textContent,/multiple roles/);
+assert.ok(ovNodes.adminOverviewMetrics.children.some(node=>node.textContent==='Total vacancies: 4'));
+assert.ok(ovNodes.adminOverviewMetrics.children.some(node=>node.textContent==='Verified company share: 50%'));
+assert.ok(ovNodes.adminOverviewMetrics.children.some(node=>node.textContent==='Review pending vacancy queue: 1'));
 ovReply={...ovReply,verified_companies:3};await ovHandlers.adminOverviewRefresh();assert.equal(ovNodes.adminOverviewMetrics.children.length,0);assert.match(ovNodes.adminOverviewStatus.textContent,/unavailable/);
 ovReply={...ovReply,verified_companies:1};let releaseOverview;ovCtx.api=()=>new Promise(resolve=>releaseOverview=resolve);const ovPending=ovHandlers.adminOverviewRefresh();ovCtx.sessionGeneration++;releaseOverview(ovReply);await ovPending;assert.equal(ovNodes.adminOverviewMetrics.children.length,0);
 ovAllowed=false;await assert.rejects(ovHandlers.adminOverviewRefresh(),/Administrator required/);
@@ -3418,7 +3432,7 @@ const pendingPrefs=notificationPrefsHandlers.candidateNotificationPrefsLoad();no
 console.log('PASS private notification preferences, owner-scoped compare-and-set, malformed response and stale session protection');
 
 const notificationCleanupStart=source.indexOf(' let notificationCleanupOwner=null,');
-const notificationCleanupEnd=source.indexOf(" document.querySelector('a[href=\"#pkaiTools\"]')",notificationCleanupStart);
+const notificationCleanupEnd=source.indexOf(' const pkaaSmartFocus=',notificationCleanupStart);
 assert.ok(notificationCleanupStart>=0&&notificationCleanupEnd>notificationCleanupStart);
 const notificationCleanupNodes=Object.fromEntries(['candidateNotificationRecords','candidateNotificationStatus','candidateNotificationPreferenceStatus','candidateNotificationPreferences','candidateNotifyEmail','candidateNotifyPush','candidateNotifyInApp'].map(id=>[id,{...stageNode(id),checked:false}]));
 const notificationCleanupEvents={},notificationCleanupHandlers={};
