@@ -321,6 +321,23 @@ jobs:
           echo "::add-mask::$marker"
           echo "PK_LOCAL_DB_MARKER=$marker" >> "$GITHUB_ENV"
           echo 'All 26 RLS relations verified; disposable marker created.'
+      - name: Enforce Foundation structural preflight
+        if: github.ref == 'refs/heads/develop/can-r07-integrated-acceptance'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset DOCKER_HOST DOCKER_CONTEXT SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          node --input-type=module -e "import {isCanR07IntegratedRuntime} from './tests/can-r07-runtime-context.mjs'; if (!isCanR07IntegratedRuntime(process.env.GITHUB_REF)) process.exit(1)"
+          [[ "$PK_LOCAL_DB_MARKER" =~ ^[a-f0-9-]{36}$ ]]
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          actual="$(docker exec "$container" psql -X -U postgres -d postgres -At -v ON_ERROR_STOP=1 -c 'SELECT marker FROM private.pkaajobs_local_acceptance_marker WHERE singleton')"
+          [[ "$actual" == "$PK_LOCAL_DB_MARKER" ]]
+          report="$(docker exec -i "$container" psql -X -U postgres -d postgres -At -F '|' -v ON_ERROR_STOP=1 < database/review/build-007-foundation-preflight.sql)"
+          printf '%s\n' "$report"
+          test "$(printf '%s\n' "$report" | grep -c '^required_table|')" -eq 11
+          test "$(printf '%s\n' "$report" | grep -c '^required_table|[^|]*|PASS$')" -eq 11
+          if printf '%s\n' "$report" | grep -q '|FAIL:'; then exit 1; fi
       - name: Resolve local runtime credentials without exposing them
         shell: bash
         run: |
