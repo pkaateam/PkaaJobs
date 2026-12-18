@@ -69,8 +69,8 @@ Date: 3 December 2026. Source: PkaaJobs-Complete-Development-and-Deployment-Road
 | 058 | Employer Subscription Management | Partial / open | Employer readiness and founder review API, client and view checks passed in baseline CI 47236088986. Approved entitlement rules and an end-to-end plan change remain open. |
 | 059 | Pricing & Service Management | Partial / open | Founder pricing API, client and view checks passed in baseline CI 47236088986. Reconcile prices, currencies, effective dates and duration against an approved schedule. |
 | 060 | Payment & Billing Integration | Partial / open | Payment record schema does not establish payment processing; end-to-end verification open. |
-| 061 | Financial Reporting | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
-| 062 | Business Performance Analytics | Not established | No sufficient implementation and acceptance evidence reviewed; retain as open. |
+| 061 | Financial Reporting | Partial / open | Fixture checks cover currency-separated totals, reconciliation and administrator CSV output. Verify an approved period against source invoices, adjustments and settlement records before hosted acceptance. |
+| 062 | Business Performance Analytics | Partial / open | The gated dashboard renders reconciliation workload counts and currency totals in fixture checks. Agree the reporting metrics and period, then compare the hosted dashboard with an approved dataset. |
 | 063 | Founder Control Center | Partial / open | Administrator control center isolated tests passed for tested scopes; founder controls not fully certified. |
 | 064 | User & Access Management | Partial / open | Real role checks passed; provider-dependent suspension/restoration disabled. |
 | 065 | Content Moderation | Partial / open | Populated moderation SQL; real business workflow retesting. |
