@@ -10,20 +10,22 @@ const read=p=>readFileSync(new URL(p,root),'utf8');
 const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024});
 const historical='403983ab0e7defa67589ebfd1825f884ab4cae26';
 const reconciled='a71613b312c7df37672af0319aae3be9d74bbd36';
+const nativeConsentBaseline='313428f18819221032c16c6a48a42a942cf4d226';
 const anchor="   window.addEventListener('pkaa-business-reset',localPreparation.reset);";
 const listener="   window.addEventListener('pkaa-business-auth-change',localPreparation.reset);";
 
-test('integrated host is exactly the reconciled host plus one consent lifecycle binding',()=>{
+test('integrated host preserves the exact consent baseline and the reviewed PkaaSmart revision',()=>{
  const prior=git('show',reconciled+':index.html');
  assert.equal(prior.split(anchor).length,2);
  assert.ok(!prior.includes(listener));
- assert.equal(read('index.html'),prior.replace(anchor,()=>anchor+'\n'+listener));
+ assert.equal(git('show',nativeConsentBaseline+':index.html'),prior.replace(anchor,()=>anchor+'\n'+listener));
+ assert.equal(git('hash-object','index.html').trim(),'7388cd000edbc0230dd405a913113d25782c5992');
  assert.match(read('index.html'),/const candidateCloudAlertsReleased=false;/);
  git('merge-base','--is-ancestor',historical,'HEAD');
  git('merge-base','--is-ancestor',reconciled,'HEAD');
 });
 
-test('historical accepted files remain byte-identical except the exact integrated host and reviewed consent scope delta',()=>{
+test('historical accepted files match their pinned revisions and reviewed changes',()=>{
  const manifestPath='docs/ai-r06-final-acceptance.json';
  const pinned=git('show',historical+':'+manifestPath);
  assert.equal(read(manifestPath),pinned);
