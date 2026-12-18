@@ -19,7 +19,7 @@ test('integrated host preserves the exact consent baseline and the reviewed Pkaa
  assert.equal(prior.split(anchor).length,2);
  assert.ok(!prior.includes(listener));
  assert.equal(git('show',nativeConsentBaseline+':index.html'),prior.replace(anchor,()=>anchor+'\n'+listener));
- assert.equal(git('hash-object','index.html').trim(),'7388cd000edbc0230dd405a913113d25782c5992');
+ assert.equal(git('hash-object','index.html').trim(),'18e96b546e1938cfe010fada84bd0df084db862f');
  assert.match(read('index.html'),/const candidateCloudAlertsReleased=false;/);
  git('merge-base','--is-ancestor',historical,'HEAD');
  git('merge-base','--is-ancestor',reconciled,'HEAD');

@@ -8984,15 +8984,14 @@ async function loadAdminVacancyPage(term,cursors){
  }
  syncPkaaSmartLocale();
  window.addEventListener('pkaa-auth-locale',syncPkaaSmartLocale);
- const pkaaSmartLink=document.querySelector('a[href="#pkaiTools"]');
- pkaaSmartLink.onclick=e=>{
+ document.querySelector('a[href="#pkaiTools"]').onclick=e=>{
    e.preventDefault();choose('pkaaSmartHome');
    const dialog=el('pkaiTools');
    if(!dialog.open)dialog.showModal();
    try{loadCatalog();scan();}catch(err){el('smartNotice').textContent=err.message;}
    buttons.find(button=>button.dataset.tool==='pkaaSmartHome').focus();
  };
- if(location.hash==='#pkaiTools')pkaaSmartLink.click();
+ if(location.hash==='#pkaiTools')document.querySelector('a[href="#pkaiTools"]').click();
 })();
 </script>
 <!-- PkaaJobs candidate engagement: features 7-9 -->

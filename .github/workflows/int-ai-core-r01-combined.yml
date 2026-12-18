@@ -298,6 +298,8 @@ jobs:
           container="$(docker ps --filter network=pkaa-ai-auth --filter name=supabase_db_ --format '{{.ID}}')"
           [[ "$container" =~ ^[a-f0-9]{12}$ ]]
           node tests/ai-cross-module-auth-runner.mjs "$status_file" "$container"
+          npm install --no-save --no-package-lock playwright@1.51.1
+          CHROME_BIN="$(command -v google-chrome)" node tests/pkaasmart-browser.mjs "$status_file" "$container"
       - name: Destroy disposable stack
         if: always()
         shell: bash
