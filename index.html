@@ -503,6 +503,12 @@ footer>.container{position:relative;z-index:1}
   #workspace[data-step] .workspace-search { display: block; }
 }
 .job-results-summary{margin:5px 0 0;color:#65718a;font-size:12px;font-weight:650}
+.applied-job-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.applied-job-filters:empty{display:none}
+.applied-job-filters button{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:36px;padding:5px 12px;border:1px solid #cbc4ec;border-radius:20px;background:#fff;color:var(--navy);font:inherit;font-size:.85rem;text-align:start;cursor:pointer}
+.applied-job-filters button:hover{background:#f3efff}
+.applied-job-filters button:focus-visible{outline:2px solid #6652f1;outline-offset:2px}
+.applied-job-filters button span:first-child{overflow-wrap:anywhere;min-width:0}
 #btnClearJobFilters{white-space:nowrap}
 #jobList {align-content:start}
 .company-logo {position:relative;overflow:hidden;color:var(--blue);background:var(--sky)}
@@ -1086,9 +1092,10 @@ footer>.container{position:relative;z-index:1}
         </div>
       </div>
       
+      <div id="appliedJobFilters" class="applied-job-filters" role="group" aria-label="Applied job filters"></div>
       <div class="posted-range" role="group" aria-label="Vacancy posting dates">
-        <div><label for="postedFrom" data-km="កាលបរិច្ឆេទផ្សាយចាប់ពី">Posted from</label><input id="postedFrom" type="date" value="2026-01-01" max="2026-11-25" aria-controls="jobList"></div>
-        <div><label for="postedTo" data-km="កាលបរិច្ឆេទផ្សាយរហូតដល់">Posted through</label><input id="postedTo" type="date" value="2026-11-25" min="2026-01-01" aria-controls="jobList"></div>
+        <div><label for="postedFrom" data-km="កាលបរិច្ឆេទផ្សាយចាប់ពី">Posted from</label><input id="postedFrom" type="date" aria-controls="jobList"></div>
+        <div><label for="postedTo" data-km="កាលបរិច្ឆេទផ្សាយរហូតដល់">Posted through</label><input id="postedTo" type="date" aria-controls="jobList"></div>
       </div>
       <div class="workspace-steps" aria-label="Job search steps">
         <button type="button" class="btn btn-outline" onclick="openWorkspace(0)">Workspace</button>
@@ -2003,7 +2010,65 @@ function openWorkspace(step) {
   });
 }
 
-let appliedSearch = { keyword: '', location: '', discipline: '', level:'', experience:'', workMode:'', type:'', industry:'', qualification:'', salary:'' };
+let appliedSearch = {};
+const jobSearchFields = {
+  keyword: 'searchKeyword', location: 'searchLocation', discipline: 'searchDiscipline',
+  group: 'searchGroup', industry: 'searchIndustry', level: 'searchLevel', experience: 'searchExperience',
+  workMode: 'searchMode', type: 'searchType', qualification: 'searchQualification', salary: 'searchSalary',
+  skills: 'matchSkills'
+};
+
+function renderAppliedJobFilters(from, to) {
+  const container = $('appliedJobFilters');
+  container.setAttribute('aria-label', tr('Applied job filters','តម្រងការងារដែលបានអនុវត្ត','已应用的职位筛选条件'));
+  const values = showingOnlySaved ? {} : appliedSearch;
+  const filters = [];
+  for (const [key, id] of Object.entries(jobSearchFields)) {
+    const value = values[key];
+    if (!value) continue;
+    const control = $(id);
+    const ariaLabel = control.getAttribute('aria-label');
+    const field = ariaLabel ? tr(ariaLabel, translations[ariaLabel]) : control.labels[0].textContent.trim();
+    const option = control.tagName === 'SELECT' && Array.from(control.options).find(item => item.value === value);
+    // Keep pasted skills out of the summary while still offering a removal action.
+    filters.push([key, key === 'skills' ? field : `${field}: ${option?.label || value}`]);
+  }
+  if (values.featuredOnly) filters.push(['featuredOnly', tr('Featured vacancies','ការងារពិសេស','精选职位')]);
+  if (from) filters.push(['postedFrom', `${$('postedFrom').labels[0].textContent.trim()}: ${from}`]);
+  if (to) filters.push(['postedTo', `${$('postedTo').labels[0].textContent.trim()}: ${to}`]);
+  container.replaceChildren(...filters.map(([key, label]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.jobFilter = key;
+    button.setAttribute('aria-label', tr('Remove filter: ','ដកតម្រង៖ ','移除筛选条件：') + label);
+    const caption = document.createElement('span');
+    caption.textContent = label;
+    const close = document.createElement('span');
+    close.textContent = '×';
+    close.setAttribute('aria-hidden', 'true');
+    button.append(caption, close);
+    return button;
+  }));
+}
+
+$('appliedJobFilters').addEventListener('click', event => {
+  const button = event.target.closest('button[data-job-filter]');
+  if (!button) return;
+  const nextFilter = (button.nextElementSibling || button.previousElementSibling)?.dataset.jobFilter;
+  const key = button.dataset.jobFilter;
+  const field = jobSearchFields[key];
+  if (field) $(field).value = '';
+  if (key === 'postedFrom' || key === 'postedTo') $(key).value = '';
+  if (key === 'keyword') $('heroSearchKeyword').value = '';
+  if (key === 'location') selectHeroLocation('');
+  if (key === 'industry') $('heroIndustry').value = '';
+  delete appliedSearch[key];
+  vacancyPage = 1;
+  renderJobs();
+  const nextButton = Array.from(event.currentTarget.children).find(item => item.dataset.jobFilter === nextFilter);
+  (nextButton || $('jobsSectionHeading')).focus();
+});
+
 function matchingJobs() {
   const { keyword, location, discipline, level, experience, workMode, type, industry, qualification, salary } = appliedSearch;
   const clean = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}+#]+/gu, ' ').trim();
@@ -2155,17 +2220,18 @@ function renderJobs(list = showingOnlySaved
     const topScore = ranked[0]?.score || 1;
     for (const item of ranked) reasons.set(item.job.id, item.hits.slice(0,5).join(', ') + ' · ' + Math.round(item.score / topScore * 100) + '% relative relevance');
   }
+  renderAppliedJobFilters(from, to);
   $('jobCount').textContent = list.length;
   const summary = $('jobResultsSummary');
   if (summary) {
     const totalActive = jobs.filter(job => !isExpired(job)).length;
     const hasFilters = from || to || Object.values(appliedSearch).some(Boolean);
-    const criteria = [appliedSearch.keyword, appliedSearch.location].filter(Boolean).join(' · ');
+    const vacancyLabel = list.length === 1 ? 'vacancy' : 'vacancies';
     summary.textContent = showingOnlySaved
-      ? `Showing ${list.length} saved ${list.length === 1 ? 'vacancy' : 'vacancies'}`
+      ? tr(`Showing ${list.length} saved ${vacancyLabel}`, `បង្ហាញការងារដែលបានរក្សាទុក ${list.length}`, `显示 ${list.length} 个已收藏职位`)
       : hasFilters
-        ? `${list.length} of ${totalActive} vacancies match${criteria ? ` · ${criteria}` : ''}`
-        : `Showing all ${list.length} available vacancies`;
+        ? tr(`${list.length} of ${totalActive} vacancies match`, `ត្រូវគ្នា ${list.length} ក្នុងចំណោមការងារ ${totalActive}`, `${totalActive} 个职位中有 ${list.length} 个符合条件`)
+        : tr(`Showing all ${list.length} available ${vacancyLabel}`, `បង្ហាញការងារទាំងអស់ ${list.length}`, `显示全部 ${list.length} 个可申请职位`);
   }
   const container = $('jobList');
 
@@ -2237,15 +2303,9 @@ function searchJobs(e, moveToResults = true, featuredOnly = false) {
   $('jobsSectionHeading').textContent = tr('Latest job opportunities','ឱកាសការងារថ្មីៗ');
   $('btnFilterSaved').classList.remove('btn-primary');
 
-  appliedSearch = {
-    featuredOnly, group: $('searchGroup').value, skills: $('matchSkills').value.trim(),
-    keyword: $('searchKeyword').value.trim(),
-    location: $('searchLocation').value,
-    discipline: normalizeDiscipline($('searchDiscipline').value),
-    level:$('searchLevel').value, experience:$('searchExperience').value, workMode:$('searchMode').value,
-    type:$('searchType').value, industry:$('searchIndustry').value, qualification:$('searchQualification').value,
-    salary:$('searchSalary').value
-  };
+  appliedSearch = Object.fromEntries(Object.entries(jobSearchFields).map(([key, id]) => [key, $(id).value.trim()]));
+  appliedSearch.discipline = normalizeDiscipline(appliedSearch.discipline);
+  appliedSearch.featuredOnly = featuredOnly;
   openWorkspace(2);
   renderJobs();
   if (!moveToResults) return;
@@ -2264,18 +2324,13 @@ function filterCategory(cat) {
 function resetJobs() {
   vacancyPage = 1;
   $('postedFrom').value = $('postedTo').value = '';
-  $('matchSkills').value = '';
-  $('searchGroup').value = '';
+  for (const id of Object.values(jobSearchFields)) $(id).value = '';
   $('btnFilterSaved').classList.remove('btn-primary');
-  appliedSearch = { keyword: '', location: '', discipline: '', level:'', experience:'', workMode:'', type:'', industry:'', qualification:'', salary:'' };
+  appliedSearch = {};
   openWorkspace(2);
-  $('searchKeyword').value = '';
-  $('searchDiscipline').value = '';
   $('heroSearchKeyword').value = '';
   $('heroIndustry').value = '';
-  $('searchLocation').value = '';
-  $('heroSearchLocation').value = '';
-  ['searchLevel','searchExperience','searchMode','searchType','searchIndustry','searchQualification','searchSalary'].forEach(id => { if ($(id)) $(id).value = ''; });
+  selectHeroLocation('');
   showingOnlySaved = false;
   $('jobsSectionHeading').textContent = tr('Latest job opportunities','ឱកាសការងារថ្មីៗ','最新职位');
   renderJobs(jobs);
@@ -3613,6 +3668,10 @@ const chinese = Object.freeze({
   "Posted ": "发布于 ",
   "Closes ": "截止于 ",
   "Closing date": "截止日期",
+  "Clear filters": "清除筛选条件",
+  "Posted from": "发布起始日期",
+  "Posted through": "发布截止日期",
+  "Job field": "职位领域",
   "Posted": "发布日期"
 });
 const translations = {
@@ -3650,6 +3709,7 @@ const translations = {
   'Find Jobs':'ស្វែងរកការងារ', 'Categories':'ប្រភេទការងារ', 'For Employers':'សម្រាប់និយោជក',
   'Find jobs':'ស្វែងរកការងារ', 'Workspace':'ផ្ទាំងការងារ', 'Search':'ស្វែងរក', 'Results':'លទ្ធផល',
   'Search filters':'តម្រងស្វែងរក', 'Search jobs':'ស្វែងរកការងារ', 'View all jobs':'មើលការងារទាំងអស់',
+  'Clear filters':'សម្អាតតម្រង', 'Job field':'ជំនាញការងារ',
   'Post a vacancy':'ដាក់ប្រកាសការងារ', 'Submit application':'ដាក់ពាក្យ', 'Sign In':'ចូលគណនី',
   'Explore careers':'ស្វែងរកការងារវិស្វកម្ម', 'Latest job opportunities':'ឱកាសការងារថ្មីៗ',
   'Apply for this position':'ដាក់ពាក្យសម្រាប់មុខតំណែងនេះ', 'Submit a job vacancy':'ដាក់ប្រកាសជ្រើសរើសបុគ្គលិក',
