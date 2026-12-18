@@ -1,5 +1,18 @@
 # PkaaJobs V1.0 — Final Release Acceptance Register
 
+## Hosted acceptance checkpoint
+
+The integration head [56ddb80](https://github.com/pkaateam/PkaaJobs/commit/56ddb805dc78c5920d970e597bfe80336631efc2) passed [authentication](https://github.com/pkaateam/PkaaJobs/actions/runs/50146749579), [layout](https://github.com/pkaateam/PkaaJobs/actions/runs/50146749588) and [isolated runtime](https://github.com/pkaateam/PkaaJobs/actions/runs/50146749559) verification. The release evidence command checks the current `develop/integration` head and requires the runtime's exact checkout assertion. Run `node scripts/verify-release-candidate.mjs --check <integration-commit-sha>`.
+
+| Gate | Evidence and remaining dependency |
+| --- | --- |
+| Hosted assets | The immutable [Build 006 Netlify preview](https://6b210643952ee2ae88fc15fb--pkaajobs-pkaateam.netlify.app/) returned the root page and five assets with matching sizes, hashes and MIME types for [1a8f691](https://github.com/pkaateam/PkaaJobs/commit/1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0). The root response included `X-Robots-Tag: noindex`. The integration head still needs an exact hosted preview. |
+| Hosted Auth, recruitment and private Storage | The existing preview points to Foundation. The connected Supabase inventory has no separate PkaaJobs staging project. A hosted integration build paired with an isolated PkaaJobs backend and dedicated synthetic identities is needed to exercise CAPTCHA, recovery, role access, populated business flows and cleanup. |
+| Security and privacy | The Foundation security advisor still reports leaked-password protection disabled. Hosted security and privacy review, retention procedures and hosted recovery evidence remain open. |
+| Financial and business reporting | Fixture tests verified currency-separated totals, reconciliation, dashboard workload counts, and administrator CSV and authorization. Verify the hosted outputs against approved financial source records and reporting definitions. |
+
+Release disposition remains open. This checkpoint records read-only hosted inspection and isolated technical evidence.
+
 Date: 3 December 2026. Target: 12 December 2026, conditional on acceptance. Branch: develop/build-006-authentication. Founder is release authority. No production merge or deployment authorized by this register.
 
 ## Controlled requirements and reconciliation
