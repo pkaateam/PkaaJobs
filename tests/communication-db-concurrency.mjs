@@ -278,6 +278,47 @@ assert.throws(()=>sql(a+receipt(as,'admin',req)+'commit;'));
 assert.equal(sql("select count(*) from public.application_messages;"),'1');
 assert.equal(sql("select count(*) from private.application_message_requests;"),'1');
 console.log('PASS scoped receipt reconciliation: confirmed record, unknown request, cross-sender denial, no new message');
+ 
+// SEC-EXP-01–05: natural expiry while the actual restricted SQL is blocked.
+// Only the fresh synthetic fixture is modified; never update managed Auth.
+{
+ const snapshot=()=>sql("select jsonb_build_array((select jsonb_agg(to_jsonb(m) order by m.id) from public.application_messages m),(select jsonb_agg(to_jsonb(r) order by r.request_id) from private.application_message_requests r));");
+ const before=snapshot();
+ assert.equal(sql("select not_after is null from auth.sessions where id='"+cs+"';"),'t');
+ for(const [label,held,operation,denial] of [
+  ['session-row',"select id from auth.sessions where id='"+cs+"' for update;",lock(cs,'candidate'),'Communication session unavailable'],
+  ['receipt-advisory',"select pg_advisory_xact_lock(hashtextextended('pkaa-communication:"+app+"',0));",receipt(cs,'candidate',req),'Receipt unavailable']
+ ]){
+  const holder=connection('pkaa_exp_holder'),worker=connection('pkaa_exp_worker');
+  try{
+   sql("update auth.sessions set not_after=clock_timestamp()+interval '5 seconds' where id='"+cs+"';");
+   holder.send("begin;set local statement_timeout='15s';"+held+"select 'EXP_HELD';");
+   await until(()=>holder.output().includes('EXP_HELD'),'Expiry holder not ready');
+   worker.send("\\set VERBOSITY verbose\n"+c+operation+'commit;');worker.end();
+   const blocked="select count(*) from pg_stat_activity w join pg_stat_activity h on h.pid=any(pg_blocking_pids(w.pid)) where w.application_name='pkaa_exp_worker' and h.application_name='pkaa_exp_holder' and w.wait_event_type='Lock'";
+   await until(()=>sql(blocked+" and w.query_start<(select not_after from auth.sessions where id='"+cs+"');")==='1','Worker did not block before expiry');
+   await until(()=>sql("select not_after<=clock_timestamp() from auth.sessions where id='"+cs+"';")==='t','Fixture did not expire');
+   assert.equal(sql(blocked+';'),'1','Worker escaped before expiry');
+   holder.send('rollback;');holder.end();
+   const h=await holder.done,w=await worker.done;
+   assert.equal(h.code,0,h.err);
+   assert.equal(w.code,3,'Expected psql SQL failure');
+   assert.ok(w.err.includes('42501:  '+denial),'Expected exact expiry denial');
+   assert.ok(!w.out.includes('"status": "recorded"'),'Protected receipt exposed');
+   assert.equal(snapshot(),before,'Expiry changed message or receipt state');
+  }finally{
+   holder.child.kill();worker.child.kill();
+   await Promise.allSettled([holder.done,worker.done]);
+   sql("update auth.sessions set not_after=null where id='"+cs+"';");
+  }
+  assert.equal(sql("select not_after is null from auth.sessions where id='"+cs+"';"),'t');
+  assert.ok(sql(c+lock(cs,'candidate')+'commit;').endsWith('t'));
+  assert.deepEqual(JSON.parse(sql(c+receipt(cs,'candidate',req)+'commit;').split('\n').at(-1)),recordedReceipt);
+  assert.equal(snapshot(),before);
+  console.log('PASS communication natural expiry during '+label+' lock wait; exact denial, unchanged state and restored positive controls');
+ }
+}
+
 
 await race(e+lock(es,'employer')+thread('employer')+block,c+lock(cs,'candidate')+thread('candidate')+send(req2),'denied');
 assert.equal(sql("select count(*) from public.application_messages;"),'1');
