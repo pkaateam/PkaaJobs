@@ -4022,3 +4022,20 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  }
  console.log('PASS A15 company recovery guidance');
 }
+
+// AUTH-ZC-02-A16: latest company request owns state and notifications.
+{
+ const start=source.indexOf('async function syncOwnedCompanies(){'),end=source.indexOf('async function syncAccountProfile(){',start);
+ assert.ok(start>=0&&end>start);
+ const pending=[],events=[];const ctx={sessionGeneration:1,account:{user:{id:'owner'}},currentUser:{id:'owner'},role:true,hasVerifiedRole:()=>ctx.role,api:()=>new Promise((resolve,reject)=>pending.push({resolve,reject})),Event:class{constructor(type){this.type=type;}},window:{dispatchEvent:e=>events.push(e.type)}};
+ runInNewContext(source.slice(start,end),ctx);
+ const row=id=>({id,owner_id:'owner',name:id});
+ for(const staleFailure of [false,true]){
+  const a=ctx.syncOwnedCompanies(),b=ctx.syncOwnedCompanies();const older=pending.shift(),newer=pending.shift();newer.resolve([row('new')]);await b;const count=events.length;
+  if(staleFailure)older.reject(Error('stale'));else older.resolve([row('old')]);await a;
+  assert.equal(ctx.currentUser.ownedCompanies[0].id,'new');assert.equal(ctx.currentUser.companiesLoaded,true);assert.equal(events.length,count);
+ }
+ const a=ctx.syncOwnedCompanies(),b=ctx.syncOwnedCompanies();const older=pending.shift(),newer=pending.shift();newer.reject(Error('latest failed'));await b;const count=events.length;older.resolve([row('old')]);await a;assert.equal(ctx.currentUser.companiesLoaded,false);assert.equal(ctx.currentUser.ownedCompanies.length,0);assert.equal(events.length,count);
+ const c=ctx.syncOwnedCompanies();const request=pending.shift();ctx.role=false;const revokedCount=events.length;request.resolve([row('revoked')]);await c;assert.equal(ctx.currentUser.companiesLoaded,false);assert.equal(events.length,revokedCount);
+ console.log('PASS A16 company request reconciliation');
+}

@@ -5189,15 +5189,17 @@ commit;
  async function syncOwnedCompanies(){
    const generation=sessionGeneration,userId=account?.user?.id;
    if(!userId||currentUser?.id!==userId||!hasVerifiedRole('employer'))return;
+   const revision=syncOwnedCompanies.revision=(syncOwnedCompanies.revision||0)+1;
+   const same=()=>revision===syncOwnedCompanies.revision&&generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId&&hasVerifiedRole('employer');
    currentUser={...currentUser,ownedCompanies:[],companiesLoaded:false};
    window.dispatchEvent(new Event('pkaa-employer-companies-change'));
    try{
      const rows=await api('/rest/v1/companies?select=id,owner_id,name,verification_status&owner_id=eq.'+encodeURIComponent(userId)+'&order=name');
-     if(generation!==sessionGeneration||account?.user?.id!==userId||currentUser?.id!==userId||!hasVerifiedRole('employer'))return;
+     if(!same())return;
      if(!Array.isArray(rows)||rows.some(row=>!row||row.owner_id!==userId||typeof row.id!=='string'||typeof row.name!=='string'))throw Error('Invalid company response.');
      currentUser={...currentUser,ownedCompanies:rows,companiesLoaded:true};
-   }catch{if(generation===sessionGeneration&&currentUser?.id===userId)currentUser={...currentUser,ownedCompanies:[],companiesLoaded:false};}
-   finally{if(generation===sessionGeneration&&account?.user?.id===userId&&currentUser?.id===userId)window.dispatchEvent(new Event('pkaa-employer-companies-change'));}
+   }catch{if(same())currentUser={...currentUser,ownedCompanies:[],companiesLoaded:false};}
+   finally{if(same())window.dispatchEvent(new Event('pkaa-employer-companies-change'));}
  }
  async function syncAccountProfile(){
    const generation=sessionGeneration,userId=account?.user?.id;
