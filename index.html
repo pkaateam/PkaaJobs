@@ -3023,6 +3023,13 @@ function openProfileModal() {
 }
 
 let persistAccountProfile=null;
+function profileRecoveryGuidance(error){
+  if(error instanceof Error && ['Profile not loaded.','Account or profile changed.','Account changed.','Sign in first.'].includes(error.message))
+    return tr("Your account or profile is no longer ready. Sign in again before editing.","គណនី ឬប្រវត្តិរូបរបស់អ្នកលែងរួចរាល់។ សូមចូលគណនីម្តងទៀតមុនកែប្រែ។","账户或个人资料已不可用。请重新登录后再编辑。");
+  if(error instanceof Error && error.message==='Profile save not confirmed.')
+    return tr("Profile save is not confirmed. Sign in again and check your saved profile before retrying.","ការរក្សាទុកប្រវត្តិរូបមិនទាន់បានបញ្ជាក់។ សូមចូលគណនីម្តងទៀត និងពិនិត្យប្រវត្តិរូបដែលបានរក្សាទុក មុនសាកល្បងឡើងវិញ។","个人资料保存尚未确认。请重新登录并检查已保存的资料后再重试。");
+  return tr("Profile could not be saved. Please sign in again or retry.","មិនអាចរក្សាទុកប្រវត្តិរូបបានទេ។ សូមចូលគណនីម្តងទៀត ឬសាកល្បងឡើងវិញ។","无法保存个人资料，请重新登录或重试。");
+}
 async function saveUserProfile(e) {
   e.preventDefault();
   if(!currentUser?.id||!persistAccountProfile)return;
@@ -3047,7 +3054,7 @@ async function saveUserProfile(e) {
     if(currentUser?.id!==owner)return;
     closeModal('profileModal');updateAuthUI();
     toast(tr("Profile saved to your account.","បានរក្សាទុកប្រវត្តិរូប។","个人资料已保存。"));
-  }catch{if(currentUser?.id!==owner)return;toast(tr("Profile could not be saved. Please sign in again or retry.","មិនអាចរក្សាទុកប្រវត្តិរូបបានទេ។ សូមចូលគណនីម្តងទៀត ឬសាកល្បងឡើងវិញ។","无法保存个人资料，请重新登录或重试。"));}
+  }catch(error){if(currentUser?.id!==owner)return;toast(profileRecoveryGuidance(error));}
   finally{button.disabled=false;}
 }
 

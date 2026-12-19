@@ -3964,3 +3964,24 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  }
  console.log('PASS A12 session continuity translations');
 }
+
+// AUTH-ZC-02-A13: actual profile recovery guidance.
+{
+ const start=source.indexOf('function profileRecoveryGuidance(error)');
+ const end=source.indexOf('async function saveUserProfile(e)',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={Error,tr:(...values)=>values[ctx.language],language:0};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const language of [0,1,2]){
+  ctx.language=language;
+  const changed=ctx.profileRecoveryGuidance(new Error('Account or profile changed.'));
+  const uncertain=ctx.profileRecoveryGuidance(new Error('Profile save not confirmed.'));
+  const fallback=ctx.profileRecoveryGuidance(new Error('private server detail'));
+  assert.notEqual(changed,uncertain);assert.notEqual(uncertain,fallback);
+  assert.ok(!fallback.includes('private server detail'));
+  for(const key of ['Profile not loaded.','Account changed.','Sign in first.'])assert.equal(ctx.profileRecoveryGuidance(new Error(key)),changed);
+  assert.equal(ctx.profileRecoveryGuidance(null),fallback);
+ }
+ assert.ok(source.includes('catch(error){if(currentUser?.id!==owner)return;toast(profileRecoveryGuidance(error));}'));
+ console.log('PASS A13 profile recovery guidance');
+}
