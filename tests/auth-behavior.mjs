@@ -4006,3 +4006,19 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  fields.cloudKey.value='sb_publishable_test';ctx.configure();assert.equal(ctx.project,'https://example.supabase.co');assert.equal(ctx.clientKey,'sb_publishable_test');
  console.log('PASS A14 connection validation and recovery');
 }
+
+// AUTH-ZC-02-A15: distinguish unconfirmed company data from confirmed empty ownership.
+{
+ const start=source.indexOf('function handlePostJobNav()'),end=source.indexOf("for (const id of ['postedFrom'",start);
+ assert.ok(start>=0&&end>start);
+ const messages=[];const ctx={currentUser:null,language:0,allowed:true,canPostAsEmployer:()=>ctx.allowed,tr:(...v)=>v[ctx.language],toast:m=>messages.push(m),$:()=>{throw Error('Blocked state must not open form');}};
+ runInNewContext(source.slice(start,end),ctx);
+ const unavailable=["Company information is not confirmed. Sign in again and check your company before posting.","ព័ត៌មានក្រុមហ៊ុនមិនទាន់បានបញ្ជាក់។ សូមចូលគណនីឡើងវិញ និងពិនិត្យក្រុមហ៊ុនរបស់អ្នកមុនពេលប្រកាសការងារ។","公司信息尚未确认。请重新登录并检查您的公司后再发布职位。"];
+ for(const language of [0,1,2]){
+  ctx.language=language;ctx.allowed=false;ctx.currentUser=null;ctx.handlePostJobNav();const denied=messages.pop();ctx.allowed=true;
+  for(const loaded of [false,undefined]){ctx.currentUser={id:'owner',companiesLoaded:loaded,ownedCompanies:[{owner_id:'owner'}]};ctx.handlePostJobNav();assert.equal(messages.pop(),unavailable[language]);}
+  ctx.currentUser={id:'owner',companiesLoaded:true,ownedCompanies:[]};ctx.handlePostJobNav();const empty=messages.pop();assert.notEqual(empty,unavailable[language]);assert.notEqual(empty,denied);
+  ctx.currentUser.ownedCompanies=[{owner_id:'other'}];ctx.handlePostJobNav();assert.equal(messages.pop(),empty);
+ }
+ console.log('PASS A15 company recovery guidance');
+}

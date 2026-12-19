@@ -3211,6 +3211,7 @@ function canPostAsEmployer(user=currentUser){return Boolean(user?.email&&hasVeri
 function canManageRecruitment(user=currentUser){return false;}
 function handlePostJobNav() {
   if(!canPostAsEmployer()){toast(tr('Sign in with a verified employer role to post vacancies.','ចូលគណនីដែលមានតួនាទីនិយោជកបានផ្ទៀងផ្ទាត់ ដើម្បីប្រកាសការងារ។','请使用已验证的雇主角色登录后发布职位。'));return;}
+  if(currentUser.companiesLoaded!==true){toast(tr('Company information is not confirmed. Sign in again and check your company before posting.','ព័ត៌មានក្រុមហ៊ុនមិនទាន់បានបញ្ជាក់។ សូមចូលគណនីឡើងវិញ និងពិនិត្យក្រុមហ៊ុនរបស់អ្នកមុនពេលប្រកាសការងារ។','公司信息尚未确认。请重新登录并检查您的公司后再发布职位。'));return;}
   const companies=currentUser.companiesLoaded===true?(currentUser.ownedCompanies||[]).filter(c=>c.owner_id===currentUser.id):[];
   if(!companies.length){toast(tr('Create or load an owned company profile before posting.','បង្កើត ឬផ្ទុកប្រវត្តិក្រុមហ៊ុនរបស់អ្នក មុនពេលប្រកាសការងារ។','发布职位前，请创建或加载您拥有的公司资料。'));return;}
   const form=$('postForm');form.reset();
