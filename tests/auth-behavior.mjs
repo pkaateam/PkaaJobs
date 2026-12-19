@@ -428,7 +428,7 @@ const resetEnd=source.indexOf(" handle('cloudSignup'",resetStart);
 assert.ok(resetStart>=0&&resetEnd>resetStart);
 let resetAction,resetCalls=[];
 const resetFields={cloudNewPassword:{value:'12345678901'},cloudConfirmPassword:{value:'12345678901'},cloudReset:{hidden:false},cloudCredentials:{hidden:true}};
-const resetContext={handle:(_,fn)=>{resetAction=fn},recoveryToken:'',location:{protocol:'https:'},el:id=>resetFields[id],project:'https://example.invalid',clientKey:'mock',fetch:async(url,options)=>{resetCalls.push({url,options});return {ok:true}},sessionGeneration:0,account:{},currentUser:{},persistSession:()=>{},clearAccountApplications:()=>{},updateAuthUI:()=>{},renderJobs:()=>{},status:()=>{}};
+const resetContext={handle:(_,fn)=>{resetAction=fn},recoveryToken:'',location:{protocol:'https:'},el:id=>resetFields[id],project:'https://example.invalid',clientKey:'mock',fetch:async(url,options)=>{resetCalls.push({url,options});return {ok:true,status:200}},sessionGeneration:0,account:{},currentUser:{},persistSession:()=>{},clearAccountApplications:()=>{},updateAuthUI:()=>{},renderJobs:()=>{},status:()=>{}};
 runInNewContext(source.slice(resetStart,resetEnd),resetContext);
 await assert.rejects(resetAction(),/new recovery link/);
 resetContext.recoveryToken='mock';resetContext.location.protocol='http:';
@@ -452,13 +452,13 @@ console.log('PASS recovery token, HTTPS, password boundary and session cleanup w
 
 resetContext.recoveryToken='mock-expired';
 resetFields.cloudNewPassword.value=resetFields.cloudConfirmPassword.value='123456789012';
-resetContext.fetch=async()=>({ok:false});
+resetContext.fetch=async()=>({ok:false,status:422});
 await assert.rejects(resetAction(),/Password update failed/);
 assert.equal(resetContext.recoveryToken,'mock-expired');
 assert.equal(resetFields.cloudNewPassword.value,'123456789012');
 let resetNotice='';
 resetContext.status=message=>{resetNotice=message};
-resetContext.fetch=async(url)=>({ok:!url.includes('/logout')});
+resetContext.fetch=async(url)=>({ok:!url.includes('/logout'),status:url.includes('/logout')?503:200});
 await resetAction();
 assert.match(resetNotice,/other sessions could not be revoked/);
 assert.equal(resetContext.recoveryToken,'');
@@ -477,6 +477,23 @@ assert.equal(resetFields.cloudCredentials.hidden,false);
 await assert.rejects(resetAction(),/new recovery link/);
 assert.equal(interruptedWrites,1);
 console.log('PASS interrupted password update cannot replay recovery token');
+
+for(const response of [undefined,{}, {ok:false}, {ok:false,status:408}, {ok:false,status:429}, {ok:false,status:500}, {ok:false,status:502}, {ok:false,status:503}, {ok:false,status:504}, {ok:true,status:500}, {ok:true}, {ok:false,status:401}, {ok:false,status:403}]){
+  resetContext.recoveryToken='mock-http';
+  resetFields.cloudNewPassword.value=resetFields.cloudConfirmPassword.value='123456789012';
+  resetFields.cloudReset.hidden=false;resetFields.cloudCredentials.hidden=true;
+  let writes=0;
+  resetContext.fetch=async()=>{writes++;return response;};
+  await assert.rejects(resetAction(),[401,403].includes(response?.status)?/new recovery link/:/failed to confirm/);
+  assert.equal(resetContext.recoveryToken,'');
+  assert.equal(resetFields.cloudNewPassword.value,'');
+  assert.equal(resetFields.cloudConfirmPassword.value,'');
+  assert.equal(resetFields.cloudReset.hidden,true);
+  assert.equal(resetFields.cloudCredentials.hidden,false);
+  await assert.rejects(resetAction(),/new recovery link/);
+  assert.equal(writes,1);
+}
+console.log('PASS ambiguous HTTP recovery responses cannot replay token');
 const recoveryLocaleStart=source.indexOf('const cloudAuthTranslations=');
 const recoveryLocaleEnd=source.indexOf('function localizeCloudAuth',recoveryLocaleStart);
 assert.ok(recoveryLocaleStart>=0 && recoveryLocaleEnd>recoveryLocaleStart);

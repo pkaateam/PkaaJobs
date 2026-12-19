@@ -5993,7 +5993,13 @@ commit;
      el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
      throw Error('Password update failed to confirm. Try signing in with your new password or request a new recovery link.');
    }
-   if(!res.ok)throw Error('Password update failed. Request a new link if expired.');
+   if(!res || res.ok!==true || !Number.isInteger(res.status) || res.status<200 || res.status>=300){
+     if(res?.ok===false && [400,422].includes(res.status))throw Error('Password update failed. Request a new link if expired.');
+     recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
+     el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
+     if(res?.ok===false && [401,403].includes(res.status))throw Error('Request a new recovery link.');
+     throw Error('Password update failed to confirm. Try signing in with your new password or request a new recovery link.');
+   }
    let revoked=false;
    try{const logout=await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});revoked=logout.ok;}catch{}
    sessionGeneration++;account=null;persistSession();currentUser=null;clearAccountApplications();updateAuthUI();renderJobs();
