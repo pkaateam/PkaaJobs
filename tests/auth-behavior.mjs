@@ -4039,3 +4039,18 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  const c=ctx.syncOwnedCompanies();const request=pending.shift();ctx.role=false;const revokedCount=events.length;request.resolve([row('revoked')]);await c;assert.equal(ctx.currentUser.companiesLoaded,false);assert.equal(events.length,revokedCount);
  console.log('PASS A16 company request reconciliation');
 }
+
+// AUTH-ZC-02-A17: confirmed save with incomplete refresh must not imply full reconciliation.
+{
+ const start=source.indexOf('async function reconcileSavedCompany('),end=source.indexOf("handle('companySave'",start);
+ assert.ok(start>=0&&end>start);
+ const row={id:'saved',owner_id:'owner'},fields={companySelect:{value:''},companyWorkspaceStatus:{textContent:''}};
+ const ctx={language:0,active:true,mode:'ok',companyWorkspaceRows:[],currentUser:{},el:id=>fields[id],tr:(...v)=>v[ctx.language],companyWorkspaceFill:()=>{},loadCompanyWorkspace:async()=>{if(ctx.mode==='workspace-error')throw Error('private detail');ctx.companyWorkspaceRows=ctx.mode==='missing'?[]:[row];if(ctx.mode==='changed')ctx.active=false;},syncOwnedCompanies:async()=>{ctx.currentUser={companiesLoaded:ctx.mode!=='sync-error',ownedCompanies:ctx.mode==='wrong-owner'?[{...row,owner_id:'other'}]:[row]};}};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const language of [0,1,2]){
+  ctx.language=language;ctx.mode='ok';await ctx.reconcileSavedCompany('saved','owner',()=>ctx.active);const success=fields.companyWorkspaceStatus.textContent;
+  for(const mode of ['workspace-error','missing','sync-error','wrong-owner']){ctx.mode=mode;await ctx.reconcileSavedCompany('saved','owner',()=>ctx.active);assert.notEqual(fields.companyWorkspaceStatus.textContent,success);assert.ok(!fields.companyWorkspaceStatus.textContent.includes('private detail'));}
+  ctx.mode='changed';fields.companyWorkspaceStatus.textContent='unchanged';await ctx.reconcileSavedCompany('saved','owner',()=>ctx.active);assert.equal(fields.companyWorkspaceStatus.textContent,'unchanged');ctx.active=true;
+ }
+ console.log('PASS A17 company save reconciliation');
+}

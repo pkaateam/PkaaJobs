@@ -6743,6 +6743,17 @@ commit;
    }catch(error){if(same())el('companyVerificationResults').textContent=tr('Submission not confirmed. Review history before retrying. Reference: ','មិនទាន់បញ្ជាក់សំណើ។ ពិនិត្យប្រវត្តិមុនសាកល្បងម្តងទៀត។ លេខយោង៖ ','提交尚未确认。重试前请查看记录。参考编号：')+requestId;}
  });
  handle('companyRefresh',loadCompanyWorkspace);
+ async function reconcileSavedCompany(savedId,owner,same){
+   const partial=()=>{if(same())el('companyWorkspaceStatus').textContent=tr('Company profile saved, but refresh is not confirmed. Refresh the company list before saving again.','បានរក្សាទុកប្រវត្តិក្រុមហ៊ុន ប៉ុន្តែមិនទាន់បញ្ជាក់ការផ្ទុកឡើងវិញ។ សូមផ្ទុកបញ្ជីក្រុមហ៊ុនឡើងវិញមុនរក្សាទុកម្តងទៀត។','公司资料已保存，但刷新尚未确认。再次保存前请刷新公司列表。');};
+   try{
+     await loadCompanyWorkspace();if(!same())return;
+     if(!companyWorkspaceRows.some(row=>row.id===savedId&&row.owner_id===owner)){partial();return;}
+     el('companySelect').value=savedId;companyWorkspaceFill();await syncOwnedCompanies();
+     if(!same())return;
+     if(currentUser.companiesLoaded!==true||!currentUser.ownedCompanies?.some(row=>row.id===savedId&&row.owner_id===owner)){partial();return;}
+     el('companyWorkspaceStatus').textContent=tr('Company profile saved.','បានរក្សាទុកប្រវត្តិក្រុមហ៊ុន។','公司资料已保存。');
+   }catch{partial();}
+ }
  handle('companySave',async()=>{
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
@@ -6756,9 +6767,7 @@ commit;
    if(!same())return;
    if(!Array.isArray(rows)||rows.length!==1||rows[0].owner_id!==owner||(id&&rows[0].id!==id))throw Error(tr('Company save not confirmed.','មិនទាន់បញ្ជាក់ការរក្សាទុកក្រុមហ៊ុន។','尚未确认公司保存。'));
    const savedId=rows[0].id;
-   await loadCompanyWorkspace();if(!same())return;
-   el('companySelect').value=savedId;companyWorkspaceFill();await syncOwnedCompanies();
-   if(same())el('companyWorkspaceStatus').textContent=tr('Company profile saved.','បានរក្សាទុកប្រវត្តិក្រុមហ៊ុន។','公司资料已保存。');
+   await reconcileSavedCompany(savedId,owner,same);
  });
  let adminVerificationRevision=0;
  el('adminVerificationCompany').addEventListener('input',()=>{
