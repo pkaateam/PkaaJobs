@@ -494,6 +494,35 @@ for(const response of [undefined,{}, {ok:false}, {ok:false,status:408}, {ok:fals
   assert.equal(writes,1);
 }
 console.log('PASS ambiguous HTTP recovery responses cannot replay token');
+for(const response of [{ok:true,status:204},{ok:true,status:200},{ok:true,status:202},{ok:true,status:500},{ok:true},{ok:false,status:401},{ok:false,status:503},undefined,'throw']){
+  resetContext.recoveryToken='mock-revoke';
+  resetContext.account={};resetContext.currentUser={};
+  resetFields.cloudNewPassword.value=resetFields.cloudConfirmPassword.value='123456789012';
+  resetFields.cloudReset.hidden=false;resetFields.cloudCredentials.hidden=true;
+  const calls=[];
+  resetContext.fetch=async(url,options)=>{
+    calls.push(options.method);
+    if(options.method==='PUT')return {ok:true,status:200};
+    assert.equal(options.headers.Authorization,'Bearer mock-revoke');
+    assert.equal(resetContext.recoveryToken,'');
+    assert.equal(resetFields.cloudNewPassword.value,'');
+    assert.equal(resetFields.cloudConfirmPassword.value,'');
+    if(response==='throw')throw Error('logout interrupted');
+    return response;
+  };
+  await resetAction();
+  assert.deepEqual(calls,['PUT','POST']);
+  assert.equal(resetContext.account,null);
+  assert.equal(resetContext.currentUser,null);
+  assert.equal(resetContext.recoveryToken,'');
+  assert.equal(resetFields.cloudReset.hidden,true);
+  assert.equal(resetFields.cloudCredentials.hidden,false);
+  assert.equal(resetNotice,[200,204].includes(response?.status)?'Password updated. Sign in with your new password.':'Password updated, but other sessions could not be revoked. Sign in and review account security.');
+  await assert.rejects(resetAction(),/new recovery link/);
+  assert.deepEqual(calls,['PUT','POST']);
+}
+console.log('PASS confirmed session revocation response and non-replay reconciliation');
+
 const recoveryLocaleStart=source.indexOf('const cloudAuthTranslations=');
 const recoveryLocaleEnd=source.indexOf('function localizeCloudAuth',recoveryLocaleStart);
 assert.ok(recoveryLocaleStart>=0 && recoveryLocaleEnd>recoveryLocaleStart);

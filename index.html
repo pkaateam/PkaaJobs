@@ -6000,8 +6000,10 @@ commit;
      if(res?.ok===false && [401,403].includes(res.status))throw Error('Request a new recovery link.');
      throw Error('Password update failed to confirm. Try signing in with your new password or request a new recovery link.');
    }
+   const revocationToken=recoveryToken;
+   recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
    let revoked=false;
-   try{const logout=await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});revoked=logout.ok;}catch{}
+   try{const logout=await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+revocationToken}});revoked=logout?.ok===true && [200,204].includes(logout.status);}catch{}
    sessionGeneration++;account=null;persistSession();currentUser=null;clearAccountApplications();updateAuthUI();renderJobs();
    recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
    el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
