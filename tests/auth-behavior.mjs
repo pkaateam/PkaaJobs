@@ -3883,3 +3883,18 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  }
  console.log('PASS A07 security verification translations');
 }
+
+// AUTH-ZC-02-A08: session protection localization.
+{
+ const start=source.indexOf('const cloudAuthTranslations=');
+ const end=source.indexOf('function localizeCloudAuth',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={locale:'en'};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const [key,values] of Object.entries({"Account changed. Discarding response.":["គណនីបានផ្លាស់ប្តូរ។ មិនប្រើលទ្ធផលឆ្លើយតបនេះទេ។","账户已变更，正在丢弃响应。"],"Session expired or credentials rejected. Sign in again.":["សម័យចូលបានផុតកំណត់ ឬព័ត៌មានចូលគណនីត្រូវបានបដិសេធ។ សូមចូលម្តងទៀត។","会话已过期或凭据被拒绝，请重新登录。"],"Sign in first.":["សូមចូលគណនីជាមុន។","请先登录。"],"Account changed.":["គណនីបានផ្លាស់ប្តូរ។","账户已变更。"]})){
+  for(const [language,expected] of [['en',key],['km',values[0]],['zh-Hans',values[1]],['en',key]]){
+   ctx.locale=language;assert.equal(ctx.cloudAuthText(key),expected);
+  }
+ }
+ console.log('PASS A08 session protection translations');
+}
