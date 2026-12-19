@@ -3948,3 +3948,19 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  }
  console.log('PASS A11 authentication validation translations');
 }
+
+// AUTH-ZC-02-A12: session continuity and recovery.
+{
+ const start=source.indexOf('const cloudAuthTranslations=');
+ const end=source.indexOf('function localizeCloudAuth',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={locale:'en'};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const [key,values] of Object.entries({"Session refresh failed. Sign out and sign in again.":["មិនអាចធ្វើបច្ចុប្បន្នភាពសម័យចូលប្រើបានទេ។ សូមចាកចេញពីគណនី រួចចូលម្តងទៀត។","会话刷新失败。请退出登录后重新登录。"],"Session changed.":["សម័យចូលប្រើបានផ្លាស់ប្តូរ។","会话已变更。"],"Invalid refreshed session.":["សម័យចូលប្រើដែលបានធ្វើបច្ចុប្បន្នភាពមិនត្រឹមត្រូវ។","刷新后的会话无效。"]})){
+  assert.ok(source.includes("throw Error('"+key+"')"));
+  for(const [language,expected] of [['en',key],['km',values[0]],['zh-Hans',values[1]],['en',key]]){
+   ctx.locale=language;assert.equal(ctx.cloudAuthText(key),expected);
+  }
+ }
+ console.log('PASS A12 session continuity translations');
+}
