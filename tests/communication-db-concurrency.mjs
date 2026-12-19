@@ -303,7 +303,10 @@ console.log('PASS scoped receipt reconciliation: confirmed record, unknown reque
    const h=await holder.done,w=await worker.done;
    assert.equal(h.code,0,h.err);
    assert.equal(w.code,3,'Expected psql SQL failure');
-   assert.ok(w.err.includes('42501:  '+denial),'Expected exact expiry denial');
+   const primary=w.err.split(/\r?\n/).filter(line=>/^ERROR:\s+/.test(line));
+   assert.equal(primary.length,1,'Expected one primary PostgreSQL error');
+   const parsed=/^ERROR:\s+([0-9A-Z]{5}):\s+(.+?)\s*$/.exec(primary[0]);
+   assert.deepEqual(parsed?.slice(1),['42501',denial],'Expected exact expiry denial');
    assert.ok(!w.out.includes('"status": "recorded"'),'Protected receipt exposed');
    assert.equal(snapshot(),before,'Expiry changed message or receipt state');
   }finally{
