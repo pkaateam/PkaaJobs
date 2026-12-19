@@ -3929,3 +3929,22 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.ok(source.includes("status(cloudAuthText('Signed in as {email} — shared vacancies unavailable.').replace('{email}',()=>account.user.email))"));
  console.log('PASS A10 account activation translations');
 }
+
+// AUTH-ZC-02-A11: authentication validation and feedback.
+{
+ const start=source.indexOf('const cloudAuthTranslations=');
+ const end=source.indexOf('function localizeCloudAuth',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={locale:'en'};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const [key,values] of Object.entries({"Use at least 12 password characters.":["សូមប្រើពាក្យសម្ងាត់យ៉ាងតិច ១២ តួអក្សរ។","密码至少需要 12 个字符。"],"Invalid authentication response.":["ការឆ្លើយតបផ្ទៀងផ្ទាត់អត្តសញ្ញាណមិនត្រឹមត្រូវ។","身份验证响应无效。"],"Signed in as {email}":["បានចូលគណនីជា {email}","已登录为 {email}"]})){
+  for(const [language,expected] of [['en',key],['km',values[0]],['zh-Hans',values[1]],['en',key]]){
+   ctx.locale=language;assert.equal(ctx.cloudAuthText(key),expected);
+  }
+ }
+ assert.ok(source.includes("status(cloudAuthText('Signed in as {email}').replace('{email}',()=>account.user.email))"));
+ for(const language of ['en','km','zh-Hans']){
+  ctx.locale=language;const email='test+$&@example.invalid';assert.ok(ctx.cloudAuthText('Signed in as {email}').replace('{email}',()=>email).includes(email));
+ }
+ console.log('PASS A11 authentication validation translations');
+}
