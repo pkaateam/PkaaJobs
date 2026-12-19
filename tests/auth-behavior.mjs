@@ -3853,3 +3853,18 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  confirmClear=true;handlers.click();assert.equal(stored,null);
  console.log('PASS bounded local advertising draft storage, explicit no-send status, malformed storage, quota and confirmed deletion');
 }
+
+// AUTH-ZC-02-A06: exact recovery translations, preserving historical assertions.
+{
+ const start=source.indexOf('const cloudAuthTranslations=');
+ const end=source.indexOf('function localizeCloudAuth',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={locale:'en'};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const [key,values] of Object.entries({"Sign out before requesting recovery.":["សូមចាកចេញពីគណនីមុនពេលស្នើសុំកំណត់ពាក្យសម្ងាត់ឡើងវិញ។","请先退出登录，再申请密码重置。"],"Enter a valid email address.":["សូមបញ្ចូលអាសយដ្ឋានអ៊ីមែលត្រឹមត្រូវ។","请输入有效的电子邮箱地址。"],"Password recovery requires HTTPS.":["ការកំណត់ពាក្យសម្ងាត់ឡើងវិញត្រូវការ HTTPS។","密码找回需要 HTTPS。"],"Browser storage is required for this recovery flow.":["ការកំណត់ពាក្យសម្ងាត់ឡើងវិញត្រូវការទំហំផ្ទុករបស់កម្មវិធីរុករក។","此密码找回流程需要浏览器存储。"],"Recovery request could not be processed. Try again later.":["មិនអាចដំណើរការសំណើបានទេ។ សូមព្យាយាមម្តងទៀតនៅពេលក្រោយ។","无法处理密码找回请求。请稍后重试。"],"If the account is eligible, check your email for a recovery link.":["ប្រសិនបើគណនីមានសិទ្ធិ សូមពិនិត្យអ៊ីមែលសម្រាប់តំណកំណត់ពាក្យសម្ងាត់ឡើងវិញ។","如果账户符合条件，请查看电子邮件中的密码重置链接。"],"Request a new recovery link.":["សូមស្នើសុំតំណកំណត់ពាក្យសម្ងាត់ឡើងវិញថ្មី។","请申请新的密码重置链接。"],"Password reset requires HTTPS.":["ការកំណត់ពាក្យសម្ងាត់ឡើងវិញត្រូវការ HTTPS។","密码重置需要 HTTPS。"],"Use at least 12 characters and matching passwords.":["សូមប្រើយ៉ាងតិច ១២ តួអក្សរ និងពាក្យសម្ងាត់ដូចគ្នា។","请使用至少 12 个字符，并确保两次密码一致。"],"Password update failed. Request a new link if expired.":["ការផ្លាស់ប្តូរពាក្យសម្ងាត់បរាជ័យ។ សូមស្នើសុំតំណថ្មីប្រសិនបើផុតកំណត់។","密码更新失败。如果链接已过期，请申请新链接。"],"Password updated. Sign in with your new password.":["បានផ្លាស់ប្តូរពាក្យសម្ងាត់។ សូមចូលដោយប្រើពាក្យសម្ងាត់ថ្មី។","密码已更新。请使用新密码登录。"],"Password updated, but other sessions could not be revoked. Sign in and review account security.":["បានផ្លាស់ប្តូរពាក្យសម្ងាត់ ប៉ុន្តែមិនអាចបិទសម័យចូលផ្សេងទៀតបានទេ។ សូមចូល និងពិនិត្យសុវត្ថិភាពគណនី។","密码已更新，但无法撤销其他会话。请登录并检查账户安全。"],"Recovery link invalid or expired. Request a new link.":["តំណកំណត់ពាក្យសម្ងាត់ឡើងវិញមិនត្រឹមត្រូវ ឬផុតកំណត់។ សូមស្នើសុំតំណថ្មី។","密码重置链接无效或已过期。请申请新链接。"]})){
+  for(const [language,expected] of [['en',key],['km',values[0]],['zh-Hans',values[1]],['en',key]]){
+   ctx.locale=language;assert.equal(ctx.cloudAuthText(key),expected);
+  }
+ }
+ console.log('PASS A06 recovery translations');
+}
