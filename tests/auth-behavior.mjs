@@ -3898,3 +3898,18 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  }
  console.log('PASS A08 session protection translations');
 }
+
+// AUTH-ZC-02-A09: recovery guidance localization.
+{
+ const start=source.indexOf('const cloudAuthTranslations=');
+ const end=source.indexOf('function localizeCloudAuth',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={locale:'en'};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const [key,values] of Object.entries({"Another account operation is in progress. Please wait.":["ប្រតិបត្តិការគណនីមួយទៀតកំពុងដំណើរការ។ សូមរង់ចាំ។","另一项账户操作正在进行，请稍候。"],"Request failed. Please try again.":["សំណើមិនបានជោគជ័យ។ សូមព្យាយាមម្តងទៀត។","请求失败，请重试。"],"Sign in to Supabase first.":["សូមចូលគណនី Supabase ជាមុន។","请先登录 Supabase。"]})){
+  for(const [language,expected] of [['en',key],['km',values[0]],['zh-Hans',values[1]],['en',key]]){
+   ctx.locale=language;assert.equal(ctx.cloudAuthText(key),expected);
+  }
+ }
+ console.log('PASS A09 recovery guidance translations');
+}
