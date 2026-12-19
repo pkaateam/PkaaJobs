@@ -3868,3 +3868,18 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  }
  console.log('PASS A06 recovery translations');
 }
+
+// AUTH-ZC-02-A07: security verification localization.
+{
+ const start=source.indexOf('const cloudAuthTranslations=');
+ const end=source.indexOf('function localizeCloudAuth',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={locale:'en'};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const [key,values] of Object.entries({"Verification expired. Complete it again.":["ការផ្ទៀងផ្ទាត់បានផុតកំណត់។ សូមបំពេញម្តងទៀត។","验证已过期，请重新完成验证。"],"Security verification unavailable. Please retry.":["ការផ្ទៀងផ្ទាត់សុវត្ថិភាពមិនអាចប្រើបានទេ។ សូមព្យាយាមម្តងទៀត។","安全验证暂不可用，请重试。"],"Could not load security verification. Reload to retry.":["មិនអាចផ្ទុកការផ្ទៀងផ្ទាត់សុវត្ថិភាពបានទេ។ សូមផ្ទុកទំព័រឡើងវិញដើម្បីព្យាយាមម្តងទៀត។","无法加载安全验证，请重新加载页面后重试。"],"An authentication request is already in progress.":["សំណើផ្ទៀងផ្ទាត់អត្តសញ្ញាណកំពុងដំណើរការរួចហើយ។","已有身份验证请求正在处理。"]})){
+  for(const [language,expected] of [['en',key],['km',values[0]],['zh-Hans',values[1]],['en',key]]){
+   ctx.locale=language;assert.equal(ctx.cloudAuthText(key),expected);
+  }
+ }
+ console.log('PASS A07 security verification translations');
+}
