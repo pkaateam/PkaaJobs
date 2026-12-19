@@ -3913,3 +3913,19 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  }
  console.log('PASS A09 recovery guidance translations');
 }
+
+// AUTH-ZC-02-A10: account activation and recovery guidance.
+{
+ const start=source.indexOf('const cloudAuthTranslations=');
+ const end=source.indexOf('function localizeCloudAuth',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={locale:'en'};
+ runInNewContext(source.slice(start,end),ctx);
+ for(const [key,values] of Object.entries({"Registration requested. Check your email if confirmation is enabled, then sign in.":["បានស្នើសុំចុះឈ្មោះ។ សូមពិនិត្យអ៊ីមែលប្រសិនបើត្រូវការបញ្ជាក់ រួចចូលគណនី។","已提交注册请求。如需确认，请查收邮件，然后登录。"],"Email confirmation received. Sign in to verify your account.":["បានទទួលការបញ្ជាក់អ៊ីមែល។ សូមចូលគណនីដើម្បីផ្ទៀងផ្ទាត់គណនីរបស់អ្នក។","已收到邮件确认，请登录以验证账户。"],"Enter and confirm your new password.":["សូមបញ្ចូល និងបញ្ជាក់ពាក្យសម្ងាត់ថ្មីរបស់អ្នក។","请输入并确认新密码。"],"Signed in as {email} — shared vacancies unavailable.":["បានចូលគណនីជា {email} — មិនអាចបង្ហាញការងាររួមបានទេ។","已登录为 {email} — 共享职位暂不可用。"]})){
+  for(const [language,expected] of [['en',key],['km',values[0]],['zh-Hans',values[1]],['en',key]]){
+   ctx.locale=language;assert.equal(ctx.cloudAuthText(key),expected);
+  }
+ }
+ assert.ok(source.includes("status(cloudAuthText('Signed in as {email} — shared vacancies unavailable.').replace('{email}',()=>account.user.email))"));
+ console.log('PASS A10 account activation translations');
+}
