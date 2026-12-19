@@ -477,6 +477,18 @@ assert.equal(resetFields.cloudCredentials.hidden,false);
 await assert.rejects(resetAction(),/new recovery link/);
 assert.equal(interruptedWrites,1);
 console.log('PASS interrupted password update cannot replay recovery token');
+const recoveryLocaleStart=source.indexOf('const cloudAuthTranslations=');
+const recoveryLocaleEnd=source.indexOf('function localizeCloudAuth',recoveryLocaleStart);
+assert.ok(recoveryLocaleStart>=0 && recoveryLocaleEnd>recoveryLocaleStart);
+const recoveryLocaleContext={locale:'en'};
+runInNewContext(source.slice(recoveryLocaleStart,recoveryLocaleEnd),recoveryLocaleContext);
+const recoveryMessage="Password update failed to confirm. Try signing in with your new password or request a new recovery link.";
+for(const [language,expected] of [["km","មិនអាចបញ្ជាក់ថាការផ្លាស់ប្តូរពាក្យសម្ងាត់បានជោគជ័យទេ។ សូមសាកល្បងចូលដោយប្រើពាក្យសម្ងាត់ថ្មី ឬស្នើសុំតំណសង្គ្រោះថ្មី។"],["zh-Hans","无法确认密码是否已更新。请尝试使用新密码登录，或申请新的密码重置链接。"],["en","Password update failed to confirm. Try signing in with your new password or request a new recovery link."],["km","មិនអាចបញ្ជាក់ថាការផ្លាស់ប្តូរពាក្យសម្ងាត់បានជោគជ័យទេ។ សូមសាកល្បងចូលដោយប្រើពាក្យសម្ងាត់ថ្មី ឬស្នើសុំតំណសង្គ្រោះថ្មី។"]]){
+  recoveryLocaleContext.locale=language;
+  assert.equal(recoveryLocaleContext.cloudAuthText(recoveryMessage),expected);
+}
+console.log('PASS multilingual interrupted recovery guidance');
+
 
 
 
