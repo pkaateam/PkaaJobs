@@ -20,7 +20,9 @@ begin
  end if;
  perform private.communication_lock_actor(p_role);
  perform 1 from auth.sessions s where s.id=p_session_id and s.user_id=actor for share;
- if not found or not coalesce(private.account_access_allowed(),false) then
+ if not found or not coalesce(private.account_access_allowed(),false)
+ or not exists (select 1 from auth.sessions s where s.id=p_session_id and s.user_id=actor
+  and (s.not_after is null or s.not_after>pg_catalog.clock_timestamp())) then
   raise exception 'Communication session unavailable' using errcode='42501';
  end if;
  return true;
@@ -86,7 +88,9 @@ begin
  from private.application_message_requests r join public.application_messages m on m.id=r.message_id
  where r.sender_id=actor and r.request_id=p_request_id and m.sender_id=actor and m.application_id=p_application_id;
  if not coalesce(private.can_access_application_message(p_application_id,false),false)
- or not coalesce(private.account_access_allowed(),false) then
+ or not coalesce(private.account_access_allowed(),false)
+ or not exists (select 1 from auth.sessions s where s.id=p_session_id and s.user_id=actor
+  and (s.not_after is null or s.not_after>pg_catalog.clock_timestamp())) then
   raise exception 'Receipt unavailable' using errcode='42501';
  end if;
  return jsonb_build_object('status',case when stored_id is null then 'unconfirmed' else 'recorded' end,
