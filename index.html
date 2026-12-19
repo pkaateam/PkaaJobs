@@ -5985,7 +5985,14 @@ commit;
    if(location.protocol!=='https:')throw Error('Password reset requires HTTPS.');
    const password=el('cloudNewPassword').value;
    if(password.length<12||password!==el('cloudConfirmPassword').value)throw Error('Use at least 12 characters and matching passwords.');
-   const res=await fetch(project+'/auth/v1/user',{method:'PUT',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken,'Content-Type':'application/json'},body:JSON.stringify({password})});
+   let res;
+   try{
+     res=await fetch(project+'/auth/v1/user',{method:'PUT',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken,'Content-Type':'application/json'},body:JSON.stringify({password})});
+   }catch{
+     recoveryToken='';el('cloudNewPassword').value=el('cloudConfirmPassword').value='';
+     el('cloudReset').hidden=true;el('cloudCredentials').hidden=false;
+     throw Error('Password update failed to confirm. Try signing in with your new password or request a new recovery link.');
+   }
    if(!res.ok)throw Error('Password update failed. Request a new link if expired.');
    let revoked=false;
    try{const logout=await fetch(project+'/auth/v1/logout?scope=global',{method:'POST',headers:{apikey:clientKey,Authorization:'Bearer '+recoveryToken}});revoked=logout.ok;}catch{}

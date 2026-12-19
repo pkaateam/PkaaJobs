@@ -464,6 +464,20 @@ assert.match(resetNotice,/other sessions could not be revoked/);
 assert.equal(resetContext.recoveryToken,'');
 assert.equal(resetFields.cloudNewPassword.value,'');
 console.log('PASS recovery failure and session revocation warning');
+resetContext.recoveryToken='mock-interrupted';
+resetFields.cloudNewPassword.value=resetFields.cloudConfirmPassword.value='123456789012';
+let interruptedWrites=0;
+resetContext.fetch=async()=>{interruptedWrites++;throw Error('transport interrupted');};
+await assert.rejects(resetAction(),/failed to confirm/);
+assert.equal(resetContext.recoveryToken,'');
+assert.equal(resetFields.cloudNewPassword.value,'');
+assert.equal(resetFields.cloudConfirmPassword.value,'');
+assert.equal(resetFields.cloudReset.hidden,true);
+assert.equal(resetFields.cloudCredentials.hidden,false);
+await assert.rejects(resetAction(),/new recovery link/);
+assert.equal(interruptedWrites,1);
+console.log('PASS interrupted password update cannot replay recovery token');
+
 
 
 const handlerStart=source.indexOf('function handle(id,fn){');
