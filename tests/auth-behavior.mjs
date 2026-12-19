@@ -3985,3 +3985,24 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  assert.ok(source.includes('catch(error){if(currentUser?.id!==owner)return;toast(profileRecoveryGuidance(error));}'));
  console.log('PASS A13 profile recovery guidance');
 }
+
+// AUTH-ZC-02-A14: connection validation and multilingual recovery.
+{
+ const start=source.indexOf('const cloudAuthTranslations=');
+ const end=source.indexOf('function localizeCloudAuth',start);
+ const cs=source.indexOf('function configure(){',end),ce=source.indexOf('async function api(',cs);
+ assert.ok(start>=0&&end>start&&cs>end&&ce>cs);
+ const fields={cloudUrl:{value:''},cloudKey:{value:'sb_publishable_test'}};
+ const ctx={URL,locale:'en',el:id=>fields[id],project:'unchanged',clientKey:'unchanged'};
+ runInNewContext(source.slice(start,end),ctx);
+ runInNewContext(source.slice(cs,ce),ctx);
+ const translations={"Enter your HTTPS Supabase project URL.":["សូមបញ្ចូល URL គម្រោង Supabase ដែលប្រើ HTTPS។","请输入使用 HTTPS 的 Supabase 项目网址。"],"Use the Supabase publishable key starting with sb_publishable_.":["សូមប្រើសោសាធារណៈ Supabase ដែលចាប់ផ្តើមដោយ sb_publishable_។","请使用以 sb_publishable_ 开头的 Supabase 可发布密钥。"]};
+ for(const [key,values] of Object.entries(translations))for(const [language,expected] of [['en',key],['km',values[0]],['zh-Hans',values[1]],['en',key]]){ctx.locale=language;assert.equal(ctx.cloudAuthText(key),expected);}
+ for(const value of ['', 'not a URL','http://example.supabase.co','https://example.invalid','https://example.supabase.co.evil.invalid']){
+  fields.cloudUrl.value=value;assert.throws(()=>ctx.configure(),{message:'Enter your HTTPS Supabase project URL.'});assert.equal(ctx.project,'unchanged');assert.equal(ctx.clientKey,'unchanged');
+ }
+ fields.cloudUrl.value='https://example.supabase.co';
+ for(const value of ['', 'sb_secret_test','sb_publishable_','invalid']){fields.cloudKey.value=value;assert.throws(()=>ctx.configure(),{message:'Use the Supabase publishable key starting with sb_publishable_.'});assert.equal(ctx.project,'unchanged');assert.equal(ctx.clientKey,'unchanged');}
+ fields.cloudKey.value='sb_publishable_test';ctx.configure();assert.equal(ctx.project,'https://example.supabase.co');assert.equal(ctx.clientKey,'sb_publishable_test');
+ console.log('PASS A14 connection validation and recovery');
+}
