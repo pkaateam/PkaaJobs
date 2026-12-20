@@ -375,3 +375,19 @@ jobs:
           node-version: '22'
       - name: Discover offline checks including vacancy imports and messaging
         run: node scripts/verify-backend.mjs
+  messaging-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked test driver
+        run: npm ci --prefix tests/postgres --ignore-scripts --no-audit --no-fund
+      - name: Exercise message submissions against disposable PostgreSQL
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          bash tests/postgres/run.sh
