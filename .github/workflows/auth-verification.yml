@@ -3,7 +3,7 @@ on:
   push:
     branches:
       - develop/build-006-authentication
-      - develop/ux-r58-int-r01-authoritative-recovery
+      - staging/p0-phase1
   pull_request:
     branches:
       - main

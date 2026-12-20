@@ -1,7 +1,7 @@
 name: UX-R58-INT-R01-A scoped native integration acceptance
 on:
   push:
-    branches: [develop/ux-r58-int-r01-authoritative-recovery]
+    branches: [staging/p0-phase1]
 permissions:
   contents: read
 concurrency:

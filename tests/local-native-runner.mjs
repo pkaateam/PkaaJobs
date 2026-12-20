@@ -10,6 +10,7 @@ import {verifyFounderRuntime} from './local-founder-runtime.mjs';
 import {withLocalFixtures} from './local-fixture-provisioning.mjs';
 import {runFixtureHarnesses} from './local-acceptance-runner.mjs';
 import {runAuthenticatedBrowser} from './local-authenticated-browser.mjs';
+import {verifyCandidateAlertCloudRuntime} from './candidate-alert-cloud-runtime.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emails=/^pkaajobs-(?:admin-test-(?:admin|candidate|employer)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 function database(env){
@@ -2509,7 +2510,11 @@ async function verifyRecruitment(env,fixtures,db,lifecycle,adapter){
   console.log('PASS employer cannot replace or delete reviewed evidence; original bytes and review records preserved');
   console.log('PASS real resubmission following rejection, independent review history and verified identity protection');
   stage='vacancy-draft-create';
-  const draft=await row(employer,'/rest/v1/jobs','POST',{id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString()});
+  const draft=await row(employer,'/rest/v1/jobs','POST',{
+   id:job,company_id:company,created_by:employer.id,title:'Synthetic release vacancy',
+   description:'Disposable fixture only',status:'draft',expires_at:new Date(Date.now()+7*86400000).toISOString(),
+   location:'Phnom Penh',employment_type:'Internship',work_mode:'Hybrid'
+  });
   stage='vacancy-draft-response';
   assert.equal(draft.status,'draft');assert.equal(draft.published_at,null);
   stage='vacancy-draft-anonymous-denial';await denied(await call(null,jobPath));
@@ -2553,6 +2558,24 @@ async function verifyRecruitment(env,fixtures,db,lifecycle,adapter){
   assert.equal(initialReviews.length,2);for(const decision of [rejectionReview,moderation])assert.equal(initialReviews.filter(e=>e.action===decision.p_decision&&e.reviewer_id===admin.id&&e.notes===decision.p_notes).length,1);
   for(const actor of [null,candidate,employer,other])await denied(await call(actor,reviewAuditPath));
   console.log('PASS real draft privacy, rejection reason, corrected resubmission, stale review denial, publication and restricted moderation history');
+  stage='public-vacancy-filters';
+  const discoveryFilters={
+   select:'id,location,employment_type,work_mode,companies!inner(verification_status)',
+   id:'eq.'+job,'companies.verification_status':'eq.verified',status:'eq.approved',
+   location:'ilike.*Phnom Penh*',employment_type:'eq.Internship',work_mode:'eq.Hybrid'
+  };
+  const discoveryPath=filters=>'/rest/v1/jobs?'+new URLSearchParams({...discoveryFilters,...filters});
+  const discovered=await row(null,discoveryPath());
+  assert.equal(discovered.id,job);
+  assert.equal(discovered.location,'Phnom Penh');
+  assert.equal(discovered.employment_type,'Internship');
+  assert.equal(discovered.work_mode,'Hybrid');
+  for(const mismatch of [{location:'ilike.*Siem Reap*'},{employment_type:'eq.Full-time'},{work_mode:'eq.Remote'}]){
+   const result=await call(null,discoveryPath(mismatch));
+   assert.equal(result.status,200,'Filtered public vacancy request failed');
+   assert.deepEqual(await result.json(),[],'A nonmatching vacancy was returned');
+  }
+  console.log('PASS public vacancy discovery combines location, employment type and work mode');
   stage='commercial-records';
   // Disposable records only: no gateway, charge, real payment or external advertisement.
   const ad=randomUUID(),payment=randomUUID(),adPath='/rest/v1/advertisements?id=eq.'+ad,paymentPath='/rest/v1/sponsor_payments?id=eq.'+payment;
@@ -3443,8 +3466,8 @@ async function main(){
  assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF) || (
    process.env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
    process.env.GITHUB_EVENT_NAME==='push' &&
-   process.env.GITHUB_REF==='refs/heads/develop/ux-r58-int-r01-authoritative-recovery' &&
-   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/develop/ux-r58-int-r01-authoritative-recovery' &&
+   process.env.GITHUB_REF==='refs/heads/staging/p0-phase1' &&
+   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/p0-phase1' &&
    process.env.GITHUB_JOB==='runtime'
  ));
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
@@ -3667,7 +3690,7 @@ async function main(){
   }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center'){await dbAdapter.installFounderSessionReview();await verifyFounderRuntime(env,fixtures);}await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center')await verifyFounderRuntime(env,fixtures,lifecycle,true);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center'){await dbAdapter.installFounderSessionReview();await verifyFounderRuntime(env,fixtures);}await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);if(process.env.GITHUB_REF==='refs/heads/staging/p0-phase1')await verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lifecycle});if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center')await verifyFounderRuntime(env,fixtures,lifecycle,true);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}

@@ -11,8 +11,8 @@ assert.equal(process.env.GITHUB_ACTIONS,'true');
 assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF) || (
    process.env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
    process.env.GITHUB_EVENT_NAME==='push' &&
-   process.env.GITHUB_REF==='refs/heads/develop/ux-r58-int-r01-authoritative-recovery' &&
-   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/develop/ux-r58-int-r01-authoritative-recovery' &&
+   process.env.GITHUB_REF==='refs/heads/staging/p0-phase1' &&
+   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/p0-phase1' &&
    process.env.GITHUB_JOB==='runtime'
  ),'Unapproved disposable runtime branch');
 const route='/result/'+randomUUID();

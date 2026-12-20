@@ -6,7 +6,7 @@ import {withAccountTargetLock} from './account-access-journal-adapter.mjs';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function createAdministratorRequestAuthorizer({connect,verifyCredential,now=Date.now}){
  if(typeof connect!=='function'||typeof verifyCredential!=='function')throw Error('Trusted request authorization dependencies required');
- const transaction=createVerifiedTransaction({verifyCredential,now});
+ const transaction=createVerifiedTransaction({verifyCredential,now,requireLiveSession:true});
  // Use one combined check and consume operation, binding the rate-limit
  // debit to the same verified credential, not a user-supplied actor ID.
  return async credential=>{

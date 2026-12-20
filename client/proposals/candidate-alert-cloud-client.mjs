@@ -14,6 +14,11 @@ function checked(r,owner){
  return Object.freeze({id:r.id,...preferences(Object.fromEntries(keys.map(k=>[k,r[k]])))});
 }
 const same=(a,b)=>keys.every(k=>a[k]===b[k]);
+// A conservative local check mirrors the database's ASCII case-insensitive
+// keyword/location uniqueness. The database remains authoritative for Unicode
+// collation and concurrent changes. Pausing is not a distinct preference.
+const asciiLower=value=>value.replace(/[A-Z]/g,c=>c.toLowerCase());
+export const duplicateAlertPreference=(a,b)=>asciiLower(a.keyword)===asciiLower(b.keyword)&&a.industry===b.industry&&asciiLower(a.location)===asciiLower(b.location)&&a.experience===b.experience&&a.frequency===b.frequency;
 export function createCandidateCloudAlerts({enabled=false,getSession,request,newId}={}){
  if([getSession,request,newId].some(f=>typeof f!=='function'))throw Error('Trusted dependencies required');
  let identity=null,revision=0,busy=false,loaded=false,rows=new Map();
@@ -48,6 +53,7 @@ export function createCandidateCloudAlerts({enabled=false,getSession,request,new
     if(rows.size>=30||desired.paused!==true)throw Error('New alerts must be paused and within quota');
     id=newId();if(!uuid(id)||rows.has(id))throw Error('Invalid alert identity');
    }else if(!uuid(id)||!rows.has(id)||confirmed!==true)throw Error('Confirmed visible alert required');
+   if(desired&&[...rows.values()].some(row=>row.id!==id&&duplicateAlertPreference(row,desired)))throw Error('Duplicate alert preferences');
    const prior=rows.get(id),extra={id:'eq.'+id};
    // Equality filters on the last loaded snapshot prevent silent stale edits.
    if(prior)for(const k of keys)extra[k]='eq.'+String(prior[k]);

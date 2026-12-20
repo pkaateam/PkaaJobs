@@ -1,0 +1,172 @@
+name: CAN-R07 isolated integration acceptance
+on:
+  push:
+    branches: [staging/p0-phase1]
+permissions:
+  contents: read
+jobs:
+  alert-components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/int-r03-b-alert-*.test.mjs
+      - run: node --test tests/can-r07-published-matching.test.mjs
+      - name: Verify shared recovery composition remains inactive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object server/proposals/account-access-recovery-handlers.mjs)" = ac4e6edc4670029c37a7983f5d5f395c96606e0f
+          node --test tests/can-r07-account-recovery-boundary.test.mjs
+      - name: Verify accepted shared account lifecycle regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object server/proposals/account-access-service.mjs)" = 81da7d9dbc9445701b16a03d49680d0c5c962898
+          test "$(git hash-object server/proposals/account-access-reconciliation-service.mjs)" = 3a11996f40d5f1e03a1539a8eb791471fdf2e413
+          test "$(git hash-object server/proposals/administrator-request-authorizer.mjs)" = a4374e28524df2317ad2e455b7657df8a7d761a3
+          test "$(git hash-object tests/account-access-orchestrator.mjs)" = 589d842451a0679be8d6899e0e13af2a5020fd02
+          node tests/account-access-orchestrator.mjs
+      - name: Verify and execute recovered CAN-R07 historical component evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object server/proposals/candidate-alert-notification-review.mjs)" = 3266ead45cf18b0c355cd9437ae2dee408d7ed7f
+          test "$(git hash-object tests/candidate-alert-cloud-client.mjs)" = ac2b0bc3145bf0f456c73ba513b6fd7c075affc9
+          test "$(git hash-object tests/candidate-alert-workspace.mjs)" = b6d3bfb23abeac596f272cdd299ec71ea020193f
+          node tests/candidate-alert-cloud-client.mjs
+          node tests/candidate-alert-workspace.mjs
+      - name: Verify recovered review-only consent and reservation regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object server/proposals/verified-candidate-consent.mjs)" = 7f7d3c7997d67282dffdfc6b8e02c5a16eca1023
+          test "$(git hash-object server/proposals/candidate-reservation-review-http.mjs)" = e03c8291b2c31e6dbd391b1e1d9759b902ece9ee
+          test "$(git hash-object tests/verified-candidate-consent.mjs)" = 9174ffa038787d18818139b94a4dc81c72a76af9
+          node tests/verified-candidate-consent.mjs
+      - name: Verify reconciled runtime inputs (integrity and syntax only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/candidate-alert-cloud-runtime.mjs)" = ab1182b02b0d3a6047237b5a2248f150a9c5280e
+          node --check tests/candidate-alert-cloud-runtime.mjs
+          test "$(git hash-object tests/candidate-alert-lifecycle-races.mjs)" = 982b0afae7bca7365d3460d96cc6b97b9aab16ff
+          node --check tests/candidate-alert-lifecycle-races.mjs
+          test "$(git hash-object tests/protected-provider-lifecycle-runtime.mjs)" = 6f49cf82f1cba23ddd2100b0849e85b9be421631
+          node --check tests/protected-provider-lifecycle-runtime.mjs
+          test "$(git hash-object tests/local-candidate-consent-runtime.mjs)" = 630c6b483e7c69025a80a24ea032ef7640157812
+          node --check tests/local-candidate-consent-runtime.mjs
+      - name: Check reconciled browser and disposable fixture contracts (offline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tests/local-authenticated-browser.mjs)" = f58517a7fc7595827ca4bb3d1412fadfcd28baec
+          test "$(git hash-object tests/local-fixture-provisioning.mjs)" = 816684aeb2c2515e24aee3b5ef561a3db7dd6ab5
+          test "$(git hash-object tests/can-r07-runtime-context.mjs)" = b88faefc2c2bd874b482d66d97c6faced0665065
+          test "$(git hash-object tests/communication-fixture-psql.mjs)" = d36638aa2e04e50eb03e5dac01e6e8fbb43a7550
+          node --check tests/local-authenticated-browser.mjs
+          node tests/local-fixture-provisioning.mjs --self-test
+          test "$(git hash-object tests/local-backup-restore.sh)" = 4c3386d06f44de389418382ebd5f17df2debad1e
+          bash -n tests/local-backup-restore.sh
+          node --test tests/communication-fixture-branch.test.mjs
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/int-r03-b-alert-browser.mjs
+      - run: node tests/can-r07-native-host-browser.mjs
+
+  foundation-schema-isolated-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci-schema-fixture
+          POSTGRES_DB: pkaa_foundation_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pkaa_foundation_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact revision and recovered historical alert blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git hash-object database/review/smart-job-alerts.sql)" = 73523a426e0b9fdd22fd1133cdd75f014d73875e
+          test "$(git hash-object database/review/smart-job-alerts-lifecycle.sql)" = 5b59650376c469376d76ccd249259107246000ec
+          test "$(git hash-object database/review/candidate-alert-notification-eligibility.sql)" = 4220f956418d5bac157a5d5265361962f5a653f1
+          test "$(git hash-object database/review/candidate-alert-notification-reservation.sql)" = 249f6391a7700da85248f900917fec4484da1e25
+          test "$(git hash-object tests/smart-job-alerts-db.sql)" = 099958277343d0cf180a438d3e18732a5ef68c35
+          test "$(git hash-object tests/smart-job-alerts-concurrency.mjs)" = 6dd160f88f97296df8dfb7b11232d7af463a7dbf
+          test "$(git hash-object tests/candidate-alert-quota-order-db.sql)" = 06666fd020af0e14de8473f135d608e0a8c51d07
+          test "$(git hash-object tests/foundation-schema-fixture-assertions.mjs)" = 581511d4b57afb1dd082ffde0aca44ec13979ff1
+      - name: Compile recovered Foundation schema in disposable PostgreSQL
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          node tests/foundation-schema-fixture.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-reference.mjs --emit-review-sql | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+          node tests/foundation-schema-fixture-assertions.mjs | docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1
+      - name: Communication multi-connection security acceptance
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: node tests/communication-db-concurrency.mjs
+      - name: Private business administration proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/business-administration.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/business-administration-db.sql
+      - name: Private vacancy import review schema checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/vacancy-import-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/vacancy-import-review-db.sql
+          node tests/vacancy-daily-reservation-concurrency.mjs
+      - name: Private privacy review proposal checks
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/privacy-review.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/privacy-review-db.sql
+      - name: Smart Job Alerts owner-scoped database acceptance
+        shell: bash
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < database/review/smart-job-alerts.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -U postgres -d pkaa_foundation_fixture -v ON_ERROR_STOP=1 < tests/smart-job-alerts-db.sql
+          node tests/smart-job-alerts-concurrency.mjs

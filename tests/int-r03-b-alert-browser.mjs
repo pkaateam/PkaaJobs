@@ -29,6 +29,7 @@ try{
     window.calls=0; window.writes=0; window.loseReply=false; let rows=[];
     const workspace=createCandidateAlertWorkspace({enabled:true,document,root:document.querySelector('#candidateCloudAlertRoot'),getSession:()=>session,newId:()=>owner,request:async(path,method,body)=>{window.calls++;const q=new URLSearchParams(path.split('?')[1]);const who=q.get('user_id').slice(3);if(method==='GET')return rows.filter(r=>r.user_id===who);window.writes++;if(method==='POST'){rows.push(body);if(window.loseReply){window.loseReply=false;throw Error('Synthetic lost response');}return [body];}const id=q.get('id').slice(3);const i=rows.findIndex(r=>r.id===id&&r.user_id===who);if(i<0)return [];if(method==='DELETE')return rows.splice(i,1);rows[i]={...rows[i],...body};return [rows[i]];}});
     window.expire=()=>{session={...session,verified:false};workspace.sync(locale);};
+    window.invalidateWithoutEvent=()=>{session={...session,verified:false};};
     window.signout=()=>{session=null;workspace.sync(locale);};
     window.switchAccount=()=>{session={owner:'97000000-0000-4000-8000-000000000099',generation:2,role:'candidate',verified:true};workspace.sync(locale);};
     workspace.sync(locale);
@@ -47,6 +48,13 @@ try{
    assert.equal(await selected.evaluate(n=>getComputedStyle(n).forcedColorAdjust),'none');
    await page.emulateMedia({forcedColors:'none'});
    assert.equal(await selected.evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(16, 43, 70)');
+   // Session invalidation can precede the host lifecycle event. Interaction must clear stale UI.
+   await page.evaluate(()=>window.invalidateWithoutEvent());
+   await page.getByRole('button',{name:label,exact:true}).click();
+   assert.equal(await page.locator('#candidateCloudAlertRoot button').count(),0);
+   assert.equal(await page.locator('#candidateCloudAlertRoot').evaluate(root=>root.hidden),true);
+   assert.equal(await page.evaluate(()=>window.calls),1);
+   assert.equal(await page.evaluate(()=>window.writes),0);
    await page.evaluate(()=>window.switchAccount());
    assert.equal(await page.locator('input').count(),0);
    assert.equal(await page.evaluate(()=>window.calls),1);
@@ -67,10 +75,22 @@ try{
     assert.equal(await page.evaluate(()=>window.writes),0);
     await confirm();await refresh();
     await page.locator('article').getByRole('heading',{name:'Synthetic engineer'}).waitFor();
+    const [duplicateNotice,consentNotice]={
+     en:['An alert with these preferences already exists. Edit that alert instead.','Resuming an alert changes its saved preference only. It does not grant notification consent or authorize delivery.'],
+     km:['មានការជូនដំណឹងដែលមានចំណូលចិត្តដូចគ្នារួចហើយ។ សូមកែប្រែការជូនដំណឹងនោះ។','ការបន្តការជូនដំណឹងគ្រាន់តែផ្លាស់ប្តូរចំណូលចិត្តដែលបានរក្សាទុកប៉ុណ្ណោះ។ វាមិនផ្តល់ការយល់ព្រម ឬអនុញ្ញាតឱ្យផ្ញើការជូនដំណឹងទេ។'],
+     'zh-Hans':['具有相同偏好的提醒已存在，请编辑该提醒。','恢复提醒仅更改已保存的偏好，不代表同意接收通知，也不授权发送。']
+    }[locale];
+    await page.locator('input').first().fill('SYNTHETIC ENGINEER');
+    await click(create);
+    await page.getByText(duplicateNotice,{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:confirmation,exact:true}).count(),0);
+    assert.equal(await page.evaluate(()=>window.writes),1);
     await page.locator('article input').first().fill('Synthetic analyst');
     await click(edit);await confirm();await refresh();
     await page.locator('article').getByRole('heading',{name:'Synthetic analyst'}).waitFor();
-    await click(resume);await confirm();await refresh();
+    await click(resume);
+    await page.getByText(consentNotice,{exact:true}).waitFor();
+    await confirm();await refresh();
     await click(pause);await confirm();await refresh();
     await click(remove);await confirm();await refresh();
     assert.equal(await page.locator('article').count(),0);

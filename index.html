@@ -2835,7 +2835,7 @@ function leaveAccount() {
 // Applications Management
 function applicationStorageKey(userId){if(!userId)throw Error('Account required.');return 'pkaajobs_applications:'+userId;}
 function loadAccountApplications(){savedJobIds=[];showingOnlySaved=false;if(currentUser?.id){const bookmarks=readLocal('pkaajobs_saved_jobs:'+currentUser.id,[]);if(Array.isArray(bookmarks))savedJobIds=[...new Set(bookmarks.filter(id=>(Number.isSafeInteger(id)&&id>0)||(typeof id==='string'&&/^cloud:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))))];}myApplications=[];if(!currentUser?.id)return;const rows=readLocal(applicationStorageKey(currentUser.id),[]);if(Array.isArray(rows))myApplications=rows.filter(row=>row?.applicantId===currentUser.id);}
-let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null,getPublishedQuickOptions=null,openPublishedQuickApply=null;
+let resetCompanyWorkspace=null,resetSharedVacancies=null,renderHomeShared=null,togglePublishedBookmark=null,getPublishedQuickOptions=null,getPublishedAlertOptions=null,openPublishedQuickApply=null;
 function clearAccountApplications(){window.dispatchEvent(new Event('pkaa-business-reset'));$('candidateSavedJobsSummary')?.replaceChildren();applyFormRevision++;$('inboxItems')?.replaceChildren();closeModal('qualityInbox');if($('devicePrivacyStatus'))$('devicePrivacyStatus').textContent='';if($('toast')){$('toast').textContent='';$('toast').classList.remove('show');}$('adminMessageReportRecords')?.replaceChildren();$('adminMessageReportStatus')?.replaceChildren();if($('adminMessageModeration'))$('adminMessageModeration').open=false;if($('adminMessageReportFilter'))$('adminMessageReportFilter').value='pending';
   for(const id of ['adminAccountAccessTarget','adminAccountAccessReason','adminReconciliationRequest'])if($(id))$(id).value='';$('adminReconciliationRecords')?.replaceChildren();
   if($('adminMenuEntry'))$('adminMenuEntry').hidden=true;
@@ -5166,9 +5166,9 @@ commit;
    lockLocalAdmin();
    updateAuthUI();
    try{
-     const rows=await api('/rest/v1/user_roles?select=role&user_id=eq.'+encodeURIComponent(userId));
+     const rows=await api('/rest/v1/user_roles?select=user_id,role&user_id=eq.'+encodeURIComponent(userId));
      if(!same())return;
-     if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.role!=='string'))throw Error('Invalid role response.');
+     if(!Array.isArray(rows)||rows.some(row=>row?.user_id!==userId||typeof row.role!=='string'))throw Error('Invalid role response.');
      const roles=[...new Set(rows.map(row=>row.role).filter(role=>['candidate','employer','admin','moderator'].includes(role)))];
      currentUser={...currentUser,verifiedRoles:roles,rolesVerified:true};
      updateAuthUI();
@@ -9101,6 +9101,14 @@ async function loadAdminVacancyPage(term,cursors){
    const eligible=catalog.filter(j=>j?.cloudId&&uuid.test(j.cloudId)&&counts.get(j.cloudId)===1&&j.approved===true&&j.status==='approved'&&currentVacancyExpiry(j.expires_at)&&typeof j.title==='string'&&j.title.trim());
    return {items:eligible.slice(0,1000).map(j=>({id:j.cloudId,title:j.title,company:j.company||'',location:j.location||''})),truncated:eligible.length>1000};
  };
+ // CAN-R07: reuse the existing published quick-vacancy contract; no new fetch or AI consent.
+ getPublishedAlertOptions=()=>{
+   const snapshot=getPublishedQuickOptions(),byId=new Map(catalog.filter(j=>j?.cloudId).map(j=>[j.cloudId,j]));
+   return {items:snapshot.items.map(({id,title,company,location})=>{
+     const j=byId.get(id);
+     return {title,company,location,description:j.description,skills:j.skills,industry:j.industry,experience:j.experience};
+   }),truncated:snapshot.truncated};
+ };
  openPublishedQuickApply=async(id,button,status,active)=>{
    if(!canApplyAsCandidate()){status.textContent=tr('Sign in with a verified candidate account to apply.','សូមចូលដោយគណនីបេក្ខជនដែលបានផ្ទៀងផ្ទាត់ដើម្បីដាក់ពាក្យ។','请使用已验证的求职者账户登录后申请。');return false;}
    if(!getPublishedQuickOptions().items.some(j=>j.id===id)||!active()){status.textContent=tr('Select a current published vacancy.','សូមជ្រើសរើសការងារដែលបានផ្សាយ។','请选择当前已发布职位。');return false;}
@@ -9281,7 +9289,7 @@ async function loadAdminVacancyPage(term,cursors){
     </form>
     <p id="pjAlertStatus" role="status" aria-live="polite"></p>
     <div class="pj-alert-list" id="pjAlertList" aria-live="polite"></div>
-    <p class="pj-alert-disclaimer">Device-only alerts for verified candidates. Current matches are sample vacancies, not live published results. Frequency is a preference only; no automatic email, push or Telegram delivery. Older unowned alerts are not loaded or migrated. Browser storage is not encrypted or synchronized.</p>
+    <p class="pj-alert-disclaimer">Device-only alerts for verified candidates. Sample matches are not live published results. Loaded published matches are shown separately; refresh the shared vacancy list for newer results. Frequency is a preference only; no automatic email, push or Telegram delivery. Older unowned alerts are not loaded or migrated. Browser storage is not encrypted or synchronized.</p>
     <button class="btn btn-outline" type="button" id="pjAlertClearLegacy">Clear old unowned alerts on this browser</button>
 </dialog><dialog class="candidate-panel" id="pkaiEngagement" aria-labelledby="pjEngagementTitle"><div class="pj-alert-head">
       <div>
@@ -9321,7 +9329,7 @@ dialog.candidate-panel{position:fixed;inset:0;margin:auto;width:min(760px,calc(1
 </style><style>
 #pkaiEngagement{background:#f7f7fc}#pkaiEngagement .pkai-card input,#pkaiEngagement .pkai-card select,#pkaiEngagement .pkai-card textarea{box-sizing:border-box;width:100%;font:inherit;padding:11px;border:1px solid #dad9ed;border-radius:10px;margin-bottom:7px;background:white;color:#25234d}#pkaiEngagement .pkai-card button{margin:7px 5px 4px 0}#pkaiEngagement .pkai-result a{color:#342F80;font-weight:700}#pkaiEngagement .pkai-result .pkai-action{display:inline-block;padding:8px 12px;border-radius:9px;background:#342F80;color:#fff;text-decoration:none;margin:5px 5px 0 0}@media(max-width:600px){#pkaiEngagement .pkai-card{padding:14px}#pkaiEngagement button{width:100%;min-height:44px}#pkaiEngagement input,#pkaiEngagement select,#pkaiEngagement textarea{font-size:16px}}
 </style><script>
-(()=>{const $=id=>document.getElementById(id), esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), store='pkaaJobsSavedAlertsV1', quickStore='pkaaJobsQuickApplicationsV1';
+(()=>{const $=id=>document.getElementById(id), esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), legacyAlertStore='pkaaJobsSavedAlertsV1', quickStore='pkaaJobsQuickApplicationsV1';
 const active=()=>jobs.filter(j=>!isExpired(j));const place=j=>{try{return jobInfo(j).place||j.location||''}catch(e){return j.location||''}}, title=j=>jobTitle(j)||j.title||'', type=j=>j.type||j.jobType||j.employmentType||'';
 function fill(){let options=active().map(j=>`<option value="${Number(j.id)}">${esc(title(j))} — ${esc(j.company||'')}</option>`).join('')||'<option value="">No active vacancies</option>';['pkaiContactJob','pkaiQuickJob'].forEach(id=>{if($(id))$(id).innerHTML=options})}
 // CAN-R07-A: device-only owner-scoped alerts. Never read the unowned legacy store.
@@ -9378,12 +9386,12 @@ function openAlertWorkspace(){
   for(const id of [...alertFields.map(x=>'pjAlert'+x),'pjAlertSave','pjAlertCancel','pjRefresh'])$(id).disabled=false;
   renderAlerts();
 }
-function matches(a){
+function matches(a,source=active(),published=false){
   const norm=value=>String(value||'').normalize('NFKC').trim().toLowerCase();
   const words=norm(a.keyword).split(/\s+/).filter(Boolean);
-  return active().filter(j=>{
-    const text=norm([title(j),j.title,j.titleKm,j.company,j.description,j.skills].join(' '));
-    const location=norm([j.location,j.district,place(j)].join(' '));
+  return source.filter(j=>{
+    const text=norm([published?j.title:title(j),j.title,j.titleKm,j.company,j.description,j.skills].join(' '));
+    const location=norm([j.location,j.district,published?j.location:place(j)].join(' '));
     return words.every(word=>text.includes(word))&&(!a.industry||j.industry===a.industry)&&(!a.location||location.includes(norm(a.location)))&&(!a.experience||j.experience===a.experience);
   });
 }
@@ -9392,6 +9400,7 @@ function renderAlerts(){
   host.replaceChildren();if(!alertActive(workspace))return false;
   try{
     const rows=readAlertRows(localStorage,workspace.key);
+    const published=getPublishedAlertOptions?.()||{items:[],truncated:false};
     for(const row of rows){
       const card=document.createElement('article');card.className='pj-alert-card';
       const heading=document.createElement('h3');heading.textContent=row.keyword||row.industry||row.location||'All jobs';
@@ -9400,6 +9409,11 @@ function renderAlerts(){
       if(!row.paused){
         const found=matches(row),count=document.createElement('p'),list=document.createElement('ul');count.textContent=found.length+' current sample matches'+(found.length>20?' (first 20 shown)':'');card.append(count,list);
         for(const job of found.slice(0,20)){const li=document.createElement('li');li.textContent=[title(job),job.company,place(job)].filter(Boolean).join(' · ');list.append(li);}
+        const loaded=matches(row,published.items,true),publishedCount=document.createElement('p'),publishedList=document.createElement('ul');
+        publishedCount.textContent=tr('Loaded published matches','ការងារដែលបានផ្សាយ និងត្រូវគ្នា','已加载的匹配发布职位')+': '+loaded.length+(loaded.length>20?' (+ '+(loaded.length-20)+')':'');
+        if(published.truncated)publishedCount.textContent+=' · '+tr('Limited to the loaded 1,000-vacancy selection','កំណត់ត្រឹមការងារដែលបានផ្ទុក ១,០០០','仅限已加载的 1,000 个职位');
+        card.append(publishedCount,publishedList);
+        for(const job of loaded.slice(0,20)){const li=document.createElement('li');li.textContent=[job.title,job.company,job.location].filter(Boolean).join(' · ');publishedList.append(li);}
       }
       const actions=document.createElement('div');actions.className='pj-alert-actions';
       for(const [action,label] of [['edit','Edit'],['toggle',row.paused?'Resume':'Pause'],['delete','Delete']]){

@@ -28,3 +28,24 @@ test('signout blocks further requests',async()=>{
  const f=fixture();await f.client.list();f.signout();
  await assert.rejects(f.client.list(),/unavailable/);assert.equal(f.calls.length,1);
 });
+
+test('loaded duplicate preferences are rejected without another write',async()=>{
+ const f=fixture(),other='00000000-0000-4000-8000-000000000003';
+ f.setReply([{id:other,user_id:owner,...values,keyword:'SYNTHETIC',paused:false}]);
+ await f.client.list();
+ await assert.rejects(f.client.create(values),/Duplicate alert preferences/);
+ assert.equal(f.calls.length,1);
+ f.setReply([{id,user_id:owner,...values,keyword:'Distinct'}]);
+ assert.equal((await f.client.create({...values,keyword:'Distinct'})).keyword,'Distinct');
+ assert.equal(f.calls.length,2);
+});
+test('edit cannot duplicate another row, but pause or resume of the same row is permitted',async()=>{
+ const f=fixture(),other='00000000-0000-4000-8000-000000000003';
+ f.setReply([{id,user_id:owner,...values},{id:other,user_id:owner,...values,keyword:'Different'}]);
+ await f.client.list();
+ await assert.rejects(f.client.update(id,{...values,keyword:'DIFFERENT'},true),/Duplicate alert preferences/);
+ assert.equal(f.calls.length,1);
+ f.setReply([{id,user_id:owner,...values,paused:false}]);
+ assert.equal((await f.client.update(id,{...values,paused:false},true)).paused,false);
+ assert.equal(f.calls.length,2);
+});

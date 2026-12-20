@@ -1,5 +1,5 @@
 // CAN-R07-C03 review-only candidate workspace. No timers, storage, dispatch or auto-import.
-import {createCandidateCloudAlerts} from './candidate-alert-cloud-client.mjs';
+import {createCandidateCloudAlerts,duplicateAlertPreference} from './candidate-alert-cloud-client.mjs';
 const keys=['keyword','industry','location','experience','frequency','paused'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const identity=s=>typeof s?.owner==='string'&&uuid.test(s.owner)&&s.verified===true&&s.role==='candidate'&&Number.isSafeInteger(s.generation)&&s.generation>=0?s.owner+':'+s.generation:null;
@@ -12,6 +12,11 @@ const reviewLabels={
  en:['Changes to saved alert','Current','Proposed','No preferences changed.'],
  km:['ការផ្លាស់ប្តូរការជូនដំណឹងដែលបានរក្សាទុក','បច្ចុប្បន្ន','ស្នើថ្មី','មិនមានការផ្លាស់ប្តូរចំណូលចិត្តទេ។'],
  'zh-Hans':['已保存提醒的变更','当前','拟修改为','偏好没有变更。']
+};
+const preferenceNotices={
+ en:{duplicate:'An alert with these preferences already exists. Edit that alert instead.',resume:'Resuming an alert changes its saved preference only. It does not grant notification consent or authorize delivery.'},
+ km:{duplicate:'មានការជូនដំណឹងដែលមានចំណូលចិត្តដូចគ្នារួចហើយ។ សូមកែប្រែការជូនដំណឹងនោះ។',resume:'ការបន្តការជូនដំណឹងគ្រាន់តែផ្លាស់ប្តូរចំណូលចិត្តដែលបានរក្សាទុកប៉ុណ្ណោះ។ វាមិនផ្តល់ការយល់ព្រម ឬអនុញ្ញាតឱ្យផ្ញើការជូនដំណឹងទេ។'},
+ 'zh-Hans':{duplicate:'具有相同偏好的提醒已存在，请编辑该提醒。',resume:'恢复提醒仅更改已保存的偏好，不代表同意接收通知，也不授权发送。'}
 };
 const language=v=>v==='km'?'km':['zh','zh-Hans'].includes(v)?'zh-Hans':'en';
 let workspaceSequence=0;
@@ -35,7 +40,11 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
   if(!valid()){reset();return;}
   const rv=++renderVersion,scope=version,t=labels[lang],panel=make('section');
   panel.setAttribute('lang',lang);panel.append(make('h2',t[0]),make('p',t[1]));
-  const current=()=>valid()&&version===scope&&renderVersion===rv;
+  const current=()=>{
+   // Fail closed on interaction even before the host delivers its session-reset event.
+   if(!valid()){reset();return false;}
+   return version===scope&&renderVersion===rv;
+  };
   const focusTargets=new Map();
   const remember=(name,node)=>{focusTargets.set(name,node);return node;};
   const button=(text,action,disabled=false)=>{
@@ -100,6 +109,9 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
      updateSummary();
      if(firstInvalid){firstInvalid?.focus?.();return false;}
      values.paused=row?.paused??true;
+     if(rows.some(existing=>existing.id!==row?.id&&duplicateAlertPreference(existing,values))){
+      feedback.textContent=preferenceNotices[lang].duplicate;inputs.keyword.focus?.();return false;
+     }
      pending={action:row?'update':'create',id:row?.id,values,origin};render('review');
     },pending!==null||(!row&&rows.length>=30))));return section;
    };
@@ -140,6 +152,7 @@ export function createCandidateAlertWorkspace({enabled=false,document,root,getSe
     const row=rows.find(r=>r.id===pending.id),data=pending.values??row;
     const actionLabel=pending.action==='delete'?t[13]:pending.action==='create'?t[9]:row&&data.paused!==row.paused?(data.paused?t[11]:t[12]):t[10];
     review.append(make('p',actionLabel));
+    if(pending.action==='update'&&row?.paused===true&&data?.paused===false)review.append(make('p',preferenceNotices[lang].resume));
     if(data){
      const details=make('dl');
      for(const [label,value] of [[t[3],data.keyword],[t[4],data.industry],[t[5],data.location],[t[6],data.experience],[t[7],t[21+['instant','daily','weekly'].indexOf(data.frequency)]],[t[31],data.paused?t[8]:t[24]]])details.append(make('dt',label),make('dd',value||t[30]));
