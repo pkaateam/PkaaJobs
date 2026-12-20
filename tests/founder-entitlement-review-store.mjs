@@ -22,6 +22,8 @@ const config={founderId:founder,now,verifyCredential:async()=>({sub:founder,sess
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:founder}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:session}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:founder,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&checks===2)}]};}
  if(sql.startsWith('select id from public.companies'))return {rows:[{id:companyId}]};
  if(sql.startsWith('select id,company_id,plan_id,price_revision'))return {rows:[{id:requestId,company_id:companyId,plan_id:'featured-weekly',price_revision:'v1'}]};
