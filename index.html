@@ -1216,6 +1216,72 @@ footer>.container{position:relative;z-index:1}
  :where(.modalbox,.candidate-panel,.workspace-tools,.navlinks) :is(a[href],button,summary,input,select,textarea):focus-visible{outline-color:Highlight}
 }
 </style>
+
+<style id="pkaajobs-smart-homepage">
+/* Smart public discovery in the original PkaaJobs indigo/violet identity. */
+.hero{--home-indigo:#342f80;--home-accent:#5143c7;--home-focus:#a9d8ff;
+  background:linear-gradient(120deg,#24245f,#342f80 60%,#5143a7);
+  padding-block:clamp(32px,5.2vw,66px);color:#fff}
+.hero .hero-content{max-width:840px;isolation:isolate}
+.hero .hero-content:after{opacity:.085;z-index:-1;pointer-events:none}
+.hero .eyebrow{color:#a9d8ff;font-size:13px;letter-spacing:.09em;font-weight:750}
+.hero h1{font-weight:780;line-height:1.18;letter-spacing:-.04em}
+.hero #heroSubtitle{color:#f0edff;font-size:clamp(15px,1.5vw,18px);margin-bottom:22px;max-width:100%}
+#heroSearchForm{width:100%;max-width:800px;align-items:center;gap:9px;border-radius:18px;padding:9px;background:#fff;border:1px solid #e3e1ef;box-shadow:0 16px 42px #15183240}
+#heroSearchForm input,#heroSearchForm select{background:#f7f6fc;border:1px solid #e0ddef;color:#171b36;font-size:15px;min-height:50px;height:50px}
+#heroSearchForm input:focus,#heroSearchForm select:focus,#heroSearchForm .hero-search-button:focus-visible{outline:3px solid #5143c7;outline-offset:2px}
+#heroSearchForm .hero-search-button{background:#342f80;color:#fff;min-height:50px;height:auto;padding:10px 20px;border-radius:12px;font-size:15px;white-space:normal}
+#heroSearchForm .hero-search-button:hover{background:#29246b}
+.hero .hero-note{width:auto;max-width:800px;font-size:14px;color:#f0edff;line-height:1.45;margin-top:10px}
+.hero-quick-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;max-width:800px;margin:12px 0 10px}
+.hero-quick-controls label{font-size:14px;font-weight:650;color:#f0edff}
+.hero-quick-controls select,.hero-quick-controls button{min-height:44px;border-radius:9px;font:inherit;font-size:14px;max-width:100%;min-width:0}
+.hero-quick-controls select{border:1px solid #e0ddef;padding:8px 12px;color:#171b36;background:#fff}
+.hero-quick-controls button{margin-left:auto;border:1px solid #e5e1ff80;background:transparent;color:#fff;padding:8px 13px;cursor:pointer}
+.hero-quick-controls button:hover{background:#ffffff1f}
+.hero-quick-controls :is(select,button):focus-visible{outline:3px solid #a9d8ff;outline-offset:3px}
+#aiSearchPanel{max-width:800px;width:100%;grid-template-areas:"heading action" "example action";gap:4px 14px;padding:10px 12px;
+  color:#171b36;background:#f8f8fb;border:1px solid #dedcf0;border-radius:14px;box-shadow:0 8px 22px #342f8026}
+#aiAssistantTitle{color:#171b36;min-height:44px;font-size:15px}
+#aiSearchPanel .ai-search-tag{background:#eeecff;color:#342f80;font-size:12px}
+#aiSearchPanel p{color:#625e80;font-size:14px;line-height:1.5;max-width:none}
+#aiSearchPanel #aiParseSearch{background:#342f80;min-height:46px;font-size:14px;padding:10px 15px;white-space:normal}
+#aiSearchPanel #aiParseSearch:hover{background:#29246b}
+#aiSearchPanel :is(button):focus-visible{outline:3px solid #5143c7;outline-offset:2px}
+#heroSampleSearch{display:inline-flex;align-items:center;padding:5px 0;min-height:44px;text-align:left;color:#342f80;background:transparent;border:0;font:inherit;font-weight:650;text-decoration:underline;text-underline-offset:3px;cursor:pointer;white-space:normal}
+#aiSearchFeedback:not(:empty){background:#fff;border:1px solid #dedcf0;border-radius:9px;padding:9px 11px;color:#171b36;font-size:14px}
+.stats .stat{background:#fff;border:1px solid #e3e1ef;box-shadow:0 7px 22px #342f800d;border-radius:14px}
+.stats .stat strong{color:#171b36;font-size:clamp(18px,2vw,24px)}
+.stats .stat span{color:#657586;font-size:13px}
+#categories{--blue:#342f80;--blue-hover:#5143c7;background:#f5f6fb}
+#categories .section-head h2,#jobs .section-head h2{color:#171b36}
+#categories .section-head p{color:#657586}
+#categories .career-panel{background:#f6f5fc;border-color:#e3e1ef}
+#categories .career-page a{border-color:#dedbee;color:#342f80;min-height:115px;font-size:15px}
+#categories .career-icon{color:#5143af;background:#efedfc}
+#categories .career-page a:is(:hover,:focus-visible){background:#f0edff;border-color:#5143c7}
+#categories .career-controls button{border-color:#dedbee;color:#342f80}
+#categories #careerDots button[aria-current="page"]::before{background:#5143c7}
+#jobs.section{--blue:#342f80;--blue-hover:#5143c7;background:#f5f6fb!important}
+#jobs .job-card{border-color:#e3e1ef}
+#jobs .job-card:hover,#jobs .job-card:focus-within{border-color:#5143c7}
+@media(max-width:600px){
+ .hero .hero-content{max-width:100%}
+ .hero h1{font-size:clamp(27px,7.5vw,35px)}
+ #heroSearchForm{grid-template-columns:minmax(0,1fr);gap:8px;padding:8px;border-radius:14px}
+ #heroSearchForm input,#heroSearchForm select,#heroSearchForm button{grid-column:1/-1;width:100%;min-width:0;font-size:16px}
+ .hero-quick-controls{gap:6px}
+ .hero-quick-controls label{flex:1 0 100%;min-width:0}
+ .hero-quick-controls select{flex:1 1 120px;font-size:16px}
+ .hero-quick-controls button{margin-left:0}
+ #aiSearchPanel{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "example" "action";padding:10px;gap:4px}
+ #aiSearchPanel #aiParseSearch{justify-self:stretch;width:100%;font-size:15px}
+ #categories .career-page a{min-height:64px;font-size:14px;gap:8px}
+ .stats .stat span{font-size:12px;overflow-wrap:anywhere}
+}
+@media(prefers-reduced-motion:reduce){.hero-quick-controls *,#aiSearchPanel *,#categories .career-page *{transition:none!important;animation:none!important}}
+@media(forced-colors:active){.hero-quick-controls :is(select,button):focus-visible,#aiSearchPanel button:focus-visible{outline:3px solid Highlight}}
+</style>
 </head>
 <body>
 <a class="pkaa-skip-link" id="pkaaSkipLink" href="#pkaa-main-content" data-profile-en="Skip to main content" data-profile-km="រំលងទៅមាតិកាចម្បង" data-profile-zh="跳转到主要内容">Skip to main content</a>
@@ -1332,7 +1398,25 @@ footer>.container{position:relative;z-index:1}
         <button class="hero-search-button" type="submit">Search Jobs <span aria-hidden="true">➜</span></button>
       </form>
       <div class="hero-note">Search by job title and location, or leave them blank to browse all vacancies.</div>
-      <div class="ai-search-panel" id="aiSearchPanel"><button type="button" class="ai-search-heading" id="aiAssistantTitle"><span class="ai-spark">✦</span><strong>AI search assistant</strong><span class="ai-search-tag">KH · EN · 中文</span></button><p>Try: “I want a part-time cashier job in Sen Sok”</p><button type="button" class="ai-parse-btn" id="aiParseSearch">✦ Understand my search</button><div id="aiSearchFeedback" aria-live="polite"></div></div>
+      <div class="hero-quick-controls">
+        <label for="heroSearchType" data-profile-en="Job type · local listings" data-profile-km="ប្រភេទការងារ · បញ្ជីក្នុងឧបករណ៍" data-profile-zh="工作类型 · 本地职位">Job type · local listings</label>
+        <select id="heroSearchType">
+          <option value="" data-profile-en="All job types" data-profile-km="ប្រភេទការងារទាំងអស់" data-profile-zh="所有工作类型">All job types</option>
+          <option value="Full-time" data-profile-en="Full-time" data-profile-km="ពេញម៉ោង" data-profile-zh="全职">Full-time</option>
+          <option value="Part-time" data-profile-en="Part-time" data-profile-km="ក្រៅម៉ោង" data-profile-zh="兼职">Part-time</option>
+          <option value="Contract" data-profile-en="Contract" data-profile-km="កិច្ចសន្យា" data-profile-zh="合同">Contract</option>
+          <option value="Temporary" data-profile-en="Temporary" data-profile-km="បណ្តោះអាសន្ន" data-profile-zh="临时工作">Temporary</option>
+          <option value="Internship" data-profile-en="Internship" data-profile-km="ហាត់ការ" data-profile-zh="实习">Internship</option>
+          <option value="Freelance" data-profile-en="Freelance" data-profile-km="ការងារឯករាជ្យ" data-profile-zh="自由职业">Freelance</option>
+        </select>
+        <button id="heroClearSearch" type="button" data-profile-en="Clear search" data-profile-km="សម្អាតការស្វែងរក" data-profile-zh="清除搜索">Clear search</button>
+      </div>
+      <div class="ai-search-panel" id="aiSearchPanel">
+        <button type="button" class="ai-search-heading" id="aiAssistantTitle"><strong data-profile-en="Smart search assistant" data-profile-km="ជំនួយការស្វែងរកឆ្លាតវៃ" data-profile-zh="智能搜索助手">Smart search assistant</strong><span class="ai-search-tag">KH · EN · 中文</span></button>
+        <p><button type="button" id="heroSampleSearch" data-profile-en="Try: part-time cashier in Sen Sok" data-profile-km="សាកល្បង៖ អ្នកលក់ក្រៅម៉ោងនៅសែនសុខ" data-profile-zh="试试：森速兼职销售">Try: part-time cashier in Sen Sok</button></p>
+        <button type="button" class="ai-parse-btn" id="aiParseSearch" data-profile-en="Understand my search" data-profile-km="យល់ពីការស្វែងរករបស់ខ្ញុំ" data-profile-zh="理解我的搜索">Understand my search</button>
+        <div id="aiSearchFeedback" aria-live="polite"></div>
+      </div>
       <datalist id="jobPlaces">
           
           <option value="Banteay Meanchey">Banteay Meanchey</option>
@@ -1600,6 +1684,7 @@ footer>.container{position:relative;z-index:1}
           </select>
         </div>
       </div>
+      <section class="field full" id="pkaateamCvImport" aria-label="PkaaCV profile import"></section>
       <section class="field full" aria-label="Private CV">
         <label for="candidateCvFile" data-profile-en="Private CV (PDF, max 10 MiB)" data-profile-km="ប្រវត្តិរូបឯកជន (PDF អតិបរមា 10 MiB)" data-profile-zh="私人简历（PDF，最大 10 MiB）">Private CV (PDF, max 10 MiB)</label>
         <input type="file" id="candidateCvFile" accept=".pdf,application/pdf">
@@ -2653,6 +2738,7 @@ function searchJobs(e, moveToResults = true, featuredOnly = false) {
     type:$('searchType').value, industry:$('searchIndustry').value, qualification:$('searchQualification').value,
     salary:$('searchSalary').value
   };
+  $('heroSearchType').value = appliedSearch.type;
   openWorkspace(2);
   renderJobs();
   if (!moveToResults) return;
@@ -2683,6 +2769,8 @@ function resetJobs() {
   $('heroIndustry').value = '';
   $('searchLocation').value = '';
   $('heroSearchLocation').value = '';
+  $('heroSearchType').value = '';
+  $('aiSearchFeedback').textContent = '';
   ['searchLevel','searchExperience','searchMode','searchType','searchIndustry','searchQualification','searchSalary'].forEach(id => { if ($(id)) $(id).value = ''; });
   showingOnlySaved = false;
   $('jobsSectionHeading').textContent = tr('Latest job opportunities','ឱកាសការងារថ្មីៗ','最新职位');
@@ -2764,7 +2852,7 @@ function clearCandidateCvPreview(){
   if(candidateCvPreviewUrl){URL.revokeObjectURL(candidateCvPreviewUrl);candidateCvPreviewUrl=null;}
 }
 function closeModal(id) {
-  if(id==='profileModal')clearCandidateCvPreview();
+  if(id==='profileModal'){clearCandidateCvPreview();clearPkaaCvImport();}
   if(id==='applyModal')resetApplicationForm();
   const el = $(id);
   if (el) el.classList.remove('open');
@@ -2934,6 +3022,31 @@ async function withdrawApplication(idx) {
   toast(cleanupFailed?'Application removed, but document cleanup could not be confirmed. Reference '+application.reference:'Browser-only application removed.');
 }
 
+// PKAATEAM user-controlled CV handoff. Saving remains in the native profile flow.
+let pkaaCvImportView=null,pkaaCvImportLoading=null,pkaaCvImportEpoch=0;
+function clearPkaaCvImport(){pkaaCvImportEpoch++;pkaaCvImportView?.reset();}
+window.addEventListener('pkaa-business-reset',clearPkaaCvImport);
+window.addEventListener('pkaa-business-auth-change',clearPkaaCvImport);
+window.addEventListener('pkaa-auth-locale',()=>{
+  clearPkaaCvImport();pkaaCvImportView?.destroy();pkaaCvImportView=null;
+  if($('profileModal')?.classList.contains('open'))resetPkaaCvImport();
+});
+function resetPkaaCvImport(){
+  if(pkaaCvImportView){pkaaCvImportView.reset();return;}
+  if(pkaaCvImportLoading)return;
+  const epoch=pkaaCvImportEpoch;
+  pkaaCvImportLoading=import('./client/pkaateam-cv-import.mjs').then(({mountPkaaCvImport})=>{
+    if(epoch!==pkaaCvImportEpoch||!$('profileModal')?.classList.contains('open'))return;
+    const root=$('pkaateamCvImport');if(!root)return;
+    pkaaCvImportView=mountPkaaCvImport({root,document,translate:tr,
+      readIdentity:()=>$('profileModal')?.classList.contains('open')&&canApplyAsCandidate()&&currentUser?.profileLoaded===true?currentUser:null,
+      onChanged:updateProfileCompleteness});
+  }).catch(()=>{
+    if(epoch!==pkaaCvImportEpoch||!$('profileModal')?.classList.contains('open'))return;
+    const root=$('pkaateamCvImport');if(root)root.textContent=tr('PkaaCV import is unavailable. Reopen your profile to retry.','មិនអាចនាំចូលពី PkaaCV។ សូមបើកប្រវត្តិរូបម្តងទៀត។','PkaaCV 导入暂不可用，请重新打开个人资料重试。');
+  }).finally(()=>{pkaaCvImportLoading=null;if(epoch!==pkaaCvImportEpoch&&!pkaaCvImportView&&$('profileModal')?.classList.contains('open'))resetPkaaCvImport();});
+}
+
 // User Profile Modal
 function renderCandidateSavedJobsSummary(){
   const out=$('candidateSavedJobsSummary');
@@ -3017,6 +3130,7 @@ function openProfileModal() {
   }
   $('candidateCvFile').value='';
   $('candidateCvStatus').textContent='';
+  resetPkaaCvImport();
   updateProfileCompleteness();
   $('profileForm').oninput=updateProfileCompleteness;
   openModal('profileModal');
@@ -3268,12 +3382,22 @@ function applyHomepageSearch(moveToResults) {
   $('searchIndustry').value = $('heroIndustry').value;
   $('searchKeyword').value = $('heroSearchKeyword').value;
   $('searchLocation').value = $('heroSearchLocation').value;
+  $('searchType').value = $('heroSearchType').value;
   searchJobs(null, moveToResults);
 }
 
-$('heroSearchKeyword').addEventListener('input', () => applyHomepageSearch(false));
-$('heroIndustry').addEventListener('change', () => applyHomepageSearch(false));
-$('heroSearchLocation').addEventListener('input', () => applyHomepageSearch(false));
+function refreshHomepageSearch() {
+  $('aiSearchFeedback').textContent = '';
+  applyHomepageSearch(false);
+}
+$('heroSearchKeyword').addEventListener('input', refreshHomepageSearch);
+$('heroIndustry').addEventListener('change', refreshHomepageSearch);
+$('heroSearchLocation').addEventListener('input', refreshHomepageSearch);
+$('heroSearchType').addEventListener('change', refreshHomepageSearch);
+$('heroClearSearch').addEventListener('click', () => {
+  resetJobs();
+  $('heroSearchKeyword').focus({preventScroll:true});
+});
 $('heroSearchForm').addEventListener('submit', event => {
   event.preventDefault();
   applyHomepageSearch(true);
@@ -3639,6 +3763,12 @@ async function companyImage(file, background=false) {
   } finally { URL.revokeObjectURL(source); }
 }
 
+let vacancySubmissionIdentityPromise=null;
+async function acquireVacancySubmissionIdentity(owner,generation,destination,payload){
+  vacancySubmissionIdentityPromise??=import('./client/vacancy-submission-idempotency.mjs').then(({createVacancySubmissionIdentity})=>createVacancySubmissionIdentity());
+  const identity=await vacancySubmissionIdentityPromise;
+  return {identity,id:identity.acquire({owner,generation,destination,payload})};
+}
 let submitCloudVacancy=null;
 $('postForm').addEventListener('submit', async event => {
   event.preventDefault();
@@ -4614,7 +4744,7 @@ function parseLocalJobIntent(raw){
  if(!button||!feedback)return;
  document.getElementById('aiAssistantTitle').addEventListener('click',()=>button.click());
  button.addEventListener('click',()=>{
-  const keywordInput=document.getElementById('heroSearchKeyword'),locInput=document.getElementById('heroSearchLocation'),typeInput=document.getElementById('searchType');
+  const keywordInput=document.getElementById('heroSearchKeyword'),locInput=document.getElementById('heroSearchLocation'),typeInput=document.getElementById('heroSearchType');
   const raw=keywordInput.value.trim()||locInput.value.trim();
   const parsed=parseLocalJobIntent(raw);
   if(!parsed.valid){
@@ -4623,13 +4753,20 @@ function parseLocalJobIntent(raw){
   }
   keywordInput.value=parsed.keyword;
   if(parsed.location)selectHeroLocation(parsed.location);
-  document.getElementById('searchKeyword').value=parsed.keyword;
-  document.getElementById('searchLocation').value=locInput.value;
   if(parsed.type)typeInput.value=parsed.type;
-  const parts=[parsed.keyword&&tr('Job or keyword: ','ការងារ ឬពាក្យគន្លឹះ៖ ','职位或关键词：')+parsed.keyword,locInput.value&&tr('Location: ','ទីតាំង៖ ','地点：')+locInput.value,typeInput.value&&tr('Type: ','ប្រភេទ៖ ','类型：')+typeInput.value].filter(Boolean);
+  const parts=[parsed.keyword&&tr('Job or keyword: ','ការងារ ឬពាក្យគន្លឹះ៖ ','职位或关键词：')+parsed.keyword,locInput.value&&tr('Location: ','ទីតាំង៖ ','地点：')+locInput.value,typeInput.value&&tr('Type: ','ប្រភេទ៖ ','类型：')+(typeInput.selectedOptions[0]?.textContent||typeInput.value)].filter(Boolean);
   feedback.textContent=tr('Review the editable filters: ','ពិនិត្យតម្រងដែលអាចកែបាន៖ ','请检查可编辑筛选条件：')+parts.join(' · ')+'. '+tr('Local rule-based assistance, not a connected AI model.','ជំនួយតាមច្បាប់ក្នុងកម្មវិធីរុករក មិនមែនម៉ូដែល AI ដែលបានភ្ជាប់ទេ។','本地规则辅助，并非已连接的 AI 模型。');
-  if(typeof searchJobs==='function')searchJobs(null,true);
+  applyHomepageSearch(true);
  });
+ document.getElementById('heroSampleSearch').addEventListener('click',()=>{
+  const keywordInput=document.getElementById('heroSearchKeyword');
+  keywordInput.value=tr('I want a part-time cashier job in Sen Sok','ខ្ញុំចង់រកការងារក្រៅម៉ោង ជាអ្នកលក់ នៅសែនសុខ','我想在森速找一份兼职销售工作');
+  $('heroSearchLocation').value='';
+  $('heroSearchType').value='';
+  feedback.textContent='';
+  keywordInput.focus({preventScroll:true});
+ });
+ window.addEventListener('pkaa-auth-locale',()=>{feedback.textContent='';});
 })();
 
 $('year').textContent = new Date().getFullYear();
@@ -7710,13 +7847,20 @@ if(sharedNotificationCenterReleased===true){
    const owner=account?.user?.id,generation=sessionGeneration;
    const same=()=>owner&&account?.user?.id===owner&&currentUser?.id===owner&&generation===sessionGeneration&&canPostAsEmployer();
    if(!same()||!currentUser.ownedCompanies?.some(c=>c.id===data.company_id&&c.owner_id===owner))throw Error('An owned company and employer account are required.');
-   const id=crypto.randomUUID();
-   const payload={id,company_id:data.company_id,created_by:owner,title:data.title,description:data.description,location:data.location,employment_type:data.employment_type,salary_min:data.salary_min,salary_max:data.salary_max,currency:'USD',expires_at:data.expires_at,status:destination,job_category:data.job_category,industry:data.industry,discipline:data.discipline,career_level:data.career_level,experience:data.experience,work_mode:data.work_mode,qualification:data.qualification,skills:data.skills};
-   let rows;
-   try{rows=await api('/rest/v1/jobs','POST',payload,'return=representation');}
-   catch(error){if(!same())return null;rows=await api('/rest/v1/jobs?select=id,created_by,company_id,status&id=eq.'+encodeURIComponent(id)+'&created_by=eq.'+encodeURIComponent(owner)).catch(()=>null);}
+   const payload={company_id:data.company_id,created_by:owner,title:data.title,description:data.description,location:data.location,employment_type:data.employment_type,salary_min:data.salary_min,salary_max:data.salary_max,currency:'USD',expires_at:data.expires_at,status:destination,job_category:data.job_category,industry:data.industry,discipline:data.discipline,career_level:data.career_level,experience:data.experience,work_mode:data.work_mode,qualification:data.qualification,skills:data.skills};
+   const {identity,id}=await acquireVacancySubmissionIdentity(owner,generation,destination,payload);
    if(!same())return null;
-   if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==id||rows[0].created_by!==owner||rows[0].company_id!==data.company_id||rows[0].status!==destination)throw Error('Submission not confirmed. Check your company vacancies before retrying. Reference: '+id);
+   const request={...payload,id};
+   let rows;
+   try{rows=await api('/rest/v1/jobs','POST',request,'return=representation');}
+   catch(error){
+     if(!same())return null;
+     try{rows=await api('/rest/v1/jobs?select=id,created_by,company_id,status&id=eq.'+encodeURIComponent(id)+'&created_by=eq.'+encodeURIComponent(owner));}
+     catch{if(!same())return null;throw Error('Submission status could not be confirmed. Retry this form unchanged to reuse the same reference.');}
+   }
+   if(!same())return null;
+   if(!Array.isArray(rows)||rows.length!==1||rows[0].id!==id||rows[0].created_by!==owner||rows[0].company_id!==data.company_id||rows[0].status!==destination)throw Error('Submission not confirmed. Refresh your company vacancies or retry this form unchanged. Reference: '+id);
+   identity.confirm({owner,generation,id});
    return id;
  };
  handle('employerVacanciesRefresh',async()=>{
