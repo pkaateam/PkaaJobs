@@ -5,8 +5,12 @@ set -euo pipefail
 work=$(mktemp -d /tmp/pkaa-qa.XXXXXXXX)
 container=
 cleanup() {
-  if [[ -n "$container" ]]; then docker rm -fv "$container" >/dev/null; fi
-  rm -rf -- "$work"
+  if [[ -n "$container" ]]; then
+    # Let PostgreSQL unlink its own files in the sticky socket directory.
+    docker stop --timeout 30 "$container" >/dev/null
+    docker rm -v "$container" >/dev/null
+  fi
+  rmdir "$work/socket" "$work"
 }
 trap cleanup EXIT
 mkdir -m 777 "$work/socket"
