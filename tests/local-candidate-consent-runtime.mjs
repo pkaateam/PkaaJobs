@@ -30,7 +30,7 @@ function localVerifier(env){
   }catch{throw Error('Disposable provider verification denied');}
  };
 }
-function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',boundsFault='',poolFault='',observe=()=>{}}){
+function localCandidateOptions({env,container,failPrecommit=false,failVerification=0,contextFault='',contextKind='role',boundsFault='',poolFault='',observe=()=>{}}){
  const verify=localVerifier(env);let verifications=0;
  const connect=async()=>{
   const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
@@ -40,9 +40,17 @@ function localCandidateOptions({env,container,failPrecommit=false,failVerificati
   return {async query(sql,params){
    const result=await client.query(sql,params);
    if(sql.includes('review_admit_candidate_alert()'))observe('admission',result.rows[0]?.allowed);
-   // Synthetic connection only: perturb local scalar setting, never provider data.
+   // Synthetic connection only: mutate actual local claims, never provider data.
    if((contextFault==='before'&&sql.startsWith("select set_config('request.jwt.claims'"))||(contextFault==='after'&&sql.includes('review_admit_candidate_alert()'))){
-    await client.query("select set_config('request.jwt.claim.role','anon',true)");
+    const drift={
+     role:"select set_config('request.jwt.claim.role','anon',true)",
+     subject:"select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000000',true)",
+     session:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{session_id}',to_jsonb('00000000-0000-0000-0000-000000000000'::text))::text,true)",
+     anonymous:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{is_anonymous}','true'::jsonb)::text,true)",
+     extra:"select set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{synthetic_extra}','true'::jsonb)::text,true)",
+     legacy:"select set_config('request.jwt.claim',current_setting('request.jwt.claims'),true)"
+    }[contextKind];
+    assert.ok(drift);await client.query(drift);
     observe('context-fault');
    }
    // Synthetic only: mutate one actual transaction-local timeout after debit.
@@ -65,7 +73,11 @@ function localCandidateOptions({env,container,failPrecommit=false,failVerificati
    }
    if(sql.includes(' as pool_clean,'))observe('pool-clean',result.rows[0]?.pool_clean);
    return result;
-  },async release(discard){await client.release(discard);observe('release',discard);}};
+  },async release(discard){
+   const cancellation=await client.release(discard);
+   if(cancellation)observe('cancel',cancellation);
+   observe('release',discard);
+  }};
  };
  return {enabled:true,connect,verifyCredential:async token=>{
   const claims=await verify(token);
@@ -76,6 +88,212 @@ function localCandidateOptions({env,container,failPrecommit=false,failVerificati
 function localCandidateConsent(options){
  return (options.admission?createCandidateAdmissionTransaction:options.reservation?createCandidateReservationTransaction:createCandidateConsentTransaction)(localCandidateOptions(options));
 }
+// The transaction owns the connection only after connect returns.
+async function identifyBackend(client){
+ try{
+  const {rows}=await client.query('select pg_backend_pid() as pid');
+  assert.equal(rows.length,1);
+  const {pid}=rows[0];
+  assert.ok(Number.isSafeInteger(pid)&&pid>0);
+  return pid;
+ }catch(error){
+  await client.release(true);
+  throw error;
+ }
+}
+
+async function assertBackendGone(env,container,backendPid){
+ assert.ok(Number.isSafeInteger(backendPid));
+ const backendCount=async()=>{
+  const inspector=await connectOwner(container,env.PK_LOCAL_DB_MARKER);let inspected=false;
+  try{
+   const result=await inspector.query('select count(*)::text as count from pg_stat_activity where pid=$1::integer',[backendPid]);
+   assert.equal(result.rows.length,1);inspected=true;return result.rows[0].count;
+  }finally{await inspector.release(!inspected);}
+ };
+ let backendGone=false;
+ for(let i=0;i<40;i++){
+  if(await backendCount()==='0'){backendGone=true;break;}
+  await new Promise(resolve=>setTimeout(resolve,25));
+ }
+ assert.equal(backendGone,true,'Timed-out physical PostgreSQL backend remained active after destructive release');
+}
+
+// Race two cleanup callers directly on a separate disposable checkout.
+// The transaction tests below still require a single release invocation.
+async function verifyConcurrentDiscard(env,container,firstDiscard,secondDiscard){
+ const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+ const pid=await identifyBackend(client);
+ const work=client.query('select 1 from pg_sleep(15)').then(()=>false,()=>true);
+ let first;
+ try{
+  const observer=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+  let inspected=false;
+  try{
+   for(let attempt=0;attempt<40;attempt++){
+    const {rows}=await observer.query(
+     "select wait_event from pg_stat_activity where pid=$1::integer and state='active'",[pid]
+    );
+    if(rows[0]?.wait_event==='PgSleep'){
+     inspected=true;
+     break;
+    }
+    await new Promise(resolve=>setTimeout(resolve,25));
+   }
+   assert.ok(inspected,'Expected a running statement before concurrent release');
+  }finally{await observer.release(!inspected);}
+  first=client.release(firstDiscard);
+  if(!firstDiscard)await new Promise(resolve=>setImmediate(resolve));
+  const second=client.release(secondDiscard);
+  const [result,repeated,interrupted]=await Promise.all([first,second,work]);
+  assert.equal(first,second);
+  assert.equal(result,repeated);
+  assert.deepEqual(result,{pid,wait_event:'PgSleep',sent:true,sqlState:'57014'});
+  assert.equal(interrupted,true);
+  assert.equal(client.release(true),first);
+  await assert.rejects(client.query('select 1'),{message:'Fixture connection unavailable'});
+ }finally{
+  if(!first)await client.release(true);
+ }
+ await assertBackendGone(env,container,pid);
+}
+
+async function verifyConcurrentRelease(env,container){
+ for(const [first,second] of [[true,true],[true,false],[false,true]]){
+  await verifyConcurrentDiscard(env,container,first,second);
+ }
+ // A graceful close on its own must let the pending result reach its caller.
+ const client=await connectOwner(container,env.PK_LOCAL_DB_MARKER);
+ const pid=await identifyBackend(client);
+ const work=client.query('select 1 as completed from pg_sleep(0.1)');
+ const first=client.release(false);
+ const second=client.release(false);
+ const [result,cleanup]=await Promise.all([work,first,second]);
+ assert.equal(first,second);
+ assert.equal(cleanup,undefined);
+ assert.deepEqual(result.rows,[{completed:1}]);
+ assert.equal(client.release(true),first);
+ await assert.rejects(client.query('select 1'),{message:'Fixture connection unavailable'});
+ await assertBackendGone(env,container,pid);
+ console.log('PASS concurrent disposable release shares one confirmed cancellation, rejects reuse and removes the active backend');
+ console.log('PASS mixed release orders cancel pending work, graceful releases finish the query and late discard reuses the settled outcome');
+}
+
+// Give the application deadline a head start over PostgreSQL's five-second
+// statement timeout. The second read must still be running when discarded.
+async function verifyActiveCancellation({env,container,token,snapshot,postcommit}){
+ const baseline=Number(snapshot());
+ const seen=[],releases=[];
+ const options=localCandidateOptions({env,container,observe:(...event)=>seen.push(event)});
+ const target=postcommit?' as pool_clean,':' as context_ok';
+ let backendPid,startedAt,dispatchedAt,releasedAt,rejectedAt;
+ let reads=0,queries=0,atDispatch=0,checkouts=0;
+ const transaction=createCandidateAdmissionTransaction({...options,connect:async()=>{
+  checkouts++;
+  const client=await options.connect();
+  backendPid=await identifyBackend(client);
+  return {
+   async query(sql,params){
+    queries++;
+    if(!sql.includes(target))return client.query(sql,params);
+    reads++;
+    if(reads!==2)return client.query(sql,params);
+    startedAt=performance.now();
+    await new Promise(resolve=>setTimeout(resolve,2500));
+    if(releases.length)throw Error('Fixture connection already discarded');
+    atDispatch=queries;
+    dispatchedAt=performance.now();
+    try{
+     return await client.query(sql+' from pg_sleep(15)',params);
+    }catch(error){
+     rejectedAt=performance.now();
+     throw error;
+    }
+   },
+   async release(discard){
+    releases.push(discard);
+    releasedAt=performance.now();
+    await client.release(discard);
+   }
+  };
+ }});
+ await assert.rejects(()=>transaction.admit(token),{message:'Candidate consent authorization unavailable'});
+ assert.equal(reads,2);
+ assert.ok(releasedAt-startedAt>=4900,'Application deadline did not elapse');
+ assert.ok(rejectedAt>=releasedAt&&rejectedAt-dispatchedAt<5000,'Expected cancellation before the statement timeout');
+ assert.deepEqual(seen.filter(([name])=>name==='cancel'),[
+  ['cancel',{pid:backendPid,wait_event:'PgSleep',sent:true,sqlState:'57014'}]
+ ]);
+ await assertBackendGone(env,container,backendPid);
+ assert.deepEqual(releases,[true]);
+ assert.deepEqual(seen.filter(([name])=>name==='release'),[['release',true]]);
+ assert.deepEqual(seen.filter(([name])=>name==='admission'),[['admission',true]]);
+ assert.deepEqual(seen.filter(([name])=>name==='commit'),postcommit?[['commit',true]]:[]);
+ assert.ok(!seen.some(([name])=>name==='rollback'||name==='reservation'));
+ assert.equal(checkouts,1);
+ assert.equal(queries,atDispatch);
+ assert.equal(snapshot(),String(baseline+(postcommit?1:0)));
+}
+
+// Stall only the acknowledgement, after the real statement has completed.
+// Probe through an independent connection after the transaction is discarded.
+async function verifyQueryDeadline({env,container,snapshot,statement,occurrence=1,run,lateSuccess=false}){
+ const baseline=snapshot();
+ const seen=[],queries=[],releases=[];
+ const options=localCandidateOptions({env,container,observe:(...event)=>seen.push(event)});
+ let checkouts=0,matches=0;
+ let backendPid,atStall,startedAt,heldResult,finish,watchdog;
+ async function connect(){
+  checkouts++;
+  const client=await options.connect();
+  backendPid=await identifyBackend(client);
+  return {
+   async query(sql,params){
+    queries.push(sql);
+    const started=performance.now();
+    const result=await client.query(sql,params);
+    if(!sql.includes(statement))return result;
+    matches++;
+    if(matches!==occurrence)return result;
+    atStall=queries.length;
+    startedAt=started;
+    heldResult=result;
+    return new Promise((resolve,reject)=>{
+     finish=()=>lateSuccess?resolve(result):reject(Error('Synthetic late query acknowledgement'));
+    });
+   },
+   async release(discard){
+    releases.push(discard);
+    await client.release(discard);
+   }
+  };
+ }
+ function assertDisposed(){
+  assert.equal(checkouts,1);
+  assert.equal(queries.length,atStall);
+  assert.ok(!queries.includes('commit')&&!queries.includes('rollback'));
+  assert.deepEqual(releases,[true]);
+  assert.deepEqual(seen.filter(([name])=>name==='release'),[['release',true]]);
+  assert.ok(snapshot()===baseline,'Timed-out transaction changed persistent state');
+ }
+ const deadline=new Promise((_,reject)=>{
+  watchdog=setTimeout(()=>reject(Error('Query acknowledgement did not fail closed')),10000);
+ });
+ try{
+  await assert.rejects(()=>Promise.race([run({...options,connect}),deadline]),{message:'Candidate consent authorization unavailable'});
+  assert.equal(typeof finish,'function');
+  assert.ok(performance.now()-startedAt>=4900,'Statement failed before its acknowledgement deadline');
+  assertDisposed();
+ }finally{
+  clearTimeout(watchdog);
+  finish?.();
+ }
+ await new Promise(resolve=>setImmediate(resolve));
+ await assertBackendGone(env,container,backendPid);
+ assertDisposed();
+ return {seen,queries,rows:heldResult.rows};
+}
+
 export async function verifyRealCandidateConsent({env,container,a,b,employer,enablePreference,disablePreference,snapshot}){
  const events=[],api=localCandidateConsent({env,container,observe:(...x)=>events.push(x)});
  assert.throws(()=>createVerifiedCandidateConsent({enabled:true,connect:async()=>{},auth:{getClaims:async()=>{},getUser:async()=>{}},issuer:'http://127.0.0.1:54321/auth/v1'}));
@@ -86,6 +304,18 @@ export async function verifyRealCandidateConsent({env,container,a,b,employer,ena
  const ready=await api.execute(b.token,revisionRequest);
  assert.equal(ready.status,'confirmation_required');assert.equal(ready.deliveryAuthorized,false);assert.match(ready.revision,uuid);
  const baseline=snapshot();
+ const revisionStall=await verifyQueryDeadline({
+  env,container,snapshot,statement:'review_candidate_alert_consent_revision()',lateSuccess:true,
+  run:options=>createCandidateConsentTransaction(options).execute(b.token,revisionRequest)
+ });
+ assert.ok(revisionStall.rows[0].revision===ready.revision);
+ const confirmationStall=await verifyQueryDeadline({
+  env,container,snapshot,statement:'review_set_candidate_alert_consent(',
+  run:options=>createCandidateConsentTransaction(options).execute(b.token,confirmation(ready.revision))
+ });
+ assert.equal(confirmationStall.rows[0].accepted,true);
+ assert.ok(snapshot()===baseline,'Consent changed after acknowledgement timeout');
+ console.log('PASS consent revision and confirmation deadlines, exact state preserved and both backends terminated');
  assert.deepEqual(await api.execute(a.token,confirmation(ready.revision)),{status:'not_confirmed',deliveryAuthorized:false});
  assert.ok(snapshot()===baseline,'Foreign revision changed state');
  const before=events.length,parts=b.token.split('.');
@@ -123,7 +353,6 @@ export async function verifyRevokedCandidateConsent({env,container,revoked}){
 }
 
 export async function verifyRealCandidateReservation({env,container,token,foreignToken,employerToken,alertId,alternateAlertId,jobId,revision,snapshot,quotaSnapshot,seedQuota,verifyQuotaIsolation,freshJobId,freshSnapshot,readbackJobId,readbackSnapshot}){
- try{
  const events=[],api=localCandidateConsent({env,container,reservation:true,observe:(...x)=>events.push(x)});
  const request={action:'reserve',alertId,jobId,revision};
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
@@ -134,6 +363,13 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  assert.deepEqual(await api.execute(foreignToken,request),{status:'not_reserved',deliveryAuthorized:false});assert.equal(snapshot(),baseline);
  const failed=[],failing=localCandidateConsent({env,container,reservation:true,failPrecommit:true,observe:(...x)=>failed.push(x)});
  await denied(()=>failing.execute(token,request));assert.ok(failed.some(([k,v])=>k==='reservation'&&v==='reserved_for_review'));assert.ok(failed.some(([k,v])=>k==='rollback'&&v===true));assert.ok(failed.some(([k,v])=>k==='release'&&v===true));assert.equal(snapshot(),baseline);
+ const reservationStall=await verifyQueryDeadline({
+  env,container,snapshot,statement:'review_reserve_candidate_alert(',
+  run:options=>createCandidateReservationTransaction(options).execute(token,request)
+ });
+ assert.deepEqual(reservationStall.rows[0].result,{status:'reserved_for_review',deliveryAuthorized:false});
+ assert.equal(snapshot(),baseline);
+ console.log('PASS reservation insert acknowledgement deadline, backend terminated and no reservation persisted');
  // Competing actual server adapter transactions use independent connections
  // and distinct matching alerts for the same candidate/vacancy boundary.
  assert.match(alternateAlertId,uuid);assert.notEqual(alternateAlertId,alertId);
@@ -328,22 +564,9 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.match(readbackJobId,uuid);assert.notEqual(readbackJobId,freshJobId);
   assert.equal(readbackSnapshot(),'0');
   const newlyReserved={...request,jobId:readbackJobId},seen=[],queries=[],options=localCandidateOptions({env,container,observe:(...x)=>seen.push(x)});
-  // The transaction owns the connection only after connect returns.
-  async function identifyReservationBackend(client){
-   try{
-    const {rows}=await client.query('select pg_backend_pid() as pid');
-    assert.equal(rows.length,1);
-    const {pid}=rows[0];
-    assert.ok(Number.isSafeInteger(pid)&&pid>0);
-    return pid;
-   }catch(error){
-    await client.release(true);
-    throw error;
-   }
-  }
   // A failed probe must discard exactly once before propagating the error.
   const probeError=Error('Synthetic backend identification failure'),discards=[];
-  await assert.rejects(identifyReservationBackend({
+  await assert.rejects(identifyBackend({
    async query(){throw probeError;},
    async release(discard){discards.push(discard);}
   }),error=>error===probeError);
@@ -351,7 +574,7 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   let checkouts=0,finish,terminalSql,reads=0,backendPid;
   const stalled=createDurableCandidateReservationReviewTransaction({...options,origin,connect:async()=>{
    const actual=await options.connect(),n=++checkouts;
-   if(n===2)backendPid=await identifyReservationBackend(actual);
+   if(n===2)backendPid=await identifyBackend(actual);
    return {...actual,async query(sql,params){
     queries.push([n,sql]);const result=await actual.query(sql,params);
     if(n===2&&sql.includes(' as pool_clean,')&&++reads===2){
@@ -377,20 +600,8 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
   assert.equal(queries.length,count);assert.equal(checkouts,2);
   assert.deepEqual(seen.filter(([k])=>k==='release'),[['release',false],['release',true]]);
   assert.equal(readbackSnapshot(),'1');assert.equal(quotaSnapshot(),'4');
-  assert.ok(Number.isSafeInteger(backendPid));
-  const backendCount=async()=>{
-   const inspector=await connectOwner(container,env.PK_LOCAL_DB_MARKER);let inspected=false;
-   try{
-    const result=await inspector.query('select count(*)::text as count from pg_stat_activity where pid=$1::integer',[backendPid]);
-    assert.equal(result.rows.length,1);inspected=true;return result.rows[0].count;
-   }finally{await inspector.release(!inspected);}
-  };
-  let backendGone=false;
-  for(let i=0;i<40;i++){
-   if(await backendCount()==='0'){backendGone=true;break;}
-   await new Promise(resolve=>setTimeout(resolve,25));
-  }
-  assert.equal(backendGone,true,'Timed-out physical PostgreSQL backend remained active after destructive release');
+  await assertBackendGone(env,container,backendPid);
+  console.log('PASS discarded reservation backend: independent PostgreSQL probe confirms process termination after readback timeout; identity probe failure discards exactly once');
   const replay=await durable(httpInput(token,{...newlyReserved,alertId:alternateAlertId}));
   assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{status:'not_reserved',deliveryAuthorized:false});
   assert.equal(readbackSnapshot(),'1');assert.equal(quotaSnapshot(),'5');
@@ -401,21 +612,13 @@ export async function verifyRealCandidateReservation({env,container,token,foreig
  console.log('PASS concurrent credential-bound reservation adapters across distinct alerts: independent commits, one durable admission, duplicate replay denial');
  console.log('PASS actual credential-bound reservation adapter: provider verification, foreign and employer denial, committed admission, duplicate denial, precommit rollback and disposal');
  return async()=>{await denied(()=>api.execute(token,request));const response=await http(httpInput(token,request));assert.equal(response.status,503);assert.deepEqual(await response.json(),{status:'unavailable',deliveryAuthorized:false});const durableDeleted=await durable(httpInput(token,request));assert.equal(durableDeleted.status,503);assert.deepEqual(await durableDeleted.json(),{status:'unavailable',deliveryAuthorized:false});assert.equal(quotaSnapshot(),'0');console.log('PASS actual reservation adapter rejects deleted provider credential');console.log('PASS inactive reservation HTTP review rejects deleted credential at admission');console.log('PASS durable reservation HTTP rejects deleted credential without recreating quota');};
- }catch(error){
-  // Fixed diagnostic vocabulary and source coordinates only; never print
-  // assertion operands, SQL, credentials, raw response or arbitrary errors.
-  const frames=typeof error?.stack==='string'?error.stack.split('\n').slice(1):[];
-  const frame=frames.find(line=>/\/local-candidate-consent-runtime\.mjs:[0-9]+:[0-9]+\)?$/.test(line));
-  const location=frame?.match(/local-candidate-consent-runtime\.mjs:([0-9]+):([0-9]+)/);
-  console.error('Candidate reservation acceptance diagnostic kind='+ (error instanceof assert.AssertionError?'assertion':'operation')+' line='+(location?.[1]??'unknown')+' column='+(location?.[2]??'unknown'));
-  throw Error('Disposable candidate reservation acceptance failed');
- }
 }
 
 export async function verifyRealCandidateAdmission({env,container,token,employerToken,snapshot,seed}){
  const events=[],api=localCandidateConsent({env,container,admission:true,observe:(...x)=>events.push(x)});
  const denied=fn=>assert.rejects(fn,{message:'Candidate consent authorization unavailable'});
  assert.equal(snapshot(),'0');
+ await verifyConcurrentRelease(env,container);
  for(const fault of ['before','after']){
   const seen=[],faulted=localCandidateConsent({env,container,admission:true,contextFault:fault,observe:(...x)=>seen.push(x)});
   await denied(()=>faulted.admit(token));
@@ -425,6 +628,18 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
  }
  console.log('PASS actual candidate database context readback: synthetic scalar drift before work and after quota mutation, rollback and unchanged quota');
+ for(const kind of ['subject','session','anonymous','extra','legacy']){
+  for(const phase of ['before','after']){
+   const seen=[],faulted=localCandidateConsent({env,container,admission:true,contextFault:phase,contextKind:kind,observe:(...x)=>seen.push(x)});
+   await denied(()=>faulted.admit(token));
+   assert.ok(seen.some(([k])=>k==='context-fault'));
+   assert.deepEqual(seen.filter(([k])=>k==='context').map(([,v])=>v),phase==='before'?[false]:[true,false]);
+   assert.equal(seen.some(([k,v])=>k==='admission'&&v===true),phase==='after');
+   assert.ok(seen.some(([k,v])=>k==='rollback'&&v===true));assert.ok(seen.some(([k,v])=>k==='release'&&v===true));
+   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
+  }
+ }
+ console.log('PASS actual candidate extended context integrity: scalar subject, JSON session, anonymity, extra claims and equivalent legacy JWT rejected before work and after debit, exact rollback and disposal');
  for(const fault of ['statement','lock','idle']){
   const seen=[],faulted=localCandidateConsent({env,container,admission:true,boundsFault:fault,observe:(...x)=>seen.push(x)});
   await denied(()=>faulted.admit(token));
@@ -434,6 +649,41 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.ok(!seen.some(([k])=>k==='commit'||k==='reservation'));assert.equal(snapshot(),'0');
  }
  console.log('PASS actual precommit timeout integrity: statement, lock and idle setting drift after quota mutation, fail-closed rollback, exact unchanged quota and connection disposal');
+ const admission={env,container,snapshot,run:options=>createCandidateAdmissionTransaction(options).admit(token)};
+ const boundsReadback="select current_setting('statement_timeout'";
+ const installClaims="select set_config('request.jwt.claims'";
+ for(const test of [
+  {statement:"select set_config('statement_timeout'",reads:0},
+  {statement:boundsReadback,reads:1},
+  {statement:installClaims,reads:1,claims:true},
+  {statement:boundsReadback,occurrence:2,reads:2,claims:true,afterDebit:true}
+ ]){
+  const {queries,seen}=await verifyQueryDeadline({...admission,statement:test.statement,occurrence:test.occurrence});
+  assert.equal(queries.filter(sql=>sql.startsWith(boundsReadback)).length,test.reads);
+  assert.equal(queries.some(sql=>sql.startsWith(installClaims)),!!test.claims);
+  assert.equal(queries.some(sql=>sql.includes(' as context_ok')),!!test.afterDebit);
+  assert.equal(seen.some(([k,v])=>k==='admission'&&v===true),!!test.afterDebit);
+  assert.equal(snapshot(),'0');
+ }
+ console.log('PASS actual transaction setup acknowledgement deadlines (timeout setup, pre-claims readback, claims installation, precommit readback): no follow-up SQL or retry, single destructive release, late rejection isolated and quota unchanged');
+ for(const occurrence of [1,2]){
+  const afterDebit=occurrence===2;
+  for(const [statement,field,expected] of [
+   [' as context_ok','context_ok',true],
+   ['candidate_alert_lock_active_session()','active',true],
+   ['select role from public.user_roles','role','candidate']
+  ]){
+   const {seen,rows}=await verifyQueryDeadline({...admission,statement,occurrence,lateSuccess:afterDebit});
+   assert.equal(rows.length,1);
+   assert.equal(rows[0][field],expected);
+   assert.deepEqual(seen.filter(([name])=>name==='admission'),afterDebit?[['admission',true]]:[]);
+   assert.equal(snapshot(),'0');
+  }
+ }
+ const debitStall=await verifyQueryDeadline({...admission,statement:'review_admit_candidate_alert()'});
+ assert.equal(debitStall.rows[0].allowed,true);
+ assert.equal(snapshot(),'0');
+ console.log('PASS context, session and role deadlines before and after debit, admission deadline, exact quota preserved, single discard, backend termination and no late SQL after resolution or rejection');
  // Real loopback Auth plus physical PostgreSQL; only the synthetic verifier
  // return is stalled after the provider has authenticated the same credential.
  for(const stallAt of [1,2]){
@@ -490,6 +740,11 @@ export async function verifyRealCandidateAdmission({env,container,token,employer
   assert.deepEqual(seen.filter(([k])=>k==='pool-clean').map(([,v])=>v),fault==='claims'?[true,false]:[true,true]);
  }
  console.log('PASS actual candidate connection hygiene: dirty checkout denied, postcommit claim and timeout contamination discarded, exact committed debit preserved');
+ await verifyActiveCancellation({env,container,token,snapshot,postcommit:false});
+ assert.equal(snapshot(),String(persisted));
+ await verifyActiveCancellation({env,container,token,snapshot,postcommit:true});
+ assert.equal(snapshot(),String(++persisted));
+ console.log('PASS active PostgreSQL query cancellation before and after commit, PgSleep and SQLSTATE 57014 confirmed, exact backend exit, single discard, exact quota and no further SQL or retry');
  // Complete actual physical disposal first, then stall only its trusted
  // acknowledgement. Prove the committed/rolled-back row count independently.
  for(const failPrecommit of [true,false]){

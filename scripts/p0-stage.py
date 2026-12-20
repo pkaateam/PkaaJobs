@@ -12,6 +12,14 @@ def build(ref, dest):
     sha = git('rev-parse','--verify',ref+'^{commit}').decode().strip()
     files = {f:git('show',sha+':'+f) for f in ASSETS}
     html = files['index.html'].decode()
+    # Only include the reviewed browser modules when the snapshot uses them.
+    for module, dependencies in (
+        ('client/vacancy-submission-idempotency.mjs', ()),
+        ('client/pkaateam-cv-import.mjs', ('integrations/pkaateam/handoff-v1.mjs',)),
+    ):
+        if './' + module in html:
+            for path in (module, *dependencies):
+                files[path] = git('show', sha+':'+path)
     html, hosts = re.subn(r'[a-z0-9]{20}\.supabase\.co','offline.invalid',html)
     html, keys = re.subn(r'sb_publishable_[A-Za-z0-9_-]{20,}','',html)
     if not hosts or not keys or '<head>' not in html:
@@ -29,6 +37,7 @@ def build(ref, dest):
         raise ValueError('Offline staging exceeds 5 MiB engineering budget')
     dest.mkdir()
     for name,data in files.items():
+        (dest/name).parent.mkdir(parents=True, exist_ok=True)
         (dest/name).write_bytes(data)
     manifest = dict(commit=sha,bytes=total,sha256={f:hashlib.sha256(v).hexdigest() for f,v in files.items()})
     (dest/'manifest.json').write_text(json.dumps(manifest,indent=2))

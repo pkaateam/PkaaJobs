@@ -22,13 +22,13 @@ const literal=v=>{
 // The existing service requires a trusted dedicated session-mode connection.
 // This test-only owner connection uses a local marker and a physical psql
 // process; it is never a production connection adapter or a public executor.
-export async function connectOwner(container,marker){
+export async function connectOwner(container,marker,signal=undefined){
  assert.equal(process.env.GITHUB_ACTIONS,'true');
  assert.ok((['refs/heads/develop/build-006-authentication','refs/heads/develop/can-r07-c08-c03-b03-o-body-boundary'].includes(process.env.GITHUB_REF)||isUxR20DisposablePush(process.env)),'Unapproved disposable CI branch');
  assert.equal(process.env.PK_LOCAL_DB_MARKER,marker);
  assert.match(container,/^[a-f0-9]{12}$/);assert.match(marker,uuid);
- const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{env:{PATH:process.env.PATH,HOME:process.env.HOME},stdio:['pipe','pipe','pipe']});
- let pending=null,buffer='',closed=false,diagnostic='';
+ const child=spawn('docker',['exec','-i',container,'psql','-X','-At','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],{env:{PATH:process.env.PATH,HOME:process.env.HOME},stdio:['pipe','pipe','pipe'],signal});
+ let pending=null,buffer='',closed=false,diagnostic='',sqlState;
  const done=new Promise(resolve=>child.once('close',(code,signal)=>resolve({code,signal})));
  const fail=()=>{closed=true;if(pending){const p=pending;pending=null;clearTimeout(p.timer);p.reject(Error('Local account fixture SQL unconfirmed'));}};
  child.once('error',fail);child.once('close',fail);child.stdin.on('error',()=>{});
@@ -37,7 +37,10 @@ export async function connectOwner(container,marker){
   while((i=diagnostic.indexOf('\n'))>=0){
    const line=diagnostic.slice(0,i);diagnostic=diagnostic.slice(i+1);
    const m=line.match(/(?:ERROR|FATAL):\s+([0-9A-Z]{5}):/);
-   if(m)console.error('Local account fixture SQLSTATE='+m[1]);
+   if(m){
+    sqlState=m[1];
+    console.error('Local account fixture SQLSTATE='+sqlState);
+   }
   }
   if(diagnostic.length>4096)diagnostic='';
  });
@@ -59,10 +62,54 @@ export async function connectOwner(container,marker){
    child.stdin.write(statement+';\n\\echo '+marker+'\n');
   });
  }
+ let backend;
  try{
   const observed=await run("select count(*) from private.pkaajobs_local_acceptance_marker where singleton and marker="+literal(marker)+"::uuid and current_database()='postgres' and current_user='postgres'");
   assert.deepEqual(observed,['1']);await run("set standard_conforming_strings=on");
+  const identity=await run("select json_build_object('pid',pid,'started',backend_start) from pg_stat_activity where pid=pg_backend_pid()");
+  assert.equal(identity.length,1);
+  backend=JSON.parse(identity[0]);
+  assert.ok(Number.isSafeInteger(backend.pid)&&backend.pid>0&&typeof backend.started==='string');
  }catch{child.kill();await done;throw Error('Local account fixture checkout unavailable');}
+ // Stopping the Docker CLI alone can leave psql waiting on an active statement.
+ // An independent marker-checked connection may cancel only this checkout.
+ async function cancelPending(inFlight){
+  const inspector=await connectOwner(container,marker,AbortSignal.timeout(2200));
+  let inspected=false;
+  try{
+   if(pending!==inFlight)return;
+   const {rows}=await inspector.query(
+    'select pid,wait_event,pg_cancel_backend(pid) as sent from pg_stat_activity '+
+    'where pid=$1::integer and backend_start=$2::timestamptz and pid<>pg_backend_pid() '+
+    "and datname=current_database() and usename=current_user and backend_type='client backend' and state='active'",
+    [backend.pid,backend.started]
+   );
+   inspected=true;
+   if(!rows.length)return;
+   assert.equal(rows.length,1);
+   assert.equal(rows[0].sent,true);
+   // Sending a signal alone does not establish that psql saw the cancellation.
+   const exit=await Promise.race([done,delay(1000,undefined,{ref:false})]);
+   if(!exit||sqlState!=='57014')throw Error('Local account fixture cancellation unconfirmed');
+   return {...rows[0],sqlState};
+  }finally{await inspector.release(!inspected);}
+ }
+ let releasePromise,discardPromise;
+ async function discardConnection(){
+  try{
+   if(pending)return await cancelPending(pending);
+  }finally{
+   child.kill();
+   await done;
+  }
+ }
+ async function finishNormally(){
+  child.stdin.end();
+  const result=await done;
+  // Cancellation can close psql before the inspector reports its outcome.
+  if(discardPromise)return discardPromise;
+  if(result.code!==0||result.signal!==null)throw Error('Local account fixture release unconfirmed');
+ }
  return {
   async query(source,params=[]){
    assert.ok(typeof source==='string'&&!/[;\r\n]/.test(source));
@@ -74,10 +121,15 @@ export async function connectOwner(container,marker){
    }
    const lines=await run(sql);assert.equal(lines.length,1);return {rows:[],command:lines[0]};
   },
-  async release(discard){
-   if(discard){child.kill();await done;return;}
-   child.stdin.end();const result=await done;
-   if(result.code!==0||result.signal!==null)throw Error('Local account fixture release unconfirmed');
+  release(discard){
+   closed=true;
+   // A discard may interrupt a graceful close while the query is pending.
+   // All callers keep the first promise, including on cancellation failure.
+   if(discard&&(!releasePromise||pending)){
+    discardPromise??=discardConnection();
+   }
+   if(!releasePromise)releasePromise=discardPromise??finishNormally();
+   return releasePromise;
   }
  };
 }

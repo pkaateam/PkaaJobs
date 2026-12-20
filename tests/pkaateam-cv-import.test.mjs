@@ -178,7 +178,7 @@ function findElements(root, predicate, found = []) {
   for (const child of root.children ?? []) findElements(child, predicate, found);
   return found;
 }
-function mountedFixture({ now = () => new Date() } = {}) {
+function mountedFixture({ now = () => new Date(initialTime) } = {}) {
   const fields = Object.fromEntries([
     ['profName', 'Existing Name'], ['profPhone', 'old phone'], ['profLocation', 'Old location'],
     ['profBio', 'Old bio'], ['prof_skills', 'Old skills'], ['prof_education', 'Old education'],
