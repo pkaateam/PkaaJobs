@@ -1419,12 +1419,14 @@ let previewOpen=true,previewCreated=0,previewRevoked=[],previewDownloaded=0;
 const previewFields=Object.fromEntries(['candidateCvFile','candidateCvStatus','candidateCvUpload','candidateCvDownload','candidateCvDelete','candidateCvPreview','candidateCvPreviewPanel'].map(id=>[id,{}]));
 previewFields.candidateCvFrame={removeAttribute:name=>{assert.equal(name,'src');delete previewFields.candidateCvFrame.src;}};
 previewFields.profileModal={classList:{contains:()=>previewOpen,remove:()=>{previewOpen=false;}}};
-const previewContext={Blob,$:id=>previewFields[id],el:id=>previewFields[id],URL:{createObjectURL:()=> 'blob:fixture-'+(++previewCreated),revokeObjectURL:url=>previewRevoked.push(url)},account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,candidateCvBusy:false,readPrivateCandidateCv:async()=>goodCv,downloadFile:()=>{previewDownloaded++},candidateCvError:e=>e.message};
+let importClears=0;
+const previewContext={clearPkaaCvImport:()=>{importClears++;},Blob,$:id=>previewFields[id],el:id=>previewFields[id],URL:{createObjectURL:()=> 'blob:fixture-'+(++previewCreated),revokeObjectURL:url=>previewRevoked.push(url)},account:{user:{id:'owner'}},currentUser:{id:'owner'},sessionGeneration:1,candidateCvBusy:false,readPrivateCandidateCv:async()=>goodCv,downloadFile:()=>{previewDownloaded++},candidateCvError:e=>e.message};
 runInNewContext(source.slice(previewStart,previewEnd)+'\n'+source.slice(previewActionStart,previewActionEnd),previewContext);
 await previewContext.candidateCvAction('preview');
 assert.equal(previewFields.candidateCvFrame.src,'blob:fixture-1');
 assert.equal(previewFields.candidateCvPreviewPanel.hidden,false);
 previewContext.closeModal('profileModal');
+assert.equal(importClears,1);
 assert.equal(previewFields.candidateCvFrame.src,undefined);
 assert.equal(previewFields.candidateCvPreviewPanel.hidden,true);
 assert.deepEqual(previewRevoked,['blob:fixture-1']);
@@ -1569,7 +1571,7 @@ assert.equal(formOpen,false);
 console.log('PASS collision-resistant references, persisted duplicate checks, owned document rollback and post-commit recovery');
 
 
-const localWithdrawStart=source.indexOf('const localWithdrawalOperations=new Set();'),localWithdrawEnd=source.indexOf('// User Profile Modal',localWithdrawStart);
+const localWithdrawStart=source.indexOf('const localWithdrawalOperations=new Set();'),localWithdrawEnd=source.indexOf('// PKAATEAM user-controlled CV handoff',localWithdrawStart);
 assert.ok(localWithdrawStart>=0&&localWithdrawEnd>localWithdrawStart);
 const localWithdrawRow={applicantId:'owner',reference:'PJ-LOCAL',documents:['cv.pdf']};
 let localWithdrawRaw=JSON.stringify([localWithdrawRow]),localWithdrawFail=false,localWithdrawDocs=[],localWithdrawNotices=[],localWithdrawRefresh=0,localWithdrawConsent=true;
