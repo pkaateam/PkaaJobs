@@ -1,10 +1,10 @@
+import {stamp} from "./application-message-time.mjs";
 // Review only. Do not register or enable until the transactional adapter is accepted.
 // submit must atomically verify the live caller/session, participant and application
 // status, both blocks, quota and durable (sender, requestId) idempotency.
 // Identical replays return the original persisted row; changed payloads conflict.
 // No automatic retry, external delivery, or read receipt is represented here.
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
-const stamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,23)===v.slice(0,23);
 const valid=s=>s?.verified===true&&s.anonymous===false&&uuid(s.ownerId)&&uuid(s.sessionId)&&['candidate','employer'].includes(s.role);
 const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Origin, Authorization'}});
 export function createApplicationMessageSubmitHandler({enabled=false,origin,verifySession,admit,submit}={}){
