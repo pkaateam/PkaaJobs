@@ -63,6 +63,16 @@ export function createApplicationMessagingClient({enabled=false,origin,getSessio
   const op=begin();let attempted=false;
   try{
    const response=await transport('/communication/application-messages',{applicationId,requestId,body},op,()=>{uncertain.set(applicationId,requestId);attempted=true;});
+   if(response.status===429){
+    const rejection=await json(response,op.guard,1024);
+    op.guard();
+    // Only the pre-transaction response can confirm this attempt never ran.
+    if(rejection?.status==='rate_limited'&&rejection.submitted===false&&rejection.requestId===requestId){
+     uncertain.delete(applicationId);
+     attempted=false;
+    }
+    throw Error('Rate limited');
+   }
    if(response.status!==200&&response.status!==201)throw Error('Message outcome unconfirmed');
    const data=await json(response,op.guard,32768),s=op.guard();
    if(data?.status!=='recorded'||data.requestId!==requestId||data.deliveryConfirmed!==false||data.readConfirmed!==false)throw Error('Message outcome unconfirmed');
