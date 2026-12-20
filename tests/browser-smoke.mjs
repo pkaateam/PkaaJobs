@@ -265,7 +265,25 @@ try{
  writeFileSync(file,html);
  const chrome=process.env.CHROME_BIN||'google-chrome';
  for(const [name,size] of [['desktop','1440,900'],['mobile','390,844']]){
-   const dom=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--user-data-dir='+join(temp,name),'--window-size='+size,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:90000,maxBuffer:12*1024*1024,stdio:['ignore','pipe','ignore']});
+   let dom;
+   if(process.env.PKAA_SMOKE_IN_MEMORY==='1'){
+     // For managed browsers that prohibit file URLs. Never forward requests.
+     const {chromium}=await import('playwright');
+     const browser=await chromium.launch({executablePath:chrome});
+     try{
+       const [width,height]=size.split(',').map(Number);
+       const page=await browser.newPage({viewport:{width,height},serviceWorkers:'block'});
+       const url='http://127.0.0.1:4173/';
+       await page.context().route('**/*',route=>route.request().url()===url&&route.request().method()==='GET'
+         ?route.fulfill({contentType:'text/html; charset=utf-8',body:html})
+         :route.abort());
+       await page.goto(url);
+       await page.waitForSelector('html[data-browser-smoke],#browser-smoke-error',{state:'attached',timeout:15000});
+       dom=await page.content();
+     }finally{await browser.close();}
+   }else{
+     dom=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--disable-background-networking','--disable-extensions','--host-resolver-rules=MAP * ~NOTFOUND','--no-sandbox','--user-data-dir='+join(temp,name),'--window-size='+size,'--virtual-time-budget=5000','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:90000,maxBuffer:12*1024*1024,stdio:['ignore','pipe','ignore']});
+   }
    const error=dom.match(/<pre id="browser-smoke-error">([\s\S]*?)<\/pre>/)?.[1];
    assert.ok(/<html\b[^>]*data-browser-smoke="passed"/i.test(dom),name+': '+(error||'missing success marker'));
    console.log('PASS browser smoke '+name);

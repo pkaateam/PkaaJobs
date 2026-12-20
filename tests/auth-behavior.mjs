@@ -4054,3 +4054,27 @@ console.log('PASS gated administrator messaging queue, evidence requirement, mod
  }
  console.log('PASS A17 company save reconciliation');
 }
+
+// Only a single owned company with a usable ID can confirm a save.
+{
+ const start=source.indexOf("handle('companySave'"),end=source.indexOf('let adminVerificationRevision',start);
+ assert.ok(start>=0&&end>start);
+ const row={owner_id:'owner',id:'saved'},confirmed=[];
+ let selection='',response,save;
+ runInNewContext(source.slice(start,end),{
+   handle:(_,handler)=>{save=handler;},account:{user:{id:'owner'}},currentUser:{id:'owner'},
+   sessionGeneration:1,canPostAsEmployer:()=>true,companyWorkspaceRows:[row],
+   el:key=>({value:key==='companySelect'?selection:key==='companyName'?'Example':''}),
+   tr:english=>english,api:async()=>response,reconcileSavedCompany:async id=>confirmed.push(id)
+ });
+ for(selection of ['',row.id]){
+   for(response of [null,[],[null],[row,row],[{...row,owner_id:'other'}],
+     ...[undefined,null,42,'','  ',' saved '].map(id=>[{...row,id}])]){
+     await assert.rejects(save(),/Company save not confirmed/);
+   }
+   if(selection){response=[{...row,id:'other'}];await assert.rejects(save(),/Company save not confirmed/);}
+   response=[row];await save();
+ }
+ assert.deepEqual(confirmed,['saved','saved']);
+ console.log('PASS company create and update response validation');
+}

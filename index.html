@@ -6765,7 +6765,7 @@ commit;
    if(data.website){const url=new URL(data.website);if(url.protocol!=='https:'||url.username||url.password)throw Error(tr('Enter a valid HTTPS website.','បញ្ចូលគេហទំព័រ HTTPS ត្រឹមត្រូវ។','请输入有效的 HTTPS 网站。'));}
    const rows=id?await api('/rest/v1/companies?id=eq.'+encodeURIComponent(id)+'&owner_id=eq.'+encodeURIComponent(owner),'PATCH',data,'return=representation'):await api('/rest/v1/companies','POST',{...data,owner_id:owner},'return=representation');
    if(!same())return;
-   if(!Array.isArray(rows)||rows.length!==1||rows[0].owner_id!==owner||(id&&rows[0].id!==id))throw Error(tr('Company save not confirmed.','មិនទាន់បញ្ជាក់ការរក្សាទុកក្រុមហ៊ុន។','尚未确认公司保存。'));
+   if(!Array.isArray(rows)||rows.length!==1||rows[0]?.owner_id!==owner||typeof rows[0].id!=='string'||!rows[0].id||rows[0].id!==rows[0].id.trim()||(id&&rows[0].id!==id))throw Error(tr('Company save not confirmed.','មិនទាន់បញ្ជាក់ការរក្សាទុកក្រុមហ៊ុន។','尚未确认公司保存。'));
    const savedId=rows[0].id;
    await reconcileSavedCompany(savedId,owner,same);
  });

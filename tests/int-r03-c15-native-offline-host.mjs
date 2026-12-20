@@ -11,7 +11,7 @@ const modules=new Map(await Promise.all(paths.map(async name=>{
  return ['/'+path,await readFile(new URL(path,root),'utf8')];
 })));
 const origin='http://127.0.0.1:4173';
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||undefined});
 try{
  for(const width of [320,390,1280]){
   const context=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block'});
