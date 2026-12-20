@@ -1637,13 +1637,15 @@ footer>.container{position:relative;z-index:1}
 </div>
 
 <!-- 4. MY PROFILE MODAL -->
+<dialog id="milestoneWorkflows"><h2>Community and recruitment</h2><button type="button" id="closeMilestoneWorkflows">Close</button><div id="milestoneWorkflowContent"></div></dialog>
 <div class="modal" id="profileModal">
   <div class="modalbox" style="width:min(520px,100%);">
     <div class="modalhead">
       <h2>My PkaaJobs Profile</h2>
       <button class="close" onclick="closeModal('profileModal')">×</button>
     </div>
-    <form id="profileForm" onsubmit="saveUserProfile(event)">
+    <button type="button" id="openMilestoneWorkflows" hidden>Community and recruitment</button>
+<form id="profileForm" onsubmit="saveUserProfile(event)">
       <div class="field full" style="text-align:center;margin-bottom:16px"><span id="profileAvatarPreview" aria-label="Profile initials" style="display:inline-flex;width:64px;height:64px;border-radius:50%;align-items:center;justify-content:center;background:#ede9fe;color:#5b21b6;font-size:24px;font-weight:700"></span><p style="font-size:12px;color:var(--muted)">Profile photo upload is not available yet.</p></div>
       <div class="formgrid">
         <div class="field full">
@@ -3107,6 +3109,7 @@ function updateProfileCompleteness(){
   $('profileCompletenessText').textContent=percent+'% · '+tr('Optional fields may be left blank.','អាចទុកចន្លោះព័ត៌មានជាជម្រើស។','选填项目可以留空。');
 }
 function openProfileModal() {
+  document.getElementById('openMilestoneWorkflows').hidden = !account?.user?.id;
   closeUserDropdown();
   if(!currentUser?.id){toast(tr("Sign in to view your profile.","សូមចូលគណនីដើម្បីមើលប្រវត្តិរូប។","请登录以查看个人资料。"));return;}
   if(currentUser.profileLoaded!==true){toast(tr('Profile is unavailable. Sign in again before editing.','មិនអាចទាញយកប្រវត្តិរូបបានទេ។ សូមចូលគណនីម្តងទៀត។','无法加载个人资料，请重新登录后编辑。'));return;}
@@ -9803,6 +9806,43 @@ fill();document.addEventListener('DOMContentLoaded',fill);})();
    select(selected);panel.showModal();
  };
 })();
+
+{
+const milestoneWorkflowDialog = document.getElementById('milestoneWorkflows');
+function closeMilestoneWorkflows(){
+  milestoneWorkflowDialog.close();
+  document.getElementById('milestoneWorkflowContent').replaceChildren();
+}
+document.getElementById('closeMilestoneWorkflows').onclick=closeMilestoneWorkflows;
+milestoneWorkflowDialog.addEventListener('close',()=>{
+  document.getElementById('milestoneWorkflowContent').replaceChildren();
+});
+for(const event of ['pkaa-business-reset','pkaa-business-auth-change']){
+  window.addEventListener(event,closeMilestoneWorkflows);
+}
+document.getElementById('openMilestoneWorkflows').onclick=async()=>{
+  const owner=account?.user?.id, generation=sessionGeneration;
+  const same=()=>owner && account?.user?.id===owner && sessionGeneration===generation;
+  if(!same())return;
+  try{
+    const {mountMilestoneWorkflows}=await import('./client/proposals/milestone-workflows.mjs');
+    if(!same() || milestoneWorkflowDialog.open)return;
+    closeModal('profileModal');
+    const root=document.getElementById('milestoneWorkflowContent');
+    milestoneWorkflowDialog.showModal();
+    mountMilestoneWorkflows(root,{
+      roles:['candidate','employer','moderator'].filter(role=>hasVerifiedRole(role)),
+      locale:()=>locale,
+      isCurrent:()=>same() && milestoneWorkflowDialog.open && root.firstElementChild===form,
+      request:(action,input)=>api('/rest/v1/rpc/milestone_workflow','POST',{p_action:action,p_input:input})
+    });
+    const form=root.firstElementChild;
+  }catch{
+    if(same()){closeMilestoneWorkflows();toast('Community and recruitment is unavailable.');}
+  }
+};
+
+}
 </script>
 </body>
 </html>
