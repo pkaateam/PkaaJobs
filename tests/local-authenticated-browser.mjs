@@ -1492,8 +1492,8 @@ export function createNativeCommunicationReadBridge({localOrigin,owner,applicati
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF) || (
    process.env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
    process.env.GITHUB_EVENT_NAME==='push' &&
-   process.env.GITHUB_REF==='refs/heads/staging/p0-phase1' &&
-   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/p0-phase1' &&
+   process.env.GITHUB_REF==='refs/heads/staging/unified-acceptance' &&
+   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/unified-acceptance' &&
    process.env.GITHUB_JOB==='runtime'
  ),'Unapproved disposable browser branch');
  assert.match(localOrigin,/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/);
@@ -1658,8 +1658,8 @@ export async function runAuthenticatedBrowser({env,identity,viewport,populated=f
  assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF) || (
    process.env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
    process.env.GITHUB_EVENT_NAME==='push' &&
-   process.env.GITHUB_REF==='refs/heads/staging/p0-phase1' &&
-   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/p0-phase1' &&
+   process.env.GITHUB_REF==='refs/heads/staging/unified-acceptance' &&
+   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/unified-acceptance' &&
    process.env.GITHUB_JOB==='runtime'
  ),'Unapproved disposable browser branch');
  assert.ok(['1440,900','390,844'].includes(viewport));

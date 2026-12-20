@@ -1,7 +1,7 @@
 name: CAN-R07 disposable native authenticated host
 on:
   push:
-    branches: [staging/p0-phase1]
+    branches: [staging/unified-acceptance]
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
       - name: Verify exact isolated revision and accepted multilingual ancestry
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$GITHUB_REF" = refs/heads/staging/p0-phase1
+          test "$GITHUB_REF" = refs/heads/staging/unified-acceptance
           git merge-base --is-ancestor 9215b4510f978b53b1603429955e13aa8cf43e1c HEAD
       - uses: actions/setup-node@v4
         with:

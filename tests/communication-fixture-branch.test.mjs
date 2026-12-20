@@ -13,7 +13,7 @@ test('existing isolated authentication and administrator branches remain accepte
 });
 
 test('UX-R58 recovery requires the exact repository, push, runtime workflow and job',()=>{
- const ref='refs/heads/staging/p0-phase1';
+ const ref='refs/heads/staging/unified-acceptance';
  const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'pkaateam/PkaaJobs',GITHUB_EVENT_NAME:'push',GITHUB_REF:ref,GITHUB_WORKFLOW_REF:'pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@'+ref,GITHUB_JOB:'runtime'};
  assert.doesNotThrow(()=>assertDisposableCommunicationBranch(ref,env));
  for(const key of Object.keys(env)){
@@ -23,7 +23,7 @@ test('UX-R58 recovery requires the exact repository, push, runtime workflow and 
   assert.throws(()=>assertDisposableCommunicationBranch(bad,env),/Unapproved disposable communication branch/);
  }
 });
-const branch='refs/heads/staging/p0-phase1';
+const branch='refs/heads/staging/unified-acceptance';
 const exact={
  GITHUB_ACTIONS:'true',
  GITHUB_REPOSITORY:'pkaateam/PkaaJobs',
@@ -42,7 +42,7 @@ test('CAN-R07 is accepted only for the exact isolated runtime context',()=>{
    assert.throws(()=>assertDisposableCommunicationBranch(branch,context),/Unapproved disposable communication branch/,key);
   }
  }
- for(const ref of [undefined,'refs/heads/main',branch+'-other','refs/pull/1/merge','refs/tags/staging/p0-phase1']){
+ for(const ref of [undefined,'refs/heads/main',branch+'-other','refs/pull/1/merge','refs/tags/staging/unified-acceptance']){
   assert.equal(isCanR07IntegratedRuntime(ref,exact),false);
   assert.throws(()=>assertDisposableCommunicationBranch(ref,exact),/Unapproved disposable communication branch/);
  }

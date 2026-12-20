@@ -1,7 +1,7 @@
 name: UX-R58-INT-R01-A scoped native integration acceptance
 on:
   push:
-    branches: [staging/p0-phase1]
+    branches: [staging/unified-acceptance]
 permissions:
   contents: read
 concurrency:

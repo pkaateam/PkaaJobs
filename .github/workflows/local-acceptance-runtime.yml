@@ -5,12 +5,12 @@ on:
     branches:
       - develop/build-006-authentication
       - develop/adm-r01-control-center
-      - staging/p0-phase1
+      - staging/unified-acceptance
 permissions:
   contents: read
 jobs:
   runtime:
-    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/adm-r01-control-center' || github.ref == 'refs/heads/staging/p0-phase1'
+    if: github.ref == 'refs/heads/develop/build-006-authentication' || github.ref == 'refs/heads/develop/adm-r01-control-center' || github.ref == 'refs/heads/staging/unified-acceptance'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -323,7 +323,7 @@ jobs:
           echo "PK_LOCAL_DB_MARKER=$marker" >> "$GITHUB_ENV"
           echo 'All 26 RLS relations verified; disposable marker created.'
       - name: Enforce Foundation structural preflight
-        if: github.ref == 'refs/heads/staging/p0-phase1'
+        if: github.ref == 'refs/heads/staging/unified-acceptance'
         shell: bash
         run: |
           set -euo pipefail

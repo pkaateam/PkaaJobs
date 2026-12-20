@@ -3,8 +3,8 @@ export function isCanR07IntegratedRuntime(ref, env=process.env){
  return env.GITHUB_ACTIONS==='true' &&
   env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
   env.GITHUB_EVENT_NAME==='push' &&
-  ref==='refs/heads/staging/p0-phase1' &&
+  ref==='refs/heads/staging/unified-acceptance' &&
   env.GITHUB_REF===ref &&
-  env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/p0-phase1' &&
+  env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/unified-acceptance' &&
   env.GITHUB_JOB==='runtime';
 }

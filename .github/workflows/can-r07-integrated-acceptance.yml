@@ -1,7 +1,7 @@
 name: CAN-R07 isolated integration acceptance
 on:
   push:
-    branches: [staging/p0-phase1]
+    branches: [staging/unified-acceptance]
 permissions:
   contents: read
 jobs:
@@ -45,9 +45,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git hash-object server/proposals/verified-candidate-consent.mjs)" = 7f7d3c7997d67282dffdfc6b8e02c5a16eca1023
+          test "$(git hash-object server/proposals/verified-candidate-consent.mjs)" = feb2c91edae4d2245506fc2f2f625ce1d5fcb3b3
           test "$(git hash-object server/proposals/candidate-reservation-review-http.mjs)" = e03c8291b2c31e6dbd391b1e1d9759b902ece9ee
-          test "$(git hash-object tests/verified-candidate-consent.mjs)" = 9174ffa038787d18818139b94a4dc81c72a76af9
+          test "$(git hash-object tests/verified-candidate-consent.mjs)" = c23d4a23ce109c9576ac2423c68d59398d6a6c13
           node tests/verified-candidate-consent.mjs
       - name: Verify reconciled runtime inputs (integrity and syntax only)
         shell: bash
@@ -57,17 +57,17 @@ jobs:
           node --check tests/candidate-alert-cloud-runtime.mjs
           test "$(git hash-object tests/candidate-alert-lifecycle-races.mjs)" = 982b0afae7bca7365d3460d96cc6b97b9aab16ff
           node --check tests/candidate-alert-lifecycle-races.mjs
-          test "$(git hash-object tests/protected-provider-lifecycle-runtime.mjs)" = 6f49cf82f1cba23ddd2100b0849e85b9be421631
+          test "$(git hash-object tests/protected-provider-lifecycle-runtime.mjs)" = 555edd9c78c763bca8a15a0686c8137e84a6bbff
           node --check tests/protected-provider-lifecycle-runtime.mjs
-          test "$(git hash-object tests/local-candidate-consent-runtime.mjs)" = 630c6b483e7c69025a80a24ea032ef7640157812
+          test "$(git hash-object tests/local-candidate-consent-runtime.mjs)" = e97849e87ec6b7a704a57d170d6716a106d7eb0d
           node --check tests/local-candidate-consent-runtime.mjs
       - name: Check reconciled browser and disposable fixture contracts (offline)
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git hash-object tests/local-authenticated-browser.mjs)" = f58517a7fc7595827ca4bb3d1412fadfcd28baec
+          test "$(git hash-object tests/local-authenticated-browser.mjs)" = 6d51c101784bccbe505d9603a4b4ff024737f766
           test "$(git hash-object tests/local-fixture-provisioning.mjs)" = 816684aeb2c2515e24aee3b5ef561a3db7dd6ab5
-          test "$(git hash-object tests/can-r07-runtime-context.mjs)" = b88faefc2c2bd874b482d66d97c6faced0665065
+          test "$(git hash-object tests/can-r07-runtime-context.mjs)" = 2e365ae8192e1838d4e9dd2e0b861878f7e280a8
           test "$(git hash-object tests/communication-fixture-psql.mjs)" = d36638aa2e04e50eb03e5dac01e6e8fbb43a7550
           node --check tests/local-authenticated-browser.mjs
           node tests/local-fixture-provisioning.mjs --self-test

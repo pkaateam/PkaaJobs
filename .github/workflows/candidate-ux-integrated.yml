@@ -2,7 +2,7 @@ name: UX-R58 Employer hiring stage reconciliation acceptance
 on:
   push:
     branches:
-      - staging/p0-phase1
+      - staging/unified-acceptance
 permissions:
   contents: read
 concurrency:
@@ -10,13 +10,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate-ux-integrated:
-    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/staging/p0-phase1' && github.event.repository.private == false
+    if: github.repository == 'pkaateam/PkaaJobs' && github.ref == 'refs/heads/staging/unified-acceptance' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -36,7 +37,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD:tests/candidate-alert-cloud-runtime.mjs)" = "ab1182b02b0d3a6047237b5a2248f150a9c5280e"
-          node tests/ux-r20-preserved-consent-test.mjs
+          bash scripts/check-unified-history.sh
           echo "PASS preserved candidate runtime regression blobs"
           python scripts/verify-candidate-ux.py | tee "$RUNNER_TEMP/candidate-ux.log"
           python scripts/verify-candidate-ux-evidence.py "$RUNNER_TEMP/candidate-ux.log" "$GITHUB_SHA"

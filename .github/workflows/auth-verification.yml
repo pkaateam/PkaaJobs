@@ -3,7 +3,7 @@ on:
   push:
     branches:
       - develop/build-006-authentication
-      - staging/p0-phase1
+      - staging/unified-acceptance
   pull_request:
     branches:
       - main

@@ -3466,8 +3466,8 @@ async function main(){
  assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/adm-r01-control-center'].includes(process.env.GITHUB_REF) || (
    process.env.GITHUB_REPOSITORY==='pkaateam/PkaaJobs' &&
    process.env.GITHUB_EVENT_NAME==='push' &&
-   process.env.GITHUB_REF==='refs/heads/staging/p0-phase1' &&
-   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/p0-phase1' &&
+   process.env.GITHUB_REF==='refs/heads/staging/unified-acceptance' &&
+   process.env.GITHUB_WORKFLOW_REF==='pkaateam/PkaaJobs/.github/workflows/local-acceptance-runtime.yml@refs/heads/staging/unified-acceptance' &&
    process.env.GITHUB_JOB==='runtime'
  ));
  const s=JSON.parse(readFileSync(process.argv[3],'utf8'));
@@ -3696,7 +3696,7 @@ async function main(){
   }
  }:undefined;
  if(browserWork)env.PK_LOCAL_BROWSER_OPT_IN='real-disposable-browser-only';
- await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center'){await dbAdapter.installFounderSessionReview();await verifyFounderRuntime(env,fixtures);}await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);if(process.env.GITHUB_REF==='refs/heads/staging/p0-phase1')await verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lifecycle});if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center')await verifyFounderRuntime(env,fixtures,lifecycle,true);}});
+ await withLocalFixtures({env,adapter,browserWork,work:async (fixtures,lifecycle)=>{console.log('PASS five synthetic identities, login and exact role verification');if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center'){await dbAdapter.installFounderSessionReview();await verifyFounderRuntime(env,fixtures);}await runFixtureHarnesses({env,fixtures});await verifyCredentialBoundaries(env,fixtures);await verifyCommunicationAuthContext(env,fixtures);await verifyPopulatedProfiles(env,fixtures);await verifyRecruitment(env,fixtures,dbAdapter,lifecycle,adapter);await verifyNotificationPrivacy(env,fixtures);if(process.env.GITHUB_REF==='refs/heads/staging/unified-acceptance')await verifyCandidateAlertCloudRuntime({env,fixtures,adapter,lifecycle});if(process.env.GITHUB_REF==='refs/heads/develop/adm-r01-control-center')await verifyFounderRuntime(env,fixtures,lifecycle,true);}});
  console.log('PASS real local Auth, administrator REST, private CV Storage and synthetic cleanup');
 }
 try{await main();}catch{console.error('Disposable integrated acceptance failed; credentials and raw responses withheld.');process.exitCode=1;}

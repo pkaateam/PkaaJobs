@@ -5,7 +5,7 @@ def read(*args):
     return subprocess.check_output(args,text=True).strip()
 
 repo='pkaateam/PkaaJobs'
-branch='staging/p0-phase1'
+branch='staging/unified-acceptance'
 sha=read('git','rev-parse','HEAD')
 expected={'auth-verification':3,'candidate-ux-integrated':1,'exact-layout-acceptance':1,
           'ux-r58-int-r01-authoritative-recovery':3,'local-acceptance-runtime':1,
