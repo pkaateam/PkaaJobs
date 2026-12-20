@@ -65,7 +65,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git hash-object tests/local-authenticated-browser.mjs)" = 6d51c101784bccbe505d9603a4b4ff024737f766
+          test "$(git hash-object tests/local-authenticated-browser.mjs)" = 871122c2ccdcae91282bdf3e8fbcd917504f6e2c
           test "$(git hash-object tests/local-fixture-provisioning.mjs)" = 816684aeb2c2515e24aee3b5ef561a3db7dd6ab5
           test "$(git hash-object tests/can-r07-runtime-context.mjs)" = 2e365ae8192e1838d4e9dd2e0b861878f7e280a8
           test "$(git hash-object tests/communication-fixture-psql.mjs)" = d36638aa2e04e50eb03e5dac01e6e8fbb43a7550
