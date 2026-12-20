@@ -389,5 +389,4 @@ jobs:
         run: npm ci --prefix tests/postgres --ignore-scripts --no-audit --no-fund
       - name: Exercise message submissions against disposable PostgreSQL
         run: |
-          export PATH="$(pg_config --bindir):$PATH"
           bash tests/postgres/run.sh

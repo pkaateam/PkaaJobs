@@ -5,7 +5,7 @@ import pg from 'pg';
 import {createApplicationMessagingApi} from '../../server/proposals/application-messaging-api.mjs';
 
 const host=process.argv[2];
-assert.match(host,/^\/tmp\/pkaa-qa\.[a-zA-Z0-9]{8}$/);
+assert.match(host,/^\/tmp\/pkaa-qa\.[a-zA-Z0-9]{8}\/socket$/);
 const config={host,port:5432,user:'postgres',ssl:false,database:'pkaa_foundation_fixture'};
 const admin=new pg.Client({...config,database:'postgres'});
 await admin.connect();

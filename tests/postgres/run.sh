@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Private Unix socket only. Never use a configured project database.
+# MAINTAIN privileges in the recovered schema require PostgreSQL 17.
+# Only this disposable database and the test driver share the socket.
 work=$(mktemp -d /tmp/pkaa-qa.XXXXXXXX)
+container=
 cleanup() {
-  if [[ -f "$work/data/postmaster.pid" ]]; then
-    pg_ctl -D "$work/data" -m immediate -w stop >/dev/null || return
-  fi
+  if [[ -n "$container" ]]; then docker rm -f "$container" >/dev/null; fi
   rm -rf -- "$work"
 }
 trap cleanup EXIT
-initdb -U postgres -D "$work/data" --no-locale -E UTF8 --auth-local=trust --auth-host=reject >/dev/null
-pg_ctl -D "$work/data" -l "$work/server.log" -o "-h '' -k $work -p 5432" -w start >/dev/null
-node tests/postgres/messaging.mjs "$work"
+mkdir -m 777 "$work/socket"
+container=$(docker run -d --network none --mount "type=bind,src=$work/socket,dst=/socket" \
+  -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 \
+  -c listen_addresses='' -c unix_socket_directories=/socket)
+for attempt in {1..60}; do
+  if docker exec "$container" grep -qx postgres /proc/1/comm && docker exec "$container" pg_isready -h /socket -U postgres >/dev/null; then
+    node tests/postgres/messaging.mjs "$work/socket"
+    exit 0
+  fi
+  sleep 1
+done
+echo 'PostgreSQL did not start' >&2
+exit 1
