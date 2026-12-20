@@ -32,6 +32,8 @@ const config={origin,now:()=>clock,verifyCredential:async supplied=>{assert.equa
   if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
   if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
   if(sql.startsWith('select set_config'))return {rows:[{}]};
+  if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+  if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:id(101)}]};
   if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
   if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
   if(sql.startsWith('select q.id,q.company_id'))return {rows:mode==='duplicate'?[...dbRows,dbRows[0]]:mode==='overflow'?Array(10001).fill(dbRows[0]):mode==='inconsistent'?[{...dbRows[0],decision:'defer'}]:mode==='swappedHeads'?dbRows.map((r,i)=>i===2||i===3?{...r,...Object.fromEntries(['event_id','review_request_id','review_company_id','review_plan_id','decision'].map(k=>[k,dbRows[i===2?3:2][k]]))}:r):mode==='duplicateEvent'?dbRows.map((r,i)=>i===3?{...r,event_id:dbRows[2].event_id}:r):dbRows};

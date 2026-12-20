@@ -15,9 +15,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Exercise offline staging rollback and privacy defaults
+        run: |
+          python scripts/p0-stage.py --drill
+          node tests/privacy-retention-governance.mjs
       - name: Verify exact revision and original employer regression blobs
         shell: bash
         run: |

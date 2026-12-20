@@ -24,9 +24,9 @@ LOCALES=[('en','Load / refresh alerts','Active only','Paused only','All alerts',
 def run():
     client=(ROOT/'client/proposals/candidate-alert-cloud-client.mjs').read_text(encoding='utf-8')
     view=(ROOT/'client/proposals/candidate-alert-workspace.mjs').read_text(encoding='utf-8')
-    source=client.replace('export function createCandidateCloudAlerts','function createCandidateCloudAlerts',1)
-    view=view.replace("import {createCandidateCloudAlerts} from './candidate-alert-cloud-client.mjs';",'',1).replace('export function createCandidateAlertWorkspace','function createCandidateAlertWorkspace',1)
-    source='const createCandidateCloudAlerts=(()=>{'+source+'\nreturn createCandidateCloudAlerts;})();\n'+view+'\n'+SCRIPT
+    source=client.replace('export const duplicateAlertPreference','const duplicateAlertPreference',1).replace('export function createCandidateCloudAlerts','function createCandidateCloudAlerts',1)
+    view=view.replace("import {createCandidateCloudAlerts,duplicateAlertPreference} from './candidate-alert-cloud-client.mjs';",'',1).replace('export function createCandidateAlertWorkspace','function createCandidateAlertWorkspace',1)
+    source='const {createCandidateCloudAlerts,duplicateAlertPreference}=(()=>{'+source+'\nreturn {createCandidateCloudAlerts,duplicateAlertPreference};})();\n'+view+'\n'+SCRIPT
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.environ.get('CHROME_BIN','/usr/bin/chromium'),headless=True,args=['--disable-background-networking'])
         try:

@@ -53,6 +53,8 @@ const adapterConfig={connect:async()=>{connectCount++;return {query:async(sql)=>
  if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
  if(sql==='commit')return {command:mode==='commit'?'ROLLBACK':'COMMIT'};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:rows[0].id}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='late'&&checks===2)}]};}
  if(sql.startsWith('select id, amount::text')){if(mode==='read')throw Error('private failure');return {rows:mode==='overflow'?Array(10001).fill(rows[0]):mode==='invalid'?[row(1,0.1)]:rows.map(r=>({...r,payer_id:'PRIVATE'}))};}
  throw Error('Unexpected query');
@@ -81,6 +83,8 @@ const integrationConfig={origin,now:()=>now,verifyCredential:async supplied=>{
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:rows[0].id}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:scenario!=='nonAdmin'&&!(scenario==='revoked'&&connection===2)}]};
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:scenario!=='limited'}]};
  if(sql.startsWith('select id, amount::text'))return {rows:rows.map(r=>({...r,payer_id:'PRIVATE-PAYER'}))};
@@ -140,6 +144,8 @@ const periodConfig={...integrationConfig,connect:async()=>{periodConnections++;r
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:rows[0].id}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
  if(sql.startsWith('select id, amount::text')){

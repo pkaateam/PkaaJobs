@@ -50,8 +50,8 @@ def fixture():
     mount = mount.replace('const candidateCloudAlertsReleased=false;', 'const candidateCloudAlertsReleased=true;',1).replace(imp,'Promise.resolve({createCandidateAlertWorkspace})',1)
     client = (ROOT/'client/proposals/candidate-alert-cloud-client.mjs').read_text(encoding='utf-8')
     view = (ROOT/'client/proposals/candidate-alert-workspace.mjs').read_text(encoding='utf-8')
-    client = client.replace('export function createCandidateCloudAlerts','function createCandidateCloudAlerts',1)
-    view = view.replace("import {createCandidateCloudAlerts} from './candidate-alert-cloud-client.mjs';",'',1).replace('export function createCandidateAlertWorkspace','function createCandidateAlertWorkspace',1)
+    client = client.replace('export const duplicateAlertPreference','const duplicateAlertPreference',1).replace('export function createCandidateCloudAlerts','function createCandidateCloudAlerts',1)
+    view = view.replace("import {createCandidateCloudAlerts,duplicateAlertPreference} from './candidate-alert-cloud-client.mjs';",'',1).replace('export function createCandidateAlertWorkspace','function createCandidateAlertWorkspace',1)
     setup = '''
 const el=id=>document.getElementById(id);
 const owner='97000000-0000-4000-8000-000000000001';
@@ -66,7 +66,7 @@ window.fixture={
  logout:()=>{account=null;currentUser=null;sessionGeneration++;window.dispatchEvent(new Event('pkaa-business-reset'));}
 };
 '''
-    script = 'const createCandidateCloudAlerts=(()=>{'+client+'\nreturn createCandidateCloudAlerts;})();\n'+view+'\n'+setup+'\n'+mount
+    script = 'const {createCandidateCloudAlerts,duplicateAlertPreference}=(()=>{'+client+'\nreturn {createCandidateCloudAlerts,duplicateAlertPreference};})();\n'+view+'\n'+setup+'\n'+mount
     return shell,script
 
 def await_native_close(page):

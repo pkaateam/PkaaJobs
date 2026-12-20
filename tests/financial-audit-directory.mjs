@@ -9,6 +9,8 @@ const config={now:()=>time,verifyCredential:async token=>{assert.equal(token,cre
  calls.push({sql,params});
  if(['begin','commit','rollback'].includes(sql))return {command:sql.toUpperCase()};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:id(9)}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:!deny&&!(lateDeny&&checks===2)}]};}
  if(sql.startsWith('select request_id'))return {rows};
  throw Error('Unexpected SQL');
@@ -37,6 +39,8 @@ const httpConfig={origin,now:()=>time,verifyCredential:async token=>{assert.equa
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:id(9)}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  if(sql.startsWith('select request_id')){if(mode==='database')throw Error('private database error');return {rows:params[2]?[second]:[first,second]};}

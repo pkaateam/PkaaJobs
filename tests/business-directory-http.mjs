@@ -40,6 +40,8 @@ const routerConfig={origin,enabled:true,now:()=>time,verifyCredential:async cred
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:id(9)}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:true}]};
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
  if(sql.startsWith('select e.event_id')||sql.startsWith('select request_id')||sql.startsWith('select r.id,r.company_id')||sql.startsWith('select id, amount::text')){readQueries.push({sql,params});return {rows:[]};}

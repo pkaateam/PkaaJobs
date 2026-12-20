@@ -216,7 +216,7 @@ const adapterConfig={founderId:founderActor,now:trendClock,getCredential:async()
   if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
   if(sql.startsWith('select set_config'))return {rows:[{}]};
   if(sql.startsWith('select id from auth.users'))return {rows:[{id:founderActor}]};
-  if(sql.startsWith('select id from auth.sessions'))return {rows:adapterMode==='noSession'?[]:[{id:founderSession}]};
+  if(sql.startsWith('select id from auth.sessions'))return {rows:adapterMode==='noSession'||(adapterMode==='sessionLostAfterAdmission'&&connection===2)?[]:[{id:founderSession}]};
   if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:founderActor,active:true,administrator:adapterMode!=='denied'&&!(adapterMode==='revoked'&&connection===2&&checks===2)}]};}
   if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:adapterMode!=='limited'}]};
   if(sql.startsWith('select id,company_id,plan_id,status,')){
@@ -237,7 +237,7 @@ assert.deepEqual(await adapterReader({...dailyFilters,current:{...dailyFilters.c
 const adapterResult=await adapterReader(dailyFilters);
 assert.equal(adapterResult.complete,true);assert.equal(adapterResult.current.requestCount,1);assert.equal(adapterResult.previous.requestCount,1);assert.equal(adapterConnections,2);
 assert.doesNotMatch(JSON.stringify(adapterResult),/PRIVATE/);assert.ok(!JSON.stringify(adapterResult).includes(currentRow.company_id));assert.equal(adapterQueries.filter(s=>s.startsWith("select * from (select 'current'")).length,1);
-for(const [failure,expected] of [['wrongFounder',0],['denied',1],['limited',1],['noSession',2],['revoked',2],['duplicate',2],['outside',2],['overflow',2],['unknownCohort',2]]){
+for(const [failure,expected] of [['wrongFounder',0],['denied',1],['limited',1],['noSession',1],['sessionLostAfterAdmission',2],['revoked',2],['duplicate',2],['outside',2],['overflow',2],['unknownCohort',2]]){
  adapterMode=failure;adapterConnections=0;adapterQueries=[];adapterReleases=[];
  assert.deepEqual(await adapterReader(dailyFilters),{complete:false});assert.equal(adapterConnections,expected);
  if(expected===2){assert.equal(adapterQueries.at(-1),'rollback');assert.equal(adapterReleases.at(-1),true);}

@@ -11,6 +11,8 @@ const config={connect:async()=>{connectCount++;return {query:async(sql,params=[]
  if(sql==='begin'||sql==='rollback')return {command:sql.toUpperCase()};
  if(sql==='commit')return {command:failCommit?'ROLLBACK':'COMMIT'};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:id(4)}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor,active:true,administrator:!deny&&!(lateDeny&&checks===2)}]};}
  if(sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
  if(sql.startsWith('select request_id'))return {rows:prior};
@@ -53,6 +55,8 @@ const httpConfig={origin,now:()=>time,verifyCredential:async token=>{assert.equa
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config')||sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:id(4)}]};
  if(sql.startsWith('select auth.uid()')){checkCount++;return {rows:[{actor,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checkCount===2)}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  if(sql.startsWith('select request_id'))return {rows:[]};

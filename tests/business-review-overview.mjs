@@ -93,6 +93,8 @@ const integratedConfig={origin,now:()=>clock,verifyCredential:async supplied=>{
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:actor.id}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:id(99)}]};
  if(sql.startsWith('select auth.uid()')){checks++;return {rows:[{actor:actor.id,active:true,administrator:mode!=='denied'&&!(mode==='revoked'&&connection===2&&checks===2)}]};}
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  throw Error('Unexpected query');

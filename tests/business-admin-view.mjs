@@ -47,6 +47,8 @@ const router=createBusinessAdministrationRouter({enabled:true,origin:fixtureOrig
   if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
   if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
   if(sql.startsWith('select set_config'))return {rows:[{}]};
+  if(sql.startsWith('select id from auth.users where'))return {rows:[{id:owner}]};
+  if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:fixtureId(99)}]};
   if(sql.startsWith('select auth.uid()'))return {rows:[{actor:owner,active:true,administrator:databaseAdmin}]};
   if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:true}]};
   if(sql.startsWith('select r.id,r.company_id'))return {rows:[{id:fixtureId(3),company_id:owner,plan_id:'free-employer',price_revision:null,status:'quote_review',created_at:'2026-12-03T11:00:00.000000Z',amount:null,currency:null,private:'PRIVATE-SERVICE'}]};

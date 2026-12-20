@@ -11,6 +11,8 @@ const config={origin,founderId:founder,now,authorizeRequest:async()=>{admissions
  if(sql.startsWith('select pg_try_advisory_lock'))return {rows:[{acquired:true}]};
  if(sql.startsWith('select pg_advisory_unlock'))return {rows:[{released:true}]};
  if(sql.startsWith('select set_config'))return {rows:[{}]};
+ if(sql.startsWith('select id from auth.users where'))return {rows:[{id:founder}]};
+ if(sql.startsWith('select id from auth.sessions where'))return {rows:[{id:session}]};
  if(sql.startsWith('select auth.uid()'))return {rows:[{actor,active:true,administrator:mode!=='notAdmin'}]};
  if(sql.startsWith('select private.consume_account_access_rate_limit'))return {rows:[{allowed:mode!=='limited'}]};
  if(sql.startsWith('select pg_advisory_xact_lock'))return {rows:[{}]};
