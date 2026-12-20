@@ -1,3 +1,4 @@
+import {stamp} from "./application-message-time.mjs";
 // Review-only server transaction adapter. No deployed connection or grants.
 // connect must provide a dedicated, least-privilege server role with the
 // reviewed SQL capabilities; never a browser connection or generic service key.
@@ -37,7 +38,7 @@ export function createApplicationMessageTransaction({enabled=false,connect,verif
     if(!['recorded','replayed','conflict','denied'].includes(result?.status))throw Error('Unconfirmed message result');
     if(['recorded','replayed'].includes(result.status)){
      const m=result.message;
-     if(result.requestId!==requestId||!uuid(m?.id)||m.application_id!==applicationId||m.sender_id!==ownerId||m.body!==body||typeof m.created_at!=='string')throw Error('Unconfirmed message identity');
+     if(result.requestId!==requestId||!uuid(m?.id)||m.application_id!==applicationId||m.sender_id!==ownerId||m.body!==body||!stamp(m.created_at))throw Error('Unconfirmed message identity');
     }
     if(!await check())throw Error('Communication permission changed');
    }

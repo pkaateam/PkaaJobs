@@ -27,6 +27,22 @@ const reset=m=>{mode=m;calls=[];released=[];checks=0;now=clock;};
 const run=make({...config,enabled:true});
 await assert.rejects(()=>make(config)(input));assert.equal(connects,0);
 assert.deepEqual(await run(input),result);assert.equal(checks,2);assert.equal(calls.at(-1).sql,'commit');assert.deepEqual(released,[false]);
+for(const status of ['recorded','replayed']){
+ const original=result.message.created_at;
+ result.status=status;
+ for(const invalid of ['invalid','2026-02-30T00:00:00.000000Z','2026-12-03T00:00:00.000Z']){
+  reset('normal');
+  result.message.created_at=invalid;
+  await assert.rejects(()=>run(input),/Communication transaction unconfirmed/);
+  assert.equal(calls.at(-1).sql,'rollback');
+  assert.ok(!calls.some(c=>c.sql==='commit'));
+  assert.deepEqual(released,[true]);
+ }
+ result.message.created_at=original;
+ reset('normal');
+ assert.deepEqual(await run(input),result);
+}
+result.status='recorded';
 reset('blocked');assert.deepEqual(await run(input),{status:'denied'});assert.equal(calls.some(c=>c.sql.startsWith('select private.record_application_message')),false);
 for(const m of ['missingUser','missingSession','missingRole','foreignApplication','inactive','revoked','lateBlock','expired','writeFailure','wrongResult','commitFailure']){
  reset(m);await assert.rejects(()=>run(input),/Communication transaction unconfirmed/);

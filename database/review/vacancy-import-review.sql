@@ -59,8 +59,7 @@ alter table private.vacancy_import_review_rows enable row level security;
 alter table private.vacancy_import_review_events enable row level security;
 revoke all on private.vacancy_import_sources,private.vacancy_import_batches,private.vacancy_import_review_rows,private.vacancy_import_review_events from public,anon,authenticated,service_role;
 -- No public wrapper, grants, source retrieval, or public.jobs write.
--- Future verified transaction adapter must serialize dedupe checks, bind
--- row count to batch, recheck source permission and enforce decision eligibility.
+-- The adapter must still serialize deduplication and recheck source permission.
 create table private.vacancy_import_source_events (
  event_id uuid primary key,
  source_id text not null references private.vacancy_import_sources(source_id) on delete restrict,
@@ -85,5 +84,57 @@ create table private.vacancy_import_feed_configs (
 );
 alter table private.vacancy_import_feed_configs enable row level security;
 revoke all on private.vacancy_import_feed_configs from public,anon,authenticated,service_role;
+
+-- Import records are append-only. The existing batch FK and unique row
+-- indices, together with the bound below, make a full batch immutable.
+create function private.guard_vacancy_import_record() returns trigger
+language plpgsql security invoker set search_path = '' as $$
+declare
+ batch private.vacancy_import_batches%rowtype;
+ original text;
+begin
+ if tg_op <> 'INSERT' then
+  raise exception 'Import history is append-only' using errcode='23514';
+ end if;
+ if tg_table_name = 'vacancy_import_review_rows' then
+  select * into strict batch from private.vacancy_import_batches where batch_id=new.batch_id;
+  if new.row_index >= batch.expected_rows or
+     (batch.feed_source_id is not null and new.outcome <> 'rejected'
+      and new.source_id is distinct from batch.feed_source_id) then
+   raise exception 'Import row outside declared batch' using errcode='23514';
+  end if;
+ else
+  select outcome into strict original from private.vacancy_import_review_rows
+   where batch_id=new.batch_id and row_index=new.row_index;
+  if not (
+   (new.decision='retain-for-draft' and original='pending-review') or
+   (new.decision='reject' and original in ('pending-review','conflict-review','possible-duplicate-review')) or
+   (new.decision='confirm-duplicate' and original in ('duplicate','conflict-review','possible-duplicate-review'))
+  ) then
+   raise exception 'Decision incompatible with import outcome' using errcode='23514';
+  end if;
+ end if;
+ return new;
+end $$;
+revoke all on function private.guard_vacancy_import_record() from public,anon,authenticated,service_role;
+create trigger preserve_import_batch before update or delete on private.vacancy_import_batches
+ for each row execute function private.guard_vacancy_import_record();
+create trigger validate_import_row before insert or update or delete on private.vacancy_import_review_rows
+ for each row execute function private.guard_vacancy_import_record();
+create trigger validate_import_decision before insert or update or delete on private.vacancy_import_review_events
+ for each row execute function private.guard_vacancy_import_record();
+
+-- The adapter writes the header first and all rows in the same transaction.
+create function private.check_vacancy_import_count() returns trigger
+language plpgsql security invoker set search_path = '' as $$
+begin
+ if (select count(*) from private.vacancy_import_review_rows where batch_id=new.batch_id) <> new.expected_rows then
+  raise exception 'Incomplete import batch' using errcode='23514';
+ end if;
+ return null;
+end $$;
+revoke all on function private.check_vacancy_import_count() from public,anon,authenticated,service_role;
+create constraint trigger complete_import_batch after insert on private.vacancy_import_batches
+ deferrable initially deferred for each row execute function private.check_vacancy_import_count();
 
 commit;
