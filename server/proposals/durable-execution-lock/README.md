@@ -68,7 +68,7 @@ The isolated adapter is implemented in `postgres-store.mjs`. It accepts an injec
 - Every acquire, renew, and release transaction takes a transaction-scoped PostgreSQL advisory lock for the scope. Acquisitions therefore serialize capacity checks and reservations across independent database sessions.
 - Active leases and lease expiry are evaluated with PostgreSQL `clock_timestamp()`; the application host clock is not authoritative for durable lease decisions.
 - A PostgreSQL sequence allocates fencing tokens. Sequence values are non-transactional and may contain gaps; they are not reused after rollback or service restart.
-- Renew and release compare scope, resource, actor, opaque token and fencing token. Expired or stale handles cannot change the current lease.
+- Renew and release compare scope, resource, actor, action, opaque token and fencing token. Expired or stale handles cannot change the current lease.
 - Adapter operations own their transactions and always attempt rollback after a failed operation. A lost connection during COMMIT remains an ambiguous outcome; callers must not interpret a timeout as proof that acquisition failed or succeeded. Recovery must re-read authoritative state using the exact token and fencing token before retrying.
 
 ### Isolated PostgreSQL qualification
