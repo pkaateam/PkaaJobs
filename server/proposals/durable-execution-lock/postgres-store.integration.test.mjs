@@ -75,7 +75,7 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
         token: "current-owner", leaseMs: lease, maxConcurrent: 1
       });
       assert.equal((await stores[1].renew({
-        scope: raceScope, resourceId: "resource", actorId: actor,
+        scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
         token: "wrong-token", fencingToken: current.fencingToken, leaseMs: lease
       })).renewed, false);
       assert.equal(await stores[2].release({
@@ -83,7 +83,7 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
         token: "wrong-token", fencingToken: current.fencingToken
       }), false);
       assert.equal((await stores[3].renew({
-        scope: raceScope, resourceId: "resource", actorId: actor,
+        scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
         token: "current-owner", fencingToken: current.fencingToken, leaseMs: lease
       })).renewed, true);
     });
