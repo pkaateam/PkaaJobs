@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: "20"
       - name: Run synthetic coordinator tests
-        run: node --test server/proposals/durable-execution-lock/durable-execution-lock.test.mjs
+        run: node --test server/proposals/durable-execution-lock/durable-execution-lock.test.mjs server/proposals/durable-execution-lock/postgres-store.unit.test.mjs
 
   postgres-qualification:
     runs-on: ubuntu-latest
