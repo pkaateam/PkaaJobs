@@ -86,3 +86,8 @@ This is isolated CI infrastructure, not the user's local PostgreSQL instance. Th
 ### Qualification boundary
 
 The PostgreSQL tests provide database-session concurrency evidence in the ephemeral CI database. They do not establish behavior under real network partitions, forced server crash during COMMIT, multi-host clock/availability failures, or downstream fencing enforcement by a protected job resource. Those remain independent acceptance requirements. The adapter is still an isolated proposal and is not registered in application execution paths.
+
+
+### Transaction failure checks
+
+`postgres-store.unit.test.mjs` uses a controlled fake pool to verify that a failed transactional statement triggers rollback and connection release, and that a simulated connection loss at COMMIT is surfaced as an error rather than reported as a successful acquisition. This is fail-closed coordinator evidence only; it cannot determine whether a real server committed before a network failure. An ambiguous COMMIT must be reconciled by querying durable state with the exact acquisition token before any retry.
