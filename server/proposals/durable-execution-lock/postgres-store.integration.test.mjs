@@ -88,6 +88,28 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
       })).renewed, true);
     });
 
+    await t.test("renewal and expiry takeover cannot both win the same lease race", async () => {
+      const raceScope = scope + "-takeover-race";
+      const first = await stores[0].tryAcquire({
+        scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
+        token: "race-owner", leaseMs: 150, maxConcurrent: 1
+      });
+      await new Promise(resolve => setTimeout(resolve, 120));
+      const outcomes = await Promise.all([
+        stores[1].renew({
+          scope: raceScope, resourceId: "resource", actorId: actor,
+          token: "race-owner", fencingToken: first.fencingToken, leaseMs: lease
+        }),
+        stores[2].tryAcquire({
+          scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
+          token: "takeover-owner", leaseMs: lease, maxConcurrent: 1
+        })
+      ]);
+      const renewed = outcomes[0].renewed === true;
+      const takenOver = outcomes[1].acquired === true;
+      assert.notEqual(renewed, takenOver);
+    });
+
     // A fresh pool models a restarted adapter process; committed rows and sequence state remain durable.
     await t.test("fencing sequence survives a new pool instance", async () => {
       const restartScope = scope + "-restart";
