@@ -95,3 +95,47 @@ test("requires a real authorization callback and durable adapter contract", () =
   assert.throws(() => new DurableExecutionLock({ store: {}, authorize: async () => true, createToken: () => "x" }), TypeError);
   assert.throws(() => new DurableExecutionLock({ store: {}, createToken: () => "x" }), TypeError);
 });
+
+
+test("simultaneous acquisition attempts for one resource admit exactly one owner", async () => {
+  const { lock, records } = fixture();
+  const actors = [{ id: "racer-1" }, { id: "racer-2" }];
+  const results = await Promise.allSettled(
+    actors.map(racingActor => lock.acquire({ ...request, actor: racingActor }))
+  );
+
+  const acquired = results.filter(result => result.status === "fulfilled");
+  const rejected = results.filter(result => result.status === "rejected");
+  assert.equal(acquired.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.ok(rejected[0].reason instanceof LockBusyError);
+  assert.equal(records.size, 1);
+});
+
+test("concurrent distinct-resource attempts respect shared admission capacity", async () => {
+  const { lock, records } = fixture();
+  const results = await Promise.allSettled([
+    lock.acquire({ ...request, resourceId: "job-alpha" }),
+    lock.acquire({ ...request, resourceId: "job-beta" })
+  ]);
+
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  const rejected = results.find(result => result.status === "rejected");
+  assert.ok(rejected.reason instanceof LockBusyError);
+  assert.equal(records.size, 1);
+});
+
+test("stale fencing owner cannot renew or release the replacement lease", async () => {
+  const { lock, setNow, records } = fixture();
+  const first = await lock.acquire(request);
+  setNow(2001);
+  const replacement = await lock.acquire(request);
+
+  await assert.rejects(
+    lock.renew({ actor, handle: first, leaseMs: 1000 }),
+    LockBusyError
+  );
+  assert.equal(await lock.release({ actor, handle: first }), false);
+  assert.equal(records.get(first.key).fencingToken, replacement.fencingToken);
+  assert.equal(await lock.release({ actor, handle: replacement }), true);
+});
