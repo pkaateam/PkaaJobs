@@ -1,0 +1,49 @@
+name: C07 execution hold
+on:
+  workflow_call:
+    inputs:
+      verification:
+        type: boolean
+        default: false
+    outputs:
+      state:
+        value: ${{ jobs.hold.outputs.state }}
+
+permissions: {}
+
+jobs:
+  hold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      state: ${{ steps.boundary.outputs.state }}
+    steps:
+      - name: Enforce the product hold before checkout or services
+        id: boundary
+        shell: bash
+        env:
+          VERIFICATION: ${{ inputs.verification }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          echo 'state=held' >> "$GITHUB_OUTPUT"
+          echo 'C07 product execution is held. No product grant exists.'
+          deny() {
+            echo '::error::C07 denied this execution before product jobs.'
+            exit 1
+          }
+          [[ "$VERIFICATION" == true ]] || deny
+          [[ "$GITHUB_REPOSITORY" == pkaateam/PkaaJobs && "$GITHUB_RUN_ATTEMPT" == 1 ]] || deny
+          branch=isolation/c07-durable-execution-lock
+          case "$GITHUB_EVENT_NAME" in
+            push)
+              [[ "$GITHUB_REF" == "refs/heads/$branch" ]] || deny
+              ;;
+            pull_request)
+              [[ "$PR_NUMBER" == 25 && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]] || deny
+              [[ "$GITHUB_HEAD_REF" == "$branch" && "$GITHUB_BASE_REF" == develop/build-006-authentication ]] || deny
+              ;;
+            *) deny ;;
+          esac
+          echo 'Only isolated C07 tests may proceed.'

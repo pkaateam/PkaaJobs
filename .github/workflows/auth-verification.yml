@@ -13,7 +13,13 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  c07-boundary:
+    permissions: {}
+    uses: ./.github/workflows/c07-execution-boundary.yml
+
   auth-static:
+    needs: c07-boundary
+    if: needs.c07-boundary.outputs.state == 'released'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -454,6 +460,8 @@ jobs:
           echo 'Job status: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
           echo 'Static, mocked and offline Chrome checks; live authentication and Storage API verification remain required.' >> "$GITHUB_STEP_SUMMARY"
   account-access-isolated-db:
+    needs: c07-boundary
+    if: needs.c07-boundary.outputs.state == 'released'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     services:
@@ -488,6 +496,8 @@ jobs:
         run: node tests/admin-db-concurrency.mjs
 
   foundation-schema-isolated-db:
+    needs: c07-boundary
+    if: needs.c07-boundary.outputs.state == 'released'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     services:
