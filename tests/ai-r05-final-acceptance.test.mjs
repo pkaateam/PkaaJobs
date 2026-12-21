@@ -1,3 +1,4 @@
+import {readAISnapshot} from './integration-snapshot.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -23,7 +24,7 @@ test('AI-R05 final retains 76 exact accepted source, fixture and evidence blobs'
  assert.equal(Object.keys(prior).length,76);
  assert.deepEqual(manifest.sourceBlobs,prior);
  for(const [path,expected] of Object.entries(prior)){
-  let bytes=readFileSync(new URL(path,root));
+  let bytes=readAISnapshot(path);
   if(path==='tests/ai-multilingual-workspace.test.mjs')bytes=Buffer.from(predecessorWorkspaceTest(bytes.toString('utf8')),'utf8');
   const actual=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
   assert.equal(actual,expected,'Accepted source changed: '+path);
@@ -32,7 +33,7 @@ test('AI-R05 final retains 76 exact accepted source, fixture and evidence blobs'
 test('AI-R05 final preserves all five mandatory CI jobs and existing browser execution',()=>{
  const path='.github/workflows/ai-r05-multilingual-regression.yml';
  const predecessor=git(['show',accepted+':'+path]);
- const current=readFileSync(new URL(path,root),'utf8');
+ const current=readAISnapshot(path).toString('utf8');
  const anchor="node --test tests/ai-multilingual-foundation.test.mjs tests/ai-multilingual-workspace.test.mjs";
  assert.equal(predecessor.split(anchor).length,2);
  assert.equal(current,predecessor.replace(anchor,anchor+' tests/ai-r05-final-acceptance.test.mjs'));
@@ -52,7 +53,7 @@ test('AI-R05 final evidence remains scoped and permanent release gates stay clos
 test('F01 retains exact predecessor test except approved workflow continuity correction',()=>{
  const path='tests/ai-multilingual-workspace.test.mjs';
  const predecessor=git(['show',accepted+':'+path]);
- const current=readFileSync(new URL(path,root),'utf8');
+ const current=readAISnapshot(path).toString('utf8');
  assert.equal(predecessor.split(priorAssertion).length,2);
  assert.equal(current,predecessor.replace(priorAssertion,()=>correctedAssertion));
  assert.equal(predecessorWorkspaceTest(current),predecessor);

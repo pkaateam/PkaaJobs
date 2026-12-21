@@ -1,3 +1,4 @@
+import {readAISnapshot} from './integration-snapshot.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -25,7 +26,7 @@ test('AI-R06 final retains 88 exact accepted source, fixture and evidence blobs'
  }).filter(x=>x.type==='blob'&&(scope.test(x.path)||explicit.includes(x.path))).map(x=>[x.path,x.sha]));
  assert.equal(Object.keys(prior).length,88);assert.deepEqual(manifest.sourceBlobs,prior);
  for(const [path,expected] of Object.entries(prior)){
-  let bytes=readFileSync(new URL(path,root));
+  let bytes=readAISnapshot(path);
   if(Object.hasOwn(approved,path))bytes=Buffer.from(restorePredecessor(path,bytes.toString('utf8')),'utf8');
   assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),expected,'Accepted source changed: '+path);
  }

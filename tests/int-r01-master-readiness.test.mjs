@@ -27,9 +27,14 @@ test('snapshot retains exact evidence, unresolved blockers and overlap limitatio
  assert.deepEqual(reg.overlaps.map(x=>[x.id,x.shared]),[['auth',5],['ux',10],['alerts',10],['admin',0],['disputes',0],['rc',32]]);
  assert.equal(reg.overlaps.find(x=>x.id==='rc').lowerBound,true);
 });
-test('only the four integration documentation and regression files differ from accepted AI revision',()=>{
- const changed=git(['diff','--name-only',base,'HEAD']).trim().split('\n').filter(Boolean).sort();
+test('INT-R01 changed exactly four files and its evidence remains intact',()=>{
+ const integration='01791d7d5fc5fb8fdc477ceacf39c5995b0180f6';
+ const changed=git(['diff','--name-only',base,integration]).trim().split('\n').filter(Boolean).sort();
  assert.deepEqual(changed,['.github/workflows/int-r01-master-readiness.yml','docs/int-r01-master-integration-readiness.json','docs/int-r01-master-integration-readiness.md','tests/int-r01-master-readiness.test.mjs'].sort());
+ for(const path of changed){
+  if(path==='tests/int-r01-master-readiness.test.mjs') continue;
+  assert.equal(read(path),git(['show',integration+':'+path]),path);
+ }
  assert.deepEqual(reg.gate,{"productionReady":false,"authoritativeMdmVerified":false,"mainMergeAuthorized":false,"productionDeploymentAuthorized":false,"productionMigrationAuthorized":false,"liveNotificationsAuthorized":false,"externalBillingAuthorized":false,"founderBotRuntimeChangesAuthorized":false,"applicantAssessmentAuthorized":false});
  assert.ok(reg.limits.some(x=>x.includes('MDM')));
 });

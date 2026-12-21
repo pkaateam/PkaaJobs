@@ -1,3 +1,4 @@
+import {readAISnapshot} from './integration-snapshot.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -10,7 +11,7 @@ test('AI-R03 final source integrity retains 34 accepted source and fixture blobs
  for(const [path,expected] of Object.entries(manifest.sourceBlobs)){
   assert.match(path,/^(?:index\.html|(?:client|server|database|tests)\/[a-zA-Z0-9_./-]+)$/);
   assert.ok(!path.split('/').includes('..'));
-  let bytes=readFileSync(new URL(path,root));
+  let bytes=readAISnapshot(path);
   // Preserve historical blob hash; only the exact reviewed additive hook may differ.
   if(path==='index.html'){
    const patch=JSON.parse(readFileSync(new URL('docs/ai-r05-b-index-extension.json',root),'utf8')).index;

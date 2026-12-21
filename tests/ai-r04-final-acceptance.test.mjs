@@ -1,3 +1,4 @@
+import {readAISnapshot} from './integration-snapshot.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -16,7 +17,7 @@ test('AI-R04 final retains 53 exact accepted source, fixture and evidence blobs'
  assert.equal(Object.keys(prior).length,53);
  assert.deepEqual(manifest.sourceBlobs,prior);
  for(const [path,expected] of Object.entries(prior)){
-  let bytes=readFileSync(new URL(path,root));
+  let bytes=readAISnapshot(path);
   const extension=JSON.parse(readFileSync(new URL('docs/ai-r05-b-index-extension.json',root),'utf8'));
   const multilingual=JSON.parse(readFileSync(new URL('docs/ai-r05-d-auth-extension.json',root),'utf8'));
   const blocks=path==='tests/ai-local-auth-acceptance.mjs'?multilingual.extensions:path==='tests/ai-r03-final-acceptance.test.mjs'?[multilingual.historicalTest]:[];

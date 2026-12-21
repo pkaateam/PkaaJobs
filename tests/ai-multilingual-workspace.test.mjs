@@ -1,3 +1,4 @@
+import {readAISnapshot} from './integration-snapshot.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -26,7 +27,7 @@ test('withdrawal, lifecycle reset, locale change and clear remove result',()=>{c
 test('inactive, invalid and same-language inputs abstain',()=>{const f=fixture();for(const [from,to] of [['en','en'],['en','fr'],['zh','zh-CN']]){choose(f,from,to);consent(f);f.run.fire('click');withdrawn(f);}generate(f);f.active(false);f.run.fire('click');withdrawn(f);});
 test('accessible result, non-submit controls and duplicate mount prevention',()=>{const f=fixture();assert.equal(f.out.attributes.role,'status');assert.equal(f.out.attributes['aria-live'],'polite');assert.equal(f.run.type,'button');assert.equal(f.clear.type,'button');assert.equal(mount({document:f.document,panel:f.panel,getLocale:()=> 'en',isActive:()=>true}),null);});
 test('exact additive index and historical integrity changes preserve accepted revision and original translation code',()=>{
- const root=new URL('../',import.meta.url),read=p=>readFileSync(new URL(p,root),'utf8'),prior=p=>execFileSync('git',['show','811cbaec47d5da645f8d42f0d34e12607c7cff25:'+p],{cwd:root,encoding:'utf8'});
+ const root=new URL('../',import.meta.url),read=p=>readAISnapshot(p).toString('utf8'),prior=p=>execFileSync('git',['show','811cbaec47d5da645f8d42f0d34e12607c7cff25:'+p],{cwd:root,encoding:'utf8'});
  const patch=JSON.parse(read('docs/ai-r05-b-index-extension.json'));
  for(const [path,extension] of [['index.html',patch.index],['tests/ai-r03-final-acceptance.test.mjs',patch.historicalTest]]){
   const old=prior(path);assert.equal(old.split(extension.anchor).length,2);
@@ -43,7 +44,7 @@ test('exact additive index and historical integrity changes preserve accepted re
 });
 
 test('native multilingual fixture extension retains exact prior Auth and integrity test content',()=>{
- const root=new URL('../',import.meta.url),read=p=>readFileSync(new URL(p,root),'utf8'),prior=p=>execFileSync('git',['show','bb11e53da36d6d4179757c4563aa007ca6286c0e:'+p],{cwd:root,encoding:'utf8'});
+ const root=new URL('../',import.meta.url),read=p=>readAISnapshot(p).toString('utf8'),prior=p=>execFileSync('git',['show','bb11e53da36d6d4179757c4563aa007ca6286c0e:'+p],{cwd:root,encoding:'utf8'});
  const patch=JSON.parse(read('docs/ai-r05-d-auth-extension.json'));
  assert.equal(patch.extensions.length,2);
  for(const [path,blocks] of [['tests/ai-local-auth-acceptance.mjs',patch.extensions],['tests/ai-r03-final-acceptance.test.mjs',[patch.historicalTest]],['tests/ai-r04-final-acceptance.test.mjs',[patch.employerIntegrityTest]]]){
