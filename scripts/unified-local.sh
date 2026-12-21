@@ -9,7 +9,21 @@ check() {
   echo "Checking $*"
   if "$@"; then echo "PASS $1 $2"; else echo "FAIL $1 $2"; failed=1; fi
 }
-check node --test --test-reporter=tap tests/*.test.mjs
+# Snapshot assertions target the accepted trees. Keep all other tests on HEAD.
+check bash scripts/check-unified-history.sh
+snapshots=(
+  'exact additive index and historical integrity changes preserve accepted revision and original translation code'
+  'native multilingual fixture extension retains exact prior Auth and integrity test content'
+  'AI-R03 final source integrity retains 34 accepted source and fixture blobs'
+  'AI-R04 final retains 53 exact accepted source, fixture and evidence blobs'
+  'AI-R05 final retains 76 exact accepted source, fixture and evidence blobs'
+  'AI-R06 final retains 88 exact accepted source, fixture and evidence blobs'
+  'accepted workflow, runtime, fixtures and historical manifests are unchanged'
+  'only the four integration documentation and regression files differ from accepted AI revision'
+)
+pattern=$(IFS='|'; echo "${snapshots[*]}")
+check node --test --test-reporter=tap --test-skip-pattern="^($pattern)$" tests/*.test.mjs
+check python tests/milestone-workflows-browser.py
 for module in local-authenticated-browser local-native-runner local-candidate-consent-runtime protected-provider-lifecycle-runtime; do
   check node --check "tests/$module.mjs"
 done
