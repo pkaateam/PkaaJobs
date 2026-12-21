@@ -24,6 +24,7 @@ snapshots=(
 pattern=$(IFS='|'; echo "${snapshots[*]}")
 check node --test --test-reporter=tap --test-skip-pattern="^($pattern)$" tests/*.test.mjs
 check python tests/milestone-workflows-browser.py
+check python tests/preview-auth-form.py
 for module in local-authenticated-browser local-native-runner local-candidate-consent-runtime protected-provider-lifecycle-runtime; do
   check node --check "tests/$module.mjs"
 done

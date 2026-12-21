@@ -11,7 +11,7 @@ requests = []
 def intercept(route):
     req = route.request
     url = urlsplit(req.url)
-    if req.resource_type == 'document' and req.url.split('#')[0] == origin+'/':
+    if req.resource_type == 'document' and req.url.split('?')[0].split('#')[0] == origin+'/':
         return route.fulfill(content_type='text/html',body=html)
     if url.hostname == 'challenges.cloudflare.com' and url.path.endswith('api.js'):
         return route.fulfill(content_type='application/javascript',body="""
@@ -26,9 +26,79 @@ def intercept(route):
         return route.fulfill(json=[],headers={'Access-Control-Allow-Origin':origin})
     route.abort()
 
+def check_signup_route(browser, width):
+    """Reproduce a late job catalog and a callback that arrives before submit."""
+    page = browser.new_page(viewport={'width': width, 'height': 740})
+    held, checks, attempts = [], [], []
+    headers = {'Access-Control-Allow-Origin': origin}
+
+    def network(route):
+        req = route.request
+        url = urlsplit(req.url)
+        if url.hostname == 'oqpnpmlhmkrdrncczjgp.supabase.co':
+            if url.path == '/rest/v1/jobs':
+                held.append(route)
+                return
+            if url.path == '/auth/v1/settings':
+                checks.append((req.method, url.query, req.post_data, 'authorization' in req.headers))
+                return route.fulfill(json={'disable_signup': False, 'external': {'email': True}}, headers=headers)
+            if url.path == '/auth/v1/signup':
+                attempts.append(req.post_data_json)
+                if len(attempts) == 1:
+                    return route.fulfill(status=500, json={'error_code':'unexpected_failure'}, headers=headers)
+                return route.fulfill(json={'id':'fixture'}, headers=headers)
+        intercept(route)
+
+    page.route('**/*', network)
+    page.goto(origin+'/?check=signup-v3#signup')
+    field = lambda name: page.locator('#cloud'+name)
+    expect(field('Signup')).to_be_visible()
+    expect(page.locator('#signupConnection')).to_have_attribute('data-state','ready')
+    assert checks == [('GET','',None,False)]
+    assert len(held) == 1
+    field('Email').fill('fixture+preview@example.invalid')
+    field('Password').fill('ValidFixture123!')
+    field('SignupConfirm').fill('ValidFixture123!')
+    page.evaluate("window.turnstile.o.callback('first')")
+    with page.expect_response('**/rest/v1/jobs?*'):
+        held.pop().fulfill(json=[],headers=headers)
+    expect(page.locator('#homeSharedRefresh')).to_be_enabled()
+    expect(field('Password')).to_have_value('ValidFixture123!')
+    expect(field('SignupConfirm')).to_have_value('ValidFixture123!')
+    field('Signup').click()
+    expect(field('Status')).to_contain_text('service error (500)')
+    assert len(attempts)==1
+    assert attempts[0]['gotrue_meta_security']['captcha_token']=='first'
+    # The SDK has a response, but the callback was missed. Ignore an expired response.
+    page.evaluate("""Object.assign(window.turnstile, {
+        isExpired:()=>true, getResponse:()=>'expired'
+    })""")
+    field('Signup').click()
+    expect(page.locator('#cancelSignup')).to_be_visible()
+    page.locator('#cancelSignup').click()
+    expect(field('Signup')).to_be_enabled()
+    assert len(attempts)==1
+    page.evaluate("""Object.assign(window.turnstile, {
+        isExpired:()=>false, getResponse:id=>id==='fixture'?'second':null
+    })""")
+    field('Signup').click()
+    expect(field('Status')).to_contain_text('Registration requested')
+    assert len(attempts)==2
+    assert attempts[1]['gotrue_meta_security']['captcha_token']=='second'
+    assert urlsplit(page.url).fragment == ''
+    page.keyboard.press('Escape')
+    expect(field('Login')).to_be_hidden()
+    page.evaluate("location.hash='signup'")
+    expect(field('Signup')).to_be_visible()
+    expect(field('Password')).to_have_value('')
+    page.close()
+    print('PASS signup routing, delayed catalog, challenge state and retry at',width)
+
+
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.getenv('CHROME_BIN','/usr/bin/chromium'))
     for width in (360,1280):
+        check_signup_route(browser,width)
         requests.clear()
         page=browser.new_page(viewport={'width':width,'height':720})
         page.route('**/*',intercept)
