@@ -193,4 +193,39 @@ BEGIN
 END;
 $c07$;
 
+-- D08: explicit allowlists for a separately authenticated evidence reader.
+-- A reviewer role receives SELECT on these views, not on the base tables,
+-- sequence, policy or bearer tokens. These are not product access grants.
+CREATE OR REPLACE VIEW c07_proposal.observed_receipts
+  WITH (security_barrier = true) AS
+  SELECT m.request_id, m.fencing_token, m.operation,
+         a.actor_id, a.channel, a.event_id,
+         a.binding->>'decisionId' AS decision_id,
+         a.binding->>'packageId' AS package_id,
+         a.observed_branch, a.observed_sha,
+         m.recorded_at AS marker_at, a.recorded_at AS accepted_at,
+         a.lease_until
+    FROM c07_proposal.synthetic_effects AS m
+    JOIN c07_proposal.writer_events AS a
+      ON a.request_id = m.request_id AND a.fencing_token = m.fencing_token
+        AND a.operation = m.operation
+   WHERE a.outcome = 'accepted';
+
+CREATE OR REPLACE VIEW c07_proposal.observed_events
+  WITH (security_barrier = true) AS
+  SELECT event_id, recorded_at, actor_id, operation, channel,
+         fencing_token, request_id, outcome
+    FROM c07_proposal.writer_events;
+
+CREATE OR REPLACE VIEW c07_proposal.observed_leases
+  WITH (security_barrier = true) AS
+  SELECT resource_id, actor_id, fencing_token, acquired_at, expires_at,
+         expires_at > clock_timestamp() AS active
+    FROM c07_proposal.execution_locks
+   WHERE scope = 'c07:synthetic-writer';
+
+REVOKE ALL ON SCHEMA c07_proposal FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA c07_proposal FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA c07_proposal FROM PUBLIC;
+
 COMMIT;

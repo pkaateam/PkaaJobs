@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { SyntheticWriterGate } from "./synthetic-writer.mjs";
 import { writerScope } from "./postgres-lease.mjs";
@@ -449,5 +450,116 @@ export async function qualifyWriter(t, pools, url) {
     );
     assert.deepEqual(unmatched.rows, []);
     t.diagnostic("D07: seven commit rejections, duplicate acceptance and six rewrite attempts verified");
+  });
+
+  await t.test("D08 independent LOGIN observer can reconcile but cannot mutate or read secrets", async () => {
+    // A new login in the fresh test service. A real authentication boundary:
+    // no SET ROLE from the owner, no relying on default_transaction_read_only.
+    // Generated SQL identifiers and password contain only safe hex characters.
+    const role = "c07_observer_" + randomUUID().replaceAll("-", "");
+    const password = randomUUID().replaceAll("-", "");
+    assert.match(role, /^c07_observer_[a-f0-9]{32}$/);
+    assert.match(password, /^[a-f0-9]{32}$/);
+    const handle = await acquire();
+    const accepted = request("write", handle);
+    assert.equal((await gates[0].request(accepted)).allowed, true);
+    assert.equal((await gates[0].request(accepted)).allowed, false);
+    let created = false;
+    let reviewer;
+    const target = new URL(url);
+    assert.equal(target.hostname, "127.0.0.1");
+    assert.equal(target.port, "5432");
+    assert.equal(target.pathname, "/c07_isolated_test");
+    try {
+      await db.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'
+        NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`);
+      created = true;
+      await db.query(`GRANT USAGE ON SCHEMA c07_proposal TO ${role}`);
+      await db.query(`GRANT SELECT ON c07_proposal.observed_receipts, c07_proposal.observed_events,
+        c07_proposal.observed_leases TO ${role}`);
+      target.username = role;
+      target.password = password;
+      reviewer = new pg.Client({ connectionString: target.toString(), connectionTimeoutMillis: 2000 });
+      await reviewer.connect();
+      const { rows: [identity] } = await reviewer.query(
+        `SELECT current_user AS role, session_user AS login, rolsuper, rolcreaterole, rolcreatedb,
+                rolreplication, rolbypassrls, rolinherit
+           FROM pg_roles WHERE rolname=current_user`
+      );
+      assert.deepEqual(identity, { role, login: role, rolsuper: false, rolcreaterole: false,
+        rolcreatedb: false, rolreplication: false, rolbypassrls: false, rolinherit: false });
+      assert.equal((await reviewer.query("SHOW transaction_read_only")).rows[0].transaction_read_only, "off");
+      const { rows: [receipt] } = await reviewer.query(
+        "SELECT * FROM c07_proposal.observed_receipts WHERE request_id=$1", [accepted.requestId]
+      );
+      assert.equal(receipt.request_id, accepted.requestId);
+      assert.equal(receipt.operation, "write");
+      assert.equal(receipt.fencing_token, String(handle.fencingToken));
+      assert.equal(receipt.actor_id, "synthetic-owner");
+      assert.equal(receipt.decision_id, binding.decisionId);
+      assert.equal(receipt.package_id, binding.packageId);
+      assert.equal(receipt.observed_branch, binding.branch);
+      assert.equal(receipt.observed_sha, binding.baseSha);
+      const { rows: events } = await reviewer.query(
+        "SELECT * FROM c07_proposal.observed_events WHERE request_id=$1 ORDER BY event_id", [accepted.requestId]
+      );
+      assert.deepEqual(events.map(e => e.outcome), ["accepted", "lease-or-request-rejected"]);
+      const { rows: [lease] } = await reviewer.query(
+        "SELECT * FROM c07_proposal.observed_leases WHERE fencing_token=$1", [handle.fencingToken]
+      );
+      assert.equal(lease.active, true);
+      assert.equal(lease.actor_id, "synthetic-owner");
+      for (const row of [receipt, ...events, lease]) {
+        assert.ok(!Object.hasOwn(row, "lock_token") && !Object.hasOwn(row, "binding"));
+        assert.equal(JSON.stringify(row).includes(handle.token), false);
+      }
+
+      // Even with a normal writable transaction, the independently authenticated
+      // role has no base-table, sequence, policy, mutation or DDL capability.
+      const attempts = [
+        "SELECT * FROM c07_proposal.execution_locks",
+        "SELECT * FROM c07_proposal.writer_policy",
+        "SELECT * FROM c07_proposal.writer_events",
+        "SELECT * FROM c07_proposal.synthetic_effects",
+        "SELECT * FROM c07_proposal.admission_scopes",
+        "SELECT nextval('c07_proposal.fencing_token_seq')",
+        "INSERT INTO c07_proposal.synthetic_effects(request_id,fencing_token,operation) VALUES ('synthetic-d08-bypass',1,'write')",
+        "UPDATE c07_proposal.writer_policy SET suspended=false",
+        "DELETE FROM c07_proposal.writer_events",
+        "TRUNCATE c07_proposal.synthetic_effects",
+        "UPDATE c07_proposal.observed_events SET outcome='accepted'",
+        "ALTER TABLE c07_proposal.writer_events DISABLE TRIGGER ALL",
+        "CREATE TABLE c07_proposal.observer_bypass (n integer)",
+        "SET ROLE c07_test"
+      ];
+      for (const sql of attempts) {
+        await reviewer.query("BEGIN");
+        try {
+          await assert.rejects(reviewer.query(sql), error => error.code === "42501", sql);
+        } finally {
+          await reviewer.query("ROLLBACK");
+        }
+      }
+
+      await release(handle);
+      assert.equal((await reviewer.query(
+        "SELECT count(*)::int AS n FROM c07_proposal.observed_leases WHERE fencing_token=$1",
+        [handle.fencingToken]
+      )).rows[0].n, 0);
+      assert.equal((await reviewer.query(
+        "SELECT count(*)::int AS n FROM c07_proposal.observed_receipts WHERE request_id=$1",
+        [accepted.requestId]
+      )).rows[0].n, 1);
+      t.diagnostic("D08: authenticated restricted observer reconciled receipt, denial and lease; 14 privilege bypass attempts rejected");
+    } finally {
+      if (reviewer) await reviewer.end();
+      if (created) {
+        await db.query(`REVOKE SELECT ON c07_proposal.observed_receipts, c07_proposal.observed_events,
+          c07_proposal.observed_leases FROM ${role}`);
+        await db.query(`REVOKE USAGE ON SCHEMA c07_proposal FROM ${role}`);
+        await db.query(`DROP ROLE ${role}`);
+        assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_roles WHERE rolname=$1", [role])).rows[0].n, 0);
+      }
+    }
   });
 }

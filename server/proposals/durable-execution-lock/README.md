@@ -88,6 +88,26 @@ restricted database capabilities, independent tamper-evident retention, and
 real action-boundary enforcement remain release prerequisites. No external
 writer, scheduler or CI dispatcher is added.
 
+### D08 least-privilege synthetic evidence observer
+
+Three security-barrier views expose only allowlisted receipt, lifecycle and
+current writer lease fields. None expose the bearer lock token or the complete
+raw binding. The proposal revokes PUBLIC access to its schema, tables/views
+and sequences. No product identity or default reviewer grant is installed.
+
+In the disposable PostgreSQL job, a freshly generated nonsuperuser LOGIN
+receives schema USAGE and SELECT on the three views only. A separate authenticated
+connection (not an owner connection using SET ROLE or a read-only transaction
+flag) reconciles a committed receipt, replay denial and lease release. The test
+requires fourteen direct reads, mutations, DDL and role elevation attempts to
+fail with insufficient privilege; its temporary login and grants are removed.
+
+The reader does not grant or revoke locks and is not the independent human
+reviewer. The trusted writer and privileged database owner remain in the
+synthetic test boundary. Production role provisioning, downstream resource
+fencing, independent tamper-evident storage and sustained network partition
+qualification remain outstanding. Product execution remains on hold.
+
 ### Outstanding acceptance
 
 The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, audit tamper resistance, sustained network partitions or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.
