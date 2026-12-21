@@ -33,7 +33,7 @@ export class PostgresDurableExecutionStore {
     }
     return inScope(this.pool, input.scope, async client => {
       await lockedLease(client, input);
-      const grant = await withinLease(client, null, async () => {
+      const grant = await withinLease(client, input.scope, null, async () => {
         const result = await reserve(client, input);
         return result.acquired ? result : null;
       });
@@ -52,7 +52,7 @@ export class PostgresDurableExecutionStore {
     return inScope(this.pool, input.scope, async client => {
       const current = await lockedLease(client, input);
       if (!current) return null;
-      return withinLease(client, current, async () => {
+      return withinLease(client, input.scope, current, async () => {
         const result = await changeLease(client, input, operation);
         return result.renewed || result.released ? result : null;
       });

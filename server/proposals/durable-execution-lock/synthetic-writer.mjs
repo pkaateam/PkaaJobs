@@ -67,6 +67,7 @@ export class SyntheticWriterGate {
     const identity = await this.#identify(session);
     const actor = label(identity) ? identity : "unidentified";
 
+    let proposedEvent;
     return inScope(this.#pool, writerScope, async client => {
       // Read policy and the mock repository head under the same transaction.
       const { rows: [policy] } = await client.query(
@@ -110,7 +111,7 @@ export class SyntheticWriterGate {
       }
       // No external side effects inside the savepoint. If an audit insert or
       // marker blocks beyond expiry, discard it along with any lease change.
-      const change = await withinLease(client, acquiring ? null : current, async () => {
+      const change = await withinLease(client, writerScope, acquiring ? null : current, async () => {
         let result;
         if (acquiring) {
           result = await reserve(client, input);
@@ -139,10 +140,11 @@ export class SyntheticWriterGate {
           result = await changeLease(client, input, operation);
           if (!result.renewed && !result.released) return null;
         }
-        await journal(client, {
+        proposedEvent = {
           ...event, outcome: "accepted", fencingToken: result.fencingToken ?? fencingToken,
           deadline: result.deadline ?? current?.deadline
-        });
+        };
+        await journal(client, proposedEvent);
         return result;
       });
       if (!change) return deny("lease-or-request-rejected");
@@ -153,6 +155,15 @@ export class SyntheticWriterGate {
           token: input.token, fencingToken: change.fencingToken ?? fencingToken, expiresAt: change.expiresAt
         })
       };
+    }).catch(async error => {
+      // Only a definitive constraint rejection is a known rollback. Never
+      // convert a lost acknowledgement to a denial or replay the operation.
+      if (!proposedEvent || error.code !== "23514" || error.constraint !== "c07_lease_deadline") {
+        throw error;
+      }
+      const outcome = "expired-at-commit";
+      await inScope(this.#pool, writerScope, client => journal(client, { ...proposedEvent, outcome }));
+      return { allowed: false, reason: outcome };
     });
   }
 }

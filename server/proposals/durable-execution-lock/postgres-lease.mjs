@@ -50,7 +50,7 @@ export async function lockedLease(client, { scope, resourceId }) {
 
 // Include staged changes and their audit in the same expiry decision. Retain
 // the original row and scope locks on rollback. Never round timestamps in JS.
-export async function withinLease(client, prior, stage) {
+export async function withinLease(client, scope, prior, stage) {
   await client.query("SAVEPOINT lease_change");
   const result = await stage();
   if (!result) {
@@ -64,7 +64,16 @@ export async function withinLease(client, prior, stage) {
     throw new Error("Missing lease deadline");
   }
   const check = await client.query(
-    "SELECT clock_timestamp() < ALL($1::timestamptz[]) AS valid", [deadlines]
+    `UPDATE c07_proposal.admission_scopes
+        SET last_guard_deadline = (SELECT min(d) FROM unnest($1::timestamptz[]) AS dates(d))
+      WHERE scope = $2 AND clock_timestamp() < ALL($1::timestamptz[])
+        AND EXISTS (
+          SELECT 1 FROM pg_trigger WHERE tgrelid = 'c07_proposal.admission_scopes'::regclass
+            AND tgname = 'c07_lease_deadline' AND tgenabled IN ('O', 'A')
+            AND tgdeferrable AND tginitdeferred
+            AND tgfoid = 'c07_proposal.check_deadline_at_commit()'::regprocedure
+        )
+      RETURNING true AS valid`, [deadlines, scope]
   );
   if (check.rows[0]?.valid === true) return result;
   await client.query("ROLLBACK TO SAVEPOINT lease_change");

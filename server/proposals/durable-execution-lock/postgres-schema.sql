@@ -16,6 +16,38 @@ CREATE TABLE IF NOT EXISTS c07_proposal.admission_scopes (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
+-- One bounded guard row per scope. A deferred check also covers time spent
+-- between the client's last SQL statement and the server receiving COMMIT.
+ALTER TABLE c07_proposal.admission_scopes
+  ADD COLUMN IF NOT EXISTS last_guard_deadline timestamptz;
+
+CREATE OR REPLACE FUNCTION c07_proposal.check_deadline_at_commit()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF NEW.last_guard_deadline IS NULL OR NOT isfinite(NEW.last_guard_deadline)
+     OR NEW.last_guard_deadline <= clock_timestamp() THEN
+    RAISE EXCEPTION 'C07 lease expired at commit'
+      USING ERRCODE = '23514', CONSTRAINT = 'c07_lease_deadline';
+  END IF;
+  RETURN NULL;
+END;
+$;
+
+DO $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger WHERE tgrelid = 'c07_proposal.admission_scopes'::regclass
+      AND tgname = 'c07_lease_deadline'
+  ) THEN
+    CREATE CONSTRAINT TRIGGER c07_lease_deadline
+      AFTER UPDATE ON c07_proposal.admission_scopes
+      DEFERRABLE INITIALLY DEFERRED
+      FOR EACH ROW WHEN (NEW.last_guard_deadline IS NOT NULL)
+      EXECUTE FUNCTION c07_proposal.check_deadline_at_commit();
+  END IF;
+END;
+$;
+
 CREATE TABLE IF NOT EXISTS c07_proposal.execution_locks (
   scope text NOT NULL REFERENCES c07_proposal.admission_scopes(scope),
   resource_id text NOT NULL CHECK (length(btrim(resource_id)) > 0),

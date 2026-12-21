@@ -28,7 +28,7 @@ Use a fresh, empty, disposable CI database for each run. The suite accepts only 
 
 ### Expiry and recovery
 
-Each mutation is staged inside a savepoint. After staging the effect and audit, the transaction compares the database clock with every applicable deadline at PostgreSQL precision. An expired grant, renewal, release, revocation or action is rolled back. A rejected synthetic request can then be journaled without committing its effect. The check precedes COMMIT. It does not guarantee when a COMMIT response arrives or make an external write atomic with the database.
+Each mutation is staged inside a savepoint. After staging the effect and audit, the transaction compares the database clock with every applicable deadline at PostgreSQL precision. An expired grant, renewal, release, revocation or action is rolled back. A rejected synthetic request can then be journaled without committing its effect. A deferred constraint trigger on the disposable admission table checks the earliest applicable deadline again inside PostgreSQL during COMMIT. A known deadline rejection rolls back the entire transaction. The synthetic gate journals that denial in a separate transaction, which can itself fail if the database is unavailable. This check cannot guarantee when the commit becomes visible or when its response arrives. It cannot make an external write atomic with the database.
 
 A missing or ambiguous COMMIT acknowledgement raises an error and discards the connection. Reconcile durable state before retrying. The tests drop a response after a real commit and replay the same marker ID. A lost acquisition response never authorizes a caller to proceed. Wait for verified expiry or a controlled revocation if ownership cannot be established.
 
@@ -45,7 +45,7 @@ A missing or ambiguous COMMIT acknowledgement raises an error and discards the c
 | Audit | A new pool reads lifecycle events. An injected audit failure rolls back the marker. |
 | Bypass simulation | Five channel labels exercise write, dispatch and rerun markers with missing, stale and valid handles. |
 
-The timing regression blocks the target row and separately delays the transaction after its proposed audit insert. Twelve iterations each cover write, renew and release, including one delay of 2.5 seconds beyond expiry. Each case requires an unchanged expired lease, no committed marker and only a denial for the request. An admission attempt can lose before expiry and a renewal can lose just after it. That ordering requires proof of expiry and immediate recovery with a higher fence.
+The timing regression blocks the target row and separately delays the transaction after its proposed audit insert. Twelve iterations each cover write, renew and release, including one delay of 2.5 seconds beyond expiry. Each case requires an unchanged expired lease, no committed marker and only a denial for the request. Seven additional cases delay COMMIT after the client check succeeds, covering acquisition, write, renew, release, revoke, dispatch and rerun. Each requires the database constraint to reject the commit and preserve the previous state. An admission attempt can lose before expiry and a renewal can lose just after it. That ordering requires proof of expiry and immediate recovery with a higher fence.
 
 ### Outstanding acceptance
 

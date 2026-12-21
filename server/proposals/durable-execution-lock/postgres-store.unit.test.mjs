@@ -13,7 +13,7 @@ function fakePool({ failAt, valid = true, command = "COMMIT", rollbackFails = fa
       if (normalized === "ROLLBACK" && rollbackFails) throw new Error("rollback failed");
       if (failAt && normalized.startsWith(failAt)) throw new Error("injected database failure");
       if (normalized === "COMMIT") return { command };
-      if (normalized.startsWith("SELECT clock_timestamp() < ALL")) return { rows: [{ valid }] };
+      if (normalized.startsWith("UPDATE c07_proposal.admission_scopes")) return { rows: [{ valid }] };
       if (normalized === "SELECT max_concurrent FROM c07_proposal.admission_scopes WHERE scope = $1 FOR UPDATE") {
         return { rows: [{ max_concurrent: 2 }], rowCount: 1 };
       }

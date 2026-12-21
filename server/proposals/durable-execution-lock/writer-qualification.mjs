@@ -266,6 +266,45 @@ export async function qualifyWriter(t, pools, url) {
     await release(current);
   });
 
+  await t.test("the server rejects a delayed COMMIT after the last successful client check", async () => {
+    const initial = await countEffects();
+    for (const operation of ["acquire", "write", "renew", "release", "revoke", "dispatch", "rerun"]) {
+      const purpose = ["dispatch", "rerun"].includes(operation) ? operation : "write";
+      await db.query("UPDATE c07_proposal.writer_policy SET purpose=$1", [purpose]);
+      const options = { binding: { ...binding, purpose } };
+      const acquiring = operation === "acquire";
+      const handle = acquiring ? null : await acquire({ ...options, leaseMs: 300 });
+      const before = await owner();
+      let waited = false;
+      const delayed = intercepted(db, async (client, sql, params) => {
+        if (sql === "COMMIT" && !waited) {
+          const { rows: [guard] } = await client.query(
+            `SELECT last_guard_deadline > clock_timestamp() AS live,
+                    last_guard_deadline::text AS deadline
+               FROM c07_proposal.admission_scopes WHERE scope=$1`, [writerScope]
+          );
+          assert.equal(guard.live, true);
+          await client.query("SELECT pg_sleep_until($1::timestamptz)", [guard.deadline]);
+          waited = true;
+        }
+        return client.query(sql, params);
+      });
+      const attempt = request(operation, handle, {
+        ...options, session: operation === "revoke" ? controller : session,
+        leaseMs: acquiring ? 300 : 30_000
+      });
+      assert.deepEqual(await delayed.request(attempt), { allowed: false, reason: "expired-at-commit" });
+      assert.equal(waited, true);
+      assert.deepEqual(await owner(), before ? { ...before, active: false } : undefined);
+      const { rows } = await observer.query(
+        "SELECT outcome FROM c07_proposal.writer_events WHERE request_id=$1", [attempt.requestId]
+      );
+      assert.deepEqual(rows, [{ outcome: "expired-at-commit" }]);
+    }
+    assert.equal(await countEffects(), initial);
+    await db.query("UPDATE c07_proposal.writer_policy SET purpose='write'");
+  });
+
   await t.test("a fresh pool reads correlated lifecycle events without the secret token", async () => {
     const handle = await acquire();
     await run("renew", handle);
