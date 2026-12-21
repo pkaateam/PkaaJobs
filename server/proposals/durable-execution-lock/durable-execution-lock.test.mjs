@@ -139,3 +139,32 @@ test("stale fencing owner cannot renew or release the replacement lease", async 
   assert.equal(records.get(first.key).fencingToken, replacement.fencingToken);
   assert.equal(await lock.release({ actor, handle: replacement }), true);
 });
+
+
+test("rejects invalid clock values before renew or release reaches the adapter", async () => {
+  const { lock, setNow } = fixture();
+  const handle = await lock.acquire(request);
+  setNow(Number.NaN);
+  await assert.rejects(lock.renew({ actor, handle, leaseMs: 1000 }), TypeError);
+  await assert.rejects(lock.release({ actor, handle }), TypeError);
+});
+
+test("rejects malformed lock handles before authorization or store access", async () => {
+  let authorizationCalls = 0;
+  const guarded = new DurableExecutionLock({
+    store: {
+      tryAcquire: async () => ({ acquired: false }),
+      renew: async () => { throw new Error("store should not be called"); },
+      release: async () => { throw new Error("store should not be called"); }
+    },
+    authorize: async () => { authorizationCalls++; return true; },
+    clock: () => 1000,
+    createToken: () => "test-token"
+  });
+  const handle = await fixture().lock.acquire(request);
+  await assert.rejects(
+    guarded.renew({ actor, handle: { ...handle, action: "" }, leaseMs: 1000 }),
+    LockDeniedError
+  );
+  assert.equal(authorizationCalls, 0);
+});
