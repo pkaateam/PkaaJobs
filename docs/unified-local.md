@@ -15,3 +15,5 @@ Base staging/p0-phase1 at 91cfb9a2. This is a selective integration. Historical 
 Also include dispute client, proposal, review SQL and tests from 1954e397. The foundation preflight matches 538b950f. No database changes have been applied.
 
 Run bash scripts/unified-local.sh on a clean commit with Node 24, Node Playwright with Chromium, Python Playwright and CHROME_BIN pointing to Chrome Headless Shell. The script reports failures and continues through independent checks. Historical checks compare against other commits and remain mandatory in this run. A local result does not certify the disposable provider, physical database or deployment. Do not publish this branch as a release.
+
+Use a full Git checkout including the Build 006 reference. For a single-branch clone also run `git fetch origin 1a8f691f7250c3c3683f9a19d4cf80cbee0e16c0`. Eight snapshot comparisons run in detached historical worktrees. Current behavior checks and the authenticated milestone browser scenarios run on HEAD. Run `bash scripts/test-milestone-workflows.sh` separately with Docker for PostgreSQL persistence.

@@ -9,7 +9,9 @@ check() {
   echo "Checking $*"
   if "$@"; then echo "PASS $1 $2"; else echo "FAIL $1 $2"; failed=1; fi
 }
+check bash scripts/check-unified-history.sh
 check node --test --test-reporter=tap tests/*.test.mjs
+check python tests/milestone-workflows-browser.py
 for module in local-authenticated-browser local-native-runner local-candidate-consent-runtime protected-provider-lifecycle-runtime; do
   check node --check "tests/$module.mjs"
 done
