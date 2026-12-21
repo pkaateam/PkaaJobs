@@ -20,11 +20,11 @@ for(const [locale,expected] of [['km','ប្រើយ៉ាងតិច ១២ 
 }
 console.log('PASS multilingual password requirement consistency');
 console.log('PASS repeated language switching');
-const signup=source.match(/async function apiAfterSignup\(\)\{[^\n]+\}/)?.[0];
+const signup=source.match(/async function apiAfterSignup\(\)\{[\s\S]*?\n \}/)?.[0];
 assert.ok(signup);
 let password='short',confirm='short',calls=0;
 const fields={cloudPassword:{value:''},cloudSignupConfirm:{get value(){return confirm},set value(v){confirm=v}}};
-const sandbox={credentials:()=>({email:'test@example.invalid',password}),el:id=>fields[id],withCaptcha:fn=>fn({gotrue_meta_security:{captcha_token:'mock'}}),api:async()=>{calls++}};
+const sandbox={captchaToken:'fixture',status:()=>{},credentials:()=>({email:'test@example.invalid',password}),el:id=>fields[id],withCaptcha:fn=>fn({gotrue_meta_security:{captcha_token:'mock'}}),api:async()=>{calls++}};
 runInNewContext(signup,sandbox);
 await assert.rejects(sandbox.apiAfterSignup(),/at least 12/);
 password='12345678901';confirm=password;
@@ -436,7 +436,7 @@ console.log('PASS administrator lock clears sensitive interface data');
 
 
 const resetStart=source.indexOf(" handle('cloudResetSubmit',async()=>{");
-const resetEnd=source.indexOf(" handle('cloudSignup'",resetStart);
+const resetEnd=source.indexOf(" function waitForSignupVerification(",resetStart);
 assert.ok(resetStart>=0&&resetEnd>resetStart);
 let resetAction,resetCalls=[];
 const resetFields={cloudNewPassword:{value:'12345678901'},cloudConfirmPassword:{value:'12345678901'},cloudReset:{hidden:false},cloudCredentials:{hidden:true}};

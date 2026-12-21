@@ -19,7 +19,11 @@ def intercept(route):
         """)
     if url.hostname=='oqpnpmlhmkrdrncczjgp.supabase.co' and '/auth/v1/' in url.path:
         requests.append((url,req.post_data_json if req.post_data else None))
+        if url.path.endswith('/token'):
+            return route.fulfill(json={'user':{'id':'11111111-1111-4111-8111-111111111111','email':'preview@example.invalid'},'access_token':'fixture','refresh_token':'fixture','expires_in':3600},headers={'Access-Control-Allow-Origin':origin})
         return route.fulfill(json={'id':'fixture'},headers={'Access-Control-Allow-Origin':origin})
+    if url.hostname=='oqpnpmlhmkrdrncczjgp.supabase.co' and url.path.startswith('/rest/'):
+        return route.fulfill(json=[],headers={'Access-Control-Allow-Origin':origin})
     route.abort()
 
 with sync_playwright() as p:
@@ -43,9 +47,32 @@ with sync_playwright() as p:
         element('Signup').click()
         expect(element('Status')).to_contain_text('verification first')
         assert not requests
-        page.evaluate("window.turnstile.o.callback('offline-only')")
+        page.locator('#cancelSignup').click()
+        expect(element('Status')).to_contain_text('cancelled')
+        element('SignupConfirm').press('Enter')
+        expect(element('Signup')).to_be_disabled()
+        element('Email').fill('changed@example.invalid')
+        expect(element('Status')).to_contain_text('cancelled')
+        element('Email').fill('preview@example.invalid')
         element('Signup').click()
+        page.keyboard.press('Escape')
+        expect(page.locator('#pkaiTools')).to_be_hidden()
+        page.evaluate("window.turnstile.o.callback('offline-only')")
+        assert not requests
+        page.evaluate("window.turnstile.o['expired-callback']()")
+        page.locator('button[onclick*="openAccount"][onclick*="signup"]').first.click()
+        page.locator('#captchaRetry').click()
+        element('Password').fill('ValidFixture123!')
+        element('SignupConfirm').fill('ValidFixture123!')
+        if width == 360:
+            element('SignupConfirm').press('Enter')
+            expect(element('Signup')).to_be_disabled()
+        page.evaluate("window.turnstile.o.callback('offline-only')")
+        if width == 1280:
+            assert not requests
+            element('Signup').click()
         expect(element('Status')).to_contain_text('Registration requested')
+        assert len(requests)==1
         expect(element('Login')).to_be_visible()
         expect(element('Password')).to_have_value('')
         expect(element('SignupConfirm')).to_have_value('')
@@ -65,6 +92,19 @@ with sync_playwright() as p:
         page.reload()
         expect(element('NewPassword')).to_be_visible()
         assert '#' not in page.url
+        element('NewPassword').fill('NewPasswordFixture42!')
+        element('ConfirmPassword').fill('NewPasswordFixture42!')
+        element('ResetSubmit').click()
+        expect(element('Status')).to_contain_text('Password updated.')
+        expect(element('Login')).to_be_visible()
+        assert requests[-2][0].path.endswith('/user') and requests[-1][0].path.endswith('/logout')
+        element('Email').fill('preview@example.invalid')
+        element('Password').fill('NewPasswordFixture42!')
+        page.evaluate("window.turnstile.o.callback('offline-only')")
+        element('Login').click()
+        expect(element('Logout')).to_be_visible()
+        element('Logout').click()
+        expect(element('Login')).to_be_visible()
         print('PASS offline preview form at',width)
         page.close()
     browser.close()
