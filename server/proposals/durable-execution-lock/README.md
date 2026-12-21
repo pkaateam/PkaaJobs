@@ -56,3 +56,33 @@ A future adapter is not qualified by implementing the method names alone. It mus
 The synthetic fixture executes in one Node.js process and stores records in a JavaScript Map. Its Promise.all tests verify coordinator behavior under concurrent asynchronous calls, but the fixture's store methods perform synchronous in-memory mutations and do not simulate independent processes, database transaction isolation, network partitions, or durable commits. These tests must not be described as proof of storage-level concurrency safety.
 
 No storage engine or isolated environment is selected or authorized in this milestone. Adapter implementation and live durability qualification remain blocked until that environment and its test boundaries are explicitly approved.
+
+
+## C07-VER-04 — PostgreSQL adapter proposal
+
+The isolated adapter is implemented in `postgres-store.mjs`. It accepts an injected `pg`-compatible pool and does not create connections, read environment variables, or apply schema changes. The proposal schema is in `postgres-schema.sql`; it is deliberately outside the application's migration directories.
+
+### Transaction and admission model
+
+- Admission capacity is **per scope**. The first acquisition persists `max_concurrent` for that scope; later calls with a different value fail with `AdmissionConfigurationError`. This prevents callers from raising their own admission ceiling.
+- Every acquire, renew, and release transaction takes a transaction-scoped PostgreSQL advisory lock for the scope. Acquisitions therefore serialize capacity checks and reservations across independent database sessions.
+- Active leases and lease expiry are evaluated with PostgreSQL `clock_timestamp()`; the application host clock is not authoritative for durable lease decisions.
+- A PostgreSQL sequence allocates fencing tokens. Sequence values are non-transactional and may contain gaps; they are not reused after rollback or service restart.
+- Renew and release compare scope, resource, actor, opaque token and fencing token. Expired or stale handles cannot change the current lease.
+- Adapter operations own their transactions and always attempt rollback after a failed operation. A lost connection during COMMIT remains an ambiguous outcome; callers must not interpret a timeout as proof that acquisition failed or succeeded. Recovery must re-read authoritative state using the exact token and fencing token before retrying.
+
+### Isolated PostgreSQL qualification
+
+The GitHub Actions workflow now has a separate PostgreSQL 16 service job. It creates an ephemeral test database for the run and exercises independent pool connections for:
+1. same-resource acquisition races;
+2. per-scope admission capacity races across distinct resources;
+3. immutable scope admission policy;
+4. expiry takeover and higher fencing token;
+5. stale-token renew/release rejection;
+6. persistence of sequence state across a newly created pool.
+
+This is isolated CI infrastructure, not the user's local PostgreSQL instance. The current development runtime does not have `psql`, `postgres`, Docker, or Podman available, so a local database qualification has not been performed here.
+
+### Qualification boundary
+
+The PostgreSQL tests provide database-session concurrency evidence in the ephemeral CI database. They do not establish behavior under real network partitions, forced server crash during COMMIT, multi-host clock/availability failures, or downstream fencing enforcement by a protected job resource. Those remain independent acceptance requirements. The adapter is still an isolated proposal and is not registered in application execution paths.
