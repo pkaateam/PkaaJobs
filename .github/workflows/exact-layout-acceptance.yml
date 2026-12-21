@@ -13,7 +13,13 @@ concurrency:
   group: exact-layout-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  c07-boundary:
+    permissions: {}
+    uses: ./.github/workflows/c07-execution-boundary.yml
+
   layout:
+    needs: c07-boundary
+    if: needs.c07-boundary.outputs.state == 'released'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

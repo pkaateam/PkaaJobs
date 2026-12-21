@@ -26,8 +26,13 @@ concurrency:
   group: telegram-foundation-account-review-${{ github.sha }}
   cancel-in-progress: false
 jobs:
+  c07-boundary:
+    permissions: {}
+    uses: ./.github/workflows/c07-execution-boundary.yml
+
   isolated-account-review:
-    if: github.ref == 'refs/heads/develop/build-006-authentication'
+    needs: c07-boundary
+    if: needs.c07-boundary.outputs.state == 'released' && (github.ref == 'refs/heads/develop/build-006-authentication')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     services:

@@ -1,0 +1,34 @@
+{
+  "observedStaging": "d20bb79d6d51e73f4448f05cdb4d8ec755483fb3",
+  "isolation": {
+    "auth-verification.yml": "ef18e79830bdf2f5052a1d888d03e80db47a5abd",
+    "exact-layout-acceptance.yml": "d03f920b61a4d61e8e105d84a6cb32a359e5a0db",
+    "local-acceptance-preflight.yml": "cb30d945929699266dfb8535a18ba3a63449fded",
+    "local-acceptance-runtime.yml": "5b1a5ea3323af080471321fa8b0e92ce014d5ce8",
+    "telegram-foundation-account-review.yml": "f8de670f009d26b4b20838f744ad266d5b9299dc"
+  },
+  "staging": {
+    "admin-advisor-regression.yml": "4e8c3c267870b1e6197ac3878249d38eab51799b",
+    "admin-navigation-regression.yml": "8bacb2edb937ab33a1dcc2b2990d031cefebeae4",
+    "ai-r01-core-regression.yml": "0807ef5d834d564027c3faa5e4dd465a1690eaee",
+    "ai-r04-employer-regression.yml": "f3d62e094ca0cb267bca3b8e11ade7272876eca3",
+    "ai-r05-multilingual-regression.yml": "384d9eb97dc860cba52f26cb8a29f6346183331c",
+    "ai-r06-integrated-regression.yml": "7938a9ecfe6cb16bed3bfd3c4cc9d453b356f30b",
+    "auth-verification.yml": "b07582f48c6803bc64f30e8d59cf460a242b6362",
+    "can-r07-integrated-acceptance.yml": "c07256d1cde20b2cc1d38b99076829771140b34a",
+    "can-r07-native-auth.yml": "564b447725478451beafaac1e216ad224a39ce12",
+    "candidate-ux-integrated.yml": "e8691a3e3478fdd4be35b5261c870df948c11fcc",
+    "exact-layout-acceptance.yml": "7a0976a0f5c0b7b330a1dbbfd79290bc65fef9da",
+    "int-r01-master-readiness.yml": "4a4f994940392b619d8d48d3aa50885fa089453b",
+    "int-r03-a-baseline.yml": "88d6f4a97d6a17c6dc262c78e95e68439d3b7fc5",
+    "int-r03-b-alert-browser.yml": "8ddc6dbf0f65b16590cef54ce16b86767b7583db",
+    "int-r03-b-alert-components.yml": "051f052b4883a3449895d8d58f28d35ed24eb742",
+    "int-r03-c-scoped-regression.yml": "50664d433d7858f01c7d67db55ed5caac472cbf8",
+    "int-r03-c15-native-host.yml": "b73b0afe55f46392330de4de77be60533b3fa4a9",
+    "local-acceptance-preflight.yml": "cb30d945929699266dfb8535a18ba3a63449fded",
+    "local-acceptance-runtime.yml": "e0ffb31c58c3b806f6bdc2c0e6485af9902b54c1",
+    "milestone-workflows.yml": "8b51c41b9cde71802f9937314035792978a94dc6",
+    "telegram-foundation-account-review.yml": "f8de670f009d26b4b20838f744ad266d5b9299dc",
+    "ux-r58-int-r01-authoritative-recovery.yml": "b6c87f3a54cfaa94eb9ec9cde124dc0b47240e91"
+  }
+}
