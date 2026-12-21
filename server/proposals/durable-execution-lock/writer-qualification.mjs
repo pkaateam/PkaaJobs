@@ -235,24 +235,39 @@ export async function qualifyWriter(t, pools, url) {
     let priorFence = 0;
     for (let i = 0; i < 12; i++) {
       for (const operation of ["write", "renew", "release"]) {
-        const handle = await acquire({ leaseMs: 180 });
+        // A short grant can expire while a CI runner is setting up the
+        // client, before the intended post-journal delay is even reached.
+        // Allow setup time, then require proof of a live-to-expired crossing.
+        const handle = await acquire({ leaseMs: 1000 });
+        const label = `${operation} iteration ${i + 1}`;
+        const atStart = delayed;
         assert.ok(handle.fencingToken > priorFence);
         priorFence = handle.fencingToken;
         const before = await owner();
+        assert.equal(before.active, true, label + " expired before test setup");
         const slow = intercepted(pools[i % pools.length], async (client, sql, params) => {
           const result = await client.query(sql, params);
           if (sql.includes("INSERT INTO c07_proposal.writer_events") && params.at(-1) === "accepted") {
+            const start = await client.query(
+              "SELECT clock_timestamp() < $1::timestamptz AS live", [before.deadline]
+            );
+            assert.equal(start.rows[0].live, true, label + " expired before journal delay");
             const delay = delayed === 0 ? 2500 : 2;
             await client.query(
               "SELECT pg_sleep_until($1::timestamptz + $2 * interval '1 millisecond')",
               [before.deadline, delay]
             );
+            const end = await client.query(
+              "SELECT clock_timestamp() >= $1::timestamptz AS expired", [before.deadline]
+            );
+            assert.equal(end.rows[0].expired, true, label + " did not cross expiry");
             delayed++;
           }
           return result;
         });
         const attempt = request(operation, handle);
         assert.equal((await slow.request(attempt)).allowed, false);
+        assert.equal(delayed, atStart + 1, label + " must pass the journal delay exactly once");
         assert.deepEqual(await owner(), { ...before, active: false });
         const { rows } = await observer.query(
           "SELECT outcome FROM c07_proposal.writer_events WHERE request_id=$1", [attempt.requestId]
@@ -261,6 +276,7 @@ export async function qualifyWriter(t, pools, url) {
       }
     }
     assert.equal(delayed, 36);
+    t.diagnostic("D10 observed all 36 live-to-expired crossings after the journal insert");
     assert.equal(await countEffects(), initial);
     const current = await acquire();
     assert.ok(current.fencingToken > priorFence);
