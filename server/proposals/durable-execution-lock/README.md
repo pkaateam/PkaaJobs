@@ -47,6 +47,23 @@ A missing or ambiguous COMMIT acknowledgement raises an error and discards the c
 
 The timing regression blocks the target row and separately delays the transaction after its proposed audit insert. Twelve iterations each cover write, renew and release, including one delay of 2.5 seconds beyond expiry. Each case requires an unchanged expired lease, no committed marker and only a denial for the request. Seven additional cases delay COMMIT after the client check succeeds, covering acquisition, write, renew, release, revoke, dispatch and rerun. Each requires the database constraint to reject the commit and preserve the previous state. An admission attempt can lose before expiry and a renewal can lose just after it. That ordering requires proof of expiry and immediate recovery with a higher fence.
 
+### D06 failure recovery and independent observations
+
+The existing isolated push and PR job also runs `failure-recovery.mjs`. A new test-only PostgreSQL 16 process uses the job's cached image and an anonymous data volume. The fixture checks the runner, repository, event and branch. It publishes a random loopback port, validates its container ID and ownership label before interruption, and removes that container and volume on completion. It never targets the workflow service or an externally supplied connection. No credentials from a product are needed.
+
+The client calls the public synthetic writer. A separate read-only session checks the effect table, acceptance and denial events, current leases and server transaction state. It does not use internal lease helpers. D06 requires six scenarios.
+
+| Interruption or check | Required observation |
+| --- | --- |
+| TCP cut after staging | The disconnected transaction leaves no effect or false acceptance. One reconciled retry succeeds. |
+| TCP cut after commit | The original client sees a transport error. Another session observes one committed effect. Replay cannot duplicate it. |
+| Crash during COMMIT | A test-only deferred barrier and the server activity view establish the transaction is blocked inside COMMIT before the abrupt stop. Recovery retains earlier commits and discards the blocked change. |
+| Crash before client acknowledgement | Another connection sees the commit before the stop. Recovery retains the marker and acceptance, then rejects replay. |
+| Recovery and fencing | Both restarts preserve the cluster identity and show write-ahead log recovery. Expiry admits one of four clients with a higher fence and denies the old holder. |
+| Synthetic route matrix | A read-only observer reconciles each of five channel labels and three marker types. Missing, stale, unauthorized and wrong-revision requests are denied. A valid request succeeds once and a replay is denied. |
+
+A skipped recovery test is missing evidence. A process crash on a single disposable server does not simulate volume loss or multi-host failover. Socket cuts test interrupted transport. They do not cover a sustained partition. No real Git push, workflow dispatch or rerun is performed by the synthetic writer. A separate database session establishes an independent observation of committed state. It does not confer reviewer approval.
+
 ### Outstanding acceptance
 
-The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, audit tamper resistance, network partition behavior, server restart or crash during COMMIT. A fresh pool is a client restart only. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.
+The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, audit tamper resistance, sustained network partitions or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.

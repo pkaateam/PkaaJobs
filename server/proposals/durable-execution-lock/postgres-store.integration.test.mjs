@@ -176,3 +176,17 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
     await Promise.all(pools.map(pool => pool.end()));
   }
 });
+
+// D06 is confined to the existing isolated Actions job. The fixture checks
+// repository, runner and branch again before creating its own private server.
+const isolationBranch = "isolation/c07-durable-execution-lock";
+const recoveryRun = process.env.GITHUB_ACTIONS === "true" && (
+  (process.env.GITHUB_EVENT_NAME === "push" && process.env.GITHUB_REF === "refs/heads/" + isolationBranch) ||
+  (process.env.GITHUB_EVENT_NAME === "pull_request" && process.env.GITHUB_HEAD_REF === isolationBranch)
+);
+test("C07-D06 isolated PostgreSQL crash and TCP recovery", {
+  skip: !recoveryRun && "Requires the isolated C07 push or PR job", timeout: 150_000
+}, async t => {
+  const { qualifyRecovery } = await import("./failure-recovery.mjs");
+  await qualifyRecovery(t);
+});
