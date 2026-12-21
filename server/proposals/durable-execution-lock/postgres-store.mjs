@@ -101,12 +101,12 @@ export class PostgresDurableExecutionStore {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('c07:scope:' || $1, 0))", [input.scope]);
       const result = await client.query(
         `UPDATE c07_proposal.execution_locks
-            SET expires_at = clock_timestamp() + ($6 * interval '1 millisecond')
+            SET expires_at = clock_timestamp() + ($7 * interval '1 millisecond')
           WHERE scope = $1 AND resource_id = $2 AND actor_id = $3
-            AND lock_token = $4 AND fencing_token = $5
+            AND action = $4 AND lock_token = $5 AND fencing_token = $6
             AND expires_at > clock_timestamp()
           RETURNING expires_at`,
-        [input.scope, input.resourceId, input.actorId, input.token, input.fencingToken, input.leaseMs]
+        [input.scope, input.resourceId, input.actorId, input.action, input.token, input.fencingToken, input.leaseMs]
       );
       return result.rowCount === 1
         ? { renewed: true, expiresAt: timestampMs(result.rows[0].expires_at) }
@@ -121,9 +121,9 @@ export class PostgresDurableExecutionStore {
       const result = await client.query(
         `DELETE FROM c07_proposal.execution_locks
           WHERE scope = $1 AND resource_id = $2 AND actor_id = $3
-            AND lock_token = $4 AND fencing_token = $5
+            AND action = $4 AND lock_token = $5 AND fencing_token = $6
             AND expires_at > clock_timestamp()`,
-        [input.scope, input.resourceId, input.actorId, input.token, input.fencingToken]
+        [input.scope, input.resourceId, input.actorId, input.action, input.token, input.fencingToken]
       );
       return result.rowCount === 1;
     });
