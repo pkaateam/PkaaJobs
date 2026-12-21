@@ -27,7 +27,7 @@ function fixture({ allowed = true, maxConcurrent = 1 } = {}) {
     },
     async release(input) {
       const current = records.get(input.key);
-      if (!current || current.actorId !== input.actorId || current.token !== input.token ||
+      if (!current || current.actorId !== input.actorId || current.action !== input.action || current.token !== input.token ||
           current.fencingToken !== input.fencingToken || current.expiresAt <= input.now) return false;
       records.delete(input.key);
       return true;
@@ -168,4 +168,47 @@ test("rejects malformed lock handles before authorization or store access", asyn
     LockDeniedError
   );
   assert.equal(authorizationCalls, 0);
+});
+
+test("identity and lease fields cannot change while authorization is pending", async () => {
+  const { lock, records } = fixture();
+  const mutable = { ...actor };
+  const pending = lock.acquire({ ...request, actor: mutable });
+  mutable.id = "swapped";
+  const handle = { ...await pending };
+  assert.equal(handle.actorId, actor.id);
+  const renew = lock.renew({ actor, handle, leaseMs: 2000 });
+  handle.token = "swapped";
+  const renewed = await renew;
+  assert.equal(renewed.token, records.get(handle.key).token);
+  const copy = { ...renewed };
+  const release = lock.release({ actor, handle: copy });
+  copy.key = "swapped";
+  assert.equal(await release, true);
+});
+
+test("key substitution and unauthorized operations leave the current lease intact", async () => {
+  const { lock, records } = fixture();
+  const seen = [];
+  lock.authorize = async ({ operation }) => {
+    seen.push(operation);
+    return operation === "acquire";
+  };
+  const handle = await lock.acquire(request);
+  await assert.rejects(lock.release({ actor, handle: { ...handle, resourceId: "other" } }), LockDeniedError);
+  await assert.rejects(lock.renew({ actor, handle, leaseMs: 1000 }), LockDeniedError);
+  await assert.rejects(lock.release({ actor, handle }), LockDeniedError);
+  assert.deepEqual(seen, ["acquire", "renew", "release"]);
+  assert.equal(records.size, 1);
+});
+
+test("invalid store receipts cannot fall back to client time or imply success", async () => {
+  const { lock } = fixture();
+  const handle = await lock.acquire(request);
+  lock.store.tryAcquire = async () => ({ acquired: true, fencingToken: 2 });
+  lock.store.renew = async () => ({ renewed: true, expiresAt: Number.NaN });
+  lock.store.release = async () => ({ released: true });
+  await assert.rejects(lock.acquire(request), /expiresAt/);
+  await assert.rejects(lock.renew({ actor, handle, leaseMs: 1000 }), /expiresAt/);
+  await assert.rejects(lock.release({ actor, handle }), /release receipt/);
 });

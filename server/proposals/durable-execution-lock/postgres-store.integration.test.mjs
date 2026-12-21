@@ -2,12 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import { qualifyWriter } from "./writer-qualification.mjs";
 import { PostgresDurableExecutionStore, AdmissionConfigurationError } from "./postgres-store.mjs";
 
 const url = process.env.C07_TEST_DATABASE_URL;
 test("PostgreSQL adapter: independent connections enforce exclusivity, capacity and fencing", {
   skip: !url && "C07_TEST_DATABASE_URL is not configured"
 }, async t => {
+  const target = new URL(url);
+  assert.ok(["postgres:", "postgresql:"].includes(target.protocol));
+  assert.equal(target.hostname, "127.0.0.1");
+  assert.equal(target.port, "5432");
+  assert.equal(target.username, "c07_test");
+  assert.equal(target.pathname, "/c07_isolated_test");
+  assert.equal(target.search, "");
   const pools = Array.from({ length: 4 }, () => new pg.Pool({ connectionString: url, max: 4 }));
   const stores = pools.map(pool => new PostgresDurableExecutionStore({ pool }));
   const suffix = `ci-${process.pid}-${Date.now()}`;
@@ -16,6 +24,8 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
   const lease = 30_000;
 
   try {
+    const db = await pools[0].query("SELECT current_database() AS name, current_user AS role");
+    assert.deepEqual(db.rows[0], { name: "c07_isolated_test", role: "c07_test" });
     const schema = await readFile(new URL("./postgres-schema.sql", import.meta.url), "utf8");
     await pools[0].query(schema);
 
@@ -52,9 +62,9 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
       const expiryScope = scope + "-expiry";
       const first = await stores[0].tryAcquire({
         scope: expiryScope, resourceId: "resource", actorId: actor, action: "test",
-        token: "old-owner", leaseMs: 1, maxConcurrent: 1
+        token: "old-owner", leaseMs: 150, maxConcurrent: 1
       });
-      await new Promise(resolve => setTimeout(resolve, 20));
+      await new Promise(resolve => setTimeout(resolve, 190));
       const second = await stores[1].tryAcquire({
         scope: expiryScope, resourceId: "resource", actorId: actor, action: "test",
         token: "new-owner", leaseMs: lease, maxConcurrent: 1
@@ -102,6 +112,7 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
         scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
         token: "race-owner", leaseMs: 150, maxConcurrent: 1
       });
+      assert.equal(first.acquired, true);
       await new Promise(resolve => setTimeout(resolve, 120));
       const outcomes = await Promise.all([
         stores[1].renew({
@@ -115,7 +126,23 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
       ]);
       const renewed = outcomes[0].renewed === true;
       const takenOver = outcomes[1].acquired === true;
-      assert.notEqual(renewed, takenOver);
+      // Takeover can lose just before expiry and renewal can lose just after.
+      // In that valid ordering, require immediate recovery with a newer fence.
+      if (renewed || takenOver) {
+        assert.notEqual(renewed, takenOver);
+      } else {
+        const prior = await pools[0].query(
+          "SELECT expires_at <= clock_timestamp() AS expired FROM c07_proposal.execution_locks WHERE scope=$1 AND fencing_token=$2",
+          [raceScope, first.fencingToken]
+        );
+        assert.equal(prior.rows[0]?.expired, true);
+        const retry = await stores[3].tryAcquire({
+          scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
+          token: "recovered-owner", leaseMs: lease, maxConcurrent: 1
+        });
+        assert.equal(retry.acquired, true);
+        assert.ok(retry.fencingToken > first.fencingToken);
+      }
     });
 
     // A fresh pool models a restarted adapter process; committed rows and sequence state remain durable.
@@ -123,9 +150,9 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
       const restartScope = scope + "-restart";
       const before = await stores[0].tryAcquire({
         scope: restartScope, resourceId: "resource", actorId: actor, action: "test",
-        token: "before", leaseMs: 1, maxConcurrent: 1
+        token: "before", leaseMs: 150, maxConcurrent: 1
       });
-      await new Promise(resolve => setTimeout(resolve, 20));
+      await new Promise(resolve => setTimeout(resolve, 190));
       const restartedPool = new pg.Pool({ connectionString: url, max: 2 });
       try {
         const restartedStore = new PostgresDurableExecutionStore({ pool: restartedPool });
@@ -133,11 +160,14 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
           scope: restartScope, resourceId: "resource", actorId: actor, action: "test",
           token: "after", leaseMs: lease, maxConcurrent: 1
         });
+        assert.equal(before.acquired, true);
+        assert.equal(after.acquired, true);
         assert.ok(after.fencingToken > before.fencingToken);
       } finally {
         await restartedPool.end();
       }
     });
+    await qualifyWriter(t, pools, url);
   } finally {
     for (const pool of pools) {
       await pool.query("DELETE FROM c07_proposal.execution_locks WHERE scope LIKE $1", [scope + "%"]).catch(() => {});

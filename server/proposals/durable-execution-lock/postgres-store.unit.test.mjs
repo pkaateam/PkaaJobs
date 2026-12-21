@@ -2,14 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PostgresDurableExecutionStore } from "./postgres-store.mjs";
 
-function fakePool({ failAt } = {}) {
+function fakePool({ failAt, valid = true, command = "COMMIT", rollbackFails = false } = {}) {
   const calls = [];
   let released = false;
+  let discarded = false;
   const client = {
     async query(sql) {
       const normalized = sql.trim().replace(/\s+/g, " ");
       calls.push(normalized);
+      if (normalized === "ROLLBACK" && rollbackFails) throw new Error("rollback failed");
       if (failAt && normalized.startsWith(failAt)) throw new Error("injected database failure");
+      if (normalized === "COMMIT") return { command };
+      if (normalized.startsWith("SELECT clock_timestamp() < ALL")) return { rows: [{ valid }] };
       if (normalized === "SELECT max_concurrent FROM c07_proposal.admission_scopes WHERE scope = $1 FOR UPDATE") {
         return { rows: [{ max_concurrent: 2 }], rowCount: 1 };
       }
@@ -18,13 +22,13 @@ function fakePool({ failAt } = {}) {
         return { rows: [{ active_count: 0 }], rowCount: 1 };
       }
       if (normalized.startsWith("INSERT INTO c07_proposal.execution_locks")) {
-        return { rows: [{ fencing_token: "9", expires_at: new Date("2026-12-21T00:00:00.000Z") }], rowCount: 1 };
+        return { rows: [{ fencing_token: "9", deadline: "2026-12-21T00:00:00.000Z", expires_at: new Date("2026-12-21T00:00:00.000Z") }], rowCount: 1 };
       }
       return { rows: [], rowCount: 0 };
     },
-    release() { released = true; }
+    release(destroy) { released = true; discarded = destroy; }
   };
-  return { pool: { connect: async () => client }, calls, wasReleased: () => released };
+  return { pool: { connect: async () => client }, calls, wasReleased: () => released, wasDiscarded: () => discarded };
 }
 
 const request = {
@@ -46,4 +50,36 @@ test("does not report acquisition success when COMMIT outcome is ambiguous", asy
   await assert.rejects(store.tryAcquire(request), /injected database failure/);
   assert.ok(fixture.calls.includes("ROLLBACK"));
   assert.equal(fixture.wasReleased(), true);
+});
+
+test("a grant that expires during staging is discarded before commit", async () => {
+  const fixture = fakePool({ valid: false });
+  const store = new PostgresDurableExecutionStore({ pool: fixture.pool });
+  assert.equal((await store.tryAcquire(request)).acquired, false);
+  assert.ok(fixture.calls.includes("ROLLBACK TO SAVEPOINT lease_change"));
+  assert.equal(fixture.calls.at(-1), "COMMIT");
+});
+
+test("a ROLLBACK command tag cannot be mistaken for COMMIT", async () => {
+  const fixture = fakePool({ command: "ROLLBACK" });
+  const store = new PostgresDurableExecutionStore({ pool: fixture.pool });
+  await assert.rejects(store.tryAcquire(request), /COMMIT acknowledgement/);
+  assert.equal(fixture.wasDiscarded(), true);
+});
+
+test("failed rollback discards the connection and preserves the original error", async () => {
+  const fixture = fakePool({ failAt: "INSERT INTO", rollbackFails: true });
+  const store = new PostgresDurableExecutionStore({ pool: fixture.pool });
+  await assert.rejects(store.tryAcquire(request), /injected database failure/);
+  assert.equal(fixture.wasDiscarded(), true);
+});
+
+test("direct adapter calls cannot use the writer scope or malformed lease parameters", async () => {
+  const fixture = fakePool();
+  const store = new PostgresDurableExecutionStore({ pool: fixture.pool });
+  await assert.rejects(store.tryAcquire({ ...request, scope: "c07:synthetic-writer" }), /Reserved/);
+  await assert.rejects(store.tryAcquire({ ...request, leaseMs: 900001 }), RangeError);
+  await assert.rejects(store.renew({ ...request, fencingToken: "9" }), TypeError);
+  await assert.rejects(store.release({ ...request, token: " " }), TypeError);
+  assert.equal(fixture.calls.length, 0);
 });

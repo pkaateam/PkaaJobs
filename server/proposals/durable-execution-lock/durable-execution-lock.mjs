@@ -15,8 +15,21 @@ function requiredString(value, name) {
   return value.trim();
 }
 
-function validActor(actor) {
-  return actor && typeof actor.id === "string" && actor.id.trim() !== "";
+// Snapshot identity and all handle fields before awaiting a policy decision.
+function authenticated(actor) {
+  const snapshot = Object.freeze({ ...actor });
+  if (typeof snapshot.id !== "string" || !snapshot.id.trim() || snapshot.id !== snapshot.id.trim()) {
+    throw new LockDeniedError("Authenticated actor is required");
+  }
+  return snapshot;
+}
+
+function expiry(result) {
+  const value = result?.expiresAt;
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new Error("Store contract violation: authoritative expiresAt is required");
+  }
+  return value;
 }
 
 export class LockDeniedError extends Error {
@@ -53,7 +66,7 @@ export class DurableExecutionLock {
   }
 
   async acquire({ actor, scope, resourceId, action, leaseMs, maxConcurrent = 1 }) {
-    if (!validActor(actor)) throw new LockDeniedError("Authenticated actor is required");
+    actor = authenticated(actor);
     scope = requiredString(scope, "scope");
     resourceId = requiredString(resourceId, "resourceId");
     action = requiredString(action, "action");
@@ -64,7 +77,7 @@ export class DurableExecutionLock {
       throw new RangeError("maxConcurrent must be between 1 and 1000");
     }
 
-    const permitted = await this.authorize({ actor, scope, resourceId, action });
+    const permitted = await this.authorize({ operation: "acquire", actor, scope, resourceId, action, leaseMs, maxConcurrent });
     if (permitted !== true) throw new LockDeniedError();
 
     const now = this.#now();
@@ -81,41 +94,46 @@ export class DurableExecutionLock {
     }
     return Object.freeze({
       key, scope, resourceId, actorId: actor.id, action, token,
-      fencingToken: result.fencingToken, expiresAt: result.expiresAt ?? now + leaseMs
+      fencingToken: result.fencingToken, expiresAt: expiry(result)
     });
   }
 
   async renew({ actor, handle, leaseMs }) {
+    actor = authenticated(actor);
+    handle = Object.freeze({ ...handle });
     this.#validateHandle(actor, handle);
     if (!Number.isSafeInteger(leaseMs) || leaseMs < 1 || leaseMs > this.maxLeaseMs) {
       throw new RangeError("leaseMs is outside the permitted range");
     }
     const permitted = await this.authorize({
-      actor, scope: handle.scope, resourceId: handle.resourceId, action: handle.action
+      operation: "renew", leaseMs, actor, scope: handle.scope, resourceId: handle.resourceId, action: handle.action
     });
     if (permitted !== true) throw new LockDeniedError();
     const now = this.#now();
-    const expiresAt = now + leaseMs;
     const renewed = await this.store.renew({
       key: handle.key, scope: handle.scope, resourceId: handle.resourceId,
       actorId: actor.id, action: handle.action, token: handle.token,
       fencingToken: handle.fencingToken, now, leaseMs
     });
-    if (!(renewed === true || renewed?.renewed === true)) throw new LockBusyError("Lock is expired, stale, or no longer owned");
-    return Object.freeze({ ...handle, expiresAt: renewed?.expiresAt ?? expiresAt });
+    if (renewed?.renewed !== true) throw new LockBusyError("Lock is expired, stale, or no longer owned");
+    return Object.freeze({ ...handle, expiresAt: expiry(renewed) });
   }
 
   async release({ actor, handle }) {
+    actor = authenticated(actor);
+    handle = Object.freeze({ ...handle });
     this.#validateHandle(actor, handle);
     const permitted = await this.authorize({
-      actor, scope: handle.scope, resourceId: handle.resourceId, action: handle.action
+      operation: "release", actor, scope: handle.scope, resourceId: handle.resourceId, action: handle.action
     });
     if (permitted !== true) throw new LockDeniedError();
-    return this.store.release({
+    const released = await this.store.release({
       key: handle.key, scope: handle.scope, resourceId: handle.resourceId,
       actorId: actor.id, action: handle.action, token: handle.token,
       fencingToken: handle.fencingToken, now: this.#now()
     });
+    if (typeof released !== "boolean") throw new Error("Store contract violation: invalid release receipt");
+    return released;
   }
 
   #now() {
@@ -127,12 +145,13 @@ export class DurableExecutionLock {
   }
 
   #validateHandle(actor, handle) {
-    if (!validActor(actor) || !handle || actor.id !== handle.actorId ||
+    if (actor.id !== handle.actorId ||
         typeof handle.key !== "string" || handle.key.trim() === "" ||
         typeof handle.scope !== "string" || handle.scope.trim() === "" ||
         typeof handle.resourceId !== "string" || handle.resourceId.trim() === "" ||
         typeof handle.action !== "string" || handle.action.trim() === "" ||
         typeof handle.token !== "string" || handle.token.trim() === "" ||
+        handle.key !== JSON.stringify([handle.scope, handle.resourceId]) ||
         !Number.isSafeInteger(handle.fencingToken) || handle.fencingToken < 1 ||
         !Number.isSafeInteger(handle.expiresAt) || handle.expiresAt < 0) {
       throw new LockDeniedError("Lock handle does not belong to the authenticated actor or is malformed");

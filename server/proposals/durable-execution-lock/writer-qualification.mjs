@@ -1,0 +1,300 @@
+import assert from "node:assert/strict";
+import pg from "pg";
+import { SyntheticWriterGate } from "./synthetic-writer.mjs";
+import { writerScope } from "./postgres-lease.mjs";
+
+const binding = Object.freeze({
+  repository: "synthetic/PkaaJobs", branch: "synthetic/review", baseSha: "a".repeat(40),
+  decisionId: "synthetic-c07", packageId: "synthetic-lock", purpose: "write"
+});
+const session = Symbol("synthetic session");
+const controller = Symbol("synthetic controller");
+const identify = async key => key === session ? "synthetic-owner"
+  : key === controller ? "synthetic-controller" : "synthetic-stranger";
+const gateFor = pool => new SyntheticWriterGate({ pool, identify });
+let serial = 0;
+const request = (operation, handle, options = {}) => ({
+  operation, handle, session, channel: "manual", binding, leaseMs: 30_000,
+  requestId: `synthetic-request-${++serial}`, ...options
+});
+
+// Interpose only at the injected pg boundary. Real SQL still runs on one
+// checked-out session, with all waits measured by the disposable database.
+function intercepted(pool, query) {
+  return gateFor({
+    async connect() {
+      const client = await pool.connect();
+      return {
+        query: (sql, params) => query(client, sql, params),
+        release: destroy => client.release(destroy)
+      };
+    }
+  });
+}
+
+export async function qualifyWriter(t, pools, url) {
+  const [db, observer] = pools;
+  const gates = pools.map(gateFor);
+  const run = (...args) => gates[0].request(request(...args));
+  const acquire = async options => {
+    const grant = await run("acquire", null, options);
+    assert.equal(grant.allowed, true);
+    assert.ok(grant.handle.fencingToken > 0);
+    return grant.handle;
+  };
+  const countEffects = async () => (await observer.query(
+    "SELECT count(*)::integer AS n FROM c07_proposal.synthetic_effects"
+  )).rows[0].n;
+  const owner = async () => (await observer.query(
+    `SELECT fencing_token, expires_at::text AS deadline, acquired_at::text AS acquired,
+            expires_at > clock_timestamp() AS active
+       FROM c07_proposal.execution_locks WHERE scope=$1`, [writerScope]
+  )).rows[0];
+  const release = async (handle, options) => assert.equal((await run("release", handle, options)).allowed, true);
+  const deny = async (operation, handle, options) => assert.equal((await run(operation, handle, options)).allowed, false);
+
+  await t.test("missing policy fails closed and one approved principal wins across four pools", async () => {
+    assert.equal((await run("acquire")).reason, "no-policy");
+    await db.query(
+      `INSERT INTO c07_proposal.writer_policy
+        (principal, controller, repository, branch, base_sha, decision_id, package_id,
+         purpose, observed_branch, observed_sha, suspended)
+       VALUES ('synthetic-owner','synthetic-controller',$1,$2,$3,$4,$5,$6,$2,$3,false)`,
+      [binding.repository, binding.branch, binding.baseSha, binding.decisionId, binding.packageId, binding.purpose]
+    );
+    await deny("acquire", null, { session: "untrusted" });
+    const contenders = await Promise.all(gates.map(gate => gate.request(request("acquire"))));
+    const grants = contenders.filter(r => r.allowed);
+    assert.equal(grants.length, 1);
+    const { handle } = grants[0];
+    const initial = await owner();
+    for (const op of ["renew", "release", "write", "revoke"]) {
+      await deny(op, handle, { session: "untrusted" });
+    }
+    await deny("revoke", handle);
+    await deny("write", { ...handle, token: "different" });
+    await deny("dispatch", handle);
+    assert.deepEqual(await owner(), initial);
+    assert.equal(await countEffects(), 0);
+    await release(handle);
+  });
+
+  await t.test("all six bindings and independent branch and SHA observations are mandatory", async () => {
+    const handle = await acquire();
+    for (const key of Object.keys(binding)) {
+      const wrong = { binding: { ...binding, [key]: "other" } };
+      for (const op of ["acquire", "renew", "release", "write"]) {
+        assert.equal((await run(op, handle, wrong)).reason, "binding-mismatch");
+      }
+    }
+    for (const column of ["observed_branch", "observed_sha"]) {
+      await db.query(`UPDATE c07_proposal.writer_policy SET ${column}='different'`);
+      for (const op of ["acquire", "renew", "release", "write"]) {
+        assert.equal((await run(op, handle)).reason, "head-drift");
+      }
+      await db.query("UPDATE c07_proposal.writer_policy SET observed_branch=branch, observed_sha=base_sha");
+    }
+    await db.query("UPDATE c07_proposal.writer_policy SET decision_id='synthetic-new'");
+    const changed = { binding: { ...binding, decisionId: "synthetic-new" } };
+    await deny("write", handle, changed);
+    await deny("renew", handle, changed);
+    await db.query("UPDATE c07_proposal.writer_policy SET decision_id=$1", [binding.decisionId]);
+    assert.equal(await countEffects(), 0);
+    await release(handle);
+  });
+
+  await t.test("suspension blocks effects and only the controller can revoke the current generation", async () => {
+    const first = await acquire();
+    const { handle } = await run("renew", first);
+    assert.equal(first.fencingToken, handle.fencingToken);
+    await db.query("UPDATE c07_proposal.writer_policy SET suspended=true");
+    for (const op of ["acquire", "renew", "release", "write"]) {
+      assert.equal((await run(op, handle)).reason, "suspended");
+    }
+    assert.equal((await run("revoke", { fencingToken: handle.fencingToken }, { session: controller })).allowed, true);
+    await db.query("UPDATE c07_proposal.writer_policy SET suspended=false");
+    const replacement = await acquire();
+    assert.ok(replacement.fencingToken > handle.fencingToken);
+    await deny("revoke", handle, { session: controller });
+    for (const op of ["renew", "release", "write"]) await deny(op, handle);
+    assert.equal((await owner()).fencing_token, String(replacement.fencingToken));
+    await release(replacement);
+  });
+
+  await t.test("manual, scheduled, API, Git and automatic synthetic routes require a current fence", async () => {
+    for (const purpose of ["write", "dispatch", "rerun"]) {
+      await db.query("UPDATE c07_proposal.writer_policy SET purpose=$1", [purpose]);
+      const options = { binding: { ...binding, purpose } };
+      const old = await acquire(options);
+      await release(old, options);
+      const handle = await acquire(options);
+      const start = await countEffects();
+      for (const channel of ["manual", "scheduled", "api", "git", "automation"]) {
+        const route = { ...options, channel };
+        await deny(purpose, null, route);
+        await deny(purpose, old, route);
+        await deny(purpose, { ...handle, fencingToken: old.fencingToken }, route);
+        const same = request(purpose, handle, route);
+        const results = await Promise.all(gates.map(gate => gate.request(same)));
+        assert.equal(results.filter(r => r.allowed).length, 1);
+      }
+      assert.equal(await countEffects(), start + 5);
+      await release(handle, options);
+    }
+    await db.query("UPDATE c07_proposal.writer_policy SET purpose='write'");
+  });
+
+  await t.test("client loss preserves exclusion until expiry and leaves a higher, auditable replacement", async () => {
+    const shortLived = new pg.Pool({ connectionString: url, max: 1 });
+    let first;
+    try {
+      first = await gateFor(shortLived).request(request("acquire", null, { leaseMs: 500 }));
+    } finally {
+      await shortLived.end();
+    }
+    assert.equal(first.allowed, true);
+    const old = await owner();
+    await deny("acquire");
+    await db.query("SELECT pg_sleep_until($1::timestamptz)", [old.deadline]);
+    const next = await acquire();
+    assert.ok(next.fencingToken > first.handle.fencingToken);
+    assert.notEqual((await owner()).acquired, old.acquired);
+    await deny("write", first.handle);
+    await deny("renew", first.handle);
+    await deny("release", first.handle);
+    await release(next);
+  });
+
+  await t.test("provider and audit failures roll back effects, and lost commit responses cannot replay", async () => {
+    const handle = await acquire();
+    const initial = await countEffects();
+    const attempt = request("write", handle);
+    const unavailable = gateFor({ connect: async () => { throw new Error("offline"); } });
+    await assert.rejects(unavailable.request(attempt), /offline/);
+    const broken = intercepted(db, async (client, sql, params) => {
+      if (sql.includes("INSERT INTO c07_proposal.writer_events")) throw new Error("journal unavailable");
+      return client.query(sql, params);
+    });
+    await assert.rejects(broken.request(attempt), /journal unavailable/);
+    assert.equal(await countEffects(), initial);
+    const lost = intercepted(db, async (client, sql, params) => {
+      const result = await client.query(sql, params);
+      if (sql === "COMMIT") throw new Error("lost acknowledgement");
+      return result;
+    });
+    await assert.rejects(lost.request(attempt), /lost acknowledgement/);
+    assert.equal((await gates[1].request(attempt)).allowed, false);
+    assert.equal(await countEffects(), initial + 1);
+    await release(handle);
+  });
+
+  await t.test("an independently held row lock cannot extend renewal or release authority", async () => {
+    for (const operation of ["renew", "release", "write"]) {
+      const handle = await acquire({ leaseMs: 300 });
+      const before = await owner();
+      const blocker = await observer.connect();
+      let attempt;
+      let reachedRowWait = false;
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query(
+          "SELECT 1 FROM c07_proposal.execution_locks WHERE scope=$1 FOR UPDATE", [writerScope]
+        );
+        const waiting = intercepted(db, async (client, sql, params) => {
+          if (sql.includes("FROM c07_proposal.execution_locks") && sql.includes("FOR UPDATE")) {
+            reachedRowWait = true;
+            const pending = client.query(sql, params);
+            try {
+              const state = await blocker.query(
+                "SELECT clock_timestamp() < $1::timestamptz AS live", [before.deadline]
+              );
+              assert.equal(state.rows[0].live, true);
+              await blocker.query("SELECT pg_sleep_until($1::timestamptz)", [before.deadline]);
+            } finally {
+              await blocker.query("COMMIT");
+            }
+            return pending;
+          }
+          return client.query(sql, params);
+        });
+        attempt = await waiting.request(request(operation, handle));
+      } finally {
+        await blocker.query("ROLLBACK");
+        blocker.release();
+      }
+      assert.equal(reachedRowWait, true);
+      assert.equal(attempt.allowed, false);
+      assert.deepEqual(await owner(), { ...before, active: false });
+    }
+  });
+
+  await t.test("36/36 delayed write, renewal and release attempts roll back after expiry", async () => {
+    const initial = await countEffects();
+    let delayed = 0;
+    let priorFence = 0;
+    for (let i = 0; i < 12; i++) {
+      for (const operation of ["write", "renew", "release"]) {
+        const handle = await acquire({ leaseMs: 180 });
+        assert.ok(handle.fencingToken > priorFence);
+        priorFence = handle.fencingToken;
+        const before = await owner();
+        const slow = intercepted(pools[i % pools.length], async (client, sql, params) => {
+          const result = await client.query(sql, params);
+          if (sql.includes("INSERT INTO c07_proposal.writer_events") && params.at(-1) === "accepted") {
+            const delay = delayed === 0 ? 2500 : 2;
+            await client.query(
+              "SELECT pg_sleep_until($1::timestamptz + $2 * interval '1 millisecond')",
+              [before.deadline, delay]
+            );
+            delayed++;
+          }
+          return result;
+        });
+        const attempt = request(operation, handle);
+        assert.equal((await slow.request(attempt)).allowed, false);
+        assert.deepEqual(await owner(), { ...before, active: false });
+        const { rows } = await observer.query(
+          "SELECT outcome FROM c07_proposal.writer_events WHERE request_id=$1", [attempt.requestId]
+        );
+        assert.deepEqual(rows, [{ outcome: "lease-or-request-rejected" }]);
+      }
+    }
+    assert.equal(delayed, 36);
+    assert.equal(await countEffects(), initial);
+    const current = await acquire();
+    assert.ok(current.fencingToken > priorFence);
+    await release(current);
+  });
+
+  await t.test("a fresh pool reads correlated lifecycle events without the secret token", async () => {
+    const handle = await acquire();
+    await run("renew", handle);
+    await release(handle);
+    const fresh = new pg.Pool({ connectionString: url, max: 1 });
+    try {
+      const { rows } = await fresh.query(
+        "SELECT * FROM c07_proposal.writer_events ORDER BY event_id"
+      );
+      for (const op of ["acquire", "renew", "release", "revoke", "write", "dispatch", "rerun"]) {
+        assert.ok(rows.some(row => row.operation === op && row.outcome === "accepted"));
+      }
+      assert.ok(rows.some(row => row.operation === "expire" && row.outcome === "replaced"));
+      assert.ok(rows.some(row => row.outcome === "unauthorized"));
+      assert.ok(rows.some(row => row.outcome === "head-drift"));
+      const events = rows.filter(row => row.fencing_token === String(handle.fencingToken));
+      assert.deepEqual(events.map(row => row.operation), ["acquire", "renew", "release"]);
+      for (const event of events) {
+        assert.equal(event.actor_id, "synthetic-owner");
+        assert.equal(event.binding.decisionId, binding.decisionId);
+        assert.equal(event.binding.packageId, binding.packageId);
+        assert.equal(event.binding.repository, binding.repository);
+        assert.equal(event.binding.branch, binding.branch);
+        assert.equal(event.binding.baseSha, binding.baseSha);
+        assert.ok(event.recorded_at instanceof Date && event.lease_until instanceof Date);
+      }
+      assert.equal(JSON.stringify(rows).includes(handle.token), false);
+    } finally {
+      await fresh.end();
+    }
+  });
+}
