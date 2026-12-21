@@ -63,7 +63,7 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
       assert.equal(second.acquired, true);
       assert.ok(second.fencingToken > first.fencingToken);
       assert.equal(await stores[2].release({
-        scope: expiryScope, resourceId: "resource", actorId: actor,
+        scope: expiryScope, resourceId: "resource", actorId: actor, action: "test",
         token: "old-owner", fencingToken: first.fencingToken
       }), false);
     });
@@ -78,9 +78,17 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
         scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
         token: "wrong-token", fencingToken: current.fencingToken, leaseMs: lease
       })).renewed, false);
+      assert.equal((await stores[1].renew({
+        scope: raceScope, resourceId: "resource", actorId: actor, action: "different-action",
+        token: "current-owner", fencingToken: current.fencingToken, leaseMs: lease
+      })).renewed, false);
       assert.equal(await stores[2].release({
-        scope: raceScope, resourceId: "resource", actorId: actor,
+        scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
         token: "wrong-token", fencingToken: current.fencingToken
+      }), false);
+      assert.equal(await stores[2].release({
+        scope: raceScope, resourceId: "resource", actorId: actor, action: "different-action",
+        token: "current-owner", fencingToken: current.fencingToken
       }), false);
       assert.equal((await stores[3].renew({
         scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
@@ -97,7 +105,7 @@ test("PostgreSQL adapter: independent connections enforce exclusivity, capacity 
       await new Promise(resolve => setTimeout(resolve, 120));
       const outcomes = await Promise.all([
         stores[1].renew({
-          scope: raceScope, resourceId: "resource", actorId: actor,
+          scope: raceScope, resourceId: "resource", actorId: actor, action: "test",
           token: "race-owner", fencingToken: first.fencingToken, leaseMs: lease
         }),
         stores[2].tryAcquire({
