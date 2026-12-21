@@ -69,10 +69,10 @@ export class DurableExecutionLock {
 
     const now = this.#now();
     const token = requiredString(this.createToken(), "lock token");
-    const key = `${scope}:${resourceId}`;
+    const key = JSON.stringify([scope, resourceId]);
     const result = await this.store.tryAcquire({
       key, scope, resourceId, actorId: actor.id, action, token,
-      now, expiresAt: now + leaseMs, maxConcurrent
+      now, leaseMs, maxConcurrent
     });
     if (!result || result.acquired !== true) throw new LockBusyError();
 
@@ -81,7 +81,7 @@ export class DurableExecutionLock {
     }
     return Object.freeze({
       key, scope, resourceId, actorId: actor.id, action, token,
-      fencingToken: result.fencingToken, expiresAt: now + leaseMs
+      fencingToken: result.fencingToken, expiresAt: result.expiresAt ?? now + leaseMs
     });
   }
 
@@ -97,11 +97,12 @@ export class DurableExecutionLock {
     const now = this.#now();
     const expiresAt = now + leaseMs;
     const renewed = await this.store.renew({
-      key: handle.key, actorId: actor.id, token: handle.token,
-      fencingToken: handle.fencingToken, now, expiresAt
+      key: handle.key, scope: handle.scope, resourceId: handle.resourceId,
+      actorId: actor.id, token: handle.token,
+      fencingToken: handle.fencingToken, now, leaseMs
     });
-    if (renewed !== true) throw new LockBusyError("Lock is expired, stale, or no longer owned");
-    return Object.freeze({ ...handle, expiresAt });
+    if (!(renewed === true || renewed?.renewed === true)) throw new LockBusyError("Lock is expired, stale, or no longer owned");
+    return Object.freeze({ ...handle, expiresAt: renewed?.expiresAt ?? expiresAt });
   }
 
   async release({ actor, handle }) {
@@ -111,7 +112,8 @@ export class DurableExecutionLock {
     });
     if (permitted !== true) throw new LockDeniedError();
     return this.store.release({
-      key: handle.key, actorId: actor.id, token: handle.token,
+      key: handle.key, scope: handle.scope, resourceId: handle.resourceId,
+      actorId: actor.id, token: handle.token,
       fencingToken: handle.fencingToken, now: this.#now()
     });
   }
