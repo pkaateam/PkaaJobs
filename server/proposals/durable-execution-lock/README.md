@@ -127,6 +127,31 @@ while the link is still partitioned, and the previous holder and committed
 request replay cannot duplicate effects. No firewall or external network is
 changed. The test is one isolated cluster, not multi-host database failover.
 
+### D10 independent signed evidence checkpoint
+
+A restricted login captures the allowlisted event and receipt views in one
+consistent snapshot, preserving bigint IDs and microsecond timestamps as text.
+An independently supplied Ed25519 key signs the SHA-256 digests and counts of
+the ordered prefixes with a fixed domain and synthetic namespace. The verifier
+uses a separately trusted public key and rejects malformed, missing,
+reordered, altered or truncated history. Future legitimate appends retain a
+valid prefix; the new suffix is not sealed until a subsequent checkpoint.
+
+The D10 fixture fsyncs the anchor to a private temporary file outside the
+audited disposable database. It verifies a legitimate append and then, only
+inside the owned recovery container, temporarily disables the two append-only
+triggers as its privileged owner to demonstrate detection of an edited actor,
+a one-microsecond marker edit and an event deletion. The test restores the
+rewritten records; the intentionally deleted synthetic event is discarded
+with the private container. Guards are re-enabled in the same transactions.
+The independent read login, temporary file and container are removed.
+
+The signature proves consistency with an already trusted anchor, not the
+truth of data before the anchor. A production reviewer must manage an
+independent signing key and durable external anchor retention; a malicious
+owner could fabricate an unsealed suffix or corrupt history before sealing.
+No production retention service, credentials or release permission are added.
+
 ### Outstanding acceptance
 
-The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, privileged audit tamper resistance, multi-host failover or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.
+The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, privileged production audit retention, multi-host failover or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.

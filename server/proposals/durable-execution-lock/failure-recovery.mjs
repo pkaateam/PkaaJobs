@@ -360,6 +360,18 @@ export async function qualifyRecovery(t) {
           t.diagnostic(`D09 ${mode}: real TCP drops, server-side recovery, higher-fence takeover and replay reconciled`);
         });
       }
+
+      // Must run last: deliberate privileged corruption belongs ONLY to
+      // this owned disposable recovery container, which is then removed.
+      await scenario("D10 independently signed evidence detects privileged prefix tampering", async () => {
+        const { qualifyCheckpoint } = await import("./checkpoint-qualification.mjs");
+        await qualifyCheckpoint(t, server, db, async () => {
+          const current = await acquire();
+          assert.equal((await run(request("write", current))).allowed, true);
+          assert.equal((await run(request("release", current))).allowed, true);
+          await audit.verifyJournal();
+        });
+      });
     } finally {
       await Promise.all([db.end(), audit.close()]);
     }

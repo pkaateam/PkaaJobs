@@ -104,3 +104,24 @@ test("timeout setup failure rolls back before acquiring any scope lock", async (
   assert.ok(fixture.calls.includes("ROLLBACK"));
   assert.ok(!fixture.calls.some(sql => sql.includes("pg_advisory_xact_lock")));
 });
+
+test("signed evidence checkpoints reject tampered prefix, truncation and substituted signer", async () => {
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { sealEvidence, verifyEvidence } = await import("./evidence-checkpoint.mjs");
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const e = ["1", "time", "synthetic-owner", "write", "api", "11", "synthetic-id", "accepted"];
+  const r = ["1", "synthetic-id", "11", "write", "synthetic-owner", "api", "decision", "package",
+    "synthetic/branch", "a".repeat(40), "marker", "time", "expiry"];
+  const snapshot = { events: [e], receipts: [r] };
+  const anchor = sealEvidence(snapshot, "synthetic/unit", privateKey);
+  const verify = candidate => verifyEvidence(anchor, candidate, "synthetic/unit", publicKey);
+  assert.equal(verify(snapshot), true);
+  assert.equal(verify({ events: [...snapshot.events, ["2", "time2", "synthetic-owner", "acquire", "api", "12", null, "accepted"]], receipts: [r] }), true);
+  assert.equal(verify({ events: [], receipts: [] }), false);
+  assert.equal(verify({ events: [e], receipts: [] }), false);
+  assert.equal(verify({ events: [e], receipts: [[...r.slice(0, 10), "altered", ...r.slice(11)]] }), false);
+  assert.equal(verify({ events: [[...e.slice(0, 7), "denied"]], receipts: [r] }), false);
+  assert.equal(verifyEvidence({ ...anchor, eventsHash: "0".repeat(64) }, snapshot, "synthetic/unit", publicKey), false);
+  assert.equal(verifyEvidence(anchor, snapshot, "synthetic/unit", generateKeyPairSync("ed25519").publicKey), false);
+  assert.throws(() => sealEvidence({ events: [e, e], receipts: [r] }, "synthetic/unit", privateKey));
+});
