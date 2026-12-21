@@ -60,6 +60,13 @@ jobs:
       - name: Verify C07 enforcement in isolated processes
         run: node --test server/proposals/durable-execution-lock/workflow-hold.test.mjs server/proposals/durable-execution-lock/product-hold.test.mjs
 
+      - name: Verify C07 host policy decisions and disabled rule drafts
+        run: node --test server/proposals/durable-execution-lock/host-policy.test.mjs
+      - name: Record public GitHub host evidence without releasing the hold
+        env:
+          C07_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node server/proposals/durable-execution-lock/host-observer.mjs --report
+
   postgres-qualification:
     needs: c07-boundary
     if: needs.c07-boundary.outputs.state == 'held'
