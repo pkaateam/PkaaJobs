@@ -86,11 +86,11 @@ export class PostgresDurableExecutionStore {
         [input.scope, input.resourceId, input.actorId, input.action, input.token, input.leaseMs]
       );
       if (result.rowCount !== 1) return { acquired: false };
-      return {
-        acquired: true,
-        fencingToken: Number(result.rows[0].fencing_token),
-        expiresAt: timestampMs(result.rows[0].expires_at)
-      };
+      const fencingToken = Number(result.rows[0].fencing_token);
+      if (!Number.isSafeInteger(fencingToken) || fencingToken < 1) {
+        throw new Error("PostgreSQL fencing token exceeds the JavaScript safe-integer range");
+      }
+      return { acquired: true, fencingToken, expiresAt: timestampMs(result.rows[0].expires_at) };
     });
   }
 
