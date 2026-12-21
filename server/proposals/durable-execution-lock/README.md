@@ -26,3 +26,33 @@ The test adapter is intentionally in-memory and synthetic. Passing these tests v
 - No schema, SQL, RLS, trigger, secret, or database changes.
 - No production deployment, data mutation, or user-facing execution behavior.
 - Product execution hold remains in force until independent technical acceptance and formal release.
+
+
+## Adapter qualification checklist (C07-VER-03.2)
+
+A future adapter is not qualified by implementing the method names alone. It must provide evidence for each invariant below in an explicitly approved, isolated test environment:
+
+| Invariant | Required storage behavior | Required qualification evidence |
+| --- | --- | --- |
+| Per-resource exclusivity | Competing acquisitions for the same key serialize atomically; at most one active owner is committed. | Two or more independent clients/processes race on the same key; exactly one acquisition succeeds. |
+| Admission capacity | The active-count check and reservation happen in one atomic transaction for the applicable admission scope. | Independent clients race on different keys at the capacity boundary; committed active count never exceeds the limit. |
+| Fencing monotonicity | Every successful acquisition receives a strictly greater fencing token for its defined scope, including after expiry and process restart. | Concurrent and sequential reacquisition tests demonstrate no duplicate or decreasing token. |
+| Lease expiry | Expiry decisions use one authoritative storage-side time basis and are part of the atomic predicate. | Boundary tests around expiry, including competing takeover attempts. |
+| Ownership / stale handles | Renew and release compare key, actor, opaque token, fencing token, and valid lease state atomically. | Old owner attempts renew/release after takeover; replacement ownership remains unchanged. |
+| Renewal race | Renewal and takeover cannot both commit based on the same prior lease state. | Independent clients race renewal against expiry/takeover; only a state consistent with the serialized transaction order is committed. |
+| Restart / durability | Committed ownership and fencing state survive client and service process restarts. | Restart tests against the isolated durable service, with persisted state inspected using approved read-only evidence. |
+| Failure handling | Transaction aborts, timeouts, and ambiguous responses do not silently grant ownership. | Fault-injection tests demonstrate fail-closed behavior and safe retry semantics. |
+
+### Required design decisions before adapter implementation
+
+- Define whether admission capacity is global, per scope, per tenant, or another explicit partition. The maxConcurrent argument must map to a single documented atomic admission boundary.
+- Define fencing-token scope and persistence. Tokens must not reset on process restart or be reused after lease expiry.
+- Use authoritative storage time for expiry comparisons; do not rely on unsynchronized application host clocks for competing processes.
+- Specify transaction isolation, uniqueness/constraint strategy, retry behavior, and handling of ambiguous commit outcomes for the chosen storage engine.
+- Ensure downstream protected operations validate fencing tokens; issuing a token without enforcing it at the protected resource does not prevent stale workers from acting.
+
+### Current evidence limitation
+
+The synthetic fixture executes in one Node.js process and stores records in a JavaScript Map. Its Promise.all tests verify coordinator behavior under concurrent asynchronous calls, but the fixture's store methods perform synchronous in-memory mutations and do not simulate independent processes, database transaction isolation, network partitions, or durable commits. These tests must not be described as proof of storage-level concurrency safety.
+
+No storage engine or isolated environment is selected or authorized in this milestone. Adapter implementation and live durability qualification remain blocked until that environment and its test boundaries are explicitly approved.
