@@ -64,6 +64,30 @@ The client calls the public synthetic writer. A separate read-only session check
 
 A skipped recovery test is missing evidence. A process crash on a single disposable server does not simulate volume loss or multi-host failover. Socket cuts test interrupted transport. They do not cover a sustained partition. No real Git push, workflow dispatch or rerun is performed by the synthetic writer. A separate database session establishes an independent observation of committed state. It does not confer reviewer approval.
 
+### D07 synthetic evidence integrity
+
+The proposal-only schema adds a unique accepted-effect request index and two
+deferred, reciprocal constraint triggers. A marker and its single acceptance
+must have the same request ID, fence and operation, with matching recorded
+principal, synthetic purpose, observed branch/SHA and lease deadline.
+The gate still performs its existing policy and lease checks. UPDATE, DELETE
+and TRUNCATE of either evidence table are rejected by statement triggers;
+new denials remain appendable without duplicating the historical acceptance.
+
+The existing PostgreSQL qualification suite now tests ordinary SQL attempts
+to commit marker-only, acceptance-only, wrong-fence, wrong-operation,
+wrong-observation, wrong-principal and expired-acceptance pairs. A separate
+session verifies rolled-back rows never become visible, duplicate acceptance
+is rejected, six rewrite attempts fail, and a normal effect plus repeat
+denials remains correlated. D06 recovery tests remain mandatory unchanged.
+
+These constraints protect against partial writes and ordinary DML rewrites.
+They are **not privileged tamper resistance**: a schema owner could change or
+disable constraints, or fabricate both matching rows. Trusted identity,
+restricted database capabilities, independent tamper-evident retention, and
+real action-boundary enforcement remain release prerequisites. No external
+writer, scheduler or CI dispatcher is added.
+
 ### Outstanding acceptance
 
 The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, audit tamper resistance, sustained network partitions or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.

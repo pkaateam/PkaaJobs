@@ -103,4 +103,94 @@ CREATE TABLE IF NOT EXISTS c07_proposal.writer_events (
   outcome text NOT NULL
 );
 
+-- D07: a protected marker and its single matching accepted audit record must
+-- commit together. Rejected attempts may share the request ID without limit.
+-- This protects normal DML; it is not proof against a database owner who can
+-- disable triggers, modify the schema or fabricate both matching records.
+CREATE UNIQUE INDEX IF NOT EXISTS writer_events_one_accepted_effect
+  ON c07_proposal.writer_events (request_id)
+  WHERE outcome = 'accepted' AND operation IN ('write', 'dispatch', 'rerun');
+
+CREATE OR REPLACE FUNCTION c07_proposal.check_effect_journal_pair()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $c07$
+BEGIN
+  IF NEW.request_id IS NULL OR NEW.request_id !~ '^synthetic-[a-z0-9-]{1,80}$'
+     OR NOT EXISTS (
+       SELECT 1
+         FROM c07_proposal.synthetic_effects AS m
+         JOIN c07_proposal.writer_events AS a
+           ON a.request_id = m.request_id
+          AND a.fencing_token = m.fencing_token
+          AND a.operation = m.operation
+        WHERE m.request_id = NEW.request_id
+          AND a.outcome = 'accepted'
+          AND a.actor_id ~ '^synthetic-[a-z0-9-]{1,80}$'
+          AND a.channel IN ('manual', 'scheduled', 'api', 'git', 'automation')
+          AND jsonb_typeof(a.binding) = 'object'
+          AND a.binding->>'repository' = 'synthetic/PkaaJobs'
+          AND a.binding->>'principal' = a.actor_id
+          AND a.binding->>'purpose' = m.operation
+          AND a.binding->>'branch' = a.observed_branch
+          AND a.binding->>'baseSha' = a.observed_sha
+          AND a.observed_branch ~ '^synthetic/[a-z0-9-]+$'
+          AND a.observed_sha ~ '^[0-9a-f]{40}$'
+          AND length(btrim(a.binding->>'decisionId')) > 0
+          AND length(btrim(a.binding->>'packageId')) > 0
+          AND a.binding->>'controller' ~ '^synthetic-[a-z0-9-]+$'
+          AND a.binding->>'controller' <> a.actor_id
+          AND isfinite(a.lease_until)
+          AND m.recorded_at <= a.recorded_at
+          AND a.recorded_at < a.lease_until
+     ) THEN
+    RAISE EXCEPTION 'C07 synthetic effect and accepted journal record must match'
+      USING ERRCODE = '23514', CONSTRAINT = 'c07_effect_journal_pair';
+  END IF;
+  RETURN NULL;
+END;
+$c07$;
+
+CREATE OR REPLACE FUNCTION c07_proposal.reject_journal_rewrite()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $c07$
+BEGIN
+  RAISE EXCEPTION 'C07 synthetic evidence is append-only'
+    USING ERRCODE = '23514', CONSTRAINT = 'c07_append_only';
+END;
+$c07$;
+
+DO $c07$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'c07_proposal.synthetic_effects'::regclass
+      AND tgname = 'c07_marker_requires_journal') THEN
+    CREATE CONSTRAINT TRIGGER c07_marker_requires_journal
+      AFTER INSERT ON c07_proposal.synthetic_effects
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+      EXECUTE FUNCTION c07_proposal.check_effect_journal_pair();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'c07_proposal.writer_events'::regclass
+      AND tgname = 'c07_acceptance_requires_marker') THEN
+    CREATE CONSTRAINT TRIGGER c07_acceptance_requires_marker
+      AFTER INSERT ON c07_proposal.writer_events
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+      WHEN (NEW.outcome = 'accepted' AND NEW.operation IN ('write', 'dispatch', 'rerun'))
+      EXECUTE FUNCTION c07_proposal.check_effect_journal_pair();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'c07_proposal.synthetic_effects'::regclass
+      AND tgname = 'c07_markers_append_only') THEN
+    CREATE TRIGGER c07_markers_append_only
+      BEFORE UPDATE OR DELETE OR TRUNCATE ON c07_proposal.synthetic_effects
+      FOR EACH STATEMENT EXECUTE FUNCTION c07_proposal.reject_journal_rewrite();
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'c07_proposal.writer_events'::regclass
+      AND tgname = 'c07_events_append_only') THEN
+    CREATE TRIGGER c07_events_append_only
+      BEFORE UPDATE OR DELETE OR TRUNCATE ON c07_proposal.writer_events
+      FOR EACH STATEMENT EXECUTE FUNCTION c07_proposal.reject_journal_rewrite();
+  END IF;
+END;
+$c07$;
+
 COMMIT;

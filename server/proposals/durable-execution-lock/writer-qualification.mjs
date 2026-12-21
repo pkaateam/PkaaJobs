@@ -336,4 +336,118 @@ export async function qualifyWriter(t, pools, url) {
       await fresh.end();
     }
   });
+
+  // D07: exercise the database directly as well as the normal synthetic
+  // gate. Even a buggy caller must not commit a partial or rewritten record.
+  await t.test("D07 accepted evidence is atomic, uniquely correlated and append-only", async () => {
+    const handle = await acquire();
+    const good = request("write", handle);
+    assert.equal((await gates[0].request(good)).allowed, true);
+    const getEvidence = async id => (await observer.query(
+      `SELECT
+        (SELECT count(*)::int FROM c07_proposal.synthetic_effects WHERE request_id=$1) AS markers,
+        (SELECT count(*)::int FROM c07_proposal.writer_events WHERE request_id=$1 AND outcome='accepted') AS accepted,
+        (SELECT count(*)::int FROM c07_proposal.writer_events WHERE request_id=$1 AND outcome<>'accepted') AS denied`, [id]
+    )).rows[0];
+    assert.deepEqual(await getEvidence(good.requestId), { markers: 1, accepted: 1, denied: 0 });
+
+    const { rows: [event] } = await observer.query(
+      "SELECT * FROM c07_proposal.writer_events WHERE request_id=$1 AND outcome='accepted'", [good.requestId]
+    );
+    const marker = (client, id) => client.query(
+      "INSERT INTO c07_proposal.synthetic_effects(request_id,fencing_token,operation) VALUES ($1,$2,'write')",
+      [id, handle.fencingToken]
+    );
+    const acceptance = (client, id, patch = {}) => {
+      const value = { ...event, ...patch };
+      return client.query(
+        `INSERT INTO c07_proposal.writer_events
+          (actor_id, operation, channel, binding, observed_branch, observed_sha, fencing_token,
+           lease_until, request_id, outcome)
+         VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,'accepted')`,
+        [value.actor_id, value.operation, value.channel, JSON.stringify(value.binding),
+          value.observed_branch, value.observed_sha, value.fencing_token, value.lease_until, id]
+      );
+    };
+    const rejectCommit = async (id, stage) => {
+      const client = await db.connect();
+      try {
+        await client.query("BEGIN");
+        await stage(client, id);
+        // A separate session cannot see uncommitted evidence.
+        assert.deepEqual(await getEvidence(id), { markers: 0, accepted: 0, denied: 0 });
+        await assert.rejects(client.query("COMMIT"),
+          error => error.code === "23514" && error.constraint === "c07_effect_journal_pair");
+      } finally {
+        try { await client.query("ROLLBACK"); } finally { client.release(); }
+      }
+      assert.deepEqual(await getEvidence(id), { markers: 0, accepted: 0, denied: 0 });
+    };
+
+    await rejectCommit("synthetic-d07-orphan-marker", marker);
+    await rejectCommit("synthetic-d07-orphan-acceptance", acceptance);
+    await rejectCommit("synthetic-d07-wrong-fence", async (client, id) => {
+      await marker(client, id);
+      await acceptance(client, id, { fencing_token: handle.fencingToken + 1 });
+    });
+    await rejectCommit("synthetic-d07-wrong-operation", async (client, id) => {
+      await marker(client, id);
+      await acceptance(client, id, { operation: "dispatch", binding: { ...event.binding, purpose: "dispatch" } });
+    });
+    await rejectCommit("synthetic-d07-drifted-observation", async (client, id) => {
+      await marker(client, id);
+      await acceptance(client, id, { observed_sha: "e".repeat(40) });
+    });
+    await rejectCommit("synthetic-d07-wrong-principal", async (client, id) => {
+      await marker(client, id);
+      await acceptance(client, id, { actor_id: "synthetic-stranger" });
+    });
+    await rejectCommit("synthetic-d07-expired-acceptance", async (client, id) => {
+      await marker(client, id);
+      await acceptance(client, id, { lease_until: new Date(0) });
+    });
+
+    const rejectStatement = async (sql, args = [], constraint = "c07_append_only", code = "23514") => {
+      const client = await db.connect();
+      try {
+        await client.query("BEGIN");
+        await assert.rejects(client.query(sql, args),
+          error => error.code === code && error.constraint === constraint);
+      } finally {
+        try { await client.query("ROLLBACK"); } finally { client.release(); }
+      }
+    };
+    await rejectStatement(
+      `INSERT INTO c07_proposal.writer_events
+        (actor_id, operation, channel, binding, observed_branch, observed_sha, fencing_token,
+         lease_until, request_id, outcome)
+       SELECT actor_id, operation, channel, binding, observed_branch, observed_sha, fencing_token,
+         lease_until, request_id, outcome FROM c07_proposal.writer_events
+       WHERE request_id=$1 AND outcome='accepted'`,
+      [good.requestId], "writer_events_one_accepted_effect", "23505");
+    for (const table of ["synthetic_effects", "writer_events"]) {
+      await rejectStatement(`UPDATE c07_proposal.${table} SET recorded_at=clock_timestamp() WHERE request_id=$1`, [good.requestId]);
+      await rejectStatement(`DELETE FROM c07_proposal.${table} WHERE request_id=$1`, [good.requestId]);
+      await rejectStatement(`TRUNCATE c07_proposal.${table}`);
+    }
+
+    // Denial records still append for repeated effects, without changing the
+    // historical accepted row or allowing another marker.
+    for (let i = 0; i < 2; i++) assert.equal((await gates[1].request(good)).allowed, false);
+    assert.deepEqual(await getEvidence(good.requestId), { markers: 1, accepted: 1, denied: 2 });
+    const { rows: [after] } = await observer.query(
+      "SELECT * FROM c07_proposal.writer_events WHERE request_id=$1 AND outcome='accepted'", [good.requestId]
+    );
+    assert.deepEqual(after, event);
+    await release(handle);
+    const unmatched = await observer.query(
+      `SELECT request_id FROM c07_proposal.synthetic_effects
+        FULL JOIN (SELECT request_id, fencing_token, operation FROM c07_proposal.writer_events
+          WHERE outcome='accepted' AND operation IN ('write','dispatch','rerun')) AS a
+        USING(request_id,fencing_token,operation)
+        WHERE synthetic_effects.request_id IS NULL OR a.request_id IS NULL`
+    );
+    assert.deepEqual(unmatched.rows, []);
+    t.diagnostic("D07: seven commit rejections, duplicate acceptance and six rewrite attempts verified");
+  });
 }
