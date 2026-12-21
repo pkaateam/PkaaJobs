@@ -108,6 +108,25 @@ synthetic test boundary. Production role provisioning, downstream resource
 fencing, independent tamper-evident storage and sustained network partition
 qualification remain outstanding. Product execution remains on hold.
 
+### D09 sustained TCP partition and bounded database transactions
+
+The shared transaction primitive sets local server limits before acquiring
+admission locks: five seconds idle-in-transaction, ten seconds lock wait, and
+fifteen seconds statement execution. Setting any limit unsuccessfully fails
+closed before admission. The pool must still provide bounded connection and
+client query handling; server deadlines cannot guarantee a reply over a broken
+network.
+
+The private D06 container also serves a loopback byte-dropping proxy which
+keeps the client socket open during a partition. The two new scenarios cover
+a bidirectional partition before COMMIT and a server-to-client partition
+after a visible commit. Direct observation verifies server idle timeout
+releases the uncommitted transaction, a committed receipt survives lost
+acknowledgement, one of four contenders obtains a higher fence after expiry
+while the link is still partitioned, and the previous holder and committed
+request replay cannot duplicate effects. No firewall or external network is
+changed. The test is one isolated cluster, not multi-host database failover.
+
 ### Outstanding acceptance
 
-The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, audit tamper resistance, sustained network partitions or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.
+The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, privileged audit tamper resistance, multi-host failover or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.

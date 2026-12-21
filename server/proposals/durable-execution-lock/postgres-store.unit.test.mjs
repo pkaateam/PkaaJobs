@@ -83,3 +83,24 @@ test("direct adapter calls cannot use the writer scope or malformed lease parame
   await assert.rejects(store.release({ ...request, token: " " }), TypeError);
   assert.equal(fixture.calls.length, 0);
 });
+
+test("server-side transaction limits are installed before any admission lock", async () => {
+  const fixture = fakePool();
+  const store = new PostgresDurableExecutionStore({ pool: fixture.pool });
+  assert.equal((await store.tryAcquire(request)).acquired, true);
+  assert.deepEqual(fixture.calls.slice(0, 4), [
+    "BEGIN ISOLATION LEVEL READ COMMITTED",
+    "SET LOCAL idle_in_transaction_session_timeout = '5s'",
+    "SET LOCAL lock_timeout = '10s'",
+    "SET LOCAL statement_timeout = '15s'"
+  ]);
+  assert.match(fixture.calls[4], /^SELECT pg_advisory_xact_lock/);
+});
+
+test("timeout setup failure rolls back before acquiring any scope lock", async () => {
+  const fixture = fakePool({ failAt: "SET LOCAL idle_in_transaction_session_timeout" });
+  const store = new PostgresDurableExecutionStore({ pool: fixture.pool });
+  await assert.rejects(store.tryAcquire(request), /injected database failure/);
+  assert.ok(fixture.calls.includes("ROLLBACK"));
+  assert.ok(!fixture.calls.some(sql => sql.includes("pg_advisory_xact_lock")));
+});

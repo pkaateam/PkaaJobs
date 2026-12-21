@@ -6,6 +6,7 @@ import { Socket } from "node:net";
 import pg from "pg";
 import { SyntheticWriterGate } from "./synthetic-writer.mjs";
 import { withRecoveryServer, until } from "./recovery-fixture.mjs";
+import { withPartitionProxy } from "./partition-proxy.mjs";
 
 const session = Symbol("holder");
 const identify = async actor => actor === session ? "synthetic-d06" : "synthetic-other";
@@ -279,6 +280,86 @@ export async function qualifyRecovery(t) {
         assert.equal(await audit.active(), 0);
         await audit.verifyJournal();
       });
+
+      // D09. The proxy drops real TCP bytes for an interval covering both
+      // client query timeout and database lease expiry. A second direct
+      // connection observes backend state and proves safe takeover.
+      for (const mode of ["both", "response"]) {
+        await scenario(`D09 sustained ${mode} partition preserves fencing and receipt reconciliation`, async () => {
+          await db.query("UPDATE c07_proposal.writer_policy SET purpose='write'");
+          const old = await acquire({ leaseMs: 3500 });
+          const pending = request("write", old);
+          let client;
+          let discarded = false;
+          let successor;
+          try {
+            await withPartitionProxy(server.config(), async proxy => {
+              client = await connect(server, proxy.config);
+              const pid = client.processID;
+              const pool = {
+                async connect() {
+                  return {
+                    async query(sql, args) {
+                      if (mode === "response" && sql === "COMMIT" && !proxy.mode) {
+                        proxy.partition("response");
+                      }
+                      const result = await client.query(sql, args);
+                      if (mode === "both" && sql.startsWith("UPDATE c07_proposal.admission_scopes") && !proxy.mode) {
+                        // The real staging statement finished but COMMIT has
+                        // not been sent. Establish the partition at this point.
+                        await until(() => audit.finishedStage(pid), "partitioned transaction staging complete");
+                        proxy.partition("both");
+                      }
+                      return result;
+                    },
+                    release(discard) { discarded = discard; }
+                  };
+                }
+              };
+              const gate = new SyntheticWriterGate({ pool, identify });
+              const attempt = gate.request(pending);
+              const failed = assert.rejects(attempt, /query read timeout|connection terminated|timeout/i);
+              await until(() => proxy.mode === mode, "sustained partition established");
+              if (mode === "response") {
+                await until(async () => (await audit.counts(pending.requestId))[0] === 1,
+                  "commit visible despite partition");
+              }
+              await failed;
+              assert.equal(discarded, true);
+              // The TCP path has not healed. For a staged transaction the
+              // backend must disappear due to the server idle deadline.
+              if (mode === "both") {
+                assert.ok(proxy.dropped().request > 0);
+                await until(() => audit.gone(pid), "partitioned backend idle transaction timeout", 12000);
+                assert.deepEqual(await audit.counts(pending.requestId), [0, 0, 0]);
+              } else {
+                assert.ok(proxy.dropped().response > 0);
+                assert.deepEqual(await audit.counts(pending.requestId), [1, 1, 0]);
+              }
+              await until(async () => await audit.active() === 0, "database-observed lease expiry");
+              assert.equal(proxy.mode, mode);
+              const attempts = await Promise.all(Array.from({ length: 4 }, () => run(request("acquire"))));
+              const winners = attempts.filter(result => result.allowed);
+              assert.equal(winners.length, 1);
+              successor = winners[0].handle;
+              assert.ok(successor.fencingToken > old.fencingToken);
+            });
+          } finally {
+            // The proxy has already destroyed both halves; close the pg client.
+            if (client) await client.end().catch(() => {});
+          }
+          assert.ok(successor);
+          for (const op of ["write", "renew", "release"]) {
+            assert.equal((await run(request(op, old))).allowed, false);
+          }
+          const replay = request("write", successor, { requestId: pending.requestId });
+          assert.equal((await run(replay)).allowed, mode === "both");
+          assert.deepEqual(await audit.counts(pending.requestId), mode === "both" ? [1, 1, 0] : [1, 1, 1]);
+          assert.equal((await run(request("release", successor))).allowed, true);
+          await audit.verifyJournal();
+          t.diagnostic(`D09 ${mode}: real TCP drops, server-side recovery, higher-fence takeover and replay reconciled`);
+        });
+      }
     } finally {
       await Promise.all([db.end(), audit.close()]);
     }

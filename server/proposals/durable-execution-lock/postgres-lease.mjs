@@ -23,6 +23,13 @@ export async function inScope(pool, scope, work) {
   try {
     // Take a fresh snapshot after waiting for the previous scope holder.
     await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    // Set server-side limits before taking a scope/row lock. A disconnected
+    // client with an open transaction must not hold admission indefinitely.
+    // A caller still requires bounded pool connect/query handling; these
+    // settings only govern work once PostgreSQL receives the statements.
+    await client.query("SET LOCAL idle_in_transaction_session_timeout = '5s'");
+    await client.query("SET LOCAL lock_timeout = '10s'");
+    await client.query("SET LOCAL statement_timeout = '15s'");
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('c07:scope:' || $1, 0))", [scope]);
     const result = await work(client);
     committing = true;
