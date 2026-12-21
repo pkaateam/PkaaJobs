@@ -1,3 +1,4 @@
+import {mountGuidance} from './guidance-analytics.mjs';
 import {internationalVacancy} from './international-vacancy.mjs';
 
 const actions = {
@@ -84,4 +85,5 @@ export function mountMilestoneWorkflows(root,{request,locale,roles,isCurrent}) {
   };
   showFields();
   root.replaceChildren(form,status,results);
+  mountGuidance(root,{roles,locale,isCurrent});
 }
