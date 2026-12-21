@@ -98,7 +98,7 @@ export class DurableExecutionLock {
     const expiresAt = now + leaseMs;
     const renewed = await this.store.renew({
       key: handle.key, scope: handle.scope, resourceId: handle.resourceId,
-      actorId: actor.id, token: handle.token,
+      actorId: actor.id, action: handle.action, token: handle.token,
       fencingToken: handle.fencingToken, now, leaseMs
     });
     if (!(renewed === true || renewed?.renewed === true)) throw new LockBusyError("Lock is expired, stale, or no longer owned");
@@ -113,7 +113,7 @@ export class DurableExecutionLock {
     if (permitted !== true) throw new LockDeniedError();
     return this.store.release({
       key: handle.key, scope: handle.scope, resourceId: handle.resourceId,
-      actorId: actor.id, token: handle.token,
+      actorId: actor.id, action: handle.action, token: handle.token,
       fencingToken: handle.fencingToken, now: this.#now()
     });
   }
