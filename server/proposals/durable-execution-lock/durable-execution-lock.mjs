@@ -67,8 +67,7 @@ export class DurableExecutionLock {
     const permitted = await this.authorize({ actor, scope, resourceId, action });
     if (permitted !== true) throw new LockDeniedError();
 
-    const now = this.clock();
-    if (!Number.isFinite(now)) throw new TypeError("clock must return a finite timestamp");
+    const now = this.#now();
     const token = requiredString(this.createToken(), "lock token");
     const key = `${scope}:${resourceId}`;
     const result = await this.store.tryAcquire({
@@ -95,7 +94,7 @@ export class DurableExecutionLock {
       actor, scope: handle.scope, resourceId: handle.resourceId, action: handle.action
     });
     if (permitted !== true) throw new LockDeniedError();
-    const now = this.clock();
+    const now = this.#now();
     const expiresAt = now + leaseMs;
     const renewed = await this.store.renew({
       key: handle.key, actorId: actor.id, token: handle.token,
@@ -113,15 +112,28 @@ export class DurableExecutionLock {
     if (permitted !== true) throw new LockDeniedError();
     return this.store.release({
       key: handle.key, actorId: actor.id, token: handle.token,
-      fencingToken: handle.fencingToken, now: this.clock()
+      fencingToken: handle.fencingToken, now: this.#now()
     });
+  }
+
+  #now() {
+    const now = this.clock();
+    if (!Number.isSafeInteger(now) || now < 0) {
+      throw new TypeError("clock must return a non-negative safe-integer timestamp");
+    }
+    return now;
   }
 
   #validateHandle(actor, handle) {
     if (!validActor(actor) || !handle || actor.id !== handle.actorId ||
-        typeof handle.key !== "string" || typeof handle.token !== "string" ||
-        !Number.isSafeInteger(handle.fencingToken) || handle.fencingToken < 1) {
-      throw new LockDeniedError("Lock handle does not belong to the authenticated actor");
+        typeof handle.key !== "string" || handle.key.trim() === "" ||
+        typeof handle.scope !== "string" || handle.scope.trim() === "" ||
+        typeof handle.resourceId !== "string" || handle.resourceId.trim() === "" ||
+        typeof handle.action !== "string" || handle.action.trim() === "" ||
+        typeof handle.token !== "string" || handle.token.trim() === "" ||
+        !Number.isSafeInteger(handle.fencingToken) || handle.fencingToken < 1 ||
+        !Number.isSafeInteger(handle.expiresAt) || handle.expiresAt < 0) {
+      throw new LockDeniedError("Lock handle does not belong to the authenticated actor or is malformed");
     }
   }
 }
