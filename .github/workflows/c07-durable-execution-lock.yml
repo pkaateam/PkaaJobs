@@ -1,6 +1,12 @@
 name: C07 Durable Execution Lock — Synthetic Verification
 
 on:
+  push:
+    branches:
+      - "isolation/c07-durable-execution-lock"
+    paths:
+      - "server/proposals/durable-execution-lock/**"
+      - ".github/workflows/c07-durable-execution-lock.yml"
   pull_request:
     paths:
       - "server/proposals/durable-execution-lock/**"
