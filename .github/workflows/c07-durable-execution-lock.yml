@@ -6,7 +6,7 @@ on:
       - "isolation/c07-durable-execution-lock"
     paths:
       - "server/proposals/durable-execution-lock/**"
-      - ".github/workflows/c07-*.yml"
+      - ".github/workflows/**"
   pull_request:
     paths:
       - "server/proposals/durable-execution-lock/**"
@@ -47,6 +47,18 @@ jobs:
           node-version: "20"
       - name: Run synthetic coordinator tests
         run: node --test server/proposals/durable-execution-lock/durable-execution-lock.test.mjs server/proposals/durable-execution-lock/postgres-store.unit.test.mjs
+
+      - name: Read only the pinned staging workflow definitions for in-memory checks
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: d20bb79d6d51e73f4448f05cdb4d8ec755483fb3
+          path: .c07-inspection
+          sparse-checkout: |
+            /.github/workflows/
+          sparse-checkout-cone-mode: false
+      - name: Verify C07 enforcement in isolated processes
+        run: node --test server/proposals/durable-execution-lock/workflow-hold.test.mjs server/proposals/durable-execution-lock/product-hold.test.mjs
 
   postgres-qualification:
     needs: c07-boundary
