@@ -19,7 +19,7 @@ function fixture({ allowed = true, maxConcurrent = 1 } = {}) {
     },
     async renew(input) {
       const current = records.get(input.key);
-      if (!current || current.actorId !== input.actorId || current.token !== input.token ||
+      if (!current || current.actorId !== input.actorId || current.action !== input.action || current.token !== input.token ||
           current.fencingToken !== input.fencingToken || current.expiresAt <= input.now) return false;
       const expiresAt = input.now + input.leaseMs;
       records.set(input.key, { ...current, expiresAt });
