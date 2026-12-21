@@ -22,7 +22,7 @@ ALTER TABLE c07_proposal.admission_scopes
   ADD COLUMN IF NOT EXISTS last_guard_deadline timestamptz;
 
 CREATE OR REPLACE FUNCTION c07_proposal.check_deadline_at_commit()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $c07$
 BEGIN
   IF NEW.last_guard_deadline IS NULL OR NOT isfinite(NEW.last_guard_deadline)
      OR NEW.last_guard_deadline <= clock_timestamp() THEN
@@ -31,9 +31,9 @@ BEGIN
   END IF;
   RETURN NULL;
 END;
-$;
+$c07$;
 
-DO $
+DO $c07$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_trigger WHERE tgrelid = 'c07_proposal.admission_scopes'::regclass
@@ -46,7 +46,7 @@ BEGIN
       EXECUTE FUNCTION c07_proposal.check_deadline_at_commit();
   END IF;
 END;
-$;
+$c07$;
 
 CREATE TABLE IF NOT EXISTS c07_proposal.execution_locks (
   scope text NOT NULL REFERENCES c07_proposal.admission_scopes(scope),
