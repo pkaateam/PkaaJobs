@@ -14,20 +14,21 @@ function fixture({ allowed = true, maxConcurrent = 1 } = {}) {
       if (current && current.expiresAt > input.now) return { acquired: false };
       if (active.length >= input.maxConcurrent) return { acquired: false };
       const fencingToken = ++fence;
-      records.set(input.key, { ...input, fencingToken });
-      return { acquired: true, fencingToken };
+      records.set(input.key, { ...input, expiresAt: input.now + input.leaseMs, fencingToken });
+      return { acquired: true, fencingToken, expiresAt: input.now + input.leaseMs };
     },
     async renew(input) {
       const current = records.get(input.key);
       if (!current || current.actorId !== input.actorId || current.token !== input.token ||
           current.fencingToken !== input.fencingToken || current.expiresAt <= input.now) return false;
-      records.set(input.key, { ...current, expiresAt: input.expiresAt });
-      return true;
+      const expiresAt = input.now + input.leaseMs;
+      records.set(input.key, { ...current, expiresAt });
+      return { renewed: true, expiresAt };
     },
     async release(input) {
       const current = records.get(input.key);
       if (!current || current.actorId !== input.actorId || current.token !== input.token ||
-          current.fencingToken !== input.fencingToken) return false;
+          current.fencingToken !== input.fencingToken || current.expiresAt <= input.now) return false;
       records.delete(input.key);
       return true;
     }
