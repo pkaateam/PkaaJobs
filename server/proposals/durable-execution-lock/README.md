@@ -152,6 +152,39 @@ independent signing key and durable external anchor retention; a malicious
 owner could fabricate an unsealed suffix or corrupt history before sealing.
 No production retention service, credentials or release permission are added.
 
+### D11 signed authority and fenced downstream synthetic resource
+
+The optional signed-intent path maps preconfigured Ed25519 public keys to
+synthetic principals and binds the signature to request ID, operation,
+channel, six policy fields, requested lease duration and exact handle
+(including the token digest). It rejects wrong keys, altered context,
+expired claims and already accepted intent IDs. The database checks the
+identity expiry and includes it in the staged and deferred COMMIT deadline.
+Existing symbol identities are retained exclusively for earlier synthetic
+tests. Signed requests require an independent head observer. The regression
+uses a real temporary local Git repository; drift rejects the operation even
+when the database's mock observation has not changed.
+
+The downstream procedure consumes a committed synthetic receipt only
+under the exact still-current policy, fence and receipt deadline. It locks
+the same admission scope, persists a monotonic resource high-water fence and
+one delivery per request, then sets the deferred database deadline guard.
+EXECUTE is revoked from PUBLIC; the temporary downstream login has only
+schema USAGE and EXECUTE, not direct table or policy access. Tests exercise
+invalid/replayed signed intents, delayed proof expiry, actual local ref drift,
+suspension, signed controller revocation, stale receipt rejection, duplicate
+delivery rejection, higher-fence delivery, rollback of target and high-water on
+a delayed COMMIT, and denied direct database access.
+The temporary local repository and login are removed.
+
+The downstream resource is a PostgreSQL marker, not GitHub or a product
+executor. Its receipt is trustworthy only after confirmed COMMIT. An
+independent head observation is not an atomic compare-and-set on an external
+host; a real protected resource must enforce that condition itself. Actual
+production identity/key provisioning, ref/host protection, historical
+workflow permissions, multi-host failover and independent acceptance remain
+separate release prerequisites.
+
 ### Outstanding acceptance
 
-The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, trusted identity and head observation, privileged production audit retention, multi-host failover or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.
+The synthetic fixtures cannot prove actual host permissions, real Git or CI enforcement, production identity and head observation, privileged production audit retention, multi-host failover or production crash recovery. A fresh pool alone is a client restart. D06 additionally exercises server process failure inside disposable CI. Independent technical acceptance, verified governance and a separate formal release are required before any product use. Keep this proposal unregistered.

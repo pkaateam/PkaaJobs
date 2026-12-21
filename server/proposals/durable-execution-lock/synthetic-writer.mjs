@@ -50,13 +50,16 @@ async function stageEffect(client, input, operation, requestId) {
 export class SyntheticWriterGate {
   #pool;
   #identify;
+  #observeHead;
 
-  constructor({ pool, identify }) {
+  constructor({ pool, identify, observeHead }) {
     if (typeof pool?.connect !== "function" || typeof identify !== "function") {
       throw new TypeError("Test pool and identity resolver required");
     }
     this.#pool = pool;
     this.#identify = identify;
+    if (observeHead !== undefined && typeof observeHead !== "function") throw new TypeError("Invalid head observer");
+    this.#observeHead = observeHead;
   }
 
   async request({ session, operation, channel, binding, handle, leaseMs, requestId }) {
@@ -64,8 +67,18 @@ export class SyntheticWriterGate {
     if (operation === "acquire" || operation === "renew") boundedLease(leaseMs);
     const expected = Object.freeze({ ...binding });
     const { token, fencingToken } = { ...handle };
-    const identity = await this.#identify(session);
-    const actor = label(identity) ? identity : "unidentified";
+    const identity = await this.#identify(session, Object.freeze({
+      operation, channel, binding: expected, handle: Object.freeze({ token, fencingToken }),
+      leaseMs, requestId
+    }));
+    // Legacy symbol identities remain synthetic fixtures only. A signed
+    // identity is an exact, expiring assertion from the trusted verifier.
+    const claim = identity && typeof identity === "object" ? Object.freeze({ ...identity }) : null;
+    const signed = claim && label(claim.principal) && label(requestId) &&
+      claim.requestId === requestId && Number.isSafeInteger(claim.expiresAt) &&
+      claim.expiresAt > 0 && claim.expiresAt <= 8640000000000000;
+    const actor = signed ? claim.principal : label(identity) ? identity : "unidentified";
+    const identityDeadline = signed ? new Date(claim.expiresAt).toISOString() : null;
 
     let proposedEvent;
     return inScope(this.#pool, writerScope, async client => {
@@ -87,10 +100,26 @@ export class SyntheticWriterGate {
       const revoking = operation === "revoke";
       if (actor !== (revoking ? policy.controller : policy.principal)) return deny("unauthorized");
       if (!fields.every(key => expected[key] === approved[key])) return deny("binding-mismatch");
+      if (signed) {
+        if (!this.#observeHead) return deny("identity-observer-required");
+        const currentIdentity = await client.query("SELECT clock_timestamp() < $1::timestamptz AS live", [identityDeadline]);
+        if (currentIdentity.rows[0]?.live !== true) return deny("identity-expired");
+        const replay = await client.query(
+          "SELECT 1 FROM c07_proposal.writer_events WHERE request_id=$1 AND outcome='accepted'", [requestId]
+        );
+        if (replay.rowCount) return deny("intent-replayed");
+      }
       if (!revoking) {
         if (policy.suspended !== false) return deny("suspended");
         if (policy.observed_branch !== policy.branch || policy.observed_sha !== policy.base_sha) {
           return deny("head-drift");
+        }
+        if (signed) {
+          const observation = await this.#observeHead(Object.freeze({
+            repository: approved.repository, branch: approved.branch
+          }));
+          if (observation?.repository !== approved.repository || observation.branch !== approved.branch ||
+              observation.sha !== approved.baseSha) return deny("independent-head-drift");
         }
       }
       if (effects.has(operation) && (operation !== approved.purpose || !event.requestId)) {
@@ -146,7 +175,7 @@ export class SyntheticWriterGate {
         };
         await journal(client, proposedEvent);
         return result;
-      });
+      }, identityDeadline ? [identityDeadline] : []);
       if (!change) return deny("lease-or-request-rejected");
       if (!acquiring && operation !== "renew") return { allowed: true };
       return {

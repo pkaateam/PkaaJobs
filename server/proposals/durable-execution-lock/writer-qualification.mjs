@@ -562,4 +562,9 @@ export async function qualifyWriter(t, pools, url) {
       }
     }
   });
+
+  await t.test("D11 signed identity, real local Git head and separately authenticated downstream resource", async () => {
+    const { qualifySignedAuthority } = await import("./signed-authority-qualification.mjs");
+    await qualifySignedAuthority(t, db, url, binding);
+  });
 }

@@ -125,3 +125,24 @@ test("signed evidence checkpoints reject tampered prefix, truncation and substit
   assert.equal(verifyEvidence(anchor, snapshot, "synthetic/unit", generateKeyPairSync("ed25519").publicKey), false);
   assert.throws(() => sealEvidence({ events: [e, e], receipts: [r] }, "synthetic/unit", privateKey));
 });
+
+test("signed intent binds operation, channel, request, revision, lease and holder handle", async () => {
+  const { createSignedIntentVerifier, signSyntheticIntent } = await import("./signed-intent.mjs");
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const keyId = "synthetic-unit-key";
+  const verify = createSignedIntentVerifier([{ keyId, principal: "synthetic-unit-owner", publicKey }]);
+  const input = { operation: "renew", channel: "api", requestId: "synthetic-unit-intent",
+    binding: { repository: "synthetic/PkaaJobs", branch: "synthetic/unit", baseSha: "a".repeat(40),
+      decisionId: "decision", packageId: "package", purpose: "write" },
+    handle: { token: "secret", fencingToken: 9 }, leaseMs: 1000 };
+  const proof = signSyntheticIntent(input, { keyId, privateKey });
+  assert.equal((await verify(proof, input)).principal, "synthetic-unit-owner");
+  for (const change of [{ operation: "release" }, { channel: "git" }, { requestId: "synthetic-other" },
+    { binding: { ...input.binding, baseSha: "b".repeat(40) } }, { leaseMs: 2000 },
+    { handle: { ...input.handle, fencingToken: 10 } }, { handle: { ...input.handle, token: "other" } }]) {
+    assert.equal(await verify(proof, { ...input, ...change }), null);
+  }
+  assert.equal(await verify({ ...proof, expiresAt: proof.expiresAt + 1 }, input), null);
+  assert.equal(await verify(signSyntheticIntent(input, { keyId, privateKey, issuedAt: Date.now() - 10000, ttlMs: 100 }), input), null);
+});

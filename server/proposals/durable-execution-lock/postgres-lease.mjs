@@ -57,14 +57,14 @@ export async function lockedLease(client, { scope, resourceId }) {
 
 // Include staged changes and their audit in the same expiry decision. Retain
 // the original row and scope locks on rollback. Never round timestamps in JS.
-export async function withinLease(client, scope, prior, stage) {
+export async function withinLease(client, scope, prior, stage, extraDeadlines = []) {
   await client.query("SAVEPOINT lease_change");
   const result = await stage();
   if (!result) {
     await client.query("ROLLBACK TO SAVEPOINT lease_change");
     return null;
   }
-  const deadlines = [];
+  const deadlines = [...extraDeadlines];
   if (prior) deadlines.push(prior.deadline);
   if (result.acquired || result.renewed) deadlines.push(result.deadline);
   if (!deadlines.length || deadlines.some(d => typeof d !== "string" || !d)) {
