@@ -1,0 +1,73 @@
+name: INT-R03-C22-R01 public isolated acceptance
+on:
+  push:
+    branches: [develop/int-r03-c22-r01-hosted-acceptance]
+permissions:
+  contents: read
+concurrency:
+  group: pkaajobs-c22-r01-isolated
+  cancel-in-progress: false
+jobs:
+  scoped-regressions:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/develop/int-r03-c22-r01-hosted-acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: node --test tests/build-021-c18-*.test.mjs tests/build-021-c19-tracker.test.mjs tests/build-021-c21-*.test.mjs tests/int-r03-c20-*.test.mjs tests/int-r03-c22-*.test.mjs tests/admin-overview.test.mjs tests/int-r03-a-baseline.test.mjs tests/int-r03-b-alert-*.test.mjs tests/int-r03-c17-preferences.test.mjs
+      - run: node tests/auth-behavior.mjs
+      - run: node tests/foundation-schema-reference.mjs
+      - run: node scripts/check-host-boundaries.mjs --self-test
+  raw-historical-regression:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/develop/int-r03-c22-r01-hosted-acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: node --test tests/*.test.mjs
+  physical-isolated:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/develop/int-r03-c22-r01-hosted-acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.122.1'
+      - name: Install pinned browser test dependency
+        run: python -m pip install --disable-pip-version-check --no-cache-dir playwright==1.56.0
+      - name: Run owned synthetic runtime
+        env:
+          PK_C22_CI_OPT_IN: public-standard-hosted-synthetic-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export CHROME_BIN="$(command -v google-chrome)"
+          node scripts/int-r03-c22-r01-ci-acceptance.mjs

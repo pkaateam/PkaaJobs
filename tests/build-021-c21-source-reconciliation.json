@@ -1,0 +1,22 @@
+{
+  "baselineCommit": "7ae810f827b3ffd84582a844e216e788270dede5",
+  "baselineSha256": "6085e67e2cd2385082b287eec5921ea0c36cf7a0fa1cafc57daa13a7c62e4f61",
+  "changes": [
+    {
+      "before": "   function dateBounds(from,to){",
+      "after": "   // Fail closed on normalized impossible dates and on off-filter API records.\n   function validHistoryTime(value){\n     if(typeof value!=='string'||!timestamp.test(value)||!Number.isFinite(Date.parse(value)))return false;\n     const day=value.slice(0,10),midnight=new Date(day+'T00:00:00Z');\n     return Number.isFinite(midnight.getTime())&&midnight.toISOString().slice(0,10)===day&&Number(value.slice(11,13))<=23&&Number(value.slice(14,16))<=59&&Number(value.slice(17,19))<=59;\n   }\n   function matchesSearch(value,search){return !search||(typeof value==='string'&&value.toLowerCase().includes(search.toLowerCase()));}\n   function dateBounds(from,to){"
+    },
+    {
+      "before": "!timestamp.test(cursor.applied_at)",
+      "after": "!validHistoryTime(cursor.applied_at)"
+    },
+    {
+      "before": "(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')",
+      "after": "!matchesSearch(row.jobs?.title,titleSearch)||!matchesSearch(row.jobs?.companies?.name,companySearch)"
+    },
+    {
+      "before": "typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))",
+      "after": "!validHistoryTime(row.applied_at)"
+    }
+  ]
+}

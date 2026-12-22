@@ -8085,14 +8085,18 @@ async function loadAdminVacancyPage(term,cursors){
  async function openApplicationHistory(initialStatus='',scope='all'){
    requireUser();const owner=account.user.id,generation=sessionGeneration;
    const output=el('cloudRecords'),root=document.createElement('div');
-   const candidateView=scope==='mine'||(scope==='all'&&canApplyAsCandidate());
-   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&output.contains(root)&&(!candidateView||canApplyAsCandidate())&&(scope!=='received'||canPostAsEmployer());
-   if(currentUser?.id!==owner||!['all','mine','received'].includes(scope)||(scope==='mine'&&!canApplyAsCandidate())||(scope==='received'&&!canPostAsEmployer()))return;
+   if(currentUser?.id!==owner||!['all','mine','received'].includes(scope))return;
+   const candidateView=scope!=='received'&&canApplyAsCandidate();
+   const receivedView=scope!=='mine'&&canPostAsEmployer();
+   if(!candidateView&&!receivedView)return;
+   if(scope==='all'&&!receivedView)scope='mine';
+   if(scope==='all'&&!candidateView)scope='received';
+   const same=()=>generation===sessionGeneration&&account?.user?.id===owner&&currentUser?.id===owner&&output.contains(root)&&(!candidateView||canApplyAsCandidate())&&(!receivedView||canPostAsEmployer());
    output.replaceChildren(root);
-   // Only the mounted candidate-containing snapshot may be removed by its lifecycle.
-   openApplicationHistory.candidateView=candidateView?{output,root,same}:null;
+   // Track every mounted participant snapshot; candidate reset also invalidates candidate-containing views.
+   openApplicationHistory.candidateView={output,root,same,clearOnReset:candidateView};
    const cursors=[null];
-   let busy=false,filterNav=null,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='',referenceSearch='';
+   let busy=false,filterNav=null,confirmedNav=null,pagingButtons=[],attemptedPage=0,attemptedCursor=null,selectedStatus=initialStatus,dateFrom='',dateTo='',titleSearch='',companySearch='',referenceSearch='';
    const validStatus=value=>value==='draft'||value==='withdrawn'||hiringStages.includes(value);
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
    const timestamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -8103,6 +8107,13 @@ async function loadAdminVacancyPage(term,cursors){
      const date=new Date(value+'T00:00:00Z');
      return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
    }
+   // Fail closed on normalized impossible dates and on off-filter API records.
+   function validHistoryTime(value){
+     if(typeof value!=='string'||!timestamp.test(value)||!Number.isFinite(Date.parse(value)))return false;
+     const day=value.slice(0,10),midnight=new Date(day+'T00:00:00Z');
+     return Number.isFinite(midnight.getTime())&&midnight.toISOString().slice(0,10)===day&&Number(value.slice(11,13))<=23&&Number(value.slice(14,16))<=59&&Number(value.slice(17,19))<=59;
+   }
+   function matchesSearch(value,search){return !search||(typeof value==='string'&&value.toLowerCase().includes(search.toLowerCase()));}
    function dateBounds(from,to){
      const start=from?Date.parse(from+'T00:00:00+07:00'):null;
      const end=to?Date.parse(to+'T00:00:00+07:00')+86400000:null;
@@ -8110,8 +8121,9 @@ async function loadAdminVacancyPage(term,cursors){
    }
    async function loadPage(page,cursor){
      if(!same()||busy)return;
-     busy=true;
+     busy=true;confirmedNav=null;attemptedPage=page;attemptedCursor=cursor;
      const previousNav=filterNav;
+     for(const button of pagingButtons)button.disabled=true;
      const notice=document.createElement('p');
      notice.setAttribute('role','status');
      notice.textContent=tr('Loading applications…','កំពុងផ្ទុកពាក្យសុំ…','正在加载申请…');
@@ -8119,7 +8131,7 @@ async function loadAdminVacancyPage(term,cursors){
      if(previousNav)root.append(previousNav);
      const addButton=(parent,title,action)=>{
        const button=document.createElement('button');button.type='button';button.className='btn btn-outline';button.textContent=title;
-       button.onclick=()=>{if(same()&&root.contains(button))return action();};parent.append(button);
+       button.onclick=()=>{if(same()&&root.contains(button))return action();};parent.append(button);return button;
      };
      try{
        if(!validSearch(titleSearch)||!validSearch(companySearch))throw Error('Invalid search.');
@@ -8140,15 +8152,16 @@ async function loadAdminVacancyPage(term,cursors){
        if(start!==null)query+='&applied_at=gte.'+encodeURIComponent(new Date(start).toISOString());
        if(end!==null)query+='&applied_at=lt.'+encodeURIComponent(new Date(end).toISOString());
        if(cursor){
-         if(!uuid.test(cursor.id)||!timestamp.test(cursor.applied_at))throw Error('Invalid cursor.');
+         if(!uuid.test(cursor.id)||!validHistoryTime(cursor.applied_at))throw Error('Invalid cursor.');
          query+='&or='+encodeURIComponent('(applied_at.lt.'+cursor.applied_at+',and(applied_at.eq.'+cursor.applied_at+',id.lt.'+cursor.id+'))');
        }
        const rows=await api(query);
        if(!same())return;
-       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||(scope==='mine'&&row.applicant_id!==owner)||(scope==='received'&&(row.jobs?.companies?.owner_id!==owner||row.status==='draft'))||!validStatus(row.status)||(referenceSearch&&row.id.toLowerCase()!==referenceSearch.toLowerCase())||(titleSearch&&typeof row.jobs?.title!=='string')||(companySearch&&typeof row.jobs?.companies?.name!=='string')||(selectedStatus&&row.status!==selectedStatus)||typeof row.applied_at!=='string'||!timestamp.test(row.applied_at)||!Number.isFinite(Date.parse(row.applied_at))||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
-       if(scope==='mine'&&!candidateApplicationPageOrdered(rows,cursor))throw Error('Invalid candidate application page order.');
+       if(!Array.isArray(rows)||rows.length>101||rows.some(row=>!row||typeof row.id!=='string'||!uuid.test(row.id)||typeof row.applicant_id!=='string'||!row.applicant_id||!((candidateView&&row.applicant_id===owner)||(receivedView&&row.jobs?.companies?.owner_id===owner&&row.status!=='draft'))||!validStatus(row.status)||(referenceSearch&&row.id.toLowerCase()!==referenceSearch.toLowerCase())||!matchesSearch(row.jobs?.title,titleSearch)||!matchesSearch(row.jobs?.companies?.name,companySearch)||(selectedStatus&&row.status!==selectedStatus)||!validHistoryTime(row.applied_at)||(start!==null&&Date.parse(row.applied_at)<start)||(end!==null&&Date.parse(row.applied_at)>=end))||new Set(rows.map(row=>row.id)).size!==rows.length)throw Error('Invalid application history response.');
+       // Every multi-row page or continuation must obey the same microsecond/UUID cursor contract.
+       if((scope==='mine'||rows.length>1||cursor)&&!candidateApplicationPageOrdered(rows,cursor))throw Error('Invalid application page order.');
        cursors[page]=cursor;cursors.length=page+1;
-       root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation,scope==='mine'?()=>loadPage(page,cursor):null,scope==='received'?selectedStatus:'')));
+       root.replaceChildren(...rows.slice(0,100).map(row=>displayApplication(row,owner,generation,candidateView&&row.applicant_id===owner?()=>loadPage(page,cursor):null,receivedView&&row.applicant_id!==owner?selectedStatus:'')));
        if(!rows.length){const empty=document.createElement('p');empty.textContent=tr('No applications on this page.','មិនមានពាក្យសុំនៅទំព័រនេះទេ។','本页暂无申请。');root.append(empty);}
        const nav=document.createElement('div'),label=document.createElement('p');
        label.textContent=tr('Page ','ទំព័រ ','第 ')+(page+1)+tr(' · Up to 100 applications',' · រហូតដល់ ១០០ ពាក្យសុំ',' 页 · 最多 100 份申请');
@@ -8196,10 +8209,11 @@ async function loadAdminVacancyPage(term,cursors){
          if(busy)return;
          selectedStatus=dateFrom=dateTo=titleSearch=companySearch=referenceSearch='';cursors.length=1;return loadPage(0,null);
        });
-       addButton(nav,tr('Refresh applications','ធ្វើបច្ចុប្បន្នភាពពាក្យសុំ','刷新申请'),()=>loadPage(page,cursor));
-       if(page>0)addButton(nav,tr('Previous page','ទំព័រមុន','上一页'),()=>loadPage(page-1,cursors[page-1]));
-       if(rows.length>100){const last=rows[99];addButton(nav,tr('Next page','ទំព័របន្ទាប់','下一页'),()=>loadPage(page+1,{id:last.id,applied_at:last.applied_at}));}
-       filterNav=nav;
+       addButton(nav,tr('Refresh applications','ធ្វើបច្ចុប្បន្នភាពពាក្យសុំ','刷新申请'),()=>loadPage(attemptedPage,attemptedCursor));
+       pagingButtons=[];
+       if(page>0)pagingButtons.push(addButton(nav,tr('Previous page','ទំព័រមុន','上一页'),()=>{if(confirmedNav===nav)return loadPage(page-1,cursors[page-1]);}));
+       if(rows.length>100){const last=rows[99];pagingButtons.push(addButton(nav,tr('Next page','ទំព័របន្ទាប់','下一页'),()=>{if(confirmedNav===nav)return loadPage(page+1,{id:last.id,applied_at:last.applied_at});}));}
+       filterNav=confirmedNav=nav;
        root.append(nav);
      }catch(error){
        if(same()){
@@ -8215,9 +8229,9 @@ async function loadAdminVacancyPage(term,cursors){
  }
  function clearCandidateHistoryIfRevoked(force=false){
    const view=openApplicationHistory.candidateView;
-   if(!view||(!force&&view.same()))return;
+   if(!view||(!(force&&view.clearOnReset)&&view.same()))return;
    openApplicationHistory.candidateView=null;
-   // A newer non-candidate workspace must not be cleared by the old snapshot.
+   // A newer workspace must not be cleared by the old snapshot.
    if(view.output.contains(view.root))view.output.replaceChildren();
  }
  handle('cloudHistory',()=>openApplicationHistory());
