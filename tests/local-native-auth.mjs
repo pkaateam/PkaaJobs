@@ -29,7 +29,7 @@ export function nativeAuthClient(env){
      assert.equal(session,null,'Invalid credentials must not establish a session');
      console.log('PASS real local Auth invalid candidate password rejected before valid sign-in');
     }
-    const r=await request('/auth/v1/token?grant_type=password','POST',body);if(r.error)return r;session=r.data;return {data:{session}};
+    const r=await request('/auth/v1/token?grant_type=password','POST',body);if(r.error)return r;session=r.data;return {data:{session,user:session.user}};
    },
    async getUser(token){assert.equal(key,publicKey);return user('/auth/v1/user','GET',undefined,token);},
    async signOut(){
