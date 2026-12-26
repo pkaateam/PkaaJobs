@@ -39,6 +39,12 @@ jobs:
           node-version: '22'
       - name: Verify Foundation Auth contract
         run: node --test tests/foundation-auth.test.mjs
+      - name: Validate disposable runtime authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test tests/build-007-r03-runtime-authorization.test.mjs
+          node --input-type=module -e "import {assertDisposableRuntimeCI} from './tests/acceptance-origin.mjs'; assertDisposableRuntimeCI(process.env)"
       - name: Fail early on runtime harness syntax errors
         shell: bash
         run: |
