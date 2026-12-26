@@ -1,6 +1,7 @@
 // Local-only Auth adapter; pinned SDK and local database adapter injected.
 // No provider key is embedded, and nothing in this module runs on import.
 import assert from 'node:assert/strict';
+import {signInFoundation} from '../src/services/foundation-auth.mjs';
 import {acceptanceOrigin,assertPublishableKey,acceptanceURL} from './acceptance-origin.mjs';
 const emailPattern=/^pkaajobs-(?:admin-test-(?:admin|candidate|employer)|storage-test-storage-(?:owner|other))-[0-9a-f-]{36}@example\.invalid$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,7 +60,8 @@ export function createLocalSupabaseAuthAdapter({env,createClient,database,transp
   async signIn({email,password}){
    ready();assert.ok([...created.values()].includes(email),'Unknown synthetic email');
    const client=publicClient();
-   const session=data(await client.auth.signInWithPassword({email,password}),'Fixture sign-in').session;
+   const {session,user}=await signInFoundation(client,email,password);
+   assert.ok(created.get(user?.id)===email&&user.email===email&&user.is_anonymous===false,'Foundation fixture identity mismatch');
    assert.ok(typeof session?.access_token==='string'&&session.access_token&&!sessions.has(session.access_token),'Invalid fixture session');
    sessions.set(session.access_token,{client,email});return {access_token:session.access_token};
   },

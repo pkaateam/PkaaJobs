@@ -21,7 +21,7 @@ function fixture(){
   assert.equal(key,env.PK_TEST_PUBLISHABLE_KEY);
   let current;
   return {auth:{
-   signInWithPassword:async({email})=>{const user=[...users.values()].find(u=>u.email===email);current=randomUUID();sessions.set(current,user.id);return success({session:{access_token:current}});},
+   signInWithPassword:async({email})=>{const user=[...users.values()].find(u=>u.email===email);current=randomUUID();sessions.set(current,user.id);return success({user,session:{access_token:current}});},
    getUser:async token=>success({user:wrongIdentity?{id:randomUUID(),email:'other@example.invalid',is_anonymous:false}:users.get(sessions.get(token))}),
    signOut:async({scope})=>{assert.equal(scope,'global');sessions.delete(current);return {error:null};}
   }};
@@ -72,3 +72,30 @@ assert.equal(g.users.size,0);assert.equal(g.sessions.size,0);
 g.setWrongRole(false);g.setDeleteUnconfirmed(true);
 await assert.rejects(withLocalFixtures({env,adapter:createLocalSupabaseAuthAdapter(g.args),work:async()=>{}}),/cleanup unconfirmed/);
 console.log('PASS local Auth adapter guards, five-identity integration, role verification and cleanup uncertainty (mock SDK only)');
+
+// Foundation integration must reject malformed and foreign identities before
+// registering a usable adapter session. Only synthetic SDK responses are used.
+const invalidResponses = [
+ [() => ({session:{access_token:'unaccepted-synthetic'}}), /did not return an authenticated session/],
+ [u => ({user:u}), /did not return an authenticated session/],
+ [u => ({user:{...u,id:randomUUID()},session:{access_token:'unaccepted-synthetic'}}), /Foundation fixture identity mismatch/],
+ [u => ({user:{...u,email:'other@example.invalid'},session:{access_token:'unaccepted-synthetic'}}), /Foundation fixture identity mismatch/],
+ [u => ({user:{...u,is_anonymous:true},session:{access_token:'unaccepted-synthetic'}}), /Foundation fixture identity mismatch/]
+];
+for (const [response, expected] of invalidResponses) {
+ const h=fixture(),makeClient=h.args.createClient;
+ let identity;
+ h.args.createClient=(origin,key,options)=>{
+  const client=makeClient(origin,key,options);
+  if(key===env.PK_TEST_PUBLISHABLE_KEY)client.auth.signInWithPassword=async()=>({data:response(identity),error:null});
+  return client;
+ };
+ const adapter=createLocalSupabaseAuthAdapter(h.args);
+ await adapter.assertIsolated(env.PK_TEST_SUPABASE_URL);
+ identity=await adapter.createUser({email,password,email_confirm:true});
+ await assert.rejects(adapter.signIn({email,password}),expected);
+ await assert.rejects(adapter.getUser('unaccepted-synthetic'),/Unknown fixture session/);
+ await adapter.deleteUser(identity.id,email);
+ assert.equal(h.users.size,0);assert.equal(h.sessions.size,0);assert.equal(h.roles.size,0);
+}
+console.log('PASS five malformed/foreign Foundation sign-in response denials without accepted sessions (mock SDK only)');

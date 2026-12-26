@@ -9,6 +9,7 @@ on:
       - develop/build-006-authentication
       - develop/integration
       - develop/consolidation-validation
+      - develop/build-007-r03-foundation-contract
 permissions:
   contents: read
 jobs:
@@ -18,7 +19,8 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository) ||
       github.ref == 'refs/heads/develop/build-006-authentication' ||
       github.ref == 'refs/heads/develop/integration' ||
-      github.ref == 'refs/heads/develop/consolidation-validation'
+      github.ref == 'refs/heads/develop/consolidation-validation' ||
+      github.ref == 'refs/heads/develop/build-007-r03-foundation-contract'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,6 +37,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify Foundation Auth contract
+        run: node --test tests/foundation-auth.test.mjs
+      - name: Validate disposable runtime authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test tests/build-007-r03-runtime-authorization.test.mjs
+          node --input-type=module -e "import {assertDisposableRuntimeCI} from './tests/acceptance-origin.mjs'; assertDisposableRuntimeCI(process.env)"
       - name: Fail early on runtime harness syntax errors
         shell: bash
         run: |
@@ -127,6 +137,22 @@ jobs:
           echo "::add-mask::$marker"
           echo "PK_LOCAL_DB_MARKER=$marker" >> "$GITHUB_ENV"
           echo 'All 26 RLS relations verified; disposable marker created.'
+      - name: Enforce Foundation structural preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset DOCKER_HOST DOCKER_CONTEXT SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          node --input-type=module -e "import {assertDisposableRuntimeCI} from './tests/acceptance-origin.mjs'; assertDisposableRuntimeCI(process.env)"
+          [[ "$PK_LOCAL_DB_MARKER" =~ ^[a-f0-9-]{36}$ ]]
+          container="$(docker ps --filter network=pkaa-runtime --filter name=supabase_db_ --format '{{.ID}}')"
+          [[ "$container" =~ ^[a-f0-9]{12}$ ]]
+          actual="$(docker exec "$container" psql -X -U postgres -d postgres -At -v ON_ERROR_STOP=1 -c 'SELECT marker FROM private.pkaajobs_local_acceptance_marker WHERE singleton')"
+          [[ "$actual" == "$PK_LOCAL_DB_MARKER" ]]
+          report="$(docker exec -i "$container" psql -X -U postgres -d postgres -At -F '|' -v ON_ERROR_STOP=1 < database/review/build-007-foundation-preflight.sql)"
+          printf '%s\n' "$report"
+          test "$(printf '%s\n' "$report" | grep -c '^required_table|')" -eq 11
+          test "$(printf '%s\n' "$report" | grep -c '^required_table|[^|]*|PASS$')" -eq 11
+          if printf '%s\n' "$report" | grep -q '|FAIL:'; then exit 1; fi
       - name: Resolve local runtime credentials without exposing them
         shell: bash
         run: |

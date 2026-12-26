@@ -9,7 +9,7 @@ export function assertDisposableRuntimeCI(env){
   return;
  }
  assert.ok(['push','workflow_dispatch'].includes(env.GITHUB_EVENT_NAME),'Unapproved disposable acceptance event');
- assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation'].includes(ref),'Unapproved disposable acceptance branch');
+ assert.ok(['refs/heads/develop/build-006-authentication','refs/heads/develop/integration','refs/heads/develop/consolidation-validation','refs/heads/develop/build-007-r03-foundation-contract'].includes(ref),'Unapproved disposable acceptance branch');
 }
 export function acceptanceOrigin(env){
  const raw=env.PK_TEST_SUPABASE_URL||'';
